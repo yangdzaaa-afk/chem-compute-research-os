@@ -81,3 +81,10 @@
 | TEST-0076 | TASK-0010 | `uv run python tools/verify_repo_contracts.py` | local Windows workspace | pass | none | Repository contracts verified after redacted source/legacy/OSS registry updates and OpenAlex SecretRef rename. |
 | TEST-0077 | TASK-0010 | `uv run pytest packages/chem_compute_core/tests/test_repo_contract_verifier.py -q` | local Windows workspace | pass | none | 7 repository verifier tests passed after updating required OpenAlex provider env var. |
 | TEST-0078 | TASK-0010 | `uv run pre-commit run --all-files` | local Windows workspace | pass | none | Structured files, text hygiene, ruff, ruff format, and repository contract hooks passed. |
+| TEST-0079 | TASK-0011 | `uv run pytest packages/chem_compute_lit -q` | local Windows workspace | fail then fixed | Missing `CrossrefDryRunAdapter` during RED phase | Added dry-run adapter and exports; package tests then passed. |
+| TEST-0080 | TASK-0011 | `uv run pytest packages/chem_compute_lit -q` | local Windows workspace | pass | none | 3 chem_compute_lit tests passed after ledger updates. |
+| TEST-0081 | TASK-0011 | `uv run pytest` | local Windows workspace | pass | none | Full package suite passed with 36 tests. |
+| TEST-0082 | TASK-0011 | `uv run python tools/verify_repo_contracts.py` | local Windows workspace | pass | none | Repository contracts verified after interface/source registry updates. |
+| TEST-0083 | TASK-0011 | `uv run pre-commit run --all-files` | local Windows workspace | pass | none | Structured files, text hygiene, ruff, ruff format, and repository contract hooks passed. |
+| TEST-0084 | TASK-0011 | `uv run mypy packages` | local Windows workspace | fail, not introduced | Duplicate bare `test_import` modules across package test directories prevented checking | Existing repo-wide invocation shape issue; configured `uv run mypy` checks package sources instead. |
+| TEST-0085 | TASK-0011 | `uv run mypy` | local Windows workspace | pass | none | Configured mypy run passed for 19 source files. |

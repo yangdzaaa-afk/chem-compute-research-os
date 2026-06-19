@@ -89,3 +89,12 @@
 - Real compute: no
 - Validation: `uv run python tools/verify_repo_contracts.py`; `uv run pre-commit run --all-files`
 - Follow-up: Start TASK-0011 by implementing one dry-run source provider adapter against current Chem Compute source/secret contracts, with a per-provider API/terms check before any live network path.
+
+## TASK-0011 Implement first source provider dry-run adapter
+
+- Status: completed
+- Operator: assistant
+- Summary: Added `chem_compute_lit.CrossrefDryRunAdapter`, a dry-run-only Crossref works request preview that emits `SourceProvider` metadata, redacted request params, and `EvidenceRecord` dry-run evidence capped at engineering validation. No network calls or secret values are used.
+- Real compute: no
+- Validation: `uv run pytest packages/chem_compute_lit -q`; `uv run pytest`; `uv run python tools/verify_repo_contracts.py`; `uv run pre-commit run --all-files`
+- Follow-up: Start TASK-0012 to connect dry-run artifacts, receipts, provenance events, and evidence records end to end.

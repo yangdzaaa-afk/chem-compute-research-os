@@ -4,7 +4,7 @@ This registry records literature, structure, dataset, model, and external servic
 
 | Provider ID | Name | Kind | Capabilities | Auth scheme | Secret env vars | Selected option | License/terms note | Status |
 |---|---|---|---|---|---|---|---|---|
-| provider.crossref | Crossref | literature_metadata | literature_search, citation_metadata | optional_api_key | CHEM_COMPUTE_CROSSREF_MAILTO | official API adapter candidate | Check Crossref etiquette, terms, and metadata license before production ingestion. | candidate |
+| provider.crossref | Crossref | literature_metadata | literature_search, citation_metadata | optional_api_key | CHEM_COMPUTE_CROSSREF_MAILTO | official REST API dry-run adapter implemented in `chem_compute_lit.CrossrefDryRunAdapter` | Dry-run emits provider metadata and engineering-validation evidence only; check Crossref etiquette, terms, and metadata license before live ingestion. | dry_run |
 | provider.openalex | OpenAlex | literature_metadata | literature_search, citation_metadata | api_key | CHEM_COMPUTE_OPENALEX_API_KEY | official API adapter candidate | Check OpenAlex terms, pricing, and rate limits before production ingestion. | candidate |
 | provider.semantic-scholar | Semantic Scholar | literature_metadata | literature_search, citation_metadata | optional_api_key | CHEM_COMPUTE_SEMANTIC_SCHOLAR_API_KEY | official API adapter candidate | Check Semantic Scholar API terms and rate limits before production ingestion. | candidate |
 | provider.materials-project | Materials Project | structure_database | structure_search, structure_retrieval | api_key | CHEM_COMPUTE_MATERIALS_PROJECT_API_KEY | official API adapter candidate | Check Materials Project API terms before production use. | candidate |
