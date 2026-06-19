@@ -60,7 +60,7 @@ This registry is the single source of truth for implementation sequencing, task 
 | TASK-0011 | Implement first source provider dry-run adapter | assistant | completed | P2 | source-governance, lit, knowledge | no | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, SOURCE_REGISTRY, OSS_REUSE_LEDGER, INTERFACE_REGISTRY | Added Crossref dry-run adapter with official API behavior reference, provider metadata, and non-claim engineering evidence. |
 | TASK-0012 | Add artifact and provenance dry-run vertical slice | assistant | completed | P3 | core-contracts, artifact-provenance | no | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER | Added dry-run evidence packet builder linking artifact receipts, provenance events, and engineering-only evidence without storage or event-system duplication. |
 | TASK-0013 | Add first parser fixture replay contract | assistant | completed | P4 | engine-plugin, evidence-governance | no | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, LEGACY_REUSE_LEDGER, OSS_REUSE_LEDGER | Added VASP OSZICAR fixture replay contract with parser-replay evidence capped at engineering validation. |
-| TASK-0014 | Add first engine plugin skeleton without real compute | unassigned | candidate | P5 | engine-plugin | no | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, COMPONENT_REGISTRY, INTERFACE_REGISTRY | Use core plugin, method profile, artifact, provenance, and gate contracts. |
+| TASK-0014 | Add first engine plugin skeleton without real compute | assistant | completed | P5 | engine-plugin | no | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER, DUPLICATION_LEDGER | Added no-real-compute VASP plugin skeleton using core plugin, method profile, runner, bundle, and gate contracts. |
 | TASK-0015 | Add authorized no-op runner and compute ledger flow | unassigned | candidate | P6 | real-compute, ops, runner | no external compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, COMPUTE_RUN_REGISTRY, RISK_REGISTER | No SSH, SLURM, VASP, Gaussian, MD, ML training, or object-store writes. |
 
 ## Completed Baseline
@@ -226,3 +226,39 @@ Verification:
 Risk gate:
 
 - Stop if parser replay requires real compute, hidden scientific defaults, production imports from legacy/tools/tests/examples, duplicated artifact/provenance/gate systems, or accepted/external scientific claim eligibility.
+
+### TASK-0014 Add first engine plugin skeleton without real compute
+
+- `AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/02_ARCHITECTURE_INVARIANTS.md`
+- `docs/04_PACKAGE_BOUNDARIES.md`
+- `docs/06_ENGINE_PLUGIN_CONTRACT.md`
+- `docs/11_SCIENTIFIC_WORKFLOW_CONTRACT.md`
+- `docs/12_VALIDATION_AND_GATE_CONTRACT.md`
+- `docs/15_TEST_AND_EVIDENCE_CONTRACT.md`
+- `docs/22_LEGACY_TOOL_REUSE_POLICY.md`
+- `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+- `docs/execution/COMPONENT_REGISTRY.md`
+- `docs/execution/INTERFACE_REGISTRY.md`
+- `docs/execution/LEGACY_REUSE_LEDGER.md`
+- `docs/execution/OSS_REUSE_LEDGER.md`
+- relevant engine package `AGENTS.md`
+
+Completion standard:
+
+- One engine package exposes a no-real-compute plugin skeleton through the existing core `CalculationEngine` and `PluginRegistry` contracts.
+- The plugin declares an explicit VASP method profile, validates VASP task/profile compatibility through `GateResult`, and materializes a dry-run input bundle without writing files or invoking VASP.
+- Submission remains delegated to the core `Runner` port and no SSH, SLURM, VASP executable, database, object-store, queue, artifact store, CLI, or real compute path is added.
+- Current Chem Compute abstractions, official/open-source options, legacy candidates, and the selected implementation path are compared and recorded.
+
+Verification:
+
+- Engine package plugin skeleton unit tests.
+- `uv run python tools/verify_repo_contracts.py`
+- `uv run pytest`
+- `uv run pre-commit run --all-files`
+
+Risk gate:
+
+- Stop if the skeleton requires real compute, hidden scientific defaults, production imports from legacy/tools/tests/examples, duplicated plugin/artifact/provenance/gate/runner systems, or accepted/external scientific claim eligibility.

@@ -116,3 +116,12 @@
 - Real compute: no
 - Validation: `uv run pytest packages/chem_compute_vasp/tests/test_fixture_replay.py -q`; `uv run pytest packages/chem_compute_vasp -q`; `uv run pytest`; `uv run python tools/verify_repo_contracts.py`; `uv run mypy`; `uv run pre-commit run --all-files`
 - Follow-up: Start TASK-0014 to turn the VASP stub into the first engine plugin skeleton without real compute.
+
+## TASK-0014 Add first engine plugin skeleton without real compute
+
+- Status: completed
+- Operator: assistant
+- Summary: Added `chem_compute_vasp.VaspEngine`, `create_vasp_engine`, and `VASP_DRY_RUN_METHOD_PROFILE` as the first no-real-compute engine plugin skeleton. The plugin registers through core `PluginRegistry`, advertises dry-run capabilities, validates VASP method profile compatibility through `GateResult`, renders a no-write `MaterializedInputBundle`, and delegates submission only through the core `Runner` port.
+- Real compute: no
+- Validation: `uv run pytest packages/chem_compute_vasp/tests/test_plugin_skeleton.py -q`; `uv run pytest packages/chem_compute_vasp -q`; `uv run python tools/verify_repo_contracts.py`; `uv run pytest`; `uv run mypy`; `uv run pre-commit run --all-files`
+- Follow-up: Start TASK-0015 to add an authorized no-op runner and compute ledger flow without external infrastructure.

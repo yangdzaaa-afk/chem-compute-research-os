@@ -19,7 +19,7 @@
 | Dry-run evidence packet builder | chem_compute_core | core | assemble existing artifact receipts, provenance events, and dry-run evidence records for contract validation | artifact storage, CAS, event bus, runner, or scientific claim release |
 | VASP OSZICAR fixture replay parser | chem_compute_vasp | vasp | fixture-only replay parser for synthetic OSZICAR energy rows, parsed result extraction, parser-quality gating, and parser-replay evidence generation | real compute, engine-wide parser infrastructure, or claim-release promotion |
 | CLI | chem_compute_cli | cli | public `chem-compute` commands | scientific business logic |
-| VASP plugin | chem_compute_vasp | vasp | VASP rendering/parsing/recovery | common runtime systems |
+| VASP plugin | chem_compute_vasp | vasp | no-real-compute `VaspEngine` skeleton, explicit dry-run method profile, VASP task/profile validation, dry-run input bundle rendering, parser fixture replay entrypoint, and future VASP rendering/parsing/recovery | common runtime systems, real compute authorization, runner implementations, artifact store, provenance store, CLI, or campaign planning |
 | Gaussian plugin | chem_compute_gaussian | gaussian | Gaussian rendering/parsing/recovery | common runtime systems |
 | MD plugins | chem_compute_md | md | MD system/trajectory/analysis | common runtime systems |
 | ML workflows | chem_compute_ml | ml | training/inference/uncertainty | independent artifact store |

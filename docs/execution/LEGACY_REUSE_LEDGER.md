@@ -8,6 +8,7 @@ This ledger records every meaningful reuse, adaptation, rejection, or behavioral
 | LR-0001 | 2026-06-20 | `D:\SYSTEM\Desktop\codex-main\chemistry_programs` | Registered user-owned local legacy tool reference source for future inventory, behavior extraction, fixture migration, and reuse classification | source registration | docs / future package owners | documented source only; no code inspected or reused in this entry | none | no production dependency, imports, CLI, or architecture reused | accepted | TASK-0004 |
 | LR-0002 | 2026-06-20 | `D:\SYSTEM\Desktop\codex-main\chemistry_programs` tracked files: `vasp_calculDFT/automation/literature/scholarly_query.py`; `vasp_calculDFT/automation/knowledge/materials_registry.py`; `cas_md_automation/src/cas_md_automation/builders/fetchers/provider_index.py`; `cas_md_automation/src/cas_md_automation/builders/fetchers/providers.py`; `gaussian_automation/src/gaussian_automation/modeling/providers/*`; `gaussian_automation/src/gaussian_automation/shared/literature_sources.py`; `gaussian_automation/src/gaussian_automation/shared/molecule_sources.py`; `machine_learning/providers/literature/*`; `machine_learning/providers/data/no_account_external_source_provider/provider.py` | Redacted provider/source candidate inventory for literature metadata, OA route metadata, structure databases, molecule databases, and identifier resolvers | C/D/E | `docs/execution/SOURCE_REGISTRY.md`; future `chem_compute_lit` / `chem_compute_knowledge` adapters | inventoried metadata only; no code copied; official APIs/SDKs preferred for future adapters; legacy workflow and infrastructure rejected | repository contract verification; pre-commit | old import paths, old CLIs, CAS/data-platform workflow, browser/fulltext route templates, remote runners, LLM providers, and secret-bearing infrastructure excluded | accepted | TASK-0010 |
 | LR-0003 | 2026-06-20 | `D:\SYSTEM\Desktop\codex-main\chemistry_programs\vasp_calculDFT\automation\parsers\oszicar_parser.py`; `D:\SYSTEM\Desktop\codex-main\chemistry_programs\vasp_calculDFT\automation\parsers\outcar_parser.py`; `D:\SYSTEM\Desktop\codex-main\chemistry_programs\vasp_calculDFT\automation\services\specialized_parser_fixture_contract_service.py`; `D:\SYSTEM\Desktop\codex-main\chemistry_programs\vasp_calculDFT\docs\cas_parser_fixture_policy.md` | VASP parser replay behavior for OSZICAR/OUTCAR energy rows and fixture contract policy | C/D/E | `packages/chem_compute_vasp`; `docs/execution/OSS_REUSE_LEDGER.md` | inspected parser behavior and fixture policy only; no code copied; old parser architecture rejected | parser replay tests + repo verifier + pre-commit | legacy parser architecture mixes parser helpers, analysis, fixture policy, and old service layout; production reuse limited to behavior reference and fixture cues | accepted | TASK-0013 |
+| LR-0004 | 2026-06-20 | `D:\SYSTEM\Desktop\codex-main\chemistry_programs\vasp_calculDFT\automation\integrations\base.py`; `D:\SYSTEM\Desktop\codex-main\chemistry_programs\vasp_calculDFT\automation\integrations\ase_bridge.py`; `D:\SYSTEM\Desktop\codex-main\chemistry_programs\vasp_calculDFT\automation\integrations\atomate2_bridge.py`; `D:\SYSTEM\Desktop\codex-main\chemistry_programs\vasp_calculDFT\automation\engine\calc_type_compiler.py`; legacy scan also surfaced old `automation/engine/artifact_store.py`, scheduler, remote runtime, workflow, and state-machine modules | VASP automation bridge and calculation-plan behavior relevant to a plugin skeleton, plus duplicate old runtime infrastructure | C/E | `packages/chem_compute_vasp`; `docs/execution/DUPLICATION_LEDGER.md` | used as behavior/reference and rejection evidence only; no code copied; selected narrow Chem Compute skeleton over legacy workflow architecture | plugin skeleton tests + VASP package tests + verifier + full pytest + mypy | old imports, old workflow/state-machine/service layout, artifact store, scheduler, remote runtime, CLI, and infrastructure coupling excluded | accepted | TASK-0014 |
 
 ## Class legend
 
@@ -64,4 +65,41 @@ Validation evidence:
 
 Remaining risk:
 Provider terms, current API limits, and dependency choices must be rechecked per adapter task before implementation or live network use.
+```
+
+## TASK-0014 Notes
+
+```text
+Legacy path:
+D:\SYSTEM\Desktop\codex-main\chemistry_programs\vasp_calculDFT\automation\integrations\base.py;
+D:\SYSTEM\Desktop\codex-main\chemistry_programs\vasp_calculDFT\automation\integrations\ase_bridge.py;
+D:\SYSTEM\Desktop\codex-main\chemistry_programs\vasp_calculDFT\automation\integrations\atomate2_bridge.py;
+D:\SYSTEM\Desktop\codex-main\chemistry_programs\vasp_calculDFT\automation\engine\calc_type_compiler.py; shallow scan of old engine/runtime modules.
+
+Behavior reused:
+No production code was reused. Legacy bridge and calculation-plan files informed the rejection of old workflow/runtime coupling and confirmed that future VASP expansion should consider ASE/atomate2-style adapters only behind Chem Compute contracts.
+
+Why it is valuable:
+The inspected files show useful future capability categories such as ASE geometry bridge behavior, atomate2 export mapping, and calculation-stage required file ordering.
+
+Alternatives compared:
+Existing Chem Compute core `CalculationEngine`, `PluginRegistry`, `MethodProfile`, `GateResult`, `Runner`, and `MaterializedInputBundle`; mature OSS candidates including pymatgen, ASE, custodian, atomate2, and jobflow; user-owned legacy VASP automation; narrow new skeleton.
+
+Selected option and reason:
+Implement a narrow no-real-compute VASP skeleton using current core contracts. This best fits TASK-0014 because it proves plugin wiring, method-profile validation, dry-run rendering, and runner delegation without adding dependencies, real compute, or old architecture.
+
+Rejected alternatives:
+Legacy workflow/state-machine/runtime architecture; legacy artifact store; legacy scheduler/remote runtime; old CLI surfaces; full pymatgen/ASE/custodian/atomate2 adoption in this slice.
+
+Why old architecture was not reused:
+It crosses package boundaries and duplicates core-owned artifact, runner, workflow, and runtime responsibilities. It also carries old import paths and service layout not allowed in the greenfield Research OS.
+
+New package/component:
+`chem_compute_vasp.VaspEngine`, `chem_compute_vasp.create_vasp_engine`, and `chem_compute_vasp.VASP_DRY_RUN_METHOD_PROFILE`.
+
+Validation evidence:
+`uv run pytest packages\chem_compute_vasp\tests\test_plugin_skeleton.py -q`; `uv run pytest packages\chem_compute_vasp -q`; `uv run python tools\verify_repo_contracts.py`; `uv run pytest`; `uv run mypy`.
+
+Remaining risk:
+Future real VASP rendering, parser, recovery, and workflow tasks still need per-feature OSS and legacy comparison before adding dependencies or migrating behavior.
 ```

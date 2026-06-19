@@ -107,3 +107,12 @@
 | TEST-0102 | TASK-0013 | `uv run mypy` | local Windows workspace | pass | none | Configured mypy run passed for 21 source files. |
 | TEST-0103 | TASK-0013 | `uv run pre-commit run --all-files` | local Windows workspace | fail then fixed | Ruff format hook reformatted one Python file | Re-ran hooks after formatting. |
 | TEST-0104 | TASK-0013 | `uv run pre-commit run --all-files` | local Windows workspace | pass | none | Structured files, text hygiene, ruff, ruff format, and repository contract hooks passed. |
+| TEST-0105 | TASK-0014 | `uv run pytest packages\chem_compute_vasp\tests\test_plugin_skeleton.py -q` | local Windows workspace | fail then fixed | Missing `VASP_DRY_RUN_METHOD_PROFILE`, `VaspEngine`, and `create_vasp_engine` exports during RED phase | Added VASP no-real-compute plugin skeleton and package exports. |
+| TEST-0106 | TASK-0014 | `uv run pytest packages\chem_compute_vasp\tests\test_plugin_skeleton.py -q` | local Windows workspace | pass | none | 3 plugin skeleton tests passed after implementation. |
+| TEST-0107 | TASK-0014 | `uv run pytest packages\chem_compute_vasp -q` | local Windows workspace | pass | none | 5 VASP package tests passed, including parser replay and plugin skeleton tests. |
+| TEST-0108 | TASK-0014 | `uv run python tools\verify_repo_contracts.py` | local Windows workspace | pass | none | Repository contracts verified after plugin skeleton implementation. |
+| TEST-0109 | TASK-0014 | `uv run pytest` | local Windows workspace | pass | none | Full package suite passed with 42 tests. |
+| TEST-0110 | TASK-0014 | `uv run mypy` | local Windows workspace | pass | none | Configured mypy run passed for 21 source files. |
+| TEST-0111 | TASK-0014 | `uv run pre-commit run --all-files` | local Windows workspace | fail then fixed | Ruff format hook reformatted one Python file | Re-ran VASP package tests after formatting; final pre-commit rerun pending. |
+| TEST-0112 | TASK-0014 | `uv run pytest packages\chem_compute_vasp -q` | local Windows workspace | pass | none | 5 VASP package tests passed after Ruff formatting. |
+| TEST-0113 | TASK-0014 | `uv run pre-commit run --all-files` | local Windows workspace | pass | none | Structured files, text hygiene, ruff, ruff format, and repository contract hooks passed after formatting. |
