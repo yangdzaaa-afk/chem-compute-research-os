@@ -41,6 +41,10 @@ uv run pre-commit run --all-files
 
 The hook set checks basic file hygiene, Ruff lint/format, and repository contract verification.
 
+## GitHub Security Workflows
+
+Dependabot runs for GitHub Actions and Python manifests. Dependency Review and CodeQL workflow files are present, but they are manual by default because this private repository currently does not have Dependency graph, GitHub Advanced Security, and code scanning enabled. After enabling those repository features, change the workflows back to PR/push/scheduled triggers.
+
 ## Agent Tools
 
 Recommended MCP/tool surface for this project:
