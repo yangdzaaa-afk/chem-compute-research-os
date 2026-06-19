@@ -26,3 +26,12 @@
 - Real compute: no
 - Validation: `uv lock --check`; `uv run pre-commit run --all-files`; `uv run python tools/verify_repo_contracts.py`; `uv run python -m compileall packages tools conftest.py`; `uv run pytest`; `uv run ruff check .`; `uv run mypy`; `docker compose config --quiet`
 - Follow-up: Keep `uv.lock` current for dependency changes and use `uv run pre-commit run --all-files` before substantial PRs.
+
+## TASK-0004 Register local legacy tool reference source
+
+- Status: completed
+- Operator: assistant
+- Summary: Added the user-owned local legacy source `D:\SYSTEM\Desktop\codex-main\chemistry_programs` to the existing legacy reuse policy and ledger as a read-only reference source for future inventory and behavior extraction.
+- Real compute: no
+- Validation: `uv run python tools/verify_repo_contracts.py`; `uv run pre-commit run --all-files`
+- Follow-up: Future tasks that inspect this source must classify inspected assets and update `LEGACY_REUSE_LEDGER.md`.

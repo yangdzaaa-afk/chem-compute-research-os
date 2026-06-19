@@ -5,6 +5,7 @@ This ledger records every meaningful reuse, adaptation, rejection, or behavioral
 | ID | Date | Legacy path | Candidate summary | Class | New target | Action | Tests/fixtures | Coupling removed | Status | PR/task |
 |---|---|---|---|---|---|---|---|---|---|---|
 | LR-0000 | 2026-06-20 | legacy repository inventory | Ledger created to govern reusable tool extraction from legacy code while rejecting legacy workflow architecture | policy | docs | created policy and ledger | repository contract verification | n/a | accepted | bootstrap |
+| LR-0001 | 2026-06-20 | `D:\SYSTEM\Desktop\codex-main\chemistry_programs` | Registered user-owned local legacy tool reference source for future inventory, behavior extraction, fixture migration, and reuse classification | source registration | docs / future package owners | documented source only; no code inspected or reused in this entry | none | no production dependency, imports, CLI, or architecture reused | accepted | TASK-0004 |
 
 ## Class legend
 

@@ -22,6 +22,16 @@ Legacy workflow frameworks, duplicated infrastructure, package names, import pat
 - **Adoption**: direct reuse with minimal changes. Adoption is allowed only for isolated, well-tested, non-architectural utilities.
 - **Reimplementation**: using the old tool as behavioral specification but writing new code against the new contracts.
 
+## Known local legacy sources
+
+The following user-owned local repository is an approved read-only reference source for legacy tool inventory and behavior extraction:
+
+| Source ID | Local path | Scope | Allowed use | Not allowed |
+|---|---|---|---|---|
+| LEGACY-SRC-0001 | `D:\SYSTEM\Desktop\codex-main\chemistry_programs` | Prior chemistry automation programs and implemented tools | Inspect, inventory, classify, extract behavior, migrate fixtures/test oracles, and adapt user-owned tool logic under the new package boundaries | Production dependency, legacy import path, legacy CLI preservation, wholesale workflow architecture copy |
+
+Before inspecting this source for an implementation task, record the inspected paths and candidate classification in `docs/execution/LEGACY_REUSE_LEDGER.md`.
+
 ## Reuse classification
 
 Each candidate from legacy code must be assigned one of these classes before implementation.
