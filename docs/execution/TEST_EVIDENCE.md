@@ -22,3 +22,5 @@
 | TEST-0017 | TASK-0003 | `docker compose config --quiet` | local Windows workspace | pass | none | Compose configuration parsed successfully. |
 | TEST-0018 | TASK-0003 | `uv run python -m compileall packages tools conftest.py` | local Windows workspace | pass | none | Syntax check passed after tooling script additions and Ruff formatting. |
 | TEST-0019 | TASK-0003 | `uv run python tools/check_structured_files.py ...` | local Windows workspace | pass | none | GitHub workflow, Dependabot, and dependency-review YAML parsed successfully. |
+| TEST-0020 | TASK-0003 | GitHub Actions `ci` on `main` | GitHub Actions | pass | none | Run `27838788635` succeeded for commit `d7bd15d`. |
+| TEST-0021 | TASK-0003 | GitHub Actions `dependency-review` on Dependabot PR | GitHub Actions private repository | not run by default | Dependency review is not supported until Dependency graph / GitHub Advanced Security is enabled for this private repository. | Converted dependency-review workflow to manual `workflow_dispatch` while preserving config for future enablement. |
