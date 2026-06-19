@@ -63,6 +63,7 @@ This registry is the single source of truth for implementation sequencing, task 
 | TASK-0014 | Add first engine plugin skeleton without real compute | assistant | completed | P5 | engine-plugin | no | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER, DUPLICATION_LEDGER | Added no-real-compute VASP plugin skeleton using core plugin, method profile, runner, bundle, and gate contracts. |
 | TASK-0015 | Add authorized no-op runner and compute ledger flow | assistant | completed | P6 | real-compute, ops, runner | no external compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, COMPUTE_RUN_REGISTRY, RISK_REGISTER, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER, DUPLICATION_LEDGER | Added local no-op runner flow with authorization and budget gates; no SSH, SLURM, VASP, Gaussian, MD, ML training, database, queue, or object-store writes. |
 | TASK-0016 | Add campaign dry-run orchestration and draft claim evidence binding | assistant | completed | P7 | campaign, knowledge-flow, evidence-governance | no external compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER, DUPLICATION_LEDGER, RISK_REGISTER | Added a campaign-owned dry-run orchestration receipt that uses core workflow, plugin, runner, evidence, and draft-claim contracts without real compute or knowledge-store writes. |
+| TASK-0017 | Add knowledge dry-run claim evidence projection | assistant | completed | P7 | knowledge-flow, evidence-governance | no external compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER, DUPLICATION_LEDGER, RISK_REGISTER | Added a knowledge-owned in-memory projection that binds a hypothesis, dry-run evidence, and draft claim using core contracts without creating a knowledge store or promoting scientific claims. |
 
 ## Completed Baseline
 
@@ -339,3 +340,39 @@ Verification:
 Risk gate:
 
 - Stop if the slice requires real compute, SSH, SLURM, network provider calls, database/object-store writes, queue consumers, accepted/external scientific claim eligibility, duplicated workflow engines, duplicated knowledge stores, or direct engine-specific command construction in campaign.
+
+### TASK-0017 Add knowledge dry-run claim evidence projection
+
+- `AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/04_PACKAGE_BOUNDARIES.md`
+- `docs/10_KNOWLEDGE_OS_CONTRACT.md`
+- `docs/12_VALIDATION_AND_GATE_CONTRACT.md`
+- `docs/15_TEST_AND_EVIDENCE_CONTRACT.md`
+- `docs/22_LEGACY_TOOL_REUSE_POLICY.md`
+- `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+- `docs/execution/COMPONENT_REGISTRY.md`
+- `docs/execution/INTERFACE_REGISTRY.md`
+- `docs/execution/LEGACY_REUSE_LEDGER.md`
+- `docs/execution/OSS_REUSE_LEDGER.md`
+- `docs/adr/ADR-0012-scientific-evidence-and-repair-governance.md`
+- `packages/chem_compute_knowledge/AGENTS.md`
+
+Completion standard:
+
+- `chem_compute_knowledge` exposes a dry-run projection API that creates an inspectable in-memory claim/evidence graph from a hypothesis reference, an `EvidenceRecord`, and a draft `Claim`.
+- The projection reuses existing core `DomainRef`, `EvidenceRecord`, `Claim`, `ClaimReleasePolicy`, and `GateResult` contracts, and returns an explicit claim-support gate.
+- Dry-run, fixture, parser-replay, remote-receipt, model-prediction, and background-only evidence cannot promote claims beyond draft or engineering validation in this projection.
+- No knowledge code imports campaign, engine packages, legacy packages, scripts, tools, examples, databases, object stores, vector stores, queues, or artifact stores.
+- OSS knowledge graph options and legacy hypothesis/claim graph alternatives are compared and recorded before selecting the implementation path.
+
+Verification:
+
+- Knowledge dry-run projection unit tests.
+- `uv run python tools/verify_repo_contracts.py`
+- `uv run pytest`
+- `uv run pre-commit run --all-files`
+
+Risk gate:
+
+- Stop if the slice requires real compute, SSH, SLURM, network provider calls, database/object-store/vector-store writes, queue consumers, accepted/external scientific claim eligibility, duplicated knowledge stores, duplicated provenance/evidence systems, or imports from campaign/engine/legacy packages.

@@ -116,7 +116,9 @@ def _build_workflow_graph(
         ),
         WorkflowNode(node_id="compute_run", task_ref=task_ref, depends_on=["render_engine_inputs"]),
         WorkflowNode(node_id="update_knowledge", task_ref=campaign_ref, depends_on=["compute_run"]),
-        WorkflowNode(node_id="claim_review", task_ref=draft_claim_ref, depends_on=["update_knowledge"]),
+        WorkflowNode(
+            node_id="claim_review", task_ref=draft_claim_ref, depends_on=["update_knowledge"]
+        ),
     ]
     edges = [
         WorkflowEdge(

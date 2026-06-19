@@ -143,3 +143,12 @@
 - Real compute: no external compute
 - Validation: `uv run pytest packages/chem_compute_campaign/tests/test_dry_run_orchestration.py -q`; `uv run pytest packages/chem_compute_campaign -q`; `uv run mypy`; `uv run python tools/verify_repo_contracts.py`; `uv run pytest`; `uv run pre-commit run --all-files`
 - Follow-up: Continue P7 with the next narrow provider, engine, or campaign expansion task; production campaign persistence, active learning, or real compute must be registered separately with reuse review and risk gates.
+
+## TASK-0017 Add knowledge dry-run claim evidence projection
+
+- Status: completed
+- Operator: assistant
+- Summary: Added `chem_compute_knowledge.KnowledgeProjectionNode`, `KnowledgeProjectionEdge`, `DryRunClaimEvidenceProjection`, and `build_dry_run_claim_evidence_projection`. The API projects a hypothesis, dry-run evidence record, draft claim, claim release policy, and claim-support gate into an inspectable in-memory graph without persistent knowledge storage or claim promotion.
+- Real compute: no external compute
+- Validation: `uv run pytest packages/chem_compute_knowledge/tests/test_claim_evidence_projection.py -q`; `uv run pytest packages/chem_compute_knowledge -q`; `uv run mypy`; `uv run python tools/verify_repo_contracts.py`; `uv run pytest`; `uv run pre-commit run --all-files`
+- Follow-up: Continue P7 with a narrow runnable vertical slice such as CLI orchestration or a second provider/engine expansion; persistent knowledge stores, retrieval, graph DB adapters, and accepted claim release remain separate gated tasks.

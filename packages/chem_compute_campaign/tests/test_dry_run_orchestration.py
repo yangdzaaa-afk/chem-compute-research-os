@@ -139,7 +139,9 @@ def test_campaign_dry_run_orchestrates_engine_noop_run_and_draft_claim(tmp_path)
         "update_knowledge",
         "claim_review",
     ]
-    assert [(edge.source_node_id, edge.target_node_id) for edge in receipt.workflow_graph.edges] == [
+    assert [
+        (edge.source_node_id, edge.target_node_id) for edge in receipt.workflow_graph.edges
+    ] == [
         ("hypothesis_refine", "render_engine_inputs"),
         ("render_engine_inputs", "compute_run"),
         ("compute_run", "update_knowledge"),
@@ -154,7 +156,8 @@ def test_campaign_dry_run_orchestrates_engine_noop_run_and_draft_claim(tmp_path)
         DomainRef(ref_id=receipt.run_receipt.artifact_receipts[0].artifact_id, ref_type="artifact")
     ]
     assert receipt.evidence_record.provenance_event_refs == [
-        DomainRef(ref_id=event.event_id, ref_type="provenance_event") for event in receipt.run_receipt.provenance_events
+        DomainRef(ref_id=event.event_id, ref_type="provenance_event")
+        for event in receipt.run_receipt.provenance_events
     ]
     assert "No real compute was executed." in receipt.evidence_record.limitations
     assert receipt.draft_claim.state == ClaimReleaseState.DRAFT
