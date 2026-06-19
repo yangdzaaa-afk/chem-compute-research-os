@@ -61,7 +61,7 @@ This registry is the single source of truth for implementation sequencing, task 
 | TASK-0012 | Add artifact and provenance dry-run vertical slice | assistant | completed | P3 | core-contracts, artifact-provenance | no | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER | Added dry-run evidence packet builder linking artifact receipts, provenance events, and engineering-only evidence without storage or event-system duplication. |
 | TASK-0013 | Add first parser fixture replay contract | assistant | completed | P4 | engine-plugin, evidence-governance | no | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, LEGACY_REUSE_LEDGER, OSS_REUSE_LEDGER | Added VASP OSZICAR fixture replay contract with parser-replay evidence capped at engineering validation. |
 | TASK-0014 | Add first engine plugin skeleton without real compute | assistant | completed | P5 | engine-plugin | no | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER, DUPLICATION_LEDGER | Added no-real-compute VASP plugin skeleton using core plugin, method profile, runner, bundle, and gate contracts. |
-| TASK-0015 | Add authorized no-op runner and compute ledger flow | unassigned | candidate | P6 | real-compute, ops, runner | no external compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, COMPUTE_RUN_REGISTRY, RISK_REGISTER | No SSH, SLURM, VASP, Gaussian, MD, ML training, or object-store writes. |
+| TASK-0015 | Add authorized no-op runner and compute ledger flow | assistant | completed | P6 | real-compute, ops, runner | no external compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, COMPUTE_RUN_REGISTRY, RISK_REGISTER, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER, DUPLICATION_LEDGER | Added local no-op runner flow with authorization and budget gates; no SSH, SLURM, VASP, Gaussian, MD, ML training, database, queue, or object-store writes. |
 
 ## Completed Baseline
 
@@ -262,3 +262,43 @@ Verification:
 Risk gate:
 
 - Stop if the skeleton requires real compute, hidden scientific defaults, production imports from legacy/tools/tests/examples, duplicated plugin/artifact/provenance/gate/runner systems, or accepted/external scientific claim eligibility.
+
+### TASK-0015 Add authorized no-op runner and compute ledger flow
+
+- `AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/02_ARCHITECTURE_INVARIANTS.md`
+- `docs/04_PACKAGE_BOUNDARIES.md`
+- `docs/08_ARTIFACT_PROVENANCE_CONTRACT.md`
+- `docs/12_VALIDATION_AND_GATE_CONTRACT.md`
+- `docs/14_REAL_COMPUTE_AUTHORIZATION.md`
+- `docs/15_TEST_AND_EVIDENCE_CONTRACT.md`
+- `docs/16_OBSERVABILITY_AND_OPERATIONS.md`
+- `docs/22_LEGACY_TOOL_REUSE_POLICY.md`
+- `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+- `docs/execution/COMPUTE_RUN_REGISTRY.md`
+- `docs/execution/COMPONENT_REGISTRY.md`
+- `docs/execution/INTERFACE_REGISTRY.md`
+- `docs/execution/RISK_REGISTER.md`
+- `docs/execution/LEGACY_REUSE_LEDGER.md`
+- `docs/execution/OSS_REUSE_LEDGER.md`
+- relevant core and ops package `AGENTS.md`
+- `docs/adr/ADR-0007-real-compute-allowed-with-authorization.md`
+
+Completion standard:
+
+- Core exposes a local no-op `Runner` implementation or helper flow that validates `ComputeAuthorization`, runner profile, plugin ID, command preview, and resource budget through `GateResult` before producing any run handle.
+- The no-op flow returns auditable run receipt data: `RunHandle`, observations, log artifact receipt metadata, provenance events, and a compute-run registry entry without executing external commands or writing to infrastructure.
+- Example authorization and `COMPUTE_RUN_REGISTRY.md` show how the no-op receipt is logged while clearly marking that no external compute or scientific result was produced.
+- Current Chem Compute contracts, maintained OSS/workflow options, and legacy runner infrastructure are compared and recorded; legacy runner/SSH/SLURM frameworks are not reused.
+
+Verification:
+
+- Core no-op runner unit tests.
+- `uv run python tools/verify_repo_contracts.py`
+- `uv run pytest`
+- `uv run pre-commit run --all-files`
+
+Risk gate:
+
+- Stop if the implementation requires SSH, SLURM, VASP, Gaussian, MD, ML training, database/object-store writes, queue consumers, secrets, non-local process execution, duplicated runner/artifact/provenance/approval systems, or any accepted/external scientific claim eligibility.

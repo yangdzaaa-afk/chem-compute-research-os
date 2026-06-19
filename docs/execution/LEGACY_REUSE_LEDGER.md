@@ -9,6 +9,7 @@ This ledger records every meaningful reuse, adaptation, rejection, or behavioral
 | LR-0002 | 2026-06-20 | `D:\SYSTEM\Desktop\codex-main\chemistry_programs` tracked files: `vasp_calculDFT/automation/literature/scholarly_query.py`; `vasp_calculDFT/automation/knowledge/materials_registry.py`; `cas_md_automation/src/cas_md_automation/builders/fetchers/provider_index.py`; `cas_md_automation/src/cas_md_automation/builders/fetchers/providers.py`; `gaussian_automation/src/gaussian_automation/modeling/providers/*`; `gaussian_automation/src/gaussian_automation/shared/literature_sources.py`; `gaussian_automation/src/gaussian_automation/shared/molecule_sources.py`; `machine_learning/providers/literature/*`; `machine_learning/providers/data/no_account_external_source_provider/provider.py` | Redacted provider/source candidate inventory for literature metadata, OA route metadata, structure databases, molecule databases, and identifier resolvers | C/D/E | `docs/execution/SOURCE_REGISTRY.md`; future `chem_compute_lit` / `chem_compute_knowledge` adapters | inventoried metadata only; no code copied; official APIs/SDKs preferred for future adapters; legacy workflow and infrastructure rejected | repository contract verification; pre-commit | old import paths, old CLIs, CAS/data-platform workflow, browser/fulltext route templates, remote runners, LLM providers, and secret-bearing infrastructure excluded | accepted | TASK-0010 |
 | LR-0003 | 2026-06-20 | `D:\SYSTEM\Desktop\codex-main\chemistry_programs\vasp_calculDFT\automation\parsers\oszicar_parser.py`; `D:\SYSTEM\Desktop\codex-main\chemistry_programs\vasp_calculDFT\automation\parsers\outcar_parser.py`; `D:\SYSTEM\Desktop\codex-main\chemistry_programs\vasp_calculDFT\automation\services\specialized_parser_fixture_contract_service.py`; `D:\SYSTEM\Desktop\codex-main\chemistry_programs\vasp_calculDFT\docs\cas_parser_fixture_policy.md` | VASP parser replay behavior for OSZICAR/OUTCAR energy rows and fixture contract policy | C/D/E | `packages/chem_compute_vasp`; `docs/execution/OSS_REUSE_LEDGER.md` | inspected parser behavior and fixture policy only; no code copied; old parser architecture rejected | parser replay tests + repo verifier + pre-commit | legacy parser architecture mixes parser helpers, analysis, fixture policy, and old service layout; production reuse limited to behavior reference and fixture cues | accepted | TASK-0013 |
 | LR-0004 | 2026-06-20 | `D:\SYSTEM\Desktop\codex-main\chemistry_programs\vasp_calculDFT\automation\integrations\base.py`; `D:\SYSTEM\Desktop\codex-main\chemistry_programs\vasp_calculDFT\automation\integrations\ase_bridge.py`; `D:\SYSTEM\Desktop\codex-main\chemistry_programs\vasp_calculDFT\automation\integrations\atomate2_bridge.py`; `D:\SYSTEM\Desktop\codex-main\chemistry_programs\vasp_calculDFT\automation\engine\calc_type_compiler.py`; legacy scan also surfaced old `automation/engine/artifact_store.py`, scheduler, remote runtime, workflow, and state-machine modules | VASP automation bridge and calculation-plan behavior relevant to a plugin skeleton, plus duplicate old runtime infrastructure | C/E | `packages/chem_compute_vasp`; `docs/execution/DUPLICATION_LEDGER.md` | used as behavior/reference and rejection evidence only; no code copied; selected narrow Chem Compute skeleton over legacy workflow architecture | plugin skeleton tests + VASP package tests + verifier + full pytest + mypy | old imports, old workflow/state-machine/service layout, artifact store, scheduler, remote runtime, CLI, and infrastructure coupling excluded | accepted | TASK-0014 |
+| LR-0005 | 2026-06-20 | `D:\SYSTEM\Desktop\codex-main\chemistry_programs\vasp_calculDFT\automation\infrastructure\remote_command_runtime.py`; `D:\SYSTEM\Desktop\codex-main\chemistry_programs\vasp_calculDFT\automation\engine\scheduler_adapter.py`; `D:\SYSTEM\Desktop\codex-main\chemistry_programs\cas_md_automation\src\cas_md_automation\workflow\execution_authorization.py`; `D:\SYSTEM\Desktop\codex-main\chemistry_programs\cas_md_automation\src\cas_md_automation\remote\slurm.py` | Legacy authorization, SSH, SLURM, scheduler, and remote command readiness behavior relevant to runner governance | C/E | `packages/chem_compute_core`; `docs/execution/DUPLICATION_LEDGER.md` | used as behavior/reference and rejection evidence only; no code copied; selected narrow local no-op runner over legacy remote runtime architecture | no-op runner tests + core tests + mypy | old package imports, script dependencies, SSH subprocess execution, SLURM submission/cancel logic, remote profile secrets/hosts, legacy schemas, old CLI/service layout, and duplicated runner framework excluded | accepted | TASK-0015 |
 
 ## Class legend
 
@@ -102,4 +103,41 @@ Validation evidence:
 
 Remaining risk:
 Future real VASP rendering, parser, recovery, and workflow tasks still need per-feature OSS and legacy comparison before adding dependencies or migrating behavior.
+```
+
+## TASK-0015 Notes
+
+```text
+Legacy path:
+D:\SYSTEM\Desktop\codex-main\chemistry_programs\vasp_calculDFT\automation\infrastructure\remote_command_runtime.py;
+D:\SYSTEM\Desktop\codex-main\chemistry_programs\vasp_calculDFT\automation\engine\scheduler_adapter.py;
+D:\SYSTEM\Desktop\codex-main\chemistry_programs\cas_md_automation\src\cas_md_automation\workflow\execution_authorization.py;
+D:\SYSTEM\Desktop\codex-main\chemistry_programs\cas_md_automation\src\cas_md_automation\remote\slurm.py.
+
+Behavior reused:
+No production code was reused. Legacy files informed the need for explicit authorization, resource envelope checks, command readiness, and audit receipts, while confirming that SSH/SLURM/subprocess runtime code must not be ported into this no-op slice.
+
+Why it is valuable:
+The inspected files demonstrate real operational concerns for future runner adapters: authorization decisions, idempotency/readiness, scheduler job IDs, status/accounting, remote profile safety, and secret redaction.
+
+Alternatives compared:
+Existing Chem Compute core `Runner`, `ComputeAuthorization`, `GateResult`, artifact/provenance contracts; OSS workflow/runner systems such as Prefect, Dagster, Temporal, FireWorks, and AiiDA; user-owned legacy SSH/SLURM runners; narrow internal no-op runner.
+
+Selected option and reason:
+Implement a narrow local no-op runner flow in `chem_compute_core`. This proves authorization, budget gating, provenance, receipt, and registry wiring without introducing an orchestration service, remote execution path, or legacy runtime coupling.
+
+Rejected alternatives:
+Legacy remote command runtime, SLURM adapters, profile services, old scripts, old CLI/service architecture, Prefect/Dagster/Temporal/FireWorks/AiiDA dependencies for this slice.
+
+Why old architecture was not reused:
+It relies on old package paths, scripts, SSH subprocess calls, scheduler commands, profile configuration, and duplicated runner/runtime responsibilities now owned by `chem_compute_core` contracts and future ops adapters.
+
+New package/component:
+`chem_compute_core.noop_runner.NoOpRunner`, `execute_authorized_no_op_run`, `NoOpRunReceipt`, and `ComputeRunRegistryEntry`.
+
+Validation evidence:
+`uv run pytest packages\chem_compute_core\tests\test_noop_runner.py -q`; `uv run pytest packages\chem_compute_core -q`; `uv run mypy`.
+
+Remaining risk:
+Future real SSH, SLURM, local process, object-store, database, or queue adapters still need explicit compute authorization, per-adapter reuse review, secret handling, and real-compute ledger entries.
 ```

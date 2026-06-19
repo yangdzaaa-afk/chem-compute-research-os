@@ -116,3 +116,14 @@
 | TEST-0111 | TASK-0014 | `uv run pre-commit run --all-files` | local Windows workspace | fail then fixed | Ruff format hook reformatted one Python file | Re-ran VASP package tests after formatting; final pre-commit rerun pending. |
 | TEST-0112 | TASK-0014 | `uv run pytest packages\chem_compute_vasp -q` | local Windows workspace | pass | none | 5 VASP package tests passed after Ruff formatting. |
 | TEST-0113 | TASK-0014 | `uv run pre-commit run --all-files` | local Windows workspace | pass | none | Structured files, text hygiene, ruff, ruff format, and repository contract hooks passed after formatting. |
+| TEST-0114 | TASK-0015 | `uv run pytest packages\chem_compute_core\tests\test_noop_runner.py -q` | local Windows workspace | fail then fixed | Missing `chem_compute_core.noop_runner` during RED phase | Added core no-op runner flow and runtime authorization resource fields. |
+| TEST-0115 | TASK-0015 | `uv run pytest packages\chem_compute_core\tests\test_noop_runner.py -q` | local Windows workspace | pass | none | 2 no-op runner tests passed after implementation. |
+| TEST-0116 | TASK-0015 | `uv run pytest packages\chem_compute_core -q` | local Windows workspace | pass | none | 29 core tests passed after no-op runner implementation. |
+| TEST-0117 | TASK-0015 | `uv run mypy` | local Windows workspace | pass | none | Configured mypy run passed for 22 source files. |
+| TEST-0118 | TASK-0015 | `uv run python tools\verify_repo_contracts.py` | local Windows workspace | pass | none | Repository contracts verified after no-op runner, authorization example, compute registry, and ledger updates. |
+| TEST-0119 | TASK-0015 | `uv run pytest` | local Windows workspace | pass | none | Full package suite passed with 44 tests. |
+| TEST-0120 | TASK-0015 | `uv run pre-commit run --all-files` | local Windows workspace | fail then fixed | Ruff check hook inserted a missing import-group blank line in an existing VASP plugin skeleton test | Re-ran affected tests and pre-commit after Ruff fix. |
+| TEST-0121 | TASK-0015 | `uv run pytest packages\chem_compute_core -q` | local Windows workspace | pass | none | 29 core tests passed after Ruff fix. |
+| TEST-0122 | TASK-0015 | `uv run pytest packages\chem_compute_vasp\tests\test_plugin_skeleton.py -q` | local Windows workspace | pass | none | 3 VASP plugin skeleton tests passed after Ruff fix to that file. |
+| TEST-0123 | TASK-0015 | `uv run pre-commit run --all-files` | local Windows workspace | pass | none | Structured files, text hygiene, ruff, ruff format, and repository contract hooks passed after Ruff fix. |
+| TEST-0124 | TASK-0015 | `uv run pre-commit run --all-files` | local Windows workspace | pass | none | Structured files, text hygiene, ruff, ruff format, and repository contract hooks passed after final task completion ledger updates. |

@@ -125,3 +125,12 @@
 - Real compute: no
 - Validation: `uv run pytest packages/chem_compute_vasp/tests/test_plugin_skeleton.py -q`; `uv run pytest packages/chem_compute_vasp -q`; `uv run python tools/verify_repo_contracts.py`; `uv run pytest`; `uv run mypy`; `uv run pre-commit run --all-files`
 - Follow-up: Start TASK-0015 to add an authorized no-op runner and compute ledger flow without external infrastructure.
+
+## TASK-0015 Add authorized no-op runner and compute ledger flow
+
+- Status: completed
+- Operator: assistant
+- Summary: Added `chem_compute_core.noop_runner.NoOpRunner`, `execute_authorized_no_op_run`, `NoOpRunReceipt`, and `ComputeRunRegistryEntry`. The flow validates `ComputeAuthorization`, plugin ID, runner profile, command preview, and resource budget through `GateResult`, emits a no-op run handle, observations, log artifact receipt metadata, provenance events, and a compute-run registry row without external execution.
+- Real compute: no external compute
+- Validation: `uv run pytest packages/chem_compute_core/tests/test_noop_runner.py -q`; `uv run pytest packages/chem_compute_core -q`; `uv run mypy`; `uv run python tools/verify_repo_contracts.py`; `uv run pytest`; `uv run pre-commit run --all-files`
+- Follow-up: Start the next P7 candidate by choosing a narrow real provider, engine, or campaign expansion task and adding its required reading pack before implementation.

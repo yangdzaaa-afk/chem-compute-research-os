@@ -590,6 +590,10 @@ class ComputeAuthorization(BaseModel):
     max_walltime_minutes: int
     expires_at: datetime
     allowed_commands: list[str] = Field(default_factory=list)
+    max_nodes: int = 0
+    max_cpus: int = 0
+    max_gpus: int = 0
+    max_storage_gb: float = 0.0
     stop_conditions: list[str] = Field(default_factory=list)
 
     def ref(self) -> DomainRef:

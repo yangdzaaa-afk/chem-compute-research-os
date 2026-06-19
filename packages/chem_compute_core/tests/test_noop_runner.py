@@ -1,0 +1,94 @@
+from datetime import UTC, datetime, timedelta
+
+from chem_compute_core.contracts import (
+    ArtifactRole,
+    ComputeAuthorization,
+    GateStatus,
+    MaterializedInputBundle,
+    ProvenanceEventKind,
+    RunStatus,
+)
+from chem_compute_core.noop_runner import NoOpRunner, execute_authorized_no_op_run
+
+
+def _authorization(
+    *,
+    allowed_runner_profiles: list[str] | None = None,
+    allowed_commands: list[str] | None = None,
+) -> ComputeAuthorization:
+    return ComputeAuthorization(
+        authorization_id="auth.noop.task-0015",
+        operator="assistant",
+        purpose="Validate local no-op runner ledger flow without external compute.",
+        allowed_plugins=["vasp.default"],
+        allowed_runner_profiles=allowed_runner_profiles or ["local.noop"],
+        allowed_commands=allowed_commands or ["noop:render-and-complete"],
+        max_walltime_minutes=5,
+        max_nodes=0,
+        max_cpus=0,
+        max_gpus=0,
+        max_storage_gb=0,
+        expires_at=datetime.now(UTC) + timedelta(days=1),
+        stop_conditions=["any external command requested"],
+    )
+
+
+def _bundle(tmp_path) -> MaterializedInputBundle:
+    return MaterializedInputBundle(
+        task_id="task.vasp.dry_run",
+        workdir=tmp_path,
+        command_preview=["noop:render-and-complete"],
+    )
+
+
+def test_authorized_noop_runner_emits_auditable_receipt_without_side_effects(tmp_path) -> None:
+    runner = NoOpRunner(profile_id="local.noop", plugin_id="vasp.default")
+    receipt = execute_authorized_no_op_run(
+        bundle=_bundle(tmp_path),
+        authorization=_authorization(),
+        runner=runner,
+    )
+
+    assert receipt.authorization_gate.status == GateStatus.PASS
+    assert receipt.resource_budget_gate.status == GateStatus.PASS
+    assert receipt.handle.run_id == "run.noop.task.vasp.dry_run.local.noop"
+    assert receipt.handle.runner_profile_id == "local.noop"
+    assert receipt.submitted_observation.status == RunStatus.SUBMITTED
+    assert receipt.completed_observation.status == RunStatus.SUCCEEDED
+    assert receipt.artifact_receipts[0].role == ArtifactRole.LOG
+    assert receipt.artifact_receipts[0].producing_run_id == receipt.handle.run_id
+    assert receipt.artifact_receipts[0].uri.startswith("memory://")
+    assert len(receipt.artifact_receipts[0].sha256) == 64
+    assert [event.kind for event in receipt.provenance_events] == [
+        ProvenanceEventKind.RUN_AUTHORIZED,
+        ProvenanceEventKind.RUN_SUBMITTED,
+        ProvenanceEventKind.RUN_OBSERVED,
+        ProvenanceEventKind.RUN_COMPLETED,
+        ProvenanceEventKind.ARTIFACT_REGISTERED,
+    ]
+    assert all(event.authorization_ref.ref_id == "auth.noop.task-0015" for event in receipt.provenance_events)
+    assert receipt.registry_entry.run_id == receipt.handle.run_id
+    assert receipt.registry_entry.status == RunStatus.SUCCEEDED
+    assert receipt.registry_entry.artifact_ids == [receipt.artifact_receipts[0].artifact_id]
+    assert "No external compute" in receipt.registry_entry.notes
+    assert receipt.registry_entry.to_markdown_row().startswith(
+        "| run.noop.task.vasp.dry_run.local.noop | auth.noop.task-0015 |"
+    )
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_noop_runner_rejects_unauthorized_profile_and_command(tmp_path) -> None:
+    runner = NoOpRunner(profile_id="local.noop", plugin_id="vasp.default")
+    profile_gate = runner.validate_authorization(
+        bundle=_bundle(tmp_path),
+        authorization=_authorization(allowed_runner_profiles=["local.other"]),
+    )
+    command_gate = runner.validate_authorization(
+        bundle=_bundle(tmp_path),
+        authorization=_authorization(allowed_commands=["noop:other-command"]),
+    )
+
+    assert profile_gate.status == GateStatus.FAIL
+    assert "runner_profile_not_authorized" in profile_gate.blockers
+    assert command_gate.status == GateStatus.FAIL
+    assert "command_not_authorized" in command_gate.blockers
