@@ -2,6 +2,8 @@
 
 Old code is not merely background reading. The legacy repositories contain many tools that should be reused when valuable. However, the old workflow architecture, package graph, import paths, CLIs, and duplicated infrastructure must not be carried forward.
 
+Legacy code is a candidate source, not an automatic preference. If a maintained open-source package, official API/SDK, existing Chem Compute abstraction, or narrow new implementation is better for production correctness, maintenance, security, scientific traceability, and architecture fit, choose that path and record why.
+
 Before editing, read:
 
 1. `AGENTS.md`
@@ -9,7 +11,9 @@ Before editing, read:
 3. `docs/execution/LEGACY_REUSE_LEDGER.md`
 4. `docs/execution/COMPONENT_REGISTRY.md`
 5. `docs/execution/INTERFACE_REGISTRY.md`
-6. `docs/adr/ADR-0009-legacy-tool-reuse-without-legacy-architecture.md`
+6. `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+7. `docs/execution/OSS_REUSE_LEDGER.md`
+8. `docs/adr/ADR-0009-legacy-tool-reuse-without-legacy-architecture.md`
 
 Allowed actions:
 
@@ -19,6 +23,7 @@ Allowed actions:
 - adapt parsers, builders, validators, recovery rules, and fixtures
 - reimplement valuable behavior against new contracts
 - migrate golden tests and known failure cases
+- reject legacy code when a better current implementation path exists
 
 Forbidden actions:
 
@@ -37,9 +42,18 @@ For every candidate, classify it:
 - D: test oracle or fixture only
 - E: reject as legacy architecture or duplicated infrastructure
 
+Before choosing, compare:
+
+- existing Chem Compute abstraction
+- official API/SDK or standard
+- maintained open-source package
+- user-owned legacy implementation/configuration
+- narrow new implementation
+
 Every PR using legacy material must update:
 
 - `docs/execution/LEGACY_REUSE_LEDGER.md`
+- `docs/execution/OSS_REUSE_LEDGER.md` when external or official alternatives were compared
 - `docs/execution/TASK_LOG.md`
 - `docs/execution/PR_LEDGER.md`
 - `docs/execution/TEST_EVIDENCE.md`
@@ -50,6 +64,8 @@ Report:
 ```text
 Legacy paths inspected:
 Legacy tools reused:
+Alternatives compared:
+Selected option and reason:
 Reuse classification:
 New target package:
 Old coupling removed:

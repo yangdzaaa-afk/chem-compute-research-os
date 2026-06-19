@@ -53,3 +53,12 @@
 - Real compute: no
 - Validation: `uv run pytest packages/chem_compute_core/tests/test_scientific_governance_models.py -q`; `uv run pytest packages/chem_compute_core/tests/test_repo_contract_verifier.py -q`; `uv run pytest packages/chem_compute_core -q`; `uv run pytest`; `uv run python tools/verify_repo_contracts.py`; `uv run ruff check .`; `uv run mypy`; `uv lock --check`; `uv run python -m compileall packages tools conftest.py`; `uv run pre-commit run --all-files`
 - Follow-up: Future engine/literature/model implementations must classify evidence level and claim eligibility before any claim release or capability promotion.
+
+## TASK-0007 Clarify best-option reuse policy for legacy and external sources
+
+- Status: completed
+- Operator: assistant
+- Summary: Updated legacy reuse, open-source reuse, Codex execution, AGENTS, prompts, and legacy reuse templates so old project tools/configurations are compared as candidate sources rather than automatically preferred. Future tasks must choose the best production implementation path among current Chem Compute abstractions, official APIs/SDKs, maintained open-source projects, legacy code, and narrow new implementation.
+- Real compute: no
+- Validation: `uv run python tools/verify_repo_contracts.py`; `uv run pre-commit run --all-files`
+- Follow-up: Future legacy inventory should record alternatives compared, selected option, and rejected alternatives before migration.

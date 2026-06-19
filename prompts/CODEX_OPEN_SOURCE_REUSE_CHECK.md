@@ -16,11 +16,12 @@ Task:
 2. Search the web for mature open-source implementations, official libraries, and maintained scientific packages.
 3. Check licenses and maintenance status.
 4. Compare options against Chem Compute package boundaries.
-5. Prefer dependency, optional dependency, or adapter reuse over from-scratch implementation.
-6. Reject options that impose incompatible architecture, unknown license, or poor provenance.
-7. Update `OSS_REUSE_LEDGER.md`.
-8. If adding a dependency, update `EXTERNAL_DEPENDENCY_REGISTRY.md` and the appropriate `pyproject.toml`.
-9. If copying code, update notices and add an ADR or explicit task authorization.
+5. If user-owned legacy code exists for the same feature, compare it against official/open-source/current-repo/new implementation options.
+6. Prefer dependency, optional dependency, or adapter reuse over from-scratch implementation when it is the best production path.
+7. Reject options that impose incompatible architecture, unknown license, poor provenance, weak maintenance, unsafe secret handling, or worse scientific traceability than another option.
+8. Update `OSS_REUSE_LEDGER.md`.
+9. If adding a dependency, update `EXTERNAL_DEPENDENCY_REGISTRY.md` and the appropriate `pyproject.toml`.
+10. If copying code, update notices and add an ADR or explicit task authorization.
 
 PR report must include:
 
@@ -28,7 +29,9 @@ PR report must include:
 Open-source reuse check performed:
 Search terms:
 Projects considered:
+Legacy alternatives considered:
 Selected option:
+Selected option reason:
 Reuse mode:
 License evidence:
 Dependency registry updated:

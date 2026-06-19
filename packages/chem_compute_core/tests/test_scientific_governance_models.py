@@ -163,7 +163,9 @@ def test_repair_attempt_requires_diff_rollback_and_validation_for_promotion() ->
         rollback_plan=rollback,
         post_repair_validation_level=ValidationLevel.FIXTURE_REPLAY,
         validation_commands=["uv run pytest packages/chem_compute_vasp -q"],
-        validation_evidence_refs=[DomainRef(ref_id="evd.fixture-replay", ref_type="evidence_record")],
+        validation_evidence_refs=[
+            DomainRef(ref_id="evd.fixture-replay", ref_type="evidence_record")
+        ],
         promotion=promotion,
     )
 

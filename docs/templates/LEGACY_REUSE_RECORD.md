@@ -15,6 +15,20 @@ LR-XXXX
 
 What useful behavior, tool, fixture, parser, validator, recovery rule, scientific heuristic, or data asset is being reused?
 
+## Alternatives compared
+
+- Existing Chem Compute abstraction:
+- Official API/SDK or standard:
+- Maintained open-source option:
+- Legacy implementation/configuration:
+- Narrow new implementation:
+
+## Selected option
+
+- Selected path:
+- Reason:
+- Rejected alternatives and reasons:
+
 ## Classification
 
 Choose one:

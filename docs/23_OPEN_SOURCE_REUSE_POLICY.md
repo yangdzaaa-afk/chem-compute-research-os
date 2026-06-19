@@ -48,6 +48,8 @@ The search must cover at least:
 
 Search terms must be recorded in `docs/execution/OSS_REUSE_LEDGER.md`.
 
+When a user-owned legacy implementation exists, it is evaluated as one candidate, not as the default winner. If the official SDK/API or a mature open-source package is safer, better maintained, scientifically clearer, or easier to integrate under Chem Compute contracts, prefer that option and record why the legacy path was not selected.
+
 ## Allowed reuse modes
 
 Codex may use open-source work in one of these modes:
@@ -200,3 +202,5 @@ The preferred outcome is usually:
 1. use a maintained open-source library for commodity or standard functionality;
 2. port user-owned legacy domain logic only where it encodes project-specific scientific decisions;
 3. implement new code only for Chem Compute-specific orchestration, provenance, policy, or Research OS behavior.
+
+For any capability found in both legacy code and external projects, the PR must state the selected option and the rejected alternatives. The decision should optimize for the best production implementation, not for minimizing migration effort.

@@ -8,9 +8,11 @@ Reuse does not mean preserving the legacy architecture. The legacy repositories 
 
 ## Core rule
 
-Reusable legacy tools may be migrated into the new architecture only after they are classified, assigned to the correct package, decoupled from legacy paths, tested, and recorded in the legacy reuse ledger.
+Reusable legacy tools may be migrated into the new architecture only after they are classified, compared against better current options, assigned to the correct package, decoupled from legacy paths, tested, and recorded in the legacy reuse ledger.
 
 Legacy workflow frameworks, duplicated infrastructure, package names, import paths, and CLIs must not be carried forward.
+
+Legacy existence is not a preference signal. A tool, configuration, endpoint list, API adapter, parser, fixture, or workflow from the old repository is a candidate implementation source. It must compete against mature open-source packages, official APIs/SDKs, standards, and a small new implementation under the current architecture. Choose the best option for correctness, maintainability, license/security posture, scientific traceability, and production fit.
 
 ## Definitions
 
@@ -31,6 +33,30 @@ The following user-owned local repository is an approved read-only reference sou
 | LEGACY-SRC-0001 | `D:\SYSTEM\Desktop\codex-main\chemistry_programs` | Prior chemistry automation programs and implemented tools | Inspect, inventory, classify, extract behavior, migrate fixtures/test oracles, and adapt user-owned tool logic under the new package boundaries | Production dependency, legacy import path, legacy CLI preservation, wholesale workflow architecture copy |
 
 Before inspecting this source for an implementation task, record the inspected paths and candidate classification in `docs/execution/LEGACY_REUSE_LEDGER.md`.
+
+When this source contains configured literature sources, structure providers, API clients, credentials, endpoints, or reusable local tools, Codex may inventory and compare them. Codex must not copy secrets, hard-code old endpoints as authority, or assume the old configured source is the best integration path.
+
+## Best-option selection rule
+
+For every non-trivial capability where legacy code is relevant, Codex must compare at least these options before implementation:
+
+1. existing new-repository core/package abstractions;
+2. mature maintained open-source libraries or official SDKs/APIs;
+3. user-owned legacy implementation or configuration;
+4. a small new implementation that follows current Chem Compute contracts.
+
+Selection criteria:
+
+- scientific correctness and explicit method/evidence traceability;
+- compatibility with package boundaries and core contracts;
+- license and redistribution safety;
+- maintenance activity and documentation quality;
+- security posture, including secret handling and network behavior;
+- testability with dry-run, fixture, parser replay, or mocked provider responses;
+- dependency and deployment impact;
+- ability to preserve provenance, artifact receipts, gates, and claim eligibility.
+
+If a mature open-source or official provider path is better than the legacy implementation, prefer it. If the legacy implementation contains project-specific scientific behavior that public packages do not capture, extract that behavior under the new contracts. If neither is suitable, implement narrowly and record the rejection reasons.
 
 ## Reuse classification
 
@@ -80,15 +106,17 @@ Do not reuse as production architecture:
 For every non-trivial legacy tool reuse, Codex must:
 
 1. Identify the legacy path and summarize the useful behavior.
-2. Classify the candidate as A, B, C, D, or E.
-3. Select the new target package and component owner.
-4. Check existing new-core abstractions before adding anything.
-5. Remove legacy imports, package names, CLI assumptions, absolute paths, environment assumptions, and hidden global state.
-6. Convert behavior to the correct new interface.
-7. Add or migrate tests, including at least one golden fixture or behavioral assertion when possible.
-8. Update `docs/execution/LEGACY_REUSE_LEDGER.md`.
-9. Update `docs/execution/COMPONENT_REGISTRY.md` or `INTERFACE_REGISTRY.md` if a new public component or interface appears.
-10. Update `docs/execution/DUPLICATION_LEDGER.md` if a rejected duplicate was found.
+2. Identify OSS/official/current-repo alternatives and compare them using the best-option selection rule.
+3. Classify the candidate as A, B, C, D, or E.
+4. Select the new target package and component owner.
+5. Check existing new-core abstractions before adding anything.
+6. Remove legacy imports, package names, CLI assumptions, absolute paths, environment assumptions, secrets, and hidden global state.
+7. Convert behavior to the correct new interface.
+8. Add or migrate tests, including at least one golden fixture or behavioral assertion when possible.
+9. Update `docs/execution/LEGACY_REUSE_LEDGER.md`.
+10. Update `docs/execution/OSS_REUSE_LEDGER.md` when a third-party or official alternative was compared.
+11. Update `docs/execution/COMPONENT_REGISTRY.md` or `INTERFACE_REGISTRY.md` if a new public component or interface appears.
+12. Update `docs/execution/DUPLICATION_LEDGER.md` if a rejected duplicate was found.
 
 ## Production import rule
 
@@ -131,6 +159,8 @@ Every PR that uses legacy material must include:
 ```text
 Legacy paths inspected:
 Legacy tools reused:
+Alternatives compared:
+Selected option and reason:
 Reuse classification:
 New target package:
 Old coupling removed:
@@ -144,6 +174,7 @@ Ledger updates:
 Reject these patterns immediately:
 
 - importing a legacy package to save time
+- copying a legacy tool or configured provider because it already exists without comparing better current options
 - recreating a legacy package tree under `packages/`
 - preserving old CLI names because tests are easier that way
 - building an engine-local artifact store because old code had one
@@ -154,4 +185,4 @@ Reject these patterns immediately:
 
 ## Final authority
 
-When old code and new architecture disagree, the new architecture wins. When old code contains validated scientific behavior, migrate the behavior into the new architecture and record the migration.
+When old code and new architecture disagree, the new architecture wins. When old code and a better maintained official/open-source/current implementation disagree, choose the better implementation path and record why. When old code contains validated scientific behavior that is still superior or uniquely project-specific, migrate that behavior into the new architecture and record the migration.

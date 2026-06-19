@@ -21,6 +21,9 @@ This ledger records every meaningful reuse, adaptation, rejection, or behavioral
 Legacy path:
 Behavior reused:
 Why it is valuable:
+Alternatives compared:
+Selected option and reason:
+Rejected alternatives:
 Why old architecture was not reused:
 New package/component:
 Validation evidence:

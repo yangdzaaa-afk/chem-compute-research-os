@@ -6,7 +6,7 @@ This repository is a greenfield monorepo for a fully automated computational che
 
 The repository is intentionally incompatible with legacy import paths and legacy CLIs. Do not preserve old names unless an explicitly approved task adds a one-off import bridge for data migration tooling.
 
-The legacy repositories contain many valuable tools. Codex may inspect, extract, adapt, and reuse user-owned legacy tools, but must not import legacy packages as production dependencies or preserve legacy workflow architecture. Read `docs/22_LEGACY_TOOL_REUSE_POLICY.md` before any task that touches old code.
+The legacy repositories contain many valuable tools. Codex may inspect, extract, adapt, and reuse user-owned legacy tools, but must not import legacy packages as production dependencies or preserve legacy workflow architecture. Legacy code is a candidate source, not an automatic preference. When mature open-source, official APIs/SDKs, existing Chem Compute abstractions, or a narrow new implementation are better for production correctness, maintenance, security, scientific traceability, and architecture fit, choose the better path and record the decision. Read `docs/22_LEGACY_TOOL_REUSE_POLICY.md` before any task that touches old code.
 
 ## Required reading order for non-trivial work
 
@@ -34,6 +34,7 @@ The legacy repositories contain many valuable tools. Codex may inspect, extract,
 10. Every completed PR must update the execution ledgers.
 11. Any reuse of legacy tools must be recorded in `docs/execution/LEGACY_REUSE_LEDGER.md`.
 12. Before implementing any non-trivial feature, search for mature open-source implementations and record the decision in `docs/execution/OSS_REUSE_LEDGER.md`.
+13. If a capability exists in old code, compare it against official/open-source/current-repo alternatives and choose the best implementation path; do not copy legacy code merely because it exists.
 
 ## Scientific workflow rules
 
@@ -65,10 +66,11 @@ For every task:
 2. Search for existing internal abstractions before adding new ones.
 3. Search for mature open-source implementations before building non-trivial functionality from scratch.
 4. Check license, maintenance, architecture fit, and dependency impact before reuse.
-5. Update code and docs together.
-4. Run the smallest meaningful validation first, then broader validation.
-6. Update `docs/execution/TASK_LOG.md`, `PR_LEDGER.md`, `TEST_EVIDENCE.md`, `OSS_REUSE_LEDGER.md` when applicable, and any affected registry.
-7. In the final PR report, list changed files, compatibility impact, validation commands, failures, risks, open-source reuse decision, and next recommended task.
+5. If legacy implementations or configurations exist, compare them with official/open-source/current-repo alternatives and select the best production path.
+6. Update code and docs together.
+7. Run the smallest meaningful validation first, then broader validation.
+8. Update `docs/execution/TASK_LOG.md`, `PR_LEDGER.md`, `TEST_EVIDENCE.md`, `OSS_REUSE_LEDGER.md` when applicable, and any affected registry.
+9. In the final PR report, list changed files, compatibility impact, validation commands, failures, risks, open-source reuse decision, legacy alternatives considered, selected option, and next recommended task.
 
 ## Duplication ban
 

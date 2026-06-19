@@ -58,3 +58,6 @@
 | TEST-0053 | TASK-0006 | `uv run pre-commit run --all-files` | local Windows workspace | fail then fixed | Ruff format hook reformatted Python files | Re-ran after formatting; hooks passed. |
 | TEST-0054 | TASK-0006 | `uv run pre-commit run --all-files` | local Windows workspace | pass | none | Structured files, text hygiene, ruff, ruff format, and repository contract hooks passed. |
 | TEST-0055 | TASK-0006 | `uv run pytest packages/chem_compute_core -q`; `uv run python tools/verify_repo_contracts.py`; `uv run ruff check .`; `uv run mypy` | local Windows workspace | pass | none | Final post-format verification passed. |
+| TEST-0056 | TASK-0007 | `uv run python tools/verify_repo_contracts.py` | local Windows workspace | pass | none | Repository contracts verified after policy-only reuse governance update. |
+| TEST-0057 | TASK-0007 | `uv run pre-commit run --all-files` | local Windows workspace | fail then fixed | Ruff format hook reformatted one Python test file | Re-ran after formatting; hooks passed. |
+| TEST-0058 | TASK-0007 | `uv run pre-commit run --all-files` | local Windows workspace | pass | none | Structured files, text hygiene, ruff, ruff format, and repository contract hooks passed after formatting. |

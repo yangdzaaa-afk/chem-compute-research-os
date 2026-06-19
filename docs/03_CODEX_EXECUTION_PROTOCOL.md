@@ -14,9 +14,10 @@ For every substantial task, Codex must:
 4. Search `docs/execution/COMPONENT_REGISTRY.md` and `INTERFACE_REGISTRY.md` before adding abstractions.
 5. If old code is relevant, read `docs/22_LEGACY_TOOL_REUSE_POLICY.md` and `docs/execution/LEGACY_REUSE_LEDGER.md`.
 6. Before implementing non-trivial functionality, read `docs/23_OPEN_SOURCE_REUSE_POLICY.md` and perform an open-source reuse check.
-7. Check ADRs for prior decisions.
-8. Determine whether real compute is involved.
-9. Identify ledgers that must be updated.
+7. If legacy code and open-source/official/current options all exist, compare them and choose the best production implementation path.
+8. Check ADRs for prior decisions.
+9. Determine whether real compute is involved.
+10. Identify ledgers that must be updated.
 
 ## Implementation discipline
 
@@ -29,6 +30,8 @@ For every substantial task, Codex must:
 - Reuse mature open-source implementations when they are licensed, maintained, scientifically appropriate, and compatible with the target architecture.
 - Prefer dependency, optional dependency, adapter, or behavior-reference reuse over from-scratch implementation.
 - Reuse legacy tools only by extraction, adaptation, adoption, fixture migration, or behavioral reimplementation under the new package boundaries.
+- Do not treat old project code as automatically preferred. It is a candidate source that must be compared against official APIs/SDKs, maintained open-source packages, existing Chem Compute abstractions, and narrow new implementation.
+- Choose the best implementation path for production correctness, maintainability, security, scientific traceability, package-boundary fit, testability, and dependency impact.
 - Record open-source reuse checks in `docs/execution/OSS_REUSE_LEDGER.md`.
 - Record legacy reuse in `docs/execution/LEGACY_REUSE_LEDGER.md`.
 
@@ -71,6 +74,8 @@ Scientific default impact:
 Legacy reuse impact:
 Open-source reuse impact:
 Projects considered:
+Legacy alternatives considered:
+Selected option and reason:
 License evidence:
 Validation commands:
 Validation result:
