@@ -53,6 +53,7 @@ class CampaignDryRunReceipt:
     input_bundle: MaterializedInputBundle
     run_receipt: NoOpRunReceipt
     evidence_record: EvidenceRecord
+    claim_release_policy: ClaimReleasePolicy
     draft_claim: Claim
 
 
@@ -83,7 +84,8 @@ def orchestrate_campaign_dry_run(
     hypothesis_ref = DomainRef(ref_id=spec.hypothesis_id, ref_type="hypothesis")
     workflow_graph = _build_workflow_graph(spec, hypothesis_ref)
     evidence_record = _build_evidence_record(spec, run_receipt, validation_gate)
-    draft_claim = _build_draft_claim(spec, evidence_record)
+    claim_release_policy = _build_claim_release_policy()
+    draft_claim = _build_draft_claim(spec, evidence_record, claim_release_policy)
     return CampaignDryRunReceipt(
         campaign_id=spec.campaign_id,
         hypothesis_ref=hypothesis_ref,
@@ -93,6 +95,7 @@ def orchestrate_campaign_dry_run(
         input_bundle=input_bundle,
         run_receipt=run_receipt,
         evidence_record=evidence_record,
+        claim_release_policy=claim_release_policy,
         draft_claim=draft_claim,
     )
 
@@ -195,11 +198,18 @@ def _build_evidence_record(
     )
 
 
-def _build_draft_claim(spec: CampaignDryRunSpec, evidence_record: EvidenceRecord) -> Claim:
-    policy = ClaimReleasePolicy.default(
+def _build_claim_release_policy() -> ClaimReleasePolicy:
+    return ClaimReleasePolicy.default(
         policy_id=_DRAFT_CLAIM_POLICY_ID,
         version=_DRAFT_CLAIM_POLICY_VERSION,
     )
+
+
+def _build_draft_claim(
+    spec: CampaignDryRunSpec,
+    evidence_record: EvidenceRecord,
+    policy: ClaimReleasePolicy,
+) -> Claim:
     return Claim(
         claim_id=f"claim.{_slug(spec.campaign_id)}.{_slug(spec.hypothesis_id)}.draft",
         version="0.1",

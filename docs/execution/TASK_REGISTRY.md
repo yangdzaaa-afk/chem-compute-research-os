@@ -64,6 +64,7 @@ This registry is the single source of truth for implementation sequencing, task 
 | TASK-0015 | Add authorized no-op runner and compute ledger flow | assistant | completed | P6 | real-compute, ops, runner | no external compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, COMPUTE_RUN_REGISTRY, RISK_REGISTER, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER, DUPLICATION_LEDGER | Added local no-op runner flow with authorization and budget gates; no SSH, SLURM, VASP, Gaussian, MD, ML training, database, queue, or object-store writes. |
 | TASK-0016 | Add campaign dry-run orchestration and draft claim evidence binding | assistant | completed | P7 | campaign, knowledge-flow, evidence-governance | no external compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER, DUPLICATION_LEDGER, RISK_REGISTER | Added a campaign-owned dry-run orchestration receipt that uses core workflow, plugin, runner, evidence, and draft-claim contracts without real compute or knowledge-store writes. |
 | TASK-0017 | Add knowledge dry-run claim evidence projection | assistant | completed | P7 | knowledge-flow, evidence-governance | no external compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER, DUPLICATION_LEDGER, RISK_REGISTER | Added a knowledge-owned in-memory projection that binds a hypothesis, dry-run evidence, and draft claim using core contracts without creating a knowledge store or promoting scientific claims. |
+| TASK-0018 | Add CLI campaign dry-run vertical slice | assistant | completed | P7 | CLI, campaign, knowledge-flow, evidence-governance | no external compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER, DUPLICATION_LEDGER, RISK_REGISTER | Added user-runnable `chem-compute campaign dry-run` JSON output that delegates to campaign/knowledge/lit/core dry-run APIs without real compute or CLI-owned scientific logic. |
 
 ## Completed Baseline
 
@@ -376,3 +377,48 @@ Verification:
 Risk gate:
 
 - Stop if the slice requires real compute, SSH, SLURM, network provider calls, database/object-store/vector-store writes, queue consumers, accepted/external scientific claim eligibility, duplicated knowledge stores, duplicated provenance/evidence systems, or imports from campaign/engine/legacy packages.
+
+### TASK-0018 Add CLI campaign dry-run vertical slice
+
+- `AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/04_PACKAGE_BOUNDARIES.md`
+- `docs/07_WORKFLOW_DAG_CONTRACT.md`
+- `docs/10_KNOWLEDGE_OS_CONTRACT.md`
+- `docs/11_SCIENTIFIC_WORKFLOW_CONTRACT.md`
+- `docs/12_VALIDATION_AND_GATE_CONTRACT.md`
+- `docs/13_CLI_CONTRACT.md`
+- `docs/14_REAL_COMPUTE_AUTHORIZATION.md`
+- `docs/15_TEST_AND_EVIDENCE_CONTRACT.md`
+- `docs/22_LEGACY_TOOL_REUSE_POLICY.md`
+- `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+- `docs/execution/COMPONENT_REGISTRY.md`
+- `docs/execution/INTERFACE_REGISTRY.md`
+- `docs/execution/LEGACY_REUSE_LEDGER.md`
+- `docs/execution/OSS_REUSE_LEDGER.md`
+- `packages/chem_compute_cli/AGENTS.md`
+- `packages/chem_compute_campaign/AGENTS.md`
+- `packages/chem_compute_knowledge/AGENTS.md`
+- `packages/chem_compute_lit/AGENTS.md`
+- `packages/chem_compute_core/AGENTS.md`
+- relevant engine package `AGENTS.md`
+
+Completion standard:
+
+- `chem-compute campaign dry-run` emits machine-readable JSON for an end-to-end dry-run receipt that links a Crossref request preview, campaign workflow, local no-op run receipt, dry-run evidence, draft claim, and in-memory knowledge projection.
+- CLI code remains thin: it parses user-facing arguments, calls a campaign-owned application helper, serializes output, and does not import engine packages, legacy packages, scripts, tools, examples, databases, object stores, queues, or knowledge-store implementations.
+- The campaign helper uses existing core `PluginRegistry`, `NoOpRunner`, `ComputeAuthorization`, `CalculationTask`, evidence, claim, and gate contracts; engine registration happens through approved plugin interfaces.
+- The command performs no real compute, SSH, SLURM, network provider calls, database/object-store/vector-store writes, queue consumers, or accepted/external scientific claim promotion.
+- OSS and legacy CLI/orchestration alternatives are compared and recorded before completion.
+
+Verification:
+
+- CLI dry-run command unit tests with JSON assertions.
+- Campaign helper unit tests as needed.
+- `uv run python tools/verify_repo_contracts.py`
+- `uv run pytest`
+- `uv run pre-commit run --all-files`
+
+Risk gate:
+
+- Stop if the slice requires real compute, SSH, SLURM, live literature provider calls, database/object-store/vector-store writes, queue consumers, accepted/external scientific claim eligibility, a duplicated CLI framework, duplicated workflow engine, duplicated knowledge store, direct engine imports in CLI, production imports from legacy/tools/tests/examples, or hard-coded secrets/hosts/accounts.

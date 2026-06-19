@@ -5,6 +5,9 @@ description = "Cross-engine campaign planner."
 requires-python = ">=3.11,<3.13"
 dependencies = [
   "chem-compute-core",
+  "chem-compute-knowledge",
+  "chem-compute-lit",
+  "chem-compute-vasp",
 ]
 
 [build-system]

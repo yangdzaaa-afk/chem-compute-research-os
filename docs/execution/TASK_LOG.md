@@ -152,3 +152,12 @@
 - Real compute: no external compute
 - Validation: `uv run pytest packages/chem_compute_knowledge/tests/test_claim_evidence_projection.py -q`; `uv run pytest packages/chem_compute_knowledge -q`; `uv run mypy`; `uv run python tools/verify_repo_contracts.py`; `uv run pytest`; `uv run pre-commit run --all-files`
 - Follow-up: Continue P7 with a narrow runnable vertical slice such as CLI orchestration or a second provider/engine expansion; persistent knowledge stores, retrieval, graph DB adapters, and accepted claim release remain separate gated tasks.
+
+## TASK-0018 Add CLI campaign dry-run vertical slice
+
+- Status: completed
+- Operator: assistant
+- Summary: Added a user-runnable `chem-compute campaign dry-run` command and a campaign-owned payload builder. The slice composes the Crossref dry-run request preview, VASP dry-run plugin registration, core local no-op runner, campaign workflow/evidence/draft claim receipt, and knowledge in-memory claim projection into machine-readable JSON without CLI-owned scientific logic.
+- Real compute: no external compute
+- Validation: `uv run pytest packages\chem_compute_cli\tests\test_campaign_dry_run_cli.py -q`; `uv run pytest packages\chem_compute_campaign\tests\test_cli_dry_run_vertical_slice.py -q`; `uv run pytest packages\chem_compute_cli -q`; `uv run pytest packages\chem_compute_campaign -q`; `uv run python tools\verify_repo_contracts.py`; `uv run mypy`; `uv run pytest`; `uv run pre-commit run --all-files`
+- Follow-up: Add the next P7 runnable slice by extending `chem-compute campaign plan` toward configurable specs or by adding a second provider/engine dry-run path, keeping live provider calls and real compute separately authorized.

@@ -121,8 +121,7 @@ def build_dry_run_claim_evidence_projection(
     ]
     return DryRunClaimEvidenceProjection(
         projection_id=(
-            f"knowledge.dry_run_projection.{_slug(hypothesis_ref.ref_id)}."
-            f"{_slug(claim.claim_id)}"
+            f"knowledge.dry_run_projection.{_slug(hypothesis_ref.ref_id)}.{_slug(claim.claim_id)}"
         ),
         hypothesis_ref=hypothesis_ref,
         evidence_record=evidence_record,

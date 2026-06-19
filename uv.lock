@@ -83,22 +83,32 @@ version = "0.1.0"
 source = { editable = "packages/chem_compute_campaign" }
 dependencies = [
     { name = "chem-compute-core" },
+    { name = "chem-compute-knowledge" },
+    { name = "chem-compute-lit" },
+    { name = "chem-compute-vasp" },
 ]
 
 [package.metadata]
-requires-dist = [{ name = "chem-compute-core", editable = "packages/chem_compute_core" }]
+requires-dist = [
+    { name = "chem-compute-core", editable = "packages/chem_compute_core" },
+    { name = "chem-compute-knowledge", editable = "packages/chem_compute_knowledge" },
+    { name = "chem-compute-lit", editable = "packages/chem_compute_lit" },
+    { name = "chem-compute-vasp", editable = "packages/chem_compute_vasp" },
+]
 
 [[package]]
 name = "chem-compute-cli"
 version = "0.1.0"
 source = { editable = "packages/chem_compute_cli" }
 dependencies = [
+    { name = "chem-compute-campaign" },
     { name = "chem-compute-core" },
     { name = "typer" },
 ]
 
 [package.metadata]
 requires-dist = [
+    { name = "chem-compute-campaign", editable = "packages/chem_compute_campaign" },
     { name = "chem-compute-core", editable = "packages/chem_compute_core" },
     { name = "typer", specifier = ">=0.12" },
 ]

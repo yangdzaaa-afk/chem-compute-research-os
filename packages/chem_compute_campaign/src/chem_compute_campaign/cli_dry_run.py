@@ -1,0 +1,168 @@
+from __future__ import annotations
+
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+from chem_compute_core.contracts import CalculationTask, ComputeAuthorization, EngineFamily
+from chem_compute_core.noop_runner import NoOpRunner
+from chem_compute_core.plugin import PluginRegistry
+from chem_compute_knowledge import build_dry_run_claim_evidence_projection
+from chem_compute_lit import CrossrefDryRunAdapter
+from chem_compute_vasp import VASP_DRY_RUN_METHOD_PROFILE, create_vasp_engine
+
+from chem_compute_campaign.dry_run import CampaignDryRunSpec, orchestrate_campaign_dry_run
+
+
+def build_campaign_dry_run_cli_payload(
+    *,
+    campaign_id: str,
+    hypothesis_id: str,
+    hypothesis_text: str,
+    claim_text: str,
+    literature_query: str,
+    task_id: str,
+    workdir: Path,
+) -> dict[str, Any]:
+    literature = CrossrefDryRunAdapter().search_works(query=literature_query, rows=5)
+    engine = create_vasp_engine()
+    registry = PluginRegistry()
+    registry.register(engine)
+    runner = NoOpRunner(profile_id="local.noop", plugin_id=engine.engine_id)
+    task = CalculationTask(
+        task_id=task_id,
+        engine_family=EngineFamily.VASP,
+        method_profile=VASP_DRY_RUN_METHOD_PROFILE.ref(),
+        campaign_id=campaign_id,
+        hypothesis_refs=[hypothesis_id],
+        requested_properties=["dry_run_input_wiring"],
+    )
+    receipt = orchestrate_campaign_dry_run(
+        CampaignDryRunSpec(
+            campaign_id=campaign_id,
+            hypothesis_id=hypothesis_id,
+            hypothesis_text=hypothesis_text,
+            task=task,
+            engine_id=engine.engine_id,
+            claim_text=claim_text,
+        ),
+        plugin_registry=registry,
+        runner=runner,
+        authorization=_dry_run_authorization(
+            campaign_id=campaign_id,
+            engine_id=engine.engine_id,
+        ),
+        workdir=workdir,
+    )
+    projection = build_dry_run_claim_evidence_projection(
+        hypothesis_ref=receipt.hypothesis_ref,
+        evidence_record=receipt.evidence_record,
+        claim=receipt.draft_claim,
+        policy=receipt.claim_release_policy,
+    )
+    return {
+        "schema_version": "chem_compute.cli.campaign_dry_run.v1",
+        "campaign_id": receipt.campaign_id,
+        "hypothesis": {
+            "id": receipt.hypothesis_ref.ref_id,
+            "text": hypothesis_text,
+        },
+        "literature": {
+            "provider_id": literature.provider.provider_id,
+            "evidence_id": literature.evidence.evidence_id,
+            "request": {
+                "method": literature.request.method,
+                "url": literature.request.url,
+                "params": dict(literature.request.params),
+                "redacted": literature.request.redacted,
+            },
+            "record_count": len(literature.records),
+        },
+        "workflow": {
+            "graph_id": receipt.workflow_graph.graph_id,
+            "node_ids": [node.node_id for node in receipt.workflow_graph.nodes],
+            "edges": [
+                {
+                    "source": edge.source_node_id,
+                    "target": edge.target_node_id,
+                    "relation": edge.relation,
+                }
+                for edge in receipt.workflow_graph.edges
+            ],
+        },
+        "run": {
+            "run_id": receipt.run_receipt.handle.run_id,
+            "runner_profile": receipt.run_receipt.handle.runner_profile_id,
+            "status": _string_value(receipt.run_receipt.completed_observation.status),
+            "registry_entry": receipt.run_receipt.registry_entry.to_markdown_row(),
+        },
+        "evidence": {
+            "evidence_id": receipt.evidence_record.evidence_id,
+            "level": receipt.evidence_record.level.value,
+            "claim_eligibility": receipt.evidence_record.claim_eligibility.value,
+            "limitations": list(receipt.evidence_record.limitations),
+        },
+        "claim": {
+            "claim_id": receipt.draft_claim.claim_id,
+            "state": receipt.draft_claim.state.value,
+            "text": receipt.draft_claim.text,
+            "release_policy_id": receipt.claim_release_policy.policy_id,
+        },
+        "knowledge_projection": {
+            "projection_id": projection.projection_id,
+            "node_count": len(projection.nodes),
+            "edge_count": len(projection.edges),
+            "claim_support_gate": {
+                "gate_id": projection.claim_support_gate.gate_id,
+                "status": projection.claim_support_gate.status.value,
+                "blockers": list(projection.claim_support_gate.blockers),
+            },
+            "limitations": list(projection.limitations),
+        },
+        "safety": {
+            "external_compute": False,
+            "network_provider_call": False,
+            "persistent_writes": False,
+            "claim_release": "draft_only",
+        },
+    }
+
+
+def _dry_run_authorization(*, campaign_id: str, engine_id: str) -> ComputeAuthorization:
+    return ComputeAuthorization(
+        authorization_id=f"auth.cli.{_slug(campaign_id)}.dry_run",
+        operator="chem-compute-cli",
+        purpose="Emit a CLI campaign dry-run receipt without external compute.",
+        allowed_plugins=[engine_id],
+        allowed_runner_profiles=["local.noop"],
+        allowed_commands=_vasp_dry_run_command_preview(),
+        max_walltime_minutes=5,
+        expires_at=datetime.now(UTC) + timedelta(hours=1),
+        stop_conditions=[
+            "any external command requested",
+            "any network provider call requested",
+            "any persistent store write requested",
+        ],
+    )
+
+
+def _vasp_dry_run_command_preview() -> list[str]:
+    required_inputs = [
+        str(item) for item in VASP_DRY_RUN_METHOD_PROFILE.parameters["required_input_files"]
+    ]
+    return [
+        f"dry-run: render VASP input skeleton for profile {VASP_DRY_RUN_METHOD_PROFILE.profile_id}",
+        *[f"required-input: {name}" for name in required_inputs],
+        "no-real-compute: VASP execution is delegated to an authorized Runner",
+    ]
+
+
+def _string_value(value: object) -> str:
+    raw_value = getattr(value, "value", value)
+    return str(raw_value)
+
+
+def _slug(value: str) -> str:
+    return "".join(character.lower() if character.isalnum() else "." for character in value).strip(
+        "."
+    ) or "unknown"

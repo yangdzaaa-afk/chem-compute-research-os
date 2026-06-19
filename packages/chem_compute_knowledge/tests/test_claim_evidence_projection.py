@@ -69,7 +69,9 @@ def test_dry_run_projection_binds_hypothesis_evidence_and_draft_claim() -> None:
         "policy:policy.default",
         "gate:knowledge.claim_support.claim.alpha.draft",
     ]
-    assert [(edge.source_node_id, edge.target_node_id, edge.edge_type) for edge in projection.edges] == [
+    assert [
+        (edge.source_node_id, edge.target_node_id, edge.edge_type) for edge in projection.edges
+    ] == [
         (
             "hypothesis:hypothesis.alpha",
             "evidence:evidence.campaign.alpha.dry_run",
