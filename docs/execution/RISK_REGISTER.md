@@ -6,3 +6,5 @@
 | RISK-0002 | high | architecture | Agent may recreate duplicate CAS/runner/validator systems | AGENTS.md duplication ban; component registry; interface registry | architecture | open |
 | RISK-0003 | medium | science | Scientific defaults may change silently | method profiles and gate updates required | science | open |
 | RISK-0004 | medium | data | Qdrant/Redis projections may diverge from source of truth | PostgreSQL/MinIO authoritative; rebuild policy | data | open |
+| RISK-0005 | high | science-governance | Dry-runs, fixtures, parser replays, remote receipts, model predictions, or background literature may be mistaken for released scientific evidence | EvidenceLevel and ClaimEligibility ceilings; ClaimReleasePolicy; verifier checks for governance contract registration | science | mitigated |
+| RISK-0006 | high | self-repair | Agent repairs may be promoted without diff, rollback, validation evidence, or clear capability level | RepairAttempt, DiffRecord, RollbackPlan, ValidationLevel, and CapabilityPromotion contracts | architecture | mitigated |

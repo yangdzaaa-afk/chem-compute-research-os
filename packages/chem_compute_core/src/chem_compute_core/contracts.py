@@ -95,6 +95,102 @@ class ProvenanceEventKind(StrEnum):
     GATE_EVALUATED = "gate_evaluated"
     CLAIM_RELEASED = "claim_released"
     RUN_FAILED = "run_failed"
+    REPAIR_ATTEMPTED = "repair_attempted"
+    CAPABILITY_PROMOTED = "capability_promoted"
+
+
+class EvidenceLevel(StrEnum):
+    LITERATURE_BACKGROUND = "literature_background"
+    FIXTURE = "fixture"
+    DRY_RUN = "dry_run"
+    PARSER_REPLAY = "parser_replay"
+    REMOTE_RECEIPT = "remote_receipt"
+    MODEL_PREDICTION = "model_prediction"
+    PRIMARY_LITERATURE = "primary_literature"
+    CURATED_DATASET = "curated_dataset"
+    AUTHORIZED_REAL_COMPUTE = "authorized_real_compute"
+    REPRODUCED_REAL_COMPUTE = "reproduced_real_compute"
+
+
+class ClaimEligibility(StrEnum):
+    BACKGROUND_ONLY = "background_only"
+    ENGINEERING_VALIDATION = "engineering_validation"
+    INTERNAL_REVIEW = "internal_review"
+    ACCEPTED_CLAIM = "accepted_claim"
+    EXTERNAL_RELEASE = "external_release"
+
+
+class ClaimReleaseState(StrEnum):
+    DRAFT = "draft"
+    INTERNAL_REVIEW = "internal_review"
+    ACCEPTED = "accepted"
+    EXTERNAL_RELEASE = "external_release"
+    REJECTED = "rejected"
+    SUPERSEDED = "superseded"
+    NEEDS_MORE_EVIDENCE = "needs_more_evidence"
+
+
+class ValidationLevel(StrEnum):
+    NONE = "none"
+    CONTRACT = "contract"
+    UNIT = "unit"
+    FIXTURE_REPLAY = "fixture_replay"
+    INTEGRATION = "integration"
+    AUTHORIZED_REAL_COMPUTE = "authorized_real_compute"
+
+
+class RepairAttemptStatus(StrEnum):
+    PROPOSED = "proposed"
+    APPLIED = "applied"
+    VERIFIED = "verified"
+    FAILED = "failed"
+    ROLLED_BACK = "rolled_back"
+    ABANDONED = "abandoned"
+
+
+class CapabilityPromotionLevel(StrEnum):
+    EXPERIMENTAL = "experimental"
+    CANDIDATE = "candidate"
+    INTERNAL = "internal"
+    PRODUCTION = "production"
+
+
+ELIGIBILITY_RANK: dict[ClaimEligibility, int] = {
+    ClaimEligibility.BACKGROUND_ONLY: 0,
+    ClaimEligibility.ENGINEERING_VALIDATION: 1,
+    ClaimEligibility.INTERNAL_REVIEW: 2,
+    ClaimEligibility.ACCEPTED_CLAIM: 3,
+    ClaimEligibility.EXTERNAL_RELEASE: 4,
+}
+
+VALIDATION_LEVEL_RANK: dict[ValidationLevel, int] = {
+    ValidationLevel.NONE: 0,
+    ValidationLevel.CONTRACT: 1,
+    ValidationLevel.UNIT: 2,
+    ValidationLevel.FIXTURE_REPLAY: 3,
+    ValidationLevel.INTEGRATION: 4,
+    ValidationLevel.AUTHORIZED_REAL_COMPUTE: 5,
+}
+
+CAPABILITY_PROMOTION_RANK: dict[CapabilityPromotionLevel, int] = {
+    CapabilityPromotionLevel.EXPERIMENTAL: 0,
+    CapabilityPromotionLevel.CANDIDATE: 1,
+    CapabilityPromotionLevel.INTERNAL: 2,
+    CapabilityPromotionLevel.PRODUCTION: 3,
+}
+
+EVIDENCE_LEVEL_CEILING: dict[EvidenceLevel, ClaimEligibility] = {
+    EvidenceLevel.LITERATURE_BACKGROUND: ClaimEligibility.BACKGROUND_ONLY,
+    EvidenceLevel.FIXTURE: ClaimEligibility.ENGINEERING_VALIDATION,
+    EvidenceLevel.DRY_RUN: ClaimEligibility.ENGINEERING_VALIDATION,
+    EvidenceLevel.PARSER_REPLAY: ClaimEligibility.ENGINEERING_VALIDATION,
+    EvidenceLevel.REMOTE_RECEIPT: ClaimEligibility.ENGINEERING_VALIDATION,
+    EvidenceLevel.MODEL_PREDICTION: ClaimEligibility.INTERNAL_REVIEW,
+    EvidenceLevel.PRIMARY_LITERATURE: ClaimEligibility.EXTERNAL_RELEASE,
+    EvidenceLevel.CURATED_DATASET: ClaimEligibility.EXTERNAL_RELEASE,
+    EvidenceLevel.AUTHORIZED_REAL_COMPUTE: ClaimEligibility.EXTERNAL_RELEASE,
+    EvidenceLevel.REPRODUCED_REAL_COMPUTE: ClaimEligibility.EXTERNAL_RELEASE,
+}
 
 
 class DomainRef(BaseModel):
@@ -140,6 +236,175 @@ class ScientificSystem(BaseModel):
 
     def ref(self) -> DomainRef:
         return DomainRef(ref_id=self.system_id, ref_type="system")
+
+
+class EvidenceRecord(BaseModel):
+    evidence_id: str
+    level: EvidenceLevel
+    claim_eligibility: ClaimEligibility
+    artifact_refs: list[DomainRef] = Field(min_length=1)
+    artifact_roles: list[ArtifactRole] = Field(default_factory=list)
+    gate_refs: list[DomainRef] = Field(default_factory=list)
+    gate_statuses: list[GateStatus] = Field(default_factory=list)
+    provenance_event_refs: list[DomainRef] = Field(default_factory=list)
+    extraction_method: str | None = None
+    confidence: str | None = None
+    summary: str = Field(min_length=1)
+    limitations: list[str] = Field(min_length=1)
+    metadata: dict[str, Any] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def enforce_claim_eligibility_ceiling(self) -> EvidenceRecord:
+        ceiling = EVIDENCE_LEVEL_CEILING[self.level]
+        if ELIGIBILITY_RANK[self.claim_eligibility] > ELIGIBILITY_RANK[ceiling]:
+            raise ValueError(
+                f"{self.level} evidence cannot support {self.claim_eligibility} claims"
+            )
+        return self
+
+    def ref(self) -> DomainRef:
+        return DomainRef(ref_id=self.evidence_id, ref_type="evidence_record")
+
+
+class ClaimReleasePolicy(BaseModel):
+    policy_id: str
+    version: str
+    minimum_eligibility_by_state: dict[ClaimReleaseState, ClaimEligibility]
+    background_only_levels: set[EvidenceLevel] = Field(
+        default_factory=lambda: {EvidenceLevel.LITERATURE_BACKGROUND}
+    )
+    engineering_only_levels: set[EvidenceLevel] = Field(
+        default_factory=lambda: {
+            EvidenceLevel.DRY_RUN,
+            EvidenceLevel.FIXTURE,
+            EvidenceLevel.PARSER_REPLAY,
+            EvidenceLevel.REMOTE_RECEIPT,
+        }
+    )
+
+    @classmethod
+    def default(cls, policy_id: str, version: str) -> ClaimReleasePolicy:
+        return cls(
+            policy_id=policy_id,
+            version=version,
+            minimum_eligibility_by_state={
+                ClaimReleaseState.DRAFT: ClaimEligibility.BACKGROUND_ONLY,
+                ClaimReleaseState.INTERNAL_REVIEW: ClaimEligibility.INTERNAL_REVIEW,
+                ClaimReleaseState.ACCEPTED: ClaimEligibility.ACCEPTED_CLAIM,
+                ClaimReleaseState.EXTERNAL_RELEASE: ClaimEligibility.EXTERNAL_RELEASE,
+                ClaimReleaseState.REJECTED: ClaimEligibility.BACKGROUND_ONLY,
+                ClaimReleaseState.SUPERSEDED: ClaimEligibility.BACKGROUND_ONLY,
+                ClaimReleaseState.NEEDS_MORE_EVIDENCE: ClaimEligibility.BACKGROUND_ONLY,
+            },
+        )
+
+    def allows_state(
+        self,
+        evidence_records: list[EvidenceRecord],
+        target_state: ClaimReleaseState,
+    ) -> bool:
+        if target_state in {
+            ClaimReleaseState.DRAFT,
+            ClaimReleaseState.REJECTED,
+            ClaimReleaseState.SUPERSEDED,
+            ClaimReleaseState.NEEDS_MORE_EVIDENCE,
+        }:
+            return True
+
+        required = self.minimum_eligibility_by_state[target_state]
+        return any(
+            ELIGIBILITY_RANK[record.claim_eligibility] >= ELIGIBILITY_RANK[required]
+            for record in evidence_records
+        )
+
+    def ref(self) -> DomainRef:
+        return DomainRef(ref_id=self.policy_id, ref_type="claim_release_policy")
+
+
+class Claim(BaseModel):
+    claim_id: str
+    version: str
+    text: str = Field(min_length=1)
+    state: ClaimReleaseState
+    evidence_refs: list[DomainRef] = Field(default_factory=list)
+    release_policy_ref: DomainRef
+    limitations: list[str] = Field(default_factory=list)
+    supersedes_claim_ref: DomainRef | None = None
+
+    @model_validator(mode="after")
+    def require_evidence_for_released_states(self) -> Claim:
+        if (
+            self.state in {ClaimReleaseState.ACCEPTED, ClaimReleaseState.EXTERNAL_RELEASE}
+            and not self.evidence_refs
+        ):
+            raise ValueError("accepted and external-release claims require evidence refs")
+        return self
+
+    def ref(self) -> DomainRef:
+        return DomainRef(ref_id=self.claim_id, ref_type="claim")
+
+
+class ClaimReleaseDecision(BaseModel):
+    decision_id: str
+    claim_ref: DomainRef
+    target_state: ClaimReleaseState
+    policy: ClaimReleasePolicy
+    evidence_records: list[EvidenceRecord] = Field(default_factory=list)
+    decided_by: str
+    decided_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+    gate_refs: list[DomainRef] = Field(default_factory=list)
+    rationale: str = ""
+
+    @model_validator(mode="after")
+    def enforce_release_policy(self) -> ClaimReleaseDecision:
+        if not self.policy.allows_state(self.evidence_records, self.target_state):
+            raise ValueError(
+                f"evidence records do not satisfy release policy for {self.target_state}"
+            )
+        return self
+
+
+class ScientificRuleKernel(BaseModel):
+    kernel_id: str
+    version: str
+    rule_refs: list[DomainRef] = Field(min_length=1)
+    gate_ids: list[str] = Field(min_length=1)
+    claim_release_policy_ref: DomainRef
+    method_profile_refs: list[MethodProfileRef] = Field(default_factory=list)
+    metadata: dict[str, Any] = Field(default_factory=dict)
+
+    def ref(self) -> DomainRef:
+        return DomainRef(ref_id=self.kernel_id, ref_type="scientific_rule_kernel")
+
+
+class EvidenceLedger(BaseModel):
+    ledger_id: str
+    records: list[EvidenceRecord] = Field(min_length=1)
+    rule_kernel_ref: DomainRef
+    metadata: dict[str, Any] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def reject_duplicate_evidence_ids(self) -> EvidenceLedger:
+        evidence_ids = [record.evidence_id for record in self.records]
+        if len(evidence_ids) != len(set(evidence_ids)):
+            raise ValueError("evidence ledger records must have unique evidence IDs")
+        return self
+
+    def ref(self) -> DomainRef:
+        return DomainRef(ref_id=self.ledger_id, ref_type="evidence_ledger")
+
+
+class ReferenceState(BaseModel):
+    reference_state_id: str
+    rule_kernel_ref: DomainRef
+    evidence_ledger_ref: DomainRef
+    claim_release_policy_ref: DomainRef
+    method_profile_refs: list[MethodProfileRef] = Field(default_factory=list)
+    captured_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+    metadata: dict[str, Any] = Field(default_factory=dict)
+
+    def ref(self) -> DomainRef:
+        return DomainRef(ref_id=self.reference_state_id, ref_type="reference_state")
 
 
 class GateResult(BaseModel):
@@ -302,6 +567,96 @@ class ProvenanceEvent(BaseModel):
     gate_refs: list[DomainRef] = Field(default_factory=list)
     parent_event_refs: list[DomainRef] = Field(default_factory=list)
     metadata: dict[str, Any] = Field(default_factory=dict)
+
+
+class DiffRecord(BaseModel):
+    diff_id: str
+    summary: str = Field(min_length=1)
+    changed_files: list[str] = Field(min_length=1)
+    base_ref: DomainRef | None = None
+    target_ref: DomainRef | None = None
+    patch_artifact_ref: DomainRef | None = None
+
+    def ref(self) -> DomainRef:
+        return DomainRef(ref_id=self.diff_id, ref_type="diff_record")
+
+
+class RollbackPlan(BaseModel):
+    rollback_id: str
+    steps: list[str] = Field(min_length=1)
+    stop_conditions: list[str] = Field(min_length=1)
+    owner: str | None = None
+
+    def ref(self) -> DomainRef:
+        return DomainRef(ref_id=self.rollback_id, ref_type="rollback_plan")
+
+
+class CapabilityPromotion(BaseModel):
+    promotion_id: str
+    capability_id: str
+    from_level: CapabilityPromotionLevel
+    to_level: CapabilityPromotionLevel
+    required_validation_level: ValidationLevel
+    evidence_refs: list[DomainRef] = Field(min_length=1)
+    rollback_plan_ref: DomainRef
+    rationale: str = ""
+
+    @model_validator(mode="after")
+    def enforce_promotion_direction_and_validation(self) -> CapabilityPromotion:
+        if CAPABILITY_PROMOTION_RANK[self.to_level] <= CAPABILITY_PROMOTION_RANK[self.from_level]:
+            raise ValueError("capability promotion must move to a higher level")
+        if (
+            self.to_level
+            in {CapabilityPromotionLevel.INTERNAL, CapabilityPromotionLevel.PRODUCTION}
+            and VALIDATION_LEVEL_RANK[self.required_validation_level]
+            < VALIDATION_LEVEL_RANK[ValidationLevel.FIXTURE_REPLAY]
+        ):
+            raise ValueError("internal or production promotion requires fixture replay or stronger")
+        return self
+
+    def ref(self) -> DomainRef:
+        return DomainRef(ref_id=self.promotion_id, ref_type="capability_promotion")
+
+
+class RepairAttempt(BaseModel):
+    repair_id: str
+    status: RepairAttemptStatus
+    scope: str
+    diff: DiffRecord | None = None
+    rollback_plan: RollbackPlan | None = None
+    post_repair_validation_level: ValidationLevel = ValidationLevel.NONE
+    validation_commands: list[str] = Field(default_factory=list)
+    validation_evidence_refs: list[DomainRef] = Field(default_factory=list)
+    promotion: CapabilityPromotion | None = None
+    created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+    metadata: dict[str, Any] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def enforce_verified_repair_evidence(self) -> RepairAttempt:
+        if self.status == RepairAttemptStatus.VERIFIED:
+            if self.diff is None:
+                raise ValueError("verified repair attempts require a diff record")
+            if self.rollback_plan is None:
+                raise ValueError("verified repair attempts require a rollback plan")
+            if self.post_repair_validation_level == ValidationLevel.NONE:
+                raise ValueError("verified repair attempts require post-repair validation")
+            if not self.validation_commands:
+                raise ValueError("verified repair attempts require validation commands")
+            if not self.validation_evidence_refs:
+                raise ValueError("verified repair attempts require validation evidence refs")
+
+        if self.promotion is not None:
+            if self.rollback_plan is None:
+                raise ValueError("capability promotion requires a rollback plan")
+            if (
+                VALIDATION_LEVEL_RANK[self.post_repair_validation_level]
+                < VALIDATION_LEVEL_RANK[self.promotion.required_validation_level]
+            ):
+                raise ValueError("repair validation level does not satisfy promotion requirement")
+        return self
+
+    def ref(self) -> DomainRef:
+        return DomainRef(ref_id=self.repair_id, ref_type="repair_attempt")
 
 
 @runtime_checkable

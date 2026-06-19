@@ -19,7 +19,11 @@ KnowledgeEdge
 Hypothesis
 Claim
 EvidenceRecord
+EvidenceLedger
+ClaimReleasePolicy
+ClaimReleaseDecision
 ReviewDecision
+ReferenceState
 MemorySnapshot
 ```
 
@@ -79,7 +83,31 @@ A hypothesis may spawn campaign tasks. Campaign results must update hypothesis e
 
 ## Claim lifecycle
 
-Claims are versioned and evidence-bound. A claim cannot be `accepted` without an evidence packet and gate decision.
+Claims are versioned and evidence-bound. A claim cannot be `accepted` or `external_release` without an evidence packet, gate decision, and `ClaimReleasePolicy` decision.
+
+Claim release states:
+
+```text
+draft
+internal_review
+accepted
+external_release
+rejected
+superseded
+needs_more_evidence
+```
+
+Evidence eligibility is explicit:
+
+```text
+background_only
+engineering_validation
+internal_review
+accepted_claim
+external_release
+```
+
+`literature_background`, `fixture`, `dry_run`, `parser_replay`, `remote_receipt`, and unvalidated `model_prediction` evidence cannot by themselves justify accepted or externally released scientific claims.
 
 ## Memory
 
@@ -87,6 +115,7 @@ Long-term memory is not free-form notes. It is composed of:
 
 - structured facts in PostgreSQL
 - evidence-bound claims
+- evidence ledgers and claim release decisions
 - vector-searchable chunks in Qdrant
 - artifact-backed source documents
 - provenance events linking memory updates to inputs

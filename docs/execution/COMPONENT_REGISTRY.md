@@ -6,6 +6,11 @@
 | Method profile contracts | chem_compute_core | core | explicit versioned scientific defaults, validator gate references, citations, limitations | engine-local hidden defaults |
 | Scientific system references | chem_compute_core | core | stable references for molecules, structures, trajectories, datasets | engine-specific structure manipulation |
 | Workflow graph contracts | chem_compute_core | core | portable DAG nodes and edges for planning boundaries | workflow engine execution runtime |
+| Evidence ledger | chem_compute_core | core | evidence records, evidence levels, claim eligibility ceilings, source artifact and gate references | claim release policy or storage implementation |
+| Claim release policy | chem_compute_core | core | state eligibility rules for draft, internal review, accepted, and external release claims | human review workflow UI |
+| Scientific rule kernel | chem_compute_core | core | versioned references to scientific rules, gates, method profiles, and claim release policy | engine-specific scientific defaults |
+| Reference state | chem_compute_core | core | immutable reference snapshot binding rule kernel, evidence ledger, release policy, and method profiles | mutable runtime cache |
+| Self-repair governance | chem_compute_core | core | repair attempts, diff records, rollback plans, validation levels, and capability promotion contracts | automatic code mutation or production deployment |
 | Plugin registry | chem_compute_core | core | discover and register engine plugins | engine execution logic |
 | Artifact store port | chem_compute_core | core | content-addressed artifact contract | VASP/Gaussian parsing |
 | Provenance model | chem_compute_core | core | event and lineage model | literature extraction specifics |

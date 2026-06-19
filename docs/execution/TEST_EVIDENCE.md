@@ -42,3 +42,19 @@
 | TEST-0037 | TASK-0005 | `uv lock --check` | local Windows workspace | pass | none | Lockfile remained current; no dependency changes. |
 | TEST-0038 | TASK-0005 | `uv run pre-commit run --all-files` | local Windows workspace | pass | none | Structured files, text hygiene, ruff, ruff format, and repository contract hooks passed. |
 | TEST-0039 | TASK-0005 | `uv run python -m compileall packages tools conftest.py` | local Windows workspace | pass | none | Syntax compilation passed for packages and tooling. |
+| TEST-0040 | TASK-0006 | `uv run pytest packages/chem_compute_core/tests/test_scientific_governance_models.py -q` | local Windows workspace | fail then fixed | Missing governance contract classes during RED phase | Added core evidence, claim release, rule kernel, reference state, and repair governance contracts; then 5 tests passed. |
+| TEST-0041 | TASK-0006 | `uv run pytest packages/chem_compute_core/tests/test_repo_contract_verifier.py::test_governance_contract_registration_is_verified -q` | local Windows workspace | fail then fixed | Verifier function missing, then registry entries missing | Added governance contract registration checks and registered required contracts. |
+| TEST-0042 | TASK-0006 | `uv run pytest packages/chem_compute_core/tests/test_scientific_governance_models.py -q` | local Windows workspace | pass | none | 5 governance model tests passed. |
+| TEST-0043 | TASK-0006 | `uv run pytest packages/chem_compute_core/tests/test_repo_contract_verifier.py -q` | local Windows workspace | pass | none | 5 repository verifier tests passed. |
+| TEST-0044 | TASK-0006 | `uv run python tools/verify_repo_contracts.py` | local Windows workspace | pass | none | Repository contracts verified with governance registration checks. |
+| TEST-0045 | TASK-0006 | `uv run mypy` | local Windows workspace | pass | none | Type checking passed for new governance models. |
+| TEST-0046 | TASK-0006 | `uv run python tools/check_structured_files.py schemas/evidence_ledger.schema.json schemas/claim_release_policy.schema.json schemas/claim_release_decision.schema.json schemas/scientific_rule_kernel.schema.json schemas/reference_state.schema.json schemas/repair_attempt.schema.json` | local Windows workspace | pass | none | New governance schemas parsed successfully. |
+| TEST-0047 | TASK-0006 | `uv run ruff check .` | local Windows workspace | fail then fixed | SIM102 nested if and import sorting | Fixed claim validator branch and sorted imports. |
+| TEST-0048 | TASK-0006 | `uv run ruff check .` | local Windows workspace | pass | none | Lint passed after fixes. |
+| TEST-0049 | TASK-0006 | `uv run pytest packages/chem_compute_core -q` | local Windows workspace | pass | none | 19 core tests passed after governance contract additions. |
+| TEST-0050 | TASK-0006 | `uv run pytest` | local Windows workspace | pass | none | Full package suite passed with 28 tests. |
+| TEST-0051 | TASK-0006 | `uv lock --check` | local Windows workspace | pass | none | Lockfile remained current; no dependency changes. |
+| TEST-0052 | TASK-0006 | `uv run python -m compileall packages tools conftest.py` | local Windows workspace | pass | none | Syntax compilation passed for packages and tooling. |
+| TEST-0053 | TASK-0006 | `uv run pre-commit run --all-files` | local Windows workspace | fail then fixed | Ruff format hook reformatted Python files | Re-ran after formatting; hooks passed. |
+| TEST-0054 | TASK-0006 | `uv run pre-commit run --all-files` | local Windows workspace | pass | none | Structured files, text hygiene, ruff, ruff format, and repository contract hooks passed. |
+| TEST-0055 | TASK-0006 | `uv run pytest packages/chem_compute_core -q`; `uv run python tools/verify_repo_contracts.py`; `uv run ruff check .`; `uv run mypy` | local Windows workspace | pass | none | Final post-format verification passed. |

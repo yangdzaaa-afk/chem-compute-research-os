@@ -16,9 +16,15 @@ Artifact
 ArtifactReceipt
 ProvenanceEvent
 EvidenceRecord
+EvidenceLedger
 GateResult
 Claim
+ClaimReleasePolicy
+ClaimReleaseDecision
 ReviewDecision
+ScientificRuleKernel
+ReferenceState
+RepairAttempt
 KnowledgeNode
 KnowledgeEdge
 MethodProfile
@@ -111,8 +117,42 @@ Required fields:
 - gate results
 - confidence statement
 - limitations
+- evidence level
+- claim eligibility
 
-## Claim
+Evidence levels classify what the record is allowed to support:
+
+```text
+literature_background
+fixture
+dry_run
+parser_replay
+remote_receipt
+model_prediction
+primary_literature
+curated_dataset
+authorized_real_compute
+reproduced_real_compute
+```
+
+The following evidence levels cannot be promoted to real scientific-result support by wording alone:
+
+```text
+literature_background
+fixture
+dry_run
+parser_replay
+remote_receipt
+model_prediction
+```
+
+They may support background context, engineering validation, or internal review according to their eligibility ceiling, but not accepted or externally released scientific claims unless paired with eligible primary evidence.
+
+## EvidenceLedger
+
+An `EvidenceLedger` is the durable collection of evidence records for a claim, hypothesis, campaign, or reference state. It must record the active `ScientificRuleKernel` so future agents know which rule set classified evidence.
+
+## Claim And Release Policy
 
 A claim is never just text. It is a versioned proposition with evidence and decision state.
 
@@ -120,9 +160,27 @@ States:
 
 ```text
 draft
-under_review
+internal_review
 accepted
+external_release
 rejected
 superseded
 needs_more_evidence
 ```
+
+`ClaimReleasePolicy` maps each claim state to the minimum evidence eligibility required. `ClaimReleaseDecision` applies that policy to concrete evidence records. Background-only evidence cannot support `accepted` or `external_release`.
+
+## ScientificRuleKernel And ReferenceState
+
+`ScientificRuleKernel` is a versioned binding of scientific rules, gate IDs, method profile references, and claim release policy. `ReferenceState` snapshots the kernel, evidence ledger, release policy, and method profiles used for a decision.
+
+## RepairAttempt
+
+Self-repair and capability promotion are scientific governance objects, not informal execution notes. A verified repair must record:
+
+- diff record
+- rollback plan
+- post-repair validation level
+- validation commands
+- validation evidence refs
+- capability promotion decision when applicable

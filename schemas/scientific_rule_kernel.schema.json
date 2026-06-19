@@ -1,0 +1,56 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ScientificRuleKernel",
+  "type": "object",
+  "required": [
+    "kernel_id",
+    "version",
+    "rule_refs",
+    "gate_ids",
+    "claim_release_policy_ref"
+  ],
+  "properties": {
+    "kernel_id": {
+      "type": "string"
+    },
+    "version": {
+      "type": "string"
+    },
+    "rule_refs": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/domain_ref"
+      }
+    },
+    "gate_ids": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "string"
+      }
+    },
+    "claim_release_policy_ref": {
+      "$ref": "#/$defs/domain_ref"
+    }
+  },
+  "$defs": {
+    "domain_ref": {
+      "type": "object",
+      "required": [
+        "ref_id",
+        "ref_type"
+      ],
+      "properties": {
+        "ref_id": {
+          "type": "string"
+        },
+        "ref_type": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": true
+}

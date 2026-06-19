@@ -64,6 +64,13 @@ Every released claim must be traceable to:
 - analysis version
 - validation gate results
 - human or agent review record
+- evidence ledger
+- claim release policy decision
+- reference state used for release
+
+## IV-A. Evidence eligibility
+
+Dry-run outputs, fixtures, parser replays, remote receipts, model predictions, and background literature are not real scientific-result evidence by themselves. They must be recorded with their evidence level and cannot be promoted to accepted or externally released claims unless paired with eligible primary evidence and approved by `ClaimReleasePolicy`.
 
 ## V. Real compute auditability
 

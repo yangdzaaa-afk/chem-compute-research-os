@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ClaimReleasePolicy",
+  "type": "object",
+  "required": [
+    "policy_id",
+    "version",
+    "minimum_eligibility_by_state"
+  ],
+  "properties": {
+    "policy_id": {
+      "type": "string"
+    },
+    "version": {
+      "type": "string"
+    },
+    "minimum_eligibility_by_state": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": {
+        "type": "string",
+        "enum": [
+          "background_only",
+          "engineering_validation",
+          "internal_review",
+          "accepted_claim",
+          "external_release"
+        ]
+      }
+    },
+    "background_only_levels": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "engineering_only_levels": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "additionalProperties": false
+}

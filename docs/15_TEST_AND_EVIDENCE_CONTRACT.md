@@ -28,6 +28,20 @@ Every PR must update `docs/execution/TEST_EVIDENCE.md` with:
 
 Real compute tests must be marked `real_compute` and require authorization. They must not run in default CI.
 
+## Evidence levels
+
+Test and development evidence must declare what it can support:
+
+```text
+background_only
+engineering_validation
+internal_review
+accepted_claim
+external_release
+```
+
+Dry-runs, fixtures, parser replays, remote receipts, model predictions, and background literature are useful engineering or review evidence. They are not accepted scientific-result evidence unless combined with eligible primary evidence and released through `ClaimReleasePolicy`.
+
 ## Fixtures
 
 Fixtures must be:
@@ -46,3 +60,16 @@ A scientific workflow change requires:
 - method profile update
 - gate update
 - evidence log update
+
+## Repair and capability promotion evidence
+
+Self-repair records must include a `RepairAttempt` with:
+
+- diff record
+- rollback plan
+- post-repair validation level
+- validation commands
+- validation evidence refs
+- capability promotion record when a parser, validator, runner, method profile, or policy is promoted
+
+Promotion to internal or production capability requires fixture replay or stronger validation.

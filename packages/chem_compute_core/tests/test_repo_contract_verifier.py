@@ -37,7 +37,9 @@ def test_import_boundary_allows_engine_to_import_core(
     verifier = load_verifier()
     monkeypatch.setattr(verifier, "ROOT", tmp_path)
     monkeypatch.setattr(verifier, "PACKAGES", ["chem_compute_core", "chem_compute_vasp"])
-    write_source(tmp_path, "chem_compute_vasp", "from chem_compute_core.contracts import EngineFamily\n")
+    write_source(
+        tmp_path, "chem_compute_vasp", "from chem_compute_core.contracts import EngineFamily\n"
+    )
 
     verifier.check_production_import_boundaries()
 
@@ -99,3 +101,9 @@ def test_only_cli_package_may_define_public_scripts(
 
     with pytest.raises(SystemExit):
         verifier.check_cli_entrypoints()
+
+
+def test_governance_contract_registration_is_verified() -> None:
+    verifier = load_verifier()
+
+    verifier.check_governance_contract_registration()

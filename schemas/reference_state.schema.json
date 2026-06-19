@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ReferenceState",
+  "type": "object",
+  "required": [
+    "reference_state_id",
+    "rule_kernel_ref",
+    "evidence_ledger_ref",
+    "claim_release_policy_ref"
+  ],
+  "properties": {
+    "reference_state_id": {
+      "type": "string"
+    },
+    "rule_kernel_ref": {
+      "$ref": "#/$defs/domain_ref"
+    },
+    "evidence_ledger_ref": {
+      "$ref": "#/$defs/domain_ref"
+    },
+    "claim_release_policy_ref": {
+      "$ref": "#/$defs/domain_ref"
+    },
+    "captured_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  },
+  "$defs": {
+    "domain_ref": {
+      "type": "object",
+      "required": [
+        "ref_id",
+        "ref_type"
+      ],
+      "properties": {
+        "ref_id": {
+          "type": "string"
+        },
+        "ref_type": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": true
+}

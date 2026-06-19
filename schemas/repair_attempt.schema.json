@@ -1,0 +1,90 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "RepairAttempt",
+  "type": "object",
+  "required": [
+    "repair_id",
+    "status",
+    "scope",
+    "post_repair_validation_level"
+  ],
+  "properties": {
+    "repair_id": {
+      "type": "string"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "proposed",
+        "applied",
+        "verified",
+        "failed",
+        "rolled_back",
+        "abandoned"
+      ]
+    },
+    "scope": {
+      "type": "string"
+    },
+    "diff": {
+      "type": [
+        "object",
+        "null"
+      ]
+    },
+    "rollback_plan": {
+      "type": [
+        "object",
+        "null"
+      ]
+    },
+    "post_repair_validation_level": {
+      "type": "string",
+      "enum": [
+        "none",
+        "contract",
+        "unit",
+        "fixture_replay",
+        "integration",
+        "authorized_real_compute"
+      ]
+    },
+    "validation_commands": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "validation_evidence_refs": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/domain_ref"
+      }
+    },
+    "promotion": {
+      "type": [
+        "object",
+        "null"
+      ]
+    }
+  },
+  "$defs": {
+    "domain_ref": {
+      "type": "object",
+      "required": [
+        "ref_id",
+        "ref_type"
+      ],
+      "properties": {
+        "ref_id": {
+          "type": "string"
+        },
+        "ref_type": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": true
+}

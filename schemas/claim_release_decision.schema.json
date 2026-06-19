@@ -1,0 +1,64 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ClaimReleaseDecision",
+  "type": "object",
+  "required": [
+    "decision_id",
+    "claim_ref",
+    "target_state",
+    "policy",
+    "evidence_records",
+    "decided_by"
+  ],
+  "properties": {
+    "decision_id": {
+      "type": "string"
+    },
+    "claim_ref": {
+      "$ref": "#/$defs/domain_ref"
+    },
+    "target_state": {
+      "type": "string",
+      "enum": [
+        "draft",
+        "internal_review",
+        "accepted",
+        "external_release",
+        "rejected",
+        "superseded",
+        "needs_more_evidence"
+      ]
+    },
+    "policy": {
+      "type": "object"
+    },
+    "evidence_records": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    },
+    "decided_by": {
+      "type": "string"
+    }
+  },
+  "$defs": {
+    "domain_ref": {
+      "type": "object",
+      "required": [
+        "ref_id",
+        "ref_type"
+      ],
+      "properties": {
+        "ref_id": {
+          "type": "string"
+        },
+        "ref_type": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": true
+}

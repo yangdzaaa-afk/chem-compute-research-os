@@ -72,10 +72,14 @@ Lineage must answer:
 A released scientific claim must have an evidence packet containing:
 
 - claim text
+- claim release state
+- claim release policy decision
 - source artifact IDs
 - parsed result IDs
 - gate results
+- evidence level and claim eligibility for every evidence record
 - method profile
+- scientific rule kernel and reference state
 - limitations
 - citations or source records
 - review decision

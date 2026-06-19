@@ -44,3 +44,12 @@
 - Real compute: no
 - Validation: `uv run pytest packages/chem_compute_core/tests/test_foundation_models.py -q`; `uv run pytest packages/chem_compute_core/tests/test_repo_contract_verifier.py -q`; `uv run pytest packages/chem_compute_core -q`; `uv run pytest`; `uv run python tools/verify_repo_contracts.py`; `uv run ruff check .`; `uv run mypy`; `uv lock --check`; `uv run pre-commit run --all-files`; `uv run python -m compileall packages tools conftest.py`
 - Follow-up: The first production vertical slice should use these contracts directly instead of adding engine-local task, method, workflow, artifact, or provenance models.
+
+## TASK-0006 Add scientific evidence and repair governance contracts
+
+- Status: completed
+- Operator: assistant
+- Summary: Added first-class core contracts, schemas, ADR, registries, and verifier checks for evidence levels, evidence ledgers, claim eligibility, claim release policy/decisions, scientific rule kernels, reference states, repair attempts, rollback plans, validation levels, and capability promotion.
+- Real compute: no
+- Validation: `uv run pytest packages/chem_compute_core/tests/test_scientific_governance_models.py -q`; `uv run pytest packages/chem_compute_core/tests/test_repo_contract_verifier.py -q`; `uv run pytest packages/chem_compute_core -q`; `uv run pytest`; `uv run python tools/verify_repo_contracts.py`; `uv run ruff check .`; `uv run mypy`; `uv lock --check`; `uv run python -m compileall packages tools conftest.py`; `uv run pre-commit run --all-files`
+- Follow-up: Future engine/literature/model implementations must classify evidence level and claim eligibility before any claim release or capability promotion.

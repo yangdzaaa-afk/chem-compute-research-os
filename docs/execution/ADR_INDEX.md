@@ -13,3 +13,4 @@
 | ADR-0009 | accepted | Reuse legacy tools without reusing legacy architecture |
 | ADR-0010 | accepted | Search-first open-source reuse |
 | ADR-0011 | accepted | Establish minimal core foundation contracts before deep engine implementation |
+| ADR-0012 | accepted | Scientific evidence and repair governance contracts |

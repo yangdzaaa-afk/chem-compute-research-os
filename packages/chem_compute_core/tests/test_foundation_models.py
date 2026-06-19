@@ -79,7 +79,9 @@ def test_scientific_system_and_task_use_stable_references() -> None:
 
 
 def test_workflow_graph_rejects_edges_to_unknown_nodes() -> None:
-    node = WorkflowNode(node_id="node.relax", task_ref=DomainRef(ref_id="task.relax-si", ref_type="task"))
+    node = WorkflowNode(
+        node_id="node.relax", task_ref=DomainRef(ref_id="task.relax-si", ref_type="task")
+    )
 
     with pytest.raises(ValidationError):
         WorkflowGraph(

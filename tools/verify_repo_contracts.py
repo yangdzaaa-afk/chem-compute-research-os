@@ -33,6 +33,12 @@ REQUIRED_FILES = [
     "schemas/plugin_manifest.schema.json",
     "schemas/gate_result.schema.json",
     "schemas/compute_authorization.schema.json",
+    "schemas/evidence_ledger.schema.json",
+    "schemas/claim_release_policy.schema.json",
+    "schemas/claim_release_decision.schema.json",
+    "schemas/scientific_rule_kernel.schema.json",
+    "schemas/reference_state.schema.json",
+    "schemas/repair_attempt.schema.json",
 ]
 
 PACKAGES = [
@@ -95,6 +101,15 @@ ALLOWED_PROJECT_IMPORTS = {
 
 PROJECT_SCRIPT_ALLOWLIST = {
     "chem_compute_cli": {"chem-compute"},
+}
+
+REQUIRED_GOVERNANCE_CONTRACTS = {
+    "EvidenceLedger": "schemas/evidence_ledger.schema.json",
+    "ClaimReleasePolicy": "schemas/claim_release_policy.schema.json",
+    "ClaimReleaseDecision": "schemas/claim_release_decision.schema.json",
+    "ScientificRuleKernel": "schemas/scientific_rule_kernel.schema.json",
+    "ReferenceState": "schemas/reference_state.schema.json",
+    "RepairAttempt": "schemas/repair_attempt.schema.json",
 }
 
 
@@ -201,6 +216,38 @@ def check_cli_entrypoints() -> None:
             fail(f"Forbidden public CLI script in {pyproject}: {', '.join(sorted(scripts))}")
 
 
+def check_governance_contract_registration() -> None:
+    contracts_path = (
+        ROOT / "packages" / "chem_compute_core" / "src" / "chem_compute_core" / "contracts.py"
+    )
+    contracts_tree = ast.parse(contracts_path.read_text(encoding="utf-8"))
+    class_names = {node.name for node in ast.walk(contracts_tree) if isinstance(node, ast.ClassDef)}
+    interface_registry = (ROOT / "docs" / "execution" / "INTERFACE_REGISTRY.md").read_text(
+        encoding="utf-8"
+    )
+    component_registry = (ROOT / "docs" / "execution" / "COMPONENT_REGISTRY.md").read_text(
+        encoding="utf-8"
+    )
+
+    for contract_name, schema_path in REQUIRED_GOVERNANCE_CONTRACTS.items():
+        if contract_name not in class_names:
+            fail(f"Missing governance contract class: {contract_name}")
+        if not (ROOT / schema_path).exists():
+            fail(f"Missing governance contract schema for {contract_name}: {schema_path}")
+        if contract_name not in interface_registry:
+            fail(f"Governance contract not registered in INTERFACE_REGISTRY: {contract_name}")
+
+    for component_name in [
+        "Evidence ledger",
+        "Claim release policy",
+        "Scientific rule kernel",
+        "Reference state",
+        "Self-repair governance",
+    ]:
+        if component_name not in component_registry:
+            fail(f"Governance component not registered in COMPONENT_REGISTRY: {component_name}")
+
+
 def main() -> int:
     check_required_files()
     check_packages()
@@ -209,6 +256,7 @@ def main() -> int:
     check_production_import_boundaries()
     check_package_dependency_boundaries()
     check_cli_entrypoints()
+    check_governance_contract_registration()
     print("[OK] repository contracts verified")
     return 0
 

@@ -1,0 +1,101 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "EvidenceLedger",
+  "type": "object",
+  "required": [
+    "ledger_id",
+    "records",
+    "rule_kernel_ref"
+  ],
+  "properties": {
+    "ledger_id": {
+      "type": "string"
+    },
+    "records": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": [
+          "evidence_id",
+          "level",
+          "claim_eligibility",
+          "artifact_refs",
+          "summary",
+          "limitations"
+        ],
+        "properties": {
+          "evidence_id": {
+            "type": "string"
+          },
+          "level": {
+            "type": "string",
+            "enum": [
+              "literature_background",
+              "fixture",
+              "dry_run",
+              "parser_replay",
+              "remote_receipt",
+              "model_prediction",
+              "primary_literature",
+              "curated_dataset",
+              "authorized_real_compute",
+              "reproduced_real_compute"
+            ]
+          },
+          "claim_eligibility": {
+            "type": "string",
+            "enum": [
+              "background_only",
+              "engineering_validation",
+              "internal_review",
+              "accepted_claim",
+              "external_release"
+            ]
+          },
+          "artifact_refs": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "$ref": "#/$defs/domain_ref"
+            }
+          },
+          "summary": {
+            "type": "string",
+            "minLength": 1
+          },
+          "limitations": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "additionalProperties": true
+      }
+    },
+    "rule_kernel_ref": {
+      "$ref": "#/$defs/domain_ref"
+    }
+  },
+  "$defs": {
+    "domain_ref": {
+      "type": "object",
+      "required": [
+        "ref_id",
+        "ref_type"
+      ],
+      "properties": {
+        "ref_id": {
+          "type": "string"
+        },
+        "ref_type": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false
+}

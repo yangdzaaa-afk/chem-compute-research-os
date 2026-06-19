@@ -7,3 +7,4 @@
 | DEC-0003 | 2026-06-19 | Target Research OS scope | ADR-0003 | User requires literature, hypotheses, active learning, long-term memory, knowledge | |
 | DEC-0004 | 2026-06-19 | Use PostgreSQL + MinIO/S3 + Qdrant + NATS + Redis | ADR-0004 | Production-grade storage/event/runtime split | |
 | DEC-0005 | 2026-06-20 | Establish core foundation contracts and import-boundary verification before deep engine implementation | ADR-0011 | Prevent VASP, Gaussian, MD, ML, campaign, and knowledge packages from growing incompatible local task, method, workflow, provenance, CLI, or dependency models | |
+| DEC-0006 | 2026-06-20 | Establish scientific evidence, claim release, reference state, and repair governance contracts before real implementation | ADR-0012 | Prevent packages from interpreting dry-run, fixture, parser replay, model prediction, background literature, claim release, repair validation, and capability promotion differently | |
