@@ -80,3 +80,12 @@
 - Real compute: no
 - Validation: `uv run python tools/verify_repo_contracts.py`; `uv run pytest packages/chem_compute_core/tests/test_repo_contract_verifier.py -q`
 - Follow-up: Start TASK-0010 to inventory legacy provider/source configuration as redacted candidates before implementing provider adapters.
+
+## TASK-0010 Inventory old project provider/source configuration as redacted candidates
+
+- Status: completed
+- Operator: assistant
+- Summary: Inspected tracked legacy provider/source code and docs from `D:\SYSTEM\Desktop\codex-main\chemistry_programs` without copying secret values. Registered redacted candidates for literature metadata, OA metadata, structure databases, molecule databases, and identifier resolvers; rejected legacy workflow/infrastructure, browser/fulltext, runner, and LLM provider patterns for production reuse.
+- Real compute: no
+- Validation: `uv run python tools/verify_repo_contracts.py`; `uv run pre-commit run --all-files`
+- Follow-up: Start TASK-0011 by implementing one dry-run source provider adapter against current Chem Compute source/secret contracts, with a per-provider API/terms check before any live network path.

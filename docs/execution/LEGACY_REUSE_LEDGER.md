@@ -6,6 +6,7 @@ This ledger records every meaningful reuse, adaptation, rejection, or behavioral
 |---|---|---|---|---|---|---|---|---|---|---|
 | LR-0000 | 2026-06-20 | legacy repository inventory | Ledger created to govern reusable tool extraction from legacy code while rejecting legacy workflow architecture | policy | docs | created policy and ledger | repository contract verification | n/a | accepted | bootstrap |
 | LR-0001 | 2026-06-20 | `D:\SYSTEM\Desktop\codex-main\chemistry_programs` | Registered user-owned local legacy tool reference source for future inventory, behavior extraction, fixture migration, and reuse classification | source registration | docs / future package owners | documented source only; no code inspected or reused in this entry | none | no production dependency, imports, CLI, or architecture reused | accepted | TASK-0004 |
+| LR-0002 | 2026-06-20 | `D:\SYSTEM\Desktop\codex-main\chemistry_programs` tracked files: `vasp_calculDFT/automation/literature/scholarly_query.py`; `vasp_calculDFT/automation/knowledge/materials_registry.py`; `cas_md_automation/src/cas_md_automation/builders/fetchers/provider_index.py`; `cas_md_automation/src/cas_md_automation/builders/fetchers/providers.py`; `gaussian_automation/src/gaussian_automation/modeling/providers/*`; `gaussian_automation/src/gaussian_automation/shared/literature_sources.py`; `gaussian_automation/src/gaussian_automation/shared/molecule_sources.py`; `machine_learning/providers/literature/*`; `machine_learning/providers/data/no_account_external_source_provider/provider.py` | Redacted provider/source candidate inventory for literature metadata, OA route metadata, structure databases, molecule databases, and identifier resolvers | C/D/E | `docs/execution/SOURCE_REGISTRY.md`; future `chem_compute_lit` / `chem_compute_knowledge` adapters | inventoried metadata only; no code copied; official APIs/SDKs preferred for future adapters; legacy workflow and infrastructure rejected | repository contract verification; pre-commit | old import paths, old CLIs, CAS/data-platform workflow, browser/fulltext route templates, remote runners, LLM providers, and secret-bearing infrastructure excluded | accepted | TASK-0010 |
 
 ## Class legend
 
@@ -28,4 +29,38 @@ Why old architecture was not reused:
 New package/component:
 Validation evidence:
 Remaining risk:
+```
+
+## TASK-0010 Notes
+
+```text
+Legacy path:
+D:\SYSTEM\Desktop\codex-main\chemistry_programs tracked files only, with focus on VASP scholarly query/materials registry, MD OPTIMADE fetchers, Gaussian molecule/literature providers, and ML literature/data provider candidates.
+
+Behavior reused:
+No production behavior or code was reused. Provider/source names, endpoint families, auth schemes, and secret-reference names were inventoried as redacted candidates.
+
+Why it is valuable:
+The legacy repository identifies useful provider families and risk boundaries across literature metadata, open-access metadata, crystal structures, molecule identifiers, and local source fixtures.
+
+Alternatives compared:
+Existing Chem Compute source registry and SecretRef contracts; official provider APIs; maintained OSS/client options such as OPTIMADE Python tools; user-owned legacy provider implementations; narrow future Chem Compute dry-run adapters.
+
+Selected option and reason:
+Use official APIs/SDKs or narrow Chem Compute adapters for future implementation. Treat legacy code as behavior/reference inventory only because old provider workflows mix source access, routing, browser/fulltext behavior, infrastructure, and legacy package boundaries.
+
+Rejected alternatives:
+Legacy multi-provider literature workflow, paywalled publisher/browser fulltext routes, legacy CAS/data platform ingestion, LLM providers, remote runner/profile code, and any secret-bearing configuration.
+
+Why old architecture was not reused:
+It duplicates or crosses Chem Compute ownership boundaries for source registry, data platform, runner/queue, browser automation, and claim/evidence governance.
+
+New package/component:
+No new package/component. Registry-only update in docs/execution/SOURCE_REGISTRY.md.
+
+Validation evidence:
+`uv run python tools/verify_repo_contracts.py`; `uv run pre-commit run --all-files`.
+
+Remaining risk:
+Provider terms, current API limits, and dependency choices must be rechecked per adapter task before implementation or live network use.
 ```

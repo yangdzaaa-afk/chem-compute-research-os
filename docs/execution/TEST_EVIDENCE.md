@@ -78,3 +78,6 @@
 | TEST-0073 | TASK-0009 | `uv run pytest packages/chem_compute_core/tests/test_repo_contract_verifier.py -q` | local Windows workspace | pass | none | 7 repository verifier tests passed, including execution routing contract verification. |
 | TEST-0074 | TASK-0009 | `uv run pre-commit run --all-files` | local Windows workspace | fail then fixed | Ruff format hook reformatted `tools/verify_repo_contracts.py` | Re-ran after formatting; hooks passed. |
 | TEST-0075 | TASK-0009 | `uv run pre-commit run --all-files` | local Windows workspace | pass | none | Structured files, text hygiene, ruff, ruff format, and repository contract hooks passed after formatting. |
+| TEST-0076 | TASK-0010 | `uv run python tools/verify_repo_contracts.py` | local Windows workspace | pass | none | Repository contracts verified after redacted source/legacy/OSS registry updates and OpenAlex SecretRef rename. |
+| TEST-0077 | TASK-0010 | `uv run pytest packages/chem_compute_core/tests/test_repo_contract_verifier.py -q` | local Windows workspace | pass | none | 7 repository verifier tests passed after updating required OpenAlex provider env var. |
+| TEST-0078 | TASK-0010 | `uv run pre-commit run --all-files` | local Windows workspace | pass | none | Structured files, text hygiene, ruff, ruff format, and repository contract hooks passed. |
