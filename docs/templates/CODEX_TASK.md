@@ -3,30 +3,51 @@
 Task ID:
 Title:
 Operator:
+Status:
+Phase:
+Architecture area:
 
 ## Goal
 
-## Required reading
+## Scope
+
+## Required Reading Pack
 
 - `AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/execution/TASK_REGISTRY.md`
+- `docs/03_CODEX_EXECUTION_PROTOCOL.md`
 - relevant package `AGENTS.md`
 - relevant ADRs
+- relevant registries
 
-## Allowed files/directories
+## Allowed Files/Directories
 
-## Forbidden files/directories
+## Forbidden Files/Directories
 
-## Real compute authorization
+## Real Compute Authorization
 
 - Required: yes/no
 - Authorization ID/file:
+- Allowed commands:
+- Stop condition:
 
-## Expected changes
+## Expected Changes
 
-## Architecture invariants to check
+## Architecture Invariants To Check
 
-## Validation commands
+## Reuse Checks
 
-## Required ledger updates
+- Open-source/official API check required: yes/no
+- Legacy comparison required: yes/no
+- Ledger targets:
 
-## Done when
+## Completion Standard
+
+## Verification Commands
+
+## Risk Gate
+
+## Required Ledger Updates
+
+## Done When

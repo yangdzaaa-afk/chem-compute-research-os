@@ -15,3 +15,4 @@
 | ADR-0011 | accepted | Establish minimal core foundation contracts before deep engine implementation |
 | ADR-0012 | accepted | Scientific evidence and repair governance contracts |
 | ADR-0013 | accepted | Provider, secret, and source registry foundation |
+| ADR-0014 | accepted | Route-based execution documentation system |

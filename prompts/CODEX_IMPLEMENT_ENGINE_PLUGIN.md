@@ -3,6 +3,9 @@ Implement or extend an engine plugin.
 Required reading:
 
 - AGENTS.md
+- docs/ARCHITECTURE_MAP.md
+- docs/execution/TASK_REGISTRY.md
+- docs/03_CODEX_EXECUTION_PROTOCOL.md
 - docs/06_ENGINE_PLUGIN_CONTRACT.md
 - docs/04_PACKAGE_BOUNDARIES.md
 - docs/12_VALIDATION_AND_GATE_CONTRACT.md

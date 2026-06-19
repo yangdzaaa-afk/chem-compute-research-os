@@ -1,9 +1,161 @@
 # Task Registry
 
-| Task ID | Title | Owner | Status | Architecture area | Real compute? | Required ledgers | Notes |
-|---|---|---|---|---|---|---|---|
-| TASK-0000 | Initialize Codex workspace skeleton | assistant | completed | repo-governance | no | TASK_LOG, PR_LEDGER, TEST_EVIDENCE | Generated initial architecture workspace. |
-| TASK-0005 | Add architecture foundation contracts and guardrails | assistant | completed | core-contracts, repo-governance | no | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, OSS_REUSE_LEDGER, COMPONENT_REGISTRY, INTERFACE_REGISTRY, ADR_INDEX, DUPLICATION_LEDGER | Establishes core models and verifier checks before deep engine implementation. |
-| TASK-0006 | Add scientific evidence and repair governance contracts | assistant | completed | core-contracts, science-governance, repo-governance | no | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, OSS_REUSE_LEDGER, COMPONENT_REGISTRY, INTERFACE_REGISTRY, ADR_INDEX, DECISION_LOG, RISK_REGISTER, DUPLICATION_LEDGER | Closes evidence level, claim release, reference state, and self-repair governance before real implementation. |
-| TASK-0007 | Clarify best-option reuse policy for legacy and external sources | assistant | completed | repo-governance, legacy-reuse, oss-reuse | no | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, DECISION_LOG, RISK_REGISTER, LEGACY_REUSE_LEDGER | Ensures old project tools/configurations are candidate inputs, not automatic winners. |
-| TASK-0008 | Add provider, secret, and source registry foundation | assistant | completed | core-contracts, source-governance, security | no | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, OSS_REUSE_LEDGER, COMPONENT_REGISTRY, INTERFACE_REGISTRY, ADR_INDEX, DECISION_LOG, RISK_REGISTER, SOURCE_REGISTRY | Establishes provider metadata and secret reference contracts before provider adapter implementation. |
+## Purpose
+
+This registry is the single source of truth for implementation sequencing, task status, required reading, acceptance criteria, and next work. It replaces long roadmap documents.
+
+## Read when
+
+- Starting or resuming a task.
+- Deciding what to implement next.
+- Checking whether a task is blocked, completed, or not yet ready.
+- Determining which documents Codex should read for a task.
+
+## Do not use for
+
+- Detailed design prose. Use the relevant contract doc or ADR.
+- Execution evidence. Use `TASK_LOG.md`, `PR_LEDGER.md`, and `TEST_EVIDENCE.md`.
+- Historical discussion. Use ADRs, decision log, and PR history.
+
+## Task Status Model
+
+| Status | Meaning |
+|---|---|
+| `candidate` | Worth considering, not yet selected for implementation. |
+| `ready` | Scope, required reading, completion standard, and verification are clear. |
+| `in_progress` | Actively being changed in the current branch. |
+| `blocked` | Cannot proceed without external input, dependency, or explicit decision. |
+| `completed` | Merged or committed with required ledgers and verification evidence. |
+| `deferred` | Valid task, intentionally postponed. |
+| `rejected` | Not part of the target plan. |
+
+## Execution Rules
+
+- Each implementation task must have exactly one registry row before or during execution.
+- Each ready task must include a required reading pack.
+- The required reading pack should be the smallest sufficient set; do not default to reading every architecture document.
+- Long-lived architecture decisions go to ADRs, not this registry.
+- Current status belongs here, not in chat logs or scattered documents.
+- After completion, summarize the outcome in `TASK_LOG.md` and keep this registry row concise.
+
+## Implementation Phases
+
+| Phase | Focus | Entry criteria | Exit criteria | Status |
+|---|---|---|---|---|
+| P0 | Repository and governance baseline | Greenfield repository exists | GitHub, CI, lockfile, core guardrails, evidence governance, provider/source registry exist | completed |
+| P1 | Execution-system closure | P0 complete | Document routing, task status model, templates, verifier guardrails, and near-term task queue are established | completed |
+| P2 | Source/provider dry-run vertical slice | P1 complete | One provider adapter can run without secrets, record source metadata, and produce non-claim evidence | ready |
+| P3 | Artifact/provenance vertical slice | P2 complete | Dry-run artifacts, receipts, provenance events, and evidence records connect end to end | candidate |
+| P4 | Parser fixture replay vertical slice | P3 complete | One engine parser replays fixtures and records evidence ceilings without real compute | candidate |
+| P5 | First engine plugin skeleton | P4 complete | One engine plugin uses core contracts for render/parse/validate without real compute | candidate |
+| P6 | Authorized no-op runner and compute ledger flow | P5 complete | Compute authorization, runner profile, budget gate, and receipt logging work without external infrastructure | candidate |
+| P7 | Real provider, engine, and campaign expansion | P6 complete | Incremental adapters for literature, structures, VASP, Gaussian, MD, ML, and campaign planning | candidate |
+
+## Active Queue
+
+| Task ID | Title | Owner | Status | Phase | Architecture area | Real compute? | Required ledgers | Notes |
+|---|---|---|---|---|---|---|---|---|
+| TASK-0009 | Add execution routing and implementation task registry model | assistant | completed | P1 | repo-governance, execution-system | no | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, DECISION_LOG, RISK_REGISTER, ADR_INDEX | Established route-based execution model without adding business implementation. |
+| TASK-0010 | Inventory old project provider/source configuration as redacted candidates | unassigned | ready | P2 | source-governance, legacy-reuse, security | no | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, SOURCE_REGISTRY, LEGACY_REUSE_LEDGER, OSS_REUSE_LEDGER | Inspect legacy configuration names/endpoints only; never copy secret values. |
+| TASK-0011 | Implement first source provider dry-run adapter | unassigned | ready | P2 | source-governance, lit, knowledge | no | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, SOURCE_REGISTRY, OSS_REUSE_LEDGER, INTERFACE_REGISTRY | Prefer official API/SDK or maintained OSS if better than legacy behavior. |
+| TASK-0012 | Add artifact and provenance dry-run vertical slice | unassigned | candidate | P3 | core-contracts, artifact-provenance | no | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER | Must not add a second CAS or event model. |
+| TASK-0013 | Add first parser fixture replay contract | unassigned | candidate | P4 | engine-plugin, evidence-governance | no | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, LEGACY_REUSE_LEDGER, OSS_REUSE_LEDGER | Fixture replay evidence cannot become accepted scientific result. |
+| TASK-0014 | Add first engine plugin skeleton without real compute | unassigned | candidate | P5 | engine-plugin | no | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, COMPONENT_REGISTRY, INTERFACE_REGISTRY | Use core plugin, method profile, artifact, provenance, and gate contracts. |
+| TASK-0015 | Add authorized no-op runner and compute ledger flow | unassigned | candidate | P6 | real-compute, ops, runner | no external compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, COMPUTE_RUN_REGISTRY, RISK_REGISTER | No SSH, SLURM, VASP, Gaussian, MD, ML training, or object-store writes. |
+
+## Completed Baseline
+
+| Task ID | Title | Owner | Status | Phase | Architecture area | Real compute? | Required ledgers | Notes |
+|---|---|---|---|---|---|---|---|---|
+| TASK-0000 | Initialize Codex workspace skeleton | assistant | completed | P0 | repo-governance | no | TASK_LOG, PR_LEDGER, TEST_EVIDENCE | Generated initial architecture workspace. |
+| TASK-0005 | Add architecture foundation contracts and guardrails | assistant | completed | P0 | core-contracts, repo-governance | no | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, OSS_REUSE_LEDGER, COMPONENT_REGISTRY, INTERFACE_REGISTRY, ADR_INDEX, DUPLICATION_LEDGER | Establishes core models and verifier checks before deep engine implementation. |
+| TASK-0006 | Add scientific evidence and repair governance contracts | assistant | completed | P0 | core-contracts, science-governance, repo-governance | no | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, OSS_REUSE_LEDGER, COMPONENT_REGISTRY, INTERFACE_REGISTRY, ADR_INDEX, DECISION_LOG, RISK_REGISTER, DUPLICATION_LEDGER | Closes evidence level, claim release, reference state, and self-repair governance before real implementation. |
+| TASK-0007 | Clarify best-option reuse policy for legacy and external sources | assistant | completed | P0 | repo-governance, legacy-reuse, oss-reuse | no | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, DECISION_LOG, RISK_REGISTER, LEGACY_REUSE_LEDGER | Ensures old project tools/configurations are candidate inputs, not automatic winners. |
+| TASK-0008 | Add provider, secret, and source registry foundation | assistant | completed | P0 | core-contracts, source-governance, security | no | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, OSS_REUSE_LEDGER, COMPONENT_REGISTRY, INTERFACE_REGISTRY, ADR_INDEX, DECISION_LOG, RISK_REGISTER, SOURCE_REGISTRY | Establishes provider metadata and secret reference contracts before provider adapter implementation. |
+
+## Required Reading Packs
+
+### TASK-0009 Add execution routing and implementation task registry model
+
+- `AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/00_PROJECT_CHARTER.md`
+- `docs/02_ARCHITECTURE_INVARIANTS.md`
+- `docs/03_CODEX_EXECUTION_PROTOCOL.md`
+- `docs/execution/README.md`
+- `docs/execution/TASK_REGISTRY.md`
+- `docs/templates/CODEX_TASK.md`
+- `docs/templates/CODEX_PR_REPORT.md`
+
+Completion standard:
+
+- `ARCHITECTURE_MAP.md` is a routing entry point with task routes and ownership boundaries.
+- `TASK_REGISTRY.md` contains phase sequencing, task status model, active queue, completed baseline, and required reading packs.
+- `03_CODEX_EXECUTION_PROTOCOL.md`, `AGENTS.md`, prompts, and templates point to route-based reading instead of fixed full-context reading.
+- Repository verifier checks the presence of the routing model and active task registry sections.
+
+Verification:
+
+- `uv run python tools/verify_repo_contracts.py`
+- `uv run pytest packages/chem_compute_core/tests/test_repo_contract_verifier.py -q`
+- `uv run pre-commit run --all-files`
+
+Risk gate:
+
+- This task must not implement provider adapters, scientific parsers, engine plugins, storage adapters, runners, or real compute.
+
+### TASK-0010 Inventory old project provider/source configuration as redacted candidates
+
+- `AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/17_SECURITY_AND_SECRETS.md`
+- `docs/19_EXTERNAL_REFERENCE_SOURCES.md`
+- `docs/22_LEGACY_TOOL_REUSE_POLICY.md`
+- `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+- `docs/execution/SOURCE_REGISTRY.md`
+- `docs/execution/LEGACY_REUSE_LEDGER.md`
+- `docs/execution/OSS_REUSE_LEDGER.md`
+
+Completion standard:
+
+- Legacy provider/source configuration is inventoried by capability, endpoint type, auth scheme, and secret reference name only.
+- No real secret values, account names, hostnames requiring confidentiality, or tokens are copied.
+- Candidate sources are compared against official APIs/SDKs and maintained OSS before selection.
+
+Verification:
+
+- `uv run python tools/verify_repo_contracts.py`
+- `uv run pre-commit run --all-files`
+
+Risk gate:
+
+- Stop immediately if a file contains real secret values; record only redacted metadata and never paste the value into docs or chat.
+
+### TASK-0011 Implement first source provider dry-run adapter
+
+- `AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/10_KNOWLEDGE_OS_CONTRACT.md`
+- `docs/17_SECURITY_AND_SECRETS.md`
+- `docs/19_EXTERNAL_REFERENCE_SOURCES.md`
+- `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+- `docs/execution/SOURCE_REGISTRY.md`
+- `docs/execution/OSS_REUSE_LEDGER.md`
+- `docs/adr/ADR-0013-provider-secret-source-registry.md`
+- relevant package `AGENTS.md`
+
+Completion standard:
+
+- One provider adapter runs in dry-run or fixture mode without secret values.
+- Adapter emits source/provider metadata and non-claim evidence.
+- Source selection rationale is recorded.
+
+Verification:
+
+- Provider adapter unit tests.
+- `uv run python tools/verify_repo_contracts.py`
+- `uv run pytest`
+
+Risk gate:
+
+- Dry-run, fixture, or provider metadata output cannot be represented as an accepted scientific result.

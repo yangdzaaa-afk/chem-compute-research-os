@@ -2,24 +2,62 @@
 
 ## Purpose
 
-Codex must be able to work across a very large project without losing architectural context. This protocol defines how every agent task is executed and recorded.
+Codex must be able to work across a very large project without losing architectural context or wasting context on irrelevant documents. This protocol defines how every agent task is routed, executed, verified, and recorded.
 
-## Start-of-task checklist
+## Read when
+
+- Starting any non-trivial task.
+- Creating or updating a task in `docs/execution/TASK_REGISTRY.md`.
+- Preparing a PR/change report.
+- Choosing which ledgers to update.
+
+## Do not use for
+
+- Detailed package ownership. Use `docs/04_PACKAGE_BOUNDARIES.md`.
+- Full route selection. Use `docs/ARCHITECTURE_MAP.md`.
+- Current task status. Use `docs/execution/TASK_REGISTRY.md`.
+- Execution evidence. Use `docs/execution/*_LEDGER.md`.
+
+## Start-of-task Protocol
 
 For every substantial task, Codex must:
 
 1. Read `AGENTS.md`.
-2. Read the relevant package-level `AGENTS.md`.
-3. Read the target architecture and invariants.
-4. Search `docs/execution/COMPONENT_REGISTRY.md` and `INTERFACE_REGISTRY.md` before adding abstractions.
-5. If old code is relevant, read `docs/22_LEGACY_TOOL_REUSE_POLICY.md` and `docs/execution/LEGACY_REUSE_LEDGER.md`.
-6. Before implementing non-trivial functionality, read `docs/23_OPEN_SOURCE_REUSE_POLICY.md` and perform an open-source reuse check.
-7. If legacy code and open-source/official/current options all exist, compare them and choose the best production implementation path.
-8. Check ADRs for prior decisions.
-9. Determine whether real compute is involved.
-10. Identify ledgers that must be updated.
+2. Read `docs/ARCHITECTURE_MAP.md`.
+3. Find or create the task row in `docs/execution/TASK_REGISTRY.md`.
+4. Read the task row and its required reading pack.
+5. Read relevant package-level `AGENTS.md`.
+6. Read relevant ADRs and registries named by the task row or route.
+7. Search existing internal abstractions before adding new ones.
+8. Determine whether legacy code, open-source reuse, provider/source governance, or real compute rules apply.
+9. Identify required ledger updates before editing.
 
-## Implementation discipline
+Do not default to reading every architecture document. The task registry's required reading pack is the primary context budget control.
+
+## Task Registration Rules
+
+Each non-trivial task must have one row in `docs/execution/TASK_REGISTRY.md` with:
+
+- task ID
+- title
+- owner
+- status
+- phase
+- architecture area
+- real compute impact
+- required ledgers
+- concise notes
+
+Each ready or active task must also have:
+
+- required reading pack
+- completion standard
+- verification commands
+- risk gate
+
+Use the status model from `TASK_REGISTRY.md`. Do not invent new status values in other documents.
+
+## Implementation Discipline
 
 - Prefer modifying or extending existing core abstractions over adding new systems.
 - Keep engine-specific code in engine packages.
@@ -35,9 +73,20 @@ For every substantial task, Codex must:
 - Record open-source reuse checks in `docs/execution/OSS_REUSE_LEDGER.md`.
 - Record legacy reuse in `docs/execution/LEGACY_REUSE_LEDGER.md`.
 
-## Required ledger updates
+## Decision Levels
 
-Every PR must update at least:
+| Change type | Required decision record |
+|---|---|
+| Routine reversible implementation | Task registry row, task log, PR ledger, test evidence |
+| Dependency selection or official SDK choice | OSS reuse ledger and external dependency registry when dependency changes |
+| Legacy extraction, adaptation, or rejection | Legacy reuse ledger |
+| New shared core contract or ownership boundary | ADR plus component/interface registry |
+| Real compute or infrastructure side effect | Compute authorization and compute run registry |
+| Irreversible governance/process change | ADR plus decision log |
+
+## Required Ledger Updates
+
+Every PR/change must update at least:
 
 - `docs/execution/TASK_LOG.md`
 - `docs/execution/PR_LEDGER.md`
@@ -45,23 +94,27 @@ Every PR must update at least:
 
 Depending on the task, also update:
 
+- `docs/execution/TASK_REGISTRY.md`
 - `COMPONENT_REGISTRY.md`
 - `INTERFACE_REGISTRY.md`
 - `EXTERNAL_DEPENDENCY_REGISTRY.md`
 - `COMPUTE_RUN_REGISTRY.md`
 - `DATASET_REGISTRY.md`
 - `DUPLICATION_LEDGER.md`
+- `DECISION_LOG.md`
 - `RISK_REGISTER.md`
 - `LEGACY_REUSE_LEDGER.md`
 - `OSS_REUSE_LEDGER.md`
 - an ADR
 
-## PR report requirements
+## PR Report Requirements
 
 Every PR description must include:
 
 ```text
 Task ID:
+Task registry status:
+Required reading pack followed:
 Architecture docs read:
 Files changed:
 New abstractions:
@@ -84,7 +137,7 @@ Remaining risk:
 Follow-up task suggestions:
 ```
 
-## Subagent protocol
+## Subagent Protocol
 
 Subagents may be used for parallel exploration. Typical subagents:
 
@@ -102,7 +155,7 @@ Subagents may be used for parallel exploration. Typical subagents:
 
 Subagents may inspect and propose. Open-source-reuse subagents should search current maintained implementations, compare licenses, and recommend dependency/adapter/from-scratch choices. Legacy-code subagents should inventory reusable tools, classify them, and identify rejected workflow/infrastructure duplication. The main agent integrates and edits. If a subagent finding changes implementation or architecture, summarize it under `docs/execution/SUBAGENT_REPORTS/`.
 
-## Failure handling
+## Failure Handling
 
 If validation fails, Codex must record:
 

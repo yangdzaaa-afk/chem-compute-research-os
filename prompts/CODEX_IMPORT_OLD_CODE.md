@@ -7,13 +7,16 @@ Legacy code is a candidate source, not an automatic preference. If a maintained 
 Before editing, read:
 
 1. `AGENTS.md`
-2. `docs/22_LEGACY_TOOL_REUSE_POLICY.md`
-3. `docs/execution/LEGACY_REUSE_LEDGER.md`
-4. `docs/execution/COMPONENT_REGISTRY.md`
-5. `docs/execution/INTERFACE_REGISTRY.md`
-6. `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
-7. `docs/execution/OSS_REUSE_LEDGER.md`
-8. `docs/adr/ADR-0009-legacy-tool-reuse-without-legacy-architecture.md`
+2. `docs/ARCHITECTURE_MAP.md`
+3. `docs/execution/TASK_REGISTRY.md`
+4. `docs/03_CODEX_EXECUTION_PROTOCOL.md`
+5. `docs/22_LEGACY_TOOL_REUSE_POLICY.md`
+6. `docs/execution/LEGACY_REUSE_LEDGER.md`
+7. `docs/execution/COMPONENT_REGISTRY.md`
+8. `docs/execution/INTERFACE_REGISTRY.md`
+9. `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+10. `docs/execution/OSS_REUSE_LEDGER.md`
+11. `docs/adr/ADR-0009-legacy-tool-reuse-without-legacy-architecture.md`
 
 Allowed actions:
 

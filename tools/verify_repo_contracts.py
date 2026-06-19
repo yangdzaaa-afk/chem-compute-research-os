@@ -17,6 +17,7 @@ REQUIRED_FILES = [
     "docs/01_TARGET_ARCHITECTURE.md",
     "docs/02_ARCHITECTURE_INVARIANTS.md",
     "docs/03_CODEX_EXECUTION_PROTOCOL.md",
+    "docs/ARCHITECTURE_MAP.md",
     "docs/04_PACKAGE_BOUNDARIES.md",
     "docs/06_ENGINE_PLUGIN_CONTRACT.md",
     "docs/09_DATA_PLATFORM_CONTRACT.md",
@@ -28,9 +29,11 @@ REQUIRED_FILES = [
     "docs/execution/TEST_EVIDENCE.md",
     "docs/execution/COMPONENT_REGISTRY.md",
     "docs/execution/SOURCE_REGISTRY.md",
+    "docs/execution/TASK_REGISTRY.md",
     "docs/execution/LEGACY_REUSE_LEDGER.md",
     "docs/execution/OSS_REUSE_LEDGER.md",
     "docs/execution/INTERFACE_REGISTRY.md",
+    "docs/adr/ADR-0014-route-based-execution-doc-system.md",
     "schemas/plugin_manifest.schema.json",
     "schemas/gate_result.schema.json",
     "schemas/compute_authorization.schema.json",
@@ -310,6 +313,61 @@ def check_provider_contract_registration() -> None:
             fail(f"Required provider env var missing from .env.example: {env_var}")
 
 
+def check_execution_routing_contracts() -> None:
+    architecture_map = (ROOT / "docs" / "ARCHITECTURE_MAP.md").read_text(encoding="utf-8")
+    task_registry = (ROOT / "docs" / "execution" / "TASK_REGISTRY.md").read_text(encoding="utf-8")
+    execution_protocol = (ROOT / "docs" / "03_CODEX_EXECUTION_PROTOCOL.md").read_text(
+        encoding="utf-8"
+    )
+    task_template = (ROOT / "docs" / "templates" / "CODEX_TASK.md").read_text(encoding="utf-8")
+    pr_template = (ROOT / "docs" / "templates" / "CODEX_PR_REPORT.md").read_text(encoding="utf-8")
+    adr_index = (ROOT / "docs" / "execution" / "ADR_INDEX.md").read_text(encoding="utf-8")
+
+    for marker in [
+        "## Reading Flow",
+        "## Task Routes",
+        "## Ownership Boundaries",
+        "docs/execution/TASK_REGISTRY.md",
+    ]:
+        if marker not in architecture_map:
+            fail(f"Execution route missing from ARCHITECTURE_MAP: {marker}")
+
+    for marker in [
+        "## Task Status Model",
+        "## Implementation Phases",
+        "## Active Queue",
+        "## Required Reading Packs",
+        "Completion standard:",
+        "Risk gate:",
+    ]:
+        if marker not in task_registry:
+            fail(f"Execution registry section missing from TASK_REGISTRY: {marker}")
+
+    for status in ["candidate", "ready", "in_progress", "blocked", "completed"]:
+        if f"`{status}`" not in task_registry:
+            fail(f"Task status missing from TASK_REGISTRY status model: {status}")
+
+    for marker in [
+        "## Start-of-task Protocol",
+        "## Task Registration Rules",
+        "## Decision Levels",
+        "required reading pack",
+    ]:
+        if marker not in execution_protocol:
+            fail(f"Execution protocol route requirement missing: {marker}")
+
+    for marker in ["Status:", "Phase:", "## Required Reading Pack", "## Risk Gate"]:
+        if marker not in task_template:
+            fail(f"Task template missing execution routing field: {marker}")
+
+    for marker in ["Task registry status:", "## Required Reading Pack Followed"]:
+        if marker not in pr_template:
+            fail(f"PR report template missing execution routing field: {marker}")
+
+    if "ADR-0014" not in adr_index:
+        fail("ADR-0014 missing from ADR_INDEX")
+
+
 def main() -> int:
     check_required_files()
     check_packages()
@@ -320,6 +378,7 @@ def main() -> int:
     check_cli_entrypoints()
     check_governance_contract_registration()
     check_provider_contract_registration()
+    check_execution_routing_contracts()
     print("[OK] repository contracts verified")
     return 0
 

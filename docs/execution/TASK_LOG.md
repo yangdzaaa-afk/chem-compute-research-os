@@ -71,3 +71,12 @@
 - Real compute: no
 - Validation: `uv run pytest packages/chem_compute_core/tests/test_provider_registry_models.py -q`; `uv run pytest packages/chem_compute_core/tests/test_repo_contract_verifier.py::test_provider_contract_registration_is_verified -q`; `uv run pytest packages/chem_compute_core -q`; `uv run pytest`; `uv run python tools/verify_repo_contracts.py`; `uv run ruff check .`; `uv run mypy`; `uv lock --check`; `uv run python -m compileall packages tools conftest.py`; `uv run pre-commit run --all-files`
 - Follow-up: Inventory old project literature/structure/API provider configurations into `SOURCE_REGISTRY.md` as redacted candidates, then compare each against official APIs/SDKs and maintained OSS before adapter implementation.
+
+## TASK-0009 Add execution routing and implementation task registry model
+
+- Status: completed
+- Operator: assistant
+- Summary: Reworked documentation governance into a route-based execution system. `ARCHITECTURE_MAP.md` now acts as the navigation entry point, `TASK_REGISTRY.md` now owns phases, task status, required reading packs, acceptance criteria, verification, and risk gates, and the execution protocol, prompts, templates, README, ADR, decision log, risk register, and verifier enforce the model.
+- Real compute: no
+- Validation: `uv run python tools/verify_repo_contracts.py`; `uv run pytest packages/chem_compute_core/tests/test_repo_contract_verifier.py -q`
+- Follow-up: Start TASK-0010 to inventory legacy provider/source configuration as redacted candidates before implementing provider adapters.

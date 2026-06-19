@@ -113,3 +113,9 @@ def test_provider_contract_registration_is_verified() -> None:
     verifier = load_verifier()
 
     verifier.check_provider_contract_registration()
+
+
+def test_execution_routing_contracts_are_verified() -> None:
+    verifier = load_verifier()
+
+    verifier.check_execution_routing_contracts()

@@ -1,38 +1,41 @@
 # Codex PR Report Template
 
 Task ID:
+Task registry status:
 PR/Change ID:
 Operator:
 
 ## Summary
 
-## Architecture docs read
+## Required Reading Pack Followed
 
-## Files changed
+## Architecture Docs Read
 
-## New abstractions
+## Files Changed
 
-## Existing abstractions reused
+## New Abstractions
 
-## Duplication check
+## Existing Abstractions Reused
 
-## Real compute impact
+## Duplication Check
 
-## Scientific default impact
+## Real Compute Impact
 
-## Database/object-store impact
+## Scientific Default Impact
 
-## CLI impact
+## Database/Object-Store Impact
 
-## Validation commands and results
+## CLI Impact
 
-## Ledger updates
+## Validation Commands And Results
 
-## Remaining risks
+## Ledger Updates
 
-## Follow-up tasks
+## Remaining Risks
 
-## Legacy reuse section
+## Follow-Up Tasks
+
+## Legacy Reuse Section
 
 ```text
 Legacy paths inspected:
@@ -43,4 +46,19 @@ Old coupling removed:
 Tests or fixtures migrated:
 Rejected duplicate infrastructure:
 Ledger updates:
+```
+
+## Open-Source Reuse Section
+
+```text
+Open-source reuse check performed:
+Search terms:
+Projects considered:
+Selected option:
+Selected option reason:
+Reuse mode:
+License evidence:
+Dependency registry updated:
+OSS reuse ledger updated:
+Reason for from-scratch implementation, if any:
 ```

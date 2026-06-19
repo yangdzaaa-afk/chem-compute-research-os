@@ -27,11 +27,11 @@
 
 ## Codex 启动方式
 
-1. 解压本 zip。
-2. 在 Codex 中打开该目录作为新项目。
-3. 第一个提示建议使用：`prompts/CODEX_START_HERE.md`。
-4. Codex 每次执行前必须阅读根 `AGENTS.md`，再读相关 package 的 `AGENTS.md`。
-5. 所有架构判断以 `docs/01_TARGET_ARCHITECTURE.md`、`docs/02_ARCHITECTURE_INVARIANTS.md` 和 ADR 为准。
+1. 在 Codex 中打开该目录作为项目。
+2. 第一个提示建议使用：`prompts/CODEX_START_HERE.md`。
+3. Codex 每次执行前必须阅读根 `AGENTS.md`、`docs/ARCHITECTURE_MAP.md`、`docs/execution/TASK_REGISTRY.md` 和 `docs/03_CODEX_EXECUTION_PROTOCOL.md`。
+4. 对具体任务，优先读取 `TASK_REGISTRY.md` 中该任务的 required reading pack，而不是全量读取所有架构文档。
+5. 所有架构判断以任务路由、相关契约文档、相关 package `AGENTS.md` 和 ADR 为准。
 
 ## 本地验证
 
@@ -53,6 +53,8 @@ python -m pip install uv
 
 ```text
 AGENTS.md                         # Codex 根规则
+docs/ARCHITECTURE_MAP.md          # 文档路由入口
+docs/execution/TASK_REGISTRY.md   # 路线图、任务状态、读取包和验收标准
 docs/                             # 架构、契约、执行规范、ADR、登记账本
 schemas/                          # JSON Schema 契约
 packages/                         # uv workspace packages
@@ -65,4 +67,4 @@ examples/                         # 示例 campaign、plugin、授权文件
 
 ## 重要原则
 
-本仓库不是“先分阶段迁移”的计划文档，而是 Codex 后续所有实现任务都必须遵守的 **目标架构与工程宪法**。后续可以增加任务，但不能绕过这些架构边界。
+本仓库不是“先分阶段迁移”的旧项目复制计划，而是 Codex 后续所有实现任务都必须遵守的 **目标架构与工程宪法**。后续任务从 `docs/execution/TASK_REGISTRY.md` 推进，不能绕过这些架构边界。

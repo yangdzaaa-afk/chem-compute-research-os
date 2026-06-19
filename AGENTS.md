@@ -10,15 +10,21 @@ The legacy repositories contain many valuable tools. Codex may inspect, extract,
 
 ## Required reading order for non-trivial work
 
-1. `docs/00_PROJECT_CHARTER.md`
-2. `docs/01_TARGET_ARCHITECTURE.md`
-3. `docs/02_ARCHITECTURE_INVARIANTS.md`
-4. `docs/03_CODEX_EXECUTION_PROTOCOL.md`
-5. `docs/22_LEGACY_TOOL_REUSE_POLICY.md` if legacy code is inspected, reused, ported, or compared
-6. `docs/23_OPEN_SOURCE_REUSE_POLICY.md` before implementing any non-trivial feature
-7. Relevant package-level `AGENTS.md`
-8. Relevant ADRs under `docs/adr/`
-9. Relevant registries under `docs/execution/`
+1. `docs/ARCHITECTURE_MAP.md`
+2. `docs/execution/TASK_REGISTRY.md`
+3. `docs/03_CODEX_EXECUTION_PROTOCOL.md`
+4. The task's required reading pack from `TASK_REGISTRY.md`
+5. Relevant package-level `AGENTS.md`
+6. Relevant ADRs under `docs/adr/`
+7. Relevant registries under `docs/execution/`
+
+If the task is not yet registered, create or update a concise task row in `TASK_REGISTRY.md` and use `ARCHITECTURE_MAP.md` to select the smallest sufficient reading pack. Do not default to reading every architecture document.
+
+Always include these conditional documents when applicable:
+
+- `docs/22_LEGACY_TOOL_REUSE_POLICY.md` if legacy code is inspected, reused, ported, or compared.
+- `docs/23_OPEN_SOURCE_REUSE_POLICY.md` before implementing any non-trivial feature.
+- `docs/14_REAL_COMPUTE_AUTHORIZATION.md` before real compute, SSH, SLURM, queue consumers, object-store writes, or database migrations.
 
 ## Non-negotiable architecture rules
 
@@ -62,15 +68,16 @@ After execution, append actual commands, run IDs, artifact IDs, logs, cost/resou
 
 For every task:
 
-1. Identify the authoritative docs and ADRs.
-2. Search for existing internal abstractions before adding new ones.
-3. Search for mature open-source implementations before building non-trivial functionality from scratch.
-4. Check license, maintenance, architecture fit, and dependency impact before reuse.
-5. If legacy implementations or configurations exist, compare them with official/open-source/current-repo alternatives and select the best production path.
-6. Update code and docs together.
-7. Run the smallest meaningful validation first, then broader validation.
-8. Update `docs/execution/TASK_LOG.md`, `PR_LEDGER.md`, `TEST_EVIDENCE.md`, `OSS_REUSE_LEDGER.md` when applicable, and any affected registry.
-9. In the final PR report, list changed files, compatibility impact, validation commands, failures, risks, open-source reuse decision, legacy alternatives considered, selected option, and next recommended task.
+1. Identify the task row and required reading pack in `docs/execution/TASK_REGISTRY.md`.
+2. Identify the authoritative docs and ADRs through `docs/ARCHITECTURE_MAP.md`.
+3. Search for existing internal abstractions before adding new ones.
+4. Search for mature open-source implementations before building non-trivial functionality from scratch.
+5. Check license, maintenance, architecture fit, and dependency impact before reuse.
+6. If legacy implementations or configurations exist, compare them with official/open-source/current-repo alternatives and select the best production path.
+7. Update code and docs together.
+8. Run the smallest meaningful validation first, then broader validation.
+9. Update `docs/execution/TASK_REGISTRY.md`, `TASK_LOG.md`, `PR_LEDGER.md`, `TEST_EVIDENCE.md`, `OSS_REUSE_LEDGER.md` when applicable, and any affected registry.
+10. In the final PR report, list changed files, compatibility impact, validation commands, failures, risks, open-source reuse decision, legacy alternatives considered, selected option, and next recommended task.
 
 ## Duplication ban
 

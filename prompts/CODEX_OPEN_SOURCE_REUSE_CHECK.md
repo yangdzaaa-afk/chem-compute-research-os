@@ -5,10 +5,13 @@ Use this prompt before implementing any non-trivial feature.
 Read:
 
 1. `AGENTS.md`
-2. `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
-3. `docs/execution/OSS_REUSE_LEDGER.md`
-4. `docs/execution/EXTERNAL_DEPENDENCY_REGISTRY.md`
-5. relevant package `AGENTS.md`
+2. `docs/ARCHITECTURE_MAP.md`
+3. `docs/execution/TASK_REGISTRY.md`
+4. `docs/03_CODEX_EXECUTION_PROTOCOL.md`
+5. `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+6. `docs/execution/OSS_REUSE_LEDGER.md`
+7. `docs/execution/EXTERNAL_DEPENDENCY_REGISTRY.md`
+8. relevant package `AGENTS.md`
 
 Task:
 
