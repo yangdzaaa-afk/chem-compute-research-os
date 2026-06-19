@@ -66,7 +66,10 @@ def test_authorized_noop_runner_emits_auditable_receipt_without_side_effects(tmp
         ProvenanceEventKind.RUN_COMPLETED,
         ProvenanceEventKind.ARTIFACT_REGISTERED,
     ]
-    assert all(event.authorization_ref.ref_id == "auth.noop.task-0015" for event in receipt.provenance_events)
+    assert all(
+        event.authorization_ref.ref_id == "auth.noop.task-0015"
+        for event in receipt.provenance_events
+    )
     assert receipt.registry_entry.run_id == receipt.handle.run_id
     assert receipt.registry_entry.status == RunStatus.SUCCEEDED
     assert receipt.registry_entry.artifact_ids == [receipt.artifact_receipts[0].artifact_id]

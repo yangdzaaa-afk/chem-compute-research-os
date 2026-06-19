@@ -1,0 +1,217 @@
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+from pathlib import Path
+
+from chem_compute_core.contracts import (
+    ArtifactRole,
+    CalculationTask,
+    Claim,
+    ClaimEligibility,
+    ClaimReleasePolicy,
+    ClaimReleaseState,
+    ComputeAuthorization,
+    DomainRef,
+    EvidenceLevel,
+    EvidenceRecord,
+    GateResult,
+    GateStatus,
+    MaterializedInputBundle,
+    WorkflowEdge,
+    WorkflowGraph,
+    WorkflowNode,
+)
+from chem_compute_core.noop_runner import (
+    NoOpRunner,
+    NoOpRunReceipt,
+    execute_authorized_no_op_run,
+)
+from chem_compute_core.plugin import PluginRegistry
+
+_DRAFT_CLAIM_POLICY_ID = "chem_compute.default_claim_release_policy"
+_DRAFT_CLAIM_POLICY_VERSION = "0.1"
+
+
+@dataclass(frozen=True)
+class CampaignDryRunSpec:
+    campaign_id: str
+    hypothesis_id: str
+    hypothesis_text: str
+    task: CalculationTask
+    engine_id: str
+    claim_text: str
+
+
+@dataclass(frozen=True)
+class CampaignDryRunReceipt:
+    campaign_id: str
+    hypothesis_ref: DomainRef
+    workflow_graph: WorkflowGraph
+    task: CalculationTask
+    validation_gate: GateResult
+    input_bundle: MaterializedInputBundle
+    run_receipt: NoOpRunReceipt
+    evidence_record: EvidenceRecord
+    draft_claim: Claim
+
+
+def orchestrate_campaign_dry_run(
+    spec: CampaignDryRunSpec,
+    *,
+    plugin_registry: PluginRegistry,
+    runner: NoOpRunner,
+    authorization: ComputeAuthorization,
+    workdir: Path,
+) -> CampaignDryRunReceipt:
+    engine = plugin_registry.get(spec.engine_id)
+    if runner.plugin_id != engine.engine_id:
+        raise ValueError(
+            f"no-op runner plugin_id {runner.plugin_id!r} does not match engine {engine.engine_id!r}"
+        )
+
+    validation_gate = engine.validate_task(spec.task)
+    if validation_gate.status != GateStatus.PASS:
+        raise ValueError(f"campaign dry-run validation blocked: {validation_gate.message}")
+
+    input_bundle = engine.render_inputs(spec.task, workdir)
+    run_receipt = execute_authorized_no_op_run(
+        bundle=input_bundle,
+        authorization=authorization,
+        runner=runner,
+    )
+    hypothesis_ref = DomainRef(ref_id=spec.hypothesis_id, ref_type="hypothesis")
+    workflow_graph = _build_workflow_graph(spec, hypothesis_ref)
+    evidence_record = _build_evidence_record(spec, run_receipt, validation_gate)
+    draft_claim = _build_draft_claim(spec, evidence_record)
+    return CampaignDryRunReceipt(
+        campaign_id=spec.campaign_id,
+        hypothesis_ref=hypothesis_ref,
+        workflow_graph=workflow_graph,
+        task=spec.task,
+        validation_gate=validation_gate,
+        input_bundle=input_bundle,
+        run_receipt=run_receipt,
+        evidence_record=evidence_record,
+        draft_claim=draft_claim,
+    )
+
+
+def _build_workflow_graph(
+    spec: CampaignDryRunSpec,
+    hypothesis_ref: DomainRef,
+) -> WorkflowGraph:
+    task_ref = DomainRef(ref_id=spec.task.task_id, ref_type="calculation_task")
+    campaign_ref = DomainRef(ref_id=spec.campaign_id, ref_type="campaign")
+    draft_claim_ref = DomainRef(
+        ref_id=f"claim.{_slug(spec.campaign_id)}.{_slug(spec.hypothesis_id)}.draft",
+        ref_type="claim",
+    )
+    nodes = [
+        WorkflowNode(node_id="hypothesis_refine", task_ref=hypothesis_ref),
+        WorkflowNode(
+            node_id="render_engine_inputs",
+            task_ref=task_ref,
+            depends_on=["hypothesis_refine"],
+        ),
+        WorkflowNode(node_id="compute_run", task_ref=task_ref, depends_on=["render_engine_inputs"]),
+        WorkflowNode(node_id="update_knowledge", task_ref=campaign_ref, depends_on=["compute_run"]),
+        WorkflowNode(node_id="claim_review", task_ref=draft_claim_ref, depends_on=["update_knowledge"]),
+    ]
+    edges = [
+        WorkflowEdge(
+            source_node_id="hypothesis_refine",
+            target_node_id="render_engine_inputs",
+            relation="hypothesis_to_inputs",
+        ),
+        WorkflowEdge(
+            source_node_id="render_engine_inputs",
+            target_node_id="compute_run",
+            relation="inputs_to_noop_run",
+        ),
+        WorkflowEdge(
+            source_node_id="compute_run",
+            target_node_id="update_knowledge",
+            relation="run_receipt_to_evidence",
+        ),
+        WorkflowEdge(
+            source_node_id="update_knowledge",
+            target_node_id="claim_review",
+            relation="evidence_to_draft_claim",
+        ),
+    ]
+    return WorkflowGraph(graph_id=f"{spec.campaign_id}.dry_run.workflow", nodes=nodes, edges=edges)
+
+
+def _build_evidence_record(
+    spec: CampaignDryRunSpec,
+    run_receipt: NoOpRunReceipt,
+    validation_gate: GateResult,
+) -> EvidenceRecord:
+    return EvidenceRecord(
+        evidence_id=f"evidence.{_slug(spec.campaign_id)}.{_slug(spec.task.task_id)}.dry_run",
+        level=EvidenceLevel.DRY_RUN,
+        claim_eligibility=ClaimEligibility.ENGINEERING_VALIDATION,
+        artifact_refs=[
+            DomainRef(ref_id=artifact.artifact_id, ref_type="artifact")
+            for artifact in run_receipt.artifact_receipts
+        ],
+        artifact_roles=[ArtifactRole(artifact.role) for artifact in run_receipt.artifact_receipts],
+        gate_refs=[
+            DomainRef(ref_id=validation_gate.gate_id, ref_type="gate_result"),
+            DomainRef(ref_id=run_receipt.authorization_gate.gate_id, ref_type="gate_result"),
+            DomainRef(ref_id=run_receipt.resource_budget_gate.gate_id, ref_type="gate_result"),
+        ],
+        gate_statuses=[
+            validation_gate.status,
+            run_receipt.authorization_gate.status,
+            run_receipt.resource_budget_gate.status,
+        ],
+        provenance_event_refs=[
+            DomainRef(ref_id=event.event_id, ref_type="provenance_event")
+            for event in run_receipt.provenance_events
+        ],
+        extraction_method="chem_compute_campaign.dry_run_orchestration.v1",
+        confidence="engineering_validation_only",
+        summary=(
+            f"Campaign {spec.campaign_id} dry-run orchestrated task {spec.task.task_id} "
+            f"through engine {spec.engine_id} and the local no-op runner."
+        ),
+        limitations=[
+            "No real compute was executed.",
+            "No network provider, database, object-store, queue, or knowledge-store write was performed.",
+            "Dry-run evidence cannot support accepted or externally released scientific claims.",
+        ],
+        metadata={
+            "campaign_id": spec.campaign_id,
+            "hypothesis_id": spec.hypothesis_id,
+            "hypothesis_text": spec.hypothesis_text,
+            "task_id": spec.task.task_id,
+            "engine_id": spec.engine_id,
+            "run_id": run_receipt.handle.run_id,
+        },
+    )
+
+
+def _build_draft_claim(spec: CampaignDryRunSpec, evidence_record: EvidenceRecord) -> Claim:
+    policy = ClaimReleasePolicy.default(
+        policy_id=_DRAFT_CLAIM_POLICY_ID,
+        version=_DRAFT_CLAIM_POLICY_VERSION,
+    )
+    return Claim(
+        claim_id=f"claim.{_slug(spec.campaign_id)}.{_slug(spec.hypothesis_id)}.draft",
+        version="0.1",
+        text=spec.claim_text,
+        state=ClaimReleaseState.DRAFT,
+        evidence_refs=[evidence_record.ref()],
+        release_policy_ref=policy.ref(),
+        limitations=[
+            "Draft claim is bound only to dry-run engineering evidence.",
+            "Claim is not eligible for accepted or external release without stronger evidence and review gates.",
+        ],
+    )
+
+
+def _slug(value: str) -> str:
+    slug = re.sub(r"[^a-zA-Z0-9]+", ".", value).strip(".").lower()
+    return slug or "unknown"

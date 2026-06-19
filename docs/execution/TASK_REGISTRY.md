@@ -62,6 +62,7 @@ This registry is the single source of truth for implementation sequencing, task 
 | TASK-0013 | Add first parser fixture replay contract | assistant | completed | P4 | engine-plugin, evidence-governance | no | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, LEGACY_REUSE_LEDGER, OSS_REUSE_LEDGER | Added VASP OSZICAR fixture replay contract with parser-replay evidence capped at engineering validation. |
 | TASK-0014 | Add first engine plugin skeleton without real compute | assistant | completed | P5 | engine-plugin | no | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER, DUPLICATION_LEDGER | Added no-real-compute VASP plugin skeleton using core plugin, method profile, runner, bundle, and gate contracts. |
 | TASK-0015 | Add authorized no-op runner and compute ledger flow | assistant | completed | P6 | real-compute, ops, runner | no external compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, COMPUTE_RUN_REGISTRY, RISK_REGISTER, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER, DUPLICATION_LEDGER | Added local no-op runner flow with authorization and budget gates; no SSH, SLURM, VASP, Gaussian, MD, ML training, database, queue, or object-store writes. |
+| TASK-0016 | Add campaign dry-run orchestration and draft claim evidence binding | assistant | completed | P7 | campaign, knowledge-flow, evidence-governance | no external compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER, DUPLICATION_LEDGER, RISK_REGISTER | Added a campaign-owned dry-run orchestration receipt that uses core workflow, plugin, runner, evidence, and draft-claim contracts without real compute or knowledge-store writes. |
 
 ## Completed Baseline
 
@@ -302,3 +303,39 @@ Verification:
 Risk gate:
 
 - Stop if the implementation requires SSH, SLURM, VASP, Gaussian, MD, ML training, database/object-store writes, queue consumers, secrets, non-local process execution, duplicated runner/artifact/provenance/approval systems, or any accepted/external scientific claim eligibility.
+
+### TASK-0016 Add campaign dry-run orchestration and draft claim evidence binding
+
+- `AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/04_PACKAGE_BOUNDARIES.md`
+- `docs/07_WORKFLOW_DAG_CONTRACT.md`
+- `docs/10_KNOWLEDGE_OS_CONTRACT.md`
+- `docs/11_SCIENTIFIC_WORKFLOW_CONTRACT.md`
+- `docs/12_VALIDATION_AND_GATE_CONTRACT.md`
+- `docs/15_TEST_AND_EVIDENCE_CONTRACT.md`
+- `docs/22_LEGACY_TOOL_REUSE_POLICY.md`
+- `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+- `docs/execution/COMPONENT_REGISTRY.md`
+- `docs/execution/INTERFACE_REGISTRY.md`
+- `docs/execution/LEGACY_REUSE_LEDGER.md`
+- `docs/execution/OSS_REUSE_LEDGER.md`
+- relevant campaign and knowledge package `AGENTS.md`
+
+Completion standard:
+
+- `chem_compute_campaign` exposes a dry-run orchestration API that builds an inspectable `WorkflowGraph`, resolves an engine through core `PluginRegistry`, validates and renders inputs through the engine contract, and submits only through the local no-op runner flow.
+- The campaign receipt links hypothesis, task, run, evidence, and a draft `Claim` using existing core contracts; evidence remains `DRY_RUN` with claim eligibility no higher than engineering validation.
+- No campaign code imports legacy packages, raw engine implementation details, scripts, tools, examples, databases, object stores, queues, or knowledge-store implementations.
+- OSS/workflow options and legacy campaign/runner alternatives are compared and recorded before selecting the implementation path.
+
+Verification:
+
+- Campaign dry-run orchestration unit tests.
+- `uv run python tools/verify_repo_contracts.py`
+- `uv run pytest`
+- `uv run pre-commit run --all-files`
+
+Risk gate:
+
+- Stop if the slice requires real compute, SSH, SLURM, network provider calls, database/object-store writes, queue consumers, accepted/external scientific claim eligibility, duplicated workflow engines, duplicated knowledge stores, or direct engine-specific command construction in campaign.

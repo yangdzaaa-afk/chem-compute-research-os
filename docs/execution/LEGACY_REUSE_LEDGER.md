@@ -10,6 +10,7 @@ This ledger records every meaningful reuse, adaptation, rejection, or behavioral
 | LR-0003 | 2026-06-20 | `D:\SYSTEM\Desktop\codex-main\chemistry_programs\vasp_calculDFT\automation\parsers\oszicar_parser.py`; `D:\SYSTEM\Desktop\codex-main\chemistry_programs\vasp_calculDFT\automation\parsers\outcar_parser.py`; `D:\SYSTEM\Desktop\codex-main\chemistry_programs\vasp_calculDFT\automation\services\specialized_parser_fixture_contract_service.py`; `D:\SYSTEM\Desktop\codex-main\chemistry_programs\vasp_calculDFT\docs\cas_parser_fixture_policy.md` | VASP parser replay behavior for OSZICAR/OUTCAR energy rows and fixture contract policy | C/D/E | `packages/chem_compute_vasp`; `docs/execution/OSS_REUSE_LEDGER.md` | inspected parser behavior and fixture policy only; no code copied; old parser architecture rejected | parser replay tests + repo verifier + pre-commit | legacy parser architecture mixes parser helpers, analysis, fixture policy, and old service layout; production reuse limited to behavior reference and fixture cues | accepted | TASK-0013 |
 | LR-0004 | 2026-06-20 | `D:\SYSTEM\Desktop\codex-main\chemistry_programs\vasp_calculDFT\automation\integrations\base.py`; `D:\SYSTEM\Desktop\codex-main\chemistry_programs\vasp_calculDFT\automation\integrations\ase_bridge.py`; `D:\SYSTEM\Desktop\codex-main\chemistry_programs\vasp_calculDFT\automation\integrations\atomate2_bridge.py`; `D:\SYSTEM\Desktop\codex-main\chemistry_programs\vasp_calculDFT\automation\engine\calc_type_compiler.py`; legacy scan also surfaced old `automation/engine/artifact_store.py`, scheduler, remote runtime, workflow, and state-machine modules | VASP automation bridge and calculation-plan behavior relevant to a plugin skeleton, plus duplicate old runtime infrastructure | C/E | `packages/chem_compute_vasp`; `docs/execution/DUPLICATION_LEDGER.md` | used as behavior/reference and rejection evidence only; no code copied; selected narrow Chem Compute skeleton over legacy workflow architecture | plugin skeleton tests + VASP package tests + verifier + full pytest + mypy | old imports, old workflow/state-machine/service layout, artifact store, scheduler, remote runtime, CLI, and infrastructure coupling excluded | accepted | TASK-0014 |
 | LR-0005 | 2026-06-20 | `D:\SYSTEM\Desktop\codex-main\chemistry_programs\vasp_calculDFT\automation\infrastructure\remote_command_runtime.py`; `D:\SYSTEM\Desktop\codex-main\chemistry_programs\vasp_calculDFT\automation\engine\scheduler_adapter.py`; `D:\SYSTEM\Desktop\codex-main\chemistry_programs\cas_md_automation\src\cas_md_automation\workflow\execution_authorization.py`; `D:\SYSTEM\Desktop\codex-main\chemistry_programs\cas_md_automation\src\cas_md_automation\remote\slurm.py` | Legacy authorization, SSH, SLURM, scheduler, and remote command readiness behavior relevant to runner governance | C/E | `packages/chem_compute_core`; `docs/execution/DUPLICATION_LEDGER.md` | used as behavior/reference and rejection evidence only; no code copied; selected narrow local no-op runner over legacy remote runtime architecture | no-op runner tests + core tests + mypy | old package imports, script dependencies, SSH subprocess execution, SLURM submission/cancel logic, remote profile secrets/hosts, legacy schemas, old CLI/service layout, and duplicated runner framework excluded | accepted | TASK-0015 |
+| LR-0006 | 2026-06-20 | `D:\SYSTEM\Desktop\codex-main\chemistry_programs\vasp_calculDFT\automation\services\prescreen_campaign_service.py`; `D:\SYSTEM\Desktop\codex-main\chemistry_programs\vasp_calculDFT\automation\engine\workflow_registry.py`; `D:\SYSTEM\Desktop\codex-main\chemistry_programs\vasp_calculDFT\automation\engine\agent_workflow_transitions.py`; `D:\SYSTEM\Desktop\codex-main\chemistry_programs\vasp_calculDFT\automation\services\hypothesis_graph_service.py`; `D:\SYSTEM\Desktop\codex-main\chemistry_programs\vasp_calculDFT\automation\services\scientific_claim_service.py`; legacy file-name scan also surfaced Gaussian, MD, and ML orchestrator/claim candidates | Legacy campaign planning, workflow stage registry, agent workflow transitions, hypothesis graph, and scientific claim registry behavior relevant to campaign/evidence binding | C/E | `packages/chem_compute_campaign`; `docs/execution/DUPLICATION_LEDGER.md`; `docs/execution/RISK_REGISTER.md` | used as behavior/reference and rejection evidence only; no code copied; selected narrow Chem Compute dry-run orchestration receipt over old workflow/state-store architecture | campaign dry-run tests + mypy | old package imports, YAML/template workflow registry, VASP-specific stages, atomic state-store writes, old mission schemas, scheduler/runtime coupling, old claim levels, and duplicate knowledge/workflow stores excluded | accepted | TASK-0016 |
 
 ## Class legend
 
@@ -140,4 +141,42 @@ Validation evidence:
 
 Remaining risk:
 Future real SSH, SLURM, local process, object-store, database, or queue adapters still need explicit compute authorization, per-adapter reuse review, secret handling, and real-compute ledger entries.
+```
+
+## TASK-0016 Notes
+
+```text
+Legacy path:
+D:\SYSTEM\Desktop\codex-main\chemistry_programs\vasp_calculDFT\automation\services\prescreen_campaign_service.py;
+D:\SYSTEM\Desktop\codex-main\chemistry_programs\vasp_calculDFT\automation\engine\workflow_registry.py;
+D:\SYSTEM\Desktop\codex-main\chemistry_programs\vasp_calculDFT\automation\engine\agent_workflow_transitions.py;
+D:\SYSTEM\Desktop\codex-main\chemistry_programs\vasp_calculDFT\automation\services\hypothesis_graph_service.py;
+D:\SYSTEM\Desktop\codex-main\chemistry_programs\vasp_calculDFT\automation\services\scientific_claim_service.py.
+
+Behavior reused:
+No production code was reused. Legacy files informed the need to keep campaign DAGs inspectable, keep hypothesis/claim evidence boundaries explicit, and reject old state-store/workflow/scheduler coupling for this dry-run slice.
+
+Why it is valuable:
+The inspected files show prior project lessons around campaign batch planning, workflow stage dependency validation, hypothesis evidence links, and claim promotion gates.
+
+Alternatives compared:
+Existing Chem Compute core `WorkflowGraph`, `PluginRegistry`, `CalculationEngine`, `NoOpRunner`, `EvidenceRecord`, and `Claim`; maintained OSS workflow systems such as jobflow, atomate2, FireWorks, AiiDA, Prefect, Dagster, and Temporal; user-owned legacy campaign/workflow/claim services; narrow internal campaign dry-run API.
+
+Selected option and reason:
+Implement a narrow `chem_compute_campaign` dry-run orchestration receipt using current core contracts. This proves cross-engine campaign wiring, no-op runner authorization, evidence binding, and draft claim creation without adding a workflow engine, knowledge store, scheduler, queue, database write, object-store write, or old architecture.
+
+Rejected alternatives:
+Legacy workflow registry, agent workflow state machine, VASP-specific campaign services, hypothesis graph runtime, scientific claim registry facade, old scheduler/runtime integrations, and direct adoption of external workflow orchestrators for this deterministic dry-run slice.
+
+Why old architecture was not reused:
+It depends on old package paths, YAML/template workflow registries, atomic state-store writes, VASP-specific stage kinds, old mission schemas, old claim levels, scheduler/runtime coupling, and duplicated workflow/knowledge-store responsibilities now governed by `chem_compute_core`, `chem_compute_campaign`, and `chem_compute_knowledge` boundaries.
+
+New package/component:
+`chem_compute_campaign.CampaignDryRunSpec`, `chem_compute_campaign.CampaignDryRunReceipt`, and `chem_compute_campaign.orchestrate_campaign_dry_run`.
+
+Validation evidence:
+`uv run pytest packages\chem_compute_campaign\tests\test_dry_run_orchestration.py -q`; `uv run pytest packages\chem_compute_campaign -q`; `uv run mypy`.
+
+Remaining risk:
+Future production campaign scheduling, active learning, persistent knowledge updates, and claim review workflows still require separate reuse review, storage/queue authorization, and stronger evidence gates before any accepted or external scientific claim release.
 ```

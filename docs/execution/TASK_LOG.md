@@ -134,3 +134,12 @@
 - Real compute: no external compute
 - Validation: `uv run pytest packages/chem_compute_core/tests/test_noop_runner.py -q`; `uv run pytest packages/chem_compute_core -q`; `uv run mypy`; `uv run python tools/verify_repo_contracts.py`; `uv run pytest`; `uv run pre-commit run --all-files`
 - Follow-up: Start the next P7 candidate by choosing a narrow real provider, engine, or campaign expansion task and adding its required reading pack before implementation.
+
+## TASK-0016 Add campaign dry-run orchestration and draft claim evidence binding
+
+- Status: completed
+- Operator: assistant
+- Summary: Added `chem_compute_campaign.CampaignDryRunSpec`, `CampaignDryRunReceipt`, and `orchestrate_campaign_dry_run`. The API builds an inspectable `WorkflowGraph`, resolves the engine through `PluginRegistry`, validates and renders through the engine contract, submits only through the core local no-op runner flow, and binds the resulting dry-run evidence to a draft `Claim`.
+- Real compute: no external compute
+- Validation: `uv run pytest packages/chem_compute_campaign/tests/test_dry_run_orchestration.py -q`; `uv run pytest packages/chem_compute_campaign -q`; `uv run mypy`; `uv run python tools/verify_repo_contracts.py`; `uv run pytest`; `uv run pre-commit run --all-files`
+- Follow-up: Continue P7 with the next narrow provider, engine, or campaign expansion task; production campaign persistence, active learning, or real compute must be registered separately with reuse review and risk gates.
