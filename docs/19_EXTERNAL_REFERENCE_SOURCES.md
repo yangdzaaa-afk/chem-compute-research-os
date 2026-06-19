@@ -46,6 +46,13 @@ This document lists external sources used to justify architecture choices. Prefe
 - scikit-learn, PyTorch, Optuna, BoTorch, MLflow concepts: ML and active-learning workflows.
 - Crossref, OpenAlex, Semantic Scholar, and CSL tooling: literature metadata, citation, and knowledge ingestion.
 
+## Provider and secret registry references
+
+- The Twelve-Factor App config principle: environment-specific configuration belongs outside code and should be supplied through the environment.
+- OpenAPI security scheme concepts: provider authentication schemes should be explicit, such as API key, bearer token, OAuth2, basic auth, SSH key, or none.
+- Backstage software catalog concepts: source/provider registries should describe ownership, capabilities, lifecycle, and integration boundaries.
+- HashiCorp Vault concepts: future secret-manager adapters should reference secrets without exposing values and should support rotation.
+
 ## License rule
 
 These sources may inspire architecture. Do not copy code without recording the source, checking license compatibility, and documenting the copied portion.

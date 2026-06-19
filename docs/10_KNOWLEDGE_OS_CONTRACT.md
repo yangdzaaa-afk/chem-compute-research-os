@@ -8,6 +8,8 @@ The knowledge layer turns calculations, literature, datasets, hypotheses, and cl
 
 ```text
 LiteratureSource
+SourceProvider
+SourceRegistry
 DocumentArtifact
 SourceQualityGate
 TextChunk
@@ -56,6 +58,8 @@ Every document ingestion must record:
 
 - source ID
 - provider
+- provider registry entry
+- secret reference used, if any, without secret value
 - DOI/PMID/arXiv ID if available
 - source type
 - license/access note
@@ -65,6 +69,8 @@ Every document ingestion must record:
 - chunking method
 - embedding model
 - source quality gate result
+
+Provider metadata and authentication references are governed by `SourceProvider`, `SourceRegistry`, and `SecretRef`. Literature adapters must not embed credentials, hard-code legacy endpoints as authority, or bypass source registry records.
 
 ## Hypothesis lifecycle
 

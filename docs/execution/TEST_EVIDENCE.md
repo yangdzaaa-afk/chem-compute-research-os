@@ -61,3 +61,16 @@
 | TEST-0056 | TASK-0007 | `uv run python tools/verify_repo_contracts.py` | local Windows workspace | pass | none | Repository contracts verified after policy-only reuse governance update. |
 | TEST-0057 | TASK-0007 | `uv run pre-commit run --all-files` | local Windows workspace | fail then fixed | Ruff format hook reformatted one Python test file | Re-ran after formatting; hooks passed. |
 | TEST-0058 | TASK-0007 | `uv run pre-commit run --all-files` | local Windows workspace | pass | none | Structured files, text hygiene, ruff, ruff format, and repository contract hooks passed after formatting. |
+| TEST-0059 | TASK-0008 | `uv run pytest packages/chem_compute_core/tests/test_provider_registry_models.py -q` | local Windows workspace | fail then fixed | Missing `AuthScheme` and provider registry contract classes during RED phase | Added core provider/secret/source registry contracts; then 4 tests passed. |
+| TEST-0060 | TASK-0008 | `uv run pytest packages/chem_compute_core/tests/test_repo_contract_verifier.py::test_provider_contract_registration_is_verified -q` | local Windows workspace | fail then fixed | Verifier function missing during RED phase | Added provider contract registration checks; then target verifier test passed. |
+| TEST-0061 | TASK-0008 | `uv run pytest packages/chem_compute_core/tests/test_provider_registry_models.py -q` | local Windows workspace | pass | none | 4 provider registry model tests passed. |
+| TEST-0062 | TASK-0008 | `uv run pytest packages/chem_compute_core/tests/test_repo_contract_verifier.py::test_provider_contract_registration_is_verified -q` | local Windows workspace | pass | none | Provider registry registration verifier test passed. |
+| TEST-0063 | TASK-0008 | `uv run python tools/verify_repo_contracts.py` | local Windows workspace | pass | none | Repository contracts verified with source registry and provider contract checks. |
+| TEST-0064 | TASK-0008 | `uv run pytest packages/chem_compute_core -q` | local Windows workspace | pass | none | 24 core tests passed after provider registry foundation. |
+| TEST-0065 | TASK-0008 | `uv run ruff check .` | local Windows workspace | fail then fixed | Import sorting in provider registry model tests | Fixed with `uv run ruff check packages/chem_compute_core/tests/test_provider_registry_models.py --fix`. |
+| TEST-0066 | TASK-0008 | `uv run pytest` | local Windows workspace | pass | none | Full package suite passed with 33 tests. |
+| TEST-0067 | TASK-0008 | `uv run ruff check .` | local Windows workspace | pass | none | Lint passed after import sorting fix. |
+| TEST-0068 | TASK-0008 | `uv run mypy` | local Windows workspace | pass | none | Type checking passed after provider registry contracts. |
+| TEST-0069 | TASK-0008 | `uv lock --check` | local Windows workspace | pass | none | Lockfile remained current; no dependency changes. |
+| TEST-0070 | TASK-0008 | `uv run python -m compileall packages tools conftest.py` | local Windows workspace | pass | none | Syntax compilation passed for packages and tooling. |
+| TEST-0071 | TASK-0008 | `uv run pre-commit run --all-files` | local Windows workspace | pass | none | Structured files, text hygiene, ruff, ruff format, and repository contract hooks passed. |

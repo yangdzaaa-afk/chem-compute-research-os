@@ -107,3 +107,9 @@ def test_governance_contract_registration_is_verified() -> None:
     verifier = load_verifier()
 
     verifier.check_governance_contract_registration()
+
+
+def test_provider_contract_registration_is_verified() -> None:
+    verifier = load_verifier()
+
+    verifier.check_provider_contract_registration()

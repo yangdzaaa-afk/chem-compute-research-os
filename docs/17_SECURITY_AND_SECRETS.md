@@ -16,6 +16,8 @@ Never commit:
 
 Production code reads secrets from environment variables or approved secret managers. The project may later add Vault, cloud secret manager, or HPC-specific secret adapters through `chem_compute_ops`.
 
+Provider integrations must use `SecretRef` records. A `SecretRef` stores the environment variable name, scope, description, and optional future secret-manager reference, but never the secret value. `docs/execution/SOURCE_REGISTRY.md` and `.env.example` may list environment variable names only.
+
 ## Redaction
 
 Logs and artifacts must be scanned or redacted for:

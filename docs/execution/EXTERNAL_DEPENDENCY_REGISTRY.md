@@ -32,3 +32,8 @@ These are not automatically accepted dependencies. They are preferred candidates
 | Optuna | optimization | ml / campaign | hyperparameter and campaign optimization | optional dependency | candidate |
 | BoTorch | Bayesian optimization | ml / campaign | acquisition and Bayesian active learning | optional dependency | candidate |
 | Crossref/OpenAlex/Semantic Scholar clients | literature | lit / knowledge | metadata and literature retrieval | adapter | candidate |
+| Materials Project API client | structure/materials | lit / knowledge / campaign | structure and materials metadata retrieval | adapter | candidate |
+| PubChem / NCBI clients | molecule/literature | lit / knowledge | molecule and metadata retrieval | adapter | candidate |
+| RCSB PDB APIs | structure/biomolecular | lit / knowledge | biomolecular structure retrieval | adapter | candidate |
+| OpenAPI-generated clients | provider adapters | package-specific | typed provider clients when official specs are available | optional generated adapter | candidate |
+| Vault / cloud secret managers | secrets | ops / core refs | production secret resolution behind `SecretRef` | future adapter | candidate |

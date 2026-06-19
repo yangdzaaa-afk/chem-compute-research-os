@@ -62,3 +62,12 @@
 - Real compute: no
 - Validation: `uv run python tools/verify_repo_contracts.py`; `uv run pre-commit run --all-files`
 - Follow-up: Future legacy inventory should record alternatives compared, selected option, and rejected alternatives before migration.
+
+## TASK-0008 Add provider, secret, and source registry foundation
+
+- Status: completed
+- Operator: assistant
+- Summary: Added core `SecretRef`, `ProviderCapability`, `SourceProvider`, and `SourceRegistry` contracts, schemas, source registry, provider env-var placeholders, ADR-0013, security/knowledge/source documentation, external dependency candidates, and verifier checks for provider registry registration.
+- Real compute: no
+- Validation: `uv run pytest packages/chem_compute_core/tests/test_provider_registry_models.py -q`; `uv run pytest packages/chem_compute_core/tests/test_repo_contract_verifier.py::test_provider_contract_registration_is_verified -q`; `uv run pytest packages/chem_compute_core -q`; `uv run pytest`; `uv run python tools/verify_repo_contracts.py`; `uv run ruff check .`; `uv run mypy`; `uv lock --check`; `uv run python -m compileall packages tools conftest.py`; `uv run pre-commit run --all-files`
+- Follow-up: Inventory old project literature/structure/API provider configurations into `SOURCE_REGISTRY.md` as redacted candidates, then compare each against official APIs/SDKs and maintained OSS before adapter implementation.

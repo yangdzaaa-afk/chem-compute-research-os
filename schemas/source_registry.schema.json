@@ -1,0 +1,216 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "SourceRegistry",
+  "type": "object",
+  "required": [
+    "registry_id",
+    "providers"
+  ],
+  "properties": {
+    "registry_id": {
+      "type": "string"
+    },
+    "providers": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/source_provider"
+      }
+    },
+    "owner": {
+      "type": "string"
+    }
+  },
+  "$defs": {
+    "secret_ref": {
+      "type": "object",
+      "required": [
+        "secret_id",
+        "env_var",
+        "scope"
+      ],
+      "properties": {
+        "secret_id": {
+          "type": "string"
+        },
+        "env_var": {
+          "type": "string",
+          "pattern": "^CHEM_COMPUTE_[A-Z0-9_]+$"
+        },
+        "scope": {
+          "type": "string",
+          "enum": [
+            "local_dev",
+            "ci",
+            "staging",
+            "production",
+            "hpc"
+          ]
+        },
+        "description": {
+          "type": "string"
+        },
+        "secret_manager_ref": {
+          "$ref": "#/$defs/domain_ref"
+        }
+      },
+      "not": {
+        "required": [
+          "secret_value"
+        ]
+      },
+      "additionalProperties": false
+    },
+    "provider_capability": {
+      "type": "object",
+      "required": [
+        "capability_id",
+        "kind",
+        "description"
+      ],
+      "properties": {
+        "capability_id": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "literature_search",
+            "literature_fetch",
+            "citation_metadata",
+            "structure_search",
+            "structure_retrieval",
+            "molecule_search",
+            "dataset_fetch",
+            "model_fetch",
+            "compute_submission",
+            "other"
+          ]
+        },
+        "description": {
+          "type": "string",
+          "minLength": 1
+        },
+        "dry_run_supported": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": true
+    },
+    "source_provider": {
+      "type": "object",
+      "required": [
+        "provider_id",
+        "name",
+        "kind",
+        "capabilities",
+        "auth_scheme",
+        "license_note",
+        "selected_option",
+        "selection_reason"
+      ],
+      "properties": {
+        "provider_id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "literature_metadata",
+            "literature_fulltext",
+            "structure_database",
+            "molecule_database",
+            "materials_database",
+            "dataset_registry",
+            "compute_service",
+            "model_registry",
+            "other"
+          ]
+        },
+        "capabilities": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/provider_capability"
+          }
+        },
+        "auth_scheme": {
+          "type": "string",
+          "enum": [
+            "none",
+            "optional_api_key",
+            "api_key",
+            "bearer_token",
+            "basic",
+            "oauth2",
+            "ssh_key",
+            "custom"
+          ]
+        },
+        "base_url": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "secret_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/secret_ref"
+          }
+        },
+        "license_note": {
+          "type": "string",
+          "minLength": 1
+        },
+        "rate_limit_note": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "terms_url": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "docs_url": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "selected_option": {
+          "type": "string",
+          "minLength": 1
+        },
+        "selection_reason": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "additionalProperties": true
+    },
+    "domain_ref": {
+      "type": "object",
+      "required": [
+        "ref_id",
+        "ref_type"
+      ],
+      "properties": {
+        "ref_id": {
+          "type": "string"
+        },
+        "ref_type": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": true
+}

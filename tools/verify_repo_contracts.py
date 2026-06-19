@@ -27,6 +27,7 @@ REQUIRED_FILES = [
     "docs/execution/PR_LEDGER.md",
     "docs/execution/TEST_EVIDENCE.md",
     "docs/execution/COMPONENT_REGISTRY.md",
+    "docs/execution/SOURCE_REGISTRY.md",
     "docs/execution/LEGACY_REUSE_LEDGER.md",
     "docs/execution/OSS_REUSE_LEDGER.md",
     "docs/execution/INTERFACE_REGISTRY.md",
@@ -39,6 +40,8 @@ REQUIRED_FILES = [
     "schemas/scientific_rule_kernel.schema.json",
     "schemas/reference_state.schema.json",
     "schemas/repair_attempt.schema.json",
+    "schemas/source_registry.schema.json",
+    "schemas/secret_ref.schema.json",
 ]
 
 PACKAGES = [
@@ -110,6 +113,20 @@ REQUIRED_GOVERNANCE_CONTRACTS = {
     "ScientificRuleKernel": "schemas/scientific_rule_kernel.schema.json",
     "ReferenceState": "schemas/reference_state.schema.json",
     "RepairAttempt": "schemas/repair_attempt.schema.json",
+}
+
+REQUIRED_PROVIDER_CONTRACTS = {
+    "SecretRef": "schemas/secret_ref.schema.json",
+    "ProviderCapability": "schemas/source_registry.schema.json",
+    "SourceProvider": "schemas/source_registry.schema.json",
+    "SourceRegistry": "schemas/source_registry.schema.json",
+}
+
+REQUIRED_PROVIDER_ENV_VARS = {
+    "CHEM_COMPUTE_CROSSREF_MAILTO",
+    "CHEM_COMPUTE_OPENALEX_EMAIL",
+    "CHEM_COMPUTE_SEMANTIC_SCHOLAR_API_KEY",
+    "CHEM_COMPUTE_MATERIALS_PROJECT_API_KEY",
 }
 
 
@@ -248,6 +265,51 @@ def check_governance_contract_registration() -> None:
             fail(f"Governance component not registered in COMPONENT_REGISTRY: {component_name}")
 
 
+def check_provider_contract_registration() -> None:
+    contracts_path = (
+        ROOT / "packages" / "chem_compute_core" / "src" / "chem_compute_core" / "contracts.py"
+    )
+    contracts_tree = ast.parse(contracts_path.read_text(encoding="utf-8"))
+    class_names = {node.name for node in ast.walk(contracts_tree) if isinstance(node, ast.ClassDef)}
+    interface_registry = (ROOT / "docs" / "execution" / "INTERFACE_REGISTRY.md").read_text(
+        encoding="utf-8"
+    )
+    component_registry = (ROOT / "docs" / "execution" / "COMPONENT_REGISTRY.md").read_text(
+        encoding="utf-8"
+    )
+    source_registry = (ROOT / "docs" / "execution" / "SOURCE_REGISTRY.md").read_text(
+        encoding="utf-8"
+    )
+    env_example = (ROOT / ".env.example").read_text(encoding="utf-8")
+
+    for contract_name, schema_path in REQUIRED_PROVIDER_CONTRACTS.items():
+        if contract_name not in class_names:
+            fail(f"Missing provider contract class: {contract_name}")
+        if not (ROOT / schema_path).exists():
+            fail(f"Missing provider contract schema for {contract_name}: {schema_path}")
+        if contract_name not in interface_registry:
+            fail(f"Provider contract not registered in INTERFACE_REGISTRY: {contract_name}")
+
+    for component_name in ["Source provider registry", "Secret references"]:
+        if component_name not in component_registry:
+            fail(f"Provider component not registered in COMPONENT_REGISTRY: {component_name}")
+
+    for provider_id in [
+        "provider.crossref",
+        "provider.openalex",
+        "provider.semantic-scholar",
+        "provider.materials-project",
+    ]:
+        if provider_id not in source_registry:
+            fail(f"Required candidate provider missing from SOURCE_REGISTRY: {provider_id}")
+
+    for env_var in REQUIRED_PROVIDER_ENV_VARS:
+        if env_var not in source_registry:
+            fail(f"Required provider env var missing from SOURCE_REGISTRY: {env_var}")
+        if f"{env_var}=" not in env_example:
+            fail(f"Required provider env var missing from .env.example: {env_var}")
+
+
 def main() -> int:
     check_required_files()
     check_packages()
@@ -257,6 +319,7 @@ def main() -> int:
     check_package_dependency_boundaries()
     check_cli_entrypoints()
     check_governance_contract_registration()
+    check_provider_contract_registration()
     print("[OK] repository contracts verified")
     return 0
 

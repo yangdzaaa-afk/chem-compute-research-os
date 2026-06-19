@@ -155,6 +155,50 @@ class CapabilityPromotionLevel(StrEnum):
     PRODUCTION = "production"
 
 
+class SecretScope(StrEnum):
+    LOCAL_DEV = "local_dev"
+    CI = "ci"
+    STAGING = "staging"
+    PRODUCTION = "production"
+    HPC = "hpc"
+
+
+class AuthScheme(StrEnum):
+    NONE = "none"
+    OPTIONAL_API_KEY = "optional_api_key"
+    API_KEY = "api_key"
+    BEARER_TOKEN = "bearer_token"
+    BASIC = "basic"
+    OAUTH2 = "oauth2"
+    SSH_KEY = "ssh_key"
+    CUSTOM = "custom"
+
+
+class ProviderSourceKind(StrEnum):
+    LITERATURE_METADATA = "literature_metadata"
+    LITERATURE_FULLTEXT = "literature_fulltext"
+    STRUCTURE_DATABASE = "structure_database"
+    MOLECULE_DATABASE = "molecule_database"
+    MATERIALS_DATABASE = "materials_database"
+    DATASET_REGISTRY = "dataset_registry"
+    COMPUTE_SERVICE = "compute_service"
+    MODEL_REGISTRY = "model_registry"
+    OTHER = "other"
+
+
+class ProviderCapabilityKind(StrEnum):
+    LITERATURE_SEARCH = "literature_search"
+    LITERATURE_FETCH = "literature_fetch"
+    CITATION_METADATA = "citation_metadata"
+    STRUCTURE_SEARCH = "structure_search"
+    STRUCTURE_RETRIEVAL = "structure_retrieval"
+    MOLECULE_SEARCH = "molecule_search"
+    DATASET_FETCH = "dataset_fetch"
+    MODEL_FETCH = "model_fetch"
+    COMPUTE_SUBMISSION = "compute_submission"
+    OTHER = "other"
+
+
 ELIGIBILITY_RANK: dict[ClaimEligibility, int] = {
     ClaimEligibility.BACKGROUND_ONLY: 0,
     ClaimEligibility.ENGINEERING_VALIDATION: 1,
@@ -203,6 +247,85 @@ class Quantity(BaseModel):
     value: float | int | str
     unit: str
     uncertainty: float | None = None
+
+
+class SecretRef(BaseModel):
+    secret_id: str
+    env_var: str
+    scope: SecretScope
+    description: str = ""
+    secret_manager_ref: DomainRef | None = None
+    secret_value: str | None = None
+
+    @model_validator(mode="after")
+    def reject_inline_secret_values(self) -> SecretRef:
+        if self.secret_value:
+            raise ValueError("SecretRef must not store secret values")
+        if not self.env_var.startswith("CHEM_COMPUTE_"):
+            raise ValueError("SecretRef env_var must use CHEM_COMPUTE_ prefix")
+        return self
+
+    def ref(self) -> DomainRef:
+        return DomainRef(ref_id=self.secret_id, ref_type="secret_ref")
+
+
+class ProviderCapability(BaseModel):
+    capability_id: str
+    kind: ProviderCapabilityKind
+    description: str = Field(min_length=1)
+    input_contract_ref: DomainRef | None = None
+    output_contract_ref: DomainRef | None = None
+    dry_run_supported: bool = True
+
+    def ref(self) -> DomainRef:
+        return DomainRef(ref_id=self.capability_id, ref_type="provider_capability")
+
+
+class SourceProvider(BaseModel):
+    provider_id: str
+    name: str
+    kind: ProviderSourceKind
+    capabilities: list[ProviderCapability] = Field(min_length=1)
+    auth_scheme: AuthScheme
+    base_url: str | None = None
+    secret_refs: list[SecretRef] = Field(default_factory=list)
+    license_note: str = Field(min_length=1)
+    rate_limit_note: str | None = None
+    terms_url: str | None = None
+    docs_url: str | None = None
+    selected_option: str = Field(min_length=1)
+    selection_reason: str = Field(min_length=1)
+    legacy_source_refs: list[DomainRef] = Field(default_factory=list)
+    oss_alternative_refs: list[DomainRef] = Field(default_factory=list)
+    metadata: dict[str, Any] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def validate_auth_secret_refs(self) -> SourceProvider:
+        if self.auth_scheme != AuthScheme.NONE and not self.secret_refs:
+            raise ValueError("authenticated providers require secret refs")
+        if self.auth_scheme == AuthScheme.NONE and self.secret_refs:
+            raise ValueError("providers without auth must not declare secret refs")
+        return self
+
+    def ref(self) -> DomainRef:
+        return DomainRef(ref_id=self.provider_id, ref_type="source_provider")
+
+
+class SourceRegistry(BaseModel):
+    registry_id: str
+    providers: list[SourceProvider] = Field(min_length=1)
+    owner: str = "architecture"
+    metadata: dict[str, Any] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def reject_duplicate_provider_ids(self) -> SourceRegistry:
+        provider_ids = [provider.provider_id for provider in self.providers]
+        if len(provider_ids) != len(set(provider_ids)):
+            raise ValueError("source registry providers must have unique provider IDs")
+        return self
+
+    def ref(self) -> DomainRef:
+        return DomainRef(ref_id=self.registry_id, ref_type="source_registry")
 
 
 class MethodProfileRef(BaseModel):
