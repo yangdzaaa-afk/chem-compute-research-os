@@ -1,0 +1,23 @@
+name: Codex Task
+about: Structured task for Codex implementation
+body:
+  - type: input
+    id: task_id
+    attributes:
+      label: Task ID
+  - type: textarea
+    id: goal
+    attributes:
+      label: Goal
+  - type: textarea
+    id: required_reading
+    attributes:
+      label: Required reading
+  - type: textarea
+    id: validation
+    attributes:
+      label: Validation commands
+  - type: textarea
+    id: ledgers
+    attributes:
+      label: Required ledger updates

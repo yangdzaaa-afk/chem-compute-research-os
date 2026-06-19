@@ -1,0 +1,84 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "PluginManifest",
+  "type": "object",
+  "required": [
+    "plugin_id",
+    "engine_family",
+    "package",
+    "version",
+    "capabilities",
+    "supported_task_types"
+  ],
+  "properties": {
+    "plugin_id": {
+      "type": "string"
+    },
+    "engine_family": {
+      "type": "string",
+      "enum": [
+        "vasp",
+        "gaussian",
+        "md",
+        "ml",
+        "literature",
+        "knowledge",
+        "other"
+      ]
+    },
+    "package": {
+      "type": "string"
+    },
+    "version": {
+      "type": "string"
+    },
+    "capabilities": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "supported_task_types": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "method_profile_ids": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "default": []
+    },
+    "required_binaries": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "default": []
+    },
+    "optional_libraries": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "default": []
+    },
+    "artifact_roles_emitted": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "default": []
+    },
+    "real_compute_requirements": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "default": []
+    }
+  },
+  "additionalProperties": false
+}

@@ -1,0 +1,79 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ComputeAuthorization",
+  "type": "object",
+  "required": [
+    "authorization_id",
+    "operator",
+    "purpose",
+    "allowed_plugins",
+    "allowed_runner_profiles",
+    "max_walltime_minutes",
+    "expires_at"
+  ],
+  "properties": {
+    "authorization_id": {
+      "type": "string"
+    },
+    "operator": {
+      "type": "string"
+    },
+    "purpose": {
+      "type": "string"
+    },
+    "allowed_plugins": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "allowed_runner_profiles": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "allowed_commands": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "default": []
+    },
+    "max_walltime_minutes": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "max_nodes": {
+      "type": "integer",
+      "minimum": 0,
+      "default": 0
+    },
+    "max_cpus": {
+      "type": "integer",
+      "minimum": 0,
+      "default": 0
+    },
+    "max_gpus": {
+      "type": "integer",
+      "minimum": 0,
+      "default": 0
+    },
+    "max_storage_gb": {
+      "type": "number",
+      "minimum": 0,
+      "default": 0
+    },
+    "expires_at": {
+      "type": "string"
+    },
+    "stop_conditions": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "default": []
+    }
+  },
+  "additionalProperties": false
+}

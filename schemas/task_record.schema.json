@@ -1,0 +1,37 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "TaskRecord",
+  "type": "object",
+  "required": [
+    "task_id",
+    "title",
+    "status",
+    "architecture_area",
+    "real_compute"
+  ],
+  "properties": {
+    "task_id": {
+      "type": "string"
+    },
+    "title": {
+      "type": "string"
+    },
+    "status": {
+      "type": "string"
+    },
+    "architecture_area": {
+      "type": "string"
+    },
+    "real_compute": {
+      "type": "boolean"
+    },
+    "required_ledgers": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "default": []
+    }
+  },
+  "additionalProperties": false
+}

@@ -1,0 +1,33 @@
+# External Dependency Registry
+
+| Package/System | Type | Owning package | Purpose | Runtime/optional | License note | Source | Status |
+|---|---|---|---|---|---|---|---|
+| uv | tool | repo | workspace package/environment manager | dev/runtime tool | check before release | Astral official docs | accepted |
+| Pydantic | Python package | core | boundary validation models | runtime | check before release | official docs | accepted |
+| Typer | Python package | cli | public CLI | runtime | check before release | official docs | accepted |
+| PostgreSQL | service | ops/data | authoritative metadata/provenance | runtime | PostgreSQL license | official docs | accepted |
+| MinIO/AIStor or S3-compatible store | service | ops/data | artifact lake | runtime | deployment-dependent | official docs | accepted |
+| Qdrant | service | ops/data | vector retrieval | runtime | check before release | official docs | accepted |
+| NATS JetStream | service | ops/data | durable event stream | runtime | check before release | official docs | accepted |
+| Redis | service | ops/data | cache/leases/rate limit | runtime | check before release | official docs | accepted |
+
+
+## Candidate dependencies to evaluate before implementing related functionality
+
+These are not automatically accepted dependencies. They are preferred candidates that Codex must evaluate during the open-source reuse check. Acceptance requires license evidence, fit analysis, and package-boundary review.
+
+| Candidate | Domain | Likely owner package | Potential use | Default mode | Status |
+|---|---|---|---|---|---|
+| ASE | atomistic structures/calculators | core / engine adapters | Atoms model bridge, calculators, input/output helpers | optional dependency / adapter | candidate |
+| pymatgen | materials/VASP | vasp / core structures | VASP I/O, structures, transformations | dependency or optional dependency | candidate |
+| cclib | quantum chemistry parsing | gaussian | Gaussian and other QC log parsing | dependency / adapter | candidate |
+| MDAnalysis | trajectory analysis | md | topology and trajectory analysis | optional dependency | candidate |
+| MDTraj | trajectory analysis | md | trajectory analysis and features | optional dependency | candidate |
+| RDKit | cheminformatics | lit / ml / campaign | molecules, fingerprints, conformers | optional dependency | candidate |
+| OpenMM | MD engine | md | MD execution and simulation setup | optional dependency / adapter | candidate |
+| custodian | recovery | vasp / gaussian / core patterns | error handling and recovery behavior | behavior reference or dependency | candidate |
+| jobflow | workflow | campaign | job/flow inspiration or optional integration | behavior reference unless ADR-approved | candidate |
+| AiiDA | provenance/workflow | core / ops concepts | provenance and workflow concepts | behavior reference unless ADR-approved | candidate |
+| Optuna | optimization | ml / campaign | hyperparameter and campaign optimization | optional dependency | candidate |
+| BoTorch | Bayesian optimization | ml / campaign | acquisition and Bayesian active learning | optional dependency | candidate |
+| Crossref/OpenAlex/Semantic Scholar clients | literature | lit / knowledge | metadata and literature retrieval | adapter | candidate |

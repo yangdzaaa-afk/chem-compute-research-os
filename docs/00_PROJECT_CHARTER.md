@@ -1,0 +1,42 @@
+# 00 Project Charter
+
+## Purpose
+
+`chem-compute` is a greenfield computational chemistry Research OS. Its purpose is to integrate VASP, Gaussian, molecular dynamics, machine learning, literature evidence, hypothesis management, campaign planning, provenance, and long-term knowledge into one coherent research system.
+
+This repository is not a compatibility layer around the old code. It is the target architecture that replaces the separated systems.
+
+## Scope
+
+The system covers:
+
+- computational chemistry task definition
+- structure and molecular identity normalization
+- multi-engine workflow planning
+- VASP calculations
+- Gaussian calculations
+- molecular dynamics calculations
+- machine learning training, inference, uncertainty, and active learning
+- artifact capture and content addressing
+- provenance and lineage
+- evidence binding and claim governance
+- literature ingestion with primary-source filtering
+- hypothesis and campaign orchestration
+- real compute authorization and audit trails
+- one unified CLI: `chem-compute`
+
+## Operating principle
+
+The project must optimize for long-running agentic development. This means architecture, decisions, interfaces, and execution history must be recorded in files that Codex can repeatedly read without relying on transient context.
+
+## Out of scope
+
+- Preserving old import paths.
+- Preserving old CLIs.
+- Copying old duplicated CAS, remote execution, validator, or workflow frameworks.
+- Hiding scientific choices in implicit defaults.
+- Running unmanaged real compute without authorization and evidence logging.
+
+## Success definition
+
+The system is successful when a research campaign can be expressed as a versioned specification, planned into a reproducible DAG, executed across multiple engines, captured into artifact/provenance stores, reviewed by scientific gates, connected to literature/hypotheses, and queried later through a unified knowledge layer.

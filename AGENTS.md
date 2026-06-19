@@ -1,0 +1,112 @@
+# AGENTS.md
+
+## Mission
+
+This repository is a greenfield monorepo for a fully automated computational chemistry Research OS. It must replace the prior separated VASP / MD / Gaussian / ML codebases with one coherent architecture.
+
+The repository is intentionally incompatible with legacy import paths and legacy CLIs. Do not preserve old names unless an explicitly approved task adds a one-off import bridge for data migration tooling.
+
+The legacy repositories contain many valuable tools. Codex may inspect, extract, adapt, and reuse user-owned legacy tools, but must not import legacy packages as production dependencies or preserve legacy workflow architecture. Read `docs/22_LEGACY_TOOL_REUSE_POLICY.md` before any task that touches old code.
+
+## Required reading order for non-trivial work
+
+1. `docs/00_PROJECT_CHARTER.md`
+2. `docs/01_TARGET_ARCHITECTURE.md`
+3. `docs/02_ARCHITECTURE_INVARIANTS.md`
+4. `docs/03_CODEX_EXECUTION_PROTOCOL.md`
+5. `docs/22_LEGACY_TOOL_REUSE_POLICY.md` if legacy code is inspected, reused, ported, or compared
+6. `docs/23_OPEN_SOURCE_REUSE_POLICY.md` before implementing any non-trivial feature
+7. Relevant package-level `AGENTS.md`
+8. Relevant ADRs under `docs/adr/`
+9. Relevant registries under `docs/execution/`
+
+## Non-negotiable architecture rules
+
+1. `chem_compute_core` owns shared runtime abstractions, domain models, workflow primitives, artifact/provenance contracts, validation gates, policy, compute authorization, remote execution ports, and plugin registration.
+2. Engine packages must not implement duplicate CAS, artifact stores, provenance systems, validators, approval systems, remote runners, queue systems, CLI frameworks, or knowledge stores.
+3. Engine packages own only domain-specific logic: input rendering, output parsing, recovery handlers, scientific validators, and analysis for that engine family.
+4. `chem_compute_campaign` owns cross-engine DAG planning, research campaign orchestration, active learning loops, hypothesis routing, and multi-engine decision policies.
+5. `chem_compute_knowledge` owns literature, entity normalization, claim graphs, memory, retrieval policies, and hypothesis evidence binding.
+6. Production packages must not import from `scripts`, `tools`, tests, notebooks, examples, or deployment folders.
+7. CLI behavior must be exposed only through the `chem-compute` command family.
+8. No hard-coded secrets, credentials, hosts, project names, HPC accounts, database passwords, object-store keys, or API tokens.
+9. Real computation is allowed only when a valid compute authorization record exists and is logged before execution.
+10. Every completed PR must update the execution ledgers.
+11. Any reuse of legacy tools must be recorded in `docs/execution/LEGACY_REUSE_LEDGER.md`.
+12. Before implementing any non-trivial feature, search for mature open-source implementations and record the decision in `docs/execution/OSS_REUSE_LEDGER.md`.
+
+## Scientific workflow rules
+
+Systematic redesign of scientific workflows is allowed, but every scientific default must be explicit, versioned, and traceable to a method profile. Do not silently change a method profile. Add or update a method profile, gate, and evidence record instead.
+
+Reject literature sources classified as Editorial, Comment, News & Views, feature introduction, perspective without original results, or magazine/news item unless an explicitly approved task is about non-primary-source context. Primary research, methods papers, datasets, official software documentation, and official standards are preferred.
+
+## Real compute rules
+
+Before running VASP, Gaussian, MD, ML training, SSH, SLURM, object-store writes, database migrations, or queue consumers against real infrastructure, create or update a file under `examples/compute_authorizations/` or `docs/execution/COMPUTE_RUN_REGISTRY.md` with:
+
+- purpose
+- operator
+- code version or commit
+- runner profile
+- resource budget
+- walltime budget
+- allowed commands
+- expected artifacts
+- rollback/stop condition
+
+After execution, append actual commands, run IDs, artifact IDs, logs, cost/resource usage, and outcome.
+
+## Codex execution protocol
+
+For every task:
+
+1. Identify the authoritative docs and ADRs.
+2. Search for existing internal abstractions before adding new ones.
+3. Search for mature open-source implementations before building non-trivial functionality from scratch.
+4. Check license, maintenance, architecture fit, and dependency impact before reuse.
+5. Update code and docs together.
+4. Run the smallest meaningful validation first, then broader validation.
+6. Update `docs/execution/TASK_LOG.md`, `PR_LEDGER.md`, `TEST_EVIDENCE.md`, `OSS_REUSE_LEDGER.md` when applicable, and any affected registry.
+7. In the final PR report, list changed files, compatibility impact, validation commands, failures, risks, open-source reuse decision, and next recommended task.
+
+## Duplication ban
+
+If adding code that resembles any of the following, stop and use or extend `chem_compute_core` instead. If similar code exists in a legacy repository, extract only the useful behavior and record the reuse; do not copy the old framework:
+
+- artifact store
+- content addressing
+- provenance graph
+- event log
+- compute runner
+- SSH/SLURM adapter
+- validation gate
+- approval/authorization system
+- schema registry
+- CLI registry
+- plugin registry
+- long-term memory
+- queue abstraction
+
+## Validation commands
+
+Preferred full validation:
+
+```bash
+uv sync --all-packages --all-extras --dev
+uv run python tools/verify_repo_contracts.py
+uv run pytest
+uv run ruff check .
+uv run mypy packages
+```
+
+If dependencies are not yet available, run at minimum:
+
+```bash
+python tools/verify_repo_contracts.py
+python -m compileall packages tools
+```
+
+## Subagent usage
+
+Subagents may explore independent packages, legacy code, open-source implementations, dependency choices, tests, or scientific workflows. Legacy-code subagents must classify reusable assets using `docs/22_LEGACY_TOOL_REUSE_POLICY.md`. The main agent is responsible for merging conclusions and applying changes. Subagent findings must be summarized in `docs/execution/SUBAGENT_REPORTS/` when they affect architecture or implementation.

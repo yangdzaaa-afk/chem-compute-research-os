@@ -1,0 +1,13 @@
+campaign_id: camp_demo_0001
+title: Demo cross-engine computational chemistry campaign
+hypothesis_refs:
+  - hyp_demo_0001
+objectives:
+  - Compare candidate stability across quantum, MD, and ML evidence.
+route_policy: route_policy.default_active_learning
+allowed_engines:
+  - vasp.default
+  - gaussian.default
+  - md.default
+  - ml.default
+compute_budget_ref: auth_demo_0001

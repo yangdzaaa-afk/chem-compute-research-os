@@ -1,0 +1,6 @@
+# PR Ledger
+
+| PR/Change ID | Task ID | Summary | Files changed | Real compute impact | Scientific default impact | Validation | Ledger updates |
+|---|---|---|---|---|---|---|---|
+| INIT-0000 | TASK-0000 | Initial generated workspace | repository scaffold | none | none | verify + compileall + pytest | initial ledgers created |
+| INIT-0002 | TASK-0002 | Added search-first OSS reuse governance | AGENTS.md; docs/03; docs/19; docs/23; ADR-0010; OSS_REUSE_LEDGER; OSS_REUSE_RECORD; prompt; verification script | none | none | verify + compileall + pytest | task/test/pr/OSS ledgers updated |

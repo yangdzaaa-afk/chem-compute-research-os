@@ -1,0 +1,8 @@
+# Decision Log
+
+| Decision ID | Date | Decision | ADR | Rationale | Superseded by |
+|---|---|---|---|---|---|
+| DEC-0001 | 2026-06-19 | Use greenfield monorepo with uv workspace | ADR-0001 | One coherent architecture with strong package boundaries | |
+| DEC-0002 | 2026-06-19 | Drop legacy paths and old CLIs | ADR-0002, ADR-0006 | Avoid preserving duplicated accidental architecture | |
+| DEC-0003 | 2026-06-19 | Target Research OS scope | ADR-0003 | User requires literature, hypotheses, active learning, long-term memory, knowledge | |
+| DEC-0004 | 2026-06-19 | Use PostgreSQL + MinIO/S3 + Qdrant + NATS + Redis | ADR-0004 | Production-grade storage/event/runtime split | |

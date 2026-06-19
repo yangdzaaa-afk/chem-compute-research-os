@@ -1,0 +1,26 @@
+plugin_id: vasp.default
+engine_family: vasp
+package: chem_compute_vasp
+version: 0.1.0
+capabilities:
+  - input_rendering
+  - output_parsing
+  - recovery_proposal
+supported_task_types:
+  - relaxation
+  - static_energy
+  - neb
+method_profile_ids:
+  - method.vasp.default_relax.v1
+required_binaries:
+  - vasp_std
+optional_libraries:
+  - pymatgen
+artifact_roles_emitted:
+  - vasp_input_bundle
+  - vasp_stdout
+  - vasp_raw_outputs
+  - parsed_result
+real_compute_requirements:
+  - valid ComputeAuthorization
+  - runner profile with VASP license/environment
