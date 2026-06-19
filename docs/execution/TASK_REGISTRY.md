@@ -58,7 +58,7 @@ This registry is the single source of truth for implementation sequencing, task 
 | TASK-0009 | Add execution routing and implementation task registry model | assistant | completed | P1 | repo-governance, execution-system | no | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, DECISION_LOG, RISK_REGISTER, ADR_INDEX | Established route-based execution model without adding business implementation. |
 | TASK-0010 | Inventory old project provider/source configuration as redacted candidates | assistant | completed | P2 | source-governance, legacy-reuse, security | no | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, SOURCE_REGISTRY, LEGACY_REUSE_LEDGER, OSS_REUSE_LEDGER | Inventoried redacted legacy provider/source candidates and selected official/API or future narrow adapter paths; no secret values copied. |
 | TASK-0011 | Implement first source provider dry-run adapter | assistant | completed | P2 | source-governance, lit, knowledge | no | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, SOURCE_REGISTRY, OSS_REUSE_LEDGER, INTERFACE_REGISTRY | Added Crossref dry-run adapter with official API behavior reference, provider metadata, and non-claim engineering evidence. |
-| TASK-0012 | Add artifact and provenance dry-run vertical slice | unassigned | candidate | P3 | core-contracts, artifact-provenance | no | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER | Must not add a second CAS or event model. |
+| TASK-0012 | Add artifact and provenance dry-run vertical slice | assistant | completed | P3 | core-contracts, artifact-provenance | no | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER | Added dry-run evidence packet builder linking artifact receipts, provenance events, and engineering-only evidence without storage or event-system duplication. |
 | TASK-0013 | Add first parser fixture replay contract | unassigned | candidate | P4 | engine-plugin, evidence-governance | no | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, LEGACY_REUSE_LEDGER, OSS_REUSE_LEDGER | Fixture replay evidence cannot become accepted scientific result. |
 | TASK-0014 | Add first engine plugin skeleton without real compute | unassigned | candidate | P5 | engine-plugin | no | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, COMPONENT_REGISTRY, INTERFACE_REGISTRY | Use core plugin, method profile, artifact, provenance, and gate contracts. |
 | TASK-0015 | Add authorized no-op runner and compute ledger flow | unassigned | candidate | P6 | real-compute, ops, runner | no external compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, COMPUTE_RUN_REGISTRY, RISK_REGISTER | No SSH, SLURM, VASP, Gaussian, MD, ML training, or object-store writes. |
@@ -159,3 +159,36 @@ Verification:
 Risk gate:
 
 - Dry-run, fixture, or provider metadata output cannot be represented as an accepted scientific result.
+
+### TASK-0012 Add artifact and provenance dry-run vertical slice
+
+- `AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/02_ARCHITECTURE_INVARIANTS.md`
+- `docs/08_ARTIFACT_PROVENANCE_CONTRACT.md`
+- `docs/12_VALIDATION_AND_GATE_CONTRACT.md`
+- `docs/15_TEST_AND_EVIDENCE_CONTRACT.md`
+- `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+- `docs/execution/COMPONENT_REGISTRY.md`
+- `docs/execution/INTERFACE_REGISTRY.md`
+- `docs/execution/OSS_REUSE_LEDGER.md`
+- `docs/adr/ADR-0012-scientific-evidence-and-repair-governance.md`
+- `packages/chem_compute_core/AGENTS.md`
+
+Completion standard:
+
+- A core dry-run artifact/provenance/evidence packet connects artifact receipts, provenance events, and evidence records end to end.
+- The implementation reuses existing `ArtifactReceipt`, `ArtifactBundle`, `ProvenanceEvent`, `EvidenceRecord`, and `DomainRef` contracts.
+- Dry-run evidence remains limited to engineering validation and cannot support accepted or externally released scientific claims.
+- No artifact store implementation, CAS implementation, provenance event bus, queue, database write, object-store write, runner, CLI, or real compute path is added.
+
+Verification:
+
+- Core artifact/provenance dry-run unit tests.
+- `uv run python tools/verify_repo_contracts.py`
+- `uv run pytest`
+- `uv run pre-commit run --all-files`
+
+Risk gate:
+
+- Stop if the change requires a second CAS, artifact store, event model, validator system, approval system, runner, queue, CLI, or real infrastructure side effect.

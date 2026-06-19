@@ -98,3 +98,12 @@
 - Real compute: no
 - Validation: `uv run pytest packages/chem_compute_lit -q`; `uv run pytest`; `uv run python tools/verify_repo_contracts.py`; `uv run pre-commit run --all-files`
 - Follow-up: Start TASK-0012 to connect dry-run artifacts, receipts, provenance events, and evidence records end to end.
+
+## TASK-0012 Add artifact and provenance dry-run vertical slice
+
+- Status: completed
+- Operator: assistant
+- Summary: Added `chem_compute_core.artifact_provenance.DryRunEvidencePacket` and `build_dry_run_evidence_packet`, a pure dry-run composition API that links existing `ArtifactReceipt`, `ArtifactBundle`, `ProvenanceEvent`, and `EvidenceRecord` contracts. The builder enforces provenance links for every receipt and emits dry-run evidence capped at engineering validation.
+- Real compute: no
+- Validation: `uv run pytest packages/chem_compute_core/tests/test_artifact_provenance_dry_run.py -q`; `uv run pytest packages/chem_compute_core -q`; `uv run pytest`; `uv run python tools/verify_repo_contracts.py`; `uv run mypy`; `uv run pre-commit run --all-files`
+- Follow-up: Start TASK-0013 to add the first parser fixture replay contract, keeping fixture evidence below accepted scientific claim eligibility.

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
 import re
+from dataclasses import dataclass
 
 from chem_compute_core.contracts import (
     AuthScheme,
@@ -16,7 +16,6 @@ from chem_compute_core.contracts import (
     SecretScope,
     SourceProvider,
 )
-
 
 CROSSREF_PROVIDER_ID = "provider.crossref"
 CROSSREF_WORKS_URL = "https://api.crossref.org/works"

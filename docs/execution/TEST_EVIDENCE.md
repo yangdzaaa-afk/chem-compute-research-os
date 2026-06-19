@@ -88,3 +88,12 @@
 | TEST-0083 | TASK-0011 | `uv run pre-commit run --all-files` | local Windows workspace | pass | none | Structured files, text hygiene, ruff, ruff format, and repository contract hooks passed. |
 | TEST-0084 | TASK-0011 | `uv run mypy packages` | local Windows workspace | fail, not introduced | Duplicate bare `test_import` modules across package test directories prevented checking | Existing repo-wide invocation shape issue; configured `uv run mypy` checks package sources instead. |
 | TEST-0085 | TASK-0011 | `uv run mypy` | local Windows workspace | pass | none | Configured mypy run passed for 19 source files. |
+| TEST-0086 | TASK-0012 | `uv run pytest packages/chem_compute_core/tests/test_artifact_provenance_dry_run.py -q` | local Windows workspace | fail then fixed | Missing `chem_compute_core.artifact_provenance` during RED phase | Added pure dry-run artifact/provenance packet module. |
+| TEST-0087 | TASK-0012 | `uv run pytest packages/chem_compute_core/tests/test_artifact_provenance_dry_run.py::test_dry_run_evidence_packet_rejects_unlinked_artifacts -q` | local Windows workspace | fail then fixed | Test intentionally failed when provenance completeness guard was temporarily absent | Reintroduced guard requiring provenance events to reference every artifact receipt. |
+| TEST-0088 | TASK-0012 | `uv run pytest packages/chem_compute_core/tests/test_artifact_provenance_dry_run.py -q` | local Windows workspace | pass | none | 2 dry-run artifact/provenance packet tests passed. |
+| TEST-0089 | TASK-0012 | `uv run pytest packages/chem_compute_core -q` | local Windows workspace | pass | none | 27 core tests passed. |
+| TEST-0090 | TASK-0012 | `uv run python tools/verify_repo_contracts.py` | local Windows workspace | pass | none | Repository contracts verified after component/interface/OSS/task registry updates. |
+| TEST-0091 | TASK-0012 | `uv run pytest` | local Windows workspace | pass | none | Full package suite passed with 38 tests. |
+| TEST-0092 | TASK-0012 | `uv run mypy` | local Windows workspace | pass | none | Configured mypy run passed for 20 source files. |
+| TEST-0093 | TASK-0012 | `uv run pre-commit run --all-files` | local Windows workspace | fail then fixed | Ruff hooks reformatted/fixed Python files, including prior Crossref files not behaviorally changed by TASK-0012 | Re-ran hooks after formatting. |
+| TEST-0094 | TASK-0012 | `uv run pre-commit run --all-files` | local Windows workspace | pass | none | Structured files, text hygiene, ruff, ruff format, and repository contract hooks passed. |

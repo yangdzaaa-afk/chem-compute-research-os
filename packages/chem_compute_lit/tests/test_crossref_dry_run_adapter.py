@@ -5,6 +5,7 @@ from chem_compute_core.contracts import (
     EvidenceLevel,
     ProviderCapabilityKind,
 )
+
 from chem_compute_lit import CrossrefDryRunAdapter
 
 
@@ -28,7 +29,10 @@ def test_crossref_dry_run_adapter_emits_provider_metadata_and_non_claim_evidence
 
     assert result.evidence.level == EvidenceLevel.DRY_RUN
     assert result.evidence.claim_eligibility == ClaimEligibility.ENGINEERING_VALIDATION
-    assert result.evidence.artifact_refs[0].ref_id == "dry-run.crossref.works.co2-reduction-catalyst.request"
+    assert (
+        result.evidence.artifact_refs[0].ref_id
+        == "dry-run.crossref.works.co2-reduction-catalyst.request"
+    )
     assert "not a scientific result" in result.evidence.limitations[0].lower()
     assert result.records == []
 

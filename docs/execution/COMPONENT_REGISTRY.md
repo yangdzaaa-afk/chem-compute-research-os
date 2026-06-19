@@ -16,6 +16,7 @@
 | Plugin registry | chem_compute_core | core | discover and register engine plugins | engine execution logic |
 | Artifact store port | chem_compute_core | core | content-addressed artifact contract | VASP/Gaussian parsing |
 | Provenance model | chem_compute_core | core | event and lineage model | literature extraction specifics |
+| Dry-run evidence packet builder | chem_compute_core | core | assemble existing artifact receipts, provenance events, and dry-run evidence records for contract validation | artifact storage, CAS, event bus, runner, or scientific claim release |
 | CLI | chem_compute_cli | cli | public `chem-compute` commands | scientific business logic |
 | VASP plugin | chem_compute_vasp | vasp | VASP rendering/parsing/recovery | common runtime systems |
 | Gaussian plugin | chem_compute_gaussian | gaussian | Gaussian rendering/parsing/recovery | common runtime systems |
