@@ -40,5 +40,7 @@ def test_replay_oszicar_fixture_emits_parser_replay_contract() -> None:
     assert replay.evidence_record.level == EvidenceLevel.PARSER_REPLAY
     assert replay.evidence_record.claim_eligibility == ClaimEligibility.ENGINEERING_VALIDATION
     assert replay.evidence_record.artifact_refs[0].ref_id == "artifact.fixture.oszicar.minimal"
-    assert replay.evidence_record.provenance_event_refs[0].ref_id == replay.provenance_event.event_id
+    assert (
+        replay.evidence_record.provenance_event_refs[0].ref_id == replay.provenance_event.event_id
+    )
     assert "cannot support accepted scientific claims" in replay.evidence_record.limitations

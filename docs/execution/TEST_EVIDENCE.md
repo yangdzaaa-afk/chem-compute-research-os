@@ -101,3 +101,9 @@
 | TEST-0096 | TASK-0013 | `uv run pytest packages/chem_compute_vasp/tests/test_fixture_replay.py -q` | local Windows workspace | pass | none | 1 parser replay test passed. |
 | TEST-0097 | TASK-0013 | `uv run ruff check packages/chem_compute_vasp/src/chem_compute_vasp/fixture_replay.py packages/chem_compute_vasp/tests/test_fixture_replay.py` | local Windows workspace | fail then fixed | Import sorting in new parser replay module | Fixed imports with Ruff. |
 | TEST-0098 | TASK-0013 | `uv run ruff check packages/chem_compute_vasp/src/chem_compute_vasp/fixture_replay.py packages/chem_compute_vasp/tests/test_fixture_replay.py` | local Windows workspace | pass | none | Ruff passed on touched VASP files. |
+| TEST-0099 | TASK-0013 | `uv run pytest packages/chem_compute_vasp -q` | local Windows workspace | pass | none | 2 VASP package tests passed. |
+| TEST-0100 | TASK-0013 | `uv run python tools/verify_repo_contracts.py` | local Windows workspace | pass | none | Repository contracts verified after parser replay registry and ledger updates. |
+| TEST-0101 | TASK-0013 | `uv run pytest` | local Windows workspace | pass | none | Full package suite passed with 39 tests. |
+| TEST-0102 | TASK-0013 | `uv run mypy` | local Windows workspace | pass | none | Configured mypy run passed for 21 source files. |
+| TEST-0103 | TASK-0013 | `uv run pre-commit run --all-files` | local Windows workspace | fail then fixed | Ruff format hook reformatted one Python file | Re-ran hooks after formatting. |
+| TEST-0104 | TASK-0013 | `uv run pre-commit run --all-files` | local Windows workspace | pass | none | Structured files, text hygiene, ruff, ruff format, and repository contract hooks passed. |

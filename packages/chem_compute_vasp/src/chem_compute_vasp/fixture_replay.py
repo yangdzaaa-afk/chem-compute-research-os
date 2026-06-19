@@ -80,9 +80,7 @@ def replay_oszicar_fixture(
         artifact_roles=[ArtifactRole(artifact.role)],
         gate_refs=[DomainRef(ref_id=gate.gate_id, ref_type="gate_result")],
         gate_statuses=[gate.status],
-        provenance_event_refs=[
-            DomainRef(ref_id=provenance.event_id, ref_type="provenance_event")
-        ],
+        provenance_event_refs=[DomainRef(ref_id=provenance.event_id, ref_type="provenance_event")],
         extraction_method=OSZICAR_FIXTURE_REPLAY_PARSER_ID,
         summary="VASP OSZICAR fixture replay parsed synthetic ionic energy rows.",
         limitations=[
@@ -105,9 +103,12 @@ def replay_oszicar_fixture(
 
 def _parse_oszicar_text(text: str) -> dict[str, Any]:
     ionic_steps: list[dict[str, float | int | None]] = []
-    for step_text, free_energy_text, energy_without_entropy_text, delta_energy_text in (
-        IONIC_SUMMARY_PATTERN.findall(text or "")
-    ):
+    for (
+        step_text,
+        free_energy_text,
+        energy_without_entropy_text,
+        delta_energy_text,
+    ) in IONIC_SUMMARY_PATTERN.findall(text or ""):
         step = float(step_text)
         ionic_steps.append(
             {
