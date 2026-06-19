@@ -10,6 +10,7 @@
 | Qdrant | service | ops/data | vector retrieval | runtime | check before release | official docs | accepted |
 | NATS JetStream | service | ops/data | durable event stream | runtime | check before release | official docs | accepted |
 | Redis | service | ops/data | cache/leases/rate limit | runtime | check before release | official docs | accepted |
+| pre-commit | Python package/tool | repo | local commit-time quality gates | dev | MIT license, check before release | official docs | accepted |
 
 
 ## Candidate dependencies to evaluate before implementing related functionality

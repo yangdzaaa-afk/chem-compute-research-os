@@ -10,3 +10,15 @@
 | TEST-0005 | TASK-0002 | `python tools/verify_repo_contracts.py` | generated workspace v3 | pass | none | Added OSS reuse policy and ledger to required contract files. |
 | TEST-0006 | TASK-0002 | `python -m compileall packages tools conftest.py` | generated workspace v3 | pass | none | Syntax check after documentation and verifier updates. |
 | TEST-0007 | TASK-0002 | `PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python -m pytest -q` | generated workspace v3 | pass | none | 12 tests passed. |
+| TEST-0008 | TASK-0003 | `uv lock` | local Windows workspace | pass | none | Generated `uv.lock`; dependency metadata emitted non-blocking version-specifier warnings before adding pre-commit, then resolved cleanly after update. |
+| TEST-0009 | TASK-0003 | `uv sync --locked --all-packages --all-extras --dev` | local Windows workspace | pass | none | Created `.venv` and installed workspace packages plus dev tooling. uv fell back from hardlink to copy mode because cache and target are on different filesystems. |
+| TEST-0010 | TASK-0003 | `code-review-graph build_or_update_graph_tool full_rebuild minimal` | local Codex MCP | pass | none | Parsed 34 files, created 135 nodes and 317 edges. |
+| TEST-0011 | TASK-0003 | `uv lock --check` | local Windows workspace | pass | none | Confirmed lockfile is current. |
+| TEST-0012 | TASK-0003 | `uv run pre-commit run --all-files` | local Windows workspace | pass | none | Local hooks passed after replacing remote hook repos with local hooks and removing template trailing whitespace. |
+| TEST-0013 | TASK-0003 | `uv run python tools/verify_repo_contracts.py` | local Windows workspace | pass | none | Repository contracts verified. |
+| TEST-0014 | TASK-0003 | `uv run pytest` | local Windows workspace | pass | none | 12 tests passed. |
+| TEST-0015 | TASK-0003 | `uv run ruff check .` | local Windows workspace | pass | none | Ruff checks passed after adopting `StrEnum` and sorting imports. |
+| TEST-0016 | TASK-0003 | `uv run mypy` | local Windows workspace | pass | none | Type checking passed after adding `py.typed` markers and using configured package checking. |
+| TEST-0017 | TASK-0003 | `docker compose config --quiet` | local Windows workspace | pass | none | Compose configuration parsed successfully. |
+| TEST-0018 | TASK-0003 | `uv run python -m compileall packages tools conftest.py` | local Windows workspace | pass | none | Syntax check passed after tooling script additions and Ruff formatting. |
+| TEST-0019 | TASK-0003 | `uv run python tools/check_structured_files.py ...` | local Windows workspace | pass | none | GitHub workflow, Dependabot, and dependency-review YAML parsed successfully. |

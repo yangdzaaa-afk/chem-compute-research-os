@@ -10,11 +10,11 @@ Owner package:
 
 Search terms:
 
-- 
+-
 
 Sources checked:
 
-- 
+-
 
 ## Candidate projects
 

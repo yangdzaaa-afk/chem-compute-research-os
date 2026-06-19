@@ -13,6 +13,6 @@ lint:
 	uv run ruff check .
 
 typecheck:
-	uv run mypy packages
+	uv run mypy
 
 all: sync verify test lint typecheck

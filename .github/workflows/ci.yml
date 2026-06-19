@@ -14,8 +14,10 @@ jobs:
         uses: astral-sh/setup-uv@v5
       - name: Set up Python
         run: uv python install 3.12
+      - name: Check lockfile
+        run: uv lock --check
       - name: Sync
-        run: uv sync --all-packages --all-extras --dev
+        run: uv sync --locked --all-packages --all-extras --dev
       - name: Verify repository contracts
         run: uv run python tools/verify_repo_contracts.py
       - name: Test
@@ -23,4 +25,4 @@ jobs:
       - name: Lint
         run: uv run ruff check .
       - name: Typecheck
-        run: uv run mypy packages
+        run: uv run mypy

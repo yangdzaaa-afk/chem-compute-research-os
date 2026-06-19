@@ -1,14 +1,14 @@
 from __future__ import annotations
 
 from datetime import datetime
-from enum import Enum
+from enum import StrEnum
 from pathlib import Path
 from typing import Any, Protocol, runtime_checkable
 
 from pydantic import BaseModel, Field
 
 
-class EngineFamily(str, Enum):
+class EngineFamily(StrEnum):
     VASP = "vasp"
     GAUSSIAN = "gaussian"
     MD = "md"
@@ -18,7 +18,7 @@ class EngineFamily(str, Enum):
     OTHER = "other"
 
 
-class GateStatus(str, Enum):
+class GateStatus(StrEnum):
     PASS = "pass"
     WARN = "warn"
     FAIL = "fail"
@@ -26,7 +26,7 @@ class GateStatus(str, Enum):
     NOT_APPLICABLE = "not_applicable"
 
 
-class Severity(str, Enum):
+class Severity(StrEnum):
     INFO = "info"
     LOW = "low"
     MEDIUM = "medium"
@@ -158,7 +158,9 @@ class Runner(Protocol):
 
 @runtime_checkable
 class ArtifactStore(Protocol):
-    def register_file(self, path: Path, role: str, producing_run_id: str | None = None) -> ArtifactReceipt: ...
+    def register_file(
+        self, path: Path, role: str, producing_run_id: str | None = None
+    ) -> ArtifactReceipt: ...
 
 
 @runtime_checkable

@@ -17,8 +17,8 @@ from chem_compute_core.contracts import (
     ProbeResult,
     RecoveryPlan,
     RunHandle,
-    RunObservation,
     Runner,
+    RunObservation,
     RuntimeContext,
     Severity,
 )
@@ -32,16 +32,27 @@ class GaussianEngine:
         return ProbeResult(plugin_id=self.engine_id, ok=True, message="stub plugin available")
 
     def validate_task(self, task: CalculationTask) -> GateResult:
-        return GateResult(gate_id=f"{self.engine_id}.validate", status=GateStatus.PASS, severity=Severity.INFO, message="stub validation passed")
+        return GateResult(
+            gate_id=f"{self.engine_id}.validate",
+            status=GateStatus.PASS,
+            severity=Severity.INFO,
+            message="stub validation passed",
+        )
 
     def render_inputs(self, task: CalculationTask, workdir: Path) -> MaterializedInputBundle:
         return MaterializedInputBundle(task_id=task.task_id, workdir=workdir)
 
-    def submit(self, bundle: MaterializedInputBundle, runner: Runner, authorization: ComputeAuthorization) -> RunHandle:
+    def submit(
+        self, bundle: MaterializedInputBundle, runner: Runner, authorization: ComputeAuthorization
+    ) -> RunHandle:
         return runner.submit(bundle, authorization)
 
     def observe(self, handle: RunHandle) -> RunObservation:
-        return RunObservation(run_id=handle.run_id, status="unknown", message="runner-owned observation not implemented in stub")
+        return RunObservation(
+            run_id=handle.run_id,
+            status="unknown",
+            message="runner-owned observation not implemented in stub",
+        )
 
     def collect(self, handle: RunHandle, artifact_store: ArtifactStore) -> ArtifactBundle:
         return ArtifactBundle(run_id=handle.run_id)
@@ -50,7 +61,9 @@ class GaussianEngine:
         return ParsedResult(task_id="unknown", parser_id=f"{self.engine_id}.stub_parser", data={})
 
     def analyze(self, parsed: ParsedResult) -> AnalysisResult:
-        return AnalysisResult(task_id=parsed.task_id, analyzer_id=f"{self.engine_id}.stub_analyzer", summary={})
+        return AnalysisResult(
+            task_id=parsed.task_id, analyzer_id=f"{self.engine_id}.stub_analyzer", summary={}
+        )
 
     def recover(self, failure: FailureRecord) -> RecoveryPlan:
         return RecoveryPlan(recoverable=False, strategy="no stub recovery")

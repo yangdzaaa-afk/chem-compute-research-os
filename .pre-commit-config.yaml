@@ -1,0 +1,32 @@
+repos:
+  - repo: local
+    hooks:
+      - id: check-structured-files
+        name: check JSON, TOML, and YAML files
+        entry: uv run python tools/check_structured_files.py
+        language: system
+        files: \.(json|toml|ya?ml)$
+
+      - id: check-text-files
+        name: check text file hygiene
+        entry: uv run python tools/check_text_files.py
+        language: system
+        files: \.(cfg|conf|css|ini|json|md|py|sql|toml|txt|ya?ml)$|^(AGENTS|CODEOWNERS|Makefile|README|SECURITY|CONTRIBUTING|THIRD_PARTY_NOTICES|MANIFEST)(\.md)?$
+
+      - id: ruff-check
+        name: ruff check
+        entry: uv run ruff check --fix --unsafe-fixes
+        language: system
+        types_or: [python, pyi]
+
+      - id: ruff-format
+        name: ruff format
+        entry: uv run ruff format
+        language: system
+        types_or: [python, pyi]
+
+      - id: verify-repo-contracts
+        name: verify repository contracts
+        entry: uv run python tools/verify_repo_contracts.py
+        language: system
+        pass_filenames: false

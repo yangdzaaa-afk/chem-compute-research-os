@@ -1,0 +1,8 @@
+fail-on-severity: high
+deny-licenses:
+  - GPL-2.0
+  - GPL-3.0
+  - AGPL-1.0
+  - AGPL-3.0
+# Add reviewed advisories here only with a matching risk-register entry.
+allow-ghsas: []

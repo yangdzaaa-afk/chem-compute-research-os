@@ -17,3 +17,12 @@
 - Real compute: no
 - Validation: `python tools/verify_repo_contracts.py`; `python -m compileall packages tools conftest.py`; `PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python -m pytest -q`
 - Follow-up: Future implementation tasks must update `docs/execution/OSS_REUSE_LEDGER.md` and dependency registry when applicable.
+
+## TASK-0003 Bootstrap GitHub repository and development tooling
+
+- Status: completed
+- Operator: assistant
+- Summary: Initialized Git, created the private GitHub remote, committed the initial skeleton as `INIT-0000`, generated `uv.lock`, synced the workspace, added local quality gates, security/contribution docs, GitHub dependency/security workflows, Serena project memories, code-review-graph indexing, and development bootstrap documentation.
+- Real compute: no
+- Validation: `uv lock --check`; `uv run pre-commit run --all-files`; `uv run python tools/verify_repo_contracts.py`; `uv run python -m compileall packages tools conftest.py`; `uv run pytest`; `uv run ruff check .`; `uv run mypy`; `docker compose config --quiet`
+- Follow-up: Keep `uv.lock` current for dependency changes and use `uv run pre-commit run --all-files` before substantial PRs.
