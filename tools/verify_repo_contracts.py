@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+import ast
 import json
+import re
 import sys
+import tomllib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -58,6 +61,42 @@ FORBIDDEN_IMPORT_SNIPPETS = [
     "from vasp_calculDFT",
 ]
 
+LEGACY_IMPORT_ROOTS = {
+    "automation",
+    "cas_md_automation",
+    "gaussian_automation",
+    "machine_learning",
+    "scripts",
+    "vasp_calculDFT",
+}
+
+FORBIDDEN_PRODUCTION_IMPORT_ROOTS = {
+    "deploy",
+    "docs",
+    "examples",
+    "notebooks",
+    "scratch",
+    "tests",
+    "tools",
+}
+
+ALLOWED_PROJECT_IMPORTS = {
+    "chem_compute_core": set(),
+    "chem_compute_cli": {"chem_compute_campaign", "chem_compute_core", "chem_compute_ops"},
+    "chem_compute_vasp": {"chem_compute_core"},
+    "chem_compute_gaussian": {"chem_compute_core"},
+    "chem_compute_md": {"chem_compute_core"},
+    "chem_compute_ml": {"chem_compute_core"},
+    "chem_compute_campaign": {"chem_compute_core", "chem_compute_knowledge"},
+    "chem_compute_knowledge": {"chem_compute_core"},
+    "chem_compute_lit": {"chem_compute_core", "chem_compute_knowledge"},
+    "chem_compute_ops": {"chem_compute_core"},
+}
+
+PROJECT_SCRIPT_ALLOWLIST = {
+    "chem_compute_cli": {"chem-compute"},
+}
+
 
 def fail(message: str) -> None:
     print(f"[FAIL] {message}")
@@ -94,11 +133,82 @@ def check_forbidden_imports() -> None:
                 fail(f"Forbidden legacy import in {pyfile}: {snippet}")
 
 
+def extract_import_roots(pyfile: Path) -> set[str]:
+    try:
+        tree = ast.parse(pyfile.read_text(encoding="utf-8"), filename=str(pyfile))
+    except SyntaxError as exc:
+        fail(f"Syntax error while checking imports in {pyfile}: {exc}")
+
+    imports: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            imports.update(alias.name.split(".", 1)[0] for alias in node.names)
+        elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
+            imports.add(node.module.split(".", 1)[0])
+    return imports
+
+
+def check_production_import_boundaries() -> None:
+    project_packages = set(PACKAGES)
+    for package in PACKAGES:
+        package_src = ROOT / "packages" / package / "src" / package
+        allowed_project_imports = ALLOWED_PROJECT_IMPORTS[package] | {package}
+        for pyfile in package_src.rglob("*.py"):
+            for import_root in extract_import_roots(pyfile):
+                if import_root in LEGACY_IMPORT_ROOTS:
+                    fail(f"Forbidden legacy import in {pyfile}: {import_root}")
+                if import_root in FORBIDDEN_PRODUCTION_IMPORT_ROOTS:
+                    fail(f"Forbidden production import in {pyfile}: {import_root}")
+                if import_root in project_packages and import_root not in allowed_project_imports:
+                    fail(f"Forbidden project import in {pyfile}: {package} -> {import_root}")
+
+
+def parse_project_dependency(specifier: str) -> str | None:
+    package_name = re.split(r"[\s<>=!~;\[]", specifier, maxsplit=1)[0].strip().lower()
+    if package_name.startswith("chem-compute-"):
+        return package_name.replace("-", "_")
+    return None
+
+
+def check_package_dependency_boundaries() -> None:
+    project_packages = set(PACKAGES)
+    for package in PACKAGES:
+        pyproject = ROOT / "packages" / package / "pyproject.toml"
+        with pyproject.open("rb") as fh:
+            data = tomllib.load(fh)
+        dependencies = data.get("project", {}).get("dependencies", [])
+        allowed_project_dependencies = ALLOWED_PROJECT_IMPORTS[package] | {package}
+        for dependency in dependencies:
+            dependency_package = parse_project_dependency(dependency)
+            if (
+                dependency_package in project_packages
+                and dependency_package not in allowed_project_dependencies
+            ):
+                fail(
+                    "Forbidden project dependency in "
+                    f"{pyproject}: {package} -> {dependency_package}"
+                )
+
+
+def check_cli_entrypoints() -> None:
+    for package in PACKAGES:
+        pyproject = ROOT / "packages" / package / "pyproject.toml"
+        with pyproject.open("rb") as fh:
+            data = tomllib.load(fh)
+        scripts = set(data.get("project", {}).get("scripts", {}))
+        allowed_scripts = PROJECT_SCRIPT_ALLOWLIST.get(package, set())
+        if scripts - allowed_scripts:
+            fail(f"Forbidden public CLI script in {pyproject}: {', '.join(sorted(scripts))}")
+
+
 def main() -> int:
     check_required_files()
     check_packages()
     check_json_schemas()
     check_forbidden_imports()
+    check_production_import_boundaries()
+    check_package_dependency_boundaries()
+    check_cli_entrypoints()
     print("[OK] repository contracts verified")
     return 0
 

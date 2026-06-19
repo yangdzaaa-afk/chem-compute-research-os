@@ -6,3 +6,4 @@
 | DEC-0002 | 2026-06-19 | Drop legacy paths and old CLIs | ADR-0002, ADR-0006 | Avoid preserving duplicated accidental architecture | |
 | DEC-0003 | 2026-06-19 | Target Research OS scope | ADR-0003 | User requires literature, hypotheses, active learning, long-term memory, knowledge | |
 | DEC-0004 | 2026-06-19 | Use PostgreSQL + MinIO/S3 + Qdrant + NATS + Redis | ADR-0004 | Production-grade storage/event/runtime split | |
+| DEC-0005 | 2026-06-20 | Establish core foundation contracts and import-boundary verification before deep engine implementation | ADR-0011 | Prevent VASP, Gaussian, MD, ML, campaign, and knowledge packages from growing incompatible local task, method, workflow, provenance, CLI, or dependency models | |

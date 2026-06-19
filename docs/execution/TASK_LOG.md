@@ -35,3 +35,12 @@
 - Real compute: no
 - Validation: `uv run python tools/verify_repo_contracts.py`; `uv run pre-commit run --all-files`
 - Follow-up: Future tasks that inspect this source must classify inspected assets and update `LEGACY_REUSE_LEDGER.md`.
+
+## TASK-0005 Add architecture foundation contracts and guardrails
+
+- Status: completed
+- Operator: assistant
+- Summary: Added minimal core foundation contracts for method profiles, scientific systems, quantities, workflow graphs, provenance events, artifact roles, and run statuses. Strengthened repository verification so production imports, package dependencies, legacy/non-production imports, and public CLI scripts must follow the target architecture.
+- Real compute: no
+- Validation: `uv run pytest packages/chem_compute_core/tests/test_foundation_models.py -q`; `uv run pytest packages/chem_compute_core/tests/test_repo_contract_verifier.py -q`; `uv run pytest packages/chem_compute_core -q`; `uv run pytest`; `uv run python tools/verify_repo_contracts.py`; `uv run ruff check .`; `uv run mypy`; `uv lock --check`; `uv run pre-commit run --all-files`; `uv run python -m compileall packages tools conftest.py`
+- Follow-up: The first production vertical slice should use these contracts directly instead of adding engine-local task, method, workflow, artifact, or provenance models.

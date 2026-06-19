@@ -3,6 +3,9 @@
 | Component | Package | Owner | Responsibility | Must not own |
 |---|---|---|---|---|
 | Domain models | chem_compute_core | core | IDs, tasks, runs, artifacts, gates, claims | engine-specific defaults |
+| Method profile contracts | chem_compute_core | core | explicit versioned scientific defaults, validator gate references, citations, limitations | engine-local hidden defaults |
+| Scientific system references | chem_compute_core | core | stable references for molecules, structures, trajectories, datasets | engine-specific structure manipulation |
+| Workflow graph contracts | chem_compute_core | core | portable DAG nodes and edges for planning boundaries | workflow engine execution runtime |
 | Plugin registry | chem_compute_core | core | discover and register engine plugins | engine execution logic |
 | Artifact store port | chem_compute_core | core | content-addressed artifact contract | VASP/Gaussian parsing |
 | Provenance model | chem_compute_core | core | event and lineage model | literature extraction specifics |
@@ -15,7 +18,6 @@
 | Knowledge OS | chem_compute_knowledge | knowledge | claims, hypotheses, memory, retrieval | compute runner |
 | Literature ingestion | chem_compute_lit | literature | source adapters and document quality | claim release without gates |
 | Ops | chem_compute_ops | ops | health, deployment, runner profiles | scientific defaults |
-
 | Legacy tool reuse governance | docs/execution + docs/22 | architecture | classification and ledger for extracting useful old tools without old architecture | production code or old imports |
-
-| OSS reuse governance | docs / execution | Search-first external implementation review, license checks, dependency/adaptation decisions, reuse ledger | `docs/23_OPEN_SOURCE_REUSE_POLICY.md`, `docs/execution/OSS_REUSE_LEDGER.md` | active |
+| OSS reuse governance | docs/execution + docs/23 | architecture | search-first external implementation review, license checks, dependency/adaptation decisions, reuse ledger | unrecorded runtime dependency decisions |
+| Repository contract verifier | tools | architecture | required-file checks, schema metadata checks, package import/dependency boundaries, single public CLI surface | scientific implementation or runtime execution |

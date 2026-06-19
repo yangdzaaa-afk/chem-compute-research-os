@@ -27,3 +27,18 @@
 | TEST-0022 | TASK-0003 | GitHub Actions `codeql` on `main` | GitHub Actions private repository | not run by default | CodeQL extraction completed, but SARIF upload failed because code scanning is not enabled for this private repository. | Converted CodeQL workflow to manual `workflow_dispatch` while preserving config for future enablement. |
 | TEST-0023 | TASK-0004 | `uv run python tools/verify_repo_contracts.py` | local Windows workspace | pass | none | Repository contracts verified after registering local legacy source. |
 | TEST-0024 | TASK-0004 | `uv run pre-commit run --all-files` | local Windows workspace | pass | none | Document hygiene and repository contract hooks passed after registering local legacy source. |
+| TEST-0025 | TASK-0005 | `uv run pytest packages/chem_compute_core/tests/test_foundation_models.py -q` | local Windows workspace | pass | none | 6 foundation contract tests passed. |
+| TEST-0026 | TASK-0005 | `uv run python tools/verify_repo_contracts.py` | local Windows workspace | pass | none | Repository contracts verified after adding foundation contracts. |
+| TEST-0027 | TASK-0005 | `uv run pytest packages/chem_compute_core -q` | local Windows workspace | pass | none | 9 core tests passed before adding repository verifier tests. |
+| TEST-0028 | TASK-0005 | `uv run ruff check .` | local Windows workspace | fail then fixed | UP037 quoted annotations and I001 import sorting | Fixed with `uv run ruff check . --fix`; no behavior change. |
+| TEST-0029 | TASK-0005 | `uv run mypy` | local Windows workspace | pass | none | Type checking passed after foundation contracts. |
+| TEST-0030 | TASK-0005 | `uv run pytest packages/chem_compute_core/tests/test_repo_contract_verifier.py -q` | local Windows workspace | fail then fixed | Test loader did not set `__file__` when loading `tools/verify_repo_contracts.py` | Fixed the test loader; production verifier had already passed. |
+| TEST-0031 | TASK-0005 | `uv run pytest packages/chem_compute_core/tests/test_repo_contract_verifier.py -q` | local Windows workspace | pass | none | 4 verifier guardrail tests passed. |
+| TEST-0032 | TASK-0005 | `uv run pytest packages/chem_compute_core -q` | local Windows workspace | pass | none | 13 core tests passed after verifier tests. |
+| TEST-0033 | TASK-0005 | `uv run python tools/verify_repo_contracts.py` | local Windows workspace | pass | none | Repository contracts verified with import/dependency/CLI guardrails enabled. |
+| TEST-0034 | TASK-0005 | `uv run ruff check .` | local Windows workspace | pass | none | Lint passed after verifier and tests. |
+| TEST-0035 | TASK-0005 | `uv run mypy` | local Windows workspace | pass | none | Type checking passed after verifier and tests. |
+| TEST-0036 | TASK-0005 | `uv run pytest` | local Windows workspace | pass | none | Full package suite passed with 22 tests. |
+| TEST-0037 | TASK-0005 | `uv lock --check` | local Windows workspace | pass | none | Lockfile remained current; no dependency changes. |
+| TEST-0038 | TASK-0005 | `uv run pre-commit run --all-files` | local Windows workspace | pass | none | Structured files, text hygiene, ruff, ruff format, and repository contract hooks passed. |
+| TEST-0039 | TASK-0005 | `uv run python -m compileall packages tools conftest.py` | local Windows workspace | pass | none | Syntax compilation passed for packages and tooling. |

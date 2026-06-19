@@ -11,4 +11,5 @@
 | ADR-0007 | accepted | Real compute allowed with authorization |
 | ADR-0008 | accepted | Scientific workflow redesign governance |
 | ADR-0009 | accepted | Reuse legacy tools without reusing legacy architecture |
-| ADR-0010 | Search-first open-source reuse | Accepted | Codex must search mature OSS and record license/architecture decision before non-trivial implementation. |
+| ADR-0010 | accepted | Search-first open-source reuse |
+| ADR-0011 | accepted | Establish minimal core foundation contracts before deep engine implementation |
