@@ -59,7 +59,7 @@ This registry is the single source of truth for implementation sequencing, task 
 | TASK-0010 | Inventory old project provider/source configuration as redacted candidates | assistant | completed | P2 | source-governance, legacy-reuse, security | no | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, SOURCE_REGISTRY, LEGACY_REUSE_LEDGER, OSS_REUSE_LEDGER | Inventoried redacted legacy provider/source candidates and selected official/API or future narrow adapter paths; no secret values copied. |
 | TASK-0011 | Implement first source provider dry-run adapter | assistant | completed | P2 | source-governance, lit, knowledge | no | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, SOURCE_REGISTRY, OSS_REUSE_LEDGER, INTERFACE_REGISTRY | Added Crossref dry-run adapter with official API behavior reference, provider metadata, and non-claim engineering evidence. |
 | TASK-0012 | Add artifact and provenance dry-run vertical slice | assistant | completed | P3 | core-contracts, artifact-provenance | no | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER | Added dry-run evidence packet builder linking artifact receipts, provenance events, and engineering-only evidence without storage or event-system duplication. |
-| TASK-0013 | Add first parser fixture replay contract | unassigned | candidate | P4 | engine-plugin, evidence-governance | no | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, LEGACY_REUSE_LEDGER, OSS_REUSE_LEDGER | Fixture replay evidence cannot become accepted scientific result. |
+| TASK-0013 | Add first parser fixture replay contract | assistant | in_progress | P4 | engine-plugin, evidence-governance | no | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, LEGACY_REUSE_LEDGER, OSS_REUSE_LEDGER | Fixture replay evidence cannot become accepted scientific result. |
 | TASK-0014 | Add first engine plugin skeleton without real compute | unassigned | candidate | P5 | engine-plugin | no | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, COMPONENT_REGISTRY, INTERFACE_REGISTRY | Use core plugin, method profile, artifact, provenance, and gate contracts. |
 | TASK-0015 | Add authorized no-op runner and compute ledger flow | unassigned | candidate | P6 | real-compute, ops, runner | no external compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, COMPUTE_RUN_REGISTRY, RISK_REGISTER | No SSH, SLURM, VASP, Gaussian, MD, ML training, or object-store writes. |
 
@@ -192,3 +192,37 @@ Verification:
 Risk gate:
 
 - Stop if the change requires a second CAS, artifact store, event model, validator system, approval system, runner, queue, CLI, or real infrastructure side effect.
+
+### TASK-0013 Add first parser fixture replay contract
+
+- `AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/02_ARCHITECTURE_INVARIANTS.md`
+- `docs/04_PACKAGE_BOUNDARIES.md`
+- `docs/06_ENGINE_PLUGIN_CONTRACT.md`
+- `docs/11_SCIENTIFIC_WORKFLOW_CONTRACT.md`
+- `docs/12_VALIDATION_AND_GATE_CONTRACT.md`
+- `docs/15_TEST_AND_EVIDENCE_CONTRACT.md`
+- `docs/22_LEGACY_TOOL_REUSE_POLICY.md`
+- `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+- `docs/execution/LEGACY_REUSE_LEDGER.md`
+- `docs/execution/OSS_REUSE_LEDGER.md`
+- relevant engine package `AGENTS.md`
+
+Completion standard:
+
+- One engine package exposes a fixture replay parser contract using existing core artifact, parsed result, gate, provenance, and evidence contracts.
+- The parser replay uses a small license-safe fixture and performs no real compute, SSH, SLURM, network, database, object-store, queue, or runner work.
+- Parser replay evidence is recorded as `PARSER_REPLAY` with claim eligibility no higher than engineering validation.
+- Legacy and OSS parser alternatives are compared and recorded before selecting the implementation path.
+
+Verification:
+
+- Engine package parser replay unit tests.
+- `uv run python tools/verify_repo_contracts.py`
+- `uv run pytest`
+- `uv run pre-commit run --all-files`
+
+Risk gate:
+
+- Stop if parser replay requires real compute, hidden scientific defaults, production imports from legacy/tools/tests/examples, duplicated artifact/provenance/gate systems, or accepted/external scientific claim eligibility.

@@ -69,12 +69,10 @@ def build_dry_run_evidence_packet(
     run_id = run_ids.pop() if len(run_ids) == 1 else packet_id
 
     artifact_refs = [
-        DomainRef(ref_id=receipt.artifact_id, ref_type="artifact")
-        for receipt in artifact_receipts
+        DomainRef(ref_id=receipt.artifact_id, ref_type="artifact") for receipt in artifact_receipts
     ]
     provenance_event_refs = [
-        DomainRef(ref_id=event.event_id, ref_type="provenance_event")
-        for event in provenance_events
+        DomainRef(ref_id=event.event_id, ref_type="provenance_event") for event in provenance_events
     ]
     evidence = EvidenceRecord(
         evidence_id=f"{packet_id}.evidence",

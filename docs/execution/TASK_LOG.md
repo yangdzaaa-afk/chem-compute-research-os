@@ -107,3 +107,12 @@
 - Real compute: no
 - Validation: `uv run pytest packages/chem_compute_core/tests/test_artifact_provenance_dry_run.py -q`; `uv run pytest packages/chem_compute_core -q`; `uv run pytest`; `uv run python tools/verify_repo_contracts.py`; `uv run mypy`; `uv run pre-commit run --all-files`
 - Follow-up: Start TASK-0013 to add the first parser fixture replay contract, keeping fixture evidence below accepted scientific claim eligibility.
+
+## TASK-0013 Add first parser fixture replay contract
+
+- Status: in progress
+- Operator: assistant
+- Summary: Added a fixture-only VASP OSZICAR replay parser in `chem_compute_vasp` that emits parsed result, parser-quality gate, provenance event, and parser-replay evidence from a small synthetic fixture. Reused core artifact, parsed result, gate, provenance, and evidence contracts; no real compute or parser infrastructure was added.
+- Real compute: no
+- Validation: `uv run pytest packages/chem_compute_vasp/tests/test_fixture_replay.py -q`; `uv run ruff check packages/chem_compute_vasp/src/chem_compute_vasp/fixture_replay.py packages/chem_compute_vasp/tests/test_fixture_replay.py`; pending broader checks
+- Follow-up: Complete task ledgers and run package/root verification before commit.

@@ -97,3 +97,7 @@
 | TEST-0092 | TASK-0012 | `uv run mypy` | local Windows workspace | pass | none | Configured mypy run passed for 20 source files. |
 | TEST-0093 | TASK-0012 | `uv run pre-commit run --all-files` | local Windows workspace | fail then fixed | Ruff hooks reformatted/fixed Python files, including prior Crossref files not behaviorally changed by TASK-0012 | Re-ran hooks after formatting. |
 | TEST-0094 | TASK-0012 | `uv run pre-commit run --all-files` | local Windows workspace | pass | none | Structured files, text hygiene, ruff, ruff format, and repository contract hooks passed. |
+| TEST-0095 | TASK-0013 | `uv run pytest packages/chem_compute_vasp/tests/test_fixture_replay.py -q` | local Windows workspace | fail then fixed | Missing `chem_compute_vasp.fixture_replay` during RED phase | Added fixture-only VASP OSZICAR replay parser module. |
+| TEST-0096 | TASK-0013 | `uv run pytest packages/chem_compute_vasp/tests/test_fixture_replay.py -q` | local Windows workspace | pass | none | 1 parser replay test passed. |
+| TEST-0097 | TASK-0013 | `uv run ruff check packages/chem_compute_vasp/src/chem_compute_vasp/fixture_replay.py packages/chem_compute_vasp/tests/test_fixture_replay.py` | local Windows workspace | fail then fixed | Import sorting in new parser replay module | Fixed imports with Ruff. |
+| TEST-0098 | TASK-0013 | `uv run ruff check packages/chem_compute_vasp/src/chem_compute_vasp/fixture_replay.py packages/chem_compute_vasp/tests/test_fixture_replay.py` | local Windows workspace | pass | none | Ruff passed on touched VASP files. |
