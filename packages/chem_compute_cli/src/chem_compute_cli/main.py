@@ -111,13 +111,33 @@ def campaign_plan(
 
 @validate_app.command("campaign-spec")
 def validate_campaign_spec(
-    spec_file: Annotated[Path, typer.Option()],
+    spec: Annotated[str | None, typer.Option()] = None,
+    spec_file: Annotated[Path | None, typer.Option()] = None,
 ) -> None:
     """Validate a campaign spec without side effects."""
+    if (spec is None) == (spec_file is None):
+        raise typer.BadParameter("provide exactly one of --spec or --spec-file")
+    if spec_file is not None:
+        payload = build_campaign_spec_validation_cli_payload(
+            _load_json_object_option(spec_file, "--spec-file")
+        )
+        typer.echo(json.dumps(payload, indent=2, sort_keys=True))
+        return
+
     payload = build_campaign_spec_validation_cli_payload(
-        _load_json_object_option(spec_file, "--spec-file")
+        _load_json_object_text_option(spec or "", "--spec")
     )
     typer.echo(json.dumps(payload, indent=2, sort_keys=True))
+
+
+def _load_json_object_text_option(text: str, option_name: str) -> Mapping[str, object]:
+    try:
+        raw_spec = json.loads(text)
+    except json.JSONDecodeError as exc:
+        raise typer.BadParameter(f"{option_name} must be a JSON object: {exc.msg}") from exc
+    if not isinstance(raw_spec, Mapping):
+        raise typer.BadParameter(f"{option_name} must contain a JSON object")
+    return cast(Mapping[str, object], raw_spec)
 
 
 def _load_json_object_option(path: Path, option_name: str) -> Mapping[str, object]:

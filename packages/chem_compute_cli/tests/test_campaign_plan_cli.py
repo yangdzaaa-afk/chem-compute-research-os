@@ -169,3 +169,67 @@ def test_validate_campaign_spec_cli_emits_machine_readable_validation_payload() 
         "persistent_writes": False,
         "claim_release": "none",
     }
+
+
+def test_validate_campaign_spec_cli_emits_validation_payload_from_inline_spec() -> None:
+    runner = CliRunner()
+    spec = {
+        "schema_version": "chem_compute.campaign_plan_spec.v1",
+        "campaign_id": "campaign.cli.validate.inline",
+        "hypothesis": {
+            "id": "hypothesis.cli.validate.inline",
+            "text": "Candidate alpha may improve inline validation.",
+        },
+        "literature_query": {
+            "query": "dry run oxide catalysis",
+            "provider_id": "provider.crossref",
+            "rows": 3,
+        },
+        "engine": {
+            "engine_id": "chem_compute_vasp.dry_run",
+            "family": "vasp",
+            "method_profile_id": "vasp.dry_run.skeleton.v1",
+        },
+        "task": {
+            "task_id": "task.cli.validate.inline",
+            "requested_properties": ["dry_run_input_wiring"],
+        },
+    }
+
+    result = runner.invoke(app, ["validate", "campaign-spec", "--spec", json.dumps(spec)])
+
+    assert result.exit_code == 0, result.output
+    payload = json.loads(result.output)
+    assert payload["schema_version"] == "chem_compute.cli.campaign_spec_validation.v1"
+    assert payload["valid"] is True
+    assert payload["status"] == "pass"
+    assert payload["campaign_id"] == "campaign.cli.validate.inline"
+    assert payload["hypothesis"] == {"id": "hypothesis.cli.validate.inline"}
+    assert payload["literature_query"] == {
+        "provider_id": "provider.crossref",
+        "rows": 3,
+    }
+    assert payload["engine"]["method_profile_id"] == "vasp.dry_run.skeleton.v1"
+    assert payload["task"]["task_id"] == "task.cli.validate.inline"
+    assert payload["safety"]["plugin_renderer_call"] is False
+
+
+def test_validate_campaign_spec_cli_requires_exactly_one_spec_source(tmp_path: Path) -> None:
+    runner = CliRunner()
+    spec_file = tmp_path / "campaign_plan_spec.json"
+    spec_file.write_text("{}", encoding="utf-8")
+
+    result = runner.invoke(
+        app,
+        [
+            "validate",
+            "campaign-spec",
+            "--spec",
+            "{}",
+            "--spec-file",
+            str(spec_file),
+        ],
+    )
+
+    assert result.exit_code == 2
+    assert "provide exactly one of --spec or --spec-file" in result.output
