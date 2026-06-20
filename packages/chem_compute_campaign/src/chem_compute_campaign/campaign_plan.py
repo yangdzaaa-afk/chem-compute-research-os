@@ -18,6 +18,7 @@ from chem_compute_core.contracts import (
 _SPEC_SCHEMA_VERSION: Final = "chem_compute.campaign_plan_spec.v1"
 _PAYLOAD_SCHEMA_VERSION: Final = "chem_compute.cli.campaign_plan.v1"
 _VALIDATION_PAYLOAD_SCHEMA_VERSION: Final = "chem_compute.cli.campaign_spec_validation.v1"
+_CROSSREF_DRY_RUN_PROVIDER_ID: Final = "provider.crossref"
 _VASP_DRY_RUN_ENGINE_ID: Final = "vasp.default"
 _VASP_DRY_RUN_METHOD_PROFILE_ID: Final = "vasp.dry_run.skeleton.v1"
 
@@ -189,9 +190,12 @@ def build_campaign_spec_validation_cli_payload(spec: Mapping[str, object]) -> di
 
 
 def _parse_literature_query(payload: Mapping[str, object]) -> _LiteratureQuerySpec:
+    provider_id = _required_str(payload, "provider_id", "literature_query.provider_id")
+    if provider_id != _CROSSREF_DRY_RUN_PROVIDER_ID:
+        raise ValueError(f"literature_query.provider_id must be {_CROSSREF_DRY_RUN_PROVIDER_ID!r}")
     return _LiteratureQuerySpec(
         query=_required_str(payload, "query", "literature_query.query"),
-        provider_id=_required_str(payload, "provider_id", "literature_query.provider_id"),
+        provider_id=provider_id,
         rows=_required_int(payload, "rows", "literature_query.rows"),
     )
 

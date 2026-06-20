@@ -165,3 +165,16 @@ def test_campaign_spec_validation_rejects_unsupported_vasp_method_profile_id() -
         match=r"engine\.method_profile_id must be 'vasp\.dry_run\.skeleton\.v1'",
     ):
         build_campaign_spec_validation_cli_payload(spec)
+
+
+def test_campaign_spec_validation_rejects_unsupported_literature_provider_id() -> None:
+    spec = _plan_spec()
+    literature_query = dict(spec["literature_query"])  # type: ignore[arg-type]
+    literature_query["provider_id"] = "provider.openalex"
+    spec["literature_query"] = literature_query
+
+    with pytest.raises(
+        ValueError,
+        match=r"literature_query\.provider_id must be 'provider\.crossref'",
+    ):
+        build_campaign_spec_validation_cli_payload(spec)
