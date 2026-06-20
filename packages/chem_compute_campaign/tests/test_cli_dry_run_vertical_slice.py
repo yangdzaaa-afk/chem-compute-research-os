@@ -62,3 +62,29 @@ def test_campaign_cli_payload_from_spec_uses_literature_row_budget(tmp_path) -> 
     payload = build_campaign_dry_run_cli_payload_from_spec(spec, workdir=tmp_path)
 
     assert payload["literature"]["request"]["params"]["rows"] == "3"
+
+
+def test_campaign_cli_payload_from_spec_uses_requested_properties(tmp_path) -> None:
+    repo_root = Path(__file__).resolve().parents[3]
+    spec_file = repo_root / "examples" / "campaign_specs" / "dry_run_plan_alpha.json"
+    spec = json.loads(spec_file.read_text(encoding="utf-8"))
+    spec["task"]["requested_properties"] = ["formation_energy", "band_gap"]
+
+    payload = build_campaign_dry_run_cli_payload_from_spec(spec, workdir=tmp_path)
+
+    assert payload["task"]["requested_properties"] == ["formation_energy", "band_gap"]
+
+
+def test_campaign_cli_payload_preserves_empty_requested_properties(tmp_path) -> None:
+    payload = build_campaign_dry_run_cli_payload(
+        campaign_id="campaign.helper.empty",
+        hypothesis_id="hypothesis.helper.empty",
+        hypothesis_text="Candidate empty may improve a dry-run objective.",
+        claim_text="Candidate empty dry-run command wiring is inspectable.",
+        literature_query="dry run oxide catalysis",
+        task_id="task.helper.vasp.empty",
+        requested_properties=[],
+        workdir=tmp_path,
+    )
+
+    assert payload["task"]["requested_properties"] == []

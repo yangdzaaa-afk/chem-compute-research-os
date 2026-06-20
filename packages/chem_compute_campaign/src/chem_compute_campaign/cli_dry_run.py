@@ -25,9 +25,13 @@ def build_campaign_dry_run_cli_payload(
     literature_query: str,
     literature_rows: int = 5,
     task_id: str,
+    requested_properties: list[str] | None = None,
     workdir: Path,
 ) -> dict[str, Any]:
     literature = CrossrefDryRunAdapter().search_works(query=literature_query, rows=literature_rows)
+    task_requested_properties = (
+        ["dry_run_input_wiring"] if requested_properties is None else requested_properties
+    )
     engine = create_vasp_engine()
     registry = PluginRegistry()
     registry.register(engine)
@@ -38,7 +42,7 @@ def build_campaign_dry_run_cli_payload(
         method_profile=VASP_DRY_RUN_METHOD_PROFILE.ref(),
         campaign_id=campaign_id,
         hypothesis_refs=[hypothesis_id],
-        requested_properties=["dry_run_input_wiring"],
+        requested_properties=task_requested_properties,
     )
     receipt = orchestrate_campaign_dry_run(
         CampaignDryRunSpec(
@@ -92,6 +96,10 @@ def build_campaign_dry_run_cli_payload(
                 }
                 for edge in receipt.workflow_graph.edges
             ],
+        },
+        "task": {
+            "task_id": receipt.task.task_id,
+            "requested_properties": list(receipt.task.requested_properties),
         },
         "run": {
             "run_id": receipt.run_receipt.handle.run_id,
@@ -157,6 +165,7 @@ def build_campaign_dry_run_cli_payload_from_spec(
         literature_query=plan_spec.literature_query.query,
         literature_rows=plan_spec.literature_query.rows,
         task_id=plan_spec.task.task_id,
+        requested_properties=list(plan_spec.task.requested_properties),
         workdir=workdir,
     )
 
