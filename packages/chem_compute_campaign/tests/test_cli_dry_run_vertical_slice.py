@@ -602,6 +602,19 @@ def test_campaign_cli_payload_wires_lit_run_evidence_claim_and_projection(tmp_pa
         "task_id": "task.helper.vasp.alpha",
         "engine_id": "vasp.default",
         "run_id": "run.noop.task.helper.vasp.alpha.local.noop",
+        "parser_replay": {
+            "parser_id": "vasp.oszicar.fixture_replay.v1",
+            "artifact_id": "artifact.fixture.oszicar.minimal",
+            "convergence_summary": {
+                "ionic_steps_completed": 2,
+                "latest_ionic_step": 2,
+                "latest_electronic_iterations": 1,
+                "latest_solver": "DAV",
+                "electronic_converged": True,
+                "ionic_converged": False,
+                "latest_delta_energy_ev": -1.0,
+            },
+        },
     }
     assert payload["evidence"]["artifact_refs"] == [
         _ref("artifact.run.noop.task.helper.vasp.alpha.local.noop.noop_log", "artifact")
@@ -611,8 +624,9 @@ def test_campaign_cli_payload_wires_lit_run_evidence_claim_and_projection(tmp_pa
         _ref("vasp.default.validate", "gate_result"),
         _ref("core.noop_runner.compute_authorization", "gate_result"),
         _ref("core.noop_runner.resource_budget", "gate_result"),
+        _ref("vasp.oszicar.fixture_replay.parser_quality", "gate_result"),
     ]
-    assert payload["evidence"]["gate_statuses"] == ["pass", "pass", "pass"]
+    assert payload["evidence"]["gate_statuses"] == ["pass", "pass", "pass", "pass"]
     assert payload["evidence"]["provenance_event_refs"] == [
         _ref("prov.run.noop.task.helper.vasp.alpha.local.noop.authorized", "provenance_event"),
         _ref("prov.run.noop.task.helper.vasp.alpha.local.noop.submitted", "provenance_event"),
@@ -622,6 +636,7 @@ def test_campaign_cli_payload_wires_lit_run_evidence_claim_and_projection(tmp_pa
             "prov.run.noop.task.helper.vasp.alpha.local.noop.artifact_registered",
             "provenance_event",
         ),
+        _ref("prov.parser_replay.artifact.fixture.oszicar.minimal", "provenance_event"),
     ]
     assert payload["claim"]["state"] == "draft"
     assert payload["claim"]["version"] == "0.1"
@@ -729,7 +744,7 @@ def test_campaign_cli_payload_from_spec_wires_end_to_end_receipt(tmp_path) -> No
     assert payload["evidence"]["artifact_refs"] == [
         _ref("artifact.run.noop.task.example.plan.vasp.alpha.local.noop.noop_log", "artifact")
     ]
-    assert payload["evidence"]["gate_statuses"] == ["pass", "pass", "pass"]
+    assert payload["evidence"]["gate_statuses"] == ["pass", "pass", "pass", "pass"]
     assert payload["evidence"]["provenance_event_refs"] == [
         _ref(
             "prov.run.noop.task.example.plan.vasp.alpha.local.noop.authorized", "provenance_event"
@@ -741,7 +756,21 @@ def test_campaign_cli_payload_from_spec_wires_end_to_end_receipt(tmp_path) -> No
             "prov.run.noop.task.example.plan.vasp.alpha.local.noop.artifact_registered",
             "provenance_event",
         ),
+        _ref("prov.parser_replay.artifact.fixture.oszicar.minimal", "provenance_event"),
     ]
+    assert payload["evidence"]["metadata"]["parser_replay"] == {
+        "parser_id": "vasp.oszicar.fixture_replay.v1",
+        "artifact_id": "artifact.fixture.oszicar.minimal",
+        "convergence_summary": {
+            "ionic_steps_completed": 2,
+            "latest_ionic_step": 2,
+            "latest_electronic_iterations": 1,
+            "latest_solver": "DAV",
+            "electronic_converged": True,
+            "ionic_converged": False,
+            "latest_delta_energy_ev": -1.0,
+        },
+    }
     assert payload["claim"]["state"] == "draft"
     assert payload["claim"]["version"] == "0.1"
     assert payload["claim"]["evidence_refs"] == [
@@ -815,3 +844,6 @@ def test_campaign_cli_payload_preserves_empty_requested_properties(tmp_path) -> 
     )
 
     assert payload["task"]["requested_properties"] == []
+    assert payload["evidence"]["metadata"]["parser_replay"]["parser_id"] == (
+        "vasp.oszicar.fixture_replay.v1"
+    )

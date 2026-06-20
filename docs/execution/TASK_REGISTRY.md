@@ -108,7 +108,7 @@ This registry is the single source of truth for implementation sequencing, task 
 | TASK-0050 | Extend VASP OSZICAR fixture replay with convergence summary | assistant | completed | P7 | vasp, parser, evidence-governance | no external compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER, COMPONENT_REGISTRY, INTERFACE_REGISTRY, RISK_REGISTER | Completed fixture ionic/electronic convergence summary in `INIT-0056`; registry status corrected so future rounds do not resume stale work. |
 | TASK-0051 | Add VASP dry-run input renderer file manifest fixture | assistant | candidate | P7 | vasp, renderer, artifact-provenance | no external compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER, COMPONENT_REGISTRY, INTERFACE_REGISTRY, RISK_REGISTER | Real capability slice: render a no-write VASP input bundle manifest for POSCAR/INCAR/KPOINTS fixture content with method-profile traceability and artifact/evidence observability. |
 | TASK-0052 | Add fixture-backed Crossref record normalization summary | assistant | completed | P7 | literature, provider, evidence-governance | no external compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, SOURCE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER, COMPONENT_REGISTRY, INTERFACE_REGISTRY, RISK_REGISTER | Completed in `INIT-0058`; dry-run literature receipts now expose fixture-backed normalized Crossref records, record summaries, and quality notes without live provider calls. |
-| TASK-0053 | Bind VASP parser replay evidence into campaign dry-run | assistant | candidate | P7 | campaign, vasp, evidence-governance | no external compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER, COMPONENT_REGISTRY, INTERFACE_REGISTRY, RISK_REGISTER | Real capability slice: campaign dry-run consumes parser replay evidence instead of only orchestration/no-op evidence, preserving draft-only claim release and no real compute. |
+| TASK-0053 | Bind VASP parser replay evidence into campaign dry-run | assistant | completed | P7 | campaign, vasp, evidence-governance | no external compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER, COMPONENT_REGISTRY, INTERFACE_REGISTRY, RISK_REGISTER | Completed in `INIT-0059`; campaign dry-run receipts now bind fixture-backed VASP parser replay metadata, gate refs/statuses, and provenance refs into dry-run evidence without live compute. |
 | TASK-0057 | Adopt production-first execution defaults | assistant | completed | P1 | repo-governance, execution-system | authorized real validation allowed when isolated and logged | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, DECISION_LOG, RISK_REGISTER | Process-only update: Codex must prefer production libraries, official tools/docs, web-researched scientific semantics, and authorized idle-resource validation over hand-written substitutes; no product code changed. |
 
 ## Completed Baseline
@@ -1913,6 +1913,53 @@ Verification:
 Risk gate:
 
 - Stop if the slice requires a live provider call, source registry implementation, persistent source store, generalized schema engine, secret value exposure, knowledge-store write, claim-review workflow, policy engine, runner changes, plugin renderer changes, real compute, SSH, SLURM, database/object-store/vector-store writes, queue consumers, accepted/external scientific claim eligibility, duplicated source/provider/evidence infrastructure, direct engine imports in CLI, or production imports from legacy/tools/tests/examples.
+
+### TASK-0053 Bind VASP parser replay evidence into campaign dry-run
+
+- `AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/04_PACKAGE_BOUNDARIES.md`
+- `docs/06_ENGINE_PLUGIN_CONTRACT.md`
+- `docs/07_WORKFLOW_DAG_CONTRACT.md`
+- `docs/08_ARTIFACT_PROVENANCE_CONTRACT.md`
+- `docs/11_SCIENTIFIC_WORKFLOW_CONTRACT.md`
+- `docs/12_VALIDATION_AND_GATE_CONTRACT.md`
+- `docs/13_CLI_CONTRACT.md`
+- `docs/15_TEST_AND_EVIDENCE_CONTRACT.md`
+- `docs/22_LEGACY_TOOL_REUSE_POLICY.md`
+- `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+- `docs/execution/COMPONENT_REGISTRY.md`
+- `docs/execution/INTERFACE_REGISTRY.md`
+- `docs/execution/OSS_REUSE_LEDGER.md`
+- `docs/execution/LEGACY_REUSE_LEDGER.md`
+- `packages/chem_compute_campaign/AGENTS.md`
+- `packages/chem_compute_vasp/AGENTS.md`
+- `packages/chem_compute_core/AGENTS.md`
+
+Completion standard:
+
+- `chem_compute_campaign.orchestrate_campaign_dry_run()` drives the current plugin path through collect/parse for the VASP dry-run skeleton and consumes fixture-backed parser replay evidence in addition to the existing validation/no-op-run evidence.
+- Campaign dry-run evidence preserves `EvidenceLevel.DRY_RUN` and `ClaimEligibility.ENGINEERING_VALIDATION`, but now exposes parser-replay provenance and parser-quality gate linkage in the main receipt evidence payload and an observable parser replay sub-payload.
+- `chem-compute campaign dry-run` argument-mode, `--spec`, and `--spec-file` receipts expose parser replay details without changing draft-only claim release, no-network safety flags, or introducing real compute.
+- Existing package boundaries remain unchanged: `chem_compute_vasp` owns fixture replay parsing, `chem_compute_campaign` owns orchestration/evidence binding, `chem_compute_cli` remains a thin parser/serializer, and no new core workflow/evidence framework is added.
+- No live VASP execution, generalized parser framework, new artifact/provenance store, runner change, schema engine, knowledge-store write, queue consumer, or accepted/external scientific claim release is added.
+- Current Chem Compute contracts, official/OSS workflow provenance references, and legacy parser/workflow alternatives are compared and recorded.
+
+Verification:
+
+- Campaign dry-run RED/GREEN tests assert parser replay evidence is consumed in orchestration receipts and visible in CLI payloads.
+- Existing VASP fixture replay tests remain green.
+- `uv run pytest packages\chem_compute_campaign\tests\test_dry_run_orchestration.py -q`
+- `uv run pytest packages\chem_compute_campaign\tests\test_cli_dry_run_vertical_slice.py -q`
+- `uv run pytest packages\chem_compute_cli\tests\test_campaign_dry_run_cli.py -q`
+- `uv run pytest packages\chem_compute_vasp\tests\test_fixture_replay.py -q`
+- `uv run python tools\verify_repo_contracts.py`
+- `uv run pytest`
+- `uv run pre-commit run --all-files`
+
+Risk gate:
+
+- Stop if the slice requires live VASP execution, a generalized parser/evidence framework, new artifact/provenance storage, runner changes, schema engines, knowledge-store writes, queue consumers, accepted/external scientific claim eligibility, duplicated workflow/evidence infrastructure, direct engine imports in CLI outside approved plugin interfaces, or production imports from legacy/tools/tests/examples.
 
 ### TASK-0057 Adopt production-first execution defaults
 

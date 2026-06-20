@@ -469,3 +469,12 @@
 - Real compute: no external compute
 - Validation: `uv run pytest packages\\chem_compute_lit\\tests\\test_crossref_dry_run_adapter.py -q`, `uv run pytest packages\\chem_compute_campaign\\tests\\test_cli_dry_run_vertical_slice.py -q`, and `uv run pytest packages\\chem_compute_cli\\tests\\test_campaign_dry_run_cli.py -q` failed during RED because the dry-run adapter returned empty records and receipt payloads lacked normalized literature fields, then passed after implementation. Final verifier, full pytest, and pre-commit results are recorded in TEST_EVIDENCE.
 - Follow-up: The next adjacent literature slice can either replace the built-in fixture with checked-in fixture files or add source-quality-gate previews for the normalized records, but live retrieval and persistence should stay separate.
+
+## TASK-0053 Bind VASP parser replay evidence into campaign dry-run
+
+- Status: completed
+- Operator: assistant
+- Summary: Campaign dry-run orchestration now consumes the existing VASP OSZICAR fixture replay path for the VASP dry-run skeleton and binds parser replay metadata, parser-quality gate refs/statuses, and parser provenance refs into the main dry-run evidence payload. The public campaign/CLI receipts expose this under `evidence.metadata.parser_replay` while preserving `EvidenceLevel.DRY_RUN`, `ClaimEligibility.ENGINEERING_VALIDATION`, draft-only claim release, and no-real-compute/no-network safety semantics.
+- Real compute: no external compute
+- Validation: `uv run pytest packages\\chem_compute_campaign\\tests\\test_dry_run_orchestration.py -q`, `uv run pytest packages\\chem_compute_campaign\\tests\\test_cli_dry_run_vertical_slice.py -q`, and `uv run pytest packages\\chem_compute_cli\\tests\\test_campaign_dry_run_cli.py -q` failed during RED because campaign dry-run receipts lacked parser replay metadata, parser-quality gate refs, and parser provenance refs; `uv run pytest packages\\chem_compute_vasp\\tests\\test_fixture_replay.py -q` stayed green. Final verifier, full pytest, and pre-commit results are recorded in TEST_EVIDENCE.
+- Follow-up: The next VASP-adjacent slice should either replace the fixture-backed parser replay handoff with engine-owned collected artifacts or move on to `TASK-0051` for dry-run input manifest observability before any live parse/collect path is attempted.

@@ -28,6 +28,7 @@ from chem_compute_core.noop_runner import NoOpRunner
 from chem_compute_core.plugin import PluginRegistry
 
 from chem_compute_campaign import CampaignDryRunSpec, orchestrate_campaign_dry_run
+from chem_compute_vasp import VASP_DRY_RUN_METHOD_PROFILE, create_vasp_engine
 
 
 class RecordingEngine:
@@ -164,3 +165,75 @@ def test_campaign_dry_run_orchestrates_engine_noop_run_and_draft_claim(tmp_path)
     assert receipt.draft_claim.evidence_refs == [receipt.evidence_record.ref()]
     assert receipt.draft_claim.release_policy_ref.ref_type == "claim_release_policy"
     assert list(tmp_path.iterdir()) == []
+
+
+def test_campaign_dry_run_binds_vasp_parser_replay_evidence(tmp_path) -> None:
+    engine = create_vasp_engine()
+    registry = PluginRegistry()
+    registry.register(engine)
+    runner = NoOpRunner(profile_id="local.noop", plugin_id="vasp.default")
+    task = CalculationTask(
+        task_id="task.campaign.vasp.parser-replay",
+        engine_family=EngineFamily.VASP,
+        method_profile=VASP_DRY_RUN_METHOD_PROFILE.ref(),
+        campaign_id="campaign.vasp.parser-replay",
+        requested_properties=["dry_run_input_wiring"],
+    )
+
+    receipt = orchestrate_campaign_dry_run(
+        CampaignDryRunSpec(
+            campaign_id="campaign.vasp.parser-replay",
+            hypothesis_id="hypothesis.vasp.parser-replay",
+            hypothesis_text="Parser replay evidence should bind into campaign dry-run receipts.",
+            task=task,
+            engine_id="vasp.default",
+            claim_text="Dry-run parser replay evidence is inspectable.",
+        ),
+        plugin_registry=registry,
+        runner=runner,
+        authorization=ComputeAuthorization(
+            authorization_id="auth.campaign.vasp.parser-replay",
+            operator="assistant",
+            purpose="Validate campaign dry-run parser replay evidence without external compute.",
+            allowed_plugins=["vasp.default"],
+            allowed_runner_profiles=["local.noop"],
+            allowed_commands=[
+                "dry-run: render VASP input skeleton for profile vasp.dry_run.skeleton.v1",
+                "required-input: POSCAR",
+                "required-input: INCAR",
+                "required-input: KPOINTS",
+                "no-real-compute: VASP execution is delegated to an authorized Runner",
+            ],
+            max_walltime_minutes=5,
+            expires_at=datetime.now(UTC) + timedelta(days=1),
+            stop_conditions=["any external command requested"],
+        ),
+        workdir=tmp_path,
+    )
+
+    assert receipt.evidence_record.metadata["parser_replay"]["parser_id"] == (
+        "vasp.oszicar.fixture_replay.v1"
+    )
+    assert receipt.evidence_record.metadata["parser_replay"]["artifact_id"] == (
+        "artifact.fixture.oszicar.minimal"
+    )
+    assert receipt.evidence_record.metadata["parser_replay"]["convergence_summary"] == {
+        "ionic_steps_completed": 2,
+        "latest_ionic_step": 2,
+        "latest_electronic_iterations": 1,
+        "latest_solver": "DAV",
+        "electronic_converged": True,
+        "ionic_converged": False,
+        "latest_delta_energy_ev": -1.0,
+    }
+    assert (
+        DomainRef(ref_id="vasp.oszicar.fixture_replay.parser_quality", ref_type="gate_result")
+        in receipt.evidence_record.gate_refs
+    )
+    assert (
+        DomainRef(
+            ref_id="prov.parser_replay.artifact.fixture.oszicar.minimal",
+            ref_type="provenance_event",
+        )
+        in receipt.evidence_record.provenance_event_refs
+    )

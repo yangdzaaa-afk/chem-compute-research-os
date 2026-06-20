@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from chem_compute_core.contracts import (
+    ArtifactReceipt,
     ArtifactRole,
     CalculationTask,
     Claim,
@@ -18,6 +19,7 @@ from chem_compute_core.contracts import (
     GateResult,
     GateStatus,
     MaterializedInputBundle,
+    ParsedResult,
     WorkflowEdge,
     WorkflowGraph,
     WorkflowNode,
@@ -28,6 +30,7 @@ from chem_compute_core.noop_runner import (
     execute_authorized_no_op_run,
 )
 from chem_compute_core.plugin import PluginRegistry
+from chem_compute_vasp.fixture_replay import replay_oszicar_fixture
 
 _DRAFT_CLAIM_POLICY_ID = "chem_compute.default_claim_release_policy"
 _DRAFT_CLAIM_POLICY_VERSION = "0.1"
@@ -52,6 +55,7 @@ class CampaignDryRunReceipt:
     validation_gate: GateResult
     input_bundle: MaterializedInputBundle
     run_receipt: NoOpRunReceipt
+    parsed_result: ParsedResult | None
     evidence_record: EvidenceRecord
     claim_release_policy: ClaimReleasePolicy
     draft_claim: Claim
@@ -81,9 +85,15 @@ def orchestrate_campaign_dry_run(
         authorization=authorization,
         runner=runner,
     )
+    parser_replay = _build_parser_replay(spec, engine.engine_id)
     hypothesis_ref = DomainRef(ref_id=spec.hypothesis_id, ref_type="hypothesis")
     workflow_graph = _build_workflow_graph(spec, hypothesis_ref)
-    evidence_record = _build_evidence_record(spec, run_receipt, validation_gate)
+    evidence_record = _build_evidence_record(
+        spec,
+        run_receipt,
+        validation_gate,
+        parser_replay=parser_replay,
+    )
     claim_release_policy = _build_claim_release_policy()
     draft_claim = _build_draft_claim(spec, evidence_record, claim_release_policy)
     return CampaignDryRunReceipt(
@@ -94,6 +104,7 @@ def orchestrate_campaign_dry_run(
         validation_gate=validation_gate,
         input_bundle=input_bundle,
         run_receipt=run_receipt,
+        parsed_result=parser_replay.parsed_result if parser_replay is not None else None,
         evidence_record=evidence_record,
         claim_release_policy=claim_release_policy,
         draft_claim=draft_claim,
@@ -152,7 +163,44 @@ def _build_evidence_record(
     spec: CampaignDryRunSpec,
     run_receipt: NoOpRunReceipt,
     validation_gate: GateResult,
+    *,
+    parser_replay=None,
 ) -> EvidenceRecord:
+    gate_refs = [
+        DomainRef(ref_id=validation_gate.gate_id, ref_type="gate_result"),
+        DomainRef(ref_id=run_receipt.authorization_gate.gate_id, ref_type="gate_result"),
+        DomainRef(ref_id=run_receipt.resource_budget_gate.gate_id, ref_type="gate_result"),
+    ]
+    gate_statuses = [
+        validation_gate.status,
+        run_receipt.authorization_gate.status,
+        run_receipt.resource_budget_gate.status,
+    ]
+    provenance_event_refs = [
+        DomainRef(ref_id=event.event_id, ref_type="provenance_event")
+        for event in run_receipt.provenance_events
+    ]
+    metadata = {
+        "campaign_id": spec.campaign_id,
+        "hypothesis_id": spec.hypothesis_id,
+        "hypothesis_text": spec.hypothesis_text,
+        "task_id": spec.task.task_id,
+        "engine_id": spec.engine_id,
+        "run_id": run_receipt.handle.run_id,
+    }
+    if parser_replay is not None:
+        gate_refs.append(
+            DomainRef(ref_id=parser_replay.gate_result.gate_id, ref_type="gate_result")
+        )
+        gate_statuses.append(parser_replay.gate_result.status)
+        provenance_event_refs.append(
+            DomainRef(ref_id=parser_replay.provenance_event.event_id, ref_type="provenance_event")
+        )
+        metadata["parser_replay"] = {
+            "parser_id": parser_replay.parsed_result.parser_id,
+            "artifact_id": parser_replay.evidence_record.artifact_refs[0].ref_id,
+            "convergence_summary": parser_replay.parsed_result.data["convergence_summary"],
+        }
     return EvidenceRecord(
         evidence_id=f"evidence.{_slug(spec.campaign_id)}.{_slug(spec.task.task_id)}.dry_run",
         level=EvidenceLevel.DRY_RUN,
@@ -162,20 +210,9 @@ def _build_evidence_record(
             for artifact in run_receipt.artifact_receipts
         ],
         artifact_roles=[ArtifactRole(artifact.role) for artifact in run_receipt.artifact_receipts],
-        gate_refs=[
-            DomainRef(ref_id=validation_gate.gate_id, ref_type="gate_result"),
-            DomainRef(ref_id=run_receipt.authorization_gate.gate_id, ref_type="gate_result"),
-            DomainRef(ref_id=run_receipt.resource_budget_gate.gate_id, ref_type="gate_result"),
-        ],
-        gate_statuses=[
-            validation_gate.status,
-            run_receipt.authorization_gate.status,
-            run_receipt.resource_budget_gate.status,
-        ],
-        provenance_event_refs=[
-            DomainRef(ref_id=event.event_id, ref_type="provenance_event")
-            for event in run_receipt.provenance_events
-        ],
+        gate_refs=gate_refs,
+        gate_statuses=gate_statuses,
+        provenance_event_refs=provenance_event_refs,
         extraction_method="chem_compute_campaign.dry_run_orchestration.v1",
         confidence="engineering_validation_only",
         summary=(
@@ -187,14 +224,7 @@ def _build_evidence_record(
             "No network provider, database, object-store, queue, or knowledge-store write was performed.",
             "Dry-run evidence cannot support accepted or externally released scientific claims.",
         ],
-        metadata={
-            "campaign_id": spec.campaign_id,
-            "hypothesis_id": spec.hypothesis_id,
-            "hypothesis_text": spec.hypothesis_text,
-            "task_id": spec.task.task_id,
-            "engine_id": spec.engine_id,
-            "run_id": run_receipt.handle.run_id,
-        },
+        metadata=metadata,
     )
 
 
@@ -227,3 +257,29 @@ def _build_draft_claim(
 def _slug(value: str) -> str:
     slug = re.sub(r"[^a-zA-Z0-9]+", ".", value).strip(".").lower()
     return slug or "unknown"
+
+
+def _build_parser_replay(spec: CampaignDryRunSpec, engine_id: str):
+    if engine_id != "vasp.default":
+        return None
+    fixture_path = (
+        Path(__file__).resolve().parents[3]
+        / "chem_compute_vasp"
+        / "tests"
+        / "fixtures"
+        / "oszicar_minimal_converged.txt"
+    )
+    fixture_artifact = ArtifactReceipt(
+        artifact_id="artifact.fixture.oszicar.minimal",
+        uri=f"fixture://{fixture_path.name}",
+        sha256="a" * 64,
+        byte_size=fixture_path.stat().st_size,
+        media_type="text/plain",
+        role=ArtifactRole.RAW_OUTPUT,
+        producing_run_id="fixture-run.oszicar",
+    )
+    return replay_oszicar_fixture(
+        task_id=spec.task.task_id,
+        artifact=fixture_artifact,
+        text=fixture_path.read_text(encoding="utf-8"),
+    )

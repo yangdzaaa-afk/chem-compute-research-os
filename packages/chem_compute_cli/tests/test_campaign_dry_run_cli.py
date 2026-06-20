@@ -536,6 +536,19 @@ def test_campaign_dry_run_cli_emits_machine_readable_dry_run_receipt(tmp_path: P
         "task_id": "task.cli.vasp.alpha",
         "engine_id": "vasp.default",
         "run_id": "run.noop.task.cli.vasp.alpha.local.noop",
+        "parser_replay": {
+            "parser_id": "vasp.oszicar.fixture_replay.v1",
+            "artifact_id": "artifact.fixture.oszicar.minimal",
+            "convergence_summary": {
+                "ionic_steps_completed": 2,
+                "latest_ionic_step": 2,
+                "latest_electronic_iterations": 1,
+                "latest_solver": "DAV",
+                "electronic_converged": True,
+                "ionic_converged": False,
+                "latest_delta_energy_ev": -1.0,
+            },
+        },
     }
     assert payload["evidence"]["artifact_refs"] == [
         _ref("artifact.run.noop.task.cli.vasp.alpha.local.noop.noop_log", "artifact")
@@ -545,8 +558,9 @@ def test_campaign_dry_run_cli_emits_machine_readable_dry_run_receipt(tmp_path: P
         _ref("vasp.default.validate", "gate_result"),
         _ref("core.noop_runner.compute_authorization", "gate_result"),
         _ref("core.noop_runner.resource_budget", "gate_result"),
+        _ref("vasp.oszicar.fixture_replay.parser_quality", "gate_result"),
     ]
-    assert payload["evidence"]["gate_statuses"] == ["pass", "pass", "pass"]
+    assert payload["evidence"]["gate_statuses"] == ["pass", "pass", "pass", "pass"]
     assert payload["evidence"]["provenance_event_refs"] == [
         _ref("prov.run.noop.task.cli.vasp.alpha.local.noop.authorized", "provenance_event"),
         _ref("prov.run.noop.task.cli.vasp.alpha.local.noop.submitted", "provenance_event"),
@@ -556,7 +570,21 @@ def test_campaign_dry_run_cli_emits_machine_readable_dry_run_receipt(tmp_path: P
             "prov.run.noop.task.cli.vasp.alpha.local.noop.artifact_registered",
             "provenance_event",
         ),
+        _ref("prov.parser_replay.artifact.fixture.oszicar.minimal", "provenance_event"),
     ]
+    assert payload["evidence"]["metadata"]["parser_replay"] == {
+        "parser_id": "vasp.oszicar.fixture_replay.v1",
+        "artifact_id": "artifact.fixture.oszicar.minimal",
+        "convergence_summary": {
+            "ionic_steps_completed": 2,
+            "latest_ionic_step": 2,
+            "latest_electronic_iterations": 1,
+            "latest_solver": "DAV",
+            "electronic_converged": True,
+            "ionic_converged": False,
+            "latest_delta_energy_ev": -1.0,
+        },
+    }
     assert payload["evidence"]["claim_eligibility"] == "engineering_validation"
     assert payload["claim"]["state"] == "draft"
     _assert_claim_binding(payload, "evidence.campaign.cli.alpha.task.cli.vasp.alpha.dry_run")
@@ -647,7 +675,7 @@ def test_campaign_dry_run_cli_emits_receipt_from_spec_file(tmp_path: Path) -> No
     assert payload["evidence"]["artifact_refs"] == [
         _ref("artifact.run.noop.task.example.plan.vasp.alpha.local.noop.noop_log", "artifact")
     ]
-    assert payload["evidence"]["gate_statuses"] == ["pass", "pass", "pass"]
+    assert payload["evidence"]["gate_statuses"] == ["pass", "pass", "pass", "pass"]
     assert payload["evidence"]["provenance_event_refs"] == [
         _ref(
             "prov.run.noop.task.example.plan.vasp.alpha.local.noop.authorized", "provenance_event"
@@ -659,8 +687,25 @@ def test_campaign_dry_run_cli_emits_receipt_from_spec_file(tmp_path: Path) -> No
             "prov.run.noop.task.example.plan.vasp.alpha.local.noop.artifact_registered",
             "provenance_event",
         ),
+        _ref("prov.parser_replay.artifact.fixture.oszicar.minimal", "provenance_event"),
     ]
+    assert payload["evidence"]["metadata"]["parser_replay"] == {
+        "parser_id": "vasp.oszicar.fixture_replay.v1",
+        "artifact_id": "artifact.fixture.oszicar.minimal",
+        "convergence_summary": {
+            "ionic_steps_completed": 2,
+            "latest_ionic_step": 2,
+            "latest_electronic_iterations": 1,
+            "latest_solver": "DAV",
+            "electronic_converged": True,
+            "ionic_converged": False,
+            "latest_delta_energy_ev": -1.0,
+        },
+    }
     assert payload["evidence"]["claim_eligibility"] == "engineering_validation"
+    assert payload["evidence"]["metadata"]["parser_replay"]["parser_id"] == (
+        "vasp.oszicar.fixture_replay.v1"
+    )
     assert payload["claim"]["state"] == "draft"
     _assert_claim_binding(
         payload, "evidence.campaign.example.plan.alpha.task.example.plan.vasp.alpha.dry_run"
