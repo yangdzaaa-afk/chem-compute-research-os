@@ -251,3 +251,12 @@
 - Real compute: no external compute
 - Validation: `uv run pytest packages\chem_compute_campaign\tests\test_cli_dry_run_vertical_slice.py -q` failed during RED because the receipt preview still emitted `rows=5`, then passed after implementation; `uv run pytest packages\chem_compute_campaign -q`; `uv run pytest packages\chem_compute_cli -q`; final verifier, full pytest, mypy, and pre-commit were run before commit.
 - Follow-up: Add separate registered tasks before generalized schema validation, provider discovery, live provider calls, richer source quality gates, persistent campaign state, runner submission, real compute, durable orchestration, or claim-review workflows.
+
+## TASK-0029 Require positive literature rows in campaign specs
+
+- Status: completed
+- Operator: assistant
+- Summary: Tightened campaign-owned spec validation so `literature_query.rows` must be a positive integer before campaign plan, validation, or dry-run receipt construction. Valid positive rows still flow through the existing plan/validation/receipt paths, and argument-mode `campaign dry-run` keeps the existing default row count of `5`.
+- Real compute: no external compute
+- Validation: `uv run pytest packages\chem_compute_campaign\tests\test_cli_campaign_plan.py -q` failed during RED because `rows=0` did not raise `ValueError`, then passed after implementation; final verifier, full pytest, mypy, and pre-commit are recorded in TEST_EVIDENCE for this task.
+- Follow-up: Add separate registered tasks before generalized schema validation, provider discovery, live provider calls, pagination/cursor semantics, richer source quality gates, persistent campaign state, runner submission, real compute, durable orchestration, or claim-review workflows.

@@ -75,6 +75,7 @@ This registry is the single source of truth for implementation sequencing, task 
 | TASK-0026 | Align campaign spec method profile with VASP dry-run profile | assistant | completed | P7 | campaign, CLI, engine-plugin, evidence-governance | no external compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER, DUPLICATION_LEDGER, RISK_REGISTER | Aligned campaign plan and validation specs with the canonical VASP dry-run method profile ID `vasp.dry_run.skeleton.v1`, so plan, validate, and dry-run receipts share one method-profile contract without schema engines, providers, runners, stores, or claim release. |
 | TASK-0027 | Align campaign spec literature provider with Crossref dry-run provider | assistant | completed | P7 | campaign, CLI, literature, evidence-governance | no external compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER, DUPLICATION_LEDGER, RISK_REGISTER | Aligned campaign plan and validation specs with the current Crossref dry-run provider ID `provider.crossref`, so plan, validate, and dry-run receipts share one literature-provider contract without schema engines, live providers, stores, queues, or claim release. |
 | TASK-0028 | Propagate campaign spec literature rows into dry-run receipt | assistant | completed | P7 | campaign, CLI, literature, evidence-governance | no external compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER, DUPLICATION_LEDGER, RISK_REGISTER | Aligned dry-run receipt `--spec` / `--spec-file` Crossref request previews with the validated `literature_query.rows` value without live provider calls, stores, queues, or claim release. |
+| TASK-0029 | Require positive literature rows in campaign specs | assistant | completed | P7 | campaign, CLI, literature, evidence-governance | no external compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER, DUPLICATION_LEDGER, RISK_REGISTER | Tightened campaign-owned spec validation so `literature_query.rows` must be a positive integer before plan, validation, or dry-run receipt construction; no live provider calls, stores, queues, or claim release. |
 
 ## Completed Baseline
 
@@ -818,6 +819,54 @@ Verification:
 Risk gate:
 
 - Stop if the slice requires live provider calls, accepting invalid row values, a generalized schema engine, provider aliases, real compute, SSH, SLURM, plugin renderer calls beyond existing dry-run registration, runner submission, database/object-store/vector-store writes, queue consumers, persistent campaign state, accepted/external scientific claim eligibility, duplicated workflow/source/provider systems, direct engine imports in CLI, production imports from legacy/tools/tests/examples, or hard-coded secrets/hosts/accounts.
+
+### TASK-0029 Require positive literature rows in campaign specs
+
+- `AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/04_PACKAGE_BOUNDARIES.md`
+- `docs/07_WORKFLOW_DAG_CONTRACT.md`
+- `docs/10_KNOWLEDGE_OS_CONTRACT.md`
+- `docs/11_SCIENTIFIC_WORKFLOW_CONTRACT.md`
+- `docs/12_VALIDATION_AND_GATE_CONTRACT.md`
+- `docs/13_CLI_CONTRACT.md`
+- `docs/14_REAL_COMPUTE_AUTHORIZATION.md`
+- `docs/15_TEST_AND_EVIDENCE_CONTRACT.md`
+- `docs/19_EXTERNAL_REFERENCE_SOURCES.md`
+- `docs/22_LEGACY_TOOL_REUSE_POLICY.md`
+- `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+- `docs/execution/COMPONENT_REGISTRY.md`
+- `docs/execution/INTERFACE_REGISTRY.md`
+- `docs/execution/LEGACY_REUSE_LEDGER.md`
+- `docs/execution/OSS_REUSE_LEDGER.md`
+- `docs/execution/SOURCE_REGISTRY.md`
+- `packages/chem_compute_campaign/AGENTS.md`
+- `packages/chem_compute_cli/AGENTS.md`
+- `packages/chem_compute_lit/AGENTS.md`
+- `packages/chem_compute_core/AGENTS.md`
+- `packages/chem_compute_knowledge/AGENTS.md`
+- `packages/chem_compute_vasp/AGENTS.md`
+
+Completion standard:
+
+- Campaign-owned spec validation rejects `literature_query.rows` values below `1` before plan, validation, or dry-run receipt construction.
+- Valid positive `literature_query.rows` values continue to appear in campaign plan payloads, validation payloads, and Crossref dry-run request previews.
+- Argument-mode `chem-compute campaign dry-run` keeps the existing default Crossref dry-run row count of `5`.
+- No schema engine, provider alias layer, live provider call, plugin renderer call beyond existing dry-run registration, runner implementation, real compute, SSH, SLURM, database/object-store/vector-store write, queue consumer, persistent campaign state, or claim release is added.
+- Current Chem Compute contracts, official/API provider behavior, OSS schema/validation alternatives, and legacy manifest/schema alternatives are compared and recorded.
+
+Verification:
+
+- Campaign spec validation RED/GREEN test rejects `literature_query.rows=0`.
+- Existing campaign plan, validation, and dry-run tests remain green.
+- `uv run python tools\verify_repo_contracts.py`
+- `uv run pytest packages\chem_compute_campaign\tests\test_cli_campaign_plan.py -q`
+- `uv run pytest`
+- `uv run pre-commit run --all-files`
+
+Risk gate:
+
+- Stop if the slice requires live provider calls, accepting zero or negative row values, generalized schema engines, provider aliases, real compute, SSH, SLURM, plugin renderer calls beyond existing dry-run registration, runner submission, database/object-store/vector-store writes, queue consumers, persistent campaign state, accepted/external scientific claim eligibility, duplicated workflow/source/provider systems, direct engine imports in CLI, production imports from legacy/tools/tests/examples, or hard-coded secrets/hosts/accounts.
 
 ### TASK-0023 Add CLI campaign spec inline validation dry-run
 

@@ -286,8 +286,8 @@ def _required_str(payload: Mapping[str, object], key: str, path: str) -> str:
 
 def _required_int(payload: Mapping[str, object], key: str, path: str) -> int:
     value = payload.get(key)
-    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
-        raise ValueError(f"{path} must be a non-negative integer")
+    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+        raise ValueError(f"{path} must be a positive integer")
     return value
 
 

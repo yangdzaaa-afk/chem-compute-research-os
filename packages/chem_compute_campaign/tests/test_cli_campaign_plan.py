@@ -178,3 +178,16 @@ def test_campaign_spec_validation_rejects_unsupported_literature_provider_id() -
         match=r"literature_query\.provider_id must be 'provider\.crossref'",
     ):
         build_campaign_spec_validation_cli_payload(spec)
+
+
+def test_campaign_spec_validation_rejects_zero_literature_rows() -> None:
+    spec = _plan_spec()
+    literature_query = dict(spec["literature_query"])  # type: ignore[arg-type]
+    literature_query["rows"] = 0
+    spec["literature_query"] = literature_query
+
+    with pytest.raises(
+        ValueError,
+        match=r"literature_query\.rows must be a positive integer",
+    ):
+        build_campaign_spec_validation_cli_payload(spec)
