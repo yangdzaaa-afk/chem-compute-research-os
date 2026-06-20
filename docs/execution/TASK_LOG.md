@@ -188,3 +188,12 @@
 - Real compute: no external compute
 - Validation: `uv run pytest packages\chem_compute_campaign\tests\test_cli_dry_run_vertical_slice.py packages\chem_compute_cli\tests\test_campaign_dry_run_cli.py -q` failed during RED for missing `build_campaign_dry_run_cli_payload_from_spec`, then passed after implementation; `uv run pytest packages\chem_compute_cli\tests\test_campaign_plan_cli.py packages\chem_compute_campaign\tests\test_cli_campaign_plan.py -q`; `uv run mypy`; `uv run python -m json.tool examples\campaign_specs\dry_run_plan_alpha.json`; `uv run python tools\verify_repo_contracts.py`; `uv run pytest`; `uv run pre-commit run --all-files` failed once due to Ruff format, then passed after formatting.
 - Follow-up: Add separate registered tasks before JSON Schema/YAML support, live provider planning, plugin capability probing, persistent campaign state, durable workflow orchestration, runner submission, real compute, or claim-review workflows.
+
+## TASK-0022 Add CLI campaign spec validation dry-run
+
+- Status: completed
+- Operator: assistant
+- Summary: Added `chem_compute_campaign.build_campaign_spec_validation_cli_payload` and `chem-compute validate campaign-spec --spec-file`, a validation-only JSON surface for local campaign specs. The CLI reads a JSON object file and delegates to campaign-owned spec parsing; the payload reports validation status, campaign/hypothesis/provider/engine/task identifiers, dry-run evidence ceiling, and safety flags without provider calls, plugin renderers, runners, stores, or claim release.
+- Real compute: no external compute
+- Validation: `uv run pytest packages\chem_compute_campaign\tests\test_cli_campaign_plan.py packages\chem_compute_cli\tests\test_campaign_plan_cli.py -q` failed during RED for missing `build_campaign_spec_validation_cli_payload`, then passed after implementation; `uv run pytest packages\chem_compute_campaign -q`; `uv run pytest packages\chem_compute_cli -q`; `uv run python -m json.tool examples\campaign_specs\dry_run_plan_alpha.json`; final verifier, full pytest, mypy, and pre-commit were run before commit.
+- Follow-up: Add separate registered tasks before introducing JSON Schema files, YAML support, richer validation gates, persistent campaign state, live provider planning, plugin capability probing, runner submission, real compute, or claim-review workflows.

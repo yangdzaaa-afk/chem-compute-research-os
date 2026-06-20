@@ -134,3 +134,38 @@ def test_campaign_plan_example_spec_is_runnable() -> None:
         "claim_eligibility": "engineering_validation",
         "claim_release": "none",
     }
+
+
+def test_validate_campaign_spec_cli_emits_machine_readable_validation_payload() -> None:
+    runner = CliRunner()
+    repo_root = Path(__file__).resolve().parents[3]
+    spec_file = repo_root / "examples" / "campaign_specs" / "dry_run_plan_alpha.json"
+
+    result = runner.invoke(app, ["validate", "campaign-spec", "--spec-file", str(spec_file)])
+
+    assert result.exit_code == 0, result.output
+    payload = json.loads(result.output)
+    assert payload["schema_version"] == "chem_compute.cli.campaign_spec_validation.v1"
+    assert payload["valid"] is True
+    assert payload["status"] == "pass"
+    assert payload["campaign_id"] == "campaign.example.plan.alpha"
+    assert payload["hypothesis"] == {"id": "hypothesis.example.plan.alpha"}
+    assert payload["literature_query"] == {
+        "provider_id": "provider.crossref",
+        "rows": 5,
+    }
+    assert payload["engine"] == {
+        "engine_id": "vasp.default",
+        "family": "vasp",
+        "method_profile_id": "vasp.dry_run.skeleton.v1",
+    }
+    assert payload["task"]["task_id"] == "task.example.plan.vasp.alpha"
+    assert payload["evidence"]["claim_eligibility"] == "engineering_validation"
+    assert payload["safety"] == {
+        "literature_provider_call": False,
+        "plugin_renderer_call": False,
+        "runner_submission": False,
+        "external_compute": False,
+        "persistent_writes": False,
+        "claim_release": "none",
+    }

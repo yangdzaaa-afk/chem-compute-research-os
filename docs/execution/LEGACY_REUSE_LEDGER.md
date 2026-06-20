@@ -16,6 +16,7 @@ This ledger records every meaningful reuse, adaptation, rejection, or behavioral
 | LR-0009 | 2026-06-20 | `D:\SYSTEM\Desktop\codex-main\chemistry_programs\scripts\campaign.py`; `D:\SYSTEM\Desktop\codex-main\chemistry_programs\chemistry_campaign\contracts.py`; `D:\SYSTEM\Desktop\codex-main\chemistry_programs\chemistry_campaign\orchestrator.py`; `D:\SYSTEM\Desktop\codex-main\chemistry_programs\vasp_calculDFT\automation\domain\prescreen_campaign_schema.py`; `D:\SYSTEM\Desktop\codex-main\chemistry_programs\gaussian_automation\src\gaussian_automation\compiler\manifest.py` | Legacy campaign plan/spec, orchestration-plan, prescreen-plan, and dry-run manifest behavior relevant to JSON-spec campaign planning | C/E | `packages/chem_compute_campaign`; `packages/chem_compute_cli`; `docs/execution/DUPLICATION_LEDGER.md`; `docs/execution/RISK_REGISTER.md` | used as behavior/reference and rejection evidence only; no code copied; selected narrow Chem Compute JSON-spec planner over old plan/workflow/manifest/state architecture | campaign plan tests + CLI plan tests + package tests + verifier + mypy + full pytest | old package imports, argparse entrypoints, filesystem manifest writes, YAML/schema loaders, queues, Gaussian/VASP-specific execution planning, state stores, and duplicated workflow infrastructure excluded | accepted | TASK-0019 |
 | LR-0010 | 2026-06-20 | `D:\SYSTEM\Desktop\codex-main\chemistry_programs\scripts\campaign.py`; `D:\SYSTEM\Desktop\codex-main\chemistry_programs\chemistry_campaign\schemas.py`; `D:\SYSTEM\Desktop\codex-main\chemistry_programs\chemistry_campaign\task_graph.py`; `D:\SYSTEM\Desktop\codex-main\chemistry_programs\gaussian_automation\src\gaussian_automation\mission\cli.py`; `D:\SYSTEM\Desktop\codex-main\chemistry_programs\gaussian_automation\src\gaussian_automation\compiler\manifest.py` | Legacy file-backed campaign JSON/YAML loaders, task graph builders, argparse commands, and dry-run manifest writers relevant to spec-file campaign planning | C/E | `packages/chem_compute_cli`; `packages/chem_compute_campaign`; `examples/campaign_specs`; `docs/execution/DUPLICATION_LEDGER.md`; `docs/execution/RISK_REGISTER.md` | used as behavior/reference and rejection evidence only; no code copied; selected a narrow `--spec-file` reader that delegates to the existing campaign planner over legacy schema/manifest/state architecture | CLI spec-file tests + CLI package tests + mypy + JSON parse check | old package imports, JSON/YAML schema registry, jsonschema runtime, task graph materialization, filesystem manifest writes, remote/runtime coupling, and duplicated workflow/state infrastructure excluded | accepted | TASK-0020 |
 | LR-0011 | 2026-06-20 | `D:\SYSTEM\Desktop\codex-main\chemistry_programs\scripts\campaign.py`; `D:\SYSTEM\Desktop\codex-main\chemistry_programs\chemistry_campaign\schemas.py`; `D:\SYSTEM\Desktop\codex-main\chemistry_programs\chemistry_campaign\orchestrator.py`; `D:\SYSTEM\Desktop\codex-main\chemistry_programs\chemistry_campaign\task_graph.py`; `D:\SYSTEM\Desktop\codex-main\chemistry_programs\gaussian_automation\src\gaussian_automation\mission\cli.py`; `D:\SYSTEM\Desktop\codex-main\chemistry_programs\gaussian_automation\src\gaussian_automation\compiler\manifest.py` | Legacy file-backed dry-run campaign commands, schema loaders, orchestration summaries, task graph builders, and manifest writers relevant to spec-file dry-run receipts | C/E | `packages/chem_compute_cli`; `packages/chem_compute_campaign`; `docs/execution/DUPLICATION_LEDGER.md`; `docs/execution/RISK_REGISTER.md` | used as behavior/reference and rejection evidence only; no code copied; selected a narrow `--spec-file` dry-run receipt helper that reuses current Chem Compute dry-run contracts over old manifest/state/workflow architecture | campaign helper RED/GREEN tests + CLI spec-file tests + mypy + affected plan/dry-run tests | old package imports, argparse command surfaces, YAML/schema registries, jsonschema runtime, filesystem manifest writes, status stores, task graph materialization, remote/runtime coupling, and duplicated workflow/state infrastructure excluded | accepted | TASK-0021 |
+| LR-0012 | 2026-06-20 | `D:\SYSTEM\Desktop\codex-main\chemistry_programs\scripts\campaign.py`; `D:\SYSTEM\Desktop\codex-main\chemistry_programs\chemistry_campaign\schemas.py`; `D:\SYSTEM\Desktop\codex-main\chemistry_programs\chemistry_campaign\contracts.py`; `D:\SYSTEM\Desktop\codex-main\chemistry_programs\chemistry_campaign\task_graph.py`; `D:\SYSTEM\Desktop\codex-main\chemistry_programs\gaussian_automation\src\gaussian_automation\compiler\manifest.py` | Legacy campaign schema registry, JSON/YAML loaders, task graph materializers, and dry-run manifest validation behavior relevant to campaign spec validation | C/E | `packages/chem_compute_cli`; `packages/chem_compute_campaign`; `docs/execution/DUPLICATION_LEDGER.md`; `docs/execution/RISK_REGISTER.md` | used as behavior/reference and rejection evidence only; no code copied; selected a narrow `chem-compute validate campaign-spec --spec-file` command that delegates to the existing campaign spec parser over legacy schema/manifest/state architecture | campaign helper RED/GREEN tests + CLI validation tests + package tests | old package imports, jsonschema schema registry, YAML support, filesystem manifest writes, task graph materialization, status stores, remote/runtime coupling, and duplicated workflow/state infrastructure excluded | accepted | TASK-0022 |
 
 ## Class legend
 
@@ -374,4 +375,42 @@ Validation evidence:
 
 Remaining risk:
 Future JSON Schema validation, YAML support, schema registries, persistent campaign state, live provider planning, plugin capability probing, real compute, durable orchestration, and claim review require separate registered tasks and reuse review.
+```
+
+## TASK-0022 Notes
+
+```text
+Legacy path:
+D:\SYSTEM\Desktop\codex-main\chemistry_programs\scripts\campaign.py;
+D:\SYSTEM\Desktop\codex-main\chemistry_programs\chemistry_campaign\schemas.py;
+D:\SYSTEM\Desktop\codex-main\chemistry_programs\chemistry_campaign\contracts.py;
+D:\SYSTEM\Desktop\codex-main\chemistry_programs\chemistry_campaign\task_graph.py;
+D:\SYSTEM\Desktop\codex-main\chemistry_programs\gaussian_automation\src\gaussian_automation\compiler\manifest.py.
+
+Behavior reused:
+No production code was reused. Legacy files informed the need to keep validation command output explicit while rejecting old schema registries, task graph materialization, manifest writes, status stores, and stateful workflow coupling.
+
+Why it is valuable:
+The inspected files show prior project lessons around JSON Schema validation, schema-version registries, JSON/YAML task inputs, dry-run manifests, and CLI validation entrypoints.
+
+Alternatives compared:
+Existing Chem Compute Typer CLI, existing campaign plan spec parser, Python standard-library JSON parsing, jsonschema/check-jsonschema, Pydantic validation concepts, user-owned legacy schema/manifest validators, and a narrow internal validation payload helper.
+
+Selected option and reason:
+Use the existing Typer CLI and Python `json` file reading, then delegate to a campaign-owned validation payload helper that reuses the current campaign spec parser. This satisfies the validation-only slice without adding JSON Schema/YAML/schema-registry dependencies or duplicating workflow/spec infrastructure.
+
+Rejected alternatives:
+Legacy campaign schema registry, old argparse campaign commands, old task graph builders, Gaussian dry-run manifest validators, YAML support, external schema/file-loader dependencies, status stores, and persistent state stores.
+
+Why old architecture was not reused:
+It depends on old package paths, jsonschema/YAML loader conventions, filesystem manifest writes, Gaussian/campaign-specific task graph materialization, and workflow/state infrastructure that would duplicate current CLI/campaign/core boundaries.
+
+New package/component:
+`chem-compute validate campaign-spec --spec-file`; `chem_compute_campaign.build_campaign_spec_validation_cli_payload`; `CLI campaign spec validation dry-run`.
+
+Validation evidence:
+`uv run pytest packages\chem_compute_campaign\tests\test_cli_campaign_plan.py packages\chem_compute_cli\tests\test_campaign_plan_cli.py -q`; `uv run pytest packages\chem_compute_campaign -q`; `uv run pytest packages\chem_compute_cli -q`; `uv run python -m json.tool examples\campaign_specs\dry_run_plan_alpha.json`.
+
+Remaining risk:
+Future JSON Schema validation, YAML support, schema registries, richer validation gates, persistent campaign state, live provider planning, plugin capability probing, real compute, durable orchestration, and claim review require separate tasks and reuse review.
 ```

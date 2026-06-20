@@ -13,6 +13,7 @@ from chem_compute_campaign import (
     build_campaign_dry_run_cli_payload,
     build_campaign_dry_run_cli_payload_from_spec,
     build_campaign_plan_cli_payload,
+    build_campaign_spec_validation_cli_payload,
 )
 
 _DEFAULT_WORKDIR = Path(".")
@@ -21,9 +22,11 @@ app = typer.Typer(help="chem-compute Research OS CLI")
 dev_app = typer.Typer(help="Developer commands")
 plugin_app = typer.Typer(help="Plugin commands")
 campaign_app = typer.Typer(help="Campaign commands")
+validate_app = typer.Typer(help="Validation commands")
 app.add_typer(dev_app, name="dev")
 app.add_typer(plugin_app, name="plugin")
 app.add_typer(campaign_app, name="campaign")
+app.add_typer(validate_app, name="validate")
 
 
 @app.command()
@@ -103,6 +106,17 @@ def campaign_plan(
         raise typer.BadParameter(f"{spec_source} must contain a JSON object")
 
     payload = build_campaign_plan_cli_payload(cast(Mapping[str, object], raw_spec))
+    typer.echo(json.dumps(payload, indent=2, sort_keys=True))
+
+
+@validate_app.command("campaign-spec")
+def validate_campaign_spec(
+    spec_file: Annotated[Path, typer.Option()],
+) -> None:
+    """Validate a campaign spec without side effects."""
+    payload = build_campaign_spec_validation_cli_payload(
+        _load_json_object_option(spec_file, "--spec-file")
+    )
     typer.echo(json.dumps(payload, indent=2, sort_keys=True))
 
 

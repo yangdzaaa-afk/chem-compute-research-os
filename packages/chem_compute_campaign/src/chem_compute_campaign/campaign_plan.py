@@ -17,6 +17,7 @@ from chem_compute_core.contracts import (
 
 _SPEC_SCHEMA_VERSION: Final = "chem_compute.campaign_plan_spec.v1"
 _PAYLOAD_SCHEMA_VERSION: Final = "chem_compute.cli.campaign_plan.v1"
+_VALIDATION_PAYLOAD_SCHEMA_VERSION: Final = "chem_compute.cli.campaign_spec_validation.v1"
 
 
 @dataclass(frozen=True)
@@ -128,6 +129,46 @@ def build_campaign_plan_cli_payload(spec: Mapping[str, object]) -> dict[str, obj
                 }
                 for edge in workflow_graph.edges
             ],
+        },
+        "evidence": {
+            "level": EvidenceLevel.DRY_RUN.value,
+            "claim_eligibility": ClaimEligibility.ENGINEERING_VALIDATION.value,
+            "claim_release": "none",
+        },
+        "safety": {
+            "literature_provider_call": False,
+            "plugin_renderer_call": False,
+            "runner_submission": False,
+            "external_compute": False,
+            "persistent_writes": False,
+            "claim_release": "none",
+        },
+    }
+
+
+def build_campaign_spec_validation_cli_payload(spec: Mapping[str, object]) -> dict[str, object]:
+    """Validate a campaign spec without provider, engine, runner, or store calls."""
+    plan_spec = _CampaignPlanSpec.from_mapping(spec)
+    return {
+        "schema_version": _VALIDATION_PAYLOAD_SCHEMA_VERSION,
+        "valid": True,
+        "status": "pass",
+        "campaign_id": plan_spec.campaign_id,
+        "hypothesis": {
+            "id": plan_spec.hypothesis_id,
+        },
+        "literature_query": {
+            "provider_id": plan_spec.literature_query.provider_id,
+            "rows": plan_spec.literature_query.rows,
+        },
+        "engine": {
+            "engine_id": plan_spec.engine.engine_id,
+            "family": plan_spec.engine.family.value,
+            "method_profile_id": plan_spec.engine.method_profile_id,
+        },
+        "task": {
+            "task_id": plan_spec.task.task_id,
+            "requested_properties": list(plan_spec.task.requested_properties),
         },
         "evidence": {
             "level": EvidenceLevel.DRY_RUN.value,

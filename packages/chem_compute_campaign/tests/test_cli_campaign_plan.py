@@ -2,7 +2,10 @@ from __future__ import annotations
 
 import pytest
 
-from chem_compute_campaign import build_campaign_plan_cli_payload
+from chem_compute_campaign import (
+    build_campaign_plan_cli_payload,
+    build_campaign_spec_validation_cli_payload,
+)
 
 
 def _plan_spec() -> dict[str, object]:
@@ -101,3 +104,41 @@ def test_campaign_plan_payload_rejects_missing_required_json_spec_fields() -> No
 
     with pytest.raises(ValueError, match=r"engine\.method_profile_id"):
         build_campaign_plan_cli_payload(spec)
+
+
+def test_campaign_spec_validation_payload_reports_valid_dry_run_spec() -> None:
+    payload = build_campaign_spec_validation_cli_payload(_plan_spec())
+
+    assert payload == {
+        "schema_version": "chem_compute.cli.campaign_spec_validation.v1",
+        "valid": True,
+        "status": "pass",
+        "campaign_id": "campaign.plan.alpha",
+        "hypothesis": {"id": "hypothesis.plan.alpha"},
+        "literature_query": {
+            "provider_id": "provider.crossref",
+            "rows": 5,
+        },
+        "engine": {
+            "engine_id": "chem_compute_vasp.dry_run",
+            "family": "vasp",
+            "method_profile_id": "vasp.dry_run.skeleton.v1",
+        },
+        "task": {
+            "task_id": "task.plan.vasp.alpha",
+            "requested_properties": ["dry_run_input_wiring"],
+        },
+        "evidence": {
+            "level": "dry_run",
+            "claim_eligibility": "engineering_validation",
+            "claim_release": "none",
+        },
+        "safety": {
+            "literature_provider_call": False,
+            "plugin_renderer_call": False,
+            "runner_submission": False,
+            "external_compute": False,
+            "persistent_writes": False,
+            "claim_release": "none",
+        },
+    }
