@@ -79,6 +79,28 @@ For every task:
 9. Update `docs/execution/TASK_REGISTRY.md`, `TASK_LOG.md`, `PR_LEDGER.md`, `TEST_EVIDENCE.md`, `OSS_REUSE_LEDGER.md` when applicable, and any affected registry.
 10. In the final PR report, list changed files, compatibility impact, validation commands, failures, risks, open-source reuse decision, legacy alternatives considered, selected option, and next recommended task.
 
+## High-speed capability-slice workflow
+
+Implementation work must prioritize real capability slices over receipt-field or documentation-only increments. A valid implementation task should move at least one observable system capability forward: parser, renderer, validator, provider, runner, campaign, knowledge, CLI, fixture replay, or authorized compute flow.
+
+Do not open standalone tasks for JSON field exposure, receipt prettification, metadata alignment, ledger wording, renames, or process documentation unless that work blocks a registered capability acceptance test. Fold necessary receipt fields, metadata, and docs into the capability task that needs them.
+
+For each capability task, keep the smallest verifiable loop:
+
+1. Select the task row and architecture route.
+2. Read only the minimum task-specific context.
+3. Check current Chem Compute abstractions first.
+4. Compare official/OSS/legacy/narrow implementation options only as far as the task requires.
+5. Add a failing test, fixture, replay assertion, or dry-run assertion.
+6. Implement the smallest code change.
+7. Run narrow validation first.
+8. Expose one observable dry-run, evidence, provenance, gate, CLI, or API result.
+9. Update only required ledgers and registries.
+
+During implementation, default validation is narrow: touched tests, affected package tests, and `tools/verify_repo_contracts.py`. Before committing, still run the current task's required verification commands and `uv run pre-commit run --all-files`; run full `uv run pytest` when the task changes public contracts, crosses package boundaries, closes a batch, or the task registry requires it.
+
+Ledger entries must stay concise. `TASK_LOG` should be a short summary with selected reuse path, validation, and remaining risk; `PR_LEDGER` should stay one row; `TEST_EVIDENCE` should record actual commands and results only. Update `OSS_REUSE_LEDGER`, `LEGACY_REUSE_LEDGER`, `COMPONENT_REGISTRY`, `INTERFACE_REGISTRY`, `SOURCE_REGISTRY`, and compute registries only when the task actually changes or compares those areas.
+
 ## Duplication ban
 
 If adding code that resembles any of the following, stop and use or extend `chem_compute_core` instead. If similar code exists in a legacy repository, extract only the useful behavior and record the reuse; do not copy the old framework:

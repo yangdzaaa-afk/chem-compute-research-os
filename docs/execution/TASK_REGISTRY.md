@@ -38,6 +38,15 @@ This registry is the single source of truth for implementation sequencing, task 
 - Current status belongs here, not in chat logs or scattered documents.
 - After completion, summarize the outcome in `TASK_LOG.md` and keep this registry row concise.
 
+## Capability-Slice Selection Rules
+
+- Prefer tasks that advance a real parser, renderer, validator, provider, runner, campaign, knowledge, CLI/API, fixture replay, dry-run evidence, or authorized compute capability.
+- Do not select standalone receipt-field, metadata-alignment, ledger-wording, rename, or process-doc tasks unless they block a capability acceptance test.
+- If a field, registry row, or ledger entry is needed for observability, include it in the capability task instead of opening a separate task.
+- A valid capability task should have a concrete fixture/replay/dry-run/mock/authorized-compute acceptance path, an internal object or adapter output, an evidence/provenance/gate/CLI/API observable result, and narrow validation.
+- For task creation, keep required reading packs compressed to the architecture route plus only necessary docs, ADRs, registries, and package `AGENTS.md` files.
+- Inner-loop validation should start with touched tests, affected package tests, and repo verifier. Full `uv run pytest` and `uv run pre-commit run --all-files` are required for commit readiness when the task row says so, at batch close, or for public/cross-package contract changes.
+
 ## Implementation Phases
 
 | Phase | Focus | Entry criteria | Exit criteria | Status |
@@ -95,6 +104,11 @@ This registry is the single source of truth for implementation sequencing, task 
 | TASK-0046 | Expose gate metric details in campaign dry-run receipts | assistant | completed | P7 | campaign, CLI, validation, evidence-governance | no external compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER, DUPLICATION_LEDGER, RISK_REGISTER | Exposed existing `GateResult.metrics` `Quantity` values in campaign dry-run validation and runner gate JSON without new validators, schema engines, stores, real compute, or claim release. |
 | TASK-0047 | Expose knowledge claim-support gate details in campaign dry-run receipts | assistant | completed | P7 | campaign, CLI, knowledge-flow, validation, evidence-governance | no external compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER, DUPLICATION_LEDGER, RISK_REGISTER | Exposed existing in-memory knowledge projection `claim_support_gate` as the full shared `GateResult` payload without new knowledge stores, validators, schema engines, real compute, or claim release. |
 | TASK-0048 | Expose literature provider metadata in campaign dry-run receipts | assistant | completed | P7 | campaign, CLI, literature, source-governance, evidence-governance | no external compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, SOURCE_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER, DUPLICATION_LEDGER, RISK_REGISTER | Exposed existing Crossref dry-run `SourceProvider` metadata under `literature.provider` without live provider calls, source stores, schema engines, secret values, real compute, or claim release. |
+| TASK-0049 | Shift task selection to capability-slice workflow | assistant | completed | P1 | repo-governance, execution-system | no | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, DECISION_LOG, RISK_REGISTER | Updated existing execution rules to prioritize real capability slices over standalone receipt-field or ledger-only tasks; no new workflow document. |
+| TASK-0050 | Extend VASP OSZICAR fixture replay with convergence summary | assistant | candidate | P7 | vasp, parser, evidence-governance | no external compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER, COMPONENT_REGISTRY, INTERFACE_REGISTRY, RISK_REGISTER | Real capability slice: parse fixture ionic/electronic convergence summary into a structured replay result, gate, evidence record, and dry-run observable test output. |
+| TASK-0051 | Add VASP dry-run input renderer file manifest fixture | assistant | candidate | P7 | vasp, renderer, artifact-provenance | no external compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER, COMPONENT_REGISTRY, INTERFACE_REGISTRY, RISK_REGISTER | Real capability slice: render a no-write VASP input bundle manifest for POSCAR/INCAR/KPOINTS fixture content with method-profile traceability and artifact/evidence observability. |
+| TASK-0052 | Add fixture-backed Crossref record normalization summary | assistant | candidate | P7 | literature, provider, evidence-governance | no external compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, SOURCE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER, COMPONENT_REGISTRY, INTERFACE_REGISTRY, RISK_REGISTER | Real capability slice: normalize a small official/sample Crossref works fixture into source records, quality notes, request preview, evidence ceiling, and CLI/dry-run observable output without live network calls. |
+| TASK-0053 | Bind VASP parser replay evidence into campaign dry-run | assistant | candidate | P7 | campaign, vasp, evidence-governance | no external compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER, COMPONENT_REGISTRY, INTERFACE_REGISTRY, RISK_REGISTER | Real capability slice: campaign dry-run consumes parser replay evidence instead of only orchestration/no-op evidence, preserving draft-only claim release and no real compute. |
 
 ## Completed Baseline
 
@@ -1789,6 +1803,34 @@ Verification:
 Risk gate:
 
 - Stop if the slice requires a live provider call, source registry implementation, source store, schema engine, secret value exposure, knowledge store, graph database, vector store, claim store, claim-review workflow, policy engine, validator registry, validation engine, generalized evidence ledger, provenance store, plugin renderer calls beyond existing dry-run registration, real compute, SSH, SLURM, runner submission beyond the existing local no-op runner, database/object-store/vector-store writes, queue consumers, persistent campaign state, accepted/external scientific claim eligibility, claim release, duplicated source/provider/knowledge/evidence/validation/artifact/provenance/workflow systems, direct engine imports in CLI, production imports from legacy/tools/tests/examples, or hard-coded secrets/hosts/accounts.
+
+### TASK-0049 Shift task selection to capability-slice workflow
+
+- `AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/03_CODEX_EXECUTION_PROTOCOL.md`
+- `docs/execution/TASK_REGISTRY.md`
+- `docs/execution/TASK_LOG.md`
+- `docs/execution/PR_LEDGER.md`
+- `docs/execution/TEST_EVIDENCE.md`
+- `docs/execution/DECISION_LOG.md`
+- `docs/execution/RISK_REGISTER.md`
+
+Completion standard:
+
+- Existing repository instructions prioritize real capability slices over standalone receipt-field, metadata-only, ledger-only, rename-only, or process-document tasks.
+- Task creation rules require fixture/replay/dry-run/mock/authorized-compute acceptance, an internal object or adapter output, and one observable evidence/provenance/gate/CLI/API result for implementation work.
+- The active queue contains the governance task and next real-capability candidates instead of another sequence of receipt-field tasks.
+- No new workflow document, ADR, package boundary, implementation code, real compute, SSH, SLURM, database/object-store/vector-store write, queue consumer, or external dependency is added.
+
+Verification:
+
+- `uv run python tools\verify_repo_contracts.py`
+- `uv run pre-commit run --all-files`
+
+Risk gate:
+
+- Stop if the change weakens real-compute authorization, evidence ceilings, package boundaries, legacy/OSS comparison requirements, required ledgers, or repository verification.
 
 ### TASK-0023 Add CLI campaign spec inline validation dry-run
 

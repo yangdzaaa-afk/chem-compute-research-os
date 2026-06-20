@@ -431,3 +431,12 @@
 - Real compute: no external compute
 - Validation: `uv run pytest packages\chem_compute_campaign\tests\test_cli_dry_run_vertical_slice.py -q` and `uv run pytest packages\chem_compute_cli\tests\test_campaign_dry_run_cli.py -q` failed during RED because `literature.provider` was missing, then passed after implementation; the Crossref adapter test also passed. Final verifier, full pytest, and pre-commit are recorded in TEST_EVIDENCE for this task.
 - Follow-up: Add separate registered tasks before live provider calls, source registry implementation, source stores, generalized provider JSON schemas, secret-manager adapters, knowledge-store ingestion, persistent campaign state, runner submission beyond the local no-op path, real compute, durable orchestration, accepted/external claim release, or claim-review workflows.
+
+## TASK-0049 Shift task selection to capability-slice workflow
+
+- Status: completed
+- Operator: assistant
+- Summary: Existing execution instructions now prioritize real capability slices over standalone receipt-field, metadata-only, ledger-only, rename-only, or process-doc tasks. The active queue now seeds parser, renderer, provider-normalization, and campaign-evidence capability candidates.
+- Real compute: no external compute
+- Validation: repository verifier and pre-commit are recorded in TEST_EVIDENCE.
+- Follow-up: Next implementation round should choose `TASK-0050` or another capability candidate, not a standalone receipt-field task.

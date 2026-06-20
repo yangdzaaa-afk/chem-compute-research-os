@@ -73,6 +73,42 @@ Use the status model from `TASK_REGISTRY.md`. Do not invent new status values in
 - Record open-source reuse checks in `docs/execution/OSS_REUSE_LEDGER.md`.
 - Record legacy reuse in `docs/execution/LEGACY_REUSE_LEDGER.md`.
 
+## High-Speed Capability Slices
+
+Codex should prefer real capability slices over field-by-field receipt or ledger increments. A capability slice must advance observable behavior in at least one of these areas: parser, renderer, validator, provider, runner, campaign orchestration, knowledge projection, CLI/API, fixture replay, dry-run evidence, or authorized compute flow.
+
+Do not register standalone tasks for JSON field exposure, receipt prettification, metadata alignment, ledger wording, renames, or process documentation unless the work blocks a capability's acceptance test. If a receipt field, metadata item, registry row, or doc update is required, include it in the capability task that needs it.
+
+Each capability task should include:
+
+- a concrete capability outcome;
+- current Chem Compute abstraction, official/OSS, legacy, and narrow-implementation selection when relevant;
+- fixture, replay, dry-run, mock, or authorized real-compute acceptance;
+- evidence, provenance, gate, CLI, or API observability;
+- narrow tests and minimal ledgers.
+
+Execution loop:
+
+1. Locate the task row and architecture route.
+2. Read the smallest necessary context.
+3. Inspect current abstractions before adding code.
+4. Do only the reuse comparison required by the task's risk and implementation type.
+5. Add a failing test, fixture, replay assertion, or dry-run assertion.
+6. Implement the smallest code change.
+7. Run narrow validation first: touched tests, affected package tests, and repo verifier.
+8. Add the observable dry-run/evidence/provenance/gate/CLI/API result.
+9. Update only required ledgers and registries.
+
+Full-suite validation is not the default inner-loop action. Run full `uv run pytest`, `uv run pre-commit run --all-files`, and other broad checks when preparing to commit, closing a batch, changing public contracts, crossing package boundaries, or when the task row explicitly requires them.
+
+Ledger content should be concise:
+
+- `TASK_LOG`: short outcome, selected reuse path, validation, and risk.
+- `PR_LEDGER`: one row.
+- `TEST_EVIDENCE`: command, result, and short note.
+- `OSS_REUSE_LEDGER` / `LEGACY_REUSE_LEDGER`: only when official/OSS or legacy alternatives were actually compared or reused.
+- Component, interface, source, dependency, and compute registries: only when public contracts, providers, dependencies, or compute records change.
+
 ## Decision Levels
 
 | Change type | Required decision record |
