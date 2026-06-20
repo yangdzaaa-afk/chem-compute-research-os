@@ -130,6 +130,16 @@ def _knowledge_projection_edges(
     ]
 
 
+def _claim_support_gate(claim_id: str, evidence_id: str) -> dict[str, object]:
+    return _empty_metrics_gate(
+        gate_id=f"knowledge.claim_support.{claim_id}",
+        status="pass",
+        severity="info",
+        message="Knowledge dry-run claim evidence projection passed.",
+        evidence_refs=[evidence_id],
+    )
+
+
 def _run_observation(
     run_id: str, status: str, message: str, observed_at: object
 ) -> dict[str, object]:
@@ -530,7 +540,10 @@ def test_campaign_cli_payload_wires_lit_run_evidence_claim_and_projection(tmp_pa
     ]
     assert "release_policy_id" not in payload["claim"]
     assert payload["claim"]["release_policy"] == _claim_release_policy()
-    assert payload["knowledge_projection"]["claim_support_gate"]["status"] == "pass"
+    assert payload["knowledge_projection"]["claim_support_gate"] == _claim_support_gate(
+        "claim.campaign.helper.alpha.hypothesis.helper.alpha.draft",
+        "evidence.campaign.helper.alpha.task.helper.vasp.alpha.dry_run",
+    )
     assert payload["knowledge_projection"]["nodes"] == _knowledge_projection_nodes(
         "hypothesis.helper.alpha",
         "evidence.campaign.helper.alpha.task.helper.vasp.alpha.dry_run",
@@ -638,7 +651,10 @@ def test_campaign_cli_payload_from_spec_wires_end_to_end_receipt(tmp_path) -> No
     ]
     assert "release_policy_id" not in payload["claim"]
     assert payload["claim"]["release_policy"] == _claim_release_policy()
-    assert payload["knowledge_projection"]["claim_support_gate"]["status"] == "pass"
+    assert payload["knowledge_projection"]["claim_support_gate"] == _claim_support_gate(
+        "claim.campaign.example.plan.alpha.hypothesis.example.plan.alpha.draft",
+        "evidence.campaign.example.plan.alpha.task.example.plan.vasp.alpha.dry_run",
+    )
     assert payload["knowledge_projection"]["nodes"] == _knowledge_projection_nodes(
         "hypothesis.example.plan.alpha",
         "evidence.campaign.example.plan.alpha.task.example.plan.vasp.alpha.dry_run",

@@ -108,6 +108,23 @@ def _assert_knowledge_projection_graph(
     ]
 
 
+def _assert_claim_support_gate(
+    payload: dict[str, object],
+    *,
+    claim_id: str,
+    evidence_id: str,
+) -> None:
+    projection = payload["knowledge_projection"]
+    assert isinstance(projection, dict)
+    assert projection["claim_support_gate"] == _empty_metrics_gate(
+        gate_id=f"knowledge.claim_support.{claim_id}",
+        status="pass",
+        severity="info",
+        message="Knowledge dry-run claim evidence projection passed.",
+        evidence_refs=[evidence_id],
+    )
+
+
 def _assert_run_observations(payload: dict[str, object], run_id: str) -> None:
     run_payload = payload["run"]
     assert isinstance(run_payload, dict)
@@ -437,7 +454,11 @@ def test_campaign_dry_run_cli_emits_machine_readable_dry_run_receipt(tmp_path: P
     assert payload["claim"]["state"] == "draft"
     _assert_claim_binding(payload, "evidence.campaign.cli.alpha.task.cli.vasp.alpha.dry_run")
     _assert_claim_release_policy(payload)
-    assert payload["knowledge_projection"]["claim_support_gate"]["status"] == "pass"
+    _assert_claim_support_gate(
+        payload,
+        claim_id="claim.campaign.cli.alpha.hypothesis.cli.alpha.draft",
+        evidence_id="evidence.campaign.cli.alpha.task.cli.vasp.alpha.dry_run",
+    )
     assert payload["knowledge_projection"]["node_count"] == 5
     assert payload["knowledge_projection"]["edge_count"] == 4
     _assert_knowledge_projection_graph(
@@ -537,6 +558,11 @@ def test_campaign_dry_run_cli_emits_receipt_from_spec_file(tmp_path: Path) -> No
         payload, "evidence.campaign.example.plan.alpha.task.example.plan.vasp.alpha.dry_run"
     )
     _assert_claim_release_policy(payload)
+    _assert_claim_support_gate(
+        payload,
+        claim_id="claim.campaign.example.plan.alpha.hypothesis.example.plan.alpha.draft",
+        evidence_id="evidence.campaign.example.plan.alpha.task.example.plan.vasp.alpha.dry_run",
+    )
     _assert_knowledge_projection_graph(
         payload,
         "hypothesis.example.plan.alpha",
@@ -636,6 +662,11 @@ def test_campaign_dry_run_cli_emits_receipt_from_inline_spec(tmp_path: Path) -> 
         payload, "evidence.campaign.cli.inline.alpha.task.cli.inline.vasp.alpha.dry_run"
     )
     _assert_claim_release_policy(payload)
+    _assert_claim_support_gate(
+        payload,
+        claim_id="claim.campaign.cli.inline.alpha.hypothesis.cli.inline.alpha.draft",
+        evidence_id="evidence.campaign.cli.inline.alpha.task.cli.inline.vasp.alpha.dry_run",
+    )
     _assert_knowledge_projection_graph(
         payload,
         "hypothesis.cli.inline.alpha",

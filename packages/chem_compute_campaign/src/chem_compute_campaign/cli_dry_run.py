@@ -204,11 +204,7 @@ def build_campaign_dry_run_cli_payload(
             "edge_count": len(projection.edges),
             "nodes": [_knowledge_projection_node_payload(node) for node in projection.nodes],
             "edges": [_knowledge_projection_edge_payload(edge) for edge in projection.edges],
-            "claim_support_gate": {
-                "gate_id": projection.claim_support_gate.gate_id,
-                "status": projection.claim_support_gate.status.value,
-                "blockers": list(projection.claim_support_gate.blockers),
-            },
+            "claim_support_gate": _gate_result_payload(projection.claim_support_gate),
             "limitations": list(projection.limitations),
         },
         "safety": {

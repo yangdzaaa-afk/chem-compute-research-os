@@ -1111,3 +1111,39 @@ Validation evidence:
 Remaining risk:
 Future generalized gate metric schemas, validator registries, validation engines, evidence ledger stores, provenance stores, durable evidence packets, accepted/external release, JSON Schema/YAML support, persistent campaign state, live provider planning, plugin capability probing, real compute, durable orchestration, and claim review require separate tasks and reuse review.
 ```
+
+## TASK-0047 Notes
+
+```text
+Legacy path:
+D:\SYSTEM\Desktop\codex-main\chemistry_programs\scripts\campaign.py;
+D:\SYSTEM\Desktop\codex-main\chemistry_programs\chemistry_campaign\schemas.py;
+D:\SYSTEM\Desktop\codex-main\chemistry_programs\gaussian_automation\src\gaussian_automation\compiler\manifest.py.
+
+Behavior reused:
+No production code was reused. Previously inspected legacy schema, manifest, claim/evidence gate, validation, and workflow materialization files remained rejected for this knowledge claim-support gate detail serialization task.
+
+Why it is valuable:
+The inspected files show prior project lessons around dry-run manifests, claim/evidence gate metadata, command-side workflow materialization, and execution traceability, but they depend on old package paths and infrastructure that should not become the new knowledge claim-support gate receipt contract.
+
+Alternatives compared:
+Existing Chem Compute `DryRunClaimEvidenceProjection.claim_support_gate`, existing core `GateResult`, the existing campaign `_gate_result_payload` serializer, official Pydantic serialization references, and user-owned legacy claim/manifest gate materializers.
+
+Selected option and reason:
+Expose the existing in-memory knowledge projection claim-support `GateResult` through the shared campaign-owned gate serializer under `knowledge_projection.claim_support_gate`. This improves inspectability without adding a knowledge store, graph database, vector store, claim store, validator registry, validation engine, schema engine, compatibility aliases, extra renderer calls, or legacy manifest paths.
+
+Rejected alternatives:
+Legacy manifest writers, claim/evidence gate materializers, task graph materializers, status stores, JSON/YAML schema registries, validator registries, validation engines, knowledge stores, graph databases, vector stores, external validation serializers, and durable gate receipt exporters.
+
+Why old architecture was not reused:
+It depends on old package paths, manifest conventions, filesystem writes, and workflow/state/claim/evidence/validation infrastructure that would duplicate current core/campaign/CLI/knowledge boundaries.
+
+New package/component:
+`chem_compute_campaign` campaign dry-run knowledge claim-support gate payload; CLI preserves the public JSON output.
+
+Validation evidence:
+`uv run pytest packages\chem_compute_campaign\tests\test_cli_dry_run_vertical_slice.py -q`; `uv run pytest packages\chem_compute_cli\tests\test_campaign_dry_run_cli.py -q`.
+
+Remaining risk:
+Future generalized gate schemas, validator registries, validation engines, evidence ledger stores, provenance stores, knowledge stores, graph databases, vector stores, durable evidence packets, accepted/external release, JSON Schema/YAML support, persistent campaign state, live provider planning, plugin capability probing, real compute, durable orchestration, and claim review require separate tasks and reuse review.
+```
