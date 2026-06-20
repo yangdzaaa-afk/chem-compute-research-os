@@ -37,6 +37,24 @@ def _run_observation(
     }
 
 
+def _artifact_receipt(
+    artifact_id: str,
+    uri: str,
+    sha256: str,
+    byte_size: int,
+    producing_run_id: str,
+) -> dict[str, object]:
+    return {
+        "artifact_id": artifact_id,
+        "uri": uri,
+        "sha256": sha256,
+        "byte_size": byte_size,
+        "media_type": "text/plain",
+        "role": "log",
+        "producing_run_id": producing_run_id,
+    }
+
+
 def test_campaign_cli_payload_wires_lit_run_evidence_claim_and_projection(tmp_path) -> None:
     payload = build_campaign_dry_run_cli_payload(
         campaign_id="campaign.helper.alpha",
@@ -134,6 +152,17 @@ def test_campaign_cli_payload_wires_lit_run_evidence_claim_and_projection(tmp_pa
         payload["run"]["observations"]["completed"]["observed_at"],
     )
     assert isinstance(payload["run"]["observations"]["completed"]["observed_at"], str)
+    assert payload["run"]["artifact_receipts"] == [
+        _artifact_receipt(
+            "artifact.run.noop.task.helper.vasp.alpha.local.noop.noop_log",
+            "memory://run.noop.task.helper.vasp.alpha.local.noop/noop-log",
+            payload["run"]["artifact_receipts"][0]["sha256"],
+            payload["run"]["artifact_receipts"][0]["byte_size"],
+            "run.noop.task.helper.vasp.alpha.local.noop",
+        )
+    ]
+    assert len(payload["run"]["artifact_receipts"][0]["sha256"]) == 64
+    assert payload["run"]["artifact_receipts"][0]["byte_size"] > 0
     assert payload["evidence"]["level"] == "dry_run"
     assert payload["evidence"]["artifact_refs"] == [
         _ref("artifact.run.noop.task.helper.vasp.alpha.local.noop.noop_log", "artifact")
@@ -195,6 +224,18 @@ def test_campaign_cli_payload_from_spec_wires_end_to_end_receipt(tmp_path) -> No
     )
     assert payload["run"]["observations"]["completed"]["status"] == "succeeded"
     assert isinstance(payload["run"]["observations"]["completed"]["observed_at"], str)
+    assert payload["run"]["artifact_receipts"][0]["artifact_id"] == (
+        "artifact.run.noop.task.example.plan.vasp.alpha.local.noop.noop_log"
+    )
+    assert payload["run"]["artifact_receipts"][0]["uri"] == (
+        "memory://run.noop.task.example.plan.vasp.alpha.local.noop/noop-log"
+    )
+    assert payload["run"]["artifact_receipts"][0]["role"] == "log"
+    assert payload["run"]["artifact_receipts"][0]["producing_run_id"] == (
+        "run.noop.task.example.plan.vasp.alpha.local.noop"
+    )
+    assert len(payload["run"]["artifact_receipts"][0]["sha256"]) == 64
+    assert payload["run"]["artifact_receipts"][0]["byte_size"] > 0
     assert payload["evidence"]["level"] == "dry_run"
     assert payload["evidence"]["artifact_refs"] == [
         _ref("artifact.run.noop.task.example.plan.vasp.alpha.local.noop.noop_log", "artifact")

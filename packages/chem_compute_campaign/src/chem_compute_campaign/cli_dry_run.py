@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any
 
 from chem_compute_core.contracts import (
+    ArtifactReceipt,
     CalculationTask,
     ComputeAuthorization,
     DomainRef,
@@ -152,6 +153,10 @@ def build_campaign_dry_run_cli_payload(
                 "submitted": _run_observation_payload(receipt.run_receipt.submitted_observation),
                 "completed": _run_observation_payload(receipt.run_receipt.completed_observation),
             },
+            "artifact_receipts": [
+                _artifact_receipt_payload(artifact)
+                for artifact in receipt.run_receipt.artifact_receipts
+            ],
             "registry_entry": receipt.run_receipt.registry_entry.to_markdown_row(),
         },
         "evidence": {
@@ -289,6 +294,18 @@ def _run_observation_payload(observation: RunObservation) -> dict[str, object]:
         "status": _string_value(observation.status),
         "observed_at": observation.observed_at.isoformat(),
         "message": observation.message,
+    }
+
+
+def _artifact_receipt_payload(receipt: ArtifactReceipt) -> dict[str, object]:
+    return {
+        "artifact_id": receipt.artifact_id,
+        "uri": receipt.uri,
+        "sha256": receipt.sha256,
+        "byte_size": receipt.byte_size,
+        "media_type": receipt.media_type,
+        "role": _string_value(receipt.role),
+        "producing_run_id": receipt.producing_run_id,
     }
 
 

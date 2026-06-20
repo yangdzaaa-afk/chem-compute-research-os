@@ -26,6 +26,7 @@ This ledger records every meaningful reuse, adaptation, rejection, or behavioral
 | LR-0018 | 2026-06-20 | `D:\SYSTEM\Desktop\codex-main\chemistry_programs\scripts\campaign.py`; `D:\SYSTEM\Desktop\codex-main\chemistry_programs\chemistry_campaign\schemas.py`; `D:\SYSTEM\Desktop\codex-main\chemistry_programs\gaussian_automation\src\gaussian_automation\compiler\manifest.py` | Legacy campaign schema/manifest requested-property behavior relevant to dry-run receipt task payloads | C/E | `packages/chem_compute_campaign`; `docs/execution/DUPLICATION_LEDGER.md`; `docs/execution/RISK_REGISTER.md` | used as prior behavior/reference and rejection evidence only; no code copied; selected existing campaign spec parser and core `CalculationTask` requested-property propagation over legacy schema registries, manifests, task graph materializers, and compatibility layers | campaign requested-properties RED/GREEN tests | old package imports, jsonschema/YAML schema registries, filesystem manifests, task graph materialization, status stores, remote/runtime coupling, and compatibility alias bridges excluded | accepted | TASK-0030 |
 | LR-0019 | 2026-06-20 | `D:\SYSTEM\Desktop\codex-main\chemistry_programs\scripts\campaign.py`; `D:\SYSTEM\Desktop\codex-main\chemistry_programs\chemistry_campaign\schemas.py`; `D:\SYSTEM\Desktop\codex-main\chemistry_programs\gaussian_automation\src\gaussian_automation\compiler\manifest.py` | Legacy campaign schema/manifest engine metadata behavior relevant to dry-run receipt payloads | C/E | `packages/chem_compute_campaign`; `docs/execution/DUPLICATION_LEDGER.md`; `docs/execution/RISK_REGISTER.md` | used as prior behavior/reference and rejection evidence only; no code copied; selected existing plugin and method-profile metadata over legacy schema registries, manifests, task graph materializers, and compatibility aliases | campaign engine-metadata RED/GREEN tests | old package imports, legacy engine IDs, jsonschema/YAML schema registries, filesystem manifests, task graph materialization, status stores, remote/runtime coupling, and compatibility alias bridges excluded | accepted | TASK-0031 |
 | LR-0020 | 2026-06-20 | `D:\SYSTEM\Desktop\codex-main\chemistry_programs\scripts\campaign.py`; `D:\SYSTEM\Desktop\codex-main\chemistry_programs\chemistry_campaign\schemas.py`; `D:\SYSTEM\Desktop\codex-main\chemistry_programs\gaussian_automation\src\gaussian_automation\compiler\manifest.py` | Legacy runner/manifest observation reporting behavior relevant to dry-run receipt run observation payloads | C/E | `packages/chem_compute_campaign`; `docs/execution/DUPLICATION_LEDGER.md`; `docs/execution/RISK_REGISTER.md` | used as prior behavior/reference and rejection evidence only; no code copied; selected existing core `RunObservation` serialization over legacy manifest writers, status stores, and runner frameworks | campaign/CLI run-observation RED/GREEN tests | old package imports, jsonschema/YAML schema registries, filesystem manifests, task graph materialization, status stores, remote/runtime coupling, runner frameworks, and compatibility alias bridges excluded | accepted | TASK-0038 |
+| LR-0021 | 2026-06-20 | `D:\SYSTEM\Desktop\codex-main\chemistry_programs\scripts\campaign.py`; `D:\SYSTEM\Desktop\codex-main\chemistry_programs\chemistry_campaign\schemas.py`; `D:\SYSTEM\Desktop\codex-main\chemistry_programs\gaussian_automation\src\gaussian_automation\compiler\manifest.py` | Legacy runner/manifest artifact receipt reporting behavior relevant to dry-run receipt run artifact payloads | C/E | `packages/chem_compute_campaign`; `docs/execution/DUPLICATION_LEDGER.md`; `docs/execution/RISK_REGISTER.md` | used as prior behavior/reference and rejection evidence only; no code copied; selected existing core `ArtifactReceipt` serialization over legacy manifest writers, artifact stores, provenance stores, and runner frameworks | campaign/CLI run-artifact-receipt RED/GREEN tests | old package imports, jsonschema/YAML schema registries, filesystem manifests, artifact/provenance stores, task graph materialization, status stores, remote/runtime coupling, runner frameworks, and compatibility alias bridges excluded | accepted | TASK-0039 |
 
 ## Class legend
 
@@ -818,4 +819,40 @@ Validation evidence:
 
 Remaining risk:
 Future generalized run-observation schemas, observability backends, runner profile administration, JSON Schema/YAML support, artifact/provenance stores, persistent campaign state, live provider planning, plugin capability probing, real compute, durable orchestration, and claim review require separate tasks and reuse review.
+```
+
+## TASK-0039 Notes
+
+```text
+Legacy path:
+D:\SYSTEM\Desktop\codex-main\chemistry_programs\scripts\campaign.py;
+D:\SYSTEM\Desktop\codex-main\chemistry_programs\chemistry_campaign\schemas.py;
+D:\SYSTEM\Desktop\codex-main\chemistry_programs\gaussian_automation\src\gaussian_automation\compiler\manifest.py.
+
+Behavior reused:
+No production code was reused. Previously inspected legacy schema, manifest, runner, artifact, and workflow materialization files remained rejected for this run artifact receipt detail serialization task.
+
+Why it is valuable:
+The inspected files show prior project lessons around dry-run manifests, command-side workflow materialization, artifact reporting, and execution traceability, but they depend on old package paths and infrastructure that should not become the new artifact receipt contract.
+
+Alternatives compared:
+Existing Chem Compute `NoOpRunReceipt.artifact_receipts`, existing core `ArtifactReceipt`, OSS artifact/provenance receipt references, and user-owned legacy runner/manifest artifact materializers.
+
+Selected option and reason:
+Expose artifact ID, URI, SHA-256, byte size, media type, role, and producing run ID already present on the current no-op runner artifact receipts in the campaign-owned receipt `run.artifact_receipts` payload. This improves inspectability without adding artifact stores, provenance stores, runner implementations, schema engines, compatibility aliases, extra renderer calls, or legacy manifest paths.
+
+Rejected alternatives:
+Legacy runner frameworks, manifest writers, task graph materializers, status stores, JSON/YAML schema registries, artifact/provenance stores, external workflow engines, signed receipt libraries, and durable artifact receipt exporters.
+
+Why old architecture was not reused:
+It depends on old package paths, manifest conventions, filesystem writes, and workflow/state/runner/artifact infrastructure that would duplicate current core/campaign/CLI/VASP boundaries.
+
+New package/component:
+`chem_compute_campaign` campaign dry-run receipt run artifact receipt payload; CLI preserves the public JSON output.
+
+Validation evidence:
+`uv run pytest packages\chem_compute_campaign\tests\test_cli_dry_run_vertical_slice.py -q`; `uv run pytest packages\chem_compute_cli\tests\test_campaign_dry_run_cli.py -q`.
+
+Remaining risk:
+Future generalized artifact receipt schemas, signed receipts, artifact/provenance stores, runner profile administration, JSON Schema/YAML support, persistent campaign state, live provider planning, plugin capability probing, real compute, durable orchestration, and claim review require separate tasks and reuse review.
 ```

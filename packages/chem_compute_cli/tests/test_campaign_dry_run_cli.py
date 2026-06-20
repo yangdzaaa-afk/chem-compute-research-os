@@ -34,6 +34,22 @@ def _assert_run_observations(payload: dict[str, object], run_id: str) -> None:
     assert isinstance(completed["observed_at"], str)
 
 
+def _assert_run_artifact_receipts(payload: dict[str, object], run_id: str) -> None:
+    run_payload = payload["run"]
+    assert isinstance(run_payload, dict)
+    artifact_receipts = run_payload["artifact_receipts"]
+    assert isinstance(artifact_receipts, list)
+    assert len(artifact_receipts) == 1
+    receipt = artifact_receipts[0]
+    assert receipt["artifact_id"] == f"artifact.{run_id}.noop_log"
+    assert receipt["uri"] == f"memory://{run_id}/noop-log"
+    assert len(receipt["sha256"]) == 64
+    assert receipt["byte_size"] > 0
+    assert receipt["media_type"] == "text/plain"
+    assert receipt["role"] == "log"
+    assert receipt["producing_run_id"] == run_id
+
+
 def test_campaign_dry_run_cli_emits_machine_readable_dry_run_receipt(tmp_path: Path) -> None:
     runner = CliRunner()
 
@@ -85,6 +101,7 @@ def test_campaign_dry_run_cli_emits_machine_readable_dry_run_receipt(tmp_path: P
     assert payload["run"]["runner_profile"] == "local.noop"
     assert payload["run"]["status"] == "succeeded"
     _assert_run_observations(payload, "run.noop.task.cli.vasp.alpha.local.noop")
+    _assert_run_artifact_receipts(payload, "run.noop.task.cli.vasp.alpha.local.noop")
     assert payload["task"]["method_profile_id"] == "vasp.dry_run.skeleton.v1"
     assert payload["input_bundle"] == {
         "task_id": "task.cli.vasp.alpha",
@@ -192,6 +209,7 @@ def test_campaign_dry_run_cli_emits_receipt_from_spec_file(tmp_path: Path) -> No
     }
     assert payload["run"]["status"] == "succeeded"
     _assert_run_observations(payload, "run.noop.task.example.plan.vasp.alpha.local.noop")
+    _assert_run_artifact_receipts(payload, "run.noop.task.example.plan.vasp.alpha.local.noop")
     assert payload["task"]["method_profile_id"] == "vasp.dry_run.skeleton.v1"
     assert payload["input_bundle"]["task_id"] == "task.example.plan.vasp.alpha"
     assert payload["input_bundle"]["workdir"] == str(tmp_path.resolve())
@@ -282,6 +300,7 @@ def test_campaign_dry_run_cli_emits_receipt_from_inline_spec(tmp_path: Path) -> 
     }
     assert payload["run"]["status"] == "succeeded"
     _assert_run_observations(payload, "run.noop.task.cli.inline.vasp.alpha.local.noop")
+    _assert_run_artifact_receipts(payload, "run.noop.task.cli.inline.vasp.alpha.local.noop")
     assert payload["task"]["method_profile_id"] == "vasp.dry_run.skeleton.v1"
     assert payload["input_bundle"]["task_id"] == "task.cli.inline.vasp.alpha"
     assert payload["input_bundle"]["workdir"] == str(tmp_path.resolve())
