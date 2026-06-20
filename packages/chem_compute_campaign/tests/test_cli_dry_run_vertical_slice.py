@@ -22,6 +22,10 @@ def _workflow_node(
     }
 
 
+def _ref(ref_id: str, ref_type: str) -> dict[str, str]:
+    return {"id": ref_id, "type": ref_type}
+
+
 def test_campaign_cli_payload_wires_lit_run_evidence_claim_and_projection(tmp_path) -> None:
     payload = build_campaign_dry_run_cli_payload(
         campaign_id="campaign.helper.alpha",
@@ -65,6 +69,26 @@ def test_campaign_cli_payload_wires_lit_run_evidence_claim_and_projection(tmp_pa
     ]
     assert payload["run"]["status"] == "succeeded"
     assert payload["evidence"]["level"] == "dry_run"
+    assert payload["evidence"]["artifact_refs"] == [
+        _ref("artifact.run.noop.task.helper.vasp.alpha.local.noop.noop_log", "artifact")
+    ]
+    assert payload["evidence"]["artifact_roles"] == ["log"]
+    assert payload["evidence"]["gate_refs"] == [
+        _ref("vasp.default.validate", "gate_result"),
+        _ref("core.noop_runner.compute_authorization", "gate_result"),
+        _ref("core.noop_runner.resource_budget", "gate_result"),
+    ]
+    assert payload["evidence"]["gate_statuses"] == ["pass", "pass", "pass"]
+    assert payload["evidence"]["provenance_event_refs"] == [
+        _ref("prov.run.noop.task.helper.vasp.alpha.local.noop.authorized", "provenance_event"),
+        _ref("prov.run.noop.task.helper.vasp.alpha.local.noop.submitted", "provenance_event"),
+        _ref("prov.run.noop.task.helper.vasp.alpha.local.noop.observed", "provenance_event"),
+        _ref("prov.run.noop.task.helper.vasp.alpha.local.noop.completed", "provenance_event"),
+        _ref(
+            "prov.run.noop.task.helper.vasp.alpha.local.noop.artifact_registered",
+            "provenance_event",
+        ),
+    ]
     assert payload["claim"]["state"] == "draft"
     assert payload["knowledge_projection"]["claim_support_gate"]["status"] == "pass"
     assert payload["safety"]["external_compute"] is False
@@ -96,6 +120,22 @@ def test_campaign_cli_payload_from_spec_wires_end_to_end_receipt(tmp_path) -> No
     )
     assert payload["run"]["status"] == "succeeded"
     assert payload["evidence"]["level"] == "dry_run"
+    assert payload["evidence"]["artifact_refs"] == [
+        _ref("artifact.run.noop.task.example.plan.vasp.alpha.local.noop.noop_log", "artifact")
+    ]
+    assert payload["evidence"]["gate_statuses"] == ["pass", "pass", "pass"]
+    assert payload["evidence"]["provenance_event_refs"] == [
+        _ref(
+            "prov.run.noop.task.example.plan.vasp.alpha.local.noop.authorized", "provenance_event"
+        ),
+        _ref("prov.run.noop.task.example.plan.vasp.alpha.local.noop.submitted", "provenance_event"),
+        _ref("prov.run.noop.task.example.plan.vasp.alpha.local.noop.observed", "provenance_event"),
+        _ref("prov.run.noop.task.example.plan.vasp.alpha.local.noop.completed", "provenance_event"),
+        _ref(
+            "prov.run.noop.task.example.plan.vasp.alpha.local.noop.artifact_registered",
+            "provenance_event",
+        ),
+    ]
     assert payload["claim"]["state"] == "draft"
     assert payload["knowledge_projection"]["claim_support_gate"]["status"] == "pass"
     assert payload["safety"]["external_compute"] is False

@@ -638,3 +638,39 @@ Validation evidence:
 Remaining risk:
 Future generalized workflow/schema serialization, JSON Schema/YAML support, migration aliases, richer validation gates, persistent campaign state, live provider planning, plugin capability probing, real compute, durable orchestration, and claim review require separate tasks and reuse review.
 ```
+
+## TASK-0034 Notes
+
+```text
+Legacy path:
+D:\SYSTEM\Desktop\codex-main\chemistry_programs\scripts\campaign.py;
+D:\SYSTEM\Desktop\codex-main\chemistry_programs\chemistry_campaign\schemas.py;
+D:\SYSTEM\Desktop\codex-main\chemistry_programs\gaussian_automation\src\gaussian_automation\compiler\manifest.py.
+
+Behavior reused:
+No production code was reused. Previously inspected legacy schema, manifest, and workflow materialization files remained rejected for this evidence traceability serialization task.
+
+Why it is valuable:
+The inspected files show prior project lessons around dry-run manifests, command-side workflow materialization, and traceability, but they depend on old package paths and infrastructure that should not become the new evidence receipt contract.
+
+Alternatives compared:
+Existing Chem Compute `EvidenceRecord`, no-op runner artifact/provenance refs, OSS PROV/RO-Crate references, and user-owned legacy manifest/provenance materializers.
+
+Selected option and reason:
+Expose artifact refs, artifact roles, gate refs/statuses, and provenance event refs already present on the current `EvidenceRecord` in the campaign-owned receipt `evidence` payload. This improves traceability without adding stores, schema engines, compatibility aliases, or legacy manifest paths.
+
+Rejected alternatives:
+Legacy manifest writers, task graph materializers, status stores, JSON/YAML schema registries, artifact/provenance stores, and durable evidence packet exporters.
+
+Why old architecture was not reused:
+It depends on old package paths, manifest conventions, filesystem writes, and workflow/state infrastructure that would duplicate current core/campaign/CLI boundaries.
+
+New package/component:
+`chem_compute_campaign` campaign dry-run receipt evidence payload; CLI preserves the public JSON output.
+
+Validation evidence:
+`uv run pytest packages\chem_compute_campaign\tests\test_cli_dry_run_vertical_slice.py -q`; `uv run pytest packages\chem_compute_cli\tests\test_campaign_dry_run_cli.py -q`.
+
+Remaining risk:
+Future generalized evidence packet schemas, RO-Crate/PROV export, JSON Schema/YAML support, artifact/provenance stores, persistent campaign state, live provider planning, plugin capability probing, real compute, durable orchestration, and claim review require separate tasks and reuse review.
+```

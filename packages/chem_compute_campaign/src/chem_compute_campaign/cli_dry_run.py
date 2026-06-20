@@ -5,7 +5,12 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from chem_compute_core.contracts import CalculationTask, ComputeAuthorization, EngineFamily
+from chem_compute_core.contracts import (
+    CalculationTask,
+    ComputeAuthorization,
+    DomainRef,
+    EngineFamily,
+)
 from chem_compute_core.noop_runner import NoOpRunner
 from chem_compute_core.plugin import PluginRegistry
 
@@ -128,6 +133,19 @@ def build_campaign_dry_run_cli_payload(
             "evidence_id": receipt.evidence_record.evidence_id,
             "level": receipt.evidence_record.level.value,
             "claim_eligibility": receipt.evidence_record.claim_eligibility.value,
+            "artifact_refs": [
+                _domain_ref_payload(ref) for ref in receipt.evidence_record.artifact_refs
+            ],
+            "artifact_roles": [
+                _string_value(role) for role in receipt.evidence_record.artifact_roles
+            ],
+            "gate_refs": [_domain_ref_payload(ref) for ref in receipt.evidence_record.gate_refs],
+            "gate_statuses": [
+                _string_value(status) for status in receipt.evidence_record.gate_statuses
+            ],
+            "provenance_event_refs": [
+                _domain_ref_payload(ref) for ref in receipt.evidence_record.provenance_event_refs
+            ],
             "limitations": list(receipt.evidence_record.limitations),
         },
         "claim": {
@@ -219,6 +237,13 @@ def _vasp_dry_run_command_preview() -> list[str]:
 def _string_value(value: object) -> str:
     raw_value = getattr(value, "value", value)
     return str(raw_value)
+
+
+def _domain_ref_payload(ref: DomainRef) -> dict[str, str]:
+    return {
+        "id": str(ref.ref_id),
+        "type": str(ref.ref_type),
+    }
 
 
 def _slug(value: str) -> str:

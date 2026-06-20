@@ -80,6 +80,7 @@ This registry is the single source of truth for implementation sequencing, task 
 | TASK-0031 | Expose engine metadata in campaign dry-run receipts | assistant | completed | P7 | campaign, CLI, engine-plugin, evidence-governance | no external compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER, DUPLICATION_LEDGER, RISK_REGISTER | Added dry-run receipt engine metadata for the registered VASP dry-run plugin and method profile so plan, validate, and receipt outputs share inspectable engine identifiers; no real compute, stores, queues, or claim release. |
 | TASK-0032 | Expose method profile in campaign dry-run task payloads | assistant | completed | P7 | campaign, CLI, engine-plugin, evidence-governance | no external compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER, DUPLICATION_LEDGER, RISK_REGISTER | Added dry-run receipt `task.method_profile_id` from the underlying `CalculationTask` so plan, validate, and receipt task payloads share the canonical VASP dry-run method profile; no real compute, stores, queues, or claim release. |
 | TASK-0033 | Expose workflow node details in campaign dry-run receipts | assistant | completed | P7 | campaign, CLI, workflow-planning, evidence-governance | no external compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER, DUPLICATION_LEDGER, RISK_REGISTER | Added dry-run receipt workflow node details from existing `WorkflowGraph` node references and dependencies while preserving `node_ids` and `edges`; no workflow engine, real compute, stores, queues, or claim release. |
+| TASK-0034 | Expose evidence traceability refs in campaign dry-run receipts | assistant | completed | P7 | campaign, CLI, artifact-provenance, evidence-governance | no external compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER, DUPLICATION_LEDGER, RISK_REGISTER | Added dry-run receipt evidence traceability refs from the existing `EvidenceRecord`: artifact refs/roles, gate refs/statuses, and provenance event refs; no stores, workflow engines, real compute, queues, or claim release. |
 
 ## Completed Baseline
 
@@ -1053,6 +1054,52 @@ Verification:
 Risk gate:
 
 - Stop if the slice requires a workflow engine, generalized schema engine, live provider calls, plugin renderer calls beyond existing dry-run registration, real compute, SSH, SLURM, runner submission, database/object-store/vector-store writes, queue consumers, persistent campaign state, accepted/external scientific claim eligibility, duplicated workflow/provenance/plugin systems, direct engine imports in CLI, production imports from legacy/tools/tests/examples, or hard-coded secrets/hosts/accounts.
+
+### TASK-0034 Expose evidence traceability refs in campaign dry-run receipts
+
+- `AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/04_PACKAGE_BOUNDARIES.md`
+- `docs/07_WORKFLOW_DAG_CONTRACT.md`
+- `docs/08_ARTIFACT_PROVENANCE_CONTRACT.md`
+- `docs/10_KNOWLEDGE_OS_CONTRACT.md`
+- `docs/11_SCIENTIFIC_WORKFLOW_CONTRACT.md`
+- `docs/12_VALIDATION_AND_GATE_CONTRACT.md`
+- `docs/13_CLI_CONTRACT.md`
+- `docs/14_REAL_COMPUTE_AUTHORIZATION.md`
+- `docs/15_TEST_AND_EVIDENCE_CONTRACT.md`
+- `docs/22_LEGACY_TOOL_REUSE_POLICY.md`
+- `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+- `docs/execution/COMPONENT_REGISTRY.md`
+- `docs/execution/INTERFACE_REGISTRY.md`
+- `docs/execution/LEGACY_REUSE_LEDGER.md`
+- `docs/execution/OSS_REUSE_LEDGER.md`
+- `packages/chem_compute_campaign/AGENTS.md`
+- `packages/chem_compute_cli/AGENTS.md`
+- `packages/chem_compute_core/AGENTS.md`
+
+Completion standard:
+
+- `chem-compute campaign dry-run` argument-mode, `--spec`, and `--spec-file` receipts expose existing `EvidenceRecord` traceability details: artifact refs, artifact roles, gate refs, gate statuses, and provenance event refs.
+- Existing dry-run receipt `evidence.evidence_id`, `level`, `claim_eligibility`, and `limitations` remain unchanged.
+- Campaign code remains the owner of receipt construction; CLI code remains a thin parser/serializer.
+- No artifact store, provenance store, workflow engine, schema engine, live provider call, plugin renderer call beyond existing dry-run registration, runner implementation, real compute, SSH, SLURM, database/object-store/vector-store write, queue consumer, persistent campaign state, or claim release is added.
+- Current Chem Compute contracts, OSS provenance/traceability alternatives, and legacy manifest/provenance alternatives are compared and recorded.
+
+Verification:
+
+- Campaign dry-run RED/GREEN test asserts evidence traceability refs appear in the receipt payload.
+- CLI dry-run tests assert the public command preserves evidence traceability refs.
+- Existing campaign plan, validation, and dry-run tests remain green.
+- `uv run python tools\verify_repo_contracts.py`
+- `uv run pytest packages\chem_compute_campaign\tests\test_cli_dry_run_vertical_slice.py -q`
+- `uv run pytest packages\chem_compute_cli\tests\test_campaign_dry_run_cli.py -q`
+- `uv run pytest`
+- `uv run pre-commit run --all-files`
+
+Risk gate:
+
+- Stop if the slice requires an artifact store, provenance store, workflow engine, generalized schema engine, live provider calls, plugin renderer calls beyond existing dry-run registration, real compute, SSH, SLURM, runner submission, database/object-store/vector-store writes, queue consumers, persistent campaign state, accepted/external scientific claim eligibility, duplicated artifact/provenance/workflow systems, direct engine imports in CLI, production imports from legacy/tools/tests/examples, or hard-coded secrets/hosts/accounts.
 
 ### TASK-0023 Add CLI campaign spec inline validation dry-run
 
