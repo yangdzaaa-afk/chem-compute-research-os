@@ -57,6 +57,15 @@ def test_campaign_cli_payload_wires_lit_run_evidence_claim_and_projection(tmp_pa
         ],
         "artifact_count": 0,
     }
+    assert payload["validation_gate"] == {
+        "gate_id": "vasp.default.validate",
+        "status": "pass",
+        "severity": "info",
+        "message": "VASP dry-run plugin skeleton validation passed.",
+        "evidence_refs": ["vasp.dry_run.skeleton.v1"],
+        "blockers": [],
+        "recommendations": [],
+    }
     assert payload["workflow"]["nodes"] == [
         _workflow_node("hypothesis_refine", "hypothesis.helper.alpha", "hypothesis", []),
         _workflow_node(

@@ -129,6 +129,15 @@ def build_campaign_dry_run_cli_payload(
             "command_preview": list(receipt.input_bundle.command_preview),
             "artifact_count": len(receipt.input_bundle.artifact_refs),
         },
+        "validation_gate": {
+            "gate_id": receipt.validation_gate.gate_id,
+            "status": _string_value(receipt.validation_gate.status),
+            "severity": _string_value(receipt.validation_gate.severity),
+            "message": receipt.validation_gate.message,
+            "evidence_refs": list(receipt.validation_gate.evidence_refs),
+            "blockers": list(receipt.validation_gate.blockers),
+            "recommendations": list(receipt.validation_gate.recommendations),
+        },
         "run": {
             "run_id": receipt.run_receipt.handle.run_id,
             "runner_profile": receipt.run_receipt.handle.runner_profile_id,

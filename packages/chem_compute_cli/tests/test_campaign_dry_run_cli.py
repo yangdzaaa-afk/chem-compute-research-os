@@ -74,6 +74,15 @@ def test_campaign_dry_run_cli_emits_machine_readable_dry_run_receipt(tmp_path: P
         ],
         "artifact_count": 0,
     }
+    assert payload["validation_gate"] == {
+        "gate_id": "vasp.default.validate",
+        "status": "pass",
+        "severity": "info",
+        "message": "VASP dry-run plugin skeleton validation passed.",
+        "evidence_refs": ["vasp.dry_run.skeleton.v1"],
+        "blockers": [],
+        "recommendations": [],
+    }
     assert payload["evidence"]["level"] == "dry_run"
     assert payload["evidence"]["artifact_refs"] == [
         _ref("artifact.run.noop.task.cli.vasp.alpha.local.noop.noop_log", "artifact")
@@ -142,6 +151,9 @@ def test_campaign_dry_run_cli_emits_receipt_from_spec_file(tmp_path: Path) -> No
     assert payload["input_bundle"]["task_id"] == "task.example.plan.vasp.alpha"
     assert payload["input_bundle"]["workdir"] == str(tmp_path.resolve())
     assert payload["input_bundle"]["artifact_count"] == 0
+    assert payload["validation_gate"]["gate_id"] == "vasp.default.validate"
+    assert payload["validation_gate"]["status"] == "pass"
+    assert payload["validation_gate"]["evidence_refs"] == ["vasp.dry_run.skeleton.v1"]
     assert payload["evidence"]["artifact_refs"] == [
         _ref("artifact.run.noop.task.example.plan.vasp.alpha.local.noop.noop_log", "artifact")
     ]
@@ -223,6 +235,8 @@ def test_campaign_dry_run_cli_emits_receipt_from_inline_spec(tmp_path: Path) -> 
     assert payload["input_bundle"]["command_preview"][0] == (
         "dry-run: render VASP input skeleton for profile vasp.dry_run.skeleton.v1"
     )
+    assert payload["validation_gate"]["status"] == "pass"
+    assert payload["validation_gate"]["severity"] == "info"
     assert payload["evidence"]["claim_eligibility"] == "engineering_validation"
     assert payload["claim"]["state"] == "draft"
     assert payload["safety"]["external_compute"] is False
