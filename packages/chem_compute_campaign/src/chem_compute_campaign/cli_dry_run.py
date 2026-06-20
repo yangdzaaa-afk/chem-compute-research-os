@@ -7,11 +7,11 @@ from typing import Any
 from chem_compute_core.contracts import CalculationTask, ComputeAuthorization, EngineFamily
 from chem_compute_core.noop_runner import NoOpRunner
 from chem_compute_core.plugin import PluginRegistry
+
+from chem_compute_campaign.dry_run import CampaignDryRunSpec, orchestrate_campaign_dry_run
 from chem_compute_knowledge import build_dry_run_claim_evidence_projection
 from chem_compute_lit import CrossrefDryRunAdapter
 from chem_compute_vasp import VASP_DRY_RUN_METHOD_PROFILE, create_vasp_engine
-
-from chem_compute_campaign.dry_run import CampaignDryRunSpec, orchestrate_campaign_dry_run
 
 
 def build_campaign_dry_run_cli_payload(
@@ -163,6 +163,7 @@ def _string_value(value: object) -> str:
 
 
 def _slug(value: str) -> str:
-    return "".join(character.lower() if character.isalnum() else "." for character in value).strip(
-        "."
-    ) or "unknown"
+    return (
+        "".join(character.lower() if character.isalnum() else "." for character in value).strip(".")
+        or "unknown"
+    )

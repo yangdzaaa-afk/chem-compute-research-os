@@ -65,6 +65,7 @@ This registry is the single source of truth for implementation sequencing, task 
 | TASK-0016 | Add campaign dry-run orchestration and draft claim evidence binding | assistant | completed | P7 | campaign, knowledge-flow, evidence-governance | no external compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER, DUPLICATION_LEDGER, RISK_REGISTER | Added a campaign-owned dry-run orchestration receipt that uses core workflow, plugin, runner, evidence, and draft-claim contracts without real compute or knowledge-store writes. |
 | TASK-0017 | Add knowledge dry-run claim evidence projection | assistant | completed | P7 | knowledge-flow, evidence-governance | no external compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER, DUPLICATION_LEDGER, RISK_REGISTER | Added a knowledge-owned in-memory projection that binds a hypothesis, dry-run evidence, and draft claim using core contracts without creating a knowledge store or promoting scientific claims. |
 | TASK-0018 | Add CLI campaign dry-run vertical slice | assistant | completed | P7 | CLI, campaign, knowledge-flow, evidence-governance | no external compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER, DUPLICATION_LEDGER, RISK_REGISTER | Added user-runnable `chem-compute campaign dry-run` JSON output that delegates to campaign/knowledge/lit/core dry-run APIs without real compute or CLI-owned scientific logic. |
+| TASK-0019 | Add CLI campaign plan JSON-spec dry-run | assistant | completed | P7 | CLI, campaign, workflow-planning, evidence-governance | no external compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER, DUPLICATION_LEDGER, RISK_REGISTER | Added `chem-compute campaign plan --spec` and a campaign-owned JSON-spec planner that emits an inspectable dry-run plan without providers, plugin renderers, runners, storage, or claim release. |
 
 ## Completed Baseline
 
@@ -422,3 +423,45 @@ Verification:
 Risk gate:
 
 - Stop if the slice requires real compute, SSH, SLURM, live literature provider calls, database/object-store/vector-store writes, queue consumers, accepted/external scientific claim eligibility, a duplicated CLI framework, duplicated workflow engine, duplicated knowledge store, direct engine imports in CLI, production imports from legacy/tools/tests/examples, or hard-coded secrets/hosts/accounts.
+
+### TASK-0019 Add CLI campaign plan JSON-spec dry-run
+
+- `AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/04_PACKAGE_BOUNDARIES.md`
+- `docs/07_WORKFLOW_DAG_CONTRACT.md`
+- `docs/10_KNOWLEDGE_OS_CONTRACT.md`
+- `docs/11_SCIENTIFIC_WORKFLOW_CONTRACT.md`
+- `docs/12_VALIDATION_AND_GATE_CONTRACT.md`
+- `docs/13_CLI_CONTRACT.md`
+- `docs/15_TEST_AND_EVIDENCE_CONTRACT.md`
+- `docs/22_LEGACY_TOOL_REUSE_POLICY.md`
+- `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+- `docs/execution/COMPONENT_REGISTRY.md`
+- `docs/execution/INTERFACE_REGISTRY.md`
+- `docs/execution/LEGACY_REUSE_LEDGER.md`
+- `docs/execution/OSS_REUSE_LEDGER.md`
+- `packages/chem_compute_cli/AGENTS.md`
+- `packages/chem_compute_campaign/AGENTS.md`
+- `packages/chem_compute_core/AGENTS.md`
+- relevant engine package `AGENTS.md`
+
+Completion standard:
+
+- `chem-compute campaign plan --spec <json>` emits machine-readable JSON for an inspectable dry-run plan built from a user-provided spec.
+- The plan includes campaign ID, hypothesis reference, requested literature query metadata, engine ID, method profile ID, task ID, workflow node/edge summary, evidence ceiling, and explicit safety flags.
+- Campaign code owns spec validation and workflow planning; CLI code only reads JSON, delegates to the campaign helper, and serializes output.
+- The command does not run literature providers, plugin renderers, runners, real compute, SSH, SLURM, databases, object stores, vector stores, queues, or claim release.
+- Current Chem Compute contracts, OSS workflow/spec alternatives, and legacy CLI/campaign alternatives are compared and recorded.
+
+Verification:
+
+- Campaign plan helper unit tests with JSON-spec assertions.
+- CLI `campaign plan --spec` unit tests with JSON output assertions.
+- `uv run python tools/verify_repo_contracts.py`
+- `uv run pytest`
+- `uv run pre-commit run --all-files`
+
+Risk gate:
+
+- Stop if the slice requires real compute, SSH, SLURM, live provider calls, runner submission, database/object-store/vector-store writes, queue consumers, accepted/external scientific claim eligibility, duplicated workflow/spec engines, direct engine imports in CLI, production imports from legacy/tools/tests/examples, or hard-coded secrets/hosts/accounts.

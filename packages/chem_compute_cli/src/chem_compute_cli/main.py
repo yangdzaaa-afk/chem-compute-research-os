@@ -3,12 +3,16 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
+from collections.abc import Mapping
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, cast
 
 import typer
 
-from chem_compute_campaign import build_campaign_dry_run_cli_payload
+from chem_compute_campaign import (
+    build_campaign_dry_run_cli_payload,
+    build_campaign_plan_cli_payload,
+)
 
 _DEFAULT_WORKDIR = Path(".")
 
@@ -63,6 +67,20 @@ def campaign_dry_run(
         task_id=task_id,
         workdir=workdir.resolve(),
     )
+    typer.echo(json.dumps(payload, indent=2, sort_keys=True))
+
+
+@campaign_app.command("plan")
+def campaign_plan(spec: Annotated[str, typer.Option()]) -> None:
+    """Emit a campaign plan from a JSON spec without side effects."""
+    try:
+        raw_spec = json.loads(spec)
+    except json.JSONDecodeError as exc:
+        raise typer.BadParameter(f"--spec must be a JSON object: {exc.msg}") from exc
+    if not isinstance(raw_spec, Mapping):
+        raise typer.BadParameter("--spec must be a JSON object")
+
+    payload = build_campaign_plan_cli_payload(cast(Mapping[str, object], raw_spec))
     typer.echo(json.dumps(payload, indent=2, sort_keys=True))
 
 

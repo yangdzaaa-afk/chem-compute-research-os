@@ -2,9 +2,8 @@ from __future__ import annotations
 
 import json
 
-from typer.testing import CliRunner
-
 from chem_compute_cli.main import app
+from typer.testing import CliRunner
 
 
 def test_campaign_dry_run_cli_emits_machine_readable_dry_run_receipt() -> None:
