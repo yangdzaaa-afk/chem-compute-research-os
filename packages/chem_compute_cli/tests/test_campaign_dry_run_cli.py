@@ -259,6 +259,26 @@ def _assert_claim_release_policy(payload: dict[str, object]) -> None:
     }
 
 
+def _empty_metrics_gate(
+    *,
+    gate_id: str,
+    status: str,
+    severity: str,
+    message: str,
+    evidence_refs: list[str],
+) -> dict[str, object]:
+    return {
+        "gate_id": gate_id,
+        "status": status,
+        "severity": severity,
+        "message": message,
+        "evidence_refs": evidence_refs,
+        "blockers": [],
+        "recommendations": [],
+        "metrics": {},
+    }
+
+
 def _assert_claim_binding(
     payload: dict[str, object],
     evidence_id: str,
@@ -353,34 +373,28 @@ def test_campaign_dry_run_cli_emits_machine_readable_dry_run_receipt(tmp_path: P
         ],
         "artifact_count": 0,
     }
-    assert payload["validation_gate"] == {
-        "gate_id": "vasp.default.validate",
-        "status": "pass",
-        "severity": "info",
-        "message": "VASP dry-run plugin skeleton validation passed.",
-        "evidence_refs": ["vasp.dry_run.skeleton.v1"],
-        "blockers": [],
-        "recommendations": [],
-    }
+    assert payload["validation_gate"] == _empty_metrics_gate(
+        gate_id="vasp.default.validate",
+        status="pass",
+        severity="info",
+        message="VASP dry-run plugin skeleton validation passed.",
+        evidence_refs=["vasp.dry_run.skeleton.v1"],
+    )
     assert payload["runner_gates"] == {
-        "authorization": {
-            "gate_id": "core.noop_runner.compute_authorization",
-            "status": "pass",
-            "severity": "info",
-            "message": "No-op runner authorization passed.",
-            "evidence_refs": ["auth.cli.campaign.cli.alpha.dry_run"],
-            "blockers": [],
-            "recommendations": [],
-        },
-        "resource_budget": {
-            "gate_id": "core.noop_runner.resource_budget",
-            "status": "pass",
-            "severity": "info",
-            "message": "No-op runner resource budget passed with zero external resource request.",
-            "evidence_refs": ["auth.cli.campaign.cli.alpha.dry_run"],
-            "blockers": [],
-            "recommendations": [],
-        },
+        "authorization": _empty_metrics_gate(
+            gate_id="core.noop_runner.compute_authorization",
+            status="pass",
+            severity="info",
+            message="No-op runner authorization passed.",
+            evidence_refs=["auth.cli.campaign.cli.alpha.dry_run"],
+        ),
+        "resource_budget": _empty_metrics_gate(
+            gate_id="core.noop_runner.resource_budget",
+            status="pass",
+            severity="info",
+            message="No-op runner resource budget passed with zero external resource request.",
+            evidence_refs=["auth.cli.campaign.cli.alpha.dry_run"],
+        ),
     }
     assert payload["evidence"]["level"] == "dry_run"
     assert payload["evidence"]["summary"] == (
@@ -491,13 +505,16 @@ def test_campaign_dry_run_cli_emits_receipt_from_spec_file(tmp_path: Path) -> No
     assert payload["validation_gate"]["gate_id"] == "vasp.default.validate"
     assert payload["validation_gate"]["status"] == "pass"
     assert payload["validation_gate"]["evidence_refs"] == ["vasp.dry_run.skeleton.v1"]
+    assert payload["validation_gate"]["metrics"] == {}
     assert payload["runner_gates"]["authorization"]["status"] == "pass"
     assert payload["runner_gates"]["authorization"]["evidence_refs"] == [
         "auth.cli.campaign.example.plan.alpha.dry_run"
     ]
+    assert payload["runner_gates"]["authorization"]["metrics"] == {}
     assert payload["runner_gates"]["resource_budget"]["gate_id"] == (
         "core.noop_runner.resource_budget"
     )
+    assert payload["runner_gates"]["resource_budget"]["metrics"] == {}
     assert payload["evidence"]["artifact_refs"] == [
         _ref("artifact.run.noop.task.example.plan.vasp.alpha.local.noop.noop_log", "artifact")
     ]
@@ -606,10 +623,13 @@ def test_campaign_dry_run_cli_emits_receipt_from_inline_spec(tmp_path: Path) -> 
     )
     assert payload["validation_gate"]["status"] == "pass"
     assert payload["validation_gate"]["severity"] == "info"
+    assert payload["validation_gate"]["metrics"] == {}
     assert payload["runner_gates"]["authorization"]["gate_id"] == (
         "core.noop_runner.compute_authorization"
     )
+    assert payload["runner_gates"]["authorization"]["metrics"] == {}
     assert payload["runner_gates"]["resource_budget"]["status"] == "pass"
+    assert payload["runner_gates"]["resource_budget"]["metrics"] == {}
     assert payload["evidence"]["claim_eligibility"] == "engineering_validation"
     assert payload["claim"]["state"] == "draft"
     _assert_claim_binding(

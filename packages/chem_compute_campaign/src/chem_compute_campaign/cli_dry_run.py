@@ -14,6 +14,7 @@ from chem_compute_core.contracts import (
     EngineFamily,
     GateResult,
     ProvenanceEvent,
+    Quantity,
     RunObservation,
 )
 from chem_compute_core.noop_runner import ComputeRunRegistryEntry, NoOpRunner
@@ -138,15 +139,7 @@ def build_campaign_dry_run_cli_payload(
             "command_preview": list(receipt.input_bundle.command_preview),
             "artifact_count": len(receipt.input_bundle.artifact_refs),
         },
-        "validation_gate": {
-            "gate_id": receipt.validation_gate.gate_id,
-            "status": _string_value(receipt.validation_gate.status),
-            "severity": _string_value(receipt.validation_gate.severity),
-            "message": receipt.validation_gate.message,
-            "evidence_refs": list(receipt.validation_gate.evidence_refs),
-            "blockers": list(receipt.validation_gate.blockers),
-            "recommendations": list(receipt.validation_gate.recommendations),
-        },
+        "validation_gate": _gate_result_payload(receipt.validation_gate),
         "runner_gates": {
             "authorization": _gate_result_payload(receipt.run_receipt.authorization_gate),
             "resource_budget": _gate_result_payload(receipt.run_receipt.resource_budget_gate),
@@ -308,6 +301,18 @@ def _gate_result_payload(gate: GateResult) -> dict[str, object]:
         "evidence_refs": list(gate.evidence_refs),
         "blockers": list(gate.blockers),
         "recommendations": list(gate.recommendations),
+        "metrics": {
+            metric_name: _quantity_payload(metric) for metric_name, metric in gate.metrics.items()
+        },
+    }
+
+
+def _quantity_payload(quantity: Quantity) -> dict[str, object]:
+    return {
+        "kind": _string_value(quantity.kind),
+        "value": quantity.value,
+        "unit": quantity.unit,
+        "uncertainty": quantity.uncertainty,
     }
 
 

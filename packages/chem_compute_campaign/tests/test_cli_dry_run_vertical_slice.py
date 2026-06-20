@@ -3,6 +3,9 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from chem_compute_campaign.cli_dry_run import _gate_result_payload
+from chem_compute_core.contracts import GateResult, GateStatus, Quantity, QuantityKind
+
 from chem_compute_campaign import (
     build_campaign_dry_run_cli_payload,
     build_campaign_dry_run_cli_payload_from_spec,
@@ -317,6 +320,51 @@ def _claim_release_policy() -> dict[str, object]:
     }
 
 
+def _empty_metrics_gate(
+    *,
+    gate_id: str,
+    status: str,
+    severity: str,
+    message: str,
+    evidence_refs: list[str],
+) -> dict[str, object]:
+    return {
+        "gate_id": gate_id,
+        "status": status,
+        "severity": severity,
+        "message": message,
+        "evidence_refs": evidence_refs,
+        "blockers": [],
+        "recommendations": [],
+        "metrics": {},
+    }
+
+
+def test_gate_result_payload_serializes_quantity_metrics() -> None:
+    gate = GateResult(
+        gate_id="campaign.fake.metric_gate",
+        status=GateStatus.PASS,
+        message="Metric gate passed.",
+        metrics={
+            "energy_delta": Quantity(
+                kind=QuantityKind.ENERGY,
+                value=-1.25,
+                unit="eV",
+                uncertainty=0.05,
+            )
+        },
+    )
+
+    assert _gate_result_payload(gate)["metrics"] == {
+        "energy_delta": {
+            "kind": "energy",
+            "value": -1.25,
+            "unit": "eV",
+            "uncertainty": 0.05,
+        }
+    }
+
+
 def test_campaign_cli_payload_wires_lit_run_evidence_claim_and_projection(tmp_path) -> None:
     payload = build_campaign_dry_run_cli_payload(
         campaign_id="campaign.helper.alpha",
@@ -348,34 +396,28 @@ def test_campaign_cli_payload_wires_lit_run_evidence_claim_and_projection(tmp_pa
         ],
         "artifact_count": 0,
     }
-    assert payload["validation_gate"] == {
-        "gate_id": "vasp.default.validate",
-        "status": "pass",
-        "severity": "info",
-        "message": "VASP dry-run plugin skeleton validation passed.",
-        "evidence_refs": ["vasp.dry_run.skeleton.v1"],
-        "blockers": [],
-        "recommendations": [],
-    }
+    assert payload["validation_gate"] == _empty_metrics_gate(
+        gate_id="vasp.default.validate",
+        status="pass",
+        severity="info",
+        message="VASP dry-run plugin skeleton validation passed.",
+        evidence_refs=["vasp.dry_run.skeleton.v1"],
+    )
     assert payload["runner_gates"] == {
-        "authorization": {
-            "gate_id": "core.noop_runner.compute_authorization",
-            "status": "pass",
-            "severity": "info",
-            "message": "No-op runner authorization passed.",
-            "evidence_refs": ["auth.cli.campaign.helper.alpha.dry_run"],
-            "blockers": [],
-            "recommendations": [],
-        },
-        "resource_budget": {
-            "gate_id": "core.noop_runner.resource_budget",
-            "status": "pass",
-            "severity": "info",
-            "message": "No-op runner resource budget passed with zero external resource request.",
-            "evidence_refs": ["auth.cli.campaign.helper.alpha.dry_run"],
-            "blockers": [],
-            "recommendations": [],
-        },
+        "authorization": _empty_metrics_gate(
+            gate_id="core.noop_runner.compute_authorization",
+            status="pass",
+            severity="info",
+            message="No-op runner authorization passed.",
+            evidence_refs=["auth.cli.campaign.helper.alpha.dry_run"],
+        ),
+        "resource_budget": _empty_metrics_gate(
+            gate_id="core.noop_runner.resource_budget",
+            status="pass",
+            severity="info",
+            message="No-op runner resource budget passed with zero external resource request.",
+            evidence_refs=["auth.cli.campaign.helper.alpha.dry_run"],
+        ),
     }
     assert payload["workflow"]["nodes"] == [
         _workflow_node("hypothesis_refine", "hypothesis.helper.alpha", "hypothesis", []),

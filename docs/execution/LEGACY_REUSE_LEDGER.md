@@ -1075,3 +1075,39 @@ Validation evidence:
 Remaining risk:
 Future generalized evidence schemas, PROV/RO-Crate export, evidence ledger stores, provenance stores, durable evidence packets, accepted/external release, JSON Schema/YAML support, persistent campaign state, live provider planning, plugin capability probing, real compute, durable orchestration, and claim review require separate tasks and reuse review.
 ```
+
+## TASK-0046 Notes
+
+```text
+Legacy path:
+D:\SYSTEM\Desktop\codex-main\chemistry_programs\scripts\campaign.py;
+D:\SYSTEM\Desktop\codex-main\chemistry_programs\chemistry_campaign\schemas.py;
+D:\SYSTEM\Desktop\codex-main\chemistry_programs\gaussian_automation\src\gaussian_automation\compiler\manifest.py.
+
+Behavior reused:
+No production code was reused. Previously inspected legacy schema, manifest, validation, and workflow materialization files remained rejected for this gate metric detail serialization task.
+
+Why it is valuable:
+The inspected files show prior project lessons around dry-run manifests, validation metadata, command-side workflow materialization, and execution traceability, but they depend on old package paths and infrastructure that should not become the new gate metric receipt contract.
+
+Alternatives compared:
+Existing Chem Compute `GateResult.metrics` and `Quantity` contracts, official Pydantic serialization references, broad workflow metric references, and user-owned legacy validation/manifest materializers.
+
+Selected option and reason:
+Expose metrics already present on the current core `GateResult` in campaign-owned `validation_gate.metrics` and `runner_gates.*.metrics` payloads. This improves inspectability without adding a validator registry, validation engine, schema engine, compatibility aliases, extra renderer calls, or legacy manifest paths.
+
+Rejected alternatives:
+Legacy manifest writers, task graph materializers, status stores, JSON/YAML schema registries, validator registries, validation engines, workflow metric libraries, and durable gate receipt exporters.
+
+Why old architecture was not reused:
+It depends on old package paths, manifest conventions, filesystem writes, and workflow/state/validation infrastructure that would duplicate current core/campaign/CLI boundaries.
+
+New package/component:
+`chem_compute_campaign` campaign dry-run gate metric payload; CLI preserves the public JSON output.
+
+Validation evidence:
+`uv run pytest packages\chem_compute_campaign\tests\test_cli_dry_run_vertical_slice.py -q`; `uv run pytest packages\chem_compute_cli\tests\test_campaign_dry_run_cli.py -q`.
+
+Remaining risk:
+Future generalized gate metric schemas, validator registries, validation engines, evidence ledger stores, provenance stores, durable evidence packets, accepted/external release, JSON Schema/YAML support, persistent campaign state, live provider planning, plugin capability probing, real compute, durable orchestration, and claim review require separate tasks and reuse review.
+```

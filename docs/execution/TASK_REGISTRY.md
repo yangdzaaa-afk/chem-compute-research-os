@@ -92,6 +92,7 @@ This registry is the single source of truth for implementation sequencing, task 
 | TASK-0043 | Expose draft claim evidence binding details in campaign dry-run receipts | assistant | completed | P7 | campaign, CLI, evidence-governance, claim-release | no external compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER, DUPLICATION_LEDGER, RISK_REGISTER | Exposed existing dry-run `Claim` version, evidence refs, release policy ref, and limitations in campaign dry-run JSON while preserving draft-only claim release; no claim store, review workflow, policy engine, real compute, queues, or external claim release. |
 | TASK-0044 | Expose knowledge projection graph details in campaign dry-run receipts | assistant | completed | P7 | campaign, CLI, knowledge-flow, evidence-governance | no external compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER, DUPLICATION_LEDGER, RISK_REGISTER | Exposed existing in-memory knowledge projection node and edge details in campaign dry-run JSON while preserving counts, claim-support gate, dry-run evidence ceilings, and no persistent knowledge store. |
 | TASK-0045 | Expose evidence descriptive metadata in campaign dry-run receipts | assistant | completed | P7 | campaign, CLI, evidence-governance | no external compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER, DUPLICATION_LEDGER, RISK_REGISTER | Exposed existing dry-run `EvidenceRecord` summary, extraction method, confidence, and metadata in campaign dry-run JSON without new evidence stores, schema engines, real compute, or claim release. |
+| TASK-0046 | Expose gate metric details in campaign dry-run receipts | assistant | completed | P7 | campaign, CLI, validation, evidence-governance | no external compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER, DUPLICATION_LEDGER, RISK_REGISTER | Exposed existing `GateResult.metrics` `Quantity` values in campaign dry-run validation and runner gate JSON without new validators, schema engines, stores, real compute, or claim release. |
 
 ## Completed Baseline
 
@@ -1639,6 +1640,56 @@ Verification:
 Risk gate:
 
 - Stop if the slice requires a new evidence ledger, provenance store, artifact store, schema engine, validator registry, validation engine, knowledge store, live provider calls, plugin renderer calls beyond existing dry-run registration, real compute, SSH, SLURM, runner submission beyond the existing local no-op runner, database/object-store/vector-store writes, queue consumers, persistent campaign state, accepted/external scientific claim eligibility, claim release, duplicated evidence/validation/artifact/provenance/workflow systems, direct engine imports in CLI, production imports from legacy/tools/tests/examples, or hard-coded secrets/hosts/accounts.
+
+### TASK-0046 Expose gate metric details in campaign dry-run receipts
+
+- `AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/04_PACKAGE_BOUNDARIES.md`
+- `docs/06_ENGINE_PLUGIN_CONTRACT.md`
+- `docs/07_WORKFLOW_DAG_CONTRACT.md`
+- `docs/08_ARTIFACT_PROVENANCE_CONTRACT.md`
+- `docs/10_KNOWLEDGE_OS_CONTRACT.md`
+- `docs/11_SCIENTIFIC_WORKFLOW_CONTRACT.md`
+- `docs/12_VALIDATION_AND_GATE_CONTRACT.md`
+- `docs/13_CLI_CONTRACT.md`
+- `docs/14_REAL_COMPUTE_AUTHORIZATION.md`
+- `docs/15_TEST_AND_EVIDENCE_CONTRACT.md`
+- `docs/22_LEGACY_TOOL_REUSE_POLICY.md`
+- `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+- `docs/adr/ADR-0012-scientific-evidence-and-repair-governance.md`
+- `docs/execution/COMPONENT_REGISTRY.md`
+- `docs/execution/INTERFACE_REGISTRY.md`
+- `docs/execution/LEGACY_REUSE_LEDGER.md`
+- `docs/execution/OSS_REUSE_LEDGER.md`
+- `packages/chem_compute_campaign/AGENTS.md`
+- `packages/chem_compute_cli/AGENTS.md`
+- `packages/chem_compute_core/AGENTS.md`
+- `packages/chem_compute_vasp/AGENTS.md`
+
+Completion standard:
+
+- `chem-compute campaign dry-run` argument-mode, `--spec`, and `--spec-file` receipts expose existing `GateResult.metrics` values as structured `metrics` maps for the top-level `validation_gate` and each `runner_gates` payload.
+- Each metric serializes the existing core `Quantity` fields: kind, value, unit, and uncertainty.
+- Existing dry-run receipt task, run, workflow, input bundle, validation gate, runner gate, claim, knowledge projection, safety payloads, evidence refs, evidence limitations, and evidence level/claim eligibility remain unchanged except for adding gate metrics.
+- Campaign code remains the owner of receipt construction; CLI code remains a thin parser/serializer.
+- No new validator registry, validation engine, schema engine, evidence ledger, provenance store, artifact store, knowledge store, live provider call, real compute, SSH, SLURM, database/object-store/vector-store write, queue consumer, persistent campaign state, accepted/external scientific claim eligibility, or claim release is added.
+- Current Chem Compute contracts, OSS/official gate-result serialization alternatives, and legacy validation/manifest alternatives are compared and recorded.
+
+Verification:
+
+- Campaign dry-run RED/GREEN test asserts validation and runner gate metrics appear in the receipt payload as structured maps while preserving existing gate fields and dry-run evidence ceilings.
+- CLI dry-run tests assert the public command preserves structured gate metric maps.
+- Existing campaign plan, validation, and dry-run tests remain green.
+- `uv run python tools\verify_repo_contracts.py`
+- `uv run pytest packages\chem_compute_campaign\tests\test_cli_dry_run_vertical_slice.py -q`
+- `uv run pytest packages\chem_compute_cli\tests\test_campaign_dry_run_cli.py -q`
+- `uv run pytest`
+- `uv run pre-commit run --all-files`
+
+Risk gate:
+
+- Stop if the slice requires a new validator registry, validation engine, generalized schema engine, evidence ledger, provenance store, artifact store, knowledge store, live provider calls, plugin renderer calls beyond existing dry-run registration, real compute, SSH, SLURM, runner submission beyond the existing local no-op runner, database/object-store/vector-store writes, queue consumers, persistent campaign state, accepted/external scientific claim eligibility, claim release, duplicated evidence/validation/artifact/provenance/workflow systems, direct engine imports in CLI, production imports from legacy/tools/tests/examples, or hard-coded secrets/hosts/accounts.
 
 ### TASK-0023 Add CLI campaign spec inline validation dry-run
 
