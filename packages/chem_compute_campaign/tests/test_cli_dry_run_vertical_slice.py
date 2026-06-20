@@ -9,6 +9,19 @@ from chem_compute_campaign import (
 )
 
 
+def _workflow_node(
+    node_id: str,
+    ref_id: str,
+    ref_type: str,
+    depends_on: list[str],
+) -> dict[str, object]:
+    return {
+        "node_id": node_id,
+        "ref": {"id": ref_id, "type": ref_type},
+        "depends_on": depends_on,
+    }
+
+
 def test_campaign_cli_payload_wires_lit_run_evidence_claim_and_projection(tmp_path) -> None:
     payload = build_campaign_dry_run_cli_payload(
         campaign_id="campaign.helper.alpha",
@@ -28,6 +41,28 @@ def test_campaign_cli_payload_wires_lit_run_evidence_claim_and_projection(tmp_pa
         "method_profile_id": "vasp.dry_run.skeleton.v1",
     }
     assert payload["task"]["method_profile_id"] == "vasp.dry_run.skeleton.v1"
+    assert payload["workflow"]["nodes"] == [
+        _workflow_node("hypothesis_refine", "hypothesis.helper.alpha", "hypothesis", []),
+        _workflow_node(
+            "render_engine_inputs",
+            "task.helper.vasp.alpha",
+            "calculation_task",
+            ["hypothesis_refine"],
+        ),
+        _workflow_node(
+            "compute_run",
+            "task.helper.vasp.alpha",
+            "calculation_task",
+            ["render_engine_inputs"],
+        ),
+        _workflow_node("update_knowledge", "campaign.helper.alpha", "campaign", ["compute_run"]),
+        _workflow_node(
+            "claim_review",
+            "claim.campaign.helper.alpha.hypothesis.helper.alpha.draft",
+            "claim",
+            ["update_knowledge"],
+        ),
+    ]
     assert payload["run"]["status"] == "succeeded"
     assert payload["evidence"]["level"] == "dry_run"
     assert payload["claim"]["state"] == "draft"
@@ -50,6 +85,15 @@ def test_campaign_cli_payload_from_spec_wires_end_to_end_receipt(tmp_path) -> No
     assert payload["hypothesis"]["id"] == "hypothesis.example.plan.alpha"
     assert payload["literature"]["request"]["params"]["query"] == "dry run oxide catalysis"
     assert payload["task"]["method_profile_id"] == "vasp.dry_run.skeleton.v1"
+    assert payload["workflow"]["nodes"][0] == _workflow_node(
+        "hypothesis_refine", "hypothesis.example.plan.alpha", "hypothesis", []
+    )
+    assert payload["workflow"]["nodes"][-1] == _workflow_node(
+        "claim_review",
+        "claim.campaign.example.plan.alpha.hypothesis.example.plan.alpha.draft",
+        "claim",
+        ["update_knowledge"],
+    )
     assert payload["run"]["status"] == "succeeded"
     assert payload["evidence"]["level"] == "dry_run"
     assert payload["claim"]["state"] == "draft"

@@ -602,3 +602,39 @@ Validation evidence:
 Remaining risk:
 Future generalized plugin/method-profile discovery validation, JSON Schema/YAML support, migration aliases, richer validation gates, persistent campaign state, live provider planning, plugin capability probing, real compute, durable orchestration, and claim review require separate tasks and reuse review.
 ```
+
+## TASK-0033 Notes
+
+```text
+Legacy path:
+D:\SYSTEM\Desktop\codex-main\chemistry_programs\scripts\campaign.py;
+D:\SYSTEM\Desktop\codex-main\chemistry_programs\chemistry_campaign\schemas.py;
+D:\SYSTEM\Desktop\codex-main\chemistry_programs\gaussian_automation\src\gaussian_automation\compiler\manifest.py.
+
+Behavior reused:
+No production code was reused. Previously inspected legacy schema, manifest, and workflow materialization files remained rejected for this workflow node-detail serialization task.
+
+Why it is valuable:
+The inspected files show prior project lessons around dry-run manifests, schema validation, and command-side workflow materialization, but they depend on old package paths and infrastructure that should not become the new workflow receipt contract.
+
+Alternatives compared:
+Existing Chem Compute `WorkflowGraph`, JSON-compatible receipt dictionaries, OSS workflow/schema libraries, and user-owned legacy manifest/workflow materializers.
+
+Selected option and reason:
+Expose node details already present on the current core `WorkflowGraph` in the campaign-owned receipt `workflow.nodes` payload. This preserves existing `node_ids` and `edges` while avoiding a workflow engine, schema engine, compatibility alias, or legacy manifest path.
+
+Rejected alternatives:
+Legacy task graph materializers, manifest writers, status stores, JSON/YAML schema registries, workflow engines, and persistent campaign state layers.
+
+Why old architecture was not reused:
+It depends on old package paths, manifest conventions, filesystem writes, and workflow/state infrastructure that would duplicate current core/campaign/CLI boundaries.
+
+New package/component:
+`chem_compute_campaign` campaign dry-run receipt workflow payload; CLI preserves the public JSON output.
+
+Validation evidence:
+`uv run pytest packages\chem_compute_campaign\tests\test_cli_dry_run_vertical_slice.py -q`; `uv run pytest packages\chem_compute_cli\tests\test_campaign_dry_run_cli.py -q`.
+
+Remaining risk:
+Future generalized workflow/schema serialization, JSON Schema/YAML support, migration aliases, richer validation gates, persistent campaign state, live provider planning, plugin capability probing, real compute, durable orchestration, and claim review require separate tasks and reuse review.
+```

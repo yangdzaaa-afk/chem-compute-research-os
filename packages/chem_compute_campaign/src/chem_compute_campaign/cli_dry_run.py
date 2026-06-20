@@ -93,6 +93,17 @@ def build_campaign_dry_run_cli_payload(
         "workflow": {
             "graph_id": receipt.workflow_graph.graph_id,
             "node_ids": [node.node_id for node in receipt.workflow_graph.nodes],
+            "nodes": [
+                {
+                    "node_id": node.node_id,
+                    "ref": {
+                        "id": node.task_ref.ref_id,
+                        "type": node.task_ref.ref_type,
+                    },
+                    "depends_on": list(node.depends_on),
+                }
+                for node in receipt.workflow_graph.nodes
+            ],
             "edges": [
                 {
                     "source": edge.source_node_id,
