@@ -449,3 +449,14 @@
 - Real compute: no external compute
 - Validation: `uv run pytest packages/chem_compute_vasp/tests/test_fixture_replay.py -q` failed during RED because the replay payload lacked SCF iteration history and convergence summary fields, then passed after implementation. `uv run pytest packages/chem_compute_vasp -q` and `uv run python tools/verify_repo_contracts.py` passed; final full pytest and pre-commit are recorded in TEST_EVIDENCE for this task.
 - Follow-up: Next dependent slice should either bind parser replay evidence into campaign dry-run receipts (`TASK-0053`) or extend VASP dry-run rendering fixtures (`TASK-0051`) before attempting broader production-grade VASP parsing.
+
+## TASK-0057 Adopt production-first execution defaults
+
+- Status: completed
+- Operator: assistant
+- Summary: `AGENTS.md` now makes production libraries, official tools, current Chem Compute abstractions, official/OSS/primary-source research, and authorized real validation the default path instead of hand-written substitutes. The rule explicitly prevents dependency size, install work, API churn, or cluster validation needs from being used as excuses to stay on narrow fixtures when real behavior is needed; those concerns must be handled with version registration and contract tests.
+- Real compute: no compute run in this process-only task; future isolated validation on authorized idle resources is allowed by default when commands, job IDs, artifacts, and outcomes are logged.
+- Validation: repository contract verification and pre-commit are recorded in TEST_EVIDENCE.
+- Research basis: VASP Wiki OSZICAR/output pages, pymatgen VASP I/O documentation, and ASE VASP calculator documentation confirm that scientific/program semantics should be grounded in official or maintained sources rather than guessed parser behavior.
+- Follow-up: Apply this rule on the next real capability task by choosing a production library or official tool path first, then wrapping it in a package-owned Chem Compute adapter with contract tests and evidence logging.
+- Process delta: slow point: conservative fixture-first reasoning delayed real capability work; repeated work: re-arguing dependency/cluster/API concerns instead of registering and testing them; reusable automation: future helper could check stale `in_progress` rows after completed PR ledgers; proposed rule/script change: production-first AGENTS rule added; apply now: yes.

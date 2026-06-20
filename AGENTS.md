@@ -101,6 +101,14 @@ During implementation, default validation is narrow: touched tests, affected pac
 
 Ledger entries must stay concise. `TASK_LOG` should be a short summary with selected reuse path, validation, and remaining risk; `PR_LEDGER` should stay one row; `TEST_EVIDENCE` should record actual commands and results only. Update `OSS_REUSE_LEDGER`, `LEGACY_REUSE_LEDGER`, `COMPONENT_REGISTRY`, `INTERFACE_REGISTRY`, `SOURCE_REGISTRY`, and compute registries only when the task actually changes or compares those areas.
 
+### Authorized Production-First Execution
+
+Default to mature production libraries, official tools, current Chem Compute abstractions, and authorized real validation instead of hand-written substitutes. Dependency size, install work, API churn, or the need for cluster validation are not reasons to stay on fixtures or narrow parsers when the capability needs real behavior; pin/register versions and add contract tests instead.
+
+For scientific or program semantics, research official documentation, maintained OSS documentation, or primary methods sources before encoding behavior unless the exact source is already in the repo. Record the source and decision in the relevant ledger, then implement through package-owned adapters that emit Chem Compute contracts; do not leak third-party objects into shared public contracts.
+
+Local parsing, dependency installation, and real compute validation on authorized idle resources are allowed by default when they advance the registered capability. Do not pause to ask unless the action is destructive, consumes non-idle or shared resources, modifies other users' files or jobs, exposes credentials, mutates shared production data, or leaves the current authorization boundary. Public contract or scientific-default changes require contract, test, and ledger updates in the same task, not avoidance of production implementation. Log commands, job IDs, artifacts, and outcomes for every real infrastructure action.
+
 ### Controlled Self-Evolution
 
 After each completed task, Codex must perform a short process delta and apply the smallest safe improvement when it would speed future tasks without weakening quality gates:
