@@ -11,7 +11,7 @@ def _ref(ref_id: str, ref_type: str) -> dict[str, str]:
     return {"id": ref_id, "type": ref_type}
 
 
-def test_campaign_dry_run_cli_emits_machine_readable_dry_run_receipt() -> None:
+def test_campaign_dry_run_cli_emits_machine_readable_dry_run_receipt(tmp_path: Path) -> None:
     runner = CliRunner()
 
     result = runner.invoke(
@@ -31,6 +31,8 @@ def test_campaign_dry_run_cli_emits_machine_readable_dry_run_receipt() -> None:
             "dry run oxide catalysis",
             "--task-id",
             "task.cli.vasp.alpha",
+            "--workdir",
+            str(tmp_path),
         ],
     )
 
@@ -60,6 +62,18 @@ def test_campaign_dry_run_cli_emits_machine_readable_dry_run_receipt() -> None:
     assert payload["run"]["runner_profile"] == "local.noop"
     assert payload["run"]["status"] == "succeeded"
     assert payload["task"]["method_profile_id"] == "vasp.dry_run.skeleton.v1"
+    assert payload["input_bundle"] == {
+        "task_id": "task.cli.vasp.alpha",
+        "workdir": str(tmp_path.resolve()),
+        "command_preview": [
+            "dry-run: render VASP input skeleton for profile vasp.dry_run.skeleton.v1",
+            "required-input: POSCAR",
+            "required-input: INCAR",
+            "required-input: KPOINTS",
+            "no-real-compute: VASP execution is delegated to an authorized Runner",
+        ],
+        "artifact_count": 0,
+    }
     assert payload["evidence"]["level"] == "dry_run"
     assert payload["evidence"]["artifact_refs"] == [
         _ref("artifact.run.noop.task.cli.vasp.alpha.local.noop.noop_log", "artifact")
@@ -125,6 +139,9 @@ def test_campaign_dry_run_cli_emits_receipt_from_spec_file(tmp_path: Path) -> No
     }
     assert payload["run"]["status"] == "succeeded"
     assert payload["task"]["method_profile_id"] == "vasp.dry_run.skeleton.v1"
+    assert payload["input_bundle"]["task_id"] == "task.example.plan.vasp.alpha"
+    assert payload["input_bundle"]["workdir"] == str(tmp_path.resolve())
+    assert payload["input_bundle"]["artifact_count"] == 0
     assert payload["evidence"]["artifact_refs"] == [
         _ref("artifact.run.noop.task.example.plan.vasp.alpha.local.noop.noop_log", "artifact")
     ]
@@ -201,6 +218,11 @@ def test_campaign_dry_run_cli_emits_receipt_from_inline_spec(tmp_path: Path) -> 
     }
     assert payload["run"]["status"] == "succeeded"
     assert payload["task"]["method_profile_id"] == "vasp.dry_run.skeleton.v1"
+    assert payload["input_bundle"]["task_id"] == "task.cli.inline.vasp.alpha"
+    assert payload["input_bundle"]["workdir"] == str(tmp_path.resolve())
+    assert payload["input_bundle"]["command_preview"][0] == (
+        "dry-run: render VASP input skeleton for profile vasp.dry_run.skeleton.v1"
+    )
     assert payload["evidence"]["claim_eligibility"] == "engineering_validation"
     assert payload["claim"]["state"] == "draft"
     assert payload["safety"]["external_compute"] is False

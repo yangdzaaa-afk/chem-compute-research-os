@@ -305,3 +305,12 @@
 - Real compute: no external compute
 - Validation: `uv run pytest packages\chem_compute_campaign\tests\test_cli_dry_run_vertical_slice.py -q` and `uv run pytest packages\chem_compute_cli\tests\test_campaign_dry_run_cli.py -q` failed during RED because the receipt evidence payload lacked `artifact_refs`, then passed after implementation; final verifier, full pytest, mypy, and pre-commit are recorded in TEST_EVIDENCE for this task.
 - Follow-up: Add separate registered tasks before generalized evidence packet schemas, RO-Crate/PROV export, artifact/provenance stores, live provider calls, persistent campaign state, runner submission, real compute, durable orchestration, or claim-review workflows.
+
+## TASK-0035 Expose input bundle preview in campaign dry-run receipts
+
+- Status: completed
+- Operator: assistant
+- Summary: Campaign dry-run receipts now include an `input_bundle` payload from the existing `MaterializedInputBundle`: task ID, workdir string, command preview list, and artifact ref count. Argument-mode, inline-spec, and spec-file receipts preserve existing task, run, workflow, and evidence payloads while keeping the CLI as a thin JSON serializer.
+- Real compute: no external compute
+- Validation: `uv run pytest packages\chem_compute_campaign\tests\test_cli_dry_run_vertical_slice.py packages\chem_compute_cli\tests\test_campaign_dry_run_cli.py -q` failed during RED because the receipt lacked `input_bundle`, then passed after implementation; final verifier, full pytest, mypy, and pre-commit are recorded in TEST_EVIDENCE for this task.
+- Follow-up: Add separate registered tasks before generalized input-bundle schemas, artifact manifest export, artifact/provenance stores, live provider calls, persistent campaign state, runner submission beyond the local no-op path, real compute, durable orchestration, or claim-review workflows.

@@ -674,3 +674,39 @@ Validation evidence:
 Remaining risk:
 Future generalized evidence packet schemas, RO-Crate/PROV export, JSON Schema/YAML support, artifact/provenance stores, persistent campaign state, live provider planning, plugin capability probing, real compute, durable orchestration, and claim review require separate tasks and reuse review.
 ```
+
+## TASK-0035 Notes
+
+```text
+Legacy path:
+D:\SYSTEM\Desktop\codex-main\chemistry_programs\scripts\campaign.py;
+D:\SYSTEM\Desktop\codex-main\chemistry_programs\chemistry_campaign\schemas.py;
+D:\SYSTEM\Desktop\codex-main\chemistry_programs\gaussian_automation\src\gaussian_automation\compiler\manifest.py.
+
+Behavior reused:
+No production code was reused. Previously inspected legacy schema, manifest, and workflow materialization files remained rejected for this input bundle preview serialization task.
+
+Why it is valuable:
+The inspected files show prior project lessons around dry-run manifests, command-side workflow materialization, and input preview reporting, but they depend on old package paths and infrastructure that should not become the new input bundle receipt contract.
+
+Alternatives compared:
+Existing Chem Compute `MaterializedInputBundle`, existing VASP dry-run renderer command preview, OSS workflow/provenance references, and user-owned legacy manifest/input-preview materializers.
+
+Selected option and reason:
+Expose the task ID, workdir, command preview, and artifact ref count already present on the current `MaterializedInputBundle` in the campaign-owned receipt `input_bundle` payload. This improves inspectability without adding stores, schema engines, compatibility aliases, extra renderer calls, or legacy manifest paths.
+
+Rejected alternatives:
+Legacy manifest writers, task graph materializers, status stores, JSON/YAML schema registries, artifact/provenance stores, external workflow engines, and durable input-bundle exporters.
+
+Why old architecture was not reused:
+It depends on old package paths, manifest conventions, filesystem writes, and workflow/state infrastructure that would duplicate current core/campaign/CLI/VASP boundaries.
+
+New package/component:
+`chem_compute_campaign` campaign dry-run receipt input bundle payload; CLI preserves the public JSON output.
+
+Validation evidence:
+`uv run pytest packages\chem_compute_campaign\tests\test_cli_dry_run_vertical_slice.py -q`; `uv run pytest packages\chem_compute_cli\tests\test_campaign_dry_run_cli.py -q`.
+
+Remaining risk:
+Future generalized input-bundle schemas, artifact manifest export, JSON Schema/YAML support, artifact/provenance stores, persistent campaign state, live provider planning, plugin capability probing, real compute, durable orchestration, and claim review require separate tasks and reuse review.
+```

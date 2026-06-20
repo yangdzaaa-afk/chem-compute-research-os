@@ -45,6 +45,18 @@ def test_campaign_cli_payload_wires_lit_run_evidence_claim_and_projection(tmp_pa
         "method_profile_id": "vasp.dry_run.skeleton.v1",
     }
     assert payload["task"]["method_profile_id"] == "vasp.dry_run.skeleton.v1"
+    assert payload["input_bundle"] == {
+        "task_id": "task.helper.vasp.alpha",
+        "workdir": str(tmp_path),
+        "command_preview": [
+            "dry-run: render VASP input skeleton for profile vasp.dry_run.skeleton.v1",
+            "required-input: POSCAR",
+            "required-input: INCAR",
+            "required-input: KPOINTS",
+            "no-real-compute: VASP execution is delegated to an authorized Runner",
+        ],
+        "artifact_count": 0,
+    }
     assert payload["workflow"]["nodes"] == [
         _workflow_node("hypothesis_refine", "hypothesis.helper.alpha", "hypothesis", []),
         _workflow_node(

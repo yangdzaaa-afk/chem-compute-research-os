@@ -123,6 +123,12 @@ def build_campaign_dry_run_cli_payload(
             "method_profile_id": receipt.task.method_profile_id,
             "requested_properties": list(receipt.task.requested_properties),
         },
+        "input_bundle": {
+            "task_id": receipt.input_bundle.task_id,
+            "workdir": str(receipt.input_bundle.workdir),
+            "command_preview": list(receipt.input_bundle.command_preview),
+            "artifact_count": len(receipt.input_bundle.artifact_refs),
+        },
         "run": {
             "run_id": receipt.run_receipt.handle.run_id,
             "runner_profile": receipt.run_receipt.handle.runner_profile_id,
