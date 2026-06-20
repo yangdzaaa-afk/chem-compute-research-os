@@ -103,7 +103,7 @@ Ledger entries must stay concise. `TASK_LOG` should be a short summary with sele
 
 ### Controlled Self-Evolution
 
-After each completed task, Codex must perform a short process delta:
+After each completed task, Codex must perform a short process delta and apply the smallest safe improvement when it would speed future tasks without weakening quality gates:
 
 ```text
 Process delta:
@@ -113,6 +113,8 @@ Process delta:
 - proposed rule/script change:
 - apply now: yes/no
 ```
+
+Set `apply now: yes` when the same manual step has appeared in at least two completed tasks, or when a tiny rule/script change clearly removes a current bottleneck with low risk. Prefer, in order: tightening an existing AGENTS.md rule, extending an existing `tools/` script, then adding a small focused `tools/` script. Do not create a framework, add dependencies, broaden scope, reduce testing/verification/evidence/authorization/security standards, or pause the current capability task for speculative process work.
 
 ## Duplication ban
 
