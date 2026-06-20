@@ -746,3 +746,39 @@ Validation evidence:
 Remaining risk:
 Future generalized validation-gate schemas, metrics serialization, validator registries, JSON Schema/YAML support, artifact/provenance stores, persistent campaign state, live provider planning, plugin capability probing, real compute, durable orchestration, and claim review require separate tasks and reuse review.
 ```
+
+## TASK-0037 Notes
+
+```text
+Legacy path:
+D:\SYSTEM\Desktop\codex-main\chemistry_programs\scripts\campaign.py;
+D:\SYSTEM\Desktop\codex-main\chemistry_programs\chemistry_campaign\schemas.py;
+D:\SYSTEM\Desktop\codex-main\chemistry_programs\gaussian_automation\src\gaussian_automation\compiler\manifest.py.
+
+Behavior reused:
+No production code was reused. Previously inspected legacy schema, manifest, validation, runner, and workflow materialization files remained rejected for this runner gate detail serialization task.
+
+Why it is valuable:
+The inspected files show prior project lessons around dry-run manifests, command-side workflow materialization, runner validation reporting, and execution readiness, but they depend on old package paths and infrastructure that should not become the new runner gate receipt contract.
+
+Alternatives compared:
+Existing Chem Compute `NoOpRunReceipt` authorization/resource-budget gates, existing core `GateResult`, OSS workflow/runner references, and user-owned legacy runner/manifest validation materializers.
+
+Selected option and reason:
+Expose authorization and resource-budget gate ID, status, severity, message, evidence refs, blockers, and recommendations already present on the current no-op runner receipt in the campaign-owned receipt `runner_gates` payload. This improves inspectability without adding runner implementations, authorization systems, validator registries, schema engines, compatibility aliases, extra renderer calls, or legacy manifest paths.
+
+Rejected alternatives:
+Legacy runner frameworks, manifest writers, task graph materializers, status stores, JSON/YAML schema registries, validation engines, validator registries, artifact/provenance stores, external workflow engines, and durable runner receipt exporters.
+
+Why old architecture was not reused:
+It depends on old package paths, manifest conventions, filesystem writes, and workflow/state/runner infrastructure that would duplicate current core/campaign/CLI/VASP boundaries.
+
+New package/component:
+`chem_compute_campaign` campaign dry-run receipt runner gate payload; CLI preserves the public JSON output.
+
+Validation evidence:
+`uv run pytest packages\chem_compute_campaign\tests\test_cli_dry_run_vertical_slice.py -q`; `uv run pytest packages\chem_compute_cli\tests\test_campaign_dry_run_cli.py -q`.
+
+Remaining risk:
+Future generalized runner-gate schemas, authorization registries, runner profile administration, JSON Schema/YAML support, artifact/provenance stores, persistent campaign state, live provider planning, plugin capability probing, real compute, durable orchestration, and claim review require separate tasks and reuse review.
+```

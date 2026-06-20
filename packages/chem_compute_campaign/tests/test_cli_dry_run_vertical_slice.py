@@ -66,6 +66,26 @@ def test_campaign_cli_payload_wires_lit_run_evidence_claim_and_projection(tmp_pa
         "blockers": [],
         "recommendations": [],
     }
+    assert payload["runner_gates"] == {
+        "authorization": {
+            "gate_id": "core.noop_runner.compute_authorization",
+            "status": "pass",
+            "severity": "info",
+            "message": "No-op runner authorization passed.",
+            "evidence_refs": ["auth.cli.campaign.helper.alpha.dry_run"],
+            "blockers": [],
+            "recommendations": [],
+        },
+        "resource_budget": {
+            "gate_id": "core.noop_runner.resource_budget",
+            "status": "pass",
+            "severity": "info",
+            "message": "No-op runner resource budget passed with zero external resource request.",
+            "evidence_refs": ["auth.cli.campaign.helper.alpha.dry_run"],
+            "blockers": [],
+            "recommendations": [],
+        },
+    }
     assert payload["workflow"]["nodes"] == [
         _workflow_node("hypothesis_refine", "hypothesis.helper.alpha", "hypothesis", []),
         _workflow_node(

@@ -83,6 +83,26 @@ def test_campaign_dry_run_cli_emits_machine_readable_dry_run_receipt(tmp_path: P
         "blockers": [],
         "recommendations": [],
     }
+    assert payload["runner_gates"] == {
+        "authorization": {
+            "gate_id": "core.noop_runner.compute_authorization",
+            "status": "pass",
+            "severity": "info",
+            "message": "No-op runner authorization passed.",
+            "evidence_refs": ["auth.cli.campaign.cli.alpha.dry_run"],
+            "blockers": [],
+            "recommendations": [],
+        },
+        "resource_budget": {
+            "gate_id": "core.noop_runner.resource_budget",
+            "status": "pass",
+            "severity": "info",
+            "message": "No-op runner resource budget passed with zero external resource request.",
+            "evidence_refs": ["auth.cli.campaign.cli.alpha.dry_run"],
+            "blockers": [],
+            "recommendations": [],
+        },
+    }
     assert payload["evidence"]["level"] == "dry_run"
     assert payload["evidence"]["artifact_refs"] == [
         _ref("artifact.run.noop.task.cli.vasp.alpha.local.noop.noop_log", "artifact")
@@ -154,6 +174,13 @@ def test_campaign_dry_run_cli_emits_receipt_from_spec_file(tmp_path: Path) -> No
     assert payload["validation_gate"]["gate_id"] == "vasp.default.validate"
     assert payload["validation_gate"]["status"] == "pass"
     assert payload["validation_gate"]["evidence_refs"] == ["vasp.dry_run.skeleton.v1"]
+    assert payload["runner_gates"]["authorization"]["status"] == "pass"
+    assert payload["runner_gates"]["authorization"]["evidence_refs"] == [
+        "auth.cli.campaign.example.plan.alpha.dry_run"
+    ]
+    assert payload["runner_gates"]["resource_budget"]["gate_id"] == (
+        "core.noop_runner.resource_budget"
+    )
     assert payload["evidence"]["artifact_refs"] == [
         _ref("artifact.run.noop.task.example.plan.vasp.alpha.local.noop.noop_log", "artifact")
     ]
@@ -237,6 +264,10 @@ def test_campaign_dry_run_cli_emits_receipt_from_inline_spec(tmp_path: Path) -> 
     )
     assert payload["validation_gate"]["status"] == "pass"
     assert payload["validation_gate"]["severity"] == "info"
+    assert payload["runner_gates"]["authorization"]["gate_id"] == (
+        "core.noop_runner.compute_authorization"
+    )
+    assert payload["runner_gates"]["resource_budget"]["status"] == "pass"
     assert payload["evidence"]["claim_eligibility"] == "engineering_validation"
     assert payload["claim"]["state"] == "draft"
     assert payload["safety"]["external_compute"] is False

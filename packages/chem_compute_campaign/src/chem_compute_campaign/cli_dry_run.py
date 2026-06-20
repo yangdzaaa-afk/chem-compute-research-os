@@ -10,6 +10,7 @@ from chem_compute_core.contracts import (
     ComputeAuthorization,
     DomainRef,
     EngineFamily,
+    GateResult,
 )
 from chem_compute_core.noop_runner import NoOpRunner
 from chem_compute_core.plugin import PluginRegistry
@@ -138,6 +139,10 @@ def build_campaign_dry_run_cli_payload(
             "blockers": list(receipt.validation_gate.blockers),
             "recommendations": list(receipt.validation_gate.recommendations),
         },
+        "runner_gates": {
+            "authorization": _gate_result_payload(receipt.run_receipt.authorization_gate),
+            "resource_budget": _gate_result_payload(receipt.run_receipt.resource_budget_gate),
+        },
         "run": {
             "run_id": receipt.run_receipt.handle.run_id,
             "runner_profile": receipt.run_receipt.handle.runner_profile_id,
@@ -258,6 +263,18 @@ def _domain_ref_payload(ref: DomainRef) -> dict[str, str]:
     return {
         "id": str(ref.ref_id),
         "type": str(ref.ref_type),
+    }
+
+
+def _gate_result_payload(gate: GateResult) -> dict[str, object]:
+    return {
+        "gate_id": gate.gate_id,
+        "status": _string_value(gate.status),
+        "severity": _string_value(gate.severity),
+        "message": gate.message,
+        "evidence_refs": list(gate.evidence_refs),
+        "blockers": list(gate.blockers),
+        "recommendations": list(gate.recommendations),
     }
 
 
