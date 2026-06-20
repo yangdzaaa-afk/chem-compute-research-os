@@ -50,6 +50,7 @@ def test_campaign_dry_run_cli_emits_machine_readable_dry_run_receipt() -> None:
     ]
     assert payload["run"]["runner_profile"] == "local.noop"
     assert payload["run"]["status"] == "succeeded"
+    assert payload["task"]["method_profile_id"] == "vasp.dry_run.skeleton.v1"
     assert payload["evidence"]["level"] == "dry_run"
     assert payload["evidence"]["claim_eligibility"] == "engineering_validation"
     assert payload["claim"]["state"] == "draft"
@@ -86,6 +87,7 @@ def test_campaign_dry_run_cli_emits_receipt_from_spec_file(tmp_path: Path) -> No
     assert payload["schema_version"] == "chem_compute.cli.campaign_dry_run.v1"
     assert payload["campaign_id"] == "campaign.example.plan.alpha"
     assert payload["run"]["status"] == "succeeded"
+    assert payload["task"]["method_profile_id"] == "vasp.dry_run.skeleton.v1"
     assert payload["evidence"]["claim_eligibility"] == "engineering_validation"
     assert payload["claim"]["state"] == "draft"
     assert payload["safety"]["external_compute"] is False
@@ -140,6 +142,7 @@ def test_campaign_dry_run_cli_emits_receipt_from_inline_spec(tmp_path: Path) -> 
     assert payload["literature"]["provider_id"] == "provider.crossref"
     assert payload["literature"]["request"]["params"]["rows"] == "3"
     assert payload["run"]["status"] == "succeeded"
+    assert payload["task"]["method_profile_id"] == "vasp.dry_run.skeleton.v1"
     assert payload["evidence"]["claim_eligibility"] == "engineering_validation"
     assert payload["claim"]["state"] == "draft"
     assert payload["safety"]["external_compute"] is False

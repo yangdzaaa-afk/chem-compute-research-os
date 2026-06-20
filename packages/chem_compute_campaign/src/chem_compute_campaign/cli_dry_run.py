@@ -104,6 +104,7 @@ def build_campaign_dry_run_cli_payload(
         },
         "task": {
             "task_id": receipt.task.task_id,
+            "method_profile_id": receipt.task.method_profile_id,
             "requested_properties": list(receipt.task.requested_properties),
         },
         "run": {

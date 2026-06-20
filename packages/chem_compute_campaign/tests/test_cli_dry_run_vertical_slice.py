@@ -27,6 +27,7 @@ def test_campaign_cli_payload_wires_lit_run_evidence_claim_and_projection(tmp_pa
         "family": "vasp",
         "method_profile_id": "vasp.dry_run.skeleton.v1",
     }
+    assert payload["task"]["method_profile_id"] == "vasp.dry_run.skeleton.v1"
     assert payload["run"]["status"] == "succeeded"
     assert payload["evidence"]["level"] == "dry_run"
     assert payload["claim"]["state"] == "draft"
@@ -48,6 +49,7 @@ def test_campaign_cli_payload_from_spec_wires_end_to_end_receipt(tmp_path) -> No
     assert payload["campaign_id"] == "campaign.example.plan.alpha"
     assert payload["hypothesis"]["id"] == "hypothesis.example.plan.alpha"
     assert payload["literature"]["request"]["params"]["query"] == "dry run oxide catalysis"
+    assert payload["task"]["method_profile_id"] == "vasp.dry_run.skeleton.v1"
     assert payload["run"]["status"] == "succeeded"
     assert payload["evidence"]["level"] == "dry_run"
     assert payload["claim"]["state"] == "draft"

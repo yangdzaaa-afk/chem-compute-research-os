@@ -566,3 +566,39 @@ Validation evidence:
 Remaining risk:
 Future generalized plugin/method-profile discovery validation, JSON Schema/YAML support, migration aliases, richer validation gates, persistent campaign state, live provider planning, plugin capability probing, real compute, durable orchestration, and claim review require separate tasks and reuse review.
 ```
+
+## TASK-0032 Notes
+
+```text
+Legacy path:
+D:\SYSTEM\Desktop\codex-main\chemistry_programs\scripts\campaign.py;
+D:\SYSTEM\Desktop\codex-main\chemistry_programs\chemistry_campaign\schemas.py;
+D:\SYSTEM\Desktop\codex-main\chemistry_programs\gaussian_automation\src\gaussian_automation\compiler\manifest.py.
+
+Behavior reused:
+No production code was reused. Previously inspected legacy schema/manifest files remained rejected for this metadata-alignment task.
+
+Why it is valuable:
+The inspected files show prior project lessons around schema validation, dry-run manifests, and command-side workflow materialization, but they also depend on old package paths and infrastructure that should not become the new receipt contract.
+
+Alternatives compared:
+Existing Chem Compute `CalculationTask.method_profile_id`, canonical VASP dry-run method profile `vasp.dry_run.skeleton.v1`, JSON Schema/Pydantic validation layers, and user-owned legacy manifest/schema validators.
+
+Selected option and reason:
+Expose the method profile already present on the current dry-run `CalculationTask` in the campaign-owned receipt `task` payload. This aligns plan, validation, and receipt outputs without adding a schema engine, compatibility alias, or legacy manifest path.
+
+Rejected alternatives:
+Legacy method-profile IDs, method-profile alias bridges, legacy campaign schema registries, YAML loaders, Gaussian dry-run manifest validators, task graph materializers, status stores, and external schema dependencies.
+
+Why old architecture was not reused:
+It depends on old package paths, manifest conventions, filesystem writes, and workflow/state infrastructure that would duplicate current campaign/core/VASP plugin boundaries and preserve incompatible legacy identifiers.
+
+New package/component:
+`chem_compute_campaign` campaign dry-run receipt task payload; canonical `task.method_profile_id` receipt contract.
+
+Validation evidence:
+`uv run pytest packages\chem_compute_campaign\tests\test_cli_dry_run_vertical_slice.py -q`; `uv run pytest packages\chem_compute_cli\tests\test_campaign_dry_run_cli.py -q`.
+
+Remaining risk:
+Future generalized plugin/method-profile discovery validation, JSON Schema/YAML support, migration aliases, richer validation gates, persistent campaign state, live provider planning, plugin capability probing, real compute, durable orchestration, and claim review require separate tasks and reuse review.
+```
