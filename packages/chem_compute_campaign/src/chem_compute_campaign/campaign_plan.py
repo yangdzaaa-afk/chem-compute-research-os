@@ -19,6 +19,7 @@ _SPEC_SCHEMA_VERSION: Final = "chem_compute.campaign_plan_spec.v1"
 _PAYLOAD_SCHEMA_VERSION: Final = "chem_compute.cli.campaign_plan.v1"
 _VALIDATION_PAYLOAD_SCHEMA_VERSION: Final = "chem_compute.cli.campaign_spec_validation.v1"
 _VASP_DRY_RUN_ENGINE_ID: Final = "vasp.default"
+_VASP_DRY_RUN_METHOD_PROFILE_ID: Final = "vasp.dry_run.skeleton.v1"
 
 
 @dataclass(frozen=True)
@@ -205,10 +206,13 @@ def _parse_engine(payload: Mapping[str, object]) -> _EnginePlanSpec:
     engine_id = _required_str(payload, "engine_id", "engine.engine_id")
     if family is EngineFamily.VASP and engine_id != _VASP_DRY_RUN_ENGINE_ID:
         raise ValueError(f"engine.engine_id must be {_VASP_DRY_RUN_ENGINE_ID!r}")
+    method_profile_id = _required_str(payload, "method_profile_id", "engine.method_profile_id")
+    if family is EngineFamily.VASP and method_profile_id != _VASP_DRY_RUN_METHOD_PROFILE_ID:
+        raise ValueError(f"engine.method_profile_id must be {_VASP_DRY_RUN_METHOD_PROFILE_ID!r}")
     return _EnginePlanSpec(
         engine_id=engine_id,
         family=family,
-        method_profile_id=_required_str(payload, "method_profile_id", "engine.method_profile_id"),
+        method_profile_id=method_profile_id,
     )
 
 

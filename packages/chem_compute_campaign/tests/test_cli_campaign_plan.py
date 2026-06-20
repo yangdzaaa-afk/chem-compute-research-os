@@ -152,3 +152,16 @@ def test_campaign_spec_validation_rejects_noncanonical_vasp_engine_id() -> None:
 
     with pytest.raises(ValueError, match=r"engine\.engine_id must be 'vasp.default'"):
         build_campaign_spec_validation_cli_payload(spec)
+
+
+def test_campaign_spec_validation_rejects_unsupported_vasp_method_profile_id() -> None:
+    spec = _plan_spec()
+    engine = dict(spec["engine"])  # type: ignore[arg-type]
+    engine["method_profile_id"] = "vasp.relax.legacy.v1"
+    spec["engine"] = engine
+
+    with pytest.raises(
+        ValueError,
+        match=r"engine\.method_profile_id must be 'vasp\.dry_run\.skeleton\.v1'",
+    ):
+        build_campaign_spec_validation_cli_payload(spec)

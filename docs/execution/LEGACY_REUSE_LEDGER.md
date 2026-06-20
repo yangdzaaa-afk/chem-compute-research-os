@@ -19,6 +19,8 @@ This ledger records every meaningful reuse, adaptation, rejection, or behavioral
 | LR-0012 | 2026-06-20 | `D:\SYSTEM\Desktop\codex-main\chemistry_programs\scripts\campaign.py`; `D:\SYSTEM\Desktop\codex-main\chemistry_programs\chemistry_campaign\schemas.py`; `D:\SYSTEM\Desktop\codex-main\chemistry_programs\chemistry_campaign\contracts.py`; `D:\SYSTEM\Desktop\codex-main\chemistry_programs\chemistry_campaign\task_graph.py`; `D:\SYSTEM\Desktop\codex-main\chemistry_programs\gaussian_automation\src\gaussian_automation\compiler\manifest.py` | Legacy campaign schema registry, JSON/YAML loaders, task graph materializers, and dry-run manifest validation behavior relevant to campaign spec validation | C/E | `packages/chem_compute_cli`; `packages/chem_compute_campaign`; `docs/execution/DUPLICATION_LEDGER.md`; `docs/execution/RISK_REGISTER.md` | used as behavior/reference and rejection evidence only; no code copied; selected a narrow `chem-compute validate campaign-spec --spec-file` command that delegates to the existing campaign spec parser over legacy schema/manifest/state architecture | campaign helper RED/GREEN tests + CLI validation tests + package tests | old package imports, jsonschema schema registry, YAML support, filesystem manifest writes, task graph materialization, status stores, remote/runtime coupling, and duplicated workflow/state infrastructure excluded | accepted | TASK-0022 |
 | LR-0013 | 2026-06-20 | `D:\SYSTEM\Desktop\codex-main\chemistry_programs\scripts\campaign.py`; `D:\SYSTEM\Desktop\codex-main\chemistry_programs\chemistry_campaign\schemas.py`; `D:\SYSTEM\Desktop\codex-main\chemistry_programs\gaussian_automation\src\gaussian_automation\compiler\manifest.py` | Legacy inline/file JSON/YAML loaders, jsonschema validation, and manifest builders relevant to inline campaign spec validation | C/E | `packages/chem_compute_cli`; `packages/chem_compute_campaign`; `docs/execution/DUPLICATION_LEDGER.md`; `docs/execution/RISK_REGISTER.md` | used as behavior/reference and rejection evidence only; no code copied; selected narrow `chem-compute validate campaign-spec --spec` parity over legacy schema/manifest/state architecture | CLI inline validation RED/GREEN tests + CLI/campaign package tests | old package imports, jsonschema schema registry, YAML support, filesystem manifest writes, task graph materialization, status stores, remote/runtime coupling, and duplicated workflow/state infrastructure excluded | accepted | TASK-0023 |
 
+| LR-0014 | 2026-06-20 | `D:\SYSTEM\Desktop\codex-main\chemistry_programs\scripts\campaign.py`; `D:\SYSTEM\Desktop\codex-main\chemistry_programs\chemistry_campaign\schemas.py`; `D:\SYSTEM\Desktop\codex-main\chemistry_programs\gaussian_automation\src\gaussian_automation\compiler\manifest.py` | Legacy campaign schema/manifest/profile identifiers relevant to VASP dry-run method profile alignment | C/E | `packages/chem_compute_campaign`; `docs/execution/DUPLICATION_LEDGER.md`; `docs/execution/RISK_REGISTER.md` | used as prior behavior/reference and rejection evidence only; no code copied; selected canonical VASP dry-run method profile validation over legacy profile IDs, schema registries, and compatibility aliases | campaign method-profile RED/GREEN tests + CLI plan/dry-run tests | old package imports, legacy method-profile identifiers, jsonschema/YAML schema registries, filesystem manifests, task graph materialization, status stores, remote/runtime coupling, and compatibility alias bridges excluded | accepted | TASK-0026 |
+
 ## Class legend
 
 - A: direct adoption of isolated utility
@@ -522,4 +524,40 @@ Validation evidence:
 
 Remaining risk:
 Future generalized plugin discovery validation, JSON Schema/YAML support, migration aliases, richer validation gates, persistent campaign state, live provider planning, plugin capability probing, real compute, durable orchestration, and claim review require separate tasks and reuse review.
+```
+
+## TASK-0026 Notes
+
+```text
+Legacy path:
+D:\SYSTEM\Desktop\codex-main\chemistry_programs\scripts\campaign.py;
+D:\SYSTEM\Desktop\codex-main\chemistry_programs\chemistry_campaign\schemas.py;
+D:\SYSTEM\Desktop\codex-main\chemistry_programs\gaussian_automation\src\gaussian_automation\compiler\manifest.py.
+
+Behavior reused:
+No production code was reused. Previously inspected legacy schema/manifest files informed rejection of old method-profile identifiers, alias bridges, and manifest compatibility layers.
+
+Why it is valuable:
+The inspected files show prior project lessons around schema validation, dry-run manifests, and command-side workflow materialization, but they also demonstrate old identifiers and infrastructure that should not become the new method-profile contract.
+
+Alternatives compared:
+Existing Chem Compute campaign parser, canonical VASP dry-run method profile `vasp.dry_run.skeleton.v1`, JSON Schema enum validation, Pydantic validation layers, and user-owned legacy manifest/schema validators.
+
+Selected option and reason:
+Use the canonical VASP dry-run method profile ID in campaign specs and reject unsupported VASP method profile IDs in the campaign-owned parser. This keeps plan, validation, and dry-run receipt paths aligned without adding a schema engine or compatibility alias.
+
+Rejected alternatives:
+Legacy method profile IDs, method-profile alias bridges, legacy campaign schema registries, YAML loaders, Gaussian dry-run manifest validators, task graph materializers, status stores, and external schema dependencies.
+
+Why old architecture was not reused:
+It depends on old package paths, manifest conventions, filesystem writes, and workflow/state infrastructure that would duplicate current campaign/core/VASP plugin boundaries and preserve incompatible legacy identifiers.
+
+New package/component:
+`chem_compute_campaign` campaign spec method-profile validation; canonical `vasp.dry_run.skeleton.v1` spec contract.
+
+Validation evidence:
+`uv run pytest packages\chem_compute_campaign\tests\test_cli_campaign_plan.py -q`; `uv run pytest packages\chem_compute_cli\tests\test_campaign_plan_cli.py packages\chem_compute_cli\tests\test_campaign_dry_run_cli.py -q`.
+
+Remaining risk:
+Future generalized plugin/method-profile discovery validation, JSON Schema/YAML support, migration aliases, richer validation gates, persistent campaign state, live provider planning, plugin capability probing, real compute, durable orchestration, and claim review require separate tasks and reuse review.
 ```
