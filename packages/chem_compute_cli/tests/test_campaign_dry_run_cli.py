@@ -50,6 +50,55 @@ def _assert_run_artifact_receipts(payload: dict[str, object], run_id: str) -> No
     assert receipt["producing_run_id"] == run_id
 
 
+def _assert_run_provenance_events(
+    payload: dict[str, object],
+    run_id: str,
+    task_id: str,
+    authorization_id: str,
+) -> None:
+    run_payload = payload["run"]
+    assert isinstance(run_payload, dict)
+    provenance_events = run_payload["provenance_events"]
+    assert isinstance(provenance_events, list)
+    assert len(provenance_events) == 5
+    assert [event["event_id"] for event in provenance_events] == [
+        f"prov.{run_id}.authorized",
+        f"prov.{run_id}.submitted",
+        f"prov.{run_id}.observed",
+        f"prov.{run_id}.completed",
+        f"prov.{run_id}.artifact_registered",
+    ]
+    assert [event["kind"] for event in provenance_events] == [
+        "run_authorized",
+        "run_submitted",
+        "run_observed",
+        "run_completed",
+        "artifact_registered",
+    ]
+    assert all(isinstance(event["occurred_at"], str) for event in provenance_events)
+    assert all(
+        event["task_ref"] == _ref(task_id, "calculation_task") for event in provenance_events
+    )
+    assert all(event["run_ref"] == _ref(run_id, "run") for event in provenance_events)
+    assert all(
+        event["authorization_ref"] == _ref(authorization_id, "compute_authorization")
+        for event in provenance_events
+    )
+    assert provenance_events[0]["gate_refs"] == [
+        _ref("core.noop_runner.compute_authorization", "gate_result"),
+        _ref("core.noop_runner.resource_budget", "gate_result"),
+    ]
+    assert provenance_events[-1]["artifact_refs"] == [
+        _ref(f"artifact.{run_id}.noop_log", "artifact")
+    ]
+    assert all(event["parent_event_refs"] == [] for event in provenance_events)
+    assert all(
+        event["metadata"]
+        == {"runner_profile": "local.noop", "external_compute": False, "no_op": True}
+        for event in provenance_events
+    )
+
+
 def test_campaign_dry_run_cli_emits_machine_readable_dry_run_receipt(tmp_path: Path) -> None:
     runner = CliRunner()
 
@@ -102,6 +151,12 @@ def test_campaign_dry_run_cli_emits_machine_readable_dry_run_receipt(tmp_path: P
     assert payload["run"]["status"] == "succeeded"
     _assert_run_observations(payload, "run.noop.task.cli.vasp.alpha.local.noop")
     _assert_run_artifact_receipts(payload, "run.noop.task.cli.vasp.alpha.local.noop")
+    _assert_run_provenance_events(
+        payload,
+        "run.noop.task.cli.vasp.alpha.local.noop",
+        "task.cli.vasp.alpha",
+        "auth.cli.campaign.cli.alpha.dry_run",
+    )
     assert payload["task"]["method_profile_id"] == "vasp.dry_run.skeleton.v1"
     assert payload["input_bundle"] == {
         "task_id": "task.cli.vasp.alpha",
@@ -210,6 +265,12 @@ def test_campaign_dry_run_cli_emits_receipt_from_spec_file(tmp_path: Path) -> No
     assert payload["run"]["status"] == "succeeded"
     _assert_run_observations(payload, "run.noop.task.example.plan.vasp.alpha.local.noop")
     _assert_run_artifact_receipts(payload, "run.noop.task.example.plan.vasp.alpha.local.noop")
+    _assert_run_provenance_events(
+        payload,
+        "run.noop.task.example.plan.vasp.alpha.local.noop",
+        "task.example.plan.vasp.alpha",
+        "auth.cli.campaign.example.plan.alpha.dry_run",
+    )
     assert payload["task"]["method_profile_id"] == "vasp.dry_run.skeleton.v1"
     assert payload["input_bundle"]["task_id"] == "task.example.plan.vasp.alpha"
     assert payload["input_bundle"]["workdir"] == str(tmp_path.resolve())
@@ -301,6 +362,12 @@ def test_campaign_dry_run_cli_emits_receipt_from_inline_spec(tmp_path: Path) -> 
     assert payload["run"]["status"] == "succeeded"
     _assert_run_observations(payload, "run.noop.task.cli.inline.vasp.alpha.local.noop")
     _assert_run_artifact_receipts(payload, "run.noop.task.cli.inline.vasp.alpha.local.noop")
+    _assert_run_provenance_events(
+        payload,
+        "run.noop.task.cli.inline.vasp.alpha.local.noop",
+        "task.cli.inline.vasp.alpha",
+        "auth.cli.campaign.cli.inline.alpha.dry_run",
+    )
     assert payload["task"]["method_profile_id"] == "vasp.dry_run.skeleton.v1"
     assert payload["input_bundle"]["task_id"] == "task.cli.inline.vasp.alpha"
     assert payload["input_bundle"]["workdir"] == str(tmp_path.resolve())

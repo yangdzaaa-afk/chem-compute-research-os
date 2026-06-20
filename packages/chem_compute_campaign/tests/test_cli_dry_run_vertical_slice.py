@@ -55,6 +55,92 @@ def _artifact_receipt(
     }
 
 
+def _provenance_event(
+    event_id: str,
+    kind: str,
+    run_id: str,
+    task_id: str,
+    authorization_id: str,
+    occurred_at: object,
+    *,
+    artifact_refs: list[dict[str, str]] | None = None,
+    gate_refs: list[dict[str, str]] | None = None,
+) -> dict[str, object]:
+    return {
+        "event_id": event_id,
+        "kind": kind,
+        "occurred_at": occurred_at,
+        "task_ref": _ref(task_id, "calculation_task"),
+        "run_ref": _ref(run_id, "run"),
+        "authorization_ref": _ref(authorization_id, "compute_authorization"),
+        "artifact_refs": artifact_refs or [],
+        "gate_refs": gate_refs or [],
+        "parent_event_refs": [],
+        "metadata": {
+            "runner_profile": "local.noop",
+            "external_compute": False,
+            "no_op": True,
+        },
+    }
+
+
+def _assert_run_provenance_events(
+    payload: dict[str, object],
+    run_id: str,
+    task_id: str,
+    authorization_id: str,
+) -> None:
+    provenance_events = payload["run"]["provenance_events"]
+    assert provenance_events == [
+        _provenance_event(
+            f"prov.{run_id}.authorized",
+            "run_authorized",
+            run_id,
+            task_id,
+            authorization_id,
+            provenance_events[0]["occurred_at"],
+            gate_refs=[
+                _ref("core.noop_runner.compute_authorization", "gate_result"),
+                _ref("core.noop_runner.resource_budget", "gate_result"),
+            ],
+        ),
+        _provenance_event(
+            f"prov.{run_id}.submitted",
+            "run_submitted",
+            run_id,
+            task_id,
+            authorization_id,
+            provenance_events[1]["occurred_at"],
+        ),
+        _provenance_event(
+            f"prov.{run_id}.observed",
+            "run_observed",
+            run_id,
+            task_id,
+            authorization_id,
+            provenance_events[2]["occurred_at"],
+        ),
+        _provenance_event(
+            f"prov.{run_id}.completed",
+            "run_completed",
+            run_id,
+            task_id,
+            authorization_id,
+            provenance_events[3]["occurred_at"],
+        ),
+        _provenance_event(
+            f"prov.{run_id}.artifact_registered",
+            "artifact_registered",
+            run_id,
+            task_id,
+            authorization_id,
+            provenance_events[4]["occurred_at"],
+            artifact_refs=[_ref(f"artifact.{run_id}.noop_log", "artifact")],
+        ),
+    ]
+    assert all(isinstance(event["occurred_at"], str) for event in provenance_events)
+
+
 def test_campaign_cli_payload_wires_lit_run_evidence_claim_and_projection(tmp_path) -> None:
     payload = build_campaign_dry_run_cli_payload(
         campaign_id="campaign.helper.alpha",
@@ -163,6 +249,12 @@ def test_campaign_cli_payload_wires_lit_run_evidence_claim_and_projection(tmp_pa
     ]
     assert len(payload["run"]["artifact_receipts"][0]["sha256"]) == 64
     assert payload["run"]["artifact_receipts"][0]["byte_size"] > 0
+    _assert_run_provenance_events(
+        payload,
+        "run.noop.task.helper.vasp.alpha.local.noop",
+        "task.helper.vasp.alpha",
+        "auth.cli.campaign.helper.alpha.dry_run",
+    )
     assert payload["evidence"]["level"] == "dry_run"
     assert payload["evidence"]["artifact_refs"] == [
         _ref("artifact.run.noop.task.helper.vasp.alpha.local.noop.noop_log", "artifact")
@@ -236,6 +328,12 @@ def test_campaign_cli_payload_from_spec_wires_end_to_end_receipt(tmp_path) -> No
     )
     assert len(payload["run"]["artifact_receipts"][0]["sha256"]) == 64
     assert payload["run"]["artifact_receipts"][0]["byte_size"] > 0
+    _assert_run_provenance_events(
+        payload,
+        "run.noop.task.example.plan.vasp.alpha.local.noop",
+        "task.example.plan.vasp.alpha",
+        "auth.cli.campaign.example.plan.alpha.dry_run",
+    )
     assert payload["evidence"]["level"] == "dry_run"
     assert payload["evidence"]["artifact_refs"] == [
         _ref("artifact.run.noop.task.example.plan.vasp.alpha.local.noop.noop_log", "artifact")

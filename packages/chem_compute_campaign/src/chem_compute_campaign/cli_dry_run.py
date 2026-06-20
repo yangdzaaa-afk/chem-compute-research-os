@@ -12,6 +12,7 @@ from chem_compute_core.contracts import (
     DomainRef,
     EngineFamily,
     GateResult,
+    ProvenanceEvent,
     RunObservation,
 )
 from chem_compute_core.noop_runner import NoOpRunner
@@ -156,6 +157,9 @@ def build_campaign_dry_run_cli_payload(
             "artifact_receipts": [
                 _artifact_receipt_payload(artifact)
                 for artifact in receipt.run_receipt.artifact_receipts
+            ],
+            "provenance_events": [
+                _provenance_event_payload(event) for event in receipt.run_receipt.provenance_events
             ],
             "registry_entry": receipt.run_receipt.registry_entry.to_markdown_row(),
         },
@@ -307,6 +311,25 @@ def _artifact_receipt_payload(receipt: ArtifactReceipt) -> dict[str, object]:
         "role": _string_value(receipt.role),
         "producing_run_id": receipt.producing_run_id,
     }
+
+
+def _provenance_event_payload(event: ProvenanceEvent) -> dict[str, object]:
+    return {
+        "event_id": event.event_id,
+        "kind": _string_value(event.kind),
+        "occurred_at": event.occurred_at.isoformat(),
+        "task_ref": _optional_domain_ref_payload(event.task_ref),
+        "run_ref": _optional_domain_ref_payload(event.run_ref),
+        "authorization_ref": _optional_domain_ref_payload(event.authorization_ref),
+        "artifact_refs": [_domain_ref_payload(ref) for ref in event.artifact_refs],
+        "gate_refs": [_domain_ref_payload(ref) for ref in event.gate_refs],
+        "parent_event_refs": [_domain_ref_payload(ref) for ref in event.parent_event_refs],
+        "metadata": dict(event.metadata),
+    }
+
+
+def _optional_domain_ref_payload(ref: DomainRef | None) -> dict[str, str] | None:
+    return None if ref is None else _domain_ref_payload(ref)
 
 
 def _slug(value: str) -> str:
