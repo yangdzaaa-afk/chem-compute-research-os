@@ -162,6 +162,23 @@ def _assert_claim_release_policy(payload: dict[str, object]) -> None:
     }
 
 
+def _assert_claim_binding(
+    payload: dict[str, object],
+    evidence_id: str,
+) -> None:
+    claim_payload = payload["claim"]
+    assert isinstance(claim_payload, dict)
+    assert claim_payload["version"] == "0.1"
+    assert claim_payload["evidence_refs"] == [_ref(evidence_id, "evidence_record")]
+    assert claim_payload["release_policy_ref"] == _ref(
+        "chem_compute.default_claim_release_policy", "claim_release_policy"
+    )
+    assert claim_payload["limitations"] == [
+        "Draft claim is bound only to dry-run engineering evidence.",
+        "Claim is not eligible for accepted or external release without stronger evidence and review gates.",
+    ]
+
+
 def test_campaign_dry_run_cli_emits_machine_readable_dry_run_receipt(tmp_path: Path) -> None:
     runner = CliRunner()
 
@@ -291,6 +308,7 @@ def test_campaign_dry_run_cli_emits_machine_readable_dry_run_receipt(tmp_path: P
     ]
     assert payload["evidence"]["claim_eligibility"] == "engineering_validation"
     assert payload["claim"]["state"] == "draft"
+    _assert_claim_binding(payload, "evidence.campaign.cli.alpha.task.cli.vasp.alpha.dry_run")
     _assert_claim_release_policy(payload)
     assert payload["knowledge_projection"]["claim_support_gate"]["status"] == "pass"
     assert payload["knowledge_projection"]["node_count"] == 5
@@ -379,6 +397,9 @@ def test_campaign_dry_run_cli_emits_receipt_from_spec_file(tmp_path: Path) -> No
     ]
     assert payload["evidence"]["claim_eligibility"] == "engineering_validation"
     assert payload["claim"]["state"] == "draft"
+    _assert_claim_binding(
+        payload, "evidence.campaign.example.plan.alpha.task.example.plan.vasp.alpha.dry_run"
+    )
     _assert_claim_release_policy(payload)
     assert payload["safety"]["external_compute"] is False
     assert payload["safety"]["network_provider_call"] is False
@@ -466,6 +487,9 @@ def test_campaign_dry_run_cli_emits_receipt_from_inline_spec(tmp_path: Path) -> 
     assert payload["runner_gates"]["resource_budget"]["status"] == "pass"
     assert payload["evidence"]["claim_eligibility"] == "engineering_validation"
     assert payload["claim"]["state"] == "draft"
+    _assert_claim_binding(
+        payload, "evidence.campaign.cli.inline.alpha.task.cli.inline.vasp.alpha.dry_run"
+    )
     _assert_claim_release_policy(payload)
     assert payload["safety"]["external_compute"] is False
     assert payload["safety"]["network_provider_call"] is False

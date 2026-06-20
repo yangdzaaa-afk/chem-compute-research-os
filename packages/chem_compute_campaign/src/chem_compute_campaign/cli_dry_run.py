@@ -187,8 +187,14 @@ def build_campaign_dry_run_cli_payload(
         },
         "claim": {
             "claim_id": receipt.draft_claim.claim_id,
+            "version": receipt.draft_claim.version,
             "state": receipt.draft_claim.state.value,
             "text": receipt.draft_claim.text,
+            "evidence_refs": [
+                _domain_ref_payload(ref) for ref in receipt.draft_claim.evidence_refs
+            ],
+            "release_policy_ref": _domain_ref_payload(receipt.draft_claim.release_policy_ref),
+            "limitations": list(receipt.draft_claim.limitations),
             "release_policy": _claim_release_policy_payload(receipt.claim_release_policy),
         },
         "knowledge_projection": {

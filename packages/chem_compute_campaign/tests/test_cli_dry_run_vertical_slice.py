@@ -358,6 +358,17 @@ def test_campaign_cli_payload_wires_lit_run_evidence_claim_and_projection(tmp_pa
         ),
     ]
     assert payload["claim"]["state"] == "draft"
+    assert payload["claim"]["version"] == "0.1"
+    assert payload["claim"]["evidence_refs"] == [
+        _ref("evidence.campaign.helper.alpha.task.helper.vasp.alpha.dry_run", "evidence_record")
+    ]
+    assert payload["claim"]["release_policy_ref"] == _ref(
+        "chem_compute.default_claim_release_policy", "claim_release_policy"
+    )
+    assert payload["claim"]["limitations"] == [
+        "Draft claim is bound only to dry-run engineering evidence.",
+        "Claim is not eligible for accepted or external release without stronger evidence and review gates.",
+    ]
     assert "release_policy_id" not in payload["claim"]
     assert payload["claim"]["release_policy"] == _claim_release_policy()
     assert payload["knowledge_projection"]["claim_support_gate"]["status"] == "pass"
@@ -442,6 +453,20 @@ def test_campaign_cli_payload_from_spec_wires_end_to_end_receipt(tmp_path) -> No
         ),
     ]
     assert payload["claim"]["state"] == "draft"
+    assert payload["claim"]["version"] == "0.1"
+    assert payload["claim"]["evidence_refs"] == [
+        _ref(
+            "evidence.campaign.example.plan.alpha.task.example.plan.vasp.alpha.dry_run",
+            "evidence_record",
+        )
+    ]
+    assert payload["claim"]["release_policy_ref"] == _ref(
+        "chem_compute.default_claim_release_policy", "claim_release_policy"
+    )
+    assert payload["claim"]["limitations"] == [
+        "Draft claim is bound only to dry-run engineering evidence.",
+        "Claim is not eligible for accepted or external release without stronger evidence and review gates.",
+    ]
     assert "release_policy_id" not in payload["claim"]
     assert payload["claim"]["release_policy"] == _claim_release_policy()
     assert payload["knowledge_projection"]["claim_support_gate"]["status"] == "pass"

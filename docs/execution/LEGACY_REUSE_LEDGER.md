@@ -967,3 +967,39 @@ Validation evidence:
 Remaining risk:
 Future generalized policy schemas, policy engines, claim-review workflows, durable evidence packets, accepted/external release, JSON Schema/YAML support, persistent campaign state, live provider planning, plugin capability probing, real compute, durable orchestration, and knowledge-store integration require separate tasks and reuse review.
 ```
+
+## TASK-0043 Notes
+
+```text
+Legacy path:
+D:\SYSTEM\Desktop\codex-main\chemistry_programs\scripts\campaign.py;
+D:\SYSTEM\Desktop\codex-main\chemistry_programs\chemistry_campaign\schemas.py;
+D:\SYSTEM\Desktop\codex-main\chemistry_programs\gaussian_automation\src\gaussian_automation\compiler\manifest.py.
+
+Behavior reused:
+No production code was reused. Previously inspected legacy schema, manifest, claim/evidence, and workflow materialization files remained rejected for this draft claim binding detail serialization task.
+
+Why it is valuable:
+The inspected files show prior project lessons around dry-run manifests, claim metadata, evidence traceability, and command-side workflow materialization, but they depend on old package paths and infrastructure that should not become the new draft claim receipt contract.
+
+Alternatives compared:
+Existing Chem Compute `Claim`, `DomainRef`, and `ClaimReleasePolicy` contracts, official/OSS provenance and evidence serialization references including W3C PROV and RO-Crate searches, and user-owned legacy claim/manifest materializers.
+
+Selected option and reason:
+Expose claim ID, version, state, text, evidence refs, release policy ref, limitations, and structured release policy details already present on the current dry-run `Claim` and `ClaimReleasePolicy` in the campaign-owned receipt `claim` payload. This improves inspectability without adding a claim store, claim-review workflow, policy engine, schema engine, knowledge store, compatibility aliases, extra renderer calls, or legacy manifest paths.
+
+Rejected alternatives:
+Legacy claim stores, manifest writers, task graph materializers, status stores, JSON/YAML schema registries, policy engines, knowledge stores, external evidence/provenance exporters, and durable claim receipt exporters.
+
+Why old architecture was not reused:
+It depends on old package paths, manifest conventions, filesystem writes, and workflow/state/claim/evidence infrastructure that would duplicate current core/campaign/CLI/knowledge boundaries.
+
+New package/component:
+`chem_compute_campaign` campaign dry-run receipt draft claim binding payload; CLI preserves the public JSON output.
+
+Validation evidence:
+`uv run pytest packages\chem_compute_campaign\tests\test_cli_dry_run_vertical_slice.py -q`; `uv run pytest packages\chem_compute_cli\tests\test_campaign_dry_run_cli.py -q`.
+
+Remaining risk:
+Future generalized claim schemas, claim stores, claim-review workflows, policy engines, durable evidence packets, accepted/external release, JSON Schema/YAML support, persistent campaign state, live provider planning, plugin capability probing, real compute, durable orchestration, and knowledge-store integration require separate tasks and reuse review.
+```
