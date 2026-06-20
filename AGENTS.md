@@ -101,6 +101,19 @@ During implementation, default validation is narrow: touched tests, affected pac
 
 Ledger entries must stay concise. `TASK_LOG` should be a short summary with selected reuse path, validation, and remaining risk; `PR_LEDGER` should stay one row; `TEST_EVIDENCE` should record actual commands and results only. Update `OSS_REUSE_LEDGER`, `LEGACY_REUSE_LEDGER`, `COMPONENT_REGISTRY`, `INTERFACE_REGISTRY`, `SOURCE_REGISTRY`, and compute registries only when the task actually changes or compares those areas.
 
+### Controlled Self-Evolution
+
+After each completed task, Codex must perform a short process delta:
+
+```text
+Process delta:
+- slow point:
+- repeated work:
+- reusable automation:
+- proposed rule/script change:
+- apply now: yes/no
+```
+
 ## Duplication ban
 
 If adding code that resembles any of the following, stop and use or extend `chem_compute_core` instead. If similar code exists in a legacy repository, extract only the useful behavior and record the reuse; do not copy the old framework:
