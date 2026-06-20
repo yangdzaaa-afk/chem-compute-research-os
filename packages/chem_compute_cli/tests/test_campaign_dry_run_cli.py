@@ -11,6 +11,67 @@ def _ref(ref_id: str, ref_type: str) -> dict[str, str]:
     return {"id": ref_id, "type": ref_type}
 
 
+def _crossref_provider() -> dict[str, object]:
+    return {
+        "provider_id": "provider.crossref",
+        "name": "Crossref",
+        "kind": "literature_metadata",
+        "base_url": "https://api.crossref.org",
+        "capabilities": [
+            {
+                "capability_id": "crossref.works.search",
+                "kind": "literature_search",
+                "description": "Preview Crossref works metadata search requests.",
+                "input_contract_ref": None,
+                "output_contract_ref": None,
+                "dry_run_supported": True,
+            },
+            {
+                "capability_id": "crossref.works.citation-metadata",
+                "kind": "citation_metadata",
+                "description": "Preview Crossref citation metadata retrieval requests.",
+                "input_contract_ref": None,
+                "output_contract_ref": None,
+                "dry_run_supported": True,
+            },
+        ],
+        "auth_scheme": "optional_api_key",
+        "secret_refs": [
+            {
+                "secret_id": "secret.crossref.mailto",
+                "env_var": "CHEM_COMPUTE_CROSSREF_MAILTO",
+                "scope": "local_dev",
+                "description": "Optional contact email reference for Crossref polite pool requests.",
+                "secret_manager_ref": None,
+            }
+        ],
+        "license_note": "Crossref metadata and API terms must be checked before production ingestion.",
+        "rate_limit_note": "Use Crossref polite pool guidance when live requests are enabled.",
+        "terms_url": "https://www.crossref.org/documentation/retrieve-metadata/rest-api/",
+        "docs_url": "https://www.crossref.org/documentation/retrieve-metadata/rest-api/",
+        "selected_option": "official REST API dry-run adapter",
+        "selection_reason": (
+            "Crossref official REST API is the canonical metadata source; a small dry-run "
+            "adapter avoids adding a dependency before live network ingestion exists."
+        ),
+        "legacy_source_refs": [],
+        "oss_alternative_refs": [],
+        "metadata": {"mode": "dry_run_only", "live_network_enabled": False},
+    }
+
+
+def _assert_crossref_provider_metadata(payload: dict[str, object]) -> None:
+    literature = payload["literature"]
+    assert isinstance(literature, dict)
+    assert literature["provider_id"] == "provider.crossref"
+    assert literature["provider"] == _crossref_provider()
+    provider = literature["provider"]
+    assert isinstance(provider, dict)
+    secret_refs = provider["secret_refs"]
+    assert isinstance(secret_refs, list)
+    assert "secret_value" not in secret_refs[0]
+
+
 def _knowledge_node(
     node_id: str,
     node_type: str,
@@ -346,7 +407,7 @@ def test_campaign_dry_run_cli_emits_machine_readable_dry_run_receipt(tmp_path: P
         "id": "hypothesis.cli.alpha",
         "text": "Candidate alpha may improve a dry-run objective.",
     }
-    assert payload["literature"]["provider_id"] == "provider.crossref"
+    _assert_crossref_provider_metadata(payload)
     assert payload["literature"]["request"]["method"] == "GET"
     assert payload["literature"]["request"]["redacted"] is True
     assert payload["workflow"]["node_ids"] == [
@@ -496,6 +557,7 @@ def test_campaign_dry_run_cli_emits_receipt_from_spec_file(tmp_path: Path) -> No
     payload = json.loads(result.output)
     assert payload["schema_version"] == "chem_compute.cli.campaign_dry_run.v1"
     assert payload["campaign_id"] == "campaign.example.plan.alpha"
+    _assert_crossref_provider_metadata(payload)
     assert payload["workflow"]["nodes"][-1] == {
         "node_id": "claim_review",
         "ref": {
@@ -619,7 +681,7 @@ def test_campaign_dry_run_cli_emits_receipt_from_inline_spec(tmp_path: Path) -> 
         "id": "hypothesis.cli.inline.alpha",
         "text": "Candidate alpha may improve inline dry-run receipt wiring.",
     }
-    assert payload["literature"]["provider_id"] == "provider.crossref"
+    _assert_crossref_provider_metadata(payload)
     assert payload["literature"]["request"]["params"]["rows"] == "3"
     assert payload["workflow"]["nodes"][1] == {
         "node_id": "render_engine_inputs",

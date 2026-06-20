@@ -14,8 +14,11 @@ from chem_compute_core.contracts import (
     EngineFamily,
     GateResult,
     ProvenanceEvent,
+    ProviderCapability,
     Quantity,
     RunObservation,
+    SecretRef,
+    SourceProvider,
 )
 from chem_compute_core.noop_runner import ComputeRunRegistryEntry, NoOpRunner
 from chem_compute_core.plugin import PluginRegistry
@@ -91,6 +94,7 @@ def build_campaign_dry_run_cli_payload(
         },
         "literature": {
             "provider_id": literature.provider.provider_id,
+            "provider": _source_provider_payload(literature.provider),
             "evidence_id": literature.evidence.evidence_id,
             "request": {
                 "method": literature.request.method,
@@ -285,6 +289,50 @@ def _domain_ref_payload(ref: DomainRef) -> dict[str, str]:
     return {
         "id": str(ref.ref_id),
         "type": str(ref.ref_type),
+    }
+
+
+def _source_provider_payload(provider: SourceProvider) -> dict[str, object]:
+    return {
+        "provider_id": provider.provider_id,
+        "name": provider.name,
+        "kind": _string_value(provider.kind),
+        "base_url": provider.base_url,
+        "capabilities": [
+            _provider_capability_payload(capability) for capability in provider.capabilities
+        ],
+        "auth_scheme": _string_value(provider.auth_scheme),
+        "secret_refs": [_secret_ref_payload(secret_ref) for secret_ref in provider.secret_refs],
+        "license_note": provider.license_note,
+        "rate_limit_note": provider.rate_limit_note,
+        "terms_url": provider.terms_url,
+        "docs_url": provider.docs_url,
+        "selected_option": provider.selected_option,
+        "selection_reason": provider.selection_reason,
+        "legacy_source_refs": [_domain_ref_payload(ref) for ref in provider.legacy_source_refs],
+        "oss_alternative_refs": [_domain_ref_payload(ref) for ref in provider.oss_alternative_refs],
+        "metadata": dict(provider.metadata),
+    }
+
+
+def _provider_capability_payload(capability: ProviderCapability) -> dict[str, object]:
+    return {
+        "capability_id": capability.capability_id,
+        "kind": _string_value(capability.kind),
+        "description": capability.description,
+        "input_contract_ref": _optional_domain_ref_payload(capability.input_contract_ref),
+        "output_contract_ref": _optional_domain_ref_payload(capability.output_contract_ref),
+        "dry_run_supported": capability.dry_run_supported,
+    }
+
+
+def _secret_ref_payload(secret_ref: SecretRef) -> dict[str, object]:
+    return {
+        "secret_id": secret_ref.secret_id,
+        "env_var": secret_ref.env_var,
+        "scope": _string_value(secret_ref.scope),
+        "description": secret_ref.description,
+        "secret_manager_ref": _optional_domain_ref_payload(secret_ref.secret_manager_ref),
     }
 
 

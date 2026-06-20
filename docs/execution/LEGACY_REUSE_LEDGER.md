@@ -1147,3 +1147,41 @@ Validation evidence:
 Remaining risk:
 Future generalized gate schemas, validator registries, validation engines, evidence ledger stores, provenance stores, knowledge stores, graph databases, vector stores, durable evidence packets, accepted/external release, JSON Schema/YAML support, persistent campaign state, live provider planning, plugin capability probing, real compute, durable orchestration, and claim review require separate tasks and reuse review.
 ```
+
+## TASK-0048 Notes
+
+```text
+Legacy path:
+D:\SYSTEM\Desktop\codex-main\chemistry_programs\vasp_calculDFT\automation\literature\scholarly_query.py;
+D:\SYSTEM\Desktop\codex-main\chemistry_programs\gaussian_automation\src\gaussian_automation\shared\literature_sources.py;
+D:\SYSTEM\Desktop\codex-main\chemistry_programs\machine_learning\providers\literature\*;
+D:\SYSTEM\Desktop\codex-main\chemistry_programs\scripts\campaign.py;
+D:\SYSTEM\Desktop\codex-main\chemistry_programs\chemistry_campaign\schemas.py.
+
+Behavior reused:
+No production code was reused. Previously inspected legacy literature provider configuration, campaign schema, and dry-run manifest files remained rejected for this provider metadata receipt serialization task.
+
+Why it is valuable:
+The inspected files show prior project lessons around provider inventories, literature source metadata, dry-run manifests, and command-side workflow materialization, but they depend on old package paths and infrastructure that should not become the new source/provider receipt contract.
+
+Alternatives compared:
+Existing Chem Compute `SourceProvider`, `ProviderCapability`, and `SecretRef` contracts; Crossref official REST API docs; official Pydantic serialization references; OpenAPI security scheme concepts; Backstage catalog metadata concepts; and user-owned legacy provider/manifest materializers.
+
+Selected option and reason:
+Expose the existing Crossref dry-run `SourceProvider` under `literature.provider` using an explicit campaign-owned serializer that omits `SecretRef.secret_value`. This improves inspectability without adding live provider calls, source stores, source registry implementations, schema engines, secret-manager adapters, compatibility aliases, extra renderer calls, or legacy manifest paths.
+
+Rejected alternatives:
+Legacy provider registries, manifest writers, task graph materializers, status stores, JSON/YAML schema registries, live provider routing, source stores, generic model dump coupling for secret refs, and durable provider receipt exporters.
+
+Why old architecture was not reused:
+It depends on old package paths, manifest conventions, provider-routing layers, filesystem writes, and workflow/state/source infrastructure that would duplicate current core/campaign/CLI/literature boundaries.
+
+New package/component:
+`chem_compute_campaign` campaign dry-run literature provider metadata payload; CLI preserves the public JSON output.
+
+Validation evidence:
+`uv run pytest packages\chem_compute_campaign\tests\test_cli_dry_run_vertical_slice.py -q`; `uv run pytest packages\chem_compute_cli\tests\test_campaign_dry_run_cli.py -q`; `uv run pytest packages\chem_compute_lit\tests\test_crossref_dry_run_adapter.py -q`.
+
+Remaining risk:
+Future live provider calls, source registry implementation, source stores, provider JSON schemas, secret-manager adapters, knowledge-store ingestion, accepted/external release, JSON Schema/YAML support, persistent campaign state, live provider planning, plugin capability probing, real compute, durable orchestration, and claim review require separate tasks and reuse review.
+```

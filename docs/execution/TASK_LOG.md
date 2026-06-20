@@ -422,3 +422,12 @@
 - Real compute: no external compute
 - Validation: `uv run pytest packages\chem_compute_campaign\tests\test_cli_dry_run_vertical_slice.py -q` and `uv run pytest packages\chem_compute_cli\tests\test_campaign_dry_run_cli.py -q` failed during RED because `claim_support_gate` exposed only gate ID, status, and blockers, then passed after implementation; final verifier, full pytest, and pre-commit are recorded in TEST_EVIDENCE for this task.
 - Follow-up: Add separate registered tasks before generalized gate schemas, validator registries, validation engines, knowledge stores, graph databases, vector stores, claim stores, claim-review workflows, accepted/external claim release, live provider calls, persistent campaign state, runner submission beyond the local no-op path, real compute, or durable orchestration.
+
+## TASK-0048 Expose literature provider metadata in campaign dry-run receipts
+
+- Status: completed
+- Operator: assistant
+- Summary: Campaign dry-run receipts now expose the existing Crossref dry-run `SourceProvider` under `literature.provider`: provider ID, name, kind, base URL, capabilities, auth scheme, redacted secret refs, license/rate notes, terms/docs URLs, selected option, selection reason, legacy/OSS refs, and metadata. Argument-mode, inline-spec, and spec-file receipts preserve `literature.provider_id`, request preview, evidence ID, record count, safety flags, dry-run evidence ceilings, and draft-only claim release.
+- Real compute: no external compute
+- Validation: `uv run pytest packages\chem_compute_campaign\tests\test_cli_dry_run_vertical_slice.py -q` and `uv run pytest packages\chem_compute_cli\tests\test_campaign_dry_run_cli.py -q` failed during RED because `literature.provider` was missing, then passed after implementation; the Crossref adapter test also passed. Final verifier, full pytest, and pre-commit are recorded in TEST_EVIDENCE for this task.
+- Follow-up: Add separate registered tasks before live provider calls, source registry implementation, source stores, generalized provider JSON schemas, secret-manager adapters, knowledge-store ingestion, persistent campaign state, runner submission beyond the local no-op path, real compute, durable orchestration, accepted/external claim release, or claim-review workflows.

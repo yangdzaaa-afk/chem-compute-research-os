@@ -29,6 +29,55 @@ def _ref(ref_id: str, ref_type: str) -> dict[str, str]:
     return {"id": ref_id, "type": ref_type}
 
 
+def _crossref_provider() -> dict[str, object]:
+    return {
+        "provider_id": "provider.crossref",
+        "name": "Crossref",
+        "kind": "literature_metadata",
+        "base_url": "https://api.crossref.org",
+        "capabilities": [
+            {
+                "capability_id": "crossref.works.search",
+                "kind": "literature_search",
+                "description": "Preview Crossref works metadata search requests.",
+                "input_contract_ref": None,
+                "output_contract_ref": None,
+                "dry_run_supported": True,
+            },
+            {
+                "capability_id": "crossref.works.citation-metadata",
+                "kind": "citation_metadata",
+                "description": "Preview Crossref citation metadata retrieval requests.",
+                "input_contract_ref": None,
+                "output_contract_ref": None,
+                "dry_run_supported": True,
+            },
+        ],
+        "auth_scheme": "optional_api_key",
+        "secret_refs": [
+            {
+                "secret_id": "secret.crossref.mailto",
+                "env_var": "CHEM_COMPUTE_CROSSREF_MAILTO",
+                "scope": "local_dev",
+                "description": "Optional contact email reference for Crossref polite pool requests.",
+                "secret_manager_ref": None,
+            }
+        ],
+        "license_note": "Crossref metadata and API terms must be checked before production ingestion.",
+        "rate_limit_note": "Use Crossref polite pool guidance when live requests are enabled.",
+        "terms_url": "https://www.crossref.org/documentation/retrieve-metadata/rest-api/",
+        "docs_url": "https://www.crossref.org/documentation/retrieve-metadata/rest-api/",
+        "selected_option": "official REST API dry-run adapter",
+        "selection_reason": (
+            "Crossref official REST API is the canonical metadata source; a small dry-run "
+            "adapter avoids adding a dependency before live network ingestion exists."
+        ),
+        "legacy_source_refs": [],
+        "oss_alternative_refs": [],
+        "metadata": {"mode": "dry_run_only", "live_network_enabled": False},
+    }
+
+
 def _knowledge_node(
     node_id: str,
     node_type: str,
@@ -388,6 +437,8 @@ def test_campaign_cli_payload_wires_lit_run_evidence_claim_and_projection(tmp_pa
 
     assert payload["schema_version"] == "chem_compute.cli.campaign_dry_run.v1"
     assert payload["literature"]["provider_id"] == "provider.crossref"
+    assert payload["literature"]["provider"] == _crossref_provider()
+    assert "secret_value" not in payload["literature"]["provider"]["secret_refs"][0]
     assert payload["engine"] == {
         "engine_id": "vasp.default",
         "family": "vasp",
@@ -571,6 +622,9 @@ def test_campaign_cli_payload_from_spec_wires_end_to_end_receipt(tmp_path) -> No
     assert payload["schema_version"] == "chem_compute.cli.campaign_dry_run.v1"
     assert payload["campaign_id"] == "campaign.example.plan.alpha"
     assert payload["hypothesis"]["id"] == "hypothesis.example.plan.alpha"
+    assert payload["literature"]["provider_id"] == "provider.crossref"
+    assert payload["literature"]["provider"] == _crossref_provider()
+    assert "secret_value" not in payload["literature"]["provider"]["secret_refs"][0]
     assert payload["literature"]["request"]["params"]["query"] == "dry run oxide catalysis"
     assert payload["task"]["method_profile_id"] == "vasp.dry_run.skeleton.v1"
     assert payload["workflow"]["nodes"][0] == _workflow_node(

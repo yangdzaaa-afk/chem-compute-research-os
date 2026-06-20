@@ -94,6 +94,7 @@ This registry is the single source of truth for implementation sequencing, task 
 | TASK-0045 | Expose evidence descriptive metadata in campaign dry-run receipts | assistant | completed | P7 | campaign, CLI, evidence-governance | no external compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER, DUPLICATION_LEDGER, RISK_REGISTER | Exposed existing dry-run `EvidenceRecord` summary, extraction method, confidence, and metadata in campaign dry-run JSON without new evidence stores, schema engines, real compute, or claim release. |
 | TASK-0046 | Expose gate metric details in campaign dry-run receipts | assistant | completed | P7 | campaign, CLI, validation, evidence-governance | no external compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER, DUPLICATION_LEDGER, RISK_REGISTER | Exposed existing `GateResult.metrics` `Quantity` values in campaign dry-run validation and runner gate JSON without new validators, schema engines, stores, real compute, or claim release. |
 | TASK-0047 | Expose knowledge claim-support gate details in campaign dry-run receipts | assistant | completed | P7 | campaign, CLI, knowledge-flow, validation, evidence-governance | no external compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER, DUPLICATION_LEDGER, RISK_REGISTER | Exposed existing in-memory knowledge projection `claim_support_gate` as the full shared `GateResult` payload without new knowledge stores, validators, schema engines, real compute, or claim release. |
+| TASK-0048 | Expose literature provider metadata in campaign dry-run receipts | assistant | completed | P7 | campaign, CLI, literature, source-governance, evidence-governance | no external compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, SOURCE_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER, DUPLICATION_LEDGER, RISK_REGISTER | Exposed existing Crossref dry-run `SourceProvider` metadata under `literature.provider` without live provider calls, source stores, schema engines, secret values, real compute, or claim release. |
 
 ## Completed Baseline
 
@@ -1738,6 +1739,56 @@ Verification:
 Risk gate:
 
 - Stop if the slice requires a new knowledge store, graph database, vector store, claim store, claim-review workflow, policy engine, validator registry, validation engine, generalized schema engine, evidence ledger, provenance store, live provider calls, plugin renderer calls beyond existing dry-run registration, real compute, SSH, SLURM, runner submission beyond the existing local no-op runner, database/object-store/vector-store writes, queue consumers, persistent campaign state, accepted/external scientific claim eligibility, claim release, duplicated knowledge/claim/evidence/validation/artifact/provenance/workflow systems, direct engine imports in CLI, production imports from legacy/tools/tests/examples, or hard-coded secrets/hosts/accounts.
+
+### TASK-0048 Expose literature provider metadata in campaign dry-run receipts
+
+- `AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/04_PACKAGE_BOUNDARIES.md`
+- `docs/08_ARTIFACT_PROVENANCE_CONTRACT.md`
+- `docs/10_KNOWLEDGE_OS_CONTRACT.md`
+- `docs/12_VALIDATION_AND_GATE_CONTRACT.md`
+- `docs/13_CLI_CONTRACT.md`
+- `docs/15_TEST_AND_EVIDENCE_CONTRACT.md`
+- `docs/17_SECURITY_AND_SECRETS.md`
+- `docs/19_EXTERNAL_REFERENCE_SOURCES.md`
+- `docs/22_LEGACY_TOOL_REUSE_POLICY.md`
+- `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+- `docs/adr/ADR-0012-scientific-evidence-and-repair-governance.md`
+- `docs/adr/ADR-0013-provider-secret-source-registry.md`
+- `docs/execution/SOURCE_REGISTRY.md`
+- `docs/execution/COMPONENT_REGISTRY.md`
+- `docs/execution/INTERFACE_REGISTRY.md`
+- `docs/execution/LEGACY_REUSE_LEDGER.md`
+- `docs/execution/OSS_REUSE_LEDGER.md`
+- `packages/chem_compute_campaign/AGENTS.md`
+- `packages/chem_compute_cli/AGENTS.md`
+- `packages/chem_compute_core/AGENTS.md`
+- `packages/chem_compute_lit/AGENTS.md`
+
+Completion standard:
+
+- `chem-compute campaign dry-run` argument-mode, `--spec`, and `--spec-file` receipts expose existing Crossref dry-run `SourceProvider` details under `literature.provider`: provider ID, name, kind, base URL, capabilities, auth scheme, redacted secret refs without secret values, license note, rate-limit note, terms URL, docs URL, selected option, selection reason, and metadata.
+- Existing `literature.provider_id`, request method, request URL, request params, redaction flag, evidence ID, record count, dry-run safety payloads, draft-only claim release, and evidence ceilings remain unchanged except for adding `literature.provider`.
+- Campaign code remains the owner of receipt construction; CLI code remains a thin parser/serializer.
+- No live provider call, source registry implementation, source store, schema engine, secret value exposure, knowledge store, real compute, SSH, SLURM, database/object-store/vector-store write, queue consumer, persistent campaign state, accepted/external scientific claim eligibility, or claim release is added.
+- Current Chem Compute contracts, official/OSS provider metadata serialization alternatives, and legacy provider/manifest metadata alternatives are compared and recorded.
+
+Verification:
+
+- Campaign dry-run RED/GREEN test asserts `literature.provider` exposes the existing `SourceProvider` payload while preserving request preview and dry-run safety fields.
+- CLI dry-run tests assert the public command preserves literature provider metadata for argument-mode, `--spec`, and `--spec-file` receipts.
+- Existing Crossref adapter, campaign plan, validation, and dry-run tests remain green.
+- `uv run python tools\verify_repo_contracts.py`
+- `uv run pytest packages\chem_compute_campaign\tests\test_cli_dry_run_vertical_slice.py -q`
+- `uv run pytest packages\chem_compute_cli\tests\test_campaign_dry_run_cli.py -q`
+- `uv run pytest packages\chem_compute_lit\tests\test_crossref_dry_run_adapter.py -q`
+- `uv run pytest`
+- `uv run pre-commit run --all-files`
+
+Risk gate:
+
+- Stop if the slice requires a live provider call, source registry implementation, source store, schema engine, secret value exposure, knowledge store, graph database, vector store, claim store, claim-review workflow, policy engine, validator registry, validation engine, generalized evidence ledger, provenance store, plugin renderer calls beyond existing dry-run registration, real compute, SSH, SLURM, runner submission beyond the existing local no-op runner, database/object-store/vector-store writes, queue consumers, persistent campaign state, accepted/external scientific claim eligibility, claim release, duplicated source/provider/knowledge/evidence/validation/artifact/provenance/workflow systems, direct engine imports in CLI, production imports from legacy/tools/tests/examples, or hard-coded secrets/hosts/accounts.
 
 ### TASK-0023 Add CLI campaign spec inline validation dry-run
 
