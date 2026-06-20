@@ -35,11 +35,38 @@ def test_replay_oszicar_fixture_emits_parser_replay_contract() -> None:
     assert replay.parsed_result.data["schema_version"] == "vasp.oszicar.replay.v1"
     assert replay.parsed_result.data["ionic_step_count"] == 2
     assert replay.parsed_result.data["latest_free_energy_ev"] == -11.234567
+    assert replay.parsed_result.data["recent_completed_scf_iterations"] == [1, 1]
+    assert replay.parsed_result.data["latest_scf_iterations"] == 1
+    assert replay.parsed_result.data["latest_solver"] == "DAV"
+    assert replay.parsed_result.data["convergence_summary"] == {
+        "ionic_steps_completed": 2,
+        "latest_ionic_step": 2,
+        "latest_electronic_iterations": 1,
+        "latest_solver": "DAV",
+        "electronic_converged": True,
+        "ionic_converged": False,
+        "latest_delta_energy_ev": -1.0,
+    }
     assert replay.gate_result.status == GateStatus.PASS
+    assert (
+        replay.gate_result.message
+        == "OSZICAR fixture replay parsed ionic energy rows and convergence summary."
+    )
+    assert replay.gate_result.metrics["ionic_steps_completed"].value == 2
+    assert replay.gate_result.metrics["latest_electronic_iterations"].value == 1
     assert replay.provenance_event.kind == ProvenanceEventKind.RESULT_PARSED
     assert replay.evidence_record.level == EvidenceLevel.PARSER_REPLAY
     assert replay.evidence_record.claim_eligibility == ClaimEligibility.ENGINEERING_VALIDATION
     assert replay.evidence_record.artifact_refs[0].ref_id == "artifact.fixture.oszicar.minimal"
+    assert replay.evidence_record.metadata["convergence_summary"] == {
+        "ionic_steps_completed": 2,
+        "latest_ionic_step": 2,
+        "latest_electronic_iterations": 1,
+        "latest_solver": "DAV",
+        "electronic_converged": True,
+        "ionic_converged": False,
+        "latest_delta_energy_ev": -1.0,
+    }
     assert (
         replay.evidence_record.provenance_event_refs[0].ref_id == replay.provenance_event.event_id
     )

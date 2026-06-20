@@ -26,6 +26,7 @@ IONIC_SUMMARY_PATTERN = re.compile(
     rf"^\s*(\d+(?:\.\d+)?)\s+F=\s*({NUMBER_PATTERN})\s+E0=\s*({NUMBER_PATTERN})(?:\s+d\s*E\s*=\s*({NUMBER_PATTERN}))?",
     re.MULTILINE,
 )
+SCF_STEP_PATTERN = re.compile(rf"^\s*(DAV|RMM|CGA):\s*(\d+)\s+({NUMBER_PATTERN})", re.MULTILINE)
 
 
 @dataclass(frozen=True, slots=True)
@@ -56,11 +57,23 @@ def replay_oszicar_fixture(
         status=gate_status,
         severity=Severity.INFO if gate_status == GateStatus.PASS else Severity.HIGH,
         message=(
-            "OSZICAR fixture replay parsed ionic energy rows."
+            "OSZICAR fixture replay parsed ionic energy rows and convergence summary."
             if gate_status == GateStatus.PASS
             else "OSZICAR fixture replay found no ionic energy rows."
         ),
         evidence_refs=[f"evidence.parser_replay.{artifact.artifact_id}"],
+        metrics={
+            "ionic_steps_completed": {
+                "kind": "dimensionless",
+                "value": parsed_data["convergence_summary"]["ionic_steps_completed"],
+                "unit": "count",
+            },
+            "latest_electronic_iterations": {
+                "kind": "dimensionless",
+                "value": parsed_data["convergence_summary"]["latest_electronic_iterations"] or 0,
+                "unit": "count",
+            },
+        },
     )
     provenance = ProvenanceEvent(
         event_id=f"prov.parser_replay.{artifact.artifact_id}",
@@ -91,6 +104,7 @@ def replay_oszicar_fixture(
             "parser_id": OSZICAR_FIXTURE_REPLAY_PARSER_ID,
             "fixture_replay": True,
             "schema_version": OSZICAR_REPLAY_SCHEMA_VERSION,
+            "convergence_summary": parsed_data["convergence_summary"],
         },
     )
     return ParserFixtureReplay(
@@ -102,29 +116,61 @@ def replay_oszicar_fixture(
 
 
 def _parse_oszicar_text(text: str) -> dict[str, Any]:
-    ionic_steps: list[dict[str, float | int | None]] = []
-    for (
-        step_text,
-        free_energy_text,
-        energy_without_entropy_text,
-        delta_energy_text,
-    ) in IONIC_SUMMARY_PATTERN.findall(text or ""):
-        step = float(step_text)
+    ionic_steps: list[dict[str, float | int | str | None]] = []
+    current_scf_count = 0
+    current_solver: str | None = None
+    current_scf_iteration: int | None = None
+    for raw_line in (text or "").splitlines():
+        line = raw_line.rstrip()
+        scf_match = SCF_STEP_PATTERN.search(line)
+        if scf_match:
+            current_solver = scf_match.group(1)
+            current_scf_iteration = int(scf_match.group(2))
+            current_scf_count += 1
+            continue
+        ionic_match = IONIC_SUMMARY_PATTERN.search(line)
+        if not ionic_match:
+            continue
+        step = float(ionic_match.group(1))
         ionic_steps.append(
             {
                 "step": int(step) if step.is_integer() else step,
-                "free_energy_ev": float(free_energy_text),
-                "energy_without_entropy_ev": float(energy_without_entropy_text),
-                "delta_energy_ev": float(delta_energy_text) if delta_energy_text else None,
+                "free_energy_ev": float(ionic_match.group(2)),
+                "energy_without_entropy_ev": float(ionic_match.group(3)),
+                "delta_energy_ev": float(ionic_match.group(4)) if ionic_match.group(4) else None,
+                "scf_iterations": (
+                    max(current_scf_count, current_scf_iteration)
+                    if current_scf_iteration is not None
+                    else (current_scf_count or None)
+                ),
+                "solver": current_solver,
             }
         )
+        current_scf_count = 0
+        current_solver = None
+        current_scf_iteration = None
     latest = ionic_steps[-1] if ionic_steps else {}
+    convergence_summary = {
+        "ionic_steps_completed": len(ionic_steps),
+        "latest_ionic_step": latest.get("step"),
+        "latest_electronic_iterations": latest.get("scf_iterations"),
+        "latest_solver": latest.get("solver"),
+        "electronic_converged": latest.get("scf_iterations") is not None,
+        "ionic_converged": False,
+        "latest_delta_energy_ev": latest.get("delta_energy_ev"),
+    }
     return {
         "schema_version": OSZICAR_REPLAY_SCHEMA_VERSION,
         "ionic_steps": ionic_steps,
         "ionic_step_count": len(ionic_steps),
+        "recent_completed_scf_iterations": [
+            item["scf_iterations"] for item in ionic_steps if item.get("scf_iterations") is not None
+        ],
         "latest_ionic_step": latest.get("step"),
         "latest_free_energy_ev": latest.get("free_energy_ev"),
         "latest_energy_without_entropy_ev": latest.get("energy_without_entropy_ev"),
         "latest_delta_energy_ev": latest.get("delta_energy_ev"),
+        "latest_scf_iterations": latest.get("scf_iterations"),
+        "latest_solver": latest.get("solver"),
+        "convergence_summary": convergence_summary,
     }

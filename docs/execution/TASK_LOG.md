@@ -440,3 +440,12 @@
 - Real compute: no external compute
 - Validation: repository verifier and pre-commit are recorded in TEST_EVIDENCE.
 - Follow-up: Next implementation round should choose `TASK-0050` or another capability candidate, not a standalone receipt-field task.
+
+## TASK-0050 Extend VASP OSZICAR fixture replay with convergence summary
+
+- Status: completed
+- Operator: assistant
+- Summary: The existing VASP fixture replay parser now captures completed ionic-step SCF iteration counts, latest solver metadata, and a fixture-only convergence summary under `parsed_result.data["convergence_summary"]`. The parser-quality gate now reports convergence-summary metrics, and parser-replay evidence metadata preserves the summary while keeping engineering-validation-only ceilings and explicitly non-converged ionic status for fixture replay.
+- Real compute: no external compute
+- Validation: `uv run pytest packages/chem_compute_vasp/tests/test_fixture_replay.py -q` failed during RED because the replay payload lacked SCF iteration history and convergence summary fields, then passed after implementation. `uv run pytest packages/chem_compute_vasp -q` and `uv run python tools/verify_repo_contracts.py` passed; final full pytest and pre-commit are recorded in TEST_EVIDENCE for this task.
+- Follow-up: Next dependent slice should either bind parser replay evidence into campaign dry-run receipts (`TASK-0053`) or extend VASP dry-run rendering fixtures (`TASK-0051`) before attempting broader production-grade VASP parsing.

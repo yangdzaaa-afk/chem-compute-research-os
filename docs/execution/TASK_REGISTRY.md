@@ -105,7 +105,7 @@ This registry is the single source of truth for implementation sequencing, task 
 | TASK-0047 | Expose knowledge claim-support gate details in campaign dry-run receipts | assistant | completed | P7 | campaign, CLI, knowledge-flow, validation, evidence-governance | no external compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER, DUPLICATION_LEDGER, RISK_REGISTER | Exposed existing in-memory knowledge projection `claim_support_gate` as the full shared `GateResult` payload without new knowledge stores, validators, schema engines, real compute, or claim release. |
 | TASK-0048 | Expose literature provider metadata in campaign dry-run receipts | assistant | completed | P7 | campaign, CLI, literature, source-governance, evidence-governance | no external compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, SOURCE_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER, DUPLICATION_LEDGER, RISK_REGISTER | Exposed existing Crossref dry-run `SourceProvider` metadata under `literature.provider` without live provider calls, source stores, schema engines, secret values, real compute, or claim release. |
 | TASK-0049 | Shift task selection to capability-slice workflow | assistant | completed | P1 | repo-governance, execution-system | no | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, DECISION_LOG, RISK_REGISTER | Updated existing execution rules to prioritize real capability slices over standalone receipt-field or ledger-only tasks; no new workflow document. |
-| TASK-0050 | Extend VASP OSZICAR fixture replay with convergence summary | assistant | candidate | P7 | vasp, parser, evidence-governance | no external compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER, COMPONENT_REGISTRY, INTERFACE_REGISTRY, RISK_REGISTER | Real capability slice: parse fixture ionic/electronic convergence summary into a structured replay result, gate, evidence record, and dry-run observable test output. |
+| TASK-0050 | Extend VASP OSZICAR fixture replay with convergence summary | assistant | in_progress | P7 | vasp, parser, evidence-governance | no external compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER, COMPONENT_REGISTRY, INTERFACE_REGISTRY, RISK_REGISTER | Real capability slice: parse fixture ionic/electronic convergence summary into a structured replay result, gate, evidence record, and dry-run observable test output. |
 | TASK-0051 | Add VASP dry-run input renderer file manifest fixture | assistant | candidate | P7 | vasp, renderer, artifact-provenance | no external compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER, COMPONENT_REGISTRY, INTERFACE_REGISTRY, RISK_REGISTER | Real capability slice: render a no-write VASP input bundle manifest for POSCAR/INCAR/KPOINTS fixture content with method-profile traceability and artifact/evidence observability. |
 | TASK-0052 | Add fixture-backed Crossref record normalization summary | assistant | candidate | P7 | literature, provider, evidence-governance | no external compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, SOURCE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER, COMPONENT_REGISTRY, INTERFACE_REGISTRY, RISK_REGISTER | Real capability slice: normalize a small official/sample Crossref works fixture into source records, quality notes, request preview, evidence ceiling, and CLI/dry-run observable output without live network calls. |
 | TASK-0053 | Bind VASP parser replay evidence into campaign dry-run | assistant | candidate | P7 | campaign, vasp, evidence-governance | no external compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER, COMPONENT_REGISTRY, INTERFACE_REGISTRY, RISK_REGISTER | Real capability slice: campaign dry-run consumes parser replay evidence instead of only orchestration/no-op evidence, preserving draft-only claim release and no real compute. |
@@ -1831,6 +1831,44 @@ Verification:
 Risk gate:
 
 - Stop if the change weakens real-compute authorization, evidence ceilings, package boundaries, legacy/OSS comparison requirements, required ledgers, or repository verification.
+
+### TASK-0050 Extend VASP OSZICAR fixture replay with convergence summary
+
+- `AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/02_ARCHITECTURE_INVARIANTS.md`
+- `docs/04_PACKAGE_BOUNDARIES.md`
+- `docs/06_ENGINE_PLUGIN_CONTRACT.md`
+- `docs/11_SCIENTIFIC_WORKFLOW_CONTRACT.md`
+- `docs/12_VALIDATION_AND_GATE_CONTRACT.md`
+- `docs/22_LEGACY_TOOL_REUSE_POLICY.md`
+- `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+- `docs/execution/COMPONENT_REGISTRY.md`
+- `docs/execution/INTERFACE_REGISTRY.md`
+- `docs/execution/OSS_REUSE_LEDGER.md`
+- `docs/execution/LEGACY_REUSE_LEDGER.md`
+- `packages/chem_compute_vasp/AGENTS.md`
+
+Completion standard:
+
+- `chem_compute_vasp.replay_oszicar_fixture` parses fixture OSZICAR ionic-step rows and their preceding electronic-step traces into a structured convergence summary without adding any live VASP execution path.
+- The parsed result exposes observable convergence fields for fixture replay consumers, including completed ionic-step count, latest completed ionic-step SCF iteration count, recent electronic step counts, and an explicit convergence summary for the latest ionic step.
+- The fixture replay gate and parser-replay evidence metadata reflect the convergence summary while preserving parser-replay evidence ceilings and no-real-compute limits.
+- Existing `ParserFixtureReplay` ownership stays in `chem_compute_vasp`; no new core parser framework, validator registry, artifact store, provenance store, runner, CLI surface, real compute path, or campaign wiring is added in this task.
+- Current Chem Compute contracts, official/OSS OSZICAR parsing references, and legacy VASP parser behavior are compared and recorded.
+
+Verification:
+
+- VASP fixture replay RED/GREEN test asserts ionic/electronic convergence summary fields and parser-replay gate/evidence metadata on the existing converged fixture.
+- `uv run pytest packages/chem_compute_vasp/tests/test_fixture_replay.py -q`
+- `uv run pytest packages/chem_compute_vasp -q`
+- `uv run python tools/verify_repo_contracts.py`
+- `uv run pytest`
+- `uv run pre-commit run --all-files`
+
+Risk gate:
+
+- Stop if the slice requires live VASP execution, a generalized parser framework, a validator registry, a new evidence/provenance/artifact storage system, campaign dry-run integration, runner changes, secret handling, database/object-store/vector-store writes, queue consumers, accepted/external scientific claim support, or production imports from legacy/tools/tests/examples.
 
 ### TASK-0023 Add CLI campaign spec inline validation dry-run
 

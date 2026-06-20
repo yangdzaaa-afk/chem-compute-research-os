@@ -1185,3 +1185,37 @@ Validation evidence:
 Remaining risk:
 Future live provider calls, source registry implementation, source stores, provider JSON schemas, secret-manager adapters, knowledge-store ingestion, accepted/external release, JSON Schema/YAML support, persistent campaign state, live provider planning, plugin capability probing, real compute, durable orchestration, and claim review require separate tasks and reuse review.
 ```
+
+## TASK-0050 Notes
+
+```text
+Legacy path:
+D:\SYSTEM\Desktop\codex-main\chemistry_programs\vasp_calculDFT\automation\parsers\oszicar_parser.py.
+
+Behavior reused:
+No production code was reused. The legacy parser informed SCF iteration counting, solver tag extraction, and recent ionic-step summary shape for fixture replay convergence metadata.
+
+Why it is valuable:
+The inspected file captures prior project lessons around OSZICAR electronic-step counting, solver-family tagging, and completed-step summaries without requiring live VASP execution.
+
+Alternatives compared:
+Existing Chem Compute `ParserFixtureReplay`, `GateResult`, `EvidenceRecord`, and `Quantity` contracts; official VASP Wiki OSZICAR documentation; pymatgen `Oszicar` behavior references; user-owned legacy OSZICAR parser behavior; narrow internal fixture replay extension.
+
+Selected option and reason:
+Extend the existing Chem Compute fixture-only OSZICAR replay parser with a narrow convergence summary and gate metrics. This keeps the task within current package boundaries, preserves parser-replay evidence ceilings, and avoids importing legacy parser architecture or adding a new parser dependency for a small fixture-only slice.
+
+Rejected alternatives:
+Porting the full legacy progress parser, carrying over magnetic-moment and active-run tracking paths, adopting old parser/service architecture, adding live VASP parsing/execution, or introducing a generalized parser framework in this task.
+
+Why old architecture was not reused:
+The old parser lives inside a broader legacy parsing/reporting surface with old package paths and extra progress-analysis behavior that would expand scope beyond the fixture-only contract required here.
+
+New package/component:
+`chem_compute_vasp.fixture_replay` convergence summary fields and parser-quality gate metrics.
+
+Validation evidence:
+`uv run pytest packages/chem_compute_vasp/tests/test_fixture_replay.py -q`; `uv run pytest packages/chem_compute_vasp -q`; `uv run python tools/verify_repo_contracts.py`.
+
+Remaining risk:
+Future production-grade VASP parsing may still need a broader parser task to decide between pymatgen and additional legacy behavior references for non-fixture outputs.
+```
