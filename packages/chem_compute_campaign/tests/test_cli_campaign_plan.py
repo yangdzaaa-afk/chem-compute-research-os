@@ -99,5 +99,5 @@ def test_campaign_plan_payload_rejects_missing_required_json_spec_fields() -> No
     engine.pop("method_profile_id")
     spec["engine"] = engine
 
-    with pytest.raises(ValueError, match="engine.method_profile_id"):
+    with pytest.raises(ValueError, match=r"engine\.method_profile_id"):
         build_campaign_plan_cli_payload(spec)

@@ -71,14 +71,28 @@ def campaign_dry_run(
 
 
 @campaign_app.command("plan")
-def campaign_plan(spec: Annotated[str, typer.Option()]) -> None:
+def campaign_plan(
+    spec: Annotated[str | None, typer.Option()] = None,
+    spec_file: Annotated[Path | None, typer.Option()] = None,
+) -> None:
     """Emit a campaign plan from a JSON spec without side effects."""
+    if (spec is None) == (spec_file is None):
+        raise typer.BadParameter("provide exactly one of --spec or --spec-file")
+    spec_source = "--spec"
+    spec_text = spec
+    if spec_file is not None:
+        spec_source = "--spec-file"
+        try:
+            spec_text = spec_file.read_text(encoding="utf-8")
+        except OSError as exc:
+            raise typer.BadParameter(f"--spec-file could not be read: {exc}") from exc
+
     try:
-        raw_spec = json.loads(spec)
+        raw_spec = json.loads(spec_text or "")
     except json.JSONDecodeError as exc:
-        raise typer.BadParameter(f"--spec must be a JSON object: {exc.msg}") from exc
+        raise typer.BadParameter(f"{spec_source} must be a JSON object: {exc.msg}") from exc
     if not isinstance(raw_spec, Mapping):
-        raise typer.BadParameter("--spec must be a JSON object")
+        raise typer.BadParameter(f"{spec_source} must contain a JSON object")
 
     payload = build_campaign_plan_cli_payload(cast(Mapping[str, object], raw_spec))
     typer.echo(json.dumps(payload, indent=2, sort_keys=True))

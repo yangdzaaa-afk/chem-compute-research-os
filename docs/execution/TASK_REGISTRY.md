@@ -66,6 +66,7 @@ This registry is the single source of truth for implementation sequencing, task 
 | TASK-0017 | Add knowledge dry-run claim evidence projection | assistant | completed | P7 | knowledge-flow, evidence-governance | no external compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER, DUPLICATION_LEDGER, RISK_REGISTER | Added a knowledge-owned in-memory projection that binds a hypothesis, dry-run evidence, and draft claim using core contracts without creating a knowledge store or promoting scientific claims. |
 | TASK-0018 | Add CLI campaign dry-run vertical slice | assistant | completed | P7 | CLI, campaign, knowledge-flow, evidence-governance | no external compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER, DUPLICATION_LEDGER, RISK_REGISTER | Added user-runnable `chem-compute campaign dry-run` JSON output that delegates to campaign/knowledge/lit/core dry-run APIs without real compute or CLI-owned scientific logic. |
 | TASK-0019 | Add CLI campaign plan JSON-spec dry-run | assistant | completed | P7 | CLI, campaign, workflow-planning, evidence-governance | no external compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER, DUPLICATION_LEDGER, RISK_REGISTER | Added `chem-compute campaign plan --spec` and a campaign-owned JSON-spec planner that emits an inspectable dry-run plan without providers, plugin renderers, runners, storage, or claim release. |
+| TASK-0020 | Add CLI campaign plan spec-file dry-run | assistant | completed | P7 | CLI, campaign, workflow-planning, evidence-governance | no external compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER, DUPLICATION_LEDGER, RISK_REGISTER | Added `chem-compute campaign plan --spec-file` and a checked-in example spec so plan dry-runs are repeatable from files without providers, runners, storage, or real compute. |
 
 ## Completed Baseline
 
@@ -458,6 +459,45 @@ Verification:
 
 - Campaign plan helper unit tests with JSON-spec assertions.
 - CLI `campaign plan --spec` unit tests with JSON output assertions.
+- `uv run python tools/verify_repo_contracts.py`
+- `uv run pytest`
+- `uv run pre-commit run --all-files`
+
+Risk gate:
+
+- Stop if the slice requires real compute, SSH, SLURM, live provider calls, runner submission, database/object-store/vector-store writes, queue consumers, accepted/external scientific claim eligibility, duplicated workflow/spec engines, direct engine imports in CLI, production imports from legacy/tools/tests/examples, or hard-coded secrets/hosts/accounts.
+
+### TASK-0020 Add CLI campaign plan spec-file dry-run
+
+- `AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/04_PACKAGE_BOUNDARIES.md`
+- `docs/07_WORKFLOW_DAG_CONTRACT.md`
+- `docs/10_KNOWLEDGE_OS_CONTRACT.md`
+- `docs/12_VALIDATION_AND_GATE_CONTRACT.md`
+- `docs/13_CLI_CONTRACT.md`
+- `docs/15_TEST_AND_EVIDENCE_CONTRACT.md`
+- `docs/22_LEGACY_TOOL_REUSE_POLICY.md`
+- `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+- `docs/execution/COMPONENT_REGISTRY.md`
+- `docs/execution/INTERFACE_REGISTRY.md`
+- `docs/execution/LEGACY_REUSE_LEDGER.md`
+- `docs/execution/OSS_REUSE_LEDGER.md`
+- `packages/chem_compute_cli/AGENTS.md`
+- `packages/chem_compute_campaign/AGENTS.md`
+
+Completion standard:
+
+- `chem-compute campaign plan --spec-file <path>` emits the same machine-readable plan schema as `--spec <json>`.
+- CLI code reads a local JSON object file, delegates validation/planning to `chem_compute_campaign.build_campaign_plan_cli_payload`, and reports invalid JSON or non-object specs as CLI parameter errors.
+- A small checked-in example campaign plan spec is available for manual smoke use and does not contain secrets, hosts, accounts, paths, or scientific result claims.
+- The command performs no literature provider calls, plugin renderer calls, runner submission, real compute, SSH, SLURM, databases, object stores, vector stores, queues, or claim release.
+- Current Chem Compute contracts, OSS CLI/file parsing alternatives, and legacy file-based campaign CLI alternatives are compared and recorded.
+
+Verification:
+
+- CLI `campaign plan --spec-file` unit tests with JSON output assertions.
+- Example spec JSON parse/smoke test.
 - `uv run python tools/verify_repo_contracts.py`
 - `uv run pytest`
 - `uv run pre-commit run --all-files`

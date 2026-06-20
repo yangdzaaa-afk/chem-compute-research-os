@@ -1,10 +1,10 @@
 from __future__ import annotations
 
 import json
-
-from typer.testing import CliRunner
+from pathlib import Path
 
 from chem_compute_cli.main import app
+from typer.testing import CliRunner
 
 
 def test_campaign_plan_cli_emits_machine_readable_json_plan_from_spec() -> None:
@@ -62,5 +62,75 @@ def test_campaign_plan_cli_emits_machine_readable_json_plan_from_spec() -> None:
         "runner_submission": False,
         "external_compute": False,
         "persistent_writes": False,
+        "claim_release": "none",
+    }
+
+
+def test_campaign_plan_cli_emits_json_plan_from_spec_file(tmp_path: Path) -> None:
+    runner = CliRunner()
+    spec_file = tmp_path / "campaign_plan_spec.json"
+    spec_file.write_text(
+        json.dumps(
+            {
+                "schema_version": "chem_compute.campaign_plan_spec.v1",
+                "campaign_id": "campaign.cli.file.alpha",
+                "hypothesis": {
+                    "id": "hypothesis.cli.file.alpha",
+                    "text": "Candidate alpha may improve file-based plan selectivity.",
+                },
+                "literature_query": {
+                    "query": "dry run oxide catalysis",
+                    "provider_id": "provider.crossref",
+                    "rows": 5,
+                },
+                "engine": {
+                    "engine_id": "chem_compute_vasp.dry_run",
+                    "family": "vasp",
+                    "method_profile_id": "vasp.dry_run.skeleton.v1",
+                },
+                "task": {
+                    "task_id": "task.cli.file.vasp.alpha",
+                    "requested_properties": ["dry_run_input_wiring"],
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    result = runner.invoke(app, ["campaign", "plan", "--spec-file", str(spec_file)])
+
+    assert result.exit_code == 0, result.output
+    payload = json.loads(result.output)
+    assert payload["schema_version"] == "chem_compute.cli.campaign_plan.v1"
+    assert payload["campaign_id"] == "campaign.cli.file.alpha"
+    assert payload["task"]["task_id"] == "task.cli.file.vasp.alpha"
+    assert payload["safety"]["runner_submission"] is False
+
+
+def test_campaign_plan_cli_rejects_non_object_spec_file(tmp_path: Path) -> None:
+    runner = CliRunner()
+    spec_file = tmp_path / "campaign_plan_spec.json"
+    spec_file.write_text("[]", encoding="utf-8")
+
+    result = runner.invoke(app, ["campaign", "plan", "--spec-file", str(spec_file)])
+
+    assert result.exit_code == 2
+    assert "--spec-file must contain a JSON object" in result.output
+
+
+def test_campaign_plan_example_spec_is_runnable() -> None:
+    runner = CliRunner()
+    repo_root = Path(__file__).resolve().parents[3]
+    spec_file = repo_root / "examples" / "campaign_specs" / "dry_run_plan_alpha.json"
+
+    result = runner.invoke(app, ["campaign", "plan", "--spec-file", str(spec_file)])
+
+    assert result.exit_code == 0, result.output
+    payload = json.loads(result.output)
+    assert payload["schema_version"] == "chem_compute.cli.campaign_plan.v1"
+    assert payload["campaign_id"] == "campaign.example.plan.alpha"
+    assert payload["evidence"] == {
+        "level": "dry_run",
+        "claim_eligibility": "engineering_validation",
         "claim_release": "none",
     }

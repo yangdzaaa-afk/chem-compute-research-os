@@ -1,0 +1,24 @@
+{
+  "schema_version": "chem_compute.campaign_plan_spec.v1",
+  "campaign_id": "campaign.example.plan.alpha",
+  "hypothesis": {
+    "id": "hypothesis.example.plan.alpha",
+    "text": "Candidate alpha may improve dry-run selectivity in a planned VASP screening workflow."
+  },
+  "literature_query": {
+    "query": "dry run oxide catalysis",
+    "provider_id": "provider.crossref",
+    "rows": 5
+  },
+  "engine": {
+    "engine_id": "chem_compute_vasp.dry_run",
+    "family": "vasp",
+    "method_profile_id": "vasp.dry_run.skeleton.v1"
+  },
+  "task": {
+    "task_id": "task.example.plan.vasp.alpha",
+    "requested_properties": [
+      "dry_run_input_wiring"
+    ]
+  }
+}

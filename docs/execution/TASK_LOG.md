@@ -170,3 +170,12 @@
 - Real compute: no external compute
 - Validation: `uv run pytest packages\chem_compute_campaign\tests\test_cli_campaign_plan.py -q`; `uv run pytest packages\chem_compute_cli\tests\test_campaign_plan_cli.py -q`; `uv run pytest packages\chem_compute_campaign -q`; `uv run pytest packages\chem_compute_cli -q`; `uv run mypy`; `uv run python tools\verify_repo_contracts.py`; `uv run pytest`; `uv run pre-commit run --all-files` failed then fixed by Ruff hooks; `uv run pytest packages\chem_compute_cli\tests\test_campaign_plan_cli.py packages\chem_compute_campaign\tests\test_cli_campaign_plan.py packages\chem_compute_cli\tests\test_campaign_dry_run_cli.py packages\chem_compute_campaign\tests\test_cli_dry_run_vertical_slice.py -q`; `uv run mypy`; `uv run pre-commit run --all-files`
 - Follow-up: Add a separate registered task before accepting file-based campaign specs, live provider planning, plugin capability probing, runner submission, persistent campaign state, or claim-review workflows.
+
+## TASK-0020 Add CLI campaign plan spec-file dry-run
+
+- Status: completed
+- Operator: assistant
+- Summary: Added `chem-compute campaign plan --spec-file` as a file-backed variant of the campaign plan dry-run command and added `examples/campaign_specs/dry_run_plan_alpha.json` as a repeatable, checked-in example spec. The CLI reads a local JSON object, delegates to `chem_compute_campaign.build_campaign_plan_cli_payload`, and emits the same machine-readable plan schema as `--spec`.
+- Real compute: no external compute
+- Validation: `uv run pytest packages\chem_compute_cli\tests\test_campaign_plan_cli.py -q`; `uv run pytest packages\chem_compute_cli -q`; `uv run mypy`; `uv run python -m json.tool examples\campaign_specs\dry_run_plan_alpha.json`; `uv run python tools\verify_repo_contracts.py`; `uv run pytest`; `uv run pre-commit run --all-files`
+- Follow-up: Add a separate registered task before adding JSON schema files, YAML support, persistent campaign state, plugin capability probing, live provider planning, runner submission, or real compute.
