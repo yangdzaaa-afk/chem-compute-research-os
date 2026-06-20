@@ -22,6 +22,11 @@ def test_campaign_cli_payload_wires_lit_run_evidence_claim_and_projection(tmp_pa
 
     assert payload["schema_version"] == "chem_compute.cli.campaign_dry_run.v1"
     assert payload["literature"]["provider_id"] == "provider.crossref"
+    assert payload["engine"] == {
+        "engine_id": "vasp.default",
+        "family": "vasp",
+        "method_profile_id": "vasp.dry_run.skeleton.v1",
+    }
     assert payload["run"]["status"] == "succeeded"
     assert payload["evidence"]["level"] == "dry_run"
     assert payload["claim"]["state"] == "draft"

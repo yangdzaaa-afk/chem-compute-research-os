@@ -269,3 +269,12 @@
 - Real compute: no external compute
 - Validation: `uv run pytest packages\chem_compute_campaign\tests\test_cli_dry_run_vertical_slice.py -q` failed during RED because an explicit empty requested-property list was replaced by the argument-mode default, then passed after implementation; final verifier, full pytest, mypy, and pre-commit are recorded in TEST_EVIDENCE for this task.
 - Follow-up: Add separate registered tasks before generalized schema validation, richer requested-property semantics, live provider calls, persistent campaign state, runner submission, real compute, durable orchestration, or claim-review workflows.
+
+## TASK-0031 Expose engine metadata in campaign dry-run receipts
+
+- Status: completed
+- Operator: assistant
+- Summary: Campaign dry-run receipts now include an `engine` payload with the registered VASP dry-run engine ID, engine family, and method profile ID used to construct the dry-run `CalculationTask`. This keeps plan, validation, and receipt payloads aligned on inspectable engine metadata.
+- Real compute: no external compute
+- Validation: `uv run pytest packages\chem_compute_campaign\tests\test_cli_dry_run_vertical_slice.py -q` failed during RED because the receipt lacked an `engine` payload, then passed after implementation; final verifier, full pytest, mypy, and pre-commit are recorded in TEST_EVIDENCE for this task.
+- Follow-up: Add separate registered tasks before generalized schema validation, plugin discovery validation, live provider calls, persistent campaign state, runner submission, real compute, durable orchestration, or claim-review workflows.

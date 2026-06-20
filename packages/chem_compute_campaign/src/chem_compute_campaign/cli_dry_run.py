@@ -85,6 +85,11 @@ def build_campaign_dry_run_cli_payload(
             },
             "record_count": len(literature.records),
         },
+        "engine": {
+            "engine_id": engine.engine_id,
+            "family": engine.engine_family.value,
+            "method_profile_id": VASP_DRY_RUN_METHOD_PROFILE.profile_id,
+        },
         "workflow": {
             "graph_id": receipt.workflow_graph.graph_id,
             "node_ids": [node.node_id for node in receipt.workflow_graph.nodes],

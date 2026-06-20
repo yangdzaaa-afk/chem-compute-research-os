@@ -77,6 +77,7 @@ This registry is the single source of truth for implementation sequencing, task 
 | TASK-0028 | Propagate campaign spec literature rows into dry-run receipt | assistant | completed | P7 | campaign, CLI, literature, evidence-governance | no external compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER, DUPLICATION_LEDGER, RISK_REGISTER | Aligned dry-run receipt `--spec` / `--spec-file` Crossref request previews with the validated `literature_query.rows` value without live provider calls, stores, queues, or claim release. |
 | TASK-0029 | Require positive literature rows in campaign specs | assistant | completed | P7 | campaign, CLI, literature, evidence-governance | no external compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER, DUPLICATION_LEDGER, RISK_REGISTER | Tightened campaign-owned spec validation so `literature_query.rows` must be a positive integer before plan, validation, or dry-run receipt construction; no live provider calls, stores, queues, or claim release. |
 | TASK-0030 | Propagate campaign spec requested properties into dry-run receipts | assistant | completed | P7 | campaign, CLI, workflow-planning, evidence-governance | no external compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER, DUPLICATION_LEDGER, RISK_REGISTER | Aligned dry-run receipt `--spec` / `--spec-file` task payloads with the validated `task.requested_properties` list while preserving argument-mode default `dry_run_input_wiring`; no real compute, stores, queues, or claim release. |
+| TASK-0031 | Expose engine metadata in campaign dry-run receipts | assistant | completed | P7 | campaign, CLI, engine-plugin, evidence-governance | no external compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER, DUPLICATION_LEDGER, RISK_REGISTER | Added dry-run receipt engine metadata for the registered VASP dry-run plugin and method profile so plan, validate, and receipt outputs share inspectable engine identifiers; no real compute, stores, queues, or claim release. |
 
 ## Completed Baseline
 
@@ -915,6 +916,51 @@ Verification:
 Risk gate:
 
 - Stop if the slice requires live provider calls, generalized schema engines, provider aliases, real compute, SSH, SLURM, plugin renderer calls beyond existing dry-run registration, runner submission, database/object-store/vector-store writes, queue consumers, persistent campaign state, accepted/external scientific claim eligibility, duplicated workflow/source/provider systems, direct engine imports in CLI, production imports from legacy/tools/tests/examples, or hard-coded secrets/hosts/accounts.
+
+### TASK-0031 Expose engine metadata in campaign dry-run receipts
+
+- `AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/04_PACKAGE_BOUNDARIES.md`
+- `docs/06_ENGINE_PLUGIN_CONTRACT.md`
+- `docs/07_WORKFLOW_DAG_CONTRACT.md`
+- `docs/10_KNOWLEDGE_OS_CONTRACT.md`
+- `docs/11_SCIENTIFIC_WORKFLOW_CONTRACT.md`
+- `docs/12_VALIDATION_AND_GATE_CONTRACT.md`
+- `docs/13_CLI_CONTRACT.md`
+- `docs/14_REAL_COMPUTE_AUTHORIZATION.md`
+- `docs/15_TEST_AND_EVIDENCE_CONTRACT.md`
+- `docs/22_LEGACY_TOOL_REUSE_POLICY.md`
+- `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+- `docs/execution/COMPONENT_REGISTRY.md`
+- `docs/execution/INTERFACE_REGISTRY.md`
+- `docs/execution/LEGACY_REUSE_LEDGER.md`
+- `docs/execution/OSS_REUSE_LEDGER.md`
+- `packages/chem_compute_campaign/AGENTS.md`
+- `packages/chem_compute_cli/AGENTS.md`
+- `packages/chem_compute_core/AGENTS.md`
+- `packages/chem_compute_vasp/AGENTS.md`
+
+Completion standard:
+
+- `chem-compute campaign dry-run` argument-mode, `--spec`, and `--spec-file` receipts expose an `engine` payload with the registered engine ID, engine family, and method profile ID used to build the dry-run `CalculationTask`.
+- Spec-derived receipts keep the same canonical VASP dry-run engine ID and method profile already validated by the campaign spec parser.
+- Campaign code remains the owner of receipt construction; CLI code remains a thin parser/serializer.
+- No schema engine, engine alias layer, live provider call, plugin renderer call beyond existing dry-run registration, runner implementation, real compute, SSH, SLURM, database/object-store/vector-store write, queue consumer, persistent campaign state, or claim release is added.
+- Current Chem Compute contracts, OSS schema/workflow alternatives, and legacy manifest/schema alternatives are compared and recorded.
+
+Verification:
+
+- Campaign dry-run RED/GREEN test asserts engine metadata appears in the receipt payload.
+- Existing campaign plan, validation, and dry-run tests remain green.
+- `uv run python tools\verify_repo_contracts.py`
+- `uv run pytest packages\chem_compute_campaign\tests\test_cli_dry_run_vertical_slice.py -q`
+- `uv run pytest`
+- `uv run pre-commit run --all-files`
+
+Risk gate:
+
+- Stop if the slice requires accepting legacy engine IDs, engine aliases, generalized schema engines, live provider calls, plugin renderer calls beyond existing dry-run registration, real compute, SSH, SLURM, runner submission, database/object-store/vector-store writes, queue consumers, persistent campaign state, accepted/external scientific claim eligibility, duplicated workflow/plugin systems, direct engine imports in CLI, production imports from legacy/tools/tests/examples, or hard-coded secrets/hosts/accounts.
 
 ### TASK-0023 Add CLI campaign spec inline validation dry-run
 
