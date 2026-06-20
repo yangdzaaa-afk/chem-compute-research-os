@@ -395,3 +395,12 @@
 - Real compute: no external compute
 - Validation: `uv run pytest packages\chem_compute_campaign\tests\test_cli_dry_run_vertical_slice.py -q` and `uv run pytest packages\chem_compute_cli\tests\test_campaign_dry_run_cli.py -q` failed during RED because the knowledge projection payload lacked `nodes`, then passed after implementation; final verifier, full pytest, mypy, and pre-commit are recorded in TEST_EVIDENCE for this task.
 - Follow-up: Add separate registered tasks before generalized knowledge graph schemas, graph databases, vector stores, knowledge stores, claim stores, claim-review workflows, durable evidence packets, accepted/external claim release, live provider calls, persistent campaign state, runner submission beyond the local no-op path, real compute, or durable orchestration.
+
+## TASK-0045 Expose evidence descriptive metadata in campaign dry-run receipts
+
+- Status: completed
+- Operator: assistant
+- Summary: Campaign dry-run receipts now include existing `EvidenceRecord` descriptive fields in the `evidence` payload: summary, extraction method, confidence, and metadata. Argument-mode, inline-spec, and spec-file receipts preserve evidence refs, limitations, dry-run evidence ceilings, draft-only claim release, and the existing campaign-owned receipt construction boundary.
+- Real compute: no external compute
+- Validation: `uv run pytest packages\chem_compute_campaign\tests\test_cli_dry_run_vertical_slice.py -q` and `uv run pytest packages\chem_compute_cli\tests\test_campaign_dry_run_cli.py -q` failed during RED because the evidence payload lacked `summary`, then passed after implementation; final verifier, full pytest, and pre-commit are recorded in TEST_EVIDENCE for this task.
+- Follow-up: Add separate registered tasks before generalized evidence schemas, PROV/RO-Crate export, evidence ledger stores, provenance stores, durable evidence packets, accepted/external claim release, live provider calls, persistent campaign state, runner submission beyond the local no-op path, real compute, or durable orchestration.

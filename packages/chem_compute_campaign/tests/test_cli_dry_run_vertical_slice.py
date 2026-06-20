@@ -438,6 +438,22 @@ def test_campaign_cli_payload_wires_lit_run_evidence_claim_and_projection(tmp_pa
         "auth.cli.campaign.helper.alpha.dry_run",
     )
     assert payload["evidence"]["level"] == "dry_run"
+    assert payload["evidence"]["summary"] == (
+        "Campaign campaign.helper.alpha dry-run orchestrated task task.helper.vasp.alpha "
+        "through engine vasp.default and the local no-op runner."
+    )
+    assert payload["evidence"]["extraction_method"] == (
+        "chem_compute_campaign.dry_run_orchestration.v1"
+    )
+    assert payload["evidence"]["confidence"] == "engineering_validation_only"
+    assert payload["evidence"]["metadata"] == {
+        "campaign_id": "campaign.helper.alpha",
+        "hypothesis_id": "hypothesis.helper.alpha",
+        "hypothesis_text": "Candidate alpha may improve a dry-run objective.",
+        "task_id": "task.helper.vasp.alpha",
+        "engine_id": "vasp.default",
+        "run_id": "run.noop.task.helper.vasp.alpha.local.noop",
+    }
     assert payload["evidence"]["artifact_refs"] == [
         _ref("artifact.run.noop.task.helper.vasp.alpha.local.noop.noop_log", "artifact")
     ]

@@ -174,6 +174,10 @@ def build_campaign_dry_run_cli_payload(
             "evidence_id": receipt.evidence_record.evidence_id,
             "level": receipt.evidence_record.level.value,
             "claim_eligibility": receipt.evidence_record.claim_eligibility.value,
+            "summary": receipt.evidence_record.summary,
+            "extraction_method": receipt.evidence_record.extraction_method,
+            "confidence": receipt.evidence_record.confidence,
+            "metadata": dict(receipt.evidence_record.metadata),
             "artifact_refs": [
                 _domain_ref_payload(ref) for ref in receipt.evidence_record.artifact_refs
             ],

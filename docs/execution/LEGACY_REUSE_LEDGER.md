@@ -1039,3 +1039,39 @@ Validation evidence:
 Remaining risk:
 Future generalized knowledge graph schemas, graph analytics, JSON-LD/RDF export, graph databases, vector stores, claim stores, claim-review workflows, accepted/external release, JSON Schema/YAML support, persistent campaign state, live provider planning, plugin capability probing, real compute, durable orchestration, and knowledge-store integration require separate tasks and reuse review.
 ```
+
+## TASK-0045 Notes
+
+```text
+Legacy path:
+D:\SYSTEM\Desktop\codex-main\chemistry_programs\scripts\campaign.py;
+D:\SYSTEM\Desktop\codex-main\chemistry_programs\chemistry_campaign\schemas.py;
+D:\SYSTEM\Desktop\codex-main\chemistry_programs\gaussian_automation\src\gaussian_automation\compiler\manifest.py.
+
+Behavior reused:
+No production code was reused. Previously inspected legacy schema, manifest, claim/evidence, and workflow materialization files remained rejected for this evidence descriptive metadata serialization task.
+
+Why it is valuable:
+The inspected files show prior project lessons around dry-run manifests, evidence metadata, command-side workflow materialization, and execution traceability, but they depend on old package paths and infrastructure that should not become the new evidence receipt contract.
+
+Alternatives compared:
+Existing Chem Compute `EvidenceRecord`, official/OSS provenance and research-object serialization references including W3C PROV and RO-Crate, and user-owned legacy claim/manifest evidence materializers.
+
+Selected option and reason:
+Expose summary, extraction method, confidence, and metadata already present on the current dry-run `EvidenceRecord` in the campaign-owned receipt `evidence` payload. This improves inspectability without adding an evidence ledger store, provenance store, schema engine, knowledge store, compatibility aliases, extra renderer calls, or legacy manifest paths.
+
+Rejected alternatives:
+Legacy manifest writers, task graph materializers, status stores, JSON/YAML schema registries, evidence packet exporters, provenance stores, external PROV/RO-Crate exporters, and durable evidence receipt exporters.
+
+Why old architecture was not reused:
+It depends on old package paths, manifest conventions, filesystem writes, and workflow/state/evidence infrastructure that would duplicate current core/campaign/CLI boundaries.
+
+New package/component:
+`chem_compute_campaign` campaign dry-run receipt evidence descriptive metadata payload; CLI preserves the public JSON output.
+
+Validation evidence:
+`uv run pytest packages\chem_compute_campaign\tests\test_cli_dry_run_vertical_slice.py -q`; `uv run pytest packages\chem_compute_cli\tests\test_campaign_dry_run_cli.py -q`.
+
+Remaining risk:
+Future generalized evidence schemas, PROV/RO-Crate export, evidence ledger stores, provenance stores, durable evidence packets, accepted/external release, JSON Schema/YAML support, persistent campaign state, live provider planning, plugin capability probing, real compute, durable orchestration, and claim review require separate tasks and reuse review.
+```
