@@ -8,6 +8,7 @@ from typing import Any
 from chem_compute_core.contracts import (
     ArtifactReceipt,
     CalculationTask,
+    ClaimReleasePolicy,
     ComputeAuthorization,
     DomainRef,
     EngineFamily,
@@ -188,7 +189,7 @@ def build_campaign_dry_run_cli_payload(
             "claim_id": receipt.draft_claim.claim_id,
             "state": receipt.draft_claim.state.value,
             "text": receipt.draft_claim.text,
-            "release_policy_id": receipt.claim_release_policy.policy_id,
+            "release_policy": _claim_release_policy_payload(receipt.claim_release_policy),
         },
         "knowledge_projection": {
             "projection_id": projection.projection_id,
@@ -348,6 +349,19 @@ def _compute_run_registry_entry_payload(entry: ComputeRunRegistryEntry) -> dict[
         "artifact_ids": list(entry.artifact_ids),
         "notes": entry.notes,
         "markdown_row": entry.to_markdown_row(),
+    }
+
+
+def _claim_release_policy_payload(policy: ClaimReleasePolicy) -> dict[str, object]:
+    return {
+        "policy_id": policy.policy_id,
+        "version": policy.version,
+        "minimum_eligibility_by_state": {
+            state.value: eligibility.value
+            for state, eligibility in policy.minimum_eligibility_by_state.items()
+        },
+        "background_only_levels": sorted(level.value for level in policy.background_only_levels),
+        "engineering_only_levels": sorted(level.value for level in policy.engineering_only_levels),
     }
 
 

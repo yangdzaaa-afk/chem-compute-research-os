@@ -141,6 +141,27 @@ def _assert_run_registry_entry(
     assert isinstance(registry_entry["finished"], str)
 
 
+def _assert_claim_release_policy(payload: dict[str, object]) -> None:
+    claim_payload = payload["claim"]
+    assert isinstance(claim_payload, dict)
+    assert "release_policy_id" not in claim_payload
+    assert claim_payload["release_policy"] == {
+        "policy_id": "chem_compute.default_claim_release_policy",
+        "version": "0.1",
+        "minimum_eligibility_by_state": {
+            "draft": "background_only",
+            "internal_review": "internal_review",
+            "accepted": "accepted_claim",
+            "external_release": "external_release",
+            "rejected": "background_only",
+            "superseded": "background_only",
+            "needs_more_evidence": "background_only",
+        },
+        "background_only_levels": ["literature_background"],
+        "engineering_only_levels": ["dry_run", "fixture", "parser_replay", "remote_receipt"],
+    }
+
+
 def test_campaign_dry_run_cli_emits_machine_readable_dry_run_receipt(tmp_path: Path) -> None:
     runner = CliRunner()
 
@@ -270,6 +291,7 @@ def test_campaign_dry_run_cli_emits_machine_readable_dry_run_receipt(tmp_path: P
     ]
     assert payload["evidence"]["claim_eligibility"] == "engineering_validation"
     assert payload["claim"]["state"] == "draft"
+    _assert_claim_release_policy(payload)
     assert payload["knowledge_projection"]["claim_support_gate"]["status"] == "pass"
     assert payload["knowledge_projection"]["node_count"] == 5
     assert payload["knowledge_projection"]["edge_count"] == 4
@@ -357,8 +379,10 @@ def test_campaign_dry_run_cli_emits_receipt_from_spec_file(tmp_path: Path) -> No
     ]
     assert payload["evidence"]["claim_eligibility"] == "engineering_validation"
     assert payload["claim"]["state"] == "draft"
+    _assert_claim_release_policy(payload)
     assert payload["safety"]["external_compute"] is False
     assert payload["safety"]["network_provider_call"] is False
+    assert payload["safety"]["claim_release"] == "draft_only"
 
 
 def test_campaign_dry_run_cli_emits_receipt_from_inline_spec(tmp_path: Path) -> None:
@@ -442,8 +466,10 @@ def test_campaign_dry_run_cli_emits_receipt_from_inline_spec(tmp_path: Path) -> 
     assert payload["runner_gates"]["resource_budget"]["status"] == "pass"
     assert payload["evidence"]["claim_eligibility"] == "engineering_validation"
     assert payload["claim"]["state"] == "draft"
+    _assert_claim_release_policy(payload)
     assert payload["safety"]["external_compute"] is False
     assert payload["safety"]["network_provider_call"] is False
+    assert payload["safety"]["claim_release"] == "draft_only"
 
 
 def test_campaign_dry_run_cli_requires_exactly_one_spec_source(tmp_path: Path) -> None:

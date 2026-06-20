@@ -29,6 +29,7 @@ This ledger records every meaningful reuse, adaptation, rejection, or behavioral
 | LR-0021 | 2026-06-20 | `D:\SYSTEM\Desktop\codex-main\chemistry_programs\scripts\campaign.py`; `D:\SYSTEM\Desktop\codex-main\chemistry_programs\chemistry_campaign\schemas.py`; `D:\SYSTEM\Desktop\codex-main\chemistry_programs\gaussian_automation\src\gaussian_automation\compiler\manifest.py` | Legacy runner/manifest artifact receipt reporting behavior relevant to dry-run receipt run artifact payloads | C/E | `packages/chem_compute_campaign`; `docs/execution/DUPLICATION_LEDGER.md`; `docs/execution/RISK_REGISTER.md` | used as prior behavior/reference and rejection evidence only; no code copied; selected existing core `ArtifactReceipt` serialization over legacy manifest writers, artifact stores, provenance stores, and runner frameworks | campaign/CLI run-artifact-receipt RED/GREEN tests | old package imports, jsonschema/YAML schema registries, filesystem manifests, artifact/provenance stores, task graph materialization, status stores, remote/runtime coupling, runner frameworks, and compatibility alias bridges excluded | accepted | TASK-0039 |
 | LR-0022 | 2026-06-20 | `D:\SYSTEM\Desktop\codex-main\chemistry_programs\scripts\campaign.py`; `D:\SYSTEM\Desktop\codex-main\chemistry_programs\chemistry_campaign\schemas.py`; `D:\SYSTEM\Desktop\codex-main\chemistry_programs\gaussian_automation\src\gaussian_automation\compiler\manifest.py` | Legacy runner/manifest provenance event reporting behavior relevant to dry-run receipt run provenance event payloads | C/E | `packages/chem_compute_campaign`; `docs/execution/DUPLICATION_LEDGER.md`; `docs/execution/RISK_REGISTER.md` | used as prior behavior/reference and rejection evidence only; no code copied; selected existing core `ProvenanceEvent` serialization over legacy manifest writers, provenance stores, event buses, artifact stores, and runner frameworks | campaign/CLI run-provenance-event RED/GREEN tests | old package imports, jsonschema/YAML schema registries, filesystem manifests, provenance/event stores, artifact stores, task graph materialization, status stores, remote/runtime coupling, runner frameworks, and compatibility alias bridges excluded | accepted | TASK-0040 |
 | LR-0023 | 2026-06-20 | `D:\SYSTEM\Desktop\codex-main\chemistry_programs\scripts\campaign.py`; `D:\SYSTEM\Desktop\codex-main\chemistry_programs\chemistry_campaign\schemas.py`; `D:\SYSTEM\Desktop\codex-main\chemistry_programs\gaussian_automation\src\gaussian_automation\compiler\manifest.py` | Legacy runner/manifest compute-run registry row reporting behavior relevant to dry-run receipt registry-entry payloads | C/E | `packages/chem_compute_campaign`; `docs/execution/DUPLICATION_LEDGER.md`; `docs/execution/RISK_REGISTER.md` | used as prior behavior/reference and rejection evidence only; no code copied; selected existing core `ComputeRunRegistryEntry` serialization over legacy manifest writers, status stores, compute-run registries, and runner frameworks | campaign/CLI run-registry-entry RED/GREEN tests | old package imports, jsonschema/YAML schema registries, filesystem manifests, compute-run/status stores, task graph materialization, remote/runtime coupling, runner frameworks, and compatibility alias bridges excluded | accepted | TASK-0041 |
+| LR-0024 | 2026-06-20 | `D:\SYSTEM\Desktop\codex-main\chemistry_programs\scripts\campaign.py`; `D:\SYSTEM\Desktop\codex-main\chemistry_programs\chemistry_campaign\schemas.py`; `D:\SYSTEM\Desktop\codex-main\chemistry_programs\gaussian_automation\src\gaussian_automation\compiler\manifest.py` | Legacy claim/manifest policy materialization behavior relevant to dry-run receipt claim release policy payloads | C/E | `packages/chem_compute_campaign`; `docs/execution/DUPLICATION_LEDGER.md`; `docs/execution/RISK_REGISTER.md` | used as prior behavior/reference and rejection evidence only; no code copied; selected existing core `ClaimReleasePolicy` serialization over legacy manifest writers, schema registries, claim stores, policy workflows, and runner frameworks | campaign/CLI claim-release-policy RED/GREEN tests | old package imports, jsonschema/YAML schema registries, filesystem manifests, claim/policy stores, task graph materialization, status stores, remote/runtime coupling, runner frameworks, and compatibility alias bridges excluded | accepted | TASK-0042 |
 
 ## Class legend
 
@@ -929,4 +930,40 @@ Validation evidence:
 
 Remaining risk:
 Future generalized registry-entry schemas, compute-run registry stores, observability backends, runner profile administration, JSON Schema/YAML support, persistent campaign state, live provider planning, plugin capability probing, real compute, durable orchestration, and claim review require separate tasks and reuse review.
+```
+
+## TASK-0042 Notes
+
+```text
+Legacy path:
+D:\SYSTEM\Desktop\codex-main\chemistry_programs\scripts\campaign.py;
+D:\SYSTEM\Desktop\codex-main\chemistry_programs\chemistry_campaign\schemas.py;
+D:\SYSTEM\Desktop\codex-main\chemistry_programs\gaussian_automation\src\gaussian_automation\compiler\manifest.py.
+
+Behavior reused:
+No production code was reused. Previously inspected legacy schema, manifest, claim policy, and workflow materialization files remained rejected for this claim release policy detail serialization task.
+
+Why it is valuable:
+The inspected files show prior project lessons around dry-run manifests, claim/policy metadata, command-side workflow materialization, and execution traceability, but they depend on old package paths and infrastructure that should not become the new claim release policy receipt contract.
+
+Alternatives compared:
+Existing Chem Compute `ClaimReleasePolicy`, OSS/official policy and authorization engines including OPA, Casbin, and Cedar, and user-owned legacy claim/manifest policy materializers.
+
+Selected option and reason:
+Expose policy ID, version, minimum eligibility by claim state, background-only evidence levels, and engineering-only evidence levels already present on the current core `ClaimReleasePolicy` in the campaign-owned receipt `claim.release_policy` payload. This improves inspectability without adding a policy engine, claim-review workflow, schema engine, knowledge store, compatibility aliases, extra renderer calls, or legacy manifest paths.
+
+Rejected alternatives:
+Legacy claim stores, manifest writers, task graph materializers, status stores, JSON/YAML schema registries, policy engines, claim-review workflows, knowledge stores, external policy/authorization engines, and durable policy receipt exporters.
+
+Why old architecture was not reused:
+It depends on old package paths, manifest conventions, filesystem writes, and workflow/state/claim/policy infrastructure that would duplicate current core/campaign/CLI/knowledge boundaries.
+
+New package/component:
+`chem_compute_campaign` campaign dry-run receipt claim release policy payload; CLI preserves the public JSON output.
+
+Validation evidence:
+`uv run pytest packages\chem_compute_campaign\tests\test_cli_dry_run_vertical_slice.py -q`; `uv run pytest packages\chem_compute_cli\tests\test_campaign_dry_run_cli.py -q`.
+
+Remaining risk:
+Future generalized policy schemas, policy engines, claim-review workflows, durable evidence packets, accepted/external release, JSON Schema/YAML support, persistent campaign state, live provider planning, plugin capability probing, real compute, durable orchestration, and knowledge-store integration require separate tasks and reuse review.
 ```

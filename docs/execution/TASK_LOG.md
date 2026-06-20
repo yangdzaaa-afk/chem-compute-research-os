@@ -368,3 +368,12 @@
 - Real compute: no external compute
 - Validation: `uv run pytest packages\chem_compute_campaign\tests\test_cli_dry_run_vertical_slice.py -q` and `uv run pytest packages\chem_compute_cli\tests\test_campaign_dry_run_cli.py -q` failed during RED because `run.registry_entry` was still a string, then passed after implementation; final verifier, full pytest, mypy, and pre-commit are recorded in TEST_EVIDENCE for this task.
 - Follow-up: Add separate registered tasks before generalized compute-run registry schemas, persistent compute-run registry stores, durable receipt exporters, runner profile administration, live provider calls, persistent campaign state, runner submission beyond the local no-op path, real compute, durable orchestration, or claim-review workflows.
+
+## TASK-0042 Expose claim release policy details in campaign dry-run receipts
+
+- Status: completed
+- Operator: assistant
+- Summary: Campaign dry-run receipts now include a structured `claim.release_policy` payload from the existing core `ClaimReleasePolicy`: policy ID, version, minimum eligibility by claim state, background-only evidence levels, and engineering-only evidence levels. Argument-mode, inline-spec, and spec-file receipts preserve existing task, run, workflow, evidence, input bundle, validation gate, runner gate, and draft claim payloads while keeping `safety.claim_release` at `draft_only`.
+- Real compute: no external compute
+- Validation: `uv run pytest packages\chem_compute_campaign\tests\test_cli_dry_run_vertical_slice.py -q` and `uv run pytest packages\chem_compute_cli\tests\test_campaign_dry_run_cli.py -q` failed during RED because the claim payload still exposed only `release_policy_id`, then passed after implementation; final verifier, full pytest, mypy, and pre-commit are recorded in TEST_EVIDENCE for this task.
+- Follow-up: Add separate registered tasks before generalized policy schemas, policy engines, claim-review workflows, durable evidence packets, accepted/external claim release, knowledge-store integration, live provider calls, persistent campaign state, runner submission beyond the local no-op path, real compute, or durable orchestration.

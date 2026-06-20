@@ -198,6 +198,24 @@ def _assert_run_registry_entry(
     assert isinstance(registry_entry["finished"], str)
 
 
+def _claim_release_policy() -> dict[str, object]:
+    return {
+        "policy_id": "chem_compute.default_claim_release_policy",
+        "version": "0.1",
+        "minimum_eligibility_by_state": {
+            "draft": "background_only",
+            "internal_review": "internal_review",
+            "accepted": "accepted_claim",
+            "external_release": "external_release",
+            "rejected": "background_only",
+            "superseded": "background_only",
+            "needs_more_evidence": "background_only",
+        },
+        "background_only_levels": ["literature_background"],
+        "engineering_only_levels": ["dry_run", "fixture", "parser_replay", "remote_receipt"],
+    }
+
+
 def test_campaign_cli_payload_wires_lit_run_evidence_claim_and_projection(tmp_path) -> None:
     payload = build_campaign_dry_run_cli_payload(
         campaign_id="campaign.helper.alpha",
@@ -340,10 +358,13 @@ def test_campaign_cli_payload_wires_lit_run_evidence_claim_and_projection(tmp_pa
         ),
     ]
     assert payload["claim"]["state"] == "draft"
+    assert "release_policy_id" not in payload["claim"]
+    assert payload["claim"]["release_policy"] == _claim_release_policy()
     assert payload["knowledge_projection"]["claim_support_gate"]["status"] == "pass"
     assert payload["safety"]["external_compute"] is False
     assert payload["safety"]["network_provider_call"] is False
     assert payload["safety"]["persistent_writes"] is False
+    assert payload["safety"]["claim_release"] == "draft_only"
     assert list(tmp_path.iterdir()) == []
 
 
@@ -421,10 +442,13 @@ def test_campaign_cli_payload_from_spec_wires_end_to_end_receipt(tmp_path) -> No
         ),
     ]
     assert payload["claim"]["state"] == "draft"
+    assert "release_policy_id" not in payload["claim"]
+    assert payload["claim"]["release_policy"] == _claim_release_policy()
     assert payload["knowledge_projection"]["claim_support_gate"]["status"] == "pass"
     assert payload["safety"]["external_compute"] is False
     assert payload["safety"]["network_provider_call"] is False
     assert payload["safety"]["persistent_writes"] is False
+    assert payload["safety"]["claim_release"] == "draft_only"
     assert list(tmp_path.iterdir()) == []
 
 

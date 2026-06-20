@@ -88,6 +88,7 @@ This registry is the single source of truth for implementation sequencing, task 
 | TASK-0039 | Expose run artifact receipt details in campaign dry-run receipts | assistant | completed | P7 | campaign, CLI, runner, artifact-provenance, evidence-governance | no external compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER, DUPLICATION_LEDGER, RISK_REGISTER | Added dry-run receipt run artifact receipt details from existing no-op runner `ArtifactReceipt` values; no new artifact stores, provenance stores, runners, real compute, queues, or claim release. |
 | TASK-0040 | Expose run provenance event details in campaign dry-run receipts | assistant | completed | P7 | campaign, CLI, runner, artifact-provenance, observability, evidence-governance | no external compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER, DUPLICATION_LEDGER, RISK_REGISTER | Exposed existing no-op runner `ProvenanceEvent` details in campaign dry-run JSON; no provenance store, event bus, real compute, queues, or claim release. |
 | TASK-0041 | Expose compute run registry entry details in campaign dry-run receipts | assistant | completed | P7 | campaign, CLI, runner, observability, evidence-governance | no external compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER, DUPLICATION_LEDGER, RISK_REGISTER | Exposed existing no-op runner `ComputeRunRegistryEntry` details as structured `run.registry_entry` JSON while preserving `markdown_row`; no registry store, runner, real compute, queues, or claim release. |
+| TASK-0042 | Expose claim release policy details in campaign dry-run receipts | assistant | completed | P7 | campaign, CLI, evidence-governance, claim-release | no external compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER, DUPLICATION_LEDGER, RISK_REGISTER | Exposed existing dry-run `ClaimReleasePolicy` details as structured `claim.release_policy` JSON while preserving draft-only claim release; no policy engine, claim-review workflow, stores, real compute, queues, or external claim release. |
 
 ## Completed Baseline
 
@@ -1448,6 +1449,53 @@ Verification:
 Risk gate:
 
 - Stop if the slice requires a new compute-run registry store, runner, observability backend, event store, authorization system, validator registry, validation engine, generalized schema engine, live provider calls, plugin renderer calls beyond existing dry-run registration, real compute, SSH, SLURM, runner submission beyond the existing local no-op runner, database/object-store/vector-store writes, queue consumers, persistent campaign state, accepted/external scientific claim eligibility, duplicated runner/authorization/validation/artifact/provenance/workflow systems, direct engine imports in CLI, production imports from legacy/tools/tests/examples, or hard-coded secrets/hosts/accounts.
+
+### TASK-0042 Expose claim release policy details in campaign dry-run receipts
+
+- `AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/04_PACKAGE_BOUNDARIES.md`
+- `docs/07_WORKFLOW_DAG_CONTRACT.md`
+- `docs/08_ARTIFACT_PROVENANCE_CONTRACT.md`
+- `docs/10_KNOWLEDGE_OS_CONTRACT.md`
+- `docs/11_SCIENTIFIC_WORKFLOW_CONTRACT.md`
+- `docs/12_VALIDATION_AND_GATE_CONTRACT.md`
+- `docs/13_CLI_CONTRACT.md`
+- `docs/15_TEST_AND_EVIDENCE_CONTRACT.md`
+- `docs/22_LEGACY_TOOL_REUSE_POLICY.md`
+- `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+- `docs/adr/ADR-0012-scientific-evidence-and-repair-governance.md`
+- `docs/execution/COMPONENT_REGISTRY.md`
+- `docs/execution/INTERFACE_REGISTRY.md`
+- `docs/execution/LEGACY_REUSE_LEDGER.md`
+- `docs/execution/OSS_REUSE_LEDGER.md`
+- `packages/chem_compute_campaign/AGENTS.md`
+- `packages/chem_compute_cli/AGENTS.md`
+- `packages/chem_compute_core/AGENTS.md`
+
+Completion standard:
+
+- `chem-compute campaign dry-run` argument-mode, `--spec`, and `--spec-file` receipts expose existing `CampaignDryRunReceipt.claim_release_policy` details as a structured `claim.release_policy` payload: policy ID, version, minimum eligibility by state, background-only levels, and engineering-only levels.
+- Existing dry-run receipt task, run, workflow, evidence, input bundle, validation gate, runner gate, and claim payloads remain unchanged except for making `claim.release_policy` structured instead of exposing only `release_policy_id`.
+- The receipt continues to state draft-only claim release and dry-run evidence ceilings.
+- Campaign code remains the owner of receipt construction; CLI code remains a thin parser/serializer.
+- No new policy engine, claim-review workflow, validator registry, schema engine, knowledge store, live provider call, real compute, SSH, SLURM, database/object-store/vector-store write, queue consumer, persistent campaign state, accepted/external scientific claim eligibility, or claim release is added.
+- Current Chem Compute contracts, OSS/official policy-decision alternatives, and legacy claim/manifest policy alternatives are compared and recorded.
+
+Verification:
+
+- Campaign dry-run RED/GREEN test asserts structured claim release policy details appear in the receipt payload while preserving draft-only release.
+- CLI dry-run tests assert the public command preserves structured claim release policy details.
+- Existing campaign plan, validation, and dry-run tests remain green.
+- `uv run python tools\verify_repo_contracts.py`
+- `uv run pytest packages\chem_compute_campaign\tests\test_cli_dry_run_vertical_slice.py -q`
+- `uv run pytest packages\chem_compute_cli\tests\test_campaign_dry_run_cli.py -q`
+- `uv run pytest`
+- `uv run pre-commit run --all-files`
+
+Risk gate:
+
+- Stop if the slice requires a new policy engine, claim-review workflow, validator registry, validation engine, generalized schema engine, knowledge store, live provider calls, plugin renderer calls beyond existing dry-run registration, real compute, SSH, SLURM, runner submission beyond the existing local no-op runner, database/object-store/vector-store writes, queue consumers, persistent campaign state, accepted/external scientific claim eligibility, duplicated claim/evidence/validation/artifact/provenance/workflow systems, direct engine imports in CLI, production imports from legacy/tools/tests/examples, or hard-coded secrets/hosts/accounts.
 
 ### TASK-0023 Add CLI campaign spec inline validation dry-run
 
