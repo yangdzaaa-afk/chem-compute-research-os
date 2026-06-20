@@ -104,7 +104,7 @@ def test_campaign_dry_run_cli_emits_receipt_from_inline_spec(tmp_path: Path) -> 
         "literature_query": {
             "query": "dry run oxide catalysis",
             "provider_id": "provider.crossref",
-            "rows": 5,
+            "rows": 3,
         },
         "engine": {
             "engine_id": "vasp.default",
@@ -138,6 +138,7 @@ def test_campaign_dry_run_cli_emits_receipt_from_inline_spec(tmp_path: Path) -> 
         "text": "Candidate alpha may improve inline dry-run receipt wiring.",
     }
     assert payload["literature"]["provider_id"] == "provider.crossref"
+    assert payload["literature"]["request"]["params"]["rows"] == "3"
     assert payload["run"]["status"] == "succeeded"
     assert payload["evidence"]["claim_eligibility"] == "engineering_validation"
     assert payload["claim"]["state"] == "draft"

@@ -51,3 +51,14 @@ def test_campaign_cli_payload_from_spec_wires_end_to_end_receipt(tmp_path) -> No
     assert payload["safety"]["network_provider_call"] is False
     assert payload["safety"]["persistent_writes"] is False
     assert list(tmp_path.iterdir()) == []
+
+
+def test_campaign_cli_payload_from_spec_uses_literature_row_budget(tmp_path) -> None:
+    repo_root = Path(__file__).resolve().parents[3]
+    spec_file = repo_root / "examples" / "campaign_specs" / "dry_run_plan_alpha.json"
+    spec = json.loads(spec_file.read_text(encoding="utf-8"))
+    spec["literature_query"]["rows"] = 3
+
+    payload = build_campaign_dry_run_cli_payload_from_spec(spec, workdir=tmp_path)
+
+    assert payload["literature"]["request"]["params"]["rows"] == "3"

@@ -242,3 +242,12 @@
 - Real compute: no external compute
 - Validation: `uv run pytest packages\chem_compute_campaign\tests\test_cli_campaign_plan.py -q` failed during RED because `provider.openalex` was still accepted, then passed after implementation; `uv run pytest packages\chem_compute_cli\tests\test_campaign_plan_cli.py packages\chem_compute_cli\tests\test_campaign_dry_run_cli.py -q`; final verifier, full pytest, mypy, and pre-commit were run before commit.
 - Follow-up: Add separate registered tasks before generalized provider discovery validation, JSON Schema/YAML support, provider aliases, richer source quality gates, persistent campaign state, live provider calls, runner submission, real compute, durable orchestration, or claim-review workflows.
+
+## TASK-0028 Propagate campaign spec literature rows into dry-run receipt
+
+- Status: completed
+- Operator: assistant
+- Summary: Dry-run receipt construction from campaign specs now forwards the validated `literature_query.rows` value into the Crossref request preview, while argument-mode `campaign dry-run` keeps the existing default row count of `5`.
+- Real compute: no external compute
+- Validation: `uv run pytest packages\chem_compute_campaign\tests\test_cli_dry_run_vertical_slice.py -q` failed during RED because the receipt preview still emitted `rows=5`, then passed after implementation; `uv run pytest packages\chem_compute_campaign -q`; `uv run pytest packages\chem_compute_cli -q`; final verifier, full pytest, mypy, and pre-commit were run before commit.
+- Follow-up: Add separate registered tasks before generalized schema validation, provider discovery, live provider calls, richer source quality gates, persistent campaign state, runner submission, real compute, durable orchestration, or claim-review workflows.

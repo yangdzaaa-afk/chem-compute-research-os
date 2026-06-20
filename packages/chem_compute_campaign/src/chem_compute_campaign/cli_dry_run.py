@@ -23,10 +23,11 @@ def build_campaign_dry_run_cli_payload(
     hypothesis_text: str,
     claim_text: str,
     literature_query: str,
+    literature_rows: int = 5,
     task_id: str,
     workdir: Path,
 ) -> dict[str, Any]:
-    literature = CrossrefDryRunAdapter().search_works(query=literature_query, rows=5)
+    literature = CrossrefDryRunAdapter().search_works(query=literature_query, rows=literature_rows)
     engine = create_vasp_engine()
     registry = PluginRegistry()
     registry.register(engine)
@@ -154,6 +155,7 @@ def build_campaign_dry_run_cli_payload_from_spec(
         hypothesis_text=plan_spec.hypothesis_text,
         claim_text=f"Dry-run receipt for hypothesis {plan_spec.hypothesis_id}.",
         literature_query=plan_spec.literature_query.query,
+        literature_rows=plan_spec.literature_query.rows,
         task_id=plan_spec.task.task_id,
         workdir=workdir,
     )
