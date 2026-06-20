@@ -26,6 +26,17 @@ def _ref(ref_id: str, ref_type: str) -> dict[str, str]:
     return {"id": ref_id, "type": ref_type}
 
 
+def _run_observation(
+    run_id: str, status: str, message: str, observed_at: object
+) -> dict[str, object]:
+    return {
+        "run_id": run_id,
+        "status": status,
+        "observed_at": observed_at,
+        "message": message,
+    }
+
+
 def test_campaign_cli_payload_wires_lit_run_evidence_claim_and_projection(tmp_path) -> None:
     payload = build_campaign_dry_run_cli_payload(
         campaign_id="campaign.helper.alpha",
@@ -109,6 +120,20 @@ def test_campaign_cli_payload_wires_lit_run_evidence_claim_and_projection(tmp_pa
         ),
     ]
     assert payload["run"]["status"] == "succeeded"
+    assert payload["run"]["observations"]["submitted"] == _run_observation(
+        "run.noop.task.helper.vasp.alpha.local.noop",
+        "submitted",
+        "No-op run submitted to local in-memory runner.",
+        payload["run"]["observations"]["submitted"]["observed_at"],
+    )
+    assert isinstance(payload["run"]["observations"]["submitted"]["observed_at"], str)
+    assert payload["run"]["observations"]["completed"] == _run_observation(
+        "run.noop.task.helper.vasp.alpha.local.noop",
+        "succeeded",
+        "No-op run completed without external execution.",
+        payload["run"]["observations"]["completed"]["observed_at"],
+    )
+    assert isinstance(payload["run"]["observations"]["completed"]["observed_at"], str)
     assert payload["evidence"]["level"] == "dry_run"
     assert payload["evidence"]["artifact_refs"] == [
         _ref("artifact.run.noop.task.helper.vasp.alpha.local.noop.noop_log", "artifact")
@@ -160,6 +185,16 @@ def test_campaign_cli_payload_from_spec_wires_end_to_end_receipt(tmp_path) -> No
         ["update_knowledge"],
     )
     assert payload["run"]["status"] == "succeeded"
+    assert payload["run"]["observations"]["submitted"]["run_id"] == (
+        "run.noop.task.example.plan.vasp.alpha.local.noop"
+    )
+    assert payload["run"]["observations"]["submitted"]["status"] == "submitted"
+    assert isinstance(payload["run"]["observations"]["submitted"]["observed_at"], str)
+    assert payload["run"]["observations"]["completed"]["run_id"] == (
+        "run.noop.task.example.plan.vasp.alpha.local.noop"
+    )
+    assert payload["run"]["observations"]["completed"]["status"] == "succeeded"
+    assert isinstance(payload["run"]["observations"]["completed"]["observed_at"], str)
     assert payload["evidence"]["level"] == "dry_run"
     assert payload["evidence"]["artifact_refs"] == [
         _ref("artifact.run.noop.task.example.plan.vasp.alpha.local.noop.noop_log", "artifact")

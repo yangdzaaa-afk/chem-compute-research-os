@@ -11,6 +11,7 @@ from chem_compute_core.contracts import (
     DomainRef,
     EngineFamily,
     GateResult,
+    RunObservation,
 )
 from chem_compute_core.noop_runner import NoOpRunner
 from chem_compute_core.plugin import PluginRegistry
@@ -147,6 +148,10 @@ def build_campaign_dry_run_cli_payload(
             "run_id": receipt.run_receipt.handle.run_id,
             "runner_profile": receipt.run_receipt.handle.runner_profile_id,
             "status": _string_value(receipt.run_receipt.completed_observation.status),
+            "observations": {
+                "submitted": _run_observation_payload(receipt.run_receipt.submitted_observation),
+                "completed": _run_observation_payload(receipt.run_receipt.completed_observation),
+            },
             "registry_entry": receipt.run_receipt.registry_entry.to_markdown_row(),
         },
         "evidence": {
@@ -275,6 +280,15 @@ def _gate_result_payload(gate: GateResult) -> dict[str, object]:
         "evidence_refs": list(gate.evidence_refs),
         "blockers": list(gate.blockers),
         "recommendations": list(gate.recommendations),
+    }
+
+
+def _run_observation_payload(observation: RunObservation) -> dict[str, object]:
+    return {
+        "run_id": observation.run_id,
+        "status": _string_value(observation.status),
+        "observed_at": observation.observed_at.isoformat(),
+        "message": observation.message,
     }
 
 

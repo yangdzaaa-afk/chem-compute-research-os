@@ -11,6 +11,29 @@ def _ref(ref_id: str, ref_type: str) -> dict[str, str]:
     return {"id": ref_id, "type": ref_type}
 
 
+def _assert_run_observations(payload: dict[str, object], run_id: str) -> None:
+    run_payload = payload["run"]
+    assert isinstance(run_payload, dict)
+    observations = run_payload["observations"]
+    assert isinstance(observations, dict)
+    submitted = observations["submitted"]
+    completed = observations["completed"]
+    assert submitted == {
+        "run_id": run_id,
+        "status": "submitted",
+        "observed_at": submitted["observed_at"],
+        "message": "No-op run submitted to local in-memory runner.",
+    }
+    assert isinstance(submitted["observed_at"], str)
+    assert completed == {
+        "run_id": run_id,
+        "status": "succeeded",
+        "observed_at": completed["observed_at"],
+        "message": "No-op run completed without external execution.",
+    }
+    assert isinstance(completed["observed_at"], str)
+
+
 def test_campaign_dry_run_cli_emits_machine_readable_dry_run_receipt(tmp_path: Path) -> None:
     runner = CliRunner()
 
@@ -61,6 +84,7 @@ def test_campaign_dry_run_cli_emits_machine_readable_dry_run_receipt(tmp_path: P
     }
     assert payload["run"]["runner_profile"] == "local.noop"
     assert payload["run"]["status"] == "succeeded"
+    _assert_run_observations(payload, "run.noop.task.cli.vasp.alpha.local.noop")
     assert payload["task"]["method_profile_id"] == "vasp.dry_run.skeleton.v1"
     assert payload["input_bundle"] == {
         "task_id": "task.cli.vasp.alpha",
@@ -167,6 +191,7 @@ def test_campaign_dry_run_cli_emits_receipt_from_spec_file(tmp_path: Path) -> No
         "depends_on": ["update_knowledge"],
     }
     assert payload["run"]["status"] == "succeeded"
+    _assert_run_observations(payload, "run.noop.task.example.plan.vasp.alpha.local.noop")
     assert payload["task"]["method_profile_id"] == "vasp.dry_run.skeleton.v1"
     assert payload["input_bundle"]["task_id"] == "task.example.plan.vasp.alpha"
     assert payload["input_bundle"]["workdir"] == str(tmp_path.resolve())
@@ -256,6 +281,7 @@ def test_campaign_dry_run_cli_emits_receipt_from_inline_spec(tmp_path: Path) -> 
         "depends_on": ["hypothesis_refine"],
     }
     assert payload["run"]["status"] == "succeeded"
+    _assert_run_observations(payload, "run.noop.task.cli.inline.vasp.alpha.local.noop")
     assert payload["task"]["method_profile_id"] == "vasp.dry_run.skeleton.v1"
     assert payload["input_bundle"]["task_id"] == "task.cli.inline.vasp.alpha"
     assert payload["input_bundle"]["workdir"] == str(tmp_path.resolve())
