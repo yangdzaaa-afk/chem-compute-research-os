@@ -107,7 +107,7 @@ This registry is the single source of truth for implementation sequencing, task 
 | TASK-0049 | Shift task selection to capability-slice workflow | assistant | completed | P1 | repo-governance, execution-system | no | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, DECISION_LOG, RISK_REGISTER | Updated existing execution rules to prioritize real capability slices over standalone receipt-field or ledger-only tasks; no new workflow document. |
 | TASK-0050 | Extend VASP OSZICAR fixture replay with convergence summary | assistant | completed | P7 | vasp, parser, evidence-governance | no external compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER, COMPONENT_REGISTRY, INTERFACE_REGISTRY, RISK_REGISTER | Completed fixture ionic/electronic convergence summary in `INIT-0056`; registry status corrected so future rounds do not resume stale work. |
 | TASK-0051 | Add VASP dry-run input renderer file manifest fixture | assistant | candidate | P7 | vasp, renderer, artifact-provenance | no external compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER, COMPONENT_REGISTRY, INTERFACE_REGISTRY, RISK_REGISTER | Real capability slice: render a no-write VASP input bundle manifest for POSCAR/INCAR/KPOINTS fixture content with method-profile traceability and artifact/evidence observability. |
-| TASK-0052 | Add fixture-backed Crossref record normalization summary | assistant | candidate | P7 | literature, provider, evidence-governance | no external compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, SOURCE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER, COMPONENT_REGISTRY, INTERFACE_REGISTRY, RISK_REGISTER | Real capability slice: normalize a small official/sample Crossref works fixture into source records, quality notes, request preview, evidence ceiling, and CLI/dry-run observable output without live network calls. |
+| TASK-0052 | Add fixture-backed Crossref record normalization summary | assistant | completed | P7 | literature, provider, evidence-governance | no external compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, SOURCE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER, COMPONENT_REGISTRY, INTERFACE_REGISTRY, RISK_REGISTER | Completed in `INIT-0058`; dry-run literature receipts now expose fixture-backed normalized Crossref records, record summaries, and quality notes without live provider calls. |
 | TASK-0053 | Bind VASP parser replay evidence into campaign dry-run | assistant | candidate | P7 | campaign, vasp, evidence-governance | no external compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER, COMPONENT_REGISTRY, INTERFACE_REGISTRY, RISK_REGISTER | Real capability slice: campaign dry-run consumes parser replay evidence instead of only orchestration/no-op evidence, preserving draft-only claim release and no real compute. |
 | TASK-0057 | Adopt production-first execution defaults | assistant | completed | P1 | repo-governance, execution-system | authorized real validation allowed when isolated and logged | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, DECISION_LOG, RISK_REGISTER | Process-only update: Codex must prefer production libraries, official tools/docs, web-researched scientific semantics, and authorized idle-resource validation over hand-written substitutes; no product code changed. |
 
@@ -1870,6 +1870,49 @@ Verification:
 Risk gate:
 
 - Stop if the slice requires live VASP execution, a generalized parser framework, a validator registry, a new evidence/provenance/artifact storage system, campaign dry-run integration, runner changes, secret handling, database/object-store/vector-store writes, queue consumers, accepted/external scientific claim support, or production imports from legacy/tools/tests/examples.
+
+### TASK-0052 Add fixture-backed Crossref record normalization summary
+
+- `AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/10_KNOWLEDGE_OS_CONTRACT.md`
+- `docs/12_VALIDATION_AND_GATE_CONTRACT.md`
+- `docs/19_EXTERNAL_REFERENCE_SOURCES.md`
+- `docs/22_LEGACY_TOOL_REUSE_POLICY.md`
+- `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+- `docs/execution/SOURCE_REGISTRY.md`
+- `docs/execution/COMPONENT_REGISTRY.md`
+- `docs/execution/INTERFACE_REGISTRY.md`
+- `docs/execution/OSS_REUSE_LEDGER.md`
+- `docs/execution/LEGACY_REUSE_LEDGER.md`
+- `packages/chem_compute_lit/AGENTS.md`
+- `packages/chem_compute_campaign/AGENTS.md`
+- `packages/chem_compute_cli/AGENTS.md`
+
+Completion standard:
+
+- `chem_compute_lit.CrossrefDryRunAdapter.search_works()` returns fixture-backed normalized record summaries for a small Crossref works sample without any live network call or secret value.
+- The normalized output includes observable source record fields, quality notes, and a record-summary payload while preserving the existing request preview, provider metadata, `EvidenceLevel.DRY_RUN`, and `ClaimEligibility.ENGINEERING_VALIDATION`.
+- `chem-compute campaign dry-run` argument-mode, `--spec`, and `--spec-file` receipts expose the normalized literature records and quality notes under `literature` while preserving request preview, provider metadata, draft-only claim release, and no-network safety flags.
+- Existing package boundaries remain unchanged: `chem_compute_lit` owns fixture-backed provider normalization, `chem_compute_campaign` owns receipt construction, and `chem_compute_cli` remains a thin parser/serializer.
+- No live Crossref request, source registry implementation, persistent source store, schema engine, secret value exposure, knowledge-store write, real compute, SSH, SLURM, database/object-store/vector-store write, queue consumer, or accepted/external scientific claim release is added.
+- Current Chem Compute contracts, official/OSS Crossref client alternatives, and legacy provider/manifest alternatives are compared and recorded.
+
+Verification:
+
+- Crossref adapter RED/GREEN test asserts fixture-backed normalized records, quality notes, and dry-run evidence metadata.
+- Campaign dry-run RED/GREEN tests assert normalized literature records and quality notes appear in argument-mode and spec-derived receipts.
+- CLI dry-run tests assert the public command preserves normalized literature records and quality notes.
+- `uv run pytest packages\chem_compute_lit\tests\test_crossref_dry_run_adapter.py -q`
+- `uv run pytest packages\chem_compute_campaign\tests\test_cli_dry_run_vertical_slice.py -q`
+- `uv run pytest packages\chem_compute_cli\tests\test_campaign_dry_run_cli.py -q`
+- `uv run python tools\verify_repo_contracts.py`
+- `uv run pytest`
+- `uv run pre-commit run --all-files`
+
+Risk gate:
+
+- Stop if the slice requires a live provider call, source registry implementation, persistent source store, generalized schema engine, secret value exposure, knowledge-store write, claim-review workflow, policy engine, runner changes, plugin renderer changes, real compute, SSH, SLURM, database/object-store/vector-store writes, queue consumers, accepted/external scientific claim eligibility, duplicated source/provider/evidence infrastructure, direct engine imports in CLI, or production imports from legacy/tools/tests/examples.
 
 ### TASK-0057 Adopt production-first execution defaults
 

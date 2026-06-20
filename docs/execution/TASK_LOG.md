@@ -460,3 +460,12 @@
 - Research basis: VASP Wiki OSZICAR/output pages, pymatgen VASP I/O documentation, and ASE VASP calculator documentation confirm that scientific/program semantics should be grounded in official or maintained sources rather than guessed parser behavior.
 - Follow-up: Apply this rule on the next real capability task by choosing a production library or official tool path first, then wrapping it in a package-owned Chem Compute adapter with contract tests and evidence logging.
 - Process delta: slow point: conservative fixture-first reasoning delayed real capability work; repeated work: re-arguing dependency/cluster/API concerns instead of registering and testing them; reusable automation: future helper could check stale `in_progress` rows after completed PR ledgers; proposed rule/script change: production-first AGENTS rule added; apply now: yes.
+
+## TASK-0052 Add fixture-backed Crossref record normalization summary
+
+- Status: completed
+- Operator: assistant
+- Summary: The existing `chem_compute_lit.CrossrefDryRunAdapter` now emits fixture-backed normalized Crossref record summaries, record-count metadata, and quality notes while preserving the same request preview, provider metadata, `EvidenceLevel.DRY_RUN`, and `ClaimEligibility.ENGINEERING_VALIDATION`. Campaign dry-run payloads and the public CLI now expose these normalized records under `literature.records` plus `record_summary` and `quality_notes`, without adding live network calls, source-store writes, or claim-release changes.
+- Real compute: no external compute
+- Validation: `uv run pytest packages\\chem_compute_lit\\tests\\test_crossref_dry_run_adapter.py -q`, `uv run pytest packages\\chem_compute_campaign\\tests\\test_cli_dry_run_vertical_slice.py -q`, and `uv run pytest packages\\chem_compute_cli\\tests\\test_campaign_dry_run_cli.py -q` failed during RED because the dry-run adapter returned empty records and receipt payloads lacked normalized literature fields, then passed after implementation. Final verifier, full pytest, and pre-commit results are recorded in TEST_EVIDENCE.
+- Follow-up: The next adjacent literature slice can either replace the built-in fixture with checked-in fixture files or add source-quality-gate previews for the normalized records, but live retrieval and persistence should stay separate.

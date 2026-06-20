@@ -60,11 +60,57 @@ def _crossref_provider() -> dict[str, object]:
     }
 
 
+def _crossref_records() -> list[dict[str, object]]:
+    return [
+        {
+            "record_id": "crossref:10.1038/s41929-023-01008-0",
+            "doi": "10.1038/s41929-023-01008-0",
+            "title": "Electrochemical CO2 reduction with single-atom catalysts",
+            "container_title": "Nature Catalysis",
+            "published_year": 2023,
+            "author_count": 2,
+            "authors": ["Jane Q. Researcher", "Alex T. Chemist"],
+            "source_type": "journal-article",
+            "primary_evidence_candidate": True,
+            "quality_notes": [],
+        },
+        {
+            "record_id": "crossref:10.1021/example-editorial",
+            "doi": "10.1021/example-editorial",
+            "title": "Editorial: Perspectives on CO2 electrocatalysis",
+            "container_title": "ACS Energy Letters",
+            "published_year": 2022,
+            "author_count": 1,
+            "authors": ["Taylor Editor"],
+            "source_type": "editorial",
+            "primary_evidence_candidate": False,
+            "quality_notes": [
+                "Source type editorial is background-only and not primary claim evidence."
+            ],
+        },
+    ]
+
+
+def _crossref_quality_notes() -> list[str]:
+    return [
+        "Normalized 2 Crossref fixture records without a live provider call.",
+        "1 fixture record is marked background-only because its source type is editorial.",
+    ]
+
+
 def _assert_crossref_provider_metadata(payload: dict[str, object]) -> None:
     literature = payload["literature"]
     assert isinstance(literature, dict)
     assert literature["provider_id"] == "provider.crossref"
     assert literature["provider"] == _crossref_provider()
+    assert literature["records"] == _crossref_records()
+    assert literature["record_count"] == 2
+    assert literature["record_summary"] == {
+        "record_count": 2,
+        "primary_evidence_candidate_count": 1,
+        "background_only_record_count": 1,
+    }
+    assert literature["quality_notes"] == _crossref_quality_notes()
     provider = literature["provider"]
     assert isinstance(provider, dict)
     secret_refs = provider["secret_refs"]

@@ -102,7 +102,10 @@ def build_campaign_dry_run_cli_payload(
                 "params": dict(literature.request.params),
                 "redacted": literature.request.redacted,
             },
-            "record_count": len(literature.records),
+            "records": [dict(record) for record in literature.records],
+            "record_count": literature.record_count,
+            "record_summary": dict(literature.record_summary),
+            "quality_notes": list(literature.quality_notes),
         },
         "engine": {
             "engine_id": engine.engine_id,

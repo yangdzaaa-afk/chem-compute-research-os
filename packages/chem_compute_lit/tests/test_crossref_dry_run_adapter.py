@@ -34,7 +34,47 @@ def test_crossref_dry_run_adapter_emits_provider_metadata_and_non_claim_evidence
         == "dry-run.crossref.works.co2-reduction-catalyst.request"
     )
     assert "not a scientific result" in result.evidence.limitations[0].lower()
-    assert result.records == []
+    assert result.records == [
+        {
+            "record_id": "crossref:10.1038/s41929-023-01008-0",
+            "doi": "10.1038/s41929-023-01008-0",
+            "title": "Electrochemical CO2 reduction with single-atom catalysts",
+            "container_title": "Nature Catalysis",
+            "published_year": 2023,
+            "author_count": 2,
+            "authors": ["Jane Q. Researcher", "Alex T. Chemist"],
+            "source_type": "journal-article",
+            "primary_evidence_candidate": True,
+            "quality_notes": [],
+        },
+        {
+            "record_id": "crossref:10.1021/example-editorial",
+            "doi": "10.1021/example-editorial",
+            "title": "Editorial: Perspectives on CO2 electrocatalysis",
+            "container_title": "ACS Energy Letters",
+            "published_year": 2022,
+            "author_count": 1,
+            "authors": ["Taylor Editor"],
+            "source_type": "editorial",
+            "primary_evidence_candidate": False,
+            "quality_notes": [
+                "Source type editorial is background-only and not primary claim evidence."
+            ],
+        },
+    ]
+    assert result.record_count == 2
+    assert result.record_summary == {
+        "record_count": 2,
+        "primary_evidence_candidate_count": 1,
+        "background_only_record_count": 1,
+    }
+    assert result.quality_notes == [
+        "Normalized 2 Crossref fixture records without a live provider call.",
+        "1 fixture record is marked background-only because its source type is editorial.",
+    ]
+    assert result.evidence.metadata["record_count"] == 2
+    assert result.evidence.metadata["primary_evidence_candidate_count"] == 1
+    assert result.evidence.metadata["background_only_record_count"] == 1
 
 
 def test_crossref_dry_run_adapter_does_not_require_or_store_secret_values() -> None:

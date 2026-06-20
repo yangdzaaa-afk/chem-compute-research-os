@@ -35,6 +35,9 @@ class CrossrefDryRunResult:
     request: DryRunRequest
     evidence: EvidenceRecord
     records: list[dict[str, object]]
+    record_count: int
+    record_summary: dict[str, int]
+    quality_notes: list[str]
 
 
 class CrossrefDryRunAdapter:
@@ -47,6 +50,9 @@ class CrossrefDryRunAdapter:
     def search_works(self, *, query: str, rows: int = 5) -> CrossrefDryRunResult:
         rendered_query = query.strip()
         rendered_rows = str(int(rows))
+        records = _normalize_fixture_records(_CROSSREF_WORKS_FIXTURE[: int(rows)])
+        record_summary = _record_summary(records)
+        quality_notes = _quality_notes(record_summary)
         params = {
             "query": rendered_query,
             "rows": rendered_rows,
@@ -79,13 +85,21 @@ class CrossrefDryRunAdapter:
                 "query": rendered_query,
                 "rows": rendered_rows,
                 "dry_run": True,
+                "record_count": record_summary["record_count"],
+                "primary_evidence_candidate_count": record_summary[
+                    "primary_evidence_candidate_count"
+                ],
+                "background_only_record_count": record_summary["background_only_record_count"],
             },
         )
         return CrossrefDryRunResult(
             provider=self.provider,
             request=request,
             evidence=evidence,
-            records=[],
+            records=records,
+            record_count=record_summary["record_count"],
+            record_summary=record_summary,
+            quality_notes=quality_notes,
         )
 
 
@@ -135,3 +149,115 @@ def _crossref_provider(*, mailto_env_var: str) -> SourceProvider:
 def _slug(value: str) -> str:
     slug = re.sub(r"[^a-z0-9]+", "-", value.lower()).strip("-")
     return slug or "query"
+
+
+_CROSSREF_WORKS_FIXTURE: tuple[dict[str, object], ...] = (
+    {
+        "DOI": "10.1038/s41929-023-01008-0",
+        "title": ["Electrochemical CO2 reduction with single-atom catalysts"],
+        "container-title": ["Nature Catalysis"],
+        "type": "journal-article",
+        "published": {"date-parts": [[2023, 10, 1]]},
+        "author": [
+            {"given": "Jane Q.", "family": "Researcher"},
+            {"given": "Alex T.", "family": "Chemist"},
+        ],
+    },
+    {
+        "DOI": "10.1021/example-editorial",
+        "title": ["Editorial: Perspectives on CO2 electrocatalysis"],
+        "container-title": ["ACS Energy Letters"],
+        "type": "editorial",
+        "published": {"date-parts": [[2022, 6, 15]]},
+        "author": [{"given": "Taylor", "family": "Editor"}],
+    },
+)
+
+_BACKGROUND_ONLY_SOURCE_TYPES = {"editorial", "comment", "news", "news-item", "review"}
+
+
+def _normalize_fixture_records(records: list[dict[str, object]]) -> list[dict[str, object]]:
+    normalized_records: list[dict[str, object]] = []
+    for record in records:
+        doi = str(record["DOI"]).lower()
+        source_type = str(record.get("type", "unknown"))
+        quality_notes: list[str] = []
+        primary_evidence_candidate = source_type not in _BACKGROUND_ONLY_SOURCE_TYPES
+        if not primary_evidence_candidate:
+            quality_notes.append(
+                f"Source type {source_type} is background-only and not primary claim evidence."
+            )
+        normalized_records.append(
+            {
+                "record_id": f"crossref:{doi}",
+                "doi": doi,
+                "title": _first_string(record.get("title")),
+                "container_title": _first_string(record.get("container-title")),
+                "published_year": _published_year(record.get("published")),
+                "author_count": len(_authors(record.get("author"))),
+                "authors": _authors(record.get("author")),
+                "source_type": source_type,
+                "primary_evidence_candidate": primary_evidence_candidate,
+                "quality_notes": quality_notes,
+            }
+        )
+    return normalized_records
+
+
+def _record_summary(records: list[dict[str, object]]) -> dict[str, int]:
+    record_count = len(records)
+    primary_evidence_candidate_count = sum(
+        1 for record in records if bool(record["primary_evidence_candidate"])
+    )
+    background_only_record_count = record_count - primary_evidence_candidate_count
+    return {
+        "record_count": record_count,
+        "primary_evidence_candidate_count": primary_evidence_candidate_count,
+        "background_only_record_count": background_only_record_count,
+    }
+
+
+def _quality_notes(record_summary: dict[str, int]) -> list[str]:
+    return [
+        f"Normalized {record_summary['record_count']} Crossref fixture records without a live provider call.",
+        (
+            f"{record_summary['background_only_record_count']} fixture record is marked "
+            "background-only because its source type is editorial."
+        ),
+    ]
+
+
+def _first_string(value: object) -> str:
+    if isinstance(value, list) and value:
+        first = value[0]
+        if isinstance(first, str):
+            return first
+    return ""
+
+
+def _authors(value: object) -> list[str]:
+    if not isinstance(value, list):
+        return []
+    authors: list[str] = []
+    for item in value:
+        if not isinstance(item, dict):
+            continue
+        given = str(item.get("given", "")).strip()
+        family = str(item.get("family", "")).strip()
+        full_name = " ".join(part for part in (given, family) if part)
+        if full_name:
+            authors.append(full_name)
+    return authors
+
+
+def _published_year(value: object) -> int | None:
+    if not isinstance(value, dict):
+        return None
+    date_parts = value.get("date-parts")
+    if not isinstance(date_parts, list) or not date_parts:
+        return None
+    first = date_parts[0]
+    if not isinstance(first, list) or not first:
+        return None
+    year = first[0]
+    return int(year) if isinstance(year, int) else None

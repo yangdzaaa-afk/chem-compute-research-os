@@ -78,6 +78,44 @@ def _crossref_provider() -> dict[str, object]:
     }
 
 
+def _crossref_records() -> list[dict[str, object]]:
+    return [
+        {
+            "record_id": "crossref:10.1038/s41929-023-01008-0",
+            "doi": "10.1038/s41929-023-01008-0",
+            "title": "Electrochemical CO2 reduction with single-atom catalysts",
+            "container_title": "Nature Catalysis",
+            "published_year": 2023,
+            "author_count": 2,
+            "authors": ["Jane Q. Researcher", "Alex T. Chemist"],
+            "source_type": "journal-article",
+            "primary_evidence_candidate": True,
+            "quality_notes": [],
+        },
+        {
+            "record_id": "crossref:10.1021/example-editorial",
+            "doi": "10.1021/example-editorial",
+            "title": "Editorial: Perspectives on CO2 electrocatalysis",
+            "container_title": "ACS Energy Letters",
+            "published_year": 2022,
+            "author_count": 1,
+            "authors": ["Taylor Editor"],
+            "source_type": "editorial",
+            "primary_evidence_candidate": False,
+            "quality_notes": [
+                "Source type editorial is background-only and not primary claim evidence."
+            ],
+        },
+    ]
+
+
+def _crossref_quality_notes() -> list[str]:
+    return [
+        "Normalized 2 Crossref fixture records without a live provider call.",
+        "1 fixture record is marked background-only because its source type is editorial.",
+    ]
+
+
 def _knowledge_node(
     node_id: str,
     node_type: str,
@@ -439,6 +477,14 @@ def test_campaign_cli_payload_wires_lit_run_evidence_claim_and_projection(tmp_pa
     assert payload["literature"]["provider_id"] == "provider.crossref"
     assert payload["literature"]["provider"] == _crossref_provider()
     assert "secret_value" not in payload["literature"]["provider"]["secret_refs"][0]
+    assert payload["literature"]["records"] == _crossref_records()
+    assert payload["literature"]["record_count"] == 2
+    assert payload["literature"]["record_summary"] == {
+        "record_count": 2,
+        "primary_evidence_candidate_count": 1,
+        "background_only_record_count": 1,
+    }
+    assert payload["literature"]["quality_notes"] == _crossref_quality_notes()
     assert payload["engine"] == {
         "engine_id": "vasp.default",
         "family": "vasp",
@@ -626,6 +672,14 @@ def test_campaign_cli_payload_from_spec_wires_end_to_end_receipt(tmp_path) -> No
     assert payload["literature"]["provider"] == _crossref_provider()
     assert "secret_value" not in payload["literature"]["provider"]["secret_refs"][0]
     assert payload["literature"]["request"]["params"]["query"] == "dry run oxide catalysis"
+    assert payload["literature"]["records"] == _crossref_records()
+    assert payload["literature"]["record_count"] == 2
+    assert payload["literature"]["record_summary"] == {
+        "record_count": 2,
+        "primary_evidence_candidate_count": 1,
+        "background_only_record_count": 1,
+    }
+    assert payload["literature"]["quality_notes"] == _crossref_quality_notes()
     assert payload["task"]["method_profile_id"] == "vasp.dry_run.skeleton.v1"
     assert payload["workflow"]["nodes"][0] == _workflow_node(
         "hypothesis_refine", "hypothesis.example.plan.alpha", "hypothesis", []
