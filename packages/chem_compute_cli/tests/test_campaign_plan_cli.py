@@ -22,7 +22,7 @@ def test_campaign_plan_cli_emits_machine_readable_json_plan_from_spec() -> None:
             "rows": 5,
         },
         "engine": {
-            "engine_id": "chem_compute_vasp.dry_run",
+            "engine_id": "vasp.default",
             "family": "vasp",
             "method_profile_id": "vasp.dry_run.skeleton.v1",
         },
@@ -44,7 +44,7 @@ def test_campaign_plan_cli_emits_machine_readable_json_plan_from_spec() -> None:
     }
     assert payload["literature_query"]["query"] == "dry run oxide catalysis"
     assert payload["engine"] == {
-        "engine_id": "chem_compute_vasp.dry_run",
+        "engine_id": "vasp.default",
         "family": "vasp",
         "method_profile_id": "vasp.dry_run.skeleton.v1",
     }
@@ -84,7 +84,7 @@ def test_campaign_plan_cli_emits_json_plan_from_spec_file(tmp_path: Path) -> Non
                     "rows": 5,
                 },
                 "engine": {
-                    "engine_id": "chem_compute_vasp.dry_run",
+                    "engine_id": "vasp.default",
                     "family": "vasp",
                     "method_profile_id": "vasp.dry_run.skeleton.v1",
                 },
@@ -186,7 +186,7 @@ def test_validate_campaign_spec_cli_emits_validation_payload_from_inline_spec() 
             "rows": 3,
         },
         "engine": {
-            "engine_id": "chem_compute_vasp.dry_run",
+            "engine_id": "vasp.default",
             "family": "vasp",
             "method_profile_id": "vasp.dry_run.skeleton.v1",
         },

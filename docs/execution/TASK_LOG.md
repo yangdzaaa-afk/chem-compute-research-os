@@ -215,3 +215,12 @@
 - Real compute: no external compute
 - Validation: `uv run pytest packages\chem_compute_cli\tests\test_campaign_dry_run_cli.py -q` failed during RED because `--spec` was not recognized, then passed after implementation; `uv run pytest packages\chem_compute_cli -q`; `uv run pytest packages\chem_compute_campaign -q`; final verifier, full pytest, mypy, and pre-commit were run before commit.
 - Follow-up: Add separate registered tasks before JSON Schema/YAML support, richer validation gates, persistent campaign state, live provider planning, plugin capability probing, runner submission, real compute, durable orchestration, or claim-review workflows.
+
+## TASK-0025 Align campaign spec engine ID with VASP plugin registration
+
+- Status: completed
+- Operator: assistant
+- Summary: Aligned campaign plan and validation specs with the registered VASP dry-run plugin ID `vasp.default`. Campaign-owned spec parsing now rejects non-canonical VASP engine IDs, and campaign/CLI tests use the same engine ID accepted by dry-run receipt construction.
+- Real compute: no external compute
+- Validation: `uv run pytest packages\chem_compute_campaign\tests\test_cli_campaign_plan.py -q` failed during RED because `chem_compute_vasp.dry_run` was still accepted, then passed after implementation; `uv run pytest packages\chem_compute_cli\tests\test_campaign_plan_cli.py packages\chem_compute_cli\tests\test_campaign_dry_run_cli.py -q`; final verifier, full pytest, mypy, and pre-commit were run before commit.
+- Follow-up: Add separate registered tasks before JSON Schema/YAML support, engine alias migration bridges, richer validation gates, persistent campaign state, live provider planning, plugin capability probing, runner submission, real compute, durable orchestration, or claim-review workflows.

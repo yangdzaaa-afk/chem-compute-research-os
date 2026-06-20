@@ -487,3 +487,39 @@ Validation evidence:
 Remaining risk:
 Future JSON Schema validation, YAML support, schema registries, richer validation gates, persistent campaign state, live provider planning, plugin capability probing, real compute, durable orchestration, and claim review require separate tasks and reuse review.
 ```
+
+## TASK-0025 Notes
+
+```text
+Legacy path:
+D:\SYSTEM\Desktop\codex-main\chemistry_programs\scripts\campaign.py;
+D:\SYSTEM\Desktop\codex-main\chemistry_programs\chemistry_campaign\schemas.py;
+D:\SYSTEM\Desktop\codex-main\chemistry_programs\gaussian_automation\src\gaussian_automation\compiler\manifest.py.
+
+Behavior reused:
+No production code was reused. Previously inspected legacy schema/manifest files informed rejection of old engine identifiers, alias bridges, and manifest compatibility layers.
+
+Why it is valuable:
+The inspected files show prior project lessons around schema validation, dry-run manifests, and command-side workflow materialization, but they also demonstrate old identifiers and infrastructure that should not become the new contract.
+
+Alternatives compared:
+Existing Chem Compute campaign parser, registered VASP plugin ID `vasp.default`, Pydantic/JSON Schema validation layers, and user-owned legacy manifest/schema validators.
+
+Selected option and reason:
+Use the canonical registered VASP plugin ID in campaign specs and reject non-canonical IDs in the campaign-owned parser. This keeps plan, validation, and dry-run receipt paths aligned without adding a schema engine or compatibility alias.
+
+Rejected alternatives:
+Legacy engine IDs, engine alias bridges, legacy campaign schema registries, YAML loaders, Gaussian dry-run manifest validators, task graph materializers, status stores, and external schema dependencies.
+
+Why old architecture was not reused:
+It depends on old package paths, manifest conventions, filesystem writes, and workflow/state infrastructure that would duplicate current campaign/core/VASP plugin boundaries and preserve incompatible legacy identifiers.
+
+New package/component:
+`chem_compute_campaign` campaign spec engine ID validation; canonical `vasp.default` spec contract.
+
+Validation evidence:
+`uv run pytest packages\chem_compute_campaign\tests\test_cli_campaign_plan.py -q`; `uv run pytest packages\chem_compute_cli\tests\test_campaign_plan_cli.py packages\chem_compute_cli\tests\test_campaign_dry_run_cli.py -q`.
+
+Remaining risk:
+Future generalized plugin discovery validation, JSON Schema/YAML support, migration aliases, richer validation gates, persistent campaign state, live provider planning, plugin capability probing, real compute, durable orchestration, and claim review require separate tasks and reuse review.
+```

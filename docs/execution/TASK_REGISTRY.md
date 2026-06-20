@@ -71,6 +71,7 @@ This registry is the single source of truth for implementation sequencing, task 
 | TASK-0022 | Add CLI campaign spec validation dry-run | assistant | completed | P7 | CLI, campaign, workflow-planning, evidence-governance | no external compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER, DUPLICATION_LEDGER, RISK_REGISTER | Added `chem-compute validate campaign-spec --spec-file` so local campaign specs can be checked without provider calls, renderers, runners, stores, or claim release. |
 | TASK-0023 | Add CLI campaign spec inline validation dry-run | assistant | completed | P7 | CLI, campaign, workflow-planning, evidence-governance | no external compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER, DUPLICATION_LEDGER, RISK_REGISTER | Added `chem-compute validate campaign-spec --spec` so inline local campaign specs can be checked without provider calls, renderers, runners, stores, or claim release. |
 | TASK-0024 | Add CLI campaign dry-run inline spec receipt | assistant | completed | P7 | CLI, campaign, knowledge-flow, evidence-governance | no external compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER, DUPLICATION_LEDGER, RISK_REGISTER | Added `chem-compute campaign dry-run --spec` so inline local campaign specs can produce the existing end-to-end dry-run receipt without provider calls, real compute, stores, queues, or claim release. |
+| TASK-0025 | Align campaign spec engine ID with VASP plugin registration | assistant | completed | P7 | campaign, CLI, engine-plugin, evidence-governance | no external compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER, DUPLICATION_LEDGER, RISK_REGISTER | Aligned campaign plan and validation specs with the canonical registered VASP dry-run plugin ID `vasp.default`, so plan, validate, and dry-run receipts use one engine ID contract without aliases, providers, runners, stores, or claim release. |
 
 ## Completed Baseline
 
@@ -640,6 +641,48 @@ Verification:
 Risk gate:
 
 - Stop if the slice requires real compute, SSH, SLURM, live provider calls, plugin renderer calls beyond existing dry-run registration, database/object-store/vector-store writes, queue consumers, accepted/external scientific claim eligibility, a duplicated schema/workflow engine, a duplicated knowledge store, direct engine imports in CLI, production imports from legacy/tools/tests/examples, or hard-coded secrets/hosts/accounts.
+
+### TASK-0025 Align campaign spec engine ID with VASP plugin registration
+
+- `AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/04_PACKAGE_BOUNDARIES.md`
+- `docs/06_ENGINE_PLUGIN_CONTRACT.md`
+- `docs/07_WORKFLOW_DAG_CONTRACT.md`
+- `docs/11_SCIENTIFIC_WORKFLOW_CONTRACT.md`
+- `docs/12_VALIDATION_AND_GATE_CONTRACT.md`
+- `docs/13_CLI_CONTRACT.md`
+- `docs/15_TEST_AND_EVIDENCE_CONTRACT.md`
+- `docs/22_LEGACY_TOOL_REUSE_POLICY.md`
+- `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+- `docs/execution/COMPONENT_REGISTRY.md`
+- `docs/execution/INTERFACE_REGISTRY.md`
+- `docs/execution/LEGACY_REUSE_LEDGER.md`
+- `docs/execution/OSS_REUSE_LEDGER.md`
+- `packages/chem_compute_campaign/AGENTS.md`
+- `packages/chem_compute_cli/AGENTS.md`
+- `packages/chem_compute_vasp/AGENTS.md`
+- `packages/chem_compute_core/AGENTS.md`
+
+Completion standard:
+
+- Campaign plan and validation payload tests use the canonical registered VASP dry-run plugin ID `vasp.default`.
+- Campaign-owned spec validation rejects non-canonical VASP dry-run engine IDs before a spec can be treated as valid.
+- Existing dry-run receipt `--spec` / `--spec-file` behavior remains green with the same canonical engine ID.
+- No engine alias layer, legacy import bridge, new schema engine, live provider call, plugin renderer call, runner submission, real compute, SSH, SLURM, database/object-store/vector-store write, queue consumer, persistent campaign state, or claim release is added.
+- Current Chem Compute contracts, OSS schema/validation alternatives, and legacy manifest/schema alternatives are compared and recorded.
+
+Verification:
+
+- Campaign plan/validation unit tests with canonical engine ID and non-canonical rejection assertion.
+- CLI campaign plan, validation, and dry-run tests remain green.
+- `uv run python tools\verify_repo_contracts.py`
+- `uv run pytest`
+- `uv run pre-commit run --all-files`
+
+Risk gate:
+
+- Stop if the slice requires accepting legacy engine IDs, preserving incompatible import paths or CLIs, adding a compatibility alias/bridge, real compute, SSH, SLURM, live provider calls, plugin renderer calls, runner submission, database/object-store/vector-store writes, queue consumers, accepted/external scientific claim eligibility, duplicated schema/workflow engines, direct engine imports in CLI, production imports from legacy/tools/tests/examples, or hard-coded secrets/hosts/accounts.
 
 ### TASK-0023 Add CLI campaign spec inline validation dry-run
 

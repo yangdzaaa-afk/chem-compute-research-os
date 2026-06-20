@@ -22,7 +22,7 @@ def _plan_spec() -> dict[str, object]:
             "rows": 5,
         },
         "engine": {
-            "engine_id": "chem_compute_vasp.dry_run",
+            "engine_id": "vasp.default",
             "family": "vasp",
             "method_profile_id": "vasp.dry_run.skeleton.v1",
         },
@@ -48,7 +48,7 @@ def test_campaign_plan_payload_builds_inspectable_dry_run_plan_from_json_spec() 
         "rows": 5,
     }
     assert payload["engine"] == {
-        "engine_id": "chem_compute_vasp.dry_run",
+        "engine_id": "vasp.default",
         "family": "vasp",
         "method_profile_id": "vasp.dry_run.skeleton.v1",
     }
@@ -120,7 +120,7 @@ def test_campaign_spec_validation_payload_reports_valid_dry_run_spec() -> None:
             "rows": 5,
         },
         "engine": {
-            "engine_id": "chem_compute_vasp.dry_run",
+            "engine_id": "vasp.default",
             "family": "vasp",
             "method_profile_id": "vasp.dry_run.skeleton.v1",
         },
@@ -142,3 +142,13 @@ def test_campaign_spec_validation_payload_reports_valid_dry_run_spec() -> None:
             "claim_release": "none",
         },
     }
+
+
+def test_campaign_spec_validation_rejects_noncanonical_vasp_engine_id() -> None:
+    spec = _plan_spec()
+    engine = dict(spec["engine"])  # type: ignore[arg-type]
+    engine["engine_id"] = "chem_compute_vasp.dry_run"
+    spec["engine"] = engine
+
+    with pytest.raises(ValueError, match=r"engine\.engine_id must be 'vasp.default'"):
+        build_campaign_spec_validation_cli_payload(spec)

@@ -18,6 +18,7 @@ from chem_compute_core.contracts import (
 _SPEC_SCHEMA_VERSION: Final = "chem_compute.campaign_plan_spec.v1"
 _PAYLOAD_SCHEMA_VERSION: Final = "chem_compute.cli.campaign_plan.v1"
 _VALIDATION_PAYLOAD_SCHEMA_VERSION: Final = "chem_compute.cli.campaign_spec_validation.v1"
+_VASP_DRY_RUN_ENGINE_ID: Final = "vasp.default"
 
 
 @dataclass(frozen=True)
@@ -201,8 +202,11 @@ def _parse_engine(payload: Mapping[str, object]) -> _EnginePlanSpec:
     except ValueError as exc:
         allowed = ", ".join(member.value for member in EngineFamily)
         raise ValueError(f"engine.family must be one of: {allowed}") from exc
+    engine_id = _required_str(payload, "engine_id", "engine.engine_id")
+    if family is EngineFamily.VASP and engine_id != _VASP_DRY_RUN_ENGINE_ID:
+        raise ValueError(f"engine.engine_id must be {_VASP_DRY_RUN_ENGINE_ID!r}")
     return _EnginePlanSpec(
-        engine_id=_required_str(payload, "engine_id", "engine.engine_id"),
+        engine_id=engine_id,
         family=family,
         method_profile_id=_required_str(payload, "method_profile_id", "engine.method_profile_id"),
     )
