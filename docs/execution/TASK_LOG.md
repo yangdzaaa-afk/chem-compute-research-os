@@ -206,3 +206,12 @@
 - Real compute: no external compute
 - Validation: `uv run pytest packages\chem_compute_cli\tests\test_campaign_plan_cli.py -q` failed during RED because `--spec` was not recognized, then passed after implementation; `uv run pytest packages\chem_compute_cli -q`; `uv run pytest packages\chem_compute_campaign -q`; final verifier, full pytest, mypy, and pre-commit were run before commit.
 - Follow-up: Add separate registered tasks before JSON Schema/YAML support, richer validation gates, persistent campaign state, live provider planning, plugin capability probing, runner submission, real compute, durable orchestration, or claim-review workflows.
+
+## TASK-0024 Add CLI campaign dry-run inline spec receipt
+
+- Status: completed
+- Operator: assistant
+- Summary: Added `--spec <json>` support to `chem-compute campaign dry-run`, matching the existing file-backed dry-run receipt path. The CLI accepts exactly one of `--spec` or `--spec-file` when a spec source is supplied, parses inline JSON objects with the shared helper, and delegates receipt construction to `chem_compute_campaign.build_campaign_dry_run_cli_payload_from_spec` while preserving the existing argument-mode command path.
+- Real compute: no external compute
+- Validation: `uv run pytest packages\chem_compute_cli\tests\test_campaign_dry_run_cli.py -q` failed during RED because `--spec` was not recognized, then passed after implementation; `uv run pytest packages\chem_compute_cli -q`; `uv run pytest packages\chem_compute_campaign -q`; final verifier, full pytest, mypy, and pre-commit were run before commit.
+- Follow-up: Add separate registered tasks before JSON Schema/YAML support, richer validation gates, persistent campaign state, live provider planning, plugin capability probing, runner submission, real compute, durable orchestration, or claim-review workflows.

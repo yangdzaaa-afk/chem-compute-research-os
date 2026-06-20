@@ -451,3 +451,39 @@ Validation evidence:
 Remaining risk:
 Future JSON Schema validation, YAML support, schema registries, richer validation gates, persistent campaign state, live provider planning, plugin capability probing, real compute, durable orchestration, and claim review require separate tasks and reuse review.
 ```
+
+## TASK-0024 Notes
+
+```text
+Legacy path:
+D:\SYSTEM\Desktop\codex-main\chemistry_programs\scripts\campaign.py;
+D:\SYSTEM\Desktop\codex-main\chemistry_programs\chemistry_campaign\schemas.py;
+D:\SYSTEM\Desktop\codex-main\chemistry_programs\gaussian_automation\src\gaussian_automation\compiler\manifest.py.
+
+Behavior reused:
+No production code was reused. Previously inspected legacy files informed rejection of old inline/file JSON/YAML loaders, manifest writers, and schema/workflow infrastructure for inline campaign dry-run receipts.
+
+Why it is valuable:
+The inspected files show prior project lessons around JSON/YAML loading, dry-run manifests, schema validation, and command-side workflow materialization.
+
+Alternatives compared:
+Existing Chem Compute Typer CLI, existing campaign dry-run spec-to-receipt helper, Python standard-library JSON parsing, jsonschema/check-jsonschema/Pydantic validation layers, and user-owned legacy manifest/schema loaders.
+
+Selected option and reason:
+Reuse the existing CLI parsing style and campaign-owned dry-run receipt helper. This gives inline `--spec` parity with `campaign dry-run --spec-file` without adding a schema engine, YAML support, manifest writer, or persistent workflow state.
+
+Rejected alternatives:
+Legacy campaign schema registry, YAML loaders, Gaussian dry-run manifest validators, task graph materializers, status stores, and external schema dependencies.
+
+Why old architecture was not reused:
+It depends on old package paths, jsonschema/YAML loader conventions, filesystem manifest writes, Gaussian/campaign-specific task graph materialization, and workflow/state infrastructure that would duplicate current CLI/campaign/core boundaries.
+
+New package/component:
+`chem-compute campaign dry-run --spec`; existing `chem_compute_campaign.build_campaign_dry_run_cli_payload_from_spec`.
+
+Validation evidence:
+`uv run pytest packages\chem_compute_cli\tests\test_campaign_dry_run_cli.py -q`; `uv run pytest packages\chem_compute_cli -q`; `uv run pytest packages\chem_compute_campaign -q`.
+
+Remaining risk:
+Future JSON Schema validation, YAML support, schema registries, richer validation gates, persistent campaign state, live provider planning, plugin capability probing, real compute, durable orchestration, and claim review require separate tasks and reuse review.
+```

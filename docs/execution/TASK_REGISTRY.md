@@ -70,6 +70,7 @@ This registry is the single source of truth for implementation sequencing, task 
 | TASK-0021 | Add CLI campaign dry-run spec-file receipt | assistant | completed | P7 | CLI, campaign, knowledge-flow, evidence-governance | no external compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER, DUPLICATION_LEDGER, RISK_REGISTER | Added `chem-compute campaign dry-run --spec-file` so a checked-in campaign spec can produce an end-to-end dry-run receipt without real compute, live providers, stores, queues, or claim release. |
 | TASK-0022 | Add CLI campaign spec validation dry-run | assistant | completed | P7 | CLI, campaign, workflow-planning, evidence-governance | no external compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER, DUPLICATION_LEDGER, RISK_REGISTER | Added `chem-compute validate campaign-spec --spec-file` so local campaign specs can be checked without provider calls, renderers, runners, stores, or claim release. |
 | TASK-0023 | Add CLI campaign spec inline validation dry-run | assistant | completed | P7 | CLI, campaign, workflow-planning, evidence-governance | no external compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER, DUPLICATION_LEDGER, RISK_REGISTER | Added `chem-compute validate campaign-spec --spec` so inline local campaign specs can be checked without provider calls, renderers, runners, stores, or claim release. |
+| TASK-0024 | Add CLI campaign dry-run inline spec receipt | assistant | completed | P7 | CLI, campaign, knowledge-flow, evidence-governance | no external compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER, DUPLICATION_LEDGER, RISK_REGISTER | Added `chem-compute campaign dry-run --spec` so inline local campaign specs can produce the existing end-to-end dry-run receipt without provider calls, real compute, stores, queues, or claim release. |
 
 ## Completed Baseline
 
@@ -594,6 +595,51 @@ Verification:
 Risk gate:
 
 - Stop if the slice requires real compute, SSH, SLURM, live provider calls, plugin renderer calls, runner submission, database/object-store/vector-store writes, queue consumers, accepted/external scientific claim eligibility, a duplicated schema/workflow engine, direct engine imports in CLI, production imports from legacy/tools/tests/examples, or hard-coded secrets/hosts/accounts.
+
+### TASK-0024 Add CLI campaign dry-run inline spec receipt
+
+- `AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/04_PACKAGE_BOUNDARIES.md`
+- `docs/07_WORKFLOW_DAG_CONTRACT.md`
+- `docs/10_KNOWLEDGE_OS_CONTRACT.md`
+- `docs/11_SCIENTIFIC_WORKFLOW_CONTRACT.md`
+- `docs/12_VALIDATION_AND_GATE_CONTRACT.md`
+- `docs/13_CLI_CONTRACT.md`
+- `docs/14_REAL_COMPUTE_AUTHORIZATION.md`
+- `docs/15_TEST_AND_EVIDENCE_CONTRACT.md`
+- `docs/22_LEGACY_TOOL_REUSE_POLICY.md`
+- `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+- `docs/execution/COMPONENT_REGISTRY.md`
+- `docs/execution/INTERFACE_REGISTRY.md`
+- `docs/execution/LEGACY_REUSE_LEDGER.md`
+- `docs/execution/OSS_REUSE_LEDGER.md`
+- `packages/chem_compute_cli/AGENTS.md`
+- `packages/chem_compute_campaign/AGENTS.md`
+- `packages/chem_compute_core/AGENTS.md`
+- `packages/chem_compute_lit/AGENTS.md`
+- `packages/chem_compute_knowledge/AGENTS.md`
+- relevant engine package `AGENTS.md`
+
+Completion standard:
+
+- `chem-compute campaign dry-run --spec <json>` emits the same machine-readable dry-run receipt schema as `--spec-file <path>`.
+- CLI code accepts exactly one of `--spec` or `--spec-file` when a spec source is supplied, parses inline JSON object values as CLI parameter errors when invalid, delegates receipt construction to `chem_compute_campaign.build_campaign_dry_run_cli_payload_from_spec`, and serializes successful output.
+- Existing argument-based `campaign dry-run` behavior remains available when neither `--spec` nor `--spec-file` is supplied.
+- Campaign code remains the owner of spec validation and dry-run receipt construction; no new schema engine, provider call, runner implementation, real compute, SSH, SLURM, database/object-store/vector-store write, queue consumer, persistent campaign state, or claim release is added.
+- Current Chem Compute contracts, OSS inline JSON parsing alternatives, and legacy dry-run manifest alternatives are compared and recorded.
+
+Verification:
+
+- CLI `campaign dry-run --spec` unit tests with JSON output assertions.
+- Existing `campaign dry-run --spec-file` and argument-mode tests remain green.
+- `uv run python tools\verify_repo_contracts.py`
+- `uv run pytest`
+- `uv run pre-commit run --all-files`
+
+Risk gate:
+
+- Stop if the slice requires real compute, SSH, SLURM, live provider calls, plugin renderer calls beyond existing dry-run registration, database/object-store/vector-store writes, queue consumers, accepted/external scientific claim eligibility, a duplicated schema/workflow engine, a duplicated knowledge store, direct engine imports in CLI, production imports from legacy/tools/tests/examples, or hard-coded secrets/hosts/accounts.
 
 ### TASK-0023 Add CLI campaign spec inline validation dry-run
 

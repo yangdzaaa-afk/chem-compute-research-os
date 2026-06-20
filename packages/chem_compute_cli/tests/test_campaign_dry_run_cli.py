@@ -90,3 +90,77 @@ def test_campaign_dry_run_cli_emits_receipt_from_spec_file(tmp_path: Path) -> No
     assert payload["claim"]["state"] == "draft"
     assert payload["safety"]["external_compute"] is False
     assert payload["safety"]["network_provider_call"] is False
+
+
+def test_campaign_dry_run_cli_emits_receipt_from_inline_spec(tmp_path: Path) -> None:
+    runner = CliRunner()
+    spec = {
+        "schema_version": "chem_compute.campaign_plan_spec.v1",
+        "campaign_id": "campaign.cli.inline.alpha",
+        "hypothesis": {
+            "id": "hypothesis.cli.inline.alpha",
+            "text": "Candidate alpha may improve inline dry-run receipt wiring.",
+        },
+        "literature_query": {
+            "query": "dry run oxide catalysis",
+            "provider_id": "provider.crossref",
+            "rows": 5,
+        },
+        "engine": {
+            "engine_id": "vasp.default",
+            "family": "vasp",
+            "method_profile_id": "vasp.dry_run.skeleton.v1",
+        },
+        "task": {
+            "task_id": "task.cli.inline.vasp.alpha",
+            "requested_properties": ["dry_run_input_wiring"],
+        },
+    }
+
+    result = runner.invoke(
+        app,
+        [
+            "campaign",
+            "dry-run",
+            "--spec",
+            json.dumps(spec),
+            "--workdir",
+            str(tmp_path),
+        ],
+    )
+
+    assert result.exit_code == 0, result.output
+    payload = json.loads(result.output)
+    assert payload["schema_version"] == "chem_compute.cli.campaign_dry_run.v1"
+    assert payload["campaign_id"] == "campaign.cli.inline.alpha"
+    assert payload["hypothesis"] == {
+        "id": "hypothesis.cli.inline.alpha",
+        "text": "Candidate alpha may improve inline dry-run receipt wiring.",
+    }
+    assert payload["literature"]["provider_id"] == "provider.crossref"
+    assert payload["run"]["status"] == "succeeded"
+    assert payload["evidence"]["claim_eligibility"] == "engineering_validation"
+    assert payload["claim"]["state"] == "draft"
+    assert payload["safety"]["external_compute"] is False
+    assert payload["safety"]["network_provider_call"] is False
+
+
+def test_campaign_dry_run_cli_requires_exactly_one_spec_source(tmp_path: Path) -> None:
+    runner = CliRunner()
+    spec_file = tmp_path / "campaign_plan_spec.json"
+    spec_file.write_text("{}", encoding="utf-8")
+
+    result = runner.invoke(
+        app,
+        [
+            "campaign",
+            "dry-run",
+            "--spec",
+            "{}",
+            "--spec-file",
+            str(spec_file),
+        ],
+    )
+
+    assert result.exit_code == 2
+    assert "provide exactly one of --spec or --spec-file" in result.output

@@ -59,11 +59,19 @@ def campaign_dry_run(
     claim_text: str = typer.Option("CLI dry-run wiring is inspectable."),
     literature_query: str = typer.Option("computational chemistry dry run"),
     task_id: str = typer.Option("task.cli.vasp.demo"),
+    spec: Annotated[str | None, typer.Option()] = None,
     spec_file: Annotated[Path | None, typer.Option()] = None,
     workdir: Annotated[Path, typer.Option()] = _DEFAULT_WORKDIR,
 ) -> None:
     """Emit a campaign dry-run receipt without external compute."""
-    if spec_file is not None:
+    if spec is not None and spec_file is not None:
+        raise typer.BadParameter("provide exactly one of --spec or --spec-file")
+    if spec is not None:
+        payload = build_campaign_dry_run_cli_payload_from_spec(
+            _load_json_object_text_option(spec, "--spec"),
+            workdir=workdir.resolve(),
+        )
+    elif spec_file is not None:
         payload = build_campaign_dry_run_cli_payload_from_spec(
             _load_json_object_option(spec_file, "--spec-file"),
             workdir=workdir.resolve(),
