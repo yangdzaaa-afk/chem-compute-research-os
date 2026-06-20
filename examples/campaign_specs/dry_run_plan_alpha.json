@@ -11,7 +11,7 @@
     "rows": 5
   },
   "engine": {
-    "engine_id": "chem_compute_vasp.dry_run",
+    "engine_id": "vasp.default",
     "family": "vasp",
     "method_profile_id": "vasp.dry_run.skeleton.v1"
   },

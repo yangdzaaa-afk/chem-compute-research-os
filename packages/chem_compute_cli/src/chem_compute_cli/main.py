@@ -11,6 +11,7 @@ import typer
 
 from chem_compute_campaign import (
     build_campaign_dry_run_cli_payload,
+    build_campaign_dry_run_cli_payload_from_spec,
     build_campaign_plan_cli_payload,
 )
 
@@ -55,18 +56,25 @@ def campaign_dry_run(
     claim_text: str = typer.Option("CLI dry-run wiring is inspectable."),
     literature_query: str = typer.Option("computational chemistry dry run"),
     task_id: str = typer.Option("task.cli.vasp.demo"),
+    spec_file: Annotated[Path | None, typer.Option()] = None,
     workdir: Annotated[Path, typer.Option()] = _DEFAULT_WORKDIR,
 ) -> None:
     """Emit a campaign dry-run receipt without external compute."""
-    payload = build_campaign_dry_run_cli_payload(
-        campaign_id=campaign_id,
-        hypothesis_id=hypothesis_id,
-        hypothesis_text=hypothesis_text,
-        claim_text=claim_text,
-        literature_query=literature_query,
-        task_id=task_id,
-        workdir=workdir.resolve(),
-    )
+    if spec_file is not None:
+        payload = build_campaign_dry_run_cli_payload_from_spec(
+            _load_json_object_option(spec_file, "--spec-file"),
+            workdir=workdir.resolve(),
+        )
+    else:
+        payload = build_campaign_dry_run_cli_payload(
+            campaign_id=campaign_id,
+            hypothesis_id=hypothesis_id,
+            hypothesis_text=hypothesis_text,
+            claim_text=claim_text,
+            literature_query=literature_query,
+            task_id=task_id,
+            workdir=workdir.resolve(),
+        )
     typer.echo(json.dumps(payload, indent=2, sort_keys=True))
 
 
@@ -81,11 +89,11 @@ def campaign_plan(
     spec_source = "--spec"
     spec_text = spec
     if spec_file is not None:
-        spec_source = "--spec-file"
-        try:
-            spec_text = spec_file.read_text(encoding="utf-8")
-        except OSError as exc:
-            raise typer.BadParameter(f"--spec-file could not be read: {exc}") from exc
+        payload = build_campaign_plan_cli_payload(
+            _load_json_object_option(spec_file, "--spec-file")
+        )
+        typer.echo(json.dumps(payload, indent=2, sort_keys=True))
+        return
 
     try:
         raw_spec = json.loads(spec_text or "")
@@ -96,6 +104,20 @@ def campaign_plan(
 
     payload = build_campaign_plan_cli_payload(cast(Mapping[str, object], raw_spec))
     typer.echo(json.dumps(payload, indent=2, sort_keys=True))
+
+
+def _load_json_object_option(path: Path, option_name: str) -> Mapping[str, object]:
+    try:
+        spec_text = path.read_text(encoding="utf-8")
+    except OSError as exc:
+        raise typer.BadParameter(f"{option_name} could not be read: {exc}") from exc
+    try:
+        raw_spec = json.loads(spec_text)
+    except json.JSONDecodeError as exc:
+        raise typer.BadParameter(f"{option_name} must be a JSON object: {exc.msg}") from exc
+    if not isinstance(raw_spec, Mapping):
+        raise typer.BadParameter(f"{option_name} must contain a JSON object")
+    return cast(Mapping[str, object], raw_spec)
 
 
 if __name__ == "__main__":

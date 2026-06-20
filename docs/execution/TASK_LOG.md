@@ -179,3 +179,12 @@
 - Real compute: no external compute
 - Validation: `uv run pytest packages\chem_compute_cli\tests\test_campaign_plan_cli.py -q`; `uv run pytest packages\chem_compute_cli -q`; `uv run mypy`; `uv run python -m json.tool examples\campaign_specs\dry_run_plan_alpha.json`; `uv run python tools\verify_repo_contracts.py`; `uv run pytest`; `uv run pre-commit run --all-files`
 - Follow-up: Add a separate registered task before adding JSON schema files, YAML support, persistent campaign state, plugin capability probing, live provider planning, runner submission, or real compute.
+
+## TASK-0021 Add CLI campaign dry-run spec-file receipt
+
+- Status: completed
+- Operator: assistant
+- Summary: Added a campaign-owned `build_campaign_dry_run_cli_payload_from_spec` helper and `chem-compute campaign dry-run --spec-file` path so the checked-in campaign spec can produce the existing end-to-end dry-run receipt. The CLI reads a local JSON object and delegates receipt construction to campaign; the receipt remains dry-run engineering evidence with local no-op runner output, draft claim, and in-memory knowledge projection only.
+- Real compute: no external compute
+- Validation: `uv run pytest packages\chem_compute_campaign\tests\test_cli_dry_run_vertical_slice.py packages\chem_compute_cli\tests\test_campaign_dry_run_cli.py -q` failed during RED for missing `build_campaign_dry_run_cli_payload_from_spec`, then passed after implementation; `uv run pytest packages\chem_compute_cli\tests\test_campaign_plan_cli.py packages\chem_compute_campaign\tests\test_cli_campaign_plan.py -q`; `uv run mypy`; `uv run python -m json.tool examples\campaign_specs\dry_run_plan_alpha.json`; `uv run python tools\verify_repo_contracts.py`; `uv run pytest`; `uv run pre-commit run --all-files` failed once due to Ruff format, then passed after formatting.
+- Follow-up: Add separate registered tasks before JSON Schema/YAML support, live provider planning, plugin capability probing, persistent campaign state, durable workflow orchestration, runner submission, real compute, or claim-review workflows.

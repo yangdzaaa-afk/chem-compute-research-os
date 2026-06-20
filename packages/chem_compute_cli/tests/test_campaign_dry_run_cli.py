@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
 from chem_compute_cli.main import app
 from typer.testing import CliRunner
@@ -61,3 +62,31 @@ def test_campaign_dry_run_cli_emits_machine_readable_dry_run_receipt() -> None:
         "persistent_writes": False,
         "claim_release": "draft_only",
     }
+
+
+def test_campaign_dry_run_cli_emits_receipt_from_spec_file(tmp_path: Path) -> None:
+    runner = CliRunner()
+    repo_root = Path(__file__).resolve().parents[3]
+    spec_file = repo_root / "examples" / "campaign_specs" / "dry_run_plan_alpha.json"
+
+    result = runner.invoke(
+        app,
+        [
+            "campaign",
+            "dry-run",
+            "--spec-file",
+            str(spec_file),
+            "--workdir",
+            str(tmp_path),
+        ],
+    )
+
+    assert result.exit_code == 0, result.output
+    payload = json.loads(result.output)
+    assert payload["schema_version"] == "chem_compute.cli.campaign_dry_run.v1"
+    assert payload["campaign_id"] == "campaign.example.plan.alpha"
+    assert payload["run"]["status"] == "succeeded"
+    assert payload["evidence"]["claim_eligibility"] == "engineering_validation"
+    assert payload["claim"]["state"] == "draft"
+    assert payload["safety"]["external_compute"] is False
+    assert payload["safety"]["network_provider_call"] is False

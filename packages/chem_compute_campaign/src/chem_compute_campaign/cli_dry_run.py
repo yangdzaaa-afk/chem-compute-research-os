@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -8,6 +9,7 @@ from chem_compute_core.contracts import CalculationTask, ComputeAuthorization, E
 from chem_compute_core.noop_runner import NoOpRunner
 from chem_compute_core.plugin import PluginRegistry
 
+from chem_compute_campaign.campaign_plan import _CampaignPlanSpec
 from chem_compute_campaign.dry_run import CampaignDryRunSpec, orchestrate_campaign_dry_run
 from chem_compute_knowledge import build_dry_run_claim_evidence_projection
 from chem_compute_lit import CrossrefDryRunAdapter
@@ -126,6 +128,35 @@ def build_campaign_dry_run_cli_payload(
             "claim_release": "draft_only",
         },
     }
+
+
+def build_campaign_dry_run_cli_payload_from_spec(
+    spec: Mapping[str, object],
+    *,
+    workdir: Path,
+) -> dict[str, Any]:
+    plan_spec = _CampaignPlanSpec.from_mapping(spec)
+    engine = create_vasp_engine()
+    if plan_spec.engine.family is not EngineFamily.VASP:
+        raise ValueError("engine.family must be vasp for the current dry-run receipt helper")
+    if plan_spec.engine.engine_id != engine.engine_id:
+        raise ValueError(f"engine.engine_id must be {engine.engine_id!r}")
+    if plan_spec.engine.method_profile_id != VASP_DRY_RUN_METHOD_PROFILE.profile_id:
+        raise ValueError(
+            f"engine.method_profile_id must be {VASP_DRY_RUN_METHOD_PROFILE.profile_id!r}"
+        )
+    if plan_spec.literature_query.provider_id != "provider.crossref":
+        raise ValueError("literature_query.provider_id must be 'provider.crossref'")
+
+    return build_campaign_dry_run_cli_payload(
+        campaign_id=plan_spec.campaign_id,
+        hypothesis_id=plan_spec.hypothesis_id,
+        hypothesis_text=plan_spec.hypothesis_text,
+        claim_text=f"Dry-run receipt for hypothesis {plan_spec.hypothesis_id}.",
+        literature_query=plan_spec.literature_query.query,
+        task_id=plan_spec.task.task_id,
+        workdir=workdir,
+    )
 
 
 def _dry_run_authorization(*, campaign_id: str, engine_id: str) -> ComputeAuthorization:
