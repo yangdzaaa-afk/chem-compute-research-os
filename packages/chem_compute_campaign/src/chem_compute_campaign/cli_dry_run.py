@@ -15,7 +15,7 @@ from chem_compute_core.contracts import (
     ProvenanceEvent,
     RunObservation,
 )
-from chem_compute_core.noop_runner import NoOpRunner
+from chem_compute_core.noop_runner import ComputeRunRegistryEntry, NoOpRunner
 from chem_compute_core.plugin import PluginRegistry
 
 from chem_compute_campaign.campaign_plan import _CampaignPlanSpec
@@ -161,7 +161,9 @@ def build_campaign_dry_run_cli_payload(
             "provenance_events": [
                 _provenance_event_payload(event) for event in receipt.run_receipt.provenance_events
             ],
-            "registry_entry": receipt.run_receipt.registry_entry.to_markdown_row(),
+            "registry_entry": _compute_run_registry_entry_payload(
+                receipt.run_receipt.registry_entry
+            ),
         },
         "evidence": {
             "evidence_id": receipt.evidence_record.evidence_id,
@@ -330,6 +332,23 @@ def _provenance_event_payload(event: ProvenanceEvent) -> dict[str, object]:
 
 def _optional_domain_ref_payload(ref: DomainRef | None) -> dict[str, str] | None:
     return None if ref is None else _domain_ref_payload(ref)
+
+
+def _compute_run_registry_entry_payload(entry: ComputeRunRegistryEntry) -> dict[str, object]:
+    return {
+        "run_id": entry.run_id,
+        "authorization_id": entry.authorization_id,
+        "task_id": entry.task_id,
+        "operator": entry.operator,
+        "runner_profile": entry.runner_profile,
+        "command_job": entry.command_job,
+        "started": entry.started.isoformat(),
+        "finished": entry.finished.isoformat(),
+        "status": _string_value(entry.status),
+        "artifact_ids": list(entry.artifact_ids),
+        "notes": entry.notes,
+        "markdown_row": entry.to_markdown_row(),
+    }
 
 
 def _slug(value: str) -> str:

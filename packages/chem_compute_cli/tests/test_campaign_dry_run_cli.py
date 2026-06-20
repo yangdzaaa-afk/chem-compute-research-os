@@ -99,6 +99,48 @@ def _assert_run_provenance_events(
     )
 
 
+def _assert_run_registry_entry(
+    payload: dict[str, object],
+    run_id: str,
+    task_id: str,
+    authorization_id: str,
+) -> None:
+    run_payload = payload["run"]
+    assert isinstance(run_payload, dict)
+    registry_entry = run_payload["registry_entry"]
+    assert isinstance(registry_entry, dict)
+    artifact_id = f"artifact.{run_id}.noop_log"
+    command_job = (
+        "dry-run: render VASP input skeleton for profile vasp.dry_run.skeleton.v1; "
+        "required-input: POSCAR; required-input: INCAR; required-input: KPOINTS; "
+        "no-real-compute: VASP execution is delegated to an authorized Runner"
+    )
+    notes = "No external compute; local no-op runner receipt only."
+    markdown_row = registry_entry["markdown_row"]
+    assert isinstance(markdown_row, str)
+    assert run_id in markdown_row
+    assert authorization_id in markdown_row
+    assert task_id in markdown_row
+    assert artifact_id in markdown_row
+    assert "succeeded" in markdown_row
+    assert registry_entry == {
+        "run_id": run_id,
+        "authorization_id": authorization_id,
+        "task_id": task_id,
+        "operator": "chem-compute-cli",
+        "runner_profile": "local.noop",
+        "command_job": command_job,
+        "started": registry_entry["started"],
+        "finished": registry_entry["finished"],
+        "status": "succeeded",
+        "artifact_ids": [artifact_id],
+        "notes": notes,
+        "markdown_row": markdown_row,
+    }
+    assert isinstance(registry_entry["started"], str)
+    assert isinstance(registry_entry["finished"], str)
+
+
 def test_campaign_dry_run_cli_emits_machine_readable_dry_run_receipt(tmp_path: Path) -> None:
     runner = CliRunner()
 
@@ -152,6 +194,12 @@ def test_campaign_dry_run_cli_emits_machine_readable_dry_run_receipt(tmp_path: P
     _assert_run_observations(payload, "run.noop.task.cli.vasp.alpha.local.noop")
     _assert_run_artifact_receipts(payload, "run.noop.task.cli.vasp.alpha.local.noop")
     _assert_run_provenance_events(
+        payload,
+        "run.noop.task.cli.vasp.alpha.local.noop",
+        "task.cli.vasp.alpha",
+        "auth.cli.campaign.cli.alpha.dry_run",
+    )
+    _assert_run_registry_entry(
         payload,
         "run.noop.task.cli.vasp.alpha.local.noop",
         "task.cli.vasp.alpha",
@@ -271,6 +319,12 @@ def test_campaign_dry_run_cli_emits_receipt_from_spec_file(tmp_path: Path) -> No
         "task.example.plan.vasp.alpha",
         "auth.cli.campaign.example.plan.alpha.dry_run",
     )
+    _assert_run_registry_entry(
+        payload,
+        "run.noop.task.example.plan.vasp.alpha.local.noop",
+        "task.example.plan.vasp.alpha",
+        "auth.cli.campaign.example.plan.alpha.dry_run",
+    )
     assert payload["task"]["method_profile_id"] == "vasp.dry_run.skeleton.v1"
     assert payload["input_bundle"]["task_id"] == "task.example.plan.vasp.alpha"
     assert payload["input_bundle"]["workdir"] == str(tmp_path.resolve())
@@ -363,6 +417,12 @@ def test_campaign_dry_run_cli_emits_receipt_from_inline_spec(tmp_path: Path) -> 
     _assert_run_observations(payload, "run.noop.task.cli.inline.vasp.alpha.local.noop")
     _assert_run_artifact_receipts(payload, "run.noop.task.cli.inline.vasp.alpha.local.noop")
     _assert_run_provenance_events(
+        payload,
+        "run.noop.task.cli.inline.vasp.alpha.local.noop",
+        "task.cli.inline.vasp.alpha",
+        "auth.cli.campaign.cli.inline.alpha.dry_run",
+    )
+    _assert_run_registry_entry(
         payload,
         "run.noop.task.cli.inline.vasp.alpha.local.noop",
         "task.cli.inline.vasp.alpha",
