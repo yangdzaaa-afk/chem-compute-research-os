@@ -26,6 +26,107 @@ def _ref(ref_id: str, ref_type: str) -> dict[str, str]:
     return {"id": ref_id, "type": ref_type}
 
 
+def _knowledge_node(
+    node_id: str,
+    node_type: str,
+    ref_id: str,
+    ref_type: str,
+    metadata: dict[str, str] | None = None,
+) -> dict[str, object]:
+    return {
+        "node_id": node_id,
+        "node_type": node_type,
+        "ref": _ref(ref_id, ref_type),
+        "metadata": metadata or {},
+    }
+
+
+def _knowledge_edge(
+    source_node_id: str,
+    target_node_id: str,
+    edge_type: str,
+    evidence_ref: dict[str, str] | None = None,
+    metadata: dict[str, str] | None = None,
+) -> dict[str, object]:
+    return {
+        "source_node_id": source_node_id,
+        "target_node_id": target_node_id,
+        "edge_type": edge_type,
+        "evidence_ref": evidence_ref,
+        "metadata": metadata or {},
+    }
+
+
+def _knowledge_projection_nodes(
+    hypothesis_id: str,
+    evidence_id: str,
+    claim_id: str,
+) -> list[dict[str, object]]:
+    return [
+        _knowledge_node(f"hypothesis:{hypothesis_id}", "hypothesis", hypothesis_id, "hypothesis"),
+        _knowledge_node(
+            f"evidence:{evidence_id}",
+            "evidence_record",
+            evidence_id,
+            "evidence_record",
+            {"level": "dry_run", "claim_eligibility": "engineering_validation"},
+        ),
+        _knowledge_node(
+            f"claim:{claim_id}",
+            "claim",
+            claim_id,
+            "claim",
+            {"state": "draft"},
+        ),
+        _knowledge_node(
+            "policy:chem_compute.default_claim_release_policy",
+            "claim_release_policy",
+            "chem_compute.default_claim_release_policy",
+            "claim_release_policy",
+            {"version": "0.1"},
+        ),
+        _knowledge_node(
+            f"gate:knowledge.claim_support.{claim_id}",
+            "gate_result",
+            f"knowledge.claim_support.{claim_id}",
+            "gate_result",
+            {"status": "pass"},
+        ),
+    ]
+
+
+def _knowledge_projection_edges(
+    hypothesis_id: str,
+    evidence_id: str,
+    claim_id: str,
+) -> list[dict[str, object]]:
+    evidence_ref = _ref(evidence_id, "evidence_record")
+    return [
+        _knowledge_edge(
+            f"hypothesis:{hypothesis_id}",
+            f"evidence:{evidence_id}",
+            "has_evidence",
+            evidence_ref,
+        ),
+        _knowledge_edge(
+            f"evidence:{evidence_id}",
+            f"claim:{claim_id}",
+            "supports_draft_claim",
+            evidence_ref,
+        ),
+        _knowledge_edge(
+            f"claim:{claim_id}",
+            "policy:chem_compute.default_claim_release_policy",
+            "governed_by",
+        ),
+        _knowledge_edge(
+            "policy:chem_compute.default_claim_release_policy",
+            f"gate:knowledge.claim_support.{claim_id}",
+            "evaluates_claim_support",
+        ),
+    ]
+
+
 def _run_observation(
     run_id: str, status: str, message: str, observed_at: object
 ) -> dict[str, object]:
@@ -372,6 +473,16 @@ def test_campaign_cli_payload_wires_lit_run_evidence_claim_and_projection(tmp_pa
     assert "release_policy_id" not in payload["claim"]
     assert payload["claim"]["release_policy"] == _claim_release_policy()
     assert payload["knowledge_projection"]["claim_support_gate"]["status"] == "pass"
+    assert payload["knowledge_projection"]["nodes"] == _knowledge_projection_nodes(
+        "hypothesis.helper.alpha",
+        "evidence.campaign.helper.alpha.task.helper.vasp.alpha.dry_run",
+        "claim.campaign.helper.alpha.hypothesis.helper.alpha.draft",
+    )
+    assert payload["knowledge_projection"]["edges"] == _knowledge_projection_edges(
+        "hypothesis.helper.alpha",
+        "evidence.campaign.helper.alpha.task.helper.vasp.alpha.dry_run",
+        "claim.campaign.helper.alpha.hypothesis.helper.alpha.draft",
+    )
     assert payload["safety"]["external_compute"] is False
     assert payload["safety"]["network_provider_call"] is False
     assert payload["safety"]["persistent_writes"] is False
@@ -470,6 +581,16 @@ def test_campaign_cli_payload_from_spec_wires_end_to_end_receipt(tmp_path) -> No
     assert "release_policy_id" not in payload["claim"]
     assert payload["claim"]["release_policy"] == _claim_release_policy()
     assert payload["knowledge_projection"]["claim_support_gate"]["status"] == "pass"
+    assert payload["knowledge_projection"]["nodes"] == _knowledge_projection_nodes(
+        "hypothesis.example.plan.alpha",
+        "evidence.campaign.example.plan.alpha.task.example.plan.vasp.alpha.dry_run",
+        "claim.campaign.example.plan.alpha.hypothesis.example.plan.alpha.draft",
+    )
+    assert payload["knowledge_projection"]["edges"] == _knowledge_projection_edges(
+        "hypothesis.example.plan.alpha",
+        "evidence.campaign.example.plan.alpha.task.example.plan.vasp.alpha.dry_run",
+        "claim.campaign.example.plan.alpha.hypothesis.example.plan.alpha.draft",
+    )
     assert payload["safety"]["external_compute"] is False
     assert payload["safety"]["network_provider_call"] is False
     assert payload["safety"]["persistent_writes"] is False

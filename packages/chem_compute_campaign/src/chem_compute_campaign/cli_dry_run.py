@@ -21,7 +21,11 @@ from chem_compute_core.plugin import PluginRegistry
 
 from chem_compute_campaign.campaign_plan import _CampaignPlanSpec
 from chem_compute_campaign.dry_run import CampaignDryRunSpec, orchestrate_campaign_dry_run
-from chem_compute_knowledge import build_dry_run_claim_evidence_projection
+from chem_compute_knowledge import (
+    KnowledgeProjectionEdge,
+    KnowledgeProjectionNode,
+    build_dry_run_claim_evidence_projection,
+)
 from chem_compute_lit import CrossrefDryRunAdapter
 from chem_compute_vasp import VASP_DRY_RUN_METHOD_PROFILE, create_vasp_engine
 
@@ -201,6 +205,8 @@ def build_campaign_dry_run_cli_payload(
             "projection_id": projection.projection_id,
             "node_count": len(projection.nodes),
             "edge_count": len(projection.edges),
+            "nodes": [_knowledge_projection_node_payload(node) for node in projection.nodes],
+            "edges": [_knowledge_projection_edge_payload(edge) for edge in projection.edges],
             "claim_support_gate": {
                 "gate_id": projection.claim_support_gate.gate_id,
                 "status": projection.claim_support_gate.status.value,
@@ -368,6 +374,27 @@ def _claim_release_policy_payload(policy: ClaimReleasePolicy) -> dict[str, objec
         },
         "background_only_levels": sorted(level.value for level in policy.background_only_levels),
         "engineering_only_levels": sorted(level.value for level in policy.engineering_only_levels),
+    }
+
+
+def _knowledge_projection_node_payload(node: KnowledgeProjectionNode) -> dict[str, object]:
+    return {
+        "node_id": node.node_id,
+        "node_type": node.node_type,
+        "ref": _domain_ref_payload(node.ref),
+        "metadata": dict(node.metadata),
+    }
+
+
+def _knowledge_projection_edge_payload(edge: KnowledgeProjectionEdge) -> dict[str, object]:
+    return {
+        "source_node_id": edge.source_node_id,
+        "target_node_id": edge.target_node_id,
+        "edge_type": edge.edge_type,
+        "evidence_ref": (
+            _domain_ref_payload(edge.evidence_ref) if edge.evidence_ref is not None else None
+        ),
+        "metadata": dict(edge.metadata),
     }
 
 

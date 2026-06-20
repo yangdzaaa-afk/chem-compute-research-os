@@ -386,3 +386,12 @@
 - Real compute: no external compute
 - Validation: `uv run pytest packages\chem_compute_campaign\tests\test_cli_dry_run_vertical_slice.py -q` and `uv run pytest packages\chem_compute_cli\tests\test_campaign_dry_run_cli.py -q` failed during RED because the claim payload lacked `version`, then passed after implementation; final verifier, full pytest, mypy, and pre-commit are recorded in TEST_EVIDENCE for this task.
 - Follow-up: Add separate registered tasks before generalized claim schemas, claim stores, claim-review workflows, policy engines, durable evidence packets, accepted/external claim release, knowledge-store integration, live provider calls, persistent campaign state, runner submission beyond the local no-op path, real compute, or durable orchestration.
+
+## TASK-0044 Expose knowledge projection graph details in campaign dry-run receipts
+
+- Status: completed
+- Operator: assistant
+- Summary: Campaign dry-run receipts now include existing in-memory knowledge projection graph details under `knowledge_projection`: nodes with node ID, type, ref, and metadata, plus edges with source node ID, target node ID, type, optional evidence ref, and metadata. Argument-mode, inline-spec, and spec-file receipts preserve projection counts, claim-support gate details, limitations, draft-only claim release, and engineering-validation evidence ceilings.
+- Real compute: no external compute
+- Validation: `uv run pytest packages\chem_compute_campaign\tests\test_cli_dry_run_vertical_slice.py -q` and `uv run pytest packages\chem_compute_cli\tests\test_campaign_dry_run_cli.py -q` failed during RED because the knowledge projection payload lacked `nodes`, then passed after implementation; final verifier, full pytest, mypy, and pre-commit are recorded in TEST_EVIDENCE for this task.
+- Follow-up: Add separate registered tasks before generalized knowledge graph schemas, graph databases, vector stores, knowledge stores, claim stores, claim-review workflows, durable evidence packets, accepted/external claim release, live provider calls, persistent campaign state, runner submission beyond the local no-op path, real compute, or durable orchestration.

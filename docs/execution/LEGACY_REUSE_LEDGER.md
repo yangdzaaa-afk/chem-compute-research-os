@@ -1003,3 +1003,39 @@ Validation evidence:
 Remaining risk:
 Future generalized claim schemas, claim stores, claim-review workflows, policy engines, durable evidence packets, accepted/external release, JSON Schema/YAML support, persistent campaign state, live provider planning, plugin capability probing, real compute, durable orchestration, and knowledge-store integration require separate tasks and reuse review.
 ```
+
+## TASK-0044 Notes
+
+```text
+Legacy path:
+D:\SYSTEM\Desktop\codex-main\chemistry_programs\scripts\campaign.py;
+D:\SYSTEM\Desktop\codex-main\chemistry_programs\chemistry_campaign\schemas.py;
+D:\SYSTEM\Desktop\codex-main\chemistry_programs\gaussian_automation\src\gaussian_automation\compiler\manifest.py.
+
+Behavior reused:
+No production code was reused. Previously inspected legacy schema, manifest, claim/evidence graph, and workflow materialization files remained rejected for this knowledge projection graph detail serialization task.
+
+Why it is valuable:
+The inspected files show prior project lessons around dry-run manifests, claim/evidence graph metadata, and command-side workflow materialization, but they depend on old package paths and infrastructure that should not become the new knowledge projection receipt contract.
+
+Alternatives compared:
+Existing Chem Compute `DryRunClaimEvidenceProjection`, `KnowledgeProjectionNode`, `KnowledgeProjectionEdge`, and `DomainRef` contracts, OSS graph serialization references including NetworkX JSON graph and RDF/JSON-LD options, and user-owned legacy claim/manifest graph materializers.
+
+Selected option and reason:
+Expose node ID, node type, ref, metadata, source node ID, target node ID, edge type, optional evidence ref, and edge metadata already present on the current in-memory knowledge projection in the campaign-owned receipt `knowledge_projection` payload. This improves inspectability without adding a knowledge store, graph database, vector store, claim store, claim-review workflow, policy engine, schema engine, compatibility aliases, extra renderer calls, or legacy manifest paths.
+
+Rejected alternatives:
+Legacy knowledge stores, claim stores, manifest writers, task graph materializers, status stores, JSON/YAML schema registries, graph databases, vector stores, external RDF/JSON-LD exporters, and durable knowledge projection exporters.
+
+Why old architecture was not reused:
+It depends on old package paths, manifest conventions, filesystem writes, and workflow/state/claim/evidence graph infrastructure that would duplicate current core/campaign/CLI/knowledge boundaries.
+
+New package/component:
+`chem_compute_campaign` campaign dry-run receipt knowledge projection graph payload; CLI preserves the public JSON output.
+
+Validation evidence:
+`uv run pytest packages\chem_compute_campaign\tests\test_cli_dry_run_vertical_slice.py -q`; `uv run pytest packages\chem_compute_cli\tests\test_campaign_dry_run_cli.py -q`.
+
+Remaining risk:
+Future generalized knowledge graph schemas, graph analytics, JSON-LD/RDF export, graph databases, vector stores, claim stores, claim-review workflows, accepted/external release, JSON Schema/YAML support, persistent campaign state, live provider planning, plugin capability probing, real compute, durable orchestration, and knowledge-store integration require separate tasks and reuse review.
+```
