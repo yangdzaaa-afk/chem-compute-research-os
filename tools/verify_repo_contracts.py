@@ -28,12 +28,16 @@ REQUIRED_FILES = [
     "docs/execution/PR_LEDGER.md",
     "docs/execution/TEST_EVIDENCE.md",
     "docs/execution/COMPONENT_REGISTRY.md",
+    "docs/execution/CAPABILITY_REGISTRY.md",
     "docs/execution/SOURCE_REGISTRY.md",
     "docs/execution/TASK_REGISTRY.md",
     "docs/execution/LEGACY_REUSE_LEDGER.md",
     "docs/execution/OSS_REUSE_LEDGER.md",
     "docs/execution/INTERFACE_REGISTRY.md",
     "docs/adr/ADR-0014-route-based-execution-doc-system.md",
+    "docs/adr/ADR-0015-capability-gated-task-admission.md",
+    "docs/templates/CAPABILITY_RECORD.md",
+    "docs/templates/TASK_READINESS_REPORT.md",
     "schemas/plugin_manifest.schema.json",
     "schemas/gate_result.schema.json",
     "schemas/compute_authorization.schema.json",
@@ -376,6 +380,114 @@ def check_execution_routing_contracts() -> None:
         fail("ADR-0014 missing from ADR_INDEX")
 
 
+def check_capability_gated_task_admission_contracts() -> None:
+    agents = (ROOT / "AGENTS.md").read_text(encoding="utf-8")
+    task_registry = (ROOT / "docs" / "execution" / "TASK_REGISTRY.md").read_text(encoding="utf-8")
+    capability_registry = (ROOT / "docs" / "execution" / "CAPABILITY_REGISTRY.md").read_text(
+        encoding="utf-8"
+    )
+    execution_protocol = (ROOT / "docs" / "03_CODEX_EXECUTION_PROTOCOL.md").read_text(
+        encoding="utf-8"
+    )
+    component_registry = (ROOT / "docs" / "execution" / "COMPONENT_REGISTRY.md").read_text(
+        encoding="utf-8"
+    )
+    interface_registry = (ROOT / "docs" / "execution" / "INTERFACE_REGISTRY.md").read_text(
+        encoding="utf-8"
+    )
+    readiness_template = (ROOT / "docs" / "templates" / "TASK_READINESS_REPORT.md").read_text(
+        encoding="utf-8"
+    )
+    capability_template = (ROOT / "docs" / "templates" / "CAPABILITY_RECORD.md").read_text(
+        encoding="utf-8"
+    )
+    adr_index = (ROOT / "docs" / "execution" / "ADR_INDEX.md").read_text(encoding="utf-8")
+
+    for marker in [
+        "dependency and closure analysis before implementation",
+        "must not implement downstream capabilities as mainline work when upstream capability clusters are missing",
+        "must distinguish task completion from capability promotion",
+        "Capability promotion is required before a capability can be treated as a dependable upstream",
+    ]:
+        if marker not in agents:
+            fail(f"Capability-gated governance rule missing from AGENTS.md: {marker}")
+
+    for marker in [
+        "## Task Admission Protocol",
+        "Task Readiness Report",
+        "Dependency Gate",
+        "Closure Gate",
+        "Mock/Dry-run Debt Gate",
+        "Mainline Eligibility Decision",
+        "Allowed Action Mode",
+        "Promotion Plan",
+    ]:
+        if marker not in execution_protocol:
+            fail(f"Capability-gated protocol section missing: {marker}")
+
+    for marker in [
+        "completed` means the task was executed and ledgered",
+        "does not mean the produced capability is promoted",
+        "Allowed action mode",
+        "mainline eligibility",
+        "blocked_by_dependency",
+        "blocked_by_closure",
+    ]:
+        if marker not in task_registry:
+            fail(f"Capability-gated task registry marker missing: {marker}")
+
+    for marker in [
+        "# Capability Registry",
+        "## Capability Status Lifecycle",
+        "## Closure Levels",
+        "## Mock And Dry-Run Debt Categories",
+        "## Promotion Record Minimum",
+        "capability.source.crossref_dry_run_search",
+        "capability.campaign.dry_run_orchestration",
+        "capability.vasp.oszicar_fixture_replay",
+    ]:
+        if marker not in capability_registry:
+            fail(f"Capability registry marker missing: {marker}")
+
+    for marker in [
+        "task_id:",
+        "required_upstream_capabilities:",
+        "dependency_gate:",
+        "closure_gate:",
+        "mock_dry_run_debt_gate:",
+        "allowed_action_mode:",
+        "closed_loop_distance_effect:",
+        "promotion_target:",
+    ]:
+        if marker not in readiness_template:
+            fail(f"Task readiness template field missing: {marker}")
+
+    for marker in [
+        "capability_id:",
+        "promotion_level:",
+        "validation_level:",
+        "mock_dependencies:",
+        "dry_run_dependencies:",
+        "real_dependencies:",
+        "promotion_policy:",
+        "rollback_policy:",
+        "last_verified:",
+    ]:
+        if marker not in capability_template:
+            fail(f"Capability record template field missing: {marker}")
+
+    for marker in ["Capability registry", "Task readiness admission"]:
+        if marker not in component_registry:
+            fail(f"Capability-gated component missing from COMPONENT_REGISTRY: {marker}")
+
+    for marker in ["CapabilityPromotion", "CapabilityPromotionLevel", "ValidationLevel"]:
+        if marker not in interface_registry:
+            fail(f"Capability-gated interface marker missing from INTERFACE_REGISTRY: {marker}")
+
+    if "ADR-0015" not in adr_index:
+        fail("ADR-0015 missing from ADR_INDEX")
+
+
 def main() -> int:
     check_required_files()
     check_packages()
@@ -387,6 +499,7 @@ def main() -> int:
     check_governance_contract_registration()
     check_provider_contract_registration()
     check_execution_routing_contracts()
+    check_capability_gated_task_admission_contracts()
     print("[OK] repository contracts verified")
     return 0
 

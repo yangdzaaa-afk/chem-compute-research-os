@@ -34,6 +34,15 @@ Architecture area:
 
 ## Expected Changes
 
+## Task Readiness Report
+
+- dependency_gate:
+- closure_gate:
+- mock_dry_run_debt_gate:
+- mainline_eligibility:
+- Allowed action mode:
+- capability_promotion_target:
+
 ## Architecture Invariants To Check
 
 ## Reuse Checks

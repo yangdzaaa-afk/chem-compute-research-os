@@ -16,6 +16,7 @@ These files are durable execution memory for Codex. They keep current task state
 | File | Responsibility | Current state? | Historical evidence? |
 |---|---|---|---|
 | `TASK_REGISTRY.md` | Task queue, roadmap phases, task status, required reading packs, completion standards, risk gates | yes | concise completion row only |
+| `CAPABILITY_REGISTRY.md` | Capability maturity, promotion readiness, closure level, mock debt, and downstream usability | yes | concise promotion history only |
 | `TASK_LOG.md` | Narrative task outcome after work is completed | no | yes |
 | `PR_LEDGER.md` | Change/commit/PR summary and validation headline | no | yes |
 | `TEST_EVIDENCE.md` | Commands, environments, pass/fail results, failure notes | no | yes |
@@ -33,6 +34,7 @@ These files are durable execution memory for Codex. They keep current task state
 Every PR/change must update:
 
 - `TASK_REGISTRY.md`
+- `CAPABILITY_REGISTRY.md` when capability maturity, dependency usability, or promotion classification changes
 - `TASK_LOG.md`
 - `PR_LEDGER.md`
 - `TEST_EVIDENCE.md`

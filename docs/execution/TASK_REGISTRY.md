@@ -29,10 +29,28 @@ This registry is the single source of truth for implementation sequencing, task 
 | `deferred` | Valid task, intentionally postponed. |
 | `rejected` | Not part of the target plan. |
 
+`completed` means the task was executed and ledgered.
+`completed` does not mean the produced capability is promoted or safe to use as a downstream dependency.
+
+## Capability-Gated Admission Fields
+
+Historical task status is not enough to determine readiness. Each future ready or active task must also carry capability-gated admission metadata in a Task Readiness Report or concise task note.
+
+| Field | Meaning |
+|---|---|
+| `task_execution_status` | Detailed execution classification for the current request. Recommended values: `candidate`, `triaged`, `blocked_by_dependency`, `blocked_by_closure`, `design_only`, `scaffold_allowed`, `implementation_ready`, `integration_ready`, `closed_loop_verification_ready`, `in_progress`, `completed_task`, `deferred`, `rejected`. |
+| `dependency_gate` | Pass/fail statement covering required upstream capabilities, required promotion levels, and missing blockers. |
+| `closure_gate` | Pass/fail statement covering the closure path, closure level before/after, and mock or dry-run edges still on the mainline path. |
+| `mock_debt_gate` | Declares unresolved mock, dry-run, fixture, parser-replay, or authorized-noop debt and the promotion ceiling it blocks. |
+| `mainline_eligibility` | Whether the task reduces closed-loop distance, replaces a weaker edge, promotes a capability, or is blocked from mainline work. |
+| `Allowed action mode` | Exactly one of `analysis_only`, `design_only`, `scaffold_only`, `implementation_allowed`, `integration_allowed`, `promotion_allowed`, or `repair_allowed`. |
+| `capability_promotion_target` | The capability status and promotion level the task is allowed to move. |
+
 ## Execution Rules
 
 - Each implementation task must have exactly one registry row before or during execution.
 - Each ready task must include a required reading pack.
+- Each ready or active task must have a Task Readiness Report or equivalent task note with dependency gate, closure gate, mock debt gate, mainline eligibility, and allowed action mode.
 - The required reading pack should be the smallest sufficient set; do not default to reading every architecture document.
 - Long-lived architecture decisions go to ADRs, not this registry.
 - Current status belongs here, not in chat logs or scattered documents.
@@ -59,6 +77,10 @@ This registry is the single source of truth for implementation sequencing, task 
 | P5 | First engine plugin skeleton | P4 complete | One engine plugin uses core contracts for render/parse/validate without real compute | candidate |
 | P6 | Authorized no-op runner and compute ledger flow | P5 complete | Compute authorization, runner profile, budget gate, and receipt logging work without external infrastructure | candidate |
 | P7 | Real provider, engine, and campaign expansion | P6 complete | Incremental adapters for literature, structures, VASP, Gaussian, MD, ML, and campaign planning | candidate |
+
+Phase labels are historical sequencing aids, not proof of capability maturity.
+Completed P7-adjacent tasks do not overrule failed dependency gates or closure gates in upstream capability clusters.
+Capability maturity and downstream usability are tracked in `docs/execution/CAPABILITY_REGISTRY.md`, not inferred from the highest completed phase row.
 
 ## Active Queue
 
@@ -109,7 +131,14 @@ This registry is the single source of truth for implementation sequencing, task 
 | TASK-0051 | Add VASP dry-run input renderer file manifest fixture | assistant | candidate | P7 | vasp, renderer, artifact-provenance | no external compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER, COMPONENT_REGISTRY, INTERFACE_REGISTRY, RISK_REGISTER | Real capability slice: render a no-write VASP input bundle manifest for POSCAR/INCAR/KPOINTS fixture content with method-profile traceability and artifact/evidence observability. |
 | TASK-0052 | Add fixture-backed Crossref record normalization summary | assistant | completed | P7 | literature, provider, evidence-governance | no external compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, SOURCE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER, COMPONENT_REGISTRY, INTERFACE_REGISTRY, RISK_REGISTER | Completed in `INIT-0058`; dry-run literature receipts now expose fixture-backed normalized Crossref records, record summaries, and quality notes without live provider calls. |
 | TASK-0053 | Bind VASP parser replay evidence into campaign dry-run | assistant | completed | P7 | campaign, vasp, evidence-governance | no external compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER, COMPONENT_REGISTRY, INTERFACE_REGISTRY, RISK_REGISTER | Completed in `INIT-0059`; campaign dry-run receipts now bind fixture-backed VASP parser replay metadata, gate refs/statuses, and provenance refs into dry-run evidence without live compute. |
+| TASK-0054 | Add dependency- and closure-gated Codex task admission | assistant | in_progress | P1 | repo-governance, execution-system | no | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, DECISION_LOG, RISK_REGISTER, ADR_INDEX | Control-plane repair task: add task admission protocol, capability registry, readiness and promotion templates, verifier checks, and ledger rules so completed tasks cannot masquerade as promoted upstream capability. |
+| TASK-0055 | Audit current completed tasks for dependency, closure, and promotion readiness | assistant | ready | P1 | repo-governance, execution-system, capability-governance | no | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, RISK_REGISTER | Reclassify historically completed tasks by actual dependency readiness, closure level, evidence ceiling, and downstream usability; do not change product code. |
+| TASK-0056 | Re-sequence near-term queue by closed-loop distance reduction | assistant | candidate | P1 | repo-governance, execution-system, capability-governance | no | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, RISK_REGISTER | Replace phase-only next-step selection with capability-cluster sequencing that prefers upstream closure, debt retirement, and promotion work over downstream receipt/detail increments. |
 | TASK-0057 | Adopt production-first execution defaults | assistant | completed | P1 | repo-governance, execution-system | authorized real validation allowed when isolated and logged | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, DECISION_LOG, RISK_REGISTER | Process-only update: Codex must prefer production libraries, official tools/docs, web-researched scientific semantics, and authorized idle-resource validation over hand-written substitutes; no product code changed. |
+| TASK-0058 | Author end-state Research OS design documentation tree from current repo, legacy systems, and OSS references | assistant | in_progress | P1 | repo-governance, system-design, legacy-reuse, oss-reuse | no | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, DECISION_LOG, RISK_REGISTER | Design-only task: synthesize current Chem Compute contracts, legacy execution lessons, and official OSS architecture references into a desktop-hosted Chinese design-document tree that acts as the future implementation mother set. |
+| TASK-0059 | Add local design KB vector indexer and slice retrieval gate | assistant | completed | P1 | developer-tooling, knowledge-ops, execution-system | live embedding API call only; no scientific compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, OSS_REUSE_LEDGER, COMPONENT_REGISTRY, INTERFACE_REGISTRY, DECISION_LOG, RISK_REGISTER | Completed in `INIT-0062`; local SQLite/SiliconFlow design KB index and slice pre-development retrieval gate now return must-read originals, local tool audit hits, OSS/legacy context, and evidence-boundary reminders before implementation. |
+| TASK-0060 | Add project-owned MCP servers for design KB, legacy reuse, and local runtime | assistant | completed | P1 | developer-tooling, mcp-integration, execution-system | local MCP stdio registration and local process smoke only; no scientific compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, OSS_REUSE_LEDGER, COMPONENT_REGISTRY, INTERFACE_REGISTRY, DECISION_LOG, RISK_REGISTER | Completed in `INIT-0063`; project-owned MCP server source, wrappers, installer, tests, install docs, installed local Codex runtime copy, and local Codex `config.toml` registrations now expose design KB, legacy reuse, and local runtime tools. |
+| TASK-0061 | Add project-owned MCP servers for WSL runtime, remote cluster, remote transfer, and VASPKIT/VTST | assistant | completed | P1 | developer-tooling, mcp-integration, remote-ops, vasp-tooling | local MCP stdio registration and non-compute protocol/profile smoke only; installed tools can perform SSH/transfer/tool actions when explicitly called | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER, EXTERNAL_DEPENDENCY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, DECISION_LOG, RISK_REGISTER | Completed in `INIT-0064`; second-wave project MCP servers now expose direct WSL command/Python/wrapper calls, SSH/module/scheduler/log calls, scp/sftp/rsync/rclone/checksum/pack transfer calls, and VASPKIT/VTST WSL/remote/local-wrapper calls, with installed local Codex registrations for all seven project MCP servers. |
 
 ## Completed Baseline
 
@@ -634,6 +663,191 @@ Verification:
 Risk gate:
 
 - Stop if the slice requires real compute, SSH, SLURM, live provider calls, plugin renderer calls, runner submission, database/object-store/vector-store writes, queue consumers, accepted/external scientific claim eligibility, a duplicated schema/workflow engine, direct engine imports in CLI, production imports from legacy/tools/tests/examples, or hard-coded secrets/hosts/accounts.
+
+### TASK-0058 Author end-state Research OS design documentation tree from current repo, legacy systems, and OSS references
+
+- `AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/00_PROJECT_CHARTER.md`
+- `docs/01_TARGET_ARCHITECTURE.md`
+- `docs/02_ARCHITECTURE_INVARIANTS.md`
+- `docs/03_CODEX_EXECUTION_PROTOCOL.md`
+- `docs/04_PACKAGE_BOUNDARIES.md`
+- `docs/05_DOMAIN_MODEL.md`
+- `docs/06_ENGINE_PLUGIN_CONTRACT.md`
+- `docs/07_WORKFLOW_DAG_CONTRACT.md`
+- `docs/08_ARTIFACT_PROVENANCE_CONTRACT.md`
+- `docs/09_DATA_PLATFORM_CONTRACT.md`
+- `docs/10_KNOWLEDGE_OS_CONTRACT.md`
+- `docs/11_SCIENTIFIC_WORKFLOW_CONTRACT.md`
+- `docs/12_VALIDATION_AND_GATE_CONTRACT.md`
+- `docs/13_CLI_CONTRACT.md`
+- `docs/14_REAL_COMPUTE_AUTHORIZATION.md`
+- `docs/15_TEST_AND_EVIDENCE_CONTRACT.md`
+- `docs/16_OBSERVABILITY_AND_OPERATIONS.md`
+- `docs/17_SECURITY_AND_SECRETS.md`
+- `docs/18_CODE_STYLE_AND_DEPENDENCY_POLICY.md`
+- `docs/19_EXTERNAL_REFERENCE_SOURCES.md`
+- `docs/20_CODEX_SUBAGENT_OPERATING_MODEL.md`
+- `docs/21_REPO_BOOTSTRAP_CHECKLIST.md`
+- `docs/22_LEGACY_TOOL_REUSE_POLICY.md`
+- `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+- `docs/execution/TASK_REGISTRY.md`
+- `packages/*/AGENTS.md`
+- Current package/file structure under `packages/`
+- Legacy authority docs under `D:\SYSTEM\Desktop\codex-main\chemistry_programs\docs\` plus the VASP/Gaussian/MD/ML authority documents and key execution/control implementation anchors
+
+Completion standard:
+
+- A desktop folder contains a complete Chinese end-state design-document tree for the new Research OS, not an MVP or roadmap.
+- The tree includes at minimum: source inventory and reading order, key pitfalls and anti-patterns, total document tree map, top-level system skeleton, persistent brain layer, task-control layer, capability registration layer, execution layer, result/evidence/history layer, repair and optimization center, web/service interface layer, approval/gate/permission/human takeover layer, status system and status explanation system, failure/recovery/replanning/degradation, report/result qualification boundary, legacy pitfalls and prohibitions, OSS adoption/rejection rationale, glossary, and unified constraints.
+- The tree also includes subsystem documents detailed enough for later implementation: VASP, Gaussian, MD, ML, literature/external sources/knowledge, and structure preparation/conversion.
+- Each document explicitly states what it is, why it exists, what it owns, what it does not own, inputs, outputs, states, failure modes, recovery paths, approval points, automation boundaries, human takeover points, collaboration interfaces, partial-result limits, non-upgradable success boundaries, OSS lookup opportunities, legacy-port opportunities, and redesign-required areas.
+- The design must preserve the current repo's single-state-center, evidence-ceiling, shared-infrastructure, and package-boundary rules while absorbing validated structural lessons from the legacy programs and official OSS references.
+- No capability promotion, no implementation-complete claim, no real-compute claim, and no second executor/state-center architecture is introduced by this task.
+
+Verification:
+
+- `uv run python tools\verify_repo_contracts.py`
+- PowerShell listing confirms the desktop design root exists and contains the expected top-level index plus subsystem document folders/files.
+- PowerShell spot checks confirm the source-inventory document names the current-repo docs, legacy authority docs, and official OSS references used for the design.
+
+Risk gate:
+
+- Stop if the output drifts into an MVP, roadmap, or incomplete outline instead of an implementation mother set.
+- Stop if the design creates a fifth executor, multiple formal state centers, or any path that lets chat/UI/dry-run/parser replay/remote receipt/model prediction/background literature masquerade as final scientific success.
+- Stop if the design weakens current package boundaries, evidence ceilings, authorization discipline, or legacy/OSS comparison rules.
+- Stop if the design silently copies legacy workflow architecture instead of extracting behavior and reassigning ownership under the new system skeleton.
+
+### TASK-0059 Add local design KB vector indexer and slice retrieval gate
+
+- `AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/03_CODEX_EXECUTION_PROTOCOL.md`
+- `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+- `docs/execution/TASK_REGISTRY.md`
+- `docs/execution/CAPABILITY_REGISTRY.md`
+- `docs/execution/readiness/TASK-0059.md`
+- `D:\SYSTEM\Desktop\ChemCompute_终态设计文档树\DOC_INDEX.yaml`
+- `D:\SYSTEM\Desktop\ChemCompute_终态设计文档树\06_治理与参考\19_知识库向量索引后端_SiliconFlow_Qwen3VL_2026-06-22.md`
+- `D:\SYSTEM\Desktop\ChemCompute_终态设计文档树\08_实施规格\IMPLEMENTATION_QUEUE.yaml`
+- `D:\SYSTEM\Desktop\ChemCompute_终态设计文档树\08_实施规格\09_CODEX_SLICE_PROMPTS\`
+- `D:\SYSTEM\Desktop\ChemCompute_终态设计文档树\07_附录\08_本机_远端_Codex工具能力审计_2026-06-22\`
+
+Completion standard:
+
+- `tools/design_kb.py` can build a local SQLite index from `DOC_INDEX.yaml` using either the SiliconFlow embedding API or a deterministic offline test provider.
+- The indexer fails fast when `DOC_INDEX.yaml` references missing paths instead of silently dropping design documents.
+- The `verify` command checks desktop tree path presence, SQLite DB presence, metadata consistency, provider/model match, document count, chunk count, priority counts, and DB chunk paths against the current document tree.
+- The `query` command returns ranked chunks with path, heading, owner, priority, capability/slice refs, and previews so Codex can open original files instead of loading the whole tree.
+- The `slice-gate` command blocks unknown slice IDs before embedding calls, and for registered slices returns must-read originals plus separate slice, tooling, OSS, legacy, and qualification-boundary searches.
+- The tool remains a developer utility under `tools/`; production packages must not import it, and it must not become a second state center, product vector store, or scientific-evidence source.
+- No API key, credential, license file, cluster account, host secret, or product runtime state is written into the repository.
+
+Verification:
+
+- `uv run ruff check tools\design_kb.py packages\chem_compute_core\tests\test_design_kb_tool.py`
+- `uv run pytest packages\chem_compute_core\tests\test_design_kb_tool.py -q`
+- `uv run python tools\design_kb.py verify --docs-root "D:\SYSTEM\Desktop\ChemCompute_终态设计文档树" --db "D:\SYSTEM\Desktop\ChemCompute_终态设计文档树\.kb\design_kb.sqlite" --provider siliconflow --model "Qwen/Qwen3-VL-Embedding-8B"`
+- `uv run python tools\design_kb.py slice-gate SLICE-VASP-002 --provider siliconflow --model "Qwen/Qwen3-VL-Embedding-8B" --db "D:\SYSTEM\Desktop\ChemCompute_终态设计文档树\.kb\design_kb.sqlite" --top-k 3 --json`
+- `uv run python tools\verify_repo_contracts.py`
+
+Risk gate:
+
+- Stop if retrieval output is treated as original-source reading, implementation approval, capability promotion, real compute evidence, or final scientific conclusion.
+- Stop if the tool stores secrets, writes outside the explicit `.kb` runtime index path, imports into production packages, or duplicates product data-platform responsibilities.
+- Stop if a missing `DOC_INDEX.yaml` path, stale DB, unknown slice ID, provider/model mismatch, or absent embedding key is ignored.
+
+### TASK-0060 Add project-owned MCP servers for design KB, legacy reuse, and local runtime
+
+- `AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/03_CODEX_EXECUTION_PROTOCOL.md`
+- `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+- `docs/execution/TASK_REGISTRY.md`
+- `docs/execution/readiness/TASK-0060.md`
+- `tools/design_kb.py`
+- `tools/mcp/README.md`
+- `D:\SYSTEM\Desktop\ChemCompute_终态设计文档树\DOC_INDEX.yaml`
+- `D:\SYSTEM\Desktop\ChemCompute_终态设计文档树\07_附录\08_本机_远端_Codex工具能力审计_2026-06-22\`
+- `D:\SYSTEM\Desktop\codex-main\chemistry_programs`
+- `C:\Users\yangz\.codex\config.toml` as local operator registration target only
+
+Completion standard:
+
+- Project-owned MCP source exists under `tools/mcp/` and is suitable for GitHub distribution with the repository.
+- Three MCP servers are exposed over stdio: `chem-design-kb`, `chem-legacy-reuse`, and `chem-local-runtime`.
+- Project-owned wrapper scripts exist under `tools/mcp/wrappers/` and a project-owned installer can copy the complete MCP runtime into a user's Codex MCP directory.
+- `tools/mcp/README.md` documents install/configuration steps and boundary rules for other users.
+- The local machine has wrapper scripts under `C:\Users\yangz\.codex\mcp\`, an installed runtime copy under `C:\Users\yangz\.codex\mcp\chem-compute-project-mcp\`, and matching local Codex `config.toml` registrations.
+- `chem-design-kb` exposes direct design KB verification/query/slice-gate/read actions.
+- `chem-legacy-reuse` exposes direct legacy search/read/anchor/root actions.
+- `chem-local-runtime` exposes direct registered local tool and Python environment calls, not just availability checks.
+- No API keys, secrets, licenses, cluster account secrets, or local runtime outputs are committed.
+
+Verification:
+
+- `uv run ruff check tools\mcp\chem_mcp_server.py packages\chem_compute_core\tests\test_project_mcp_servers.py`
+- `uv run pytest packages\chem_compute_core\tests\test_project_mcp_servers.py -q`
+- Copied-wrapper stdio smoke test for `chem-design-kb`, `chem-legacy-reuse`, and `chem-local-runtime` returning expected `tools/list` names.
+- Python TOML parse check confirms local Codex `config.toml` contains all three MCP registrations and `CHEM_COMPUTE_REPO_ROOT`.
+- `uv run python tools\verify_repo_contracts.py`
+
+Risk gate:
+
+- Stop if a server exposes unrestricted arbitrary shell as the primary interface.
+- Stop if local runtime calls are treated as final scientific success or capability promotion.
+- Stop if MCP code becomes a second product state center or bypasses future authorization for real compute.
+- Stop if copied local Codex config is treated as a Git-tracked project file.
+
+### TASK-0061 Add project-owned MCP servers for WSL runtime, remote cluster, remote transfer, and VASPKIT/VTST
+
+- `AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/03_CODEX_EXECUTION_PROTOCOL.md`
+- `docs/14_REAL_COMPUTE_AUTHORIZATION.md`
+- `docs/22_LEGACY_TOOL_REUSE_POLICY.md`
+- `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+- `docs/execution/TASK_REGISTRY.md`
+- `docs/execution/readiness/TASK-0061.md`
+- `tools/mcp/README.md`
+- `tools/mcp/chem_mcp_server.py`
+- `packages/chem_compute_core/tests/test_project_mcp_servers.py`
+- `D:\SYSTEM\Desktop\ChemCompute_终态设计文档树\07_附录\08_本机_远端_Codex工具能力审计_2026-06-22\`
+- `D:\SYSTEM\Desktop\codex-main\chemistry_programs\vasp_calculDFT\automation\services\remote_vaspkit_smoke_service.py`
+- `D:\SYSTEM\Desktop\codex-main\chemistry_programs\vasp_calculDFT\automation\services\remote_backend_capability_probe_service.py`
+- `D:\SYSTEM\Desktop\codex-main\chemistry_programs\vasp_calculDFT\automation\services\bader_charge_postprocess_service.py`
+- `D:\SYSTEM\Desktop\codex-main\chemistry_programs\cas_md_automation\src\cas_md_automation\remote\slurm.py`
+- `C:\Users\yangz\.codex\config.toml` as local operator registration target only
+
+Completion standard:
+
+- Project-owned MCP source remains under `tools/mcp/` and the local Codex directory remains an installed runtime copy only.
+- Four second-wave MCP servers are exposed over stdio: `chem-wsl-runtime`, `chem-remote-cluster`, `chem-remote-transfer`, and `chem-vaspkit-vtst`.
+- The installer and wrappers register all seven project MCP servers for local Codex use.
+- `chem-wsl-runtime` exposes direct WSL executable, shell, Python, and audited wrapper calls.
+- `chem-remote-cluster` exposes direct SSH executable/shell/module calls, Slurm/PBS scheduler commands, remote log tailing, and an audited profile surface.
+- `chem-remote-transfer` exposes direct scp, sftp, rsync, rclone, checksum, and remote packaging actions.
+- `chem-vaspkit-vtst` exposes direct VASPKIT task/menu calls and VTST script calls across WSL, remote, and local-wrapper backends.
+- Legacy remote/VASPKIT/Slurm behavior is used as reference only; no legacy package import path, CLI, runner framework, state store, or workflow architecture is reused.
+- No secrets, license files, private cluster credentials, runtime outputs, scientific results, or local Codex config values are committed.
+
+Verification:
+
+- `uv run ruff check tools\mcp\chem_mcp_server.py packages\chem_compute_core\tests\test_project_mcp_servers.py`
+- `uv run pytest packages\chem_compute_core\tests\test_project_mcp_servers.py -q`
+- `tools\mcp\install_local_codex_mcp.ps1 -RepoRoot D:\SYSTEM\Desktop\chem_compute_codex_workspace -UpdateConfig`
+- Copied-wrapper stdio smoke test for all seven project MCP servers returning expected `tools/list` counts.
+- Python TOML parse check confirms local Codex `config.toml` contains all seven MCP registrations pointing at installed wrapper files.
+- `uv run python tools\verify_repo_contracts.py`
+
+Risk gate:
+
+- Stop if an MCP output is treated as product state, capability promotion, artifact promotion, authorization proof, VASP completion, NEB proof, or final scientific success.
+- Stop if remote SSH/scheduler/transfer calls are hidden behind local-runtime or design-KB MCPs instead of their own explicit server and side-effect boundary.
+- Stop if remote transfer success is interpreted as Chem Compute artifact-store ingestion or evidence-ledger promotion.
+- Stop if VASPKIT/VTST setup/postprocess output is interpreted as a completed VASP calculation or accepted scientific conclusion.
+- Stop if old remote runner/state/store workflow architecture is copied instead of wrapping direct developer tool actions.
 
 ### TASK-0024 Add CLI campaign dry-run inline spec receipt
 

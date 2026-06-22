@@ -79,6 +79,24 @@ For every task:
 9. Update `docs/execution/TASK_REGISTRY.md`, `TASK_LOG.md`, `PR_LEDGER.md`, `TEST_EVIDENCE.md`, `OSS_REUSE_LEDGER.md` when applicable, and any affected registry.
 10. In the final PR report, list changed files, compatibility impact, validation commands, failures, risks, open-source reuse decision, legacy alternatives considered, selected option, and next recommended task.
 
+## Capability-Gated Task Admission
+
+- Codex must perform dependency and closure analysis before implementation.
+- Codex must not implement downstream capabilities as mainline work when upstream capability clusters are missing.
+- Codex must distinguish task completion from capability promotion.
+- Mock or dry-run success cannot be used as promotion evidence unless the promotion target explicitly allows that level.
+- Capability promotion is required before a capability can be treated as a dependable upstream.
+- Receipt-field or metadata-only tasks are not mainline unless they reduce closed-loop distance or unblock a capability acceptance test.
+- If a task is blocked, Codex may only do `analysis_only`, `design_only`, or `scaffold_only` work.
+
+For each non-trivial task, Codex must:
+
+1. Create or refresh a Task Readiness Report before editing production code.
+2. Look up required upstream capabilities in `docs/execution/CAPABILITY_REGISTRY.md`.
+3. Record the dependency gate, closure gate, mock/dry-run debt gate, mainline eligibility decision, allowed action mode, verification plan, and promotion target.
+4. Treat historical task status and phase labels as execution history only; neither is proof that a capability is promoted or usable as a dependency.
+5. Update the capability registry and promotion record whenever a task changes capability maturity or downstream usability.
+
 ## High-speed capability-slice workflow
 
 Implementation work must prioritize real capability slices over receipt-field or documentation-only increments. A valid implementation task should move at least one observable system capability forward: parser, renderer, validator, provider, runner, campaign, knowledge, CLI, fixture replay, or authorized compute flow.

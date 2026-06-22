@@ -32,6 +32,7 @@ This ledger records every meaningful reuse, adaptation, rejection, or behavioral
 | LR-0024 | 2026-06-20 | `D:\SYSTEM\Desktop\codex-main\chemistry_programs\scripts\campaign.py`; `D:\SYSTEM\Desktop\codex-main\chemistry_programs\chemistry_campaign\schemas.py`; `D:\SYSTEM\Desktop\codex-main\chemistry_programs\gaussian_automation\src\gaussian_automation\compiler\manifest.py` | Legacy claim/manifest policy materialization behavior relevant to dry-run receipt claim release policy payloads | C/E | `packages/chem_compute_campaign`; `docs/execution/DUPLICATION_LEDGER.md`; `docs/execution/RISK_REGISTER.md` | used as prior behavior/reference and rejection evidence only; no code copied; selected existing core `ClaimReleasePolicy` serialization over legacy manifest writers, schema registries, claim stores, policy workflows, and runner frameworks | campaign/CLI claim-release-policy RED/GREEN tests | old package imports, jsonschema/YAML schema registries, filesystem manifests, claim/policy stores, task graph materialization, status stores, remote/runtime coupling, runner frameworks, and compatibility alias bridges excluded | accepted | TASK-0042 |
 | LR-0025 | 2026-06-20 | `D:\SYSTEM\Desktop\codex-main\chemistry_programs\vasp_calculDFT\automation/literature/scholarly_query.py`; `D:\SYSTEM\Desktop\codex-main\chemistry_programs\gaussian_automation/src/gaussian_automation/shared/literature_sources.py`; `D:\SYSTEM\Desktop\codex-main\chemistry_programs\scripts\campaign.py`; prior provider inventory under `D:\SYSTEM\Desktop\codex-main\chemistry_programs` | Legacy provider-query and manifest-materialization behavior relevant to exposing normalized Crossref dry-run record summaries | C/E | `packages/chem_compute_lit`; `packages/chem_compute_campaign`; `docs/execution/DUPLICATION_LEDGER.md`; `docs/execution/RISK_REGISTER.md` | used as prior behavior/reference and rejection evidence only; no code copied; selected existing Crossref dry-run contracts plus narrow fixture normalization over legacy provider-routing, manifest, source-store, and workflow-state architecture | Crossref adapter RED/GREEN tests; campaign dry-run tests; CLI dry-run tests | old package imports, legacy provider routing, live browser/fulltext flows, schema/manifest registries, filesystem writes, source stores, task graph materialization, status stores, and compatibility alias bridges excluded | accepted | TASK-0052 |
 | LR-0026 | 2026-06-20 | `D:\SYSTEM\Desktop\codex-main\chemistry_programs\vasp_calculDFT\automation\parsers\oszicar_parser.py`; `D:\SYSTEM\Desktop\codex-main\chemistry_programs\vasp_calculDFT\automation\services\specialized_parser_fixture_contract_service.py`; `D:\SYSTEM\Desktop\codex-main\chemistry_programs\scripts\campaign.py`; legacy workflow/manifest paths under `D:\SYSTEM\Desktop\codex-main\chemistry_programs` | Legacy parser-replay and campaign-manifest behavior relevant to binding VASP parser evidence into dry-run orchestration receipts | C/E | `packages/chem_compute_campaign`; `packages/chem_compute_vasp`; `docs/execution/DUPLICATION_LEDGER.md`; `docs/execution/RISK_REGISTER.md` | used as behavior/reference and rejection evidence only; no code copied; selected current VASP fixture replay plus narrow campaign evidence binding over legacy parser services, workflow manifests, and state stores | campaign orchestration RED/GREEN tests; campaign/CLI dry-run tests; VASP fixture replay test | old package imports, parser service layers, manifest registries, filesystem state, status stores, live execution coupling, and duplicate workflow/evidence infrastructure excluded | accepted | TASK-0053 |
+| LR-0027 | 2026-06-22 | `D:\SYSTEM\Desktop\codex-main\chemistry_programs\vasp_calculDFT\automation\services\remote_vaspkit_smoke_service.py`; `D:\SYSTEM\Desktop\codex-main\chemistry_programs\vasp_calculDFT\automation\services\remote_backend_capability_probe_service.py`; `D:\SYSTEM\Desktop\codex-main\chemistry_programs\vasp_calculDFT\automation\services\bader_charge_postprocess_service.py`; `D:\SYSTEM\Desktop\codex-main\chemistry_programs\cas_md_automation\src\cas_md_automation\remote\slurm.py` | Legacy remote VASPKIT smoke, VTST/remote capability probe, Bader/VTST postprocess probing, and Slurm SSH runner behavior relevant to direct developer MCP wrapping | C/E | `tools/mcp`; `docs/execution/RISK_REGISTER.md` | used as behavior/reference and rejection evidence only; no legacy code copied; selected official Python `mcp` SDK plus direct WSL/SSH/transfer/VASPKIT/VTST tool handlers over old runner/state/store architecture | official-SDK MCP tests; installed-wrapper smoke; repo verifier | old package imports, old SSH runner framework, remote status persistence, manifest/state writes, scheduler runner architecture, workflow state coupling, and scientific promotion semantics excluded | accepted | TASK-0061 |
 
 ## Class legend
 
@@ -1220,4 +1221,41 @@ Validation evidence:
 
 Remaining risk:
 Future production-grade VASP parsing may still need a broader parser task to decide between pymatgen and additional legacy behavior references for non-fixture outputs.
+```
+
+## TASK-0061 Notes
+
+```text
+Legacy path:
+D:\SYSTEM\Desktop\codex-main\chemistry_programs\vasp_calculDFT\automation\services\remote_vaspkit_smoke_service.py;
+D:\SYSTEM\Desktop\codex-main\chemistry_programs\vasp_calculDFT\automation\services\remote_backend_capability_probe_service.py;
+D:\SYSTEM\Desktop\codex-main\chemistry_programs\vasp_calculDFT\automation\services\bader_charge_postprocess_service.py;
+D:\SYSTEM\Desktop\codex-main\chemistry_programs\cas_md_automation\src\cas_md_automation\remote\slurm.py.
+
+Behavior reused:
+No production code was reused. The inspected files informed direct MCP action coverage for remote VASPKIT smoke patterns, VTST command presence checks, Bader/VTST postprocess boundaries, remote module/scheduler probes, and SSH subprocess hardening.
+
+Why it is valuable:
+The files capture old project lessons around real remote command surfaces, VASPKIT menu-driven execution, expected output inspection, command-presence probes that are not scientific proof, and Slurm command boundaries.
+
+Alternatives compared:
+Official Python `mcp` SDK, WSL/OpenSSH/Slurm/PBS/rsync/rclone/VASPKIT/VTST command-line tools, existing local/remote audit files, and old project remote wrappers.
+
+Selected option and reason:
+Use official Python `mcp` SDK for the MCP protocol layer and implement narrow project-owned tool handlers for WSL, remote cluster, remote transfer, and VASPKIT/VTST actions. This directly exposes existing capabilities to Codex while avoiding a duplicate product runner, state store, or evidence system.
+
+Rejected alternatives:
+Importing old remote runtime modules, copying old service classes, preserving old scheduler runner APIs, or hiding remote/transfer/VASPKIT actions inside the local-runtime MCP.
+
+Why old architecture was not reused:
+The old code couples SSH, state persistence, remote capability probes, manifests, status stores, and scheduler behavior to old package paths and workflow state. The new MCP layer is a developer action surface only; product runner/authorization/artifact/evidence responsibilities remain with Chem Compute contracts.
+
+New package/component:
+`tools/mcp` project MCP servers and installer.
+
+Validation evidence:
+`uv run pytest packages\chem_compute_core\tests\test_project_mcp_servers.py -q`; installed-wrapper official MCP `initialize + tools/list` smoke for all seven servers; `uv run python tools\verify_repo_contracts.py`.
+
+Remaining risk:
+Future production remote runners, compute authorization records, artifact ingestion, VASP completion qualification, NEB proof, and accepted scientific claims still require product-layer tasks and cannot be inferred from MCP tool output.
 ```

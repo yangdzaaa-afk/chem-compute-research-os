@@ -1,0 +1,395 @@
+# Capability Registry
+
+## Purpose
+
+This registry is the source of truth for capability maturity, dependency usability, closure level, mock and dry-run debt, and promotion readiness.
+
+Task completion history lives in `TASK_REGISTRY.md`.
+Capability maturity lives here.
+
+## Capability Status Lifecycle
+
+Use the following lifecycle when classifying capability state:
+
+- `draft`
+- `scaffold`
+- `experimental`
+- `fixture_validated`
+- `integration_validated`
+- `closed_loop_verified`
+- `authorized_real_validated`
+- `promoted_internal`
+- `promoted_production`
+- `deprecated`
+- `retired`
+
+## Promotion Levels
+
+Use the runtime promotion levels already defined in `chem_compute_core.contracts.CapabilityPromotionLevel`:
+
+- `experimental`
+- `candidate`
+- `internal`
+- `production`
+
+Capability status and promotion level are related but not identical.
+A capability can be `fixture_validated` while still only `candidate` for downstream use.
+
+## Closure Levels
+
+Use these closure levels when evaluating readiness:
+
+- `L0 schema_only`
+- `L1 unit_test_validated`
+- `L2 contract_validated`
+- `L3 fixture_replay_validated`
+- `L4 dry_run_integration_validated`
+- `L5 local_real_execution_validated`
+- `L6 authorized_external_or_hpc_validated`
+- `L7 reproduced_real_compute_validated`
+
+Rules:
+
+- `L0` to `L2` are not closed-loop verification.
+- `L3` proves fixture replay only.
+- `L4` proves engineering dry-run integration only.
+- `L5+` is required for stronger scientific or production claims.
+
+## Mock And Dry-Run Debt Categories
+
+Mock categories:
+
+- `design_mock`
+- `unit_test_mock`
+- `contract_mock`
+
+Dry-run and replay categories:
+
+- `dry_run_preview`
+- `fixture_replay`
+- `parser_replay`
+- `authorized_noop_run`
+- `authorized_real_compute`
+
+Every mainline mock or dry-run edge must declare:
+
+- reason;
+- allowed scope;
+- `blocks_promotion_to`;
+- `expires_when`;
+- `replacement_capability`.
+
+## Mainline Eligibility Rules
+
+A task is mainline-eligible only if it:
+
+1. Implements a missing upstream capability on the current critical path.
+2. Replaces a mock edge with a real edge.
+3. Replaces a dry-run-only edge with fixture replay, integration validation, or stronger evidence.
+4. Connects already promoted upstream capabilities into a higher closure level.
+5. Repairs a confirmed blocker in a promoted or integration-ready capability.
+6. Promotes a capability after required validation evidence exists.
+
+A task is not mainline-eligible if it:
+
+- depends on missing or under-promoted upstream capabilities;
+- only adds receipt fields or metadata without reducing closed-loop distance;
+- only works against mocks without declared debt;
+- only creates dry-run evidence and then implies closure;
+- cannot state a before or after closure-path effect.
+
+## Promotion Record Minimum
+
+Each promotion record must include:
+
+- `promotion_id`
+- `capability_id`
+- `from_status`
+- `to_status`
+- `required_validation_level`
+- `actual_validation_level`
+- `evidence_refs`
+- `test_commands`
+- `fixtures`
+- `contracts_verified`
+- `mock_debt_remaining`
+- `dry_run_limitations`
+- `rollback_plan`
+- `decision_rationale`
+- `approved_for_downstream_use`
+
+Promotion is stricter than task completion.
+
+## Capability Records
+
+### capability.source.crossref_dry_run_search
+
+- title: Crossref dry-run request preview and normalized fixture search
+- owner_package: `chem_compute_lit`
+- capability_type: source_provider
+- status: `integration_validated`
+- promotion_level: `candidate`
+- validation_level: `integration`
+- provides: dry-run provider metadata, fixture-backed normalized records, request preview, engineering-only evidence
+- requires: source provider contracts, fixture data, campaign dry-run consumer
+- consumes: campaign literature query and provider registry metadata
+- downstream_consumers: `capability.campaign.dry_run_orchestration`, `capability.cli.campaign_dry_run_receipt`
+- contracts: `SourceProvider`, `EvidenceRecord`, `CrossrefDryRunAdapter`
+- fixtures: Crossref fixture-backed record sample
+- evidence_refs: task rows `TASK-0011`, `TASK-0052`
+- mock_dependencies:
+  - `dry_run_preview` because no live Crossref call occurs
+- dry_run_dependencies:
+  - request preview and normalized fixture records only
+- real_dependencies:
+  - live provider implementation still missing
+- known_limitations:
+  - evidence ceiling remains engineering validation only
+  - not valid for accepted or external scientific claims
+- promotion_policy:
+  - may be used as a dry-run upstream for engineering integration
+  - not sufficient for real source-provider closure
+- rollback_policy:
+  - revert to prior fixture-backed provider metadata path
+- last_verified: `2026-06-20`
+
+### capability.artifact.materialized_input_bundle
+
+- title: Materialized input bundle preview contract
+- owner_package: `chem_compute_core`
+- capability_type: artifact_provenance
+- status: `integration_validated`
+- promotion_level: `candidate`
+- validation_level: `integration`
+- provides: task-linked input-bundle preview and artifact count observability
+- requires: `CalculationEngine.render_inputs`, artifact contracts
+- consumes: dry-run task, method profile, workdir preview
+- downstream_consumers: `capability.campaign.dry_run_orchestration`, `capability.cli.campaign_dry_run_receipt`
+- contracts: `MaterializedInputBundle`
+- fixtures: no-write dry-run bundle preview
+- evidence_refs: task rows `TASK-0014`, `TASK-0035`
+- mock_dependencies:
+  - `contract_mock` for file materialization side effects
+- dry_run_dependencies:
+  - no-write bundle preview only
+- real_dependencies:
+  - real bundle materialization and artifact storage remain missing
+- known_limitations:
+  - bundle observability does not prove executable renderer closure
+- promotion_policy:
+  - usable for dry-run integration, not for production rendering closure
+- rollback_policy:
+  - revert to engine-local preview shape
+- last_verified: `2026-06-20`
+
+### capability.runner.local_noop_authorized_run
+
+- title: Authorized no-op runner and compute-run ledger flow
+- owner_package: `chem_compute_core`
+- capability_type: runner
+- status: `integration_validated`
+- promotion_level: `candidate`
+- validation_level: `integration`
+- provides: authorization gate, budget gate, no-op run receipt, provenance events, compute-run row formatting
+- requires: `ComputeAuthorization`, runner contracts, local dry-run command preview
+- consumes: engine render preview and campaign task refs
+- downstream_consumers: `capability.campaign.dry_run_orchestration`, `capability.cli.campaign_dry_run_receipt`
+- contracts: `Runner`, `NoOpRunner`, `ComputeRunRegistryEntry`, `RunObservation`, `ArtifactReceipt`, `ProvenanceEvent`
+- fixtures: authorized no-op run only
+- evidence_refs: task row `TASK-0015`
+- mock_dependencies:
+  - none
+- dry_run_dependencies:
+  - `authorized_noop_run`
+- real_dependencies:
+  - real runner adapter, SSH, SLURM, or executable integration remain missing
+- known_limitations:
+  - no-op receipts are engineering validation only
+  - no external compute occurred
+- promotion_policy:
+  - valid as a dry-run upstream dependency
+  - not a substitute for local or external real execution validation
+- rollback_policy:
+  - revert to pre-runner dry-run path
+- last_verified: `2026-06-20`
+
+### capability.vasp.oszicar_fixture_replay
+
+- title: VASP OSZICAR parser fixture replay
+- owner_package: `chem_compute_vasp`
+- capability_type: parser
+- status: `fixture_validated`
+- promotion_level: `candidate`
+- validation_level: `fixture_replay`
+- provides: parsed-result replay, parser-quality gate, convergence summary, parser provenance refs
+- requires: checked-in OSZICAR fixture and VASP parser contract
+- consumes: synthetic or fixture-backed OSZICAR text
+- downstream_consumers: `capability.campaign.dry_run_orchestration`, `capability.cli.campaign_dry_run_receipt`
+- contracts: `ParserFixtureReplay`, `ParsedResult`, `GateResult`, `EvidenceRecord`, `ProvenanceEvent`
+- fixtures: synthetic OSZICAR replay
+- evidence_refs: task rows `TASK-0013`, `TASK-0050`, `TASK-0053`
+- mock_dependencies:
+  - none
+- dry_run_dependencies:
+  - `fixture_replay`
+  - `parser_replay`
+- real_dependencies:
+  - collected raw outputs, real VASP execution, and artifact-store integration remain missing
+- known_limitations:
+  - parser replay capability is not full engine closure
+  - evidence ceiling remains engineering validation only
+- promotion_policy:
+  - usable as a fixture-replay upstream only
+  - not promotable to production parser readiness without stronger closure
+- rollback_policy:
+  - revert to earlier replay parser contract
+- last_verified: `2026-06-20`
+
+### capability.campaign.dry_run_orchestration
+
+- title: Campaign dry-run orchestration and evidence binding
+- owner_package: `chem_compute_campaign`
+- capability_type: campaign_orchestration
+- status: `integration_validated`
+- promotion_level: `candidate`
+- validation_level: `integration`
+- provides: workflow graph preview, engine resolution, dry-run evidence binding, draft claim, parser replay linkage
+- requires:
+  - `capability.source.crossref_dry_run_search`
+  - `capability.artifact.materialized_input_bundle`
+  - `capability.runner.local_noop_authorized_run`
+  - `capability.vasp.oszicar_fixture_replay`
+- consumes: campaign spec, plugin registry, no-op runner, dry-run knowledge projection
+- downstream_consumers: `capability.cli.campaign_dry_run_receipt`
+- contracts: `CampaignDryRunReceipt`, `WorkflowGraph`, `EvidenceRecord`, `Claim`, `ClaimReleasePolicy`
+- fixtures: dry-run campaign spec and no-op orchestration path
+- evidence_refs: task rows `TASK-0016`, `TASK-0053`
+- mock_dependencies:
+  - none
+- dry_run_dependencies:
+  - Crossref request preview
+  - no-op runner
+  - parser replay
+- real_dependencies:
+  - real provider retrieval, real runner, collected artifacts, durable stores, and scientific claim review remain missing
+- known_limitations:
+  - closure level is engineering dry-run integration only
+  - downstream consumers must not treat this as real scientific closure
+- promotion_policy:
+  - usable as dry-run engineering integration
+  - blocked from internal or production promotion until weaker edges are retired
+- rollback_policy:
+  - revert to pre-parser-replay dry-run evidence path
+- last_verified: `2026-06-20`
+
+### capability.knowledge.dry_run_claim_projection
+
+- title: In-memory dry-run claim and evidence projection
+- owner_package: `chem_compute_knowledge`
+- capability_type: knowledge_projection
+- status: `integration_validated`
+- promotion_level: `candidate`
+- validation_level: `integration`
+- provides: in-memory claim/evidence graph and claim-support gate for dry-run review
+- requires: dry-run evidence record and draft claim
+- consumes: hypothesis, evidence refs, release policy refs
+- downstream_consumers: `capability.campaign.dry_run_orchestration`, `capability.cli.campaign_dry_run_receipt`
+- contracts: `DryRunClaimEvidenceProjection`, `KnowledgeProjectionNode`, `KnowledgeProjectionEdge`, `GateResult`
+- fixtures: in-memory only
+- evidence_refs: task row `TASK-0017`
+- mock_dependencies:
+  - `design_mock` for durable knowledge storage
+- dry_run_dependencies:
+  - draft-only claim path
+- real_dependencies:
+  - durable knowledge store and claim review workflow remain missing
+- known_limitations:
+  - not a persistent memory or claim-support system
+- promotion_policy:
+  - usable for dry-run projection only
+- rollback_policy:
+  - revert to count-only projection view
+- last_verified: `2026-06-20`
+
+### capability.cli.campaign_dry_run_receipt
+
+- title: Public CLI campaign dry-run receipt
+- owner_package: `chem_compute_cli` plus `chem_compute_campaign`
+- capability_type: cli_surface
+- status: `integration_validated`
+- promotion_level: `candidate`
+- validation_level: `integration`
+- provides: machine-readable dry-run receipt with workflow, evidence, runner, parser replay, and claim payloads
+- requires:
+  - `capability.campaign.dry_run_orchestration`
+  - `capability.knowledge.dry_run_claim_projection`
+- consumes: argument-mode or spec-mode campaign input
+- downstream_consumers: none yet
+- contracts: `chem-compute campaign dry-run`
+- fixtures: CLI tests for argument-mode, spec-file, and inline-spec
+- evidence_refs: task rows `TASK-0018`, `TASK-0021`, `TASK-0024`, `TASK-0053`
+- mock_dependencies:
+  - none
+- dry_run_dependencies:
+  - entire upstream path is still dry-run oriented
+- real_dependencies:
+  - real provider, render, collect, execute, and claim-review closures remain missing
+- known_limitations:
+  - command output is easy to mistake for promoted capability if the registry is ignored
+- promotion_policy:
+  - public CLI is valid for engineering dry-run inspection only
+- rollback_policy:
+  - revert to prior payload serializer
+- last_verified: `2026-06-20`
+
+### capability.task_admission.dependency_gate
+
+- title: Capability-gated dependency admission check
+- owner_package: repo governance
+- capability_type: control_plane
+- status: `draft`
+- promotion_level: `experimental`
+- validation_level: `contract`
+- provides: explicit upstream dependency analysis before implementation
+- requires: capability registry and task readiness report template
+- consumes: task request and required reading pack
+- downstream_consumers: every future non-trivial task
+- contracts: `docs/03_CODEX_EXECUTION_PROTOCOL.md`, `docs/templates/TASK_READINESS_REPORT.md`
+- fixtures: verifier smoke checks only
+- evidence_refs: task row `TASK-0054`
+- mock_dependencies: none
+- dry_run_dependencies: none
+- real_dependencies: human and agent use over time
+- known_limitations:
+  - current enforcement is documentation and verifier based
+- promotion_policy:
+  - may become an internal upstream only after the task audit in `TASK-0055`
+- rollback_policy:
+  - revert governance docs and verifier checks together
+- last_verified: `2026-06-20`
+
+### capability.task_admission.closure_gate
+
+- title: Closure-level and debt admission check
+- owner_package: repo governance
+- capability_type: control_plane
+- status: `draft`
+- promotion_level: `experimental`
+- validation_level: `contract`
+- provides: closure-path classification, mock debt declaration, and mainline eligibility decision
+- requires: capability registry and task readiness report template
+- consumes: task request, closure path, and dependency analysis
+- downstream_consumers: every future non-trivial task
+- contracts: `docs/03_CODEX_EXECUTION_PROTOCOL.md`, `docs/templates/TASK_READINESS_REPORT.md`
+- fixtures: verifier smoke checks only
+- evidence_refs: task row `TASK-0054`
+- mock_dependencies: none
+- dry_run_dependencies: none
+- real_dependencies: future audit and repeated use
+- known_limitations:
+  - current enforcement is lightweight and document-driven
+- promotion_policy:
+  - may become an internal upstream only after repeated successful task audits
+- rollback_policy:
+  - revert governance docs and verifier checks together
+- last_verified: `2026-06-20`

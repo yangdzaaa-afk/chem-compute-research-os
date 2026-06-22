@@ -1,0 +1,69 @@
+# Chem Compute MCP Servers
+
+## Design
+
+Project-owned MCP servers live under `tools/mcp/` so they can be versioned with the repository and copied into each user's Codex MCP directory during setup. The stdio protocol layer uses the official Python `mcp` SDK; Chem Compute code owns only the tool business handlers, wrappers, and installer.
+
+Implemented servers:
+
+- `chem-design-kb-mcp`: design KB verification, query, slice gate, and bounded original document reading.
+- `chem-legacy-reuse-mcp`: old-project search, bounded file reading, legacy anchor lookup, and configured root listing.
+- `chem-local-runtime-mcp`: direct controlled calls into registered local Windows tools, wrappers, and Python environments.
+- `chem-wsl-runtime-mcp`: direct WSL command, shell, Python, and audited WSL-wrapper execution.
+- `chem-remote-cluster-mcp`: SSH-backed remote shell, module, Slurm/PBS scheduler, log, and profile commands.
+- `chem-remote-transfer-mcp`: scp, sftp, rsync, rclone, checksum, packaging, and artifact collection helpers.
+- `chem-vaspkit-vtst-mcp`: VASPKIT, VTST script, NEB/postprocess, and VASP post-processing tool entrypoints on WSL or remote backends.
+- `chem-authorization-mcp`: authorization ticket, side-effect preview, and execution record helper tools.
+- `chem-repair-verify-mcp`: ruff, pytest, compileall, repo-contract, and failure classification helpers.
+- `chem-vasp-mcp`: VASP input checks, parser smoke, convergence diagnosis, and remote version smoke helpers.
+- `chem-structure-mcp`: ASE/pymatgen structure probing, ASE conversion/generation, atomsk, and packmol entrypoints.
+- `chem-defect-mcp`: defects Python environment probing plus pydefect, shakenbreak, vise, and sxdefectalign entrypoints.
+- `chem-electronic-post-mcp`: bader, critic2, lobster, Multiwfn, phonopy, sumo, ifermi, and BoltzTraP2 entrypoints.
+- `chem-visualization-mcp`: ASE/matplotlib static rendering plus VESTA entrypoint discovery.
+
+These MCP servers are developer tools. They do not own product state, evidence promotion, authorization, or scientific conclusions.
+
+## Install Into Local Codex
+
+Install a runtime copy into the Codex MCP directory:
+
+```powershell
+$repo = "D:\SYSTEM\Desktop\chem_compute_codex_workspace"
+& "$repo\tools\mcp\install_local_codex_mcp.ps1" -RepoRoot $repo -UpdateConfig
+```
+
+The installer copies the MCP runtime to `C:\Users\<you>\.codex\mcp\chem-compute-project-mcp` and copies wrapper entrypoints to `C:\Users\<you>\.codex\mcp`. The project remains the source of truth for development; the local Codex directory is an install copy.
+
+Run `uv sync --all-packages --all-extras --dev` before installation in a fresh clone so the official `mcp` SDK and test dependencies are available.
+
+Run the installer again after changing files under `tools/mcp/`, otherwise Codex will keep using the older installed copy.
+
+The installer can append missing entries to `C:\Users\<you>\.codex\config.toml`. It currently manages these MCP server names:
+
+- `chem-design-kb`
+- `chem-legacy-reuse`
+- `chem-local-runtime`
+- `chem-wsl-runtime`
+- `chem-remote-cluster`
+- `chem-remote-transfer`
+- `chem-vaspkit-vtst`
+- `chem-authorization`
+- `chem-repair-verify`
+- `chem-vasp`
+- `chem-structure`
+- `chem-defect`
+- `chem-electronic-post`
+- `chem-visualization`
+
+Restart Codex after changing MCP configuration.
+
+## Boundaries
+
+- `chem-design-kb-mcp` returns must-read pointers; it does not replace opening original files.
+- `chem-legacy-reuse-mcp` exposes legacy behavior references; it does not authorize legacy imports as production dependencies.
+- `chem-local-runtime-mcp` runs registered local tools; results are local execution evidence only and cannot be promoted to final scientific success.
+- `chem-wsl-runtime-mcp` runs WSL tools and wrappers directly; results are WSL runtime evidence only.
+- `chem-remote-cluster-mcp` runs SSH/module/scheduler/log commands; it does not replace compute authorization or product runner contracts.
+- `chem-remote-transfer-mcp` moves and verifies bytes; it does not promote artifacts into the product artifact/evidence system.
+- `chem-vaspkit-vtst-mcp` exposes VASPKIT/VTST tooling; VASPKIT/VTST outputs are postprocess/setup evidence and must not be treated as VASP completion, NEB proof, or final scientific conclusions.
+- `chem-structure-mcp`, `chem-defect-mcp`, `chem-electronic-post-mcp`, and `chem-visualization-mcp` expose installed local/WSL scientific utilities for controlled developer calls; product workflows must still route accepted state, artifacts, gates, and claims through Chem Compute contracts.

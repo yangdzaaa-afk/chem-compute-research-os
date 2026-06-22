@@ -1,0 +1,95 @@
+param(
+    [string]$CodexMcpRoot = (Join-Path -Path $env:USERPROFILE -ChildPath ".codex\mcp"),
+    [string]$RepoRoot = "",
+    [string]$ConfigPath = (Join-Path -Path $env:USERPROFILE -ChildPath ".codex\config.toml"),
+    [switch]$UpdateConfig
+)
+
+$ErrorActionPreference = "Stop"
+
+if (-not $RepoRoot) {
+    $RepoRoot = (Resolve-Path -LiteralPath (Join-Path -Path $PSScriptRoot -ChildPath "..\..")).Path
+}
+
+$RuntimeRoot = Join-Path -Path $CodexMcpRoot -ChildPath "chem-compute-project-mcp"
+$RuntimeWrappers = Join-Path -Path $RuntimeRoot -ChildPath "wrappers"
+$PowerShellExe = "C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe"
+$Servers = @(
+    @{ Name = "chem-design-kb"; Script = "chem-design-kb-mcp.ps1" },
+    @{ Name = "chem-legacy-reuse"; Script = "chem-legacy-reuse-mcp.ps1" },
+    @{ Name = "chem-local-runtime"; Script = "chem-local-runtime-mcp.ps1" },
+    @{ Name = "chem-wsl-runtime"; Script = "chem-wsl-runtime-mcp.ps1" },
+    @{ Name = "chem-remote-cluster"; Script = "chem-remote-cluster-mcp.ps1" },
+    @{ Name = "chem-remote-transfer"; Script = "chem-remote-transfer-mcp.ps1" },
+    @{ Name = "chem-vaspkit-vtst"; Script = "chem-vaspkit-vtst-mcp.ps1" },
+    @{ Name = "chem-authorization"; Script = "chem-authorization-mcp.ps1" },
+    @{ Name = "chem-repair-verify"; Script = "chem-repair-verify-mcp.ps1" },
+    @{ Name = "chem-vasp"; Script = "chem-vasp-mcp.ps1" },
+    @{ Name = "chem-structure"; Script = "chem-structure-mcp.ps1" },
+    @{ Name = "chem-defect"; Script = "chem-defect-mcp.ps1" },
+    @{ Name = "chem-electronic-post"; Script = "chem-electronic-post-mcp.ps1" },
+    @{ Name = "chem-visualization"; Script = "chem-visualization-mcp.ps1" },
+    @{ Name = "chem-gaussian"; Script = "chem-gaussian-mcp.ps1" },
+    @{ Name = "chem-md-engine"; Script = "chem-md-engine-mcp.ps1" },
+    @{ Name = "chem-md-analysis"; Script = "chem-md-analysis-mcp.ps1" },
+    @{ Name = "chem-ml-data"; Script = "chem-ml-data-mcp.ps1" },
+    @{ Name = "chem-literature-source"; Script = "chem-literature-source-mcp.ps1" },
+    @{ Name = "chem-codex-ops"; Script = "chem-codex-ops-mcp.ps1" },
+    @{ Name = "chem-ml-train"; Script = "chem-ml-train-mcp.ps1" },
+    @{ Name = "chem-knowledge-claim"; Script = "chem-knowledge-claim-mcp.ps1" },
+    @{ Name = "chem-report-render"; Script = "chem-report-render-mcp.ps1" },
+    @{ Name = "chem-notebook-experiment"; Script = "chem-notebook-experiment-mcp.ps1" }
+)
+
+New-Item -ItemType Directory -Force -Path $CodexMcpRoot | Out-Null
+New-Item -ItemType Directory -Force -Path $RuntimeRoot | Out-Null
+New-Item -ItemType Directory -Force -Path $RuntimeWrappers | Out-Null
+
+Copy-Item -LiteralPath (Join-Path -Path $PSScriptRoot -ChildPath "chem_mcp_server.py") -Destination (Join-Path -Path $RuntimeRoot -ChildPath "chem_mcp_server.py") -Force
+Copy-Item -LiteralPath (Join-Path -Path $PSScriptRoot -ChildPath "chem_mcp_shared.py") -Destination (Join-Path -Path $RuntimeRoot -ChildPath "chem_mcp_shared.py") -Force
+Copy-Item -LiteralPath (Join-Path -Path $RepoRoot -ChildPath "tools\design_kb.py") -Destination (Join-Path -Path $RuntimeRoot -ChildPath "design_kb.py") -Force
+Copy-Item -LiteralPath (Join-Path -Path $PSScriptRoot -ChildPath "servers") -Destination (Join-Path -Path $RuntimeRoot -ChildPath "servers") -Recurse -Force
+
+foreach ($Server in $Servers) {
+    $source = Join-Path -Path $PSScriptRoot -ChildPath ("wrappers\" + $Server.Script)
+    Copy-Item -LiteralPath $source -Destination (Join-Path -Path $CodexMcpRoot -ChildPath $Server.Script) -Force
+    Copy-Item -LiteralPath $source -Destination (Join-Path -Path $RuntimeWrappers -ChildPath $Server.Script) -Force
+}
+
+Set-Content -LiteralPath (Join-Path -Path $RuntimeRoot -ChildPath "repo-root.txt") -Value $RepoRoot -Encoding UTF8
+
+if ($UpdateConfig) {
+    if (-not (Test-Path -LiteralPath $ConfigPath)) {
+        New-Item -ItemType File -Force -Path $ConfigPath | Out-Null
+    }
+    $configText = Get-Content -LiteralPath $ConfigPath -Raw
+    foreach ($Server in $Servers) {
+        $name = $Server.Name
+        $scriptPath = Join-Path -Path $CodexMcpRoot -ChildPath $Server.Script
+        $marker = "[mcp_servers.$name]"
+        if (-not $configText.Contains($marker)) {
+            $block = @"
+
+[mcp_servers.$name]
+type = "stdio"
+command = '$PowerShellExe'
+args = ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", '$scriptPath']
+
+[mcp_servers.$name.env]
+CHEM_COMPUTE_REPO_ROOT = '$RepoRoot'
+"@
+            Add-Content -LiteralPath $ConfigPath -Value $block -Encoding UTF8
+            $configText += $block
+        }
+    }
+}
+
+[pscustomobject]@{
+    status = "installed"
+    codex_mcp_root = $CodexMcpRoot
+    runtime_root = $RuntimeRoot
+    repo_root = $RepoRoot
+    config_path = $ConfigPath
+    server_count = $Servers.Count
+    config_updated = [bool]$UpdateConfig
+} | ConvertTo-Json -Depth 4

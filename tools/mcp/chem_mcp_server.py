@@ -1,0 +1,2011 @@
+from __future__ import annotations
+
+import argparse
+import hashlib
+import importlib.util
+import json
+import os
+import re
+import shlex
+import shutil
+import sqlite3
+import subprocess
+import sys
+import time
+from collections.abc import Callable, Iterable
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+import anyio
+import yaml
+from mcp.server import InitializationOptions, NotificationOptions, Server
+from mcp.server.stdio import stdio_server
+
+from mcp import types as mcp_types
+
+RUNTIME_ROOT = Path(__file__).resolve().parent
+PROJECT_ROOT = Path(os.environ.get("CHEM_COMPUTE_REPO_ROOT") or Path(__file__).resolve().parents[2]).resolve()
+DEFAULT_DESIGN_ROOT = Path(r"D:\SYSTEM\Desktop\ChemCompute_终态设计文档树")
+DEFAULT_DESIGN_DB = DEFAULT_DESIGN_ROOT / ".kb" / "design_kb.sqlite"
+DEFAULT_LEGACY_ROOT = Path(r"D:\SYSTEM\Desktop\codex-main\chemistry_programs")
+DEFAULT_AUDIT_ROOT = (
+    DEFAULT_DESIGN_ROOT / "07_附录" / "08_本机_远端_Codex工具能力审计_2026-06-22"
+)
+DEFAULT_PROVIDER = "siliconflow"
+DEFAULT_MODEL = "Qwen/Qwen3-VL-Embedding-8B"
+TEXT_SUFFIXES = {".md", ".txt", ".py", ".yaml", ".yml", ".json", ".toml", ".ps1", ".bat", ".cmd"}
+SKIP_DIR_NAMES = {".git", ".venv", "__pycache__", "node_modules", ".mypy_cache", ".ruff_cache"}
+SERVER_CHOICES = [
+    "design-kb",
+    "legacy-reuse",
+    "local-runtime",
+    "wsl-runtime",
+    "remote-cluster",
+    "remote-transfer",
+    "vaspkit-vtst",
+    "authorization",
+    "repair-verify",
+    "vasp",
+    "structure",
+    "defect",
+    "electronic-post",
+    "visualization",
+    "gaussian",
+    "md-engine",
+    "md-analysis",
+    "ml-data",
+    "literature-source",
+    "codex-ops",
+    "ml-train",
+    "knowledge-claim",
+    "report-render",
+    "notebook-experiment",
+]
+SERVER_MODULES = {
+    "authorization": "authorization",
+    "repair-verify": "repair_verify",
+    "vasp": "vasp",
+    "structure": "structure",
+    "defect": "defect",
+    "electronic-post": "electronic_post",
+    "visualization": "visualization",
+    "gaussian": "gaussian",
+    "md-engine": "md_engine",
+    "md-analysis": "md_analysis",
+    "ml-data": "ml_data",
+    "literature-source": "literature_source",
+    "codex-ops": "codex_ops",
+    "ml-train": "ml_train",
+    "knowledge-claim": "knowledge_claim",
+    "report-render": "report_render",
+    "notebook-experiment": "notebook_experiment",
+}
+REMOTE_PROFILE_ID = "yzw-cluster"
+REMOTE_DEFAULT_TARGET = os.environ.get("CHEM_REMOTE_YZW_SSH_TARGET", REMOTE_PROFILE_ID)
+
+
+JsonDict = dict[str, Any]
+ToolHandler = Callable[[JsonDict], Any]
+
+
+@dataclass(frozen=True)
+class ToolSpec:
+    name: str
+    description: str
+    input_schema: JsonDict
+    handler: ToolHandler
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Chem Compute project MCP servers.")
+    parser.add_argument(
+        "--server",
+        required=True,
+        choices=SERVER_CHOICES,
+        help="Which project MCP server to expose over stdio.",
+    )
+    args = parser.parse_args(argv)
+    anyio.run(run_sdk_mcp_server, args.server)
+    return 0
+
+
+async def run_sdk_mcp_server(server: str) -> None:
+    server_name = f"chem-{server}-mcp"
+    tools = build_tools(server)
+    app = Server(server_name)
+
+    @app.list_tools()
+    async def list_tools() -> list[mcp_types.Tool]:
+        return [
+            mcp_types.Tool(
+                name=tool.name,
+                description=tool.description,
+                inputSchema=tool.input_schema,
+            )
+            for tool in tools.values()
+        ]
+
+    @app.call_tool()
+    async def call_tool(name: str, arguments: dict[str, Any] | None) -> dict[str, Any]:
+        if name not in tools:
+            raise ValueError(f"unknown tool: {name}")
+        payload = await anyio.to_thread.run_sync(tools[name].handler, arguments or {})
+        if isinstance(payload, dict):
+            return payload
+        return {"status": "ok", "result": payload}
+
+    async with stdio_server() as (read_stream, write_stream):
+        await app.run(
+            read_stream,
+            write_stream,
+            InitializationOptions(
+                server_name=server_name,
+                server_version="0.1.0",
+                capabilities=app.get_capabilities(
+                    notification_options=NotificationOptions(),
+                    experimental_capabilities={},
+                ),
+            ),
+        )
+
+
+def build_tools(server: str) -> dict[str, ToolSpec]:
+    if server == "design-kb":
+        return {tool.name: tool for tool in design_kb_tools()}
+    if server == "legacy-reuse":
+        return {tool.name: tool for tool in legacy_reuse_tools()}
+    if server == "local-runtime":
+        return {tool.name: tool for tool in local_runtime_tools()}
+    if server == "wsl-runtime":
+        return {tool.name: tool for tool in wsl_runtime_tools()}
+    if server == "remote-cluster":
+        return {tool.name: tool for tool in remote_cluster_tools()}
+    if server == "remote-transfer":
+        return {tool.name: tool for tool in remote_transfer_tools()}
+    if server == "vaspkit-vtst":
+        return {tool.name: tool for tool in vaspkit_vtst_tools()}
+    if server in SERVER_MODULES:
+        return {tool.name: tool for tool in load_server_module_tools(server)}
+    raise ValueError(f"unknown server: {server}")
+
+
+def load_server_module_tools(server: str) -> list[ToolSpec]:
+    module_name = SERVER_MODULES[server]
+    module_path = first_existing_path(
+        [
+            RUNTIME_ROOT / "servers" / f"{module_name}.py",
+            PROJECT_ROOT / "tools" / "mcp" / "servers" / f"{module_name}.py",
+        ]
+    )
+    shared_path = first_existing_path(
+        [
+            RUNTIME_ROOT / "chem_mcp_shared.py",
+            PROJECT_ROOT / "tools" / "mcp" / "chem_mcp_shared.py",
+        ]
+    )
+    if "chem_mcp_shared" not in sys.modules:
+        shared_spec = importlib.util.spec_from_file_location("chem_mcp_shared", shared_path)
+        if shared_spec is None or shared_spec.loader is None:
+            raise RuntimeError(f"cannot load shared MCP module from {shared_path}")
+        shared_module = importlib.util.module_from_spec(shared_spec)
+        sys.modules[shared_spec.name] = shared_module
+        shared_spec.loader.exec_module(shared_module)
+    spec = importlib.util.spec_from_file_location(f"chem_compute_mcp_{module_name}", module_path)
+    if spec is None or spec.loader is None:
+        raise RuntimeError(f"cannot load MCP server module from {module_path}")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return list(module.tools())
+
+
+def object_schema(properties: JsonDict, required: list[str] | None = None) -> JsonDict:
+    return {
+        "type": "object",
+        "properties": properties,
+        "required": required or [],
+        "additionalProperties": False,
+    }
+
+
+def design_kb_tools() -> list[ToolSpec]:
+    return [
+        ToolSpec(
+            name="design_kb_verify",
+            description="Verify the ChemCompute desktop design KB index health and metadata.",
+            input_schema=object_schema(
+                {
+                    "docs_root": {"type": "string"},
+                    "db": {"type": "string"},
+                    "provider": {"type": "string"},
+                    "model": {"type": "string"},
+                }
+            ),
+            handler=design_kb_verify,
+        ),
+        ToolSpec(
+            name="design_kb_query",
+            description="Query the design KB and return ranked original-document pointers.",
+            input_schema=object_schema(
+                {
+                    "query": {"type": "string"},
+                    "top_k": {"type": "integer", "minimum": 1, "maximum": 30},
+                    "db": {"type": "string"},
+                    "provider": {"type": "string"},
+                    "model": {"type": "string"},
+                    "owner": {"type": "string"},
+                    "slice_id": {"type": "string"},
+                    "capability_id": {"type": "string"},
+                },
+                required=["query"],
+            ),
+            handler=design_kb_query,
+        ),
+        ToolSpec(
+            name="design_kb_slice_gate",
+            description="Run the pre-development retrieval gate for one implementation slice.",
+            input_schema=object_schema(
+                {
+                    "slice_id": {"type": "string"},
+                    "top_k": {"type": "integer", "minimum": 1, "maximum": 20},
+                    "db": {"type": "string"},
+                    "provider": {"type": "string"},
+                    "model": {"type": "string"},
+                },
+                required=["slice_id"],
+            ),
+            handler=design_kb_slice_gate,
+        ),
+        ToolSpec(
+            name="design_kb_read_doc",
+            description="Read a bounded slice of an original design document by returned path.",
+            input_schema=object_schema(
+                {
+                    "path": {"type": "string"},
+                    "docs_root": {"type": "string"},
+                    "start_line": {"type": "integer", "minimum": 1},
+                    "max_lines": {"type": "integer", "minimum": 1, "maximum": 500},
+                    "max_chars": {"type": "integer", "minimum": 100, "maximum": 50000},
+                },
+                required=["path"],
+            ),
+            handler=design_kb_read_doc,
+        ),
+    ]
+
+
+def load_design_kb_module() -> Any:
+    path = first_existing_path(
+        [
+            RUNTIME_ROOT / "design_kb.py",
+            PROJECT_ROOT / "tools" / "design_kb.py",
+        ]
+    )
+    spec = importlib.util.spec_from_file_location("chem_compute_design_kb_runtime", path)
+    if spec is None or spec.loader is None:
+        raise RuntimeError(f"cannot load design KB module from {path}")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def design_kb_verify(arguments: JsonDict) -> JsonDict:
+    module = load_design_kb_module()
+    try:
+        return module.verify_design_kb(
+            docs_root=Path(str(arguments.get("docs_root") or DEFAULT_DESIGN_ROOT)),
+            db_path=Path(str(arguments.get("db") or DEFAULT_DESIGN_DB)),
+            expected_provider=str(arguments.get("provider") or DEFAULT_PROVIDER),
+            expected_model=str(arguments.get("model") or DEFAULT_MODEL),
+        )
+    except sqlite3.DatabaseError as exc:
+        return {
+            "status": "failed",
+            "error_type": "sqlite_database_error",
+            "error": str(exc),
+            "db": str(arguments.get("db") or DEFAULT_DESIGN_DB),
+        }
+
+
+def design_kb_query(arguments: JsonDict) -> JsonDict:
+    module = load_design_kb_module()
+    try:
+        results = module.query_design_kb(
+            db_path=Path(str(arguments.get("db") or DEFAULT_DESIGN_DB)),
+            query=str(arguments["query"]),
+            provider=str(arguments.get("provider") or DEFAULT_PROVIDER),
+            model=str(arguments.get("model") or DEFAULT_MODEL),
+            top_k=int(arguments.get("top_k") or 8),
+            owner=optional_string(arguments.get("owner")),
+            slice_id=optional_string(arguments.get("slice_id")),
+            capability_id=optional_string(arguments.get("capability_id")),
+        )
+    except sqlite3.DatabaseError as exc:
+        return {
+            "status": "failed",
+            "error_type": "sqlite_database_error",
+            "error": str(exc),
+            "db": str(arguments.get("db") or DEFAULT_DESIGN_DB),
+            "results": [],
+        }
+    return {
+        "status": "ok",
+        "results": [module.result_to_dict(result) for result in results],
+        "boundary": "embedding hits are must-read pointers only, not capability promotion or scientific evidence",
+    }
+
+
+def design_kb_slice_gate(arguments: JsonDict) -> JsonDict:
+    module = load_design_kb_module()
+    slice_id = str(arguments["slice_id"])
+    try:
+        report = module.build_slice_gate_report(
+            db_path=Path(str(arguments.get("db") or DEFAULT_DESIGN_DB)),
+            slice_id=slice_id,
+            provider=str(arguments.get("provider") or DEFAULT_PROVIDER),
+            model=str(arguments.get("model") or DEFAULT_MODEL),
+            top_k=int(arguments.get("top_k") or 5),
+        )
+    except Exception as exc:
+        # Keep the gate usable when the embedding provider or DB search path is slow/unavailable.
+        report = {
+            "status": "degraded",
+            "slice_id": slice_id,
+            "error": str(exc),
+            "must_read": [
+                str(DEFAULT_DESIGN_ROOT / "08_实施规格" / "04_SLICE_CARDS"),
+                str(DEFAULT_DESIGN_ROOT / "08_实施规格" / "IMPLEMENTATION_QUEUE.yaml"),
+            ],
+        }
+    report["boundary"] = "read returned original files before editing; this is not implementation approval"
+    return report
+
+
+def design_kb_read_doc(arguments: JsonDict) -> JsonDict:
+    docs_root = Path(str(arguments.get("docs_root") or DEFAULT_DESIGN_ROOT))
+    path = bounded_path(docs_root, str(arguments["path"]))
+    start_line = int(arguments.get("start_line") or 1)
+    max_lines = int(arguments.get("max_lines") or 160)
+    max_chars = int(arguments.get("max_chars") or 20000)
+    return read_text_window(path=path, start_line=start_line, max_lines=max_lines, max_chars=max_chars)
+
+
+def legacy_reuse_tools() -> list[ToolSpec]:
+    return [
+        ToolSpec(
+            name="legacy_search",
+            description="Search old project files for behavior reuse candidates.",
+            input_schema=object_schema(
+                {
+                    "query": {"type": "string"},
+                    "roots": {"type": "array", "items": {"type": "string"}},
+                    "max_results": {"type": "integer", "minimum": 1, "maximum": 100},
+                    "max_file_bytes": {"type": "integer", "minimum": 1000, "maximum": 5000000},
+                },
+                required=["query"],
+            ),
+            handler=legacy_search,
+        ),
+        ToolSpec(
+            name="legacy_read_file",
+            description="Read a bounded window from an old project file.",
+            input_schema=object_schema(
+                {
+                    "path": {"type": "string"},
+                    "start_line": {"type": "integer", "minimum": 1},
+                    "max_lines": {"type": "integer", "minimum": 1, "maximum": 500},
+                    "max_chars": {"type": "integer", "minimum": 100, "maximum": 50000},
+                },
+                required=["path"],
+            ),
+            handler=legacy_read_file,
+        ),
+        ToolSpec(
+            name="legacy_anchor_lookup",
+            description="Look up stable legacy anchor IDs from the design tree anchor map.",
+            input_schema=object_schema(
+                {
+                    "anchor_id": {"type": "string"},
+                    "query": {"type": "string"},
+                    "max_results": {"type": "integer", "minimum": 1, "maximum": 50},
+                },
+            ),
+            handler=legacy_anchor_lookup,
+        ),
+        ToolSpec(
+            name="legacy_list_roots",
+            description="List configured old project roots and authority docs.",
+            input_schema=object_schema({}),
+            handler=lambda _arguments: legacy_list_roots(),
+        ),
+    ]
+
+
+def legacy_roots(arguments: JsonDict | None = None) -> list[Path]:
+    roots = []
+    if arguments:
+        for raw in arguments.get("roots") or []:
+            roots.append(Path(str(raw)))
+    if not roots:
+        roots.append(DEFAULT_LEGACY_ROOT)
+    return [root for root in roots if root.exists()]
+
+
+def legacy_search(arguments: JsonDict) -> JsonDict:
+    query = str(arguments["query"])
+    pattern = query.lower()
+    max_results = int(arguments.get("max_results") or 30)
+    max_file_bytes = int(arguments.get("max_file_bytes") or 1_000_000)
+    results: list[JsonDict] = []
+    for root in legacy_roots(arguments):
+        rg = local_command_path("rg")
+        if rg != "rg" or shutil.which("rg"):
+            rg_result = subprocess.run(
+                [
+                    rg,
+                    "--fixed-strings",
+                    "--ignore-case",
+                    "--line-number",
+                    "--no-heading",
+                    "--max-filesize",
+                    str(max_file_bytes),
+                    query,
+                    str(root),
+                ],
+                cwd=str(PROJECT_ROOT),
+                text=True,
+                capture_output=True,
+                timeout=20,
+                check=False,
+            )
+            for line in rg_result.stdout.splitlines():
+                if len(results) >= max_results:
+                    break
+                try:
+                    raw_path, raw_line, preview = line.split(":", 2)
+                except ValueError:
+                    continue
+                results.append(
+                    {
+                        "path": raw_path,
+                        "root": str(root),
+                        "line": int(raw_line) if raw_line.isdigit() else raw_line,
+                        "preview": compact_text(preview),
+                    }
+                )
+            if len(results) >= max_results:
+                break
+            if rg_result.returncode in {0, 1}:
+                continue
+        for path in iter_text_files(root):
+            if len(results) >= max_results:
+                break
+            try:
+                if path.stat().st_size > max_file_bytes:
+                    continue
+                for line_number, line in enumerate(
+                    path.read_text(encoding="utf-8", errors="ignore").splitlines(), start=1
+                ):
+                    if pattern in line.lower():
+                        results.append(
+                            {
+                                "path": str(path),
+                                "root": str(root),
+                                "line": line_number,
+                                "preview": compact_text(line),
+                            }
+                        )
+                        break
+            except OSError:
+                continue
+        if len(results) >= max_results:
+            break
+    return {
+        "status": "ok",
+        "query": query,
+        "results": results,
+        "boundary": "legacy hits are behavior references; do not import legacy packages as production dependencies",
+    }
+
+
+def legacy_read_file(arguments: JsonDict) -> JsonDict:
+    allowed_roots = [*legacy_roots(), DEFAULT_DESIGN_ROOT]
+    path = resolve_under_any_root(str(arguments["path"]), allowed_roots)
+    return read_text_window(
+        path=path,
+        start_line=int(arguments.get("start_line") or 1),
+        max_lines=int(arguments.get("max_lines") or 200),
+        max_chars=int(arguments.get("max_chars") or 20000),
+    )
+
+
+def legacy_anchor_lookup(arguments: JsonDict) -> JsonDict:
+    anchor_path = DEFAULT_DESIGN_ROOT / "08_实施规格" / "05_LEGACY_CODE_ANCHOR_MAP.yaml"
+    if not anchor_path.exists():
+        return {"status": "not_ready", "error": f"missing anchor map: {anchor_path}"}
+    data = yaml.safe_load(anchor_path.read_text(encoding="utf-8")) or {}
+    text = yaml.safe_dump(data, allow_unicode=True, sort_keys=False)
+    anchor_id = optional_string(arguments.get("anchor_id"))
+    query = optional_string(arguments.get("query"))
+    max_results = int(arguments.get("max_results") or 20)
+    matches: list[JsonDict] = []
+    for item in flatten_yaml_items(data):
+        rendered = yaml.safe_dump(item, allow_unicode=True, sort_keys=False)
+        if anchor_id and anchor_id not in rendered:
+            continue
+        if query and query.lower() not in rendered.lower():
+            continue
+        matches.append(item)
+        if len(matches) >= max_results:
+            break
+    if not anchor_id and not query:
+        matches = [{"summary": "provide anchor_id or query", "map_bytes": len(text.encode())}]
+    return {"status": "ok", "anchor_map": str(anchor_path), "results": matches}
+
+
+def legacy_list_roots() -> JsonDict:
+    return {
+        "status": "ok",
+        "roots": [
+            {"path": str(DEFAULT_LEGACY_ROOT), "exists": DEFAULT_LEGACY_ROOT.exists()},
+            {"path": str(DEFAULT_DESIGN_ROOT), "exists": DEFAULT_DESIGN_ROOT.exists()},
+        ],
+        "authority_hint": "Use legacy_search/read_file for old code and design_kb tools for target design.",
+    }
+
+
+def local_runtime_tools() -> list[ToolSpec]:
+    return [
+        ToolSpec(
+            name="local_list_tools",
+            description="List registered local Windows tools and wrappers that can be called directly.",
+            input_schema=object_schema({"filter": {"type": "string"}}),
+            handler=local_list_tools,
+        ),
+        ToolSpec(
+            name="local_get_tool",
+            description="Return one local tool's resolved command path and call boundary.",
+            input_schema=object_schema({"tool_id": {"type": "string"}}, required=["tool_id"]),
+            handler=local_get_tool,
+        ),
+        ToolSpec(
+            name="local_run_tool",
+            description="Directly run a registered local tool or wrapper with structured stdout/stderr/artifact output.",
+            input_schema=object_schema(
+                {
+                    "tool_id": {"type": "string"},
+                    "args": {"type": "array", "items": {"type": "string"}},
+                    "workdir": {"type": "string"},
+                    "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 3600},
+                    "expected_outputs": {"type": "array", "items": {"type": "string"}},
+                },
+                required=["tool_id"],
+            ),
+            handler=local_run_tool,
+        ),
+        ToolSpec(
+            name="local_list_python_envs",
+            description="List configured local Python environments.",
+            input_schema=object_schema({}),
+            handler=lambda _arguments: {"status": "ok", "python_envs": python_env_registry()},
+        ),
+        ToolSpec(
+            name="local_run_python_env",
+            description="Run code, a script, or a module in a registered local Python environment.",
+            input_schema=object_schema(
+                {
+                    "env_id": {"type": "string"},
+                    "code": {"type": "string"},
+                    "script": {"type": "string"},
+                    "module": {"type": "string"},
+                    "args": {"type": "array", "items": {"type": "string"}},
+                    "workdir": {"type": "string"},
+                    "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 3600},
+                    "expected_outputs": {"type": "array", "items": {"type": "string"}},
+                },
+                required=["env_id"],
+            ),
+            handler=local_run_python_env,
+        ),
+    ]
+
+
+def wsl_runtime_tools() -> list[ToolSpec]:
+    return [
+        ToolSpec(
+            name="wsl_list_commands",
+            description="List audited WSL commands and WSL-backed local wrappers.",
+            input_schema=object_schema({"filter": {"type": "string"}}),
+            handler=wsl_list_commands,
+        ),
+        ToolSpec(
+            name="wsl_run_command",
+            description="Run a WSL executable directly with an argument array.",
+            input_schema=object_schema(
+                {
+                    "executable": {"type": "string"},
+                    "args": {"type": "array", "items": {"type": "string"}},
+                    "workdir": {"type": "string"},
+                    "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 3600},
+                    "expected_outputs": {"type": "array", "items": {"type": "string"}},
+                },
+                required=["executable"],
+            ),
+            handler=wsl_run_command,
+        ),
+        ToolSpec(
+            name="wsl_run_shell",
+            description="Run a WSL bash command for module/source/pipeline/redirection workflows.",
+            input_schema=object_schema(
+                {
+                    "command": {"type": "string"},
+                    "workdir": {"type": "string"},
+                    "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 3600},
+                    "expected_outputs": {"type": "array", "items": {"type": "string"}},
+                },
+                required=["command"],
+            ),
+            handler=wsl_run_shell,
+        ),
+        ToolSpec(
+            name="wsl_run_python",
+            description="Run code, a script, or a module through a WSL Python executable.",
+            input_schema=object_schema(
+                {
+                    "python": {"type": "string"},
+                    "code": {"type": "string"},
+                    "script": {"type": "string"},
+                    "module": {"type": "string"},
+                    "args": {"type": "array", "items": {"type": "string"}},
+                    "workdir": {"type": "string"},
+                    "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 3600},
+                    "expected_outputs": {"type": "array", "items": {"type": "string"}},
+                },
+            ),
+            handler=wsl_run_python,
+        ),
+        ToolSpec(
+            name="wsl_run_registered_tool",
+            description="Run an audited WSL command or WSL-backed wrapper by tool ID.",
+            input_schema=object_schema(
+                {
+                    "tool_id": {"type": "string"},
+                    "args": {"type": "array", "items": {"type": "string"}},
+                    "workdir": {"type": "string"},
+                    "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 3600},
+                    "expected_outputs": {"type": "array", "items": {"type": "string"}},
+                },
+                required=["tool_id"],
+            ),
+            handler=wsl_run_registered_tool,
+        ),
+    ]
+
+
+def remote_cluster_tools() -> list[ToolSpec]:
+    return [
+        ToolSpec(
+            name="remote_cluster_profile",
+            description="Return the audited remote cluster profile, scheduler, modules, and science command hints.",
+            input_schema=object_schema({"target": {"type": "string"}}),
+            handler=lambda _arguments: remote_cluster_profile(),
+        ),
+        ToolSpec(
+            name="remote_run_command",
+            description="Run a remote executable through SSH with a quoted argument array.",
+            input_schema=object_schema(
+                {
+                    "target": {"type": "string"},
+                    "executable": {"type": "string"},
+                    "args": {"type": "array", "items": {"type": "string"}},
+                    "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 7200},
+                    "expected_outputs": {"type": "array", "items": {"type": "string"}},
+                },
+                required=["executable"],
+            ),
+            handler=remote_run_command,
+        ),
+        ToolSpec(
+            name="remote_run_shell",
+            description="Run a remote shell command through SSH for module, queue, and log operations.",
+            input_schema=object_schema(
+                {
+                    "target": {"type": "string"},
+                    "command": {"type": "string"},
+                    "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 7200},
+                    "expected_outputs": {"type": "array", "items": {"type": "string"}},
+                },
+                required=["command"],
+            ),
+            handler=remote_run_shell,
+        ),
+        ToolSpec(
+            name="remote_run_with_modules",
+            description="Load remote environment modules and run a command in one SSH shell.",
+            input_schema=object_schema(
+                {
+                    "target": {"type": "string"},
+                    "modules": {"type": "array", "items": {"type": "string"}},
+                    "executable": {"type": "string"},
+                    "args": {"type": "array", "items": {"type": "string"}},
+                    "workdir": {"type": "string"},
+                    "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 7200},
+                    "expected_outputs": {"type": "array", "items": {"type": "string"}},
+                },
+                required=["executable"],
+            ),
+            handler=remote_run_with_modules,
+        ),
+        ToolSpec(
+            name="remote_scheduler",
+            description="Run audited Slurm/PBS scheduler commands such as squeue, sbatch, sacct, qstat, or qdel.",
+            input_schema=object_schema(
+                {
+                    "target": {"type": "string"},
+                    "scheduler_command": {"type": "string"},
+                    "args": {"type": "array", "items": {"type": "string"}},
+                    "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 7200},
+                },
+                required=["scheduler_command"],
+            ),
+            handler=remote_scheduler,
+        ),
+        ToolSpec(
+            name="remote_tail_file",
+            description="Tail a remote text log or output file through SSH.",
+            input_schema=object_schema(
+                {
+                    "target": {"type": "string"},
+                    "path": {"type": "string"},
+                    "lines": {"type": "integer", "minimum": 1, "maximum": 5000},
+                    "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 7200},
+                },
+                required=["path"],
+            ),
+            handler=remote_tail_file,
+        ),
+    ]
+
+
+def remote_transfer_tools() -> list[ToolSpec]:
+    return [
+        ToolSpec(
+            name="remote_transfer_profile",
+            description="Return available local transfer commands and the default remote target.",
+            input_schema=object_schema({}),
+            handler=lambda _arguments: remote_transfer_profile(),
+        ),
+        ToolSpec(
+            name="remote_transfer_get",
+            description="Fetch a remote file or directory to the local machine using scp, sftp, rsync, or rclone.",
+            input_schema=object_schema(
+                {
+                    "target": {"type": "string"},
+                    "remote_path": {"type": "string"},
+                    "local_path": {"type": "string"},
+                    "method": {"type": "string"},
+                    "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 7200},
+                    "expected_outputs": {"type": "array", "items": {"type": "string"}},
+                },
+                required=["remote_path", "local_path"],
+            ),
+            handler=remote_transfer_get,
+        ),
+        ToolSpec(
+            name="remote_transfer_put",
+            description="Send a local file or directory to the remote machine using scp, sftp, rsync, or rclone.",
+            input_schema=object_schema(
+                {
+                    "target": {"type": "string"},
+                    "local_path": {"type": "string"},
+                    "remote_path": {"type": "string"},
+                    "method": {"type": "string"},
+                    "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 7200},
+                    "expected_outputs": {"type": "array", "items": {"type": "string"}},
+                },
+                required=["local_path", "remote_path"],
+            ),
+            handler=remote_transfer_put,
+        ),
+        ToolSpec(
+            name="remote_rsync",
+            description="Run a direct rsync transfer with explicit source, destination, and options.",
+            input_schema=object_schema(
+                {
+                    "source": {"type": "string"},
+                    "destination": {"type": "string"},
+                    "args": {"type": "array", "items": {"type": "string"}},
+                    "workdir": {"type": "string"},
+                    "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 7200},
+                    "expected_outputs": {"type": "array", "items": {"type": "string"}},
+                },
+                required=["source", "destination"],
+            ),
+            handler=remote_rsync,
+        ),
+        ToolSpec(
+            name="remote_sftp_batch",
+            description="Run explicit SFTP batch lines against the remote target.",
+            input_schema=object_schema(
+                {
+                    "target": {"type": "string"},
+                    "batch_lines": {"type": "array", "items": {"type": "string"}},
+                    "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 7200},
+                    "expected_outputs": {"type": "array", "items": {"type": "string"}},
+                },
+                required=["batch_lines"],
+            ),
+            handler=remote_sftp_batch,
+        ),
+        ToolSpec(
+            name="remote_rclone",
+            description="Run a direct rclone copy/sync/move/check/list operation with explicit paths and options.",
+            input_schema=object_schema(
+                {
+                    "subcommand": {"type": "string"},
+                    "source": {"type": "string"},
+                    "destination": {"type": "string"},
+                    "args": {"type": "array", "items": {"type": "string"}},
+                    "workdir": {"type": "string"},
+                    "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 7200},
+                    "expected_outputs": {"type": "array", "items": {"type": "string"}},
+                },
+                required=["subcommand"],
+            ),
+            handler=remote_rclone,
+        ),
+        ToolSpec(
+            name="remote_checksum",
+            description="Compute a local or remote checksum for transfer verification.",
+            input_schema=object_schema(
+                {
+                    "target": {"type": "string"},
+                    "location": {"type": "string"},
+                    "path": {"type": "string"},
+                    "algorithm": {"type": "string"},
+                    "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 7200},
+                },
+                required=["location", "path"],
+            ),
+            handler=remote_checksum,
+        ),
+        ToolSpec(
+            name="remote_pack",
+            description="Create a tar archive on the remote machine for artifact collection.",
+            input_schema=object_schema(
+                {
+                    "target": {"type": "string"},
+                    "archive_path": {"type": "string"},
+                    "paths": {"type": "array", "items": {"type": "string"}},
+                    "workdir": {"type": "string"},
+                    "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 7200},
+                },
+                required=["archive_path", "paths"],
+            ),
+            handler=remote_pack,
+        ),
+    ]
+
+
+def vaspkit_vtst_tools() -> list[ToolSpec]:
+    return [
+        ToolSpec(
+            name="vaspkit_vtst_profile",
+            description="Return audited VASPKIT/VTST availability across WSL and the remote cluster.",
+            input_schema=object_schema({}),
+            handler=lambda _arguments: vaspkit_vtst_profile(),
+        ),
+        ToolSpec(
+            name="vaspkit_run_task",
+            description="Run VASPKIT interactively by feeding task/menu lines on WSL or the remote cluster.",
+            input_schema=object_schema(
+                {
+                    "backend": {"type": "string"},
+                    "task_lines": {"type": "array", "items": {"type": "string"}},
+                    "workdir": {"type": "string"},
+                    "target": {"type": "string"},
+                    "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 7200},
+                    "expected_outputs": {"type": "array", "items": {"type": "string"}},
+                },
+                required=["backend", "task_lines"],
+            ),
+            handler=vaspkit_run_task,
+        ),
+        ToolSpec(
+            name="vaspkit_run_command",
+            description="Run a VASPKIT-family executable with optional stdin lines on WSL or remote.",
+            input_schema=object_schema(
+                {
+                    "backend": {"type": "string"},
+                    "executable": {"type": "string"},
+                    "args": {"type": "array", "items": {"type": "string"}},
+                    "stdin_lines": {"type": "array", "items": {"type": "string"}},
+                    "workdir": {"type": "string"},
+                    "target": {"type": "string"},
+                    "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 7200},
+                    "expected_outputs": {"type": "array", "items": {"type": "string"}},
+                },
+                required=["backend"],
+            ),
+            handler=vaspkit_run_command,
+        ),
+        ToolSpec(
+            name="vtst_run_script",
+            description="Run a VTST script such as nebmake.pl, nebresults.pl, or vfin.pl on WSL or remote.",
+            input_schema=object_schema(
+                {
+                    "backend": {"type": "string"},
+                    "script_name": {"type": "string"},
+                    "args": {"type": "array", "items": {"type": "string"}},
+                    "workdir": {"type": "string"},
+                    "target": {"type": "string"},
+                    "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 7200},
+                    "expected_outputs": {"type": "array", "items": {"type": "string"}},
+                },
+                required=["backend", "script_name"],
+            ),
+            handler=vtst_run_script,
+        ),
+    ]
+
+
+def local_list_tools(arguments: JsonDict) -> JsonDict:
+    registry = local_tool_registry()
+    filter_text = optional_string(arguments.get("filter"))
+    tools = []
+    for tool_id, entry in sorted(registry.items()):
+        rendered = json.dumps(entry, ensure_ascii=False).lower()
+        if filter_text and filter_text.lower() not in rendered and filter_text.lower() not in tool_id:
+            continue
+        tools.append({"tool_id": tool_id, **entry})
+    return {"status": "ok", "tools": tools}
+
+
+def local_get_tool(arguments: JsonDict) -> JsonDict:
+    tool_id = str(arguments["tool_id"])
+    registry = local_tool_registry()
+    if tool_id not in registry:
+        return {"status": "not_found", "tool_id": tool_id, "known_tool_count": len(registry)}
+    return {"status": "ok", "tool_id": tool_id, **registry[tool_id]}
+
+
+def local_run_tool(arguments: JsonDict) -> JsonDict:
+    tool_id = str(arguments["tool_id"])
+    registry = local_tool_registry()
+    if tool_id not in registry:
+        raise ValueError(f"unknown registered local tool: {tool_id}")
+    entry = registry[tool_id]
+    command = Path(str(entry["command"]))
+    if not command.exists() and not str(entry["command"]):
+        raise ValueError(f"tool has no resolved command path: {tool_id}")
+    args = [str(arg) for arg in arguments.get("args") or []]
+    return run_process(
+        command=[str(command), *args],
+        workdir=optional_string(arguments.get("workdir")),
+        timeout_seconds=int(arguments.get("timeout_seconds") or 120),
+        expected_outputs=[str(path) for path in arguments.get("expected_outputs") or []],
+        tool_id=tool_id,
+        env_id=str(entry.get("env_id") or "local"),
+        side_effect_level=str(entry.get("side_effect_level") or "P1_local_process"),
+    )
+
+
+def local_run_python_env(arguments: JsonDict) -> JsonDict:
+    env_id = str(arguments["env_id"])
+    registry = python_env_registry()
+    if env_id not in registry:
+        raise ValueError(f"unknown python env: {env_id}")
+    python_path = Path(str(registry[env_id]["python"]))
+    if not python_path.exists():
+        raise ValueError(f"python env executable does not exist: {python_path}")
+    code = optional_string(arguments.get("code"))
+    script = optional_string(arguments.get("script"))
+    module = optional_string(arguments.get("module"))
+    selected = [value for value in [code, script, module] if value]
+    if len(selected) != 1:
+        raise ValueError("provide exactly one of code, script, or module")
+    tail_args = [str(arg) for arg in arguments.get("args") or []]
+    if code:
+        command = [str(python_path), "-c", code, *tail_args]
+    elif module:
+        command = [str(python_path), "-m", module, *tail_args]
+    else:
+        command = [str(python_path), str(script), *tail_args]
+    return run_process(
+        command=command,
+        workdir=optional_string(arguments.get("workdir")),
+        timeout_seconds=int(arguments.get("timeout_seconds") or 120),
+        expected_outputs=[str(path) for path in arguments.get("expected_outputs") or []],
+        tool_id="python",
+        env_id=env_id,
+        side_effect_level="P1_local_process",
+    )
+
+
+def wsl_list_commands(arguments: JsonDict) -> JsonDict:
+    filter_text = optional_string(arguments.get("filter"))
+    commands = []
+    for tool_id, entry in sorted(wsl_command_registry().items()):
+        rendered = json.dumps(entry, ensure_ascii=False).lower()
+        if filter_text and filter_text.lower() not in rendered and filter_text.lower() not in tool_id:
+            continue
+        commands.append({"tool_id": tool_id, **entry})
+    return {
+        "status": "ok",
+        "commands": commands,
+        "boundary": "WSL audit entries and wrappers are developer runtime tools, not product capability promotion",
+    }
+
+
+def wsl_run_command(arguments: JsonDict) -> JsonDict:
+    executable = str(arguments["executable"])
+    args = [str(arg) for arg in arguments.get("args") or []]
+    command = wsl_command_line(
+        executable=executable,
+        args=args,
+        workdir=optional_string(arguments.get("workdir")),
+    )
+    return run_process(
+        command=command,
+        workdir=str(PROJECT_ROOT),
+        timeout_seconds=int(arguments.get("timeout_seconds") or 120),
+        expected_outputs=[str(path) for path in arguments.get("expected_outputs") or []],
+        tool_id=Path(executable).name,
+        env_id="wsl",
+        side_effect_level=classify_tool_side_effect(executable),
+        qualification_boundary="WSL runtime result only; not final scientific success",
+    )
+
+
+def wsl_run_shell(arguments: JsonDict) -> JsonDict:
+    shell_command = str(arguments["command"])
+    workdir = optional_string(arguments.get("workdir"))
+    if workdir:
+        shell_command = f"cd {quote_linux(workdir)} && {shell_command}"
+    return run_process(
+        command=[wsl_executable(), "--exec", "bash", "-lc", shell_command],
+        workdir=str(PROJECT_ROOT),
+        timeout_seconds=int(arguments.get("timeout_seconds") or 120),
+        expected_outputs=[str(path) for path in arguments.get("expected_outputs") or []],
+        tool_id="wsl-bash",
+        env_id="wsl",
+        side_effect_level="P2_local_wsl_shell",
+        qualification_boundary="WSL shell result only; not final scientific success",
+    )
+
+
+def wsl_run_python(arguments: JsonDict) -> JsonDict:
+    python_executable = str(arguments.get("python") or "python3")
+    code = optional_string(arguments.get("code"))
+    script = optional_string(arguments.get("script"))
+    module = optional_string(arguments.get("module"))
+    selected = [value for value in [code, script, module] if value]
+    if len(selected) != 1:
+        raise ValueError("provide exactly one of code, script, or module")
+    tail_args = [str(arg) for arg in arguments.get("args") or []]
+    if code:
+        command_args = ["-c", code, *tail_args]
+    elif module:
+        command_args = ["-m", module, *tail_args]
+    else:
+        command_args = [str(script), *tail_args]
+    return wsl_run_command(
+        {
+            "executable": python_executable,
+            "args": command_args,
+            "workdir": arguments.get("workdir"),
+            "timeout_seconds": arguments.get("timeout_seconds") or 120,
+            "expected_outputs": arguments.get("expected_outputs") or [],
+        }
+    )
+
+
+def wsl_run_registered_tool(arguments: JsonDict) -> JsonDict:
+    tool_id = str(arguments["tool_id"]).lower()
+    args = [str(arg) for arg in arguments.get("args") or []]
+    local_registry = local_tool_registry()
+    if tool_id in local_registry and str(local_registry[tool_id].get("env_id")) == "wsl":
+        return run_process(
+            command=[str(local_registry[tool_id]["command"]), *args],
+            workdir=optional_string(arguments.get("workdir")),
+            timeout_seconds=int(arguments.get("timeout_seconds") or 120),
+            expected_outputs=[str(path) for path in arguments.get("expected_outputs") or []],
+            tool_id=tool_id,
+            env_id="wsl-wrapper",
+            side_effect_level=classify_tool_side_effect(tool_id),
+            qualification_boundary="WSL-backed wrapper result only; not final scientific success",
+        )
+    wsl_registry = wsl_command_registry()
+    if tool_id in wsl_registry and wsl_registry[tool_id].get("command"):
+        return wsl_run_command(
+            {
+                "executable": str(wsl_registry[tool_id]["command"]),
+                "args": args,
+                "workdir": arguments.get("workdir"),
+                "timeout_seconds": arguments.get("timeout_seconds") or 120,
+                "expected_outputs": arguments.get("expected_outputs") or [],
+            }
+        )
+    raise ValueError(f"unknown audited WSL tool: {tool_id}")
+
+
+def remote_cluster_profile() -> JsonDict:
+    audit_text = read_audit_text("cluster-yzw-audit.txt", max_chars=30000)
+    scheduler = [cmd for cmd in ["sbatch", "squeue", "sinfo", "sacct", "scontrol", "qsub", "qstat", "qdel", "pbsnodes"] if cmd in audit_text]
+    modules = [
+        module
+        for module in [
+            "VASP/6.2.1",
+            "VASP/5.4.4-jcpack",
+            "VASPKIT/1.4.0",
+            "vtstscripts/1029",
+            "Gaussian/16.A03",
+            "GROMACS/2022",
+            "LAMMPS/2Jul2021",
+            "CP2K/8.2-toolchain",
+        ]
+        if module in audit_text
+    ]
+    science_commands = [
+        command
+        for command in [
+            "vasp_std",
+            "vasp_gam",
+            "vasp_ncl",
+            "vaspkit",
+            "g16",
+            "gmx_mpi",
+            "lmp_mpi",
+            "cp2k.psmp",
+            "bader",
+            "ifermi",
+            "btp2",
+        ]
+        if command in audit_text
+    ]
+    return {
+        "status": "ok",
+        "profile_id": REMOTE_PROFILE_ID,
+        "default_target": REMOTE_DEFAULT_TARGET,
+        "audit_path": str(DEFAULT_AUDIT_ROOT / "cluster-yzw-audit.txt"),
+        "scheduler_commands": scheduler,
+        "module_hints": modules,
+        "science_commands": science_commands,
+        "legacy_refs": [
+            r"vasp_calculDFT\automation\services\remote_vaspkit_smoke_service.py",
+            r"vasp_calculDFT\automation\services\remote_backend_capability_probe_service.py",
+            r"cas_md_automation\src\cas_md_automation\remote\slurm.py",
+        ],
+        "boundary": "remote profile is an audited developer/runtime profile, not product authorization or scientific success",
+    }
+
+
+def remote_run_command(arguments: JsonDict) -> JsonDict:
+    executable = str(arguments["executable"])
+    args = [str(arg) for arg in arguments.get("args") or []]
+    remote_command = quote_linux_args([executable, *args])
+    return run_remote_process(
+        target=optional_string(arguments.get("target")),
+        remote_command=remote_command,
+        timeout_seconds=int(arguments.get("timeout_seconds") or 120),
+        expected_outputs=[str(path) for path in arguments.get("expected_outputs") or []],
+        tool_id=Path(executable).name,
+        side_effect_level=classify_tool_side_effect(executable),
+    )
+
+
+def remote_run_shell(arguments: JsonDict) -> JsonDict:
+    return run_remote_process(
+        target=optional_string(arguments.get("target")),
+        remote_command=str(arguments["command"]),
+        timeout_seconds=int(arguments.get("timeout_seconds") or 120),
+        expected_outputs=[str(path) for path in arguments.get("expected_outputs") or []],
+        tool_id="remote-shell",
+        side_effect_level="P3_remote_shell",
+    )
+
+
+def remote_run_with_modules(arguments: JsonDict) -> JsonDict:
+    modules = [str(module) for module in arguments.get("modules") or []]
+    executable = str(arguments["executable"])
+    args = [str(arg) for arg in arguments.get("args") or []]
+    lines = ["set -e"]
+    workdir = optional_string(arguments.get("workdir"))
+    if workdir:
+        lines.append(f"cd {quote_linux(workdir)}")
+    for module in modules:
+        lines.append(f"module load {quote_linux(module)}")
+    lines.append(quote_linux_args([executable, *args]))
+    remote_command = "bash -lc " + quote_linux("\n".join(lines))
+    return run_remote_process(
+        target=optional_string(arguments.get("target")),
+        remote_command=remote_command,
+        timeout_seconds=int(arguments.get("timeout_seconds") or 120),
+        expected_outputs=[str(path) for path in arguments.get("expected_outputs") or []],
+        tool_id=Path(executable).name,
+        side_effect_level=classify_tool_side_effect(executable),
+    )
+
+
+def remote_scheduler(arguments: JsonDict) -> JsonDict:
+    scheduler_command = str(arguments["scheduler_command"])
+    allowed = {"sbatch", "squeue", "sinfo", "sacct", "scontrol", "scancel", "qsub", "qstat", "qdel", "pbsnodes"}
+    if scheduler_command not in allowed:
+        raise ValueError(f"unsupported scheduler command: {scheduler_command}")
+    args = [str(arg) for arg in arguments.get("args") or []]
+    mutation_commands = {"sbatch", "scancel", "qsub", "qdel"}
+    return run_remote_process(
+        target=optional_string(arguments.get("target")),
+        remote_command=quote_linux_args([scheduler_command, *args]),
+        timeout_seconds=int(arguments.get("timeout_seconds") or 120),
+        expected_outputs=[],
+        tool_id=scheduler_command,
+        side_effect_level="P4_scheduler_mutation" if scheduler_command in mutation_commands else "P3_remote_probe",
+    )
+
+
+def remote_tail_file(arguments: JsonDict) -> JsonDict:
+    lines = int(arguments.get("lines") or 200)
+    path = str(arguments["path"])
+    return run_remote_process(
+        target=optional_string(arguments.get("target")),
+        remote_command=quote_linux_args(["tail", "-n", str(lines), path]),
+        timeout_seconds=int(arguments.get("timeout_seconds") or 120),
+        expected_outputs=[],
+        tool_id="tail",
+        side_effect_level="P3_remote_read",
+    )
+
+
+def remote_transfer_profile() -> JsonDict:
+    registry = local_tool_registry()
+    transfer_tools = {
+        tool_id: entry
+        for tool_id, entry in registry.items()
+        if tool_id in {"ssh", "scp", "sftp", "rsync", "rclone"} or str(entry.get("source")) == "chem-tools-bin"
+    }
+    return {
+        "status": "ok",
+        "default_target": REMOTE_DEFAULT_TARGET,
+        "transfer_tools": transfer_tools,
+        "boundary": "transfer commands move files only; artifact promotion still belongs to Chem Compute evidence/artifact contracts",
+    }
+
+
+def remote_transfer_get(arguments: JsonDict) -> JsonDict:
+    target = optional_string(arguments.get("target")) or REMOTE_DEFAULT_TARGET
+    remote_path = str(arguments["remote_path"])
+    local_path = str(arguments["local_path"])
+    method = str(arguments.get("method") or "scp").lower()
+    if method == "scp":
+        command = [local_command_path("scp"), "-r", f"{target}:{remote_path}", local_path]
+    elif method == "sftp":
+        command = [local_command_path("sftp"), "-b", "-", target]
+        return run_process(
+            command=command,
+            workdir=str(PROJECT_ROOT),
+            timeout_seconds=int(arguments.get("timeout_seconds") or 600),
+            expected_outputs=[local_path, *[str(path) for path in arguments.get("expected_outputs") or []]],
+            tool_id=method,
+            env_id="remote-transfer",
+            side_effect_level="P3_transfer_or_remote",
+            stdin_text=f"get -r {sftp_batch_path(remote_path)} {sftp_batch_path(local_path)}\n",
+            qualification_boundary="sftp transfer result only; not artifact promotion or final scientific success",
+        )
+    elif method == "rsync":
+        command = [
+            local_command_path("rsync"),
+            "-avz",
+            *rsync_remote_shell_args(target),
+            f"{rsync_remote_target(target)}:{remote_path}",
+            msys_path_if_windows(local_path),
+        ]
+    elif method == "rclone":
+        command = [local_command_path("rclone"), "copy", f"{target}:{remote_path}", local_path]
+    else:
+        raise ValueError(f"unsupported transfer get method: {method}")
+    return run_process(
+        command=command,
+        workdir=str(PROJECT_ROOT),
+        timeout_seconds=int(arguments.get("timeout_seconds") or 600),
+        expected_outputs=[local_path, *[str(path) for path in arguments.get("expected_outputs") or []]],
+        tool_id=method,
+        env_id="remote-transfer",
+        side_effect_level="P3_transfer_or_remote",
+        qualification_boundary="remote transfer result only; not artifact promotion or final scientific success",
+    )
+
+
+def remote_transfer_put(arguments: JsonDict) -> JsonDict:
+    target = optional_string(arguments.get("target")) or REMOTE_DEFAULT_TARGET
+    local_path = str(arguments["local_path"])
+    remote_path = str(arguments["remote_path"])
+    method = str(arguments.get("method") or "scp").lower()
+    if method == "scp":
+        command = [local_command_path("scp"), "-r", local_path, f"{target}:{remote_path}"]
+    elif method == "sftp":
+        command = [local_command_path("sftp"), "-b", "-", target]
+        return run_process(
+            command=command,
+            workdir=str(PROJECT_ROOT),
+            timeout_seconds=int(arguments.get("timeout_seconds") or 600),
+            expected_outputs=[str(path) for path in arguments.get("expected_outputs") or []],
+            tool_id=method,
+            env_id="remote-transfer",
+            side_effect_level="P3_transfer_or_remote",
+            stdin_text=f"put -r {sftp_batch_path(local_path)} {sftp_batch_path(remote_path)}\n",
+            qualification_boundary="sftp transfer result only; not artifact promotion or final scientific success",
+        )
+    elif method == "rsync":
+        command = [
+            local_command_path("rsync"),
+            "-avz",
+            *rsync_remote_shell_args(target),
+            msys_path_if_windows(local_path),
+            f"{rsync_remote_target(target)}:{remote_path}",
+        ]
+    elif method == "rclone":
+        command = [local_command_path("rclone"), "copy", local_path, f"{target}:{remote_path}"]
+    else:
+        raise ValueError(f"unsupported transfer put method: {method}")
+    return run_process(
+        command=command,
+        workdir=str(PROJECT_ROOT),
+        timeout_seconds=int(arguments.get("timeout_seconds") or 600),
+        expected_outputs=[str(path) for path in arguments.get("expected_outputs") or []],
+        tool_id=method,
+        env_id="remote-transfer",
+        side_effect_level="P3_transfer_or_remote",
+        qualification_boundary="remote transfer result only; not artifact promotion or final scientific success",
+    )
+
+
+def remote_rsync(arguments: JsonDict) -> JsonDict:
+    args = [str(arg) for arg in arguments.get("args") or ["-avz"]]
+    command = [
+        local_command_path("rsync"),
+        *args,
+        msys_path_if_windows(str(arguments["source"])),
+        msys_path_if_windows(str(arguments["destination"])),
+    ]
+    return run_process(
+        command=command,
+        workdir=optional_string(arguments.get("workdir")),
+        timeout_seconds=int(arguments.get("timeout_seconds") or 600),
+        expected_outputs=[str(path) for path in arguments.get("expected_outputs") or []],
+        tool_id="rsync",
+        env_id="remote-transfer",
+        side_effect_level="P3_transfer_or_remote",
+        qualification_boundary="rsync transfer result only; not artifact promotion or final scientific success",
+    )
+
+
+def remote_sftp_batch(arguments: JsonDict) -> JsonDict:
+    batch_lines = [str(line) for line in arguments["batch_lines"]]
+    if not batch_lines:
+        raise ValueError("batch_lines must not be empty")
+    if any("\n" in line or "\r" in line for line in batch_lines):
+        raise ValueError("sftp batch lines must not contain embedded newlines")
+    target = optional_string(arguments.get("target")) or REMOTE_DEFAULT_TARGET
+    return run_process(
+        command=[local_command_path("sftp"), "-b", "-", target],
+        workdir=str(PROJECT_ROOT),
+        timeout_seconds=int(arguments.get("timeout_seconds") or 600),
+        expected_outputs=[str(path) for path in arguments.get("expected_outputs") or []],
+        tool_id="sftp",
+        env_id="remote-transfer",
+        side_effect_level="P3_transfer_or_remote",
+        stdin_text="\n".join(batch_lines) + "\n",
+        qualification_boundary="sftp batch result only; not artifact promotion or final scientific success",
+    )
+
+
+def remote_rclone(arguments: JsonDict) -> JsonDict:
+    subcommand = str(arguments["subcommand"]).lower()
+    one_path_commands = {"ls", "lsd", "lsf", "size", "mkdir"}
+    two_path_commands = {"copy", "copyto", "sync", "move", "moveto", "check"}
+    allowed = one_path_commands | two_path_commands
+    if subcommand not in allowed:
+        raise ValueError(f"unsupported rclone subcommand: {subcommand}")
+    args = [str(arg) for arg in arguments.get("args") or []]
+    source = optional_string(arguments.get("source"))
+    destination = optional_string(arguments.get("destination"))
+    if subcommand in one_path_commands:
+        if not source:
+            raise ValueError(f"rclone {subcommand} requires source")
+        command = [local_command_path("rclone"), subcommand, source, *args]
+    else:
+        if not source or not destination:
+            raise ValueError(f"rclone {subcommand} requires source and destination")
+        command = [local_command_path("rclone"), subcommand, source, destination, *args]
+    return run_process(
+        command=command,
+        workdir=optional_string(arguments.get("workdir")),
+        timeout_seconds=int(arguments.get("timeout_seconds") or 600),
+        expected_outputs=[str(path) for path in arguments.get("expected_outputs") or []],
+        tool_id="rclone",
+        env_id="remote-transfer",
+        side_effect_level="P3_transfer_or_remote",
+        qualification_boundary="rclone result only; not artifact promotion or final scientific success",
+    )
+
+
+def sftp_batch_path(path: str) -> str:
+    if "\n" in path or "\r" in path:
+        raise ValueError("sftp paths must not contain embedded newlines")
+    return shlex.quote(path.replace("\\", "/"))
+
+
+def msys_path_if_windows(path: str) -> str:
+    if re.match(r"^[^\\/:\s]+:", path) and not re.match(r"^[A-Za-z]:[\\/]", path):
+        return path
+    match = re.match(r"^([A-Za-z]):[\\/](.*)$", path)
+    if not match:
+        return path
+    drive = match.group(1).lower()
+    tail = match.group(2).replace("\\", "/")
+    return f"/{drive}/{tail}"
+
+
+def ssh_config_for_target(target: str) -> dict[str, str]:
+    completed = subprocess.run(
+        [local_command_path("ssh"), "-G", target],
+        cwd=str(PROJECT_ROOT),
+        text=True,
+        capture_output=True,
+        timeout=15,
+        check=False,
+    )
+    if completed.returncode != 0:
+        return {}
+    config: dict[str, str] = {}
+    for line in completed.stdout.splitlines():
+        if " " not in line:
+            continue
+        key, value = line.split(" ", 1)
+        key = key.strip().lower()
+        value = value.strip()
+        if key in {"hostname", "user", "port", "identityfile"} and value:
+            config[key] = value
+    return config
+
+
+def rsync_remote_target(target: str) -> str:
+    config = ssh_config_for_target(target)
+    hostname = config.get("hostname")
+    user = config.get("user")
+    if not hostname or hostname == target:
+        return target
+    return f"{user}@{hostname}" if user else hostname
+
+
+def rsync_remote_shell_args(target: str) -> list[str]:
+    config = ssh_config_for_target(target)
+    if not config:
+        return []
+    ssh_parts = ["ssh"]
+    if port := config.get("port"):
+        ssh_parts.extend(["-p", port])
+    if identity := config.get("identityfile"):
+        ssh_parts.extend(["-i", msys_path_if_windows(identity)])
+    known_hosts = Path.home() / ".ssh" / "known_hosts"
+    if known_hosts.exists():
+        ssh_parts.extend(["-o", f"UserKnownHostsFile={msys_path_if_windows(str(known_hosts))}"])
+    return ["-e", " ".join(shlex.quote(part) for part in ssh_parts)]
+
+
+def remote_checksum(arguments: JsonDict) -> JsonDict:
+    location = str(arguments["location"]).lower()
+    path = str(arguments["path"])
+    algorithm = str(arguments.get("algorithm") or "sha256").lower()
+    if algorithm not in {"sha256", "md5"}:
+        raise ValueError(f"unsupported checksum algorithm: {algorithm}")
+    if location == "local":
+        return local_checksum(path=Path(path), algorithm=algorithm)
+    if location == "remote":
+        command = "sha256sum" if algorithm == "sha256" else "md5sum"
+        return run_remote_process(
+            target=optional_string(arguments.get("target")),
+            remote_command=quote_linux_args([command, path]),
+            timeout_seconds=int(arguments.get("timeout_seconds") or 120),
+            expected_outputs=[],
+            tool_id=command,
+            side_effect_level="P3_remote_read",
+        )
+    raise ValueError("location must be local or remote")
+
+
+def remote_pack(arguments: JsonDict) -> JsonDict:
+    paths = [str(path) for path in arguments["paths"]]
+    if not paths:
+        raise ValueError("paths must not be empty")
+    archive_path = str(arguments["archive_path"])
+    workdir = optional_string(arguments.get("workdir"))
+    lines = ["set -e"]
+    if workdir:
+        lines.append(f"cd {quote_linux(workdir)}")
+    lines.append(quote_linux_args(["tar", "-czf", archive_path, *paths]))
+    lines.append(quote_linux_args(["test", "-f", archive_path]))
+    return run_remote_process(
+        target=optional_string(arguments.get("target")),
+        remote_command="bash -lc " + quote_linux("\n".join(lines)),
+        timeout_seconds=int(arguments.get("timeout_seconds") or 600),
+        expected_outputs=[],
+        tool_id="tar",
+        side_effect_level="P3_remote_file_write",
+    )
+
+
+def vaspkit_vtst_profile() -> JsonDict:
+    wsl_registry = wsl_command_registry()
+    audit_text = read_audit_text("cluster-yzw-audit.txt", max_chars=30000)
+    vtst_tools = ["nebmake.pl", "nebef.pl", "nebbarrier.pl", "nebmovie.pl", "nebconverge.pl", "chgsum.pl"]
+    return {
+        "status": "ok",
+        "wsl": {
+            "vaspkit": wsl_registry.get("vaspkit"),
+            "ifermi": wsl_registry.get("ifermi"),
+            "btp2": wsl_registry.get("btp2") or wsl_registry.get("boltztrap2"),
+            "bader": wsl_registry.get("bader"),
+        },
+        "remote": {
+            "target": REMOTE_DEFAULT_TARGET,
+            "vaspkit_seen": "vaspkit" in audit_text,
+            "vtst_tools_seen": [tool for tool in vtst_tools if tool in audit_text],
+            "module_hints": ["VASPKIT/1.4.0", "vtstscripts/1029"],
+        },
+        "legacy_refs": [
+            r"vasp_calculDFT\automation\services\remote_vaspkit_smoke_service.py",
+            r"vasp_calculDFT\automation\services\remote_backend_capability_probe_service.py",
+            r"vasp_calculDFT\automation\services\bader_charge_postprocess_service.py",
+        ],
+        "boundary": "VASPKIT/VTST postprocessing and setup outputs are local/remote tool results; they are not VASP completion, NEB scientific proof, or final claims",
+    }
+
+
+def vaspkit_run_task(arguments: JsonDict) -> JsonDict:
+    task_lines = [str(line) for line in arguments["task_lines"]]
+    if not task_lines:
+        raise ValueError("task_lines must not be empty")
+    return run_backend_command_with_input(
+        backend=str(arguments["backend"]),
+        executable="vaspkit",
+        args=[],
+        stdin_text="\n".join(task_lines) + "\n",
+        workdir=optional_string(arguments.get("workdir")),
+        target=optional_string(arguments.get("target")),
+        timeout_seconds=int(arguments.get("timeout_seconds") or 600),
+        expected_outputs=[str(path) for path in arguments.get("expected_outputs") or []],
+        tool_id="vaspkit",
+    )
+
+
+def vaspkit_run_command(arguments: JsonDict) -> JsonDict:
+    stdin_lines = [str(line) for line in arguments.get("stdin_lines") or []]
+    executable = str(arguments.get("executable") or "vaspkit")
+    return run_backend_command_with_input(
+        backend=str(arguments["backend"]),
+        executable=executable,
+        args=[str(arg) for arg in arguments.get("args") or []],
+        stdin_text=("\n".join(stdin_lines) + "\n") if stdin_lines else None,
+        workdir=optional_string(arguments.get("workdir")),
+        target=optional_string(arguments.get("target")),
+        timeout_seconds=int(arguments.get("timeout_seconds") or 600),
+        expected_outputs=[str(path) for path in arguments.get("expected_outputs") or []],
+        tool_id=Path(executable).name,
+    )
+
+
+def vtst_run_script(arguments: JsonDict) -> JsonDict:
+    script_name = str(arguments["script_name"])
+    allowed = {
+        "nebmake.pl",
+        "nebef.pl",
+        "nebbarrier.pl",
+        "nebmovie.pl",
+        "nebconverge.pl",
+        "chgsum.pl",
+        "vfin.pl",
+    }
+    if script_name not in allowed:
+        raise ValueError(f"unsupported VTST script: {script_name}")
+    return run_backend_command_with_input(
+        backend=str(arguments["backend"]),
+        executable=script_name,
+        args=[str(arg) for arg in arguments.get("args") or []],
+        stdin_text=None,
+        workdir=optional_string(arguments.get("workdir")),
+        target=optional_string(arguments.get("target")),
+        timeout_seconds=int(arguments.get("timeout_seconds") or 600),
+        expected_outputs=[str(path) for path in arguments.get("expected_outputs") or []],
+        tool_id=script_name,
+    )
+
+
+def local_tool_registry() -> dict[str, JsonDict]:
+    registry: dict[str, JsonDict] = {}
+    commands_path = DEFAULT_AUDIT_ROOT / "windows-commands.json"
+    if commands_path.exists():
+        for row in json.loads(commands_path.read_text(encoding="utf-8")):
+            if row.get("found") and row.get("source"):
+                name = str(row["name"])
+                registry[name.lower()] = {
+                    "name": name,
+                    "command": str(row["source"]),
+                    "source": "windows-commands",
+                    "command_type": row.get("commandType"),
+                    "env_id": "windows",
+                    "side_effect_level": classify_tool_side_effect(name),
+                }
+    wrappers_path = DEFAULT_AUDIT_ROOT / "chem-tools-bin.json"
+    if wrappers_path.exists():
+        for row in json.loads(wrappers_path.read_text(encoding="utf-8")):
+            name = str(row["Name"])
+            tool_id = Path(name).stem.lower()
+            registry[tool_id] = {
+                "name": tool_id,
+                "command": str(row["FullName"]),
+                "source": "chem-tools-bin",
+                "command_type": "wrapper",
+                "env_id": infer_env_for_wrapper(tool_id),
+                "side_effect_level": classify_tool_side_effect(tool_id),
+            }
+    return registry
+
+
+def python_env_registry() -> dict[str, JsonDict]:
+    return {
+        "main-python": {
+            "python": sys.executable,
+            "description": "Current Chem Compute project Python interpreter",
+        },
+        "system-python-3.12": {
+            "python": r"D:\ProgramData\PyCharm\python\python3.12\python.exe",
+            "description": "Local Windows Python 3.12 environment",
+        },
+        "defects": {
+            "python": r"D:\ProgramData\PyCharm\python\envs\defects\Scripts\python.exe",
+            "description": "Defect workflow environment for pydefect/shakenbreak/vise wrappers",
+        },
+        "md-post": {
+            "python": r"D:\ProgramData\PyCharm\python\envs\md-post\Scripts\python.exe",
+            "description": "MD post-processing Python environment",
+        },
+    }
+
+
+def read_audit_text(filename: str, *, max_chars: int) -> str:
+    path = DEFAULT_AUDIT_ROOT / filename
+    if not path.exists():
+        return ""
+    return path.read_text(encoding="utf-8", errors="replace")[:max_chars]
+
+
+def wsl_executable() -> str:
+    registry = local_tool_registry()
+    if "wsl" in registry:
+        return str(registry["wsl"]["command"])
+    return r"C:\Windows\System32\wsl.exe"
+
+
+def wsl_command_registry() -> dict[str, JsonDict]:
+    registry: dict[str, JsonDict] = {}
+    audit_path = DEFAULT_AUDIT_ROOT / "wsl-audit.json"
+    if audit_path.exists():
+        data = json.loads(audit_path.read_text(encoding="utf-8"))
+        for name, command in (data.get("commands") or {}).items():
+            registry[str(name).lower()] = {
+                "name": str(name),
+                "command": command,
+                "source": "wsl-audit",
+                "env_id": "wsl",
+                "found": bool(command),
+                "side_effect_level": classify_tool_side_effect(str(name)),
+            }
+    for tool_id, entry in local_tool_registry().items():
+        if str(entry.get("env_id")) == "wsl":
+            registry[tool_id] = {
+                "name": entry.get("name") or tool_id,
+                "command": entry.get("command"),
+                "source": entry.get("source"),
+                "env_id": "wsl-wrapper",
+                "found": Path(str(entry.get("command"))).exists(),
+                "side_effect_level": entry.get("side_effect_level") or classify_tool_side_effect(tool_id),
+            }
+    return registry
+
+
+def wsl_command_line(*, executable: str, args: list[str], workdir: str | None) -> list[str]:
+    command = [wsl_executable(), "--exec"]
+    if workdir:
+        shell_command = "cd " + quote_linux(workdir) + " && " + quote_linux_args([executable, *args])
+        return [*command, "bash", "-lc", shell_command]
+    return [*command, executable, *args]
+
+
+def local_command_path(tool_id: str) -> str:
+    registry = local_tool_registry()
+    key = tool_id.lower()
+    if key in registry and registry[key].get("command"):
+        return str(registry[key]["command"])
+    return tool_id
+
+
+def quote_linux(value: str) -> str:
+    return "'" + value.replace("'", "'\"'\"'") + "'"
+
+
+def quote_linux_args(values: list[str]) -> str:
+    return " ".join(quote_linux(value) for value in values)
+
+
+def run_remote_process(
+    *,
+    target: str | None,
+    remote_command: str,
+    timeout_seconds: int,
+    expected_outputs: list[str],
+    tool_id: str,
+    side_effect_level: str,
+    stdin_text: str | None = None,
+) -> JsonDict:
+    ssh_target = target or REMOTE_DEFAULT_TARGET
+    return run_process(
+        command=[local_command_path("ssh"), ssh_target, remote_command],
+        workdir=str(PROJECT_ROOT),
+        timeout_seconds=timeout_seconds,
+        expected_outputs=expected_outputs,
+        tool_id=tool_id,
+        env_id=f"remote:{ssh_target}",
+        side_effect_level=side_effect_level,
+        stdin_text=stdin_text,
+        qualification_boundary="remote command result only; not product authorization or final scientific success",
+    )
+
+
+def local_checksum(*, path: Path, algorithm: str) -> JsonDict:
+    digest = hashlib.new(algorithm)
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return {
+        "status": "ok",
+        "location": "local",
+        "path": str(path),
+        "algorithm": algorithm,
+        "hexdigest": digest.hexdigest(),
+        "size": path.stat().st_size,
+        "qualification_boundary": "checksum verifies bytes only; not artifact promotion or scientific success",
+        "can_promote_to_success": False,
+    }
+
+
+def run_backend_command_with_input(
+    *,
+    backend: str,
+    executable: str,
+    args: list[str],
+    stdin_text: str | None,
+    workdir: str | None,
+    target: str | None,
+    timeout_seconds: int,
+    expected_outputs: list[str],
+    tool_id: str,
+) -> JsonDict:
+    normalized = backend.lower()
+    if normalized == "wsl":
+        command = wsl_command_line(executable=executable, args=args, workdir=workdir)
+        return run_process(
+            command=command,
+            workdir=str(PROJECT_ROOT),
+            timeout_seconds=timeout_seconds,
+            expected_outputs=expected_outputs,
+            tool_id=tool_id,
+            env_id="wsl",
+            side_effect_level=classify_tool_side_effect(tool_id),
+            stdin_text=stdin_text,
+            qualification_boundary="VASPKIT/VTST WSL result only; not VASP completion, NEB proof, or final scientific success",
+        )
+    if normalized == "remote":
+        lines = ["set -e"]
+        if workdir:
+            lines.append(f"cd {quote_linux(workdir)}")
+        lines.append(quote_linux_args([executable, *args]))
+        remote_command = "bash -lc " + quote_linux("\n".join(lines))
+        return run_remote_process(
+            target=target,
+            remote_command=remote_command,
+            timeout_seconds=timeout_seconds,
+            expected_outputs=expected_outputs,
+            tool_id=tool_id,
+            side_effect_level=classify_tool_side_effect(tool_id),
+            stdin_text=stdin_text,
+        )
+    if normalized == "local-wrapper":
+        registry = local_tool_registry()
+        wrapper_id = Path(executable).stem.lower()
+        command_path = str(registry.get(wrapper_id, {}).get("command") or executable)
+        return run_process(
+            command=[command_path, *args],
+            workdir=workdir,
+            timeout_seconds=timeout_seconds,
+            expected_outputs=expected_outputs,
+            tool_id=tool_id,
+            env_id="local-wrapper",
+            side_effect_level=classify_tool_side_effect(tool_id),
+            stdin_text=stdin_text,
+            qualification_boundary="local wrapper VASPKIT/VTST result only; not final scientific success",
+        )
+    raise ValueError("backend must be one of: wsl, remote, local-wrapper")
+
+
+def run_process(
+    *,
+    command: list[str],
+    workdir: str | None,
+    timeout_seconds: int,
+    expected_outputs: list[str],
+    tool_id: str,
+    env_id: str,
+    side_effect_level: str,
+    stdin_text: str | None = None,
+    qualification_boundary: str = "local tool execution result only; not final scientific success",
+) -> JsonDict:
+    cwd = Path(workdir) if workdir else PROJECT_ROOT
+    started = time.time()
+    run_kwargs: dict[str, Any] = {
+        "cwd": str(cwd),
+        "text": True,
+        "capture_output": True,
+        "timeout": timeout_seconds,
+        "check": False,
+    }
+    if stdin_text is None:
+        run_kwargs["stdin"] = subprocess.DEVNULL
+    else:
+        run_kwargs["input"] = stdin_text
+    completed = subprocess.run(command, **run_kwargs)
+    artifacts = []
+    for output in expected_outputs:
+        path = Path(output)
+        if not path.is_absolute():
+            path = cwd / path
+        artifacts.append(
+            {
+                "path": str(path),
+                "exists": path.exists(),
+                "size": path.stat().st_size if path.exists() and path.is_file() else None,
+            }
+        )
+    return {
+        "status": "completed" if completed.returncode == 0 else "failed",
+        "tool_id": tool_id,
+        "env_id": env_id,
+        "workdir": str(cwd),
+        "command_preview": command,
+        "side_effect_level": side_effect_level,
+        "authorization_ref": None,
+        "exit_code": completed.returncode,
+        "stdout": completed.stdout[-20000:],
+        "stderr": completed.stderr[-20000:],
+        "duration_seconds": round(time.time() - started, 3),
+        "artifacts": artifacts,
+        "qualification_boundary": qualification_boundary,
+        "can_promote_to_success": False,
+    }
+
+
+def iter_text_files(root: Path) -> Iterable[Path]:
+    for path in root.rglob("*"):
+        if any(part in SKIP_DIR_NAMES for part in path.parts):
+            continue
+        if path.is_file() and path.suffix.lower() in TEXT_SUFFIXES:
+            yield path
+
+
+def first_existing_path(paths: Iterable[Path]) -> Path:
+    for path in paths:
+        if path.exists():
+            return path
+    rendered = ", ".join(str(path) for path in paths)
+    raise FileNotFoundError(f"none of the expected runtime files exist: {rendered}")
+
+
+def flatten_yaml_items(value: Any) -> Iterable[JsonDict]:
+    if isinstance(value, dict):
+        if any(str(key).endswith("id") or str(key) == "anchor_id" for key in value):
+            yield value
+        for child in value.values():
+            yield from flatten_yaml_items(child)
+    elif isinstance(value, list):
+        for child in value:
+            yield from flatten_yaml_items(child)
+
+
+def bounded_path(root: Path, raw_path: str) -> Path:
+    root_resolved = root.resolve()
+    candidate = Path(raw_path)
+    if not candidate.is_absolute():
+        candidate = root / raw_path
+    resolved = candidate.resolve()
+    try:
+        resolved.relative_to(root_resolved)
+    except ValueError as exc:
+        raise ValueError(f"path is outside allowed root: {raw_path}") from exc
+    if not resolved.exists():
+        raise FileNotFoundError(str(resolved))
+    return resolved
+
+
+def resolve_under_any_root(raw_path: str, roots: list[Path]) -> Path:
+    candidate = Path(raw_path)
+    if candidate.is_absolute() and candidate.exists():
+        resolved = candidate.resolve()
+        for root in roots:
+            try:
+                resolved.relative_to(root.resolve())
+                return resolved
+            except ValueError:
+                continue
+    for root in roots:
+        try:
+            return bounded_path(root, raw_path)
+        except (FileNotFoundError, ValueError):
+            continue
+    raise FileNotFoundError(raw_path)
+
+
+def read_text_window(*, path: Path, start_line: int, max_lines: int, max_chars: int) -> JsonDict:
+    lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+    start_index = max(0, start_line - 1)
+    selected = lines[start_index : start_index + max_lines]
+    content = "\n".join(selected)
+    if len(content) > max_chars:
+        content = content[: max_chars - 20] + "\n...[truncated]"
+    return {
+        "status": "ok",
+        "path": str(path),
+        "start_line": start_index + 1,
+        "end_line": start_index + len(selected),
+        "total_lines": len(lines),
+        "content": content,
+    }
+
+
+def optional_string(value: Any) -> str | None:
+    if value is None:
+        return None
+    text = str(value).strip()
+    return text or None
+
+
+def compact_text(text: str, max_chars: int = 500) -> str:
+    compact = re.sub(r"\s+", " ", text).strip()
+    if len(compact) <= max_chars:
+        return compact
+    return compact[: max_chars - 3] + "..."
+
+
+def infer_env_for_wrapper(tool_id: str) -> str:
+    if tool_id.startswith("wsl-") or tool_id.startswith("sxdefectalign"):
+        return "wsl"
+    if tool_id in {"pydefect", "pydefect-vasp", "shakenbreak", "vise", "defects-python"}:
+        return "defects"
+    return "windows"
+
+
+def classify_tool_side_effect(tool_id: str) -> str:
+    lower = tool_id.lower()
+    if lower in {"git", "uv", "python", "pip", "node", "npm", "pnpm", "npx"}:
+        return "P1_local_process"
+    if lower in {"7z", "pdflatex", "xelatex", "lualatex", "latex", "bibtex", "biber"}:
+        return "P2_local_file_write"
+    if lower in {"rclone", "rsync", "scp", "sftp", "ssh"}:
+        return "P3_transfer_or_remote"
+    return "P2_local_science_tool"
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

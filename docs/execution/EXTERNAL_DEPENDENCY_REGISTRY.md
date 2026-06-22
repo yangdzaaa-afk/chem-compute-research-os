@@ -11,6 +11,7 @@
 | NATS JetStream | service | ops/data | durable event stream | runtime | check before release | official docs | accepted |
 | Redis | service | ops/data | cache/leases/rate limit | runtime | check before release | official docs | accepted |
 | pre-commit | Python package/tool | repo | local commit-time quality gates | dev | MIT license, check before release | official docs | accepted |
+| mcp | Python package | tools/mcp | official MCP stdio protocol/server SDK for project-owned Codex MCP servers | dev / developer-tool runtime | Apache-2.0 metadata to verify before release | Model Context Protocol official docs and PyPI package metadata | accepted |
 
 
 ## Candidate dependencies to evaluate before implementing related functionality

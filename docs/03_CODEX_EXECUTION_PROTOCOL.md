@@ -57,6 +57,122 @@ Each ready or active task must also have:
 
 Use the status model from `TASK_REGISTRY.md`. Do not invent new status values in other documents.
 
+## Task Admission Protocol
+
+Codex must not jump directly from a task title to implementation. Before any non-trivial code or contract change, complete a Task Readiness Report and record the result in the task row or linked template.
+
+### 1. Task Readiness Report
+
+Each non-trivial task must produce a Task Readiness Report with:
+
+- task ID and title;
+- requested change and task type;
+- affected packages and candidate capabilities;
+- required upstream capabilities and downstream consumers;
+- dependency gate, closure gate, mock/dry-run debt gate, and mainline eligibility decision;
+- allowed action mode;
+- closure level before and expected after;
+- closed-loop distance effect;
+- required validation and promotion target;
+- ledger updates and stop conditions.
+
+Use `docs/templates/TASK_READINESS_REPORT.md`.
+
+### 2. Dependency Gate
+
+Before implementation, identify required upstream capabilities and verify for each one:
+
+- capability ID;
+- required promotion level;
+- current status;
+- current validation level;
+- whether it is usable as a dependency;
+- evidence or promotion refs;
+- blocker note if missing.
+
+If any required upstream capability is missing, under-promoted, or only mock-backed when a real edge is required, the task fails the dependency gate.
+
+### 3. Closure Gate
+
+Before implementation, identify the closure path the task touches and classify:
+
+- closure path ID;
+- closure level before;
+- closure level after expected;
+- mock edges before and after;
+- dry-run edges before and after;
+- critical-path effect.
+
+Dry-run closure is engineering validation only. It is not equivalent to closed scientific workflow verification or promotion for accepted/external claims.
+
+### 4. Mock/Dry-run Debt Gate
+
+All mock, replay, and dry-run edges on a mainline path must be explicit. Record:
+
+- debt ID;
+- debt type;
+- reason;
+- allowed scope;
+- promotion ceiling it blocks;
+- replacement capability;
+- expiration condition.
+
+Tasks that add or preserve unresolved mock debt without declaring it fail this gate.
+
+### 5. Mainline Eligibility Decision
+
+A task is mainline-eligible only if it does at least one of the following:
+
+1. Implements a missing upstream capability on the current critical path.
+2. Replaces a mock edge with a real edge.
+3. Replaces a dry-run-only edge with fixture replay, integration validation, or stronger evidence.
+4. Connects promoted upstream capabilities into a higher closure level.
+5. Repairs a confirmed blocker in a promoted or integration-ready capability.
+6. Promotes a capability after required validation evidence exists.
+
+A task is not mainline-eligible if it depends on missing or under-promoted upstream capability, only adds receipt fields or wording without reducing closure distance, only works against mocks without declared debt, or cannot state a before/after closure-path effect.
+
+### 6. Allowed Action Mode
+
+Every non-trivial task must be classified into exactly one allowed action mode before implementation:
+
+- `analysis_only`
+- `design_only`
+- `scaffold_only`
+- `implementation_allowed`
+- `integration_allowed`
+- `promotion_allowed`
+- `repair_allowed`
+
+Blocked downstream tasks may not be treated as `implementation_allowed`.
+
+### 7. Verification Plan
+
+The Task Readiness Report must choose the minimum validation needed for the requested promotion target:
+
+- local implementation success;
+- contract validation;
+- fixture replay;
+- integration replay;
+- closed-loop verification;
+- authorized real-compute validation.
+
+Local success alone is never enough to infer promotion.
+
+### 8. Promotion Plan
+
+If the task changes capability maturity, record a promotion plan with:
+
+- capability ID;
+- current status and target status;
+- current promotion level and target promotion level;
+- required validation level and expected evidence refs;
+- remaining mock/dry-run debt;
+- rollback plan;
+- whether downstream use is approved after completion.
+
+Promotion is stricter than task completion and must be tracked in `docs/execution/CAPABILITY_REGISTRY.md`.
+
 ## Implementation Discipline
 
 - Prefer modifying or extending existing core abstractions over adding new systems.

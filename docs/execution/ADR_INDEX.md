@@ -16,3 +16,4 @@
 | ADR-0012 | accepted | Scientific evidence and repair governance contracts |
 | ADR-0013 | accepted | Provider, secret, and source registry foundation |
 | ADR-0014 | accepted | Route-based execution documentation system |
+| ADR-0015 | accepted | Capability-gated task admission and promotion-aware execution control |

@@ -119,3 +119,9 @@ def test_execution_routing_contracts_are_verified() -> None:
     verifier = load_verifier()
 
     verifier.check_execution_routing_contracts()
+
+
+def test_capability_gated_task_admission_contracts_are_verified() -> None:
+    verifier = load_verifier()
+
+    verifier.check_capability_gated_task_admission_contracts()
