@@ -21,13 +21,17 @@ def tools() -> list[ToolSpec]:
         ToolSpec(
             name="ml_data_dvc_version",
             description="Run the audited DVC CLI version command.",
-            input_schema=object_schema({"timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 300}}),
+            input_schema=object_schema(
+                {"timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 300}}
+            ),
             handler=ml_data_dvc_version,
         ),
         ToolSpec(
             name="ml_data_dpdata_version",
             description="Probe dpdata version in the audited main Python environment.",
-            input_schema=object_schema({"timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 300}}),
+            input_schema=object_schema(
+                {"timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 300}}
+            ),
             handler=ml_data_dpdata_version,
         ),
         ToolSpec(
@@ -46,7 +50,13 @@ def tools() -> list[ToolSpec]:
         ToolSpec(
             name="ml_data_inspect_jsonl_dataset",
             description="Inspect a JSONL dataset for row count, key coverage, and invalid lines.",
-            input_schema=object_schema({"path": {"type": "string"}, "required_keys": {"type": "array", "items": {"type": "string"}}}, required=["path"]),
+            input_schema=object_schema(
+                {
+                    "path": {"type": "string"},
+                    "required_keys": {"type": "array", "items": {"type": "string"}},
+                },
+                required=["path"],
+            ),
             handler=ml_data_inspect_jsonl_dataset,
         ),
     ]
@@ -121,7 +131,9 @@ def ml_data_inspect_jsonl_dataset(arguments: JsonDict) -> JsonDict:
     invalid_lines: list[int] = []
     missing_required: dict[str, int] = {key: 0 for key in required_keys}
     row_count = 0
-    for index, line in enumerate(path.read_text(encoding="utf-8", errors="replace").splitlines(), start=1):
+    for index, line in enumerate(
+        path.read_text(encoding="utf-8", errors="replace").splitlines(), start=1
+    ):
         if not line.strip():
             continue
         try:

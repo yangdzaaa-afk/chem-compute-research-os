@@ -55,7 +55,9 @@ def tools() -> list[ToolSpec]:
         ToolSpec(
             name="run_repo_contracts",
             description="Run tools/verify_repo_contracts.py.",
-            input_schema=object_schema({"timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 3600}}),
+            input_schema=object_schema(
+                {"timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 3600}}
+            ),
             handler=run_repo_contracts,
         ),
         ToolSpec(
@@ -102,7 +104,10 @@ def run_ruff(arguments: JsonDict) -> JsonDict:
 
 
 def run_pytest(arguments: JsonDict) -> JsonDict:
-    target = optional_string(arguments.get("target")) or "packages/chem_compute_core/tests/test_project_mcp_servers.py"
+    target = (
+        optional_string(arguments.get("target"))
+        or "packages/chem_compute_core/tests/test_project_mcp_servers.py"
+    )
     command = ["uv", "run", "pytest", target]
     if arguments.get("quiet", True):
         command.append("-q")
@@ -111,25 +116,42 @@ def run_pytest(arguments: JsonDict) -> JsonDict:
 
 def run_compileall(arguments: JsonDict) -> JsonDict:
     paths = [str(path) for path in arguments.get("paths") or ["tools/mcp"]]
-    return enrich(run_command(["uv", "run", "python", "-m", "compileall", *paths], arguments, "compileall"), "compileall")
+    return enrich(
+        run_command(["uv", "run", "python", "-m", "compileall", *paths], arguments, "compileall"),
+        "compileall",
+    )
 
 
 def run_repo_contracts(arguments: JsonDict) -> JsonDict:
     return enrich(
-        run_command(["uv", "run", "python", "tools/verify_repo_contracts.py"], arguments, "repo-contracts"),
+        run_command(
+            ["uv", "run", "python", "tools/verify_repo_contracts.py"], arguments, "repo-contracts"
+        ),
         "contract",
     )
 
 
 def classify_failure_tool(arguments: JsonDict) -> JsonDict:
     output = str(arguments["output"])
-    return {"status": "ok", "failure_class": classify_failure_text(output), "matched_output_preview": output[:500]}
+    return {
+        "status": "ok",
+        "failure_class": classify_failure_text(output),
+        "matched_output_preview": output[:500],
+    }
 
 
 def repair_verify_bundle(arguments: JsonDict) -> JsonDict:
     timeout = int(arguments.get("timeout_seconds") or 300)
     results = [
-        run_ruff({"paths": ["tools/mcp", "packages/chem_compute_core/tests/test_project_mcp_servers.py"], "timeout_seconds": timeout}),
+        run_ruff(
+            {
+                "paths": [
+                    "tools/mcp",
+                    "packages/chem_compute_core/tests/test_project_mcp_servers.py",
+                ],
+                "timeout_seconds": timeout,
+            }
+        ),
         run_compileall({"paths": ["tools/mcp"], "timeout_seconds": timeout}),
         run_repo_contracts({"timeout_seconds": timeout}),
     ]
@@ -144,7 +166,9 @@ def repair_verify_bundle(arguments: JsonDict) -> JsonDict:
             )
         )
     return {
-        "status": "completed" if all(result["status"] == "completed" for result in results) else "failed",
+        "status": "completed"
+        if all(result["status"] == "completed" for result in results)
+        else "failed",
         "results": results,
     }
 
@@ -165,7 +189,9 @@ def enrich(result: JsonDict, default_class: str) -> JsonDict:
     if result["status"] == "completed":
         result["failure_class"] = None
     else:
-        detected = classify_failure_text(str(result.get("stdout", "")) + "\n" + str(result.get("stderr", "")))
+        detected = classify_failure_text(
+            str(result.get("stdout", "")) + "\n" + str(result.get("stderr", ""))
+        )
         result["failure_class"] = detected if detected != "unknown" else default_class
     return result
 

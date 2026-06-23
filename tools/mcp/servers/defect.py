@@ -18,7 +18,9 @@ def tools() -> list[ToolSpec]:
         ToolSpec(
             name="defect_python_probe",
             description="Probe pydefect, shakenbreak, vise, and pymatgen imports in the defects environment.",
-            input_schema=object_schema({"timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 300}}),
+            input_schema=object_schema(
+                {"timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 300}}
+            ),
             handler=defect_python_probe,
         ),
         ToolSpec(

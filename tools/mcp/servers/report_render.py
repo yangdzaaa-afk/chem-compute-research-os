@@ -20,25 +20,39 @@ def tools() -> list[ToolSpec]:
         ToolSpec(
             name="report_render_markdown_to_html",
             description="Render a small Markdown file to HTML using markdown-it-py.",
-            input_schema=object_schema({"input_path": {"type": "string"}, "output_path": {"type": "string"}}, required=["input_path", "output_path"]),
+            input_schema=object_schema(
+                {"input_path": {"type": "string"}, "output_path": {"type": "string"}},
+                required=["input_path", "output_path"],
+            ),
             handler=report_render_markdown_to_html,
         ),
         ToolSpec(
             name="report_render_latex_smoke",
             description="Run pdflatex --version as a local LaTeX availability smoke.",
-            input_schema=object_schema({"timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 300}}),
+            input_schema=object_schema(
+                {"timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 300}}
+            ),
             handler=report_render_latex_smoke,
         ),
         ToolSpec(
             name="report_render_pdf_smoke",
             description="Create a one-page PDF using reportlab.",
-            input_schema=object_schema({"output_path": {"type": "string"}, "title": {"type": "string"}}, required=["output_path"]),
+            input_schema=object_schema(
+                {"output_path": {"type": "string"}, "title": {"type": "string"}},
+                required=["output_path"],
+            ),
             handler=report_render_pdf_smoke,
         ),
         ToolSpec(
             name="report_render_bundle_manifest",
             description="Create a report bundle manifest for generated files.",
-            input_schema=object_schema({"output_path": {"type": "string"}, "files": {"type": "array", "items": {"type": "string"}}}, required=["output_path", "files"]),
+            input_schema=object_schema(
+                {
+                    "output_path": {"type": "string"},
+                    "files": {"type": "array", "items": {"type": "string"}},
+                },
+                required=["output_path", "files"],
+            ),
             handler=report_render_bundle_manifest,
         ),
     ]
@@ -48,7 +62,10 @@ def report_render_profile(_arguments: JsonDict) -> JsonDict:
     return {
         "status": "ok",
         "python": MAIN_PYTHON,
-        "commands": {"pdflatex": local_command_path("pdflatex"), "xelatex": local_command_path("xelatex")},
+        "commands": {
+            "pdflatex": local_command_path("pdflatex"),
+            "xelatex": local_command_path("xelatex"),
+        },
         "libraries": {"markdown-it-py": "main-python", "reportlab": "main-python"},
     }
 
@@ -115,8 +132,18 @@ def report_render_bundle_manifest(arguments: JsonDict) -> JsonDict:
     files = []
     for raw in arguments["files"]:
         path = Path(str(raw)).resolve()
-        files.append({"path": str(path), "exists": path.exists(), "size": path.stat().st_size if path.exists() else None})
-    manifest = {"status": "ok", "files": files, "html_escaped_title": html.escape("Chem Compute report bundle")}
+        files.append(
+            {
+                "path": str(path),
+                "exists": path.exists(),
+                "size": path.stat().st_size if path.exists() else None,
+            }
+        )
+    manifest = {
+        "status": "ok",
+        "files": files,
+        "html_escaped_title": html.escape("Chem Compute report bundle"),
+    }
     output_path.parent.mkdir(parents=True, exist_ok=True)
     output_path.write_text(json.dumps(manifest, indent=2, ensure_ascii=False), encoding="utf-8")
     return {"status": "ok", "manifest_path": str(output_path), "file_count": len(files)}

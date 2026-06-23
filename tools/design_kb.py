@@ -26,6 +26,57 @@ DEFAULT_BASE_URL = "https://api.siliconflow.cn/v1"
 RAW_TOOL_PREFIX = "07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/"
 LARGE_RAW_PRIORITY = "P3_raw_large"
 DEFAULT_INDEX_PRIORITIES = {"P0", "P1", "P2", "P2_raw"}
+DOC_INDEX_FILENAME = "DOC_INDEX.yaml"
+INDEXABLE_SUFFIXES = {".md", ".yaml", ".yml", ".json", ".txt"}
+HIGH_PRIORITY_LAYERS = {
+    "00_总览",
+    "01_总系统",
+    "02_控制与编排",
+    "03_执行与数据",
+    "04_共性子程序",
+}
+KEYWORD_CANDIDATES = (
+    "VASP",
+    "Gaussian",
+    "MD",
+    "ML",
+    "OSS",
+    "Codex",
+    "fixture",
+    "acceptance",
+    "repair",
+    "campaign",
+    "state",
+    "slice",
+    "capability",
+    "CLI",
+    "evidence",
+    "authorization",
+    "artifact",
+    "provenance",
+    "source",
+    "model",
+    "queue",
+    "prompt",
+    "anchor",
+    "ResearchDecisionPackage",
+    "MissionDraft",
+    "ResearchQuestion",
+    "CandidateWorkflowSet",
+    "MethodDecision",
+    "ModelingDecision",
+    "ParameterDecisionSet",
+    "科研",
+    "调研",
+    "方案",
+    "方法",
+    "参数",
+    "决策",
+    "候选",
+    "路线",
+    "知识库",
+    "向量",
+)
 
 
 @dataclass(frozen=True)
@@ -72,8 +123,7 @@ class EmbeddingProvider(Protocol):
     provider_name: str
     model: str
 
-    def embed(self, texts: list[str]) -> list[list[float]]:
-        ...
+    def embed(self, texts: list[str]) -> list[list[float]]: ...
 
 
 class OfflineHashEmbeddingProvider:
@@ -108,7 +158,9 @@ class SiliconFlowEmbeddingProvider:
     def embed(self, texts: list[str]) -> list[list[float]]:
         if not texts:
             return []
-        payload = json.dumps({"model": self.model, "input": texts}, ensure_ascii=False).encode("utf-8")
+        payload = json.dumps({"model": self.model, "input": texts}, ensure_ascii=False).encode(
+            "utf-8"
+        )
         request = urllib.request.Request(
             f"{self.base_url}/embeddings",
             data=payload,
@@ -179,8 +231,25 @@ def cosine_similarity(left: list[float], right: list[float]) -> float:
     return sum(a * b for a, b in zip(left, right, strict=False))
 
 
+def doc_id_for_path(path: str) -> str:
+    return f"doc.{hashlib.sha1(path.encode('utf-8')).hexdigest()[:12]}"
+
+
+def iter_indexable_document_paths(docs_root: Path) -> list[str]:
+    paths = []
+    for path in docs_root.rglob("*"):
+        if not path.is_file():
+            continue
+        if ".kb" in path.parts:
+            continue
+        if path.suffix.lower() not in INDEXABLE_SUFFIXES:
+            continue
+        paths.append(path.relative_to(docs_root).as_posix())
+    return sorted(paths)
+
+
 def load_doc_index(docs_root: Path) -> list[DocumentRecord]:
-    index_path = docs_root / "DOC_INDEX.yaml"
+    index_path = docs_root / DOC_INDEX_FILENAME
     if not index_path.exists():
         raise SystemExit(f"Missing DOC_INDEX.yaml under {docs_root}")
     data = yaml.safe_load(index_path.read_text(encoding="utf-8"))
@@ -209,6 +278,176 @@ def load_doc_index(docs_root: Path) -> list[DocumentRecord]:
             )
         )
     return records
+
+
+def load_doc_index_data(docs_root: Path) -> dict[str, Any]:
+    index_path = docs_root / DOC_INDEX_FILENAME
+    if not index_path.exists():
+        raise SystemExit(f"Missing DOC_INDEX.yaml under {docs_root}")
+    data = yaml.safe_load(index_path.read_text(encoding="utf-8"))
+    if not isinstance(data, dict):
+        raise SystemExit("DOC_INDEX.yaml must contain a YAML object")
+    rows = data.get("documents")
+    if not isinstance(rows, list):
+        raise SystemExit("DOC_INDEX.yaml must contain documents[]")
+    return data
+
+
+def find_unindexed_document_paths(docs_root: Path, records: Iterable[DocumentRecord]) -> list[str]:
+    indexed_paths = {doc.path for doc in records}
+    return [path for path in iter_indexable_document_paths(docs_root) if path not in indexed_paths]
+
+
+def title_for_document_path(path: str) -> str:
+    stem = Path(path).stem
+    if stem == "DOC_INDEX":
+        return "DOC_INDEX"
+    return re.sub(r"^[0-9A-Z]+[_-]+", "", stem).replace("_", " ").strip() or stem
+
+
+def infer_owner(path: str) -> str:
+    lowered = path.lower()
+    owner_terms = (
+        ("vasp", "chem_compute_vasp"),
+        ("gaussian", "chem_compute_gaussian"),
+        ("分子动力学", "chem_compute_md"),
+        ("machine_learning", "chem_compute_ml"),
+        ("机器学习", "chem_compute_ml"),
+        ("literature", "chem_compute_lit"),
+        ("文献", "chem_compute_lit"),
+        ("knowledge", "chem_compute_knowledge"),
+        ("知识", "chem_compute_knowledge"),
+        ("campaign", "chem_compute_campaign"),
+        ("任务中枢", "chem_compute_campaign"),
+        ("科研决策", "chem_compute_campaign"),
+        ("控制与编排", "chem_compute_campaign"),
+        ("ops", "chem_compute_ops"),
+        ("修复", "chem_compute_ops"),
+    )
+    for term, owner in owner_terms:
+        if term in lowered or term in path:
+            return owner
+    if re.search(r"(^|[/_\-])ml($|[/_.\-])", lowered):
+        return "chem_compute_ml"
+    if re.search(r"(^|[/_\-])md($|[/_.\-])", lowered):
+        return "chem_compute_md"
+    return "cross_package"
+
+
+def infer_chunk_priority(path: str, layer: str) -> str:
+    suffix = Path(path).suffix.lower()
+    if path == DOC_INDEX_FILENAME or layer == "08_实施规格":
+        return "P0"
+    if layer in HIGH_PRIORITY_LAYERS:
+        return "P0"
+    if RAW_TOOL_PREFIX in path:
+        if suffix == ".json" and "summary" not in path.lower() and "delta" not in path.lower():
+            return LARGE_RAW_PRIORITY
+        return "P1"
+    if layer in {"05_领域子程序", "06_治理与参考"}:
+        return "P1"
+    return "P2"
+
+
+def infer_keywords(path: str, title: str, owner: str, content_preview: str = "") -> list[str]:
+    path_without_suffix = str(Path(path).with_suffix(""))
+    haystack = f"{path_without_suffix} {title} {owner} {content_preview}"
+    keywords = [keyword for keyword in KEYWORD_CANDIDATES if keyword.lower() in haystack.lower()]
+    path_parts = [part for part in re.split(r"[/_.\-\s]+", path) if part]
+    for part in path_parts[-4:]:
+        if part not in keywords:
+            keywords.append(part)
+    return keywords[:24]
+
+
+def infer_document_record(
+    path: str,
+    previous: dict[str, Any] | None = None,
+    *,
+    docs_root: Path | None = None,
+) -> dict[str, Any]:
+    parts = path.split("/")
+    layer = parts[0] if len(parts) > 1 else "root"
+    layer_id = layer.split("_", 1)[0] if layer != "root" else "root"
+    title = title_for_document_path(path)
+    owner = infer_owner(path)
+    chunk_priority = infer_chunk_priority(path, layer)
+    content_preview = ""
+    if docs_root is not None:
+        target = docs_root / path
+        if target.exists() and target.suffix.lower() in {".md", ".txt"}:
+            content_preview = target.read_text(encoding="utf-8", errors="replace")[:8000]
+    record: dict[str, Any] = {
+        "doc_id": doc_id_for_path(path),
+        "path": path,
+        "display_path": path,
+        "title": title,
+        "layer": layer,
+        "layer_id": layer_id,
+        "owner": owner,
+        "capability_refs": [],
+        "slice_refs": [],
+        "keywords": infer_keywords(path, title, owner, content_preview),
+        "chunk_priority": chunk_priority,
+        "update_policy": "auto_refresh_when_document_tree_or_metadata_changes",
+    }
+    if previous:
+        record.update(previous)
+        record["path"] = path
+        record["display_path"] = str(previous.get("display_path") or path)
+        record.setdefault("doc_id", doc_id_for_path(path))
+        record.setdefault("title", title)
+        record.setdefault("layer", layer)
+        record.setdefault("layer_id", layer_id)
+        record.setdefault("owner", owner)
+        record.setdefault("capability_refs", [])
+        record.setdefault("slice_refs", [])
+        record.setdefault("keywords", infer_keywords(path, title, owner, content_preview))
+        record.setdefault("chunk_priority", chunk_priority)
+        record.setdefault("update_policy", "auto_refresh_when_document_tree_or_metadata_changes")
+    return record
+
+
+def refresh_doc_index(docs_root: Path) -> dict[str, Any]:
+    data = load_doc_index_data(docs_root)
+    existing_rows = [row for row in data["documents"] if isinstance(row, dict) and row.get("path")]
+    previous_by_path = {str(row["path"]): row for row in existing_rows}
+    actual_paths = iter_indexable_document_paths(docs_root)
+    refreshed_rows = [
+        infer_document_record(path, previous_by_path.get(path), docs_root=docs_root)
+        for path in actual_paths
+    ]
+    removed_paths = sorted(set(previous_by_path) - set(actual_paths))
+    added_paths = sorted(set(actual_paths) - set(previous_by_path))
+    data["documents"] = refreshed_rows
+    coverage = data.setdefault("coverage", {})
+    if isinstance(coverage, dict):
+        coverage["documents_indexed"] = len(refreshed_rows)
+        coverage["slice_cards_indexed"] = sum(
+            "08_实施规格/04_SLICE_CARDS/" in row["path"] for row in refreshed_rows
+        )
+        coverage["codex_slice_prompts_indexed"] = sum(
+            "08_实施规格/09_CODEX_SLICE_PROMPTS/" in row["path"] for row in refreshed_rows
+        )
+        coverage["tool_audit_raw_files_indexed"] = sum(
+            RAW_TOOL_PREFIX in row["path"] for row in refreshed_rows
+        )
+        coverage["archived_zip_files_indexed"] = sum(
+            row["path"].lower().endswith(".zip") for row in refreshed_rows
+        )
+        coverage["embedding_backend_configs_indexed"] = sum(
+            "知识库向量索引后端" in row["path"] for row in refreshed_rows
+        )
+    data["last_refreshed_at_unix"] = int(time.time())
+    index_path = docs_root / DOC_INDEX_FILENAME
+    rendered = yaml.safe_dump(data, allow_unicode=True, sort_keys=False, width=120)
+    index_path.write_text(rendered, encoding="utf-8")
+    return {
+        "doc_index_path": str(index_path),
+        "documents": len(refreshed_rows),
+        "added_paths": added_paths,
+        "removed_paths": removed_paths,
+    }
 
 
 def build_chunks(
@@ -256,7 +495,11 @@ def chunk_markdown(path: Path, doc: DocumentRecord) -> list[ChunkRecord]:
         match = re.match(r"^(#{1,6})\s+(.+)$", line)
         if match:
             if current_lines:
-                chunks.append(chunk_from_text(doc, " > ".join(heading_stack) or current_heading, "\n".join(current_lines)))
+                chunks.append(
+                    chunk_from_text(
+                        doc, " > ".join(heading_stack) or current_heading, "\n".join(current_lines)
+                    )
+                )
             level = len(match.group(1))
             title = match.group(2).strip()
             heading_stack = heading_stack[: level - 1]
@@ -266,7 +509,11 @@ def chunk_markdown(path: Path, doc: DocumentRecord) -> list[ChunkRecord]:
         else:
             current_lines.append(line)
     if current_lines:
-        chunks.append(chunk_from_text(doc, " > ".join(heading_stack) or current_heading, "\n".join(current_lines)))
+        chunks.append(
+            chunk_from_text(
+                doc, " > ".join(heading_stack) or current_heading, "\n".join(current_lines)
+            )
+        )
     return split_large_chunks(chunks)
 
 
@@ -290,7 +537,9 @@ def chunk_text(path: Path, doc: DocumentRecord) -> list[ChunkRecord]:
     blocks = [block.strip() for block in re.split(r"\n\s*\n", text) if block.strip()]
     if not blocks:
         return []
-    chunks = [chunk_from_text(doc, f"text block {index + 1}", block) for index, block in enumerate(blocks)]
+    chunks = [
+        chunk_from_text(doc, f"text block {index + 1}", block) for index, block in enumerate(blocks)
+    ]
     return split_large_chunks(chunks)
 
 
@@ -347,7 +596,10 @@ def split_large_chunks(chunks: list[ChunkRecord], max_chars: int = 3500) -> list
         if len(chunk.content) <= max_chars:
             result.append(chunk)
             continue
-        parts = [chunk.content[index : index + max_chars] for index in range(0, len(chunk.content), max_chars)]
+        parts = [
+            chunk.content[index : index + max_chars]
+            for index in range(0, len(chunk.content), max_chars)
+        ]
         for index, part in enumerate(parts, start=1):
             result.append(chunk_from_text(chunk.doc, f"{chunk.heading_path} / part {index}", part))
     return result
@@ -421,6 +673,11 @@ def index_design_tree(
         preview = ", ".join(missing_paths[:10])
         suffix = "" if len(missing_paths) <= 10 else f" ... (+{len(missing_paths) - 10} more)"
         raise SystemExit(f"DOC_INDEX.yaml contains missing paths: {preview}{suffix}")
+    unindexed_paths = find_unindexed_document_paths(docs_root, records)
+    if unindexed_paths:
+        preview = ", ".join(unindexed_paths[:10])
+        suffix = "" if len(unindexed_paths) <= 10 else f" ... (+{len(unindexed_paths) - 10} more)"
+        raise SystemExit(f"DOC_INDEX.yaml is stale; unindexed documents: {preview}{suffix}")
     chunks = build_chunks(
         docs_root,
         records,
@@ -438,8 +695,7 @@ def index_design_tree(
         for batch_index, batch in enumerate(batches, start=1):
             if progress:
                 print(
-                    f"[design-kb] embedding batch {batch_index}/{len(batches)} "
-                    f"chunks={len(batch)}",
+                    f"[design-kb] embedding batch {batch_index}/{len(batches)} chunks={len(batch)}",
                     file=sys.stderr,
                     flush=True,
                 )
@@ -482,7 +738,9 @@ def index_design_tree(
             "chunk_count": str(len(chunks)),
             "document_count": str(len(records)),
             "include_large_raw": str(include_large_raw).lower(),
-            "include_priorities": ",".join(sorted(include_priorities)) if include_priorities else "all",
+            "include_priorities": ",".join(sorted(include_priorities))
+            if include_priorities
+            else "all",
             "max_chunks": str(max_chunks) if max_chunks is not None else "all",
             "created_at_unix": str(int(started)),
         }
@@ -517,9 +775,12 @@ def verify_design_kb(
 ) -> dict[str, Any]:
     records = load_doc_index(docs_root)
     missing_doc_paths = find_missing_doc_paths(docs_root, records)
+    unindexed_doc_paths = find_unindexed_document_paths(docs_root, records)
     problems = []
     if missing_doc_paths:
         problems.append("doc_index_missing_paths")
+    if unindexed_doc_paths:
+        problems.append("doc_index_unindexed_paths")
 
     db_summary: dict[str, Any] = {
         "exists": db_path.exists(),
@@ -542,7 +803,9 @@ def verify_design_kb(
                     "select chunk_priority, count(*) from chunks group by chunk_priority"
                 ).fetchall()
             }
-            chunk_paths = [str(row[0]) for row in conn.execute("select distinct path from chunks").fetchall()]
+            chunk_paths = [
+                str(row[0]) for row in conn.execute("select distinct path from chunks").fetchall()
+            ]
         missing_chunk_paths = [path for path in chunk_paths if not (docs_root / path).exists()]
         db_summary.update(
             {
@@ -577,6 +840,7 @@ def verify_design_kb(
         "docs_root": str(docs_root),
         "document_count": len(records),
         "missing_doc_paths": missing_doc_paths,
+        "unindexed_doc_paths": unindexed_doc_paths,
         "db": db_summary,
         "problems": problems,
     }
@@ -671,8 +935,12 @@ def build_slice_gate_report(
                 "real_compute_requires_current_repo_authorization": True,
             },
         }
-    base_query = f"{slice_id} implementation prompt slice card acceptance matrix target tests fixtures"
-    tooling_query = f"{slice_id} local tools machine capabilities WSL Windows cluster module load OSS reuse"
+    base_query = (
+        f"{slice_id} implementation prompt slice card acceptance matrix target tests fixtures"
+    )
+    tooling_query = (
+        f"{slice_id} local tools machine capabilities WSL Windows cluster module load OSS reuse"
+    )
     oss_query = f"{slice_id} OSS open source mature library adapter reuse official documentation"
     legacy_query = f"{slice_id} legacy anchor old project reuse rewrite behavior reference"
     boundary_query = f"{slice_id} forbidden outputs final success capability promotion dry-run parser replay evidence boundary"
@@ -701,7 +969,10 @@ def build_slice_gate_report(
         "status": "retrieval_gate_ready" if must_read else "retrieval_gate_empty",
         "slice_bound_documents": slice_bound_documents,
         "must_read": must_read,
-        "search_checks": {name: {"results": [result_to_dict(r) for r in results]} for name, results in checks.items()},
+        "search_checks": {
+            name: {"results": [result_to_dict(r) for r in results]}
+            for name, results in checks.items()
+        },
         "required_decision_order": [
             "read slice prompt/card and acceptance matrix hits",
             "check local tool audit hits before new implementation",
@@ -763,13 +1034,19 @@ def print_results(results: list[QueryResult]) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Build and query the ChemCompute design document KB.")
+    parser = argparse.ArgumentParser(
+        description="Build and query the ChemCompute design document KB."
+    )
     subparsers = parser.add_subparsers(dest="command", required=True)
 
     def add_common_embedding_args(command: argparse.ArgumentParser) -> None:
         command.add_argument("--db", type=Path, default=DEFAULT_DB_PATH)
-        command.add_argument("--provider", default=os.environ.get("CHEMCOMPUTE_DESIGN_KB_PROVIDER", DEFAULT_PROVIDER))
-        command.add_argument("--model", default=os.environ.get("SILICONFLOW_EMBEDDING_MODEL", DEFAULT_MODEL))
+        command.add_argument(
+            "--provider", default=os.environ.get("CHEMCOMPUTE_DESIGN_KB_PROVIDER", DEFAULT_PROVIDER)
+        )
+        command.add_argument(
+            "--model", default=os.environ.get("SILICONFLOW_EMBEDDING_MODEL", DEFAULT_MODEL)
+        )
 
     index_parser = subparsers.add_parser("index", help="Build the local SQLite vector index.")
     add_common_embedding_args(index_parser)
@@ -787,7 +1064,34 @@ def main(argv: list[str] | None = None) -> int:
     )
     index_parser.add_argument("--batch-size", type=int, default=16)
 
-    verify_parser = subparsers.add_parser("verify", help="Verify DOC_INDEX paths and SQLite index health.")
+    refresh_doc_index_parser = subparsers.add_parser(
+        "refresh-doc-index",
+        help="Regenerate DOC_INDEX.yaml from the current design document tree while preserving existing metadata.",
+    )
+    refresh_doc_index_parser.add_argument("--docs-root", type=Path, default=DEFAULT_DOCS_ROOT)
+
+    refresh_parser = subparsers.add_parser(
+        "refresh",
+        help="Regenerate DOC_INDEX.yaml and rebuild the local SQLite vector index.",
+    )
+    add_common_embedding_args(refresh_parser)
+    refresh_parser.add_argument("--docs-root", type=Path, default=DEFAULT_DOCS_ROOT)
+    refresh_parser.add_argument("--include-large-raw", action="store_true")
+    refresh_parser.add_argument("--max-chunks", type=int)
+    refresh_parser.add_argument(
+        "--include-priority",
+        action="append",
+        dest="include_priorities",
+        help=(
+            "Chunk priority to index. Repeat to include multiple priorities. "
+            "Default: P0, P1, P2, P2_raw."
+        ),
+    )
+    refresh_parser.add_argument("--batch-size", type=int, default=16)
+
+    verify_parser = subparsers.add_parser(
+        "verify", help="Verify DOC_INDEX paths and SQLite index health."
+    )
     add_common_embedding_args(verify_parser)
     verify_parser.add_argument("--docs-root", type=Path, default=DEFAULT_DOCS_ROOT)
     verify_parser.add_argument("--json", action="store_true")
@@ -801,7 +1105,9 @@ def main(argv: list[str] | None = None) -> int:
     query_parser.add_argument("--capability-id")
     query_parser.add_argument("--json", action="store_true")
 
-    gate_parser = subparsers.add_parser("slice-gate", help="Generate a pre-development retrieval gate report.")
+    gate_parser = subparsers.add_parser(
+        "slice-gate", help="Generate a pre-development retrieval gate report."
+    )
     add_common_embedding_args(gate_parser)
     gate_parser.add_argument("slice_id")
     gate_parser.add_argument("--top-k", type=int, default=5)
@@ -815,12 +1121,44 @@ def main(argv: list[str] | None = None) -> int:
             provider=args.provider,
             model=args.model,
             include_large_raw=args.include_large_raw,
-            include_priorities=set(args.include_priorities) if args.include_priorities else DEFAULT_INDEX_PRIORITIES,
+            include_priorities=set(args.include_priorities)
+            if args.include_priorities
+            else DEFAULT_INDEX_PRIORITIES,
             batch_size=args.batch_size,
             max_chunks=args.max_chunks,
             progress=True,
         )
         print(json.dumps(summary, ensure_ascii=False, indent=2))
+        return 0
+    if args.command == "refresh-doc-index":
+        summary = refresh_doc_index(docs_root=args.docs_root)
+        print(json.dumps(summary, ensure_ascii=False, indent=2))
+        return 0
+    if args.command == "refresh":
+        doc_index_summary = refresh_doc_index(docs_root=args.docs_root)
+        index_summary = index_design_tree(
+            docs_root=args.docs_root,
+            db_path=args.db,
+            provider=args.provider,
+            model=args.model,
+            include_large_raw=args.include_large_raw,
+            include_priorities=set(args.include_priorities)
+            if args.include_priorities
+            else DEFAULT_INDEX_PRIORITIES,
+            batch_size=args.batch_size,
+            max_chunks=args.max_chunks,
+            progress=True,
+        )
+        print(
+            json.dumps(
+                {
+                    "doc_index": doc_index_summary,
+                    "vector_index": index_summary,
+                },
+                ensure_ascii=False,
+                indent=2,
+            )
+        )
         return 0
     if args.command == "query":
         results = query_design_kb(
@@ -834,7 +1172,11 @@ def main(argv: list[str] | None = None) -> int:
             capability_id=args.capability_id,
         )
         if args.json:
-            print(json.dumps([result_to_dict(result) for result in results], ensure_ascii=False, indent=2))
+            print(
+                json.dumps(
+                    [result_to_dict(result) for result in results], ensure_ascii=False, indent=2
+                )
+            )
         else:
             print_results(results)
         return 0

@@ -531,3 +531,14 @@
 - Validation: official-SDK MCP lint/tests, installer run, installed-wrapper `initialize + tools/list` smoke for all seven servers, Codex config TOML parse, compileall, and repository contract verification are recorded in `TEST_EVIDENCE.md`.
 - Follow-up: restart Codex so the GUI discovers the refreshed seven MCP registrations. Future product runner/artifact/evidence work must use Chem Compute authorization and provenance contracts rather than MCP output alone.
 - Process delta: slow point: maintaining MCP protocol framing by hand creates unnecessary risk; repeated work: every new MCP would otherwise need custom JSON-RPC handling; reusable automation: official Python `mcp` SDK now owns stdio protocol; proposed rule/script change: use mature official SDKs/libraries by default when they reduce self-maintained infrastructure; apply now: yes.
+
+## TASK-0059 Refresh design KB automatically after document-tree changes
+
+- Status: completed
+- Operator: assistant
+- Summary: Extended the existing design KB developer tool so `refresh-doc-index` regenerates `DOC_INDEX.yaml` from the real desktop document tree while preserving existing metadata, and `refresh` regenerates `DOC_INDEX.yaml` before rebuilding the SQLite vector index. `verify` and `index` now fail when the desktop tree contains unindexed Markdown/YAML/JSON/TXT files, preventing stale design documents from being silently omitted from retrieval.
+- Reuse path: reused the existing PyYAML dev dependency, standard-library path scanning/hash IDs, existing SQLite indexer, and existing SiliconFlow embedding adapter; no new dependency or vector-store platform was added.
+- Real compute: no scientific compute, SSH, scheduler, object-store, database migration, or queue action. Live external side effect was a SiliconFlow embedding API call to rebuild the local desktop design KB; the API key remains environment-only.
+- Validation: targeted design KB tests, real desktop `refresh`, `verify`, and query checks, and repository contract verification are recorded in TEST_EVIDENCE.
+- Follow-up: after any future edit under `D:\SYSTEM\Desktop\ChemCompute_终态设计文档树`, run `uv run python tools\design_kb.py refresh --docs-root "D:\SYSTEM\Desktop\ChemCompute_终态设计文档树" --db "D:\SYSTEM\Desktop\ChemCompute_终态设计文档树\.kb\design_kb.sqlite" --provider siliconflow --model "Qwen/Qwen3-VL-Embedding-8B"`, then verify and query the changed concept.
+- Process delta: slow point: document-tree edits required remembering separate DOC_INDEX and SQLite rebuild steps; repeated work: checking whether new docs were indexed; reusable automation: `design_kb.py refresh` plus stale-path detection in `verify`/`index`; proposed rule/script change: document-tree maintenance rules now require refresh + verify + query before declaring design updates complete; apply now: yes.

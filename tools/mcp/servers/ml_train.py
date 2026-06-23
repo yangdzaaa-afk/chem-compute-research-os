@@ -20,7 +20,9 @@ def tools() -> list[ToolSpec]:
         ToolSpec(
             name="ml_train_mlflow_version",
             description="Probe MLflow version in the audited main Python environment.",
-            input_schema=object_schema({"timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 300}}),
+            input_schema=object_schema(
+                {"timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 300}}
+            ),
             handler=ml_train_mlflow_version,
         ),
         ToolSpec(
@@ -41,13 +43,22 @@ def tools() -> list[ToolSpec]:
         ToolSpec(
             name="ml_train_inspect_metrics",
             description="Inspect metrics JSON for required numeric metrics.",
-            input_schema=object_schema({"path": {"type": "string"}, "required_metrics": {"type": "array", "items": {"type": "string"}}}, required=["path"]),
+            input_schema=object_schema(
+                {
+                    "path": {"type": "string"},
+                    "required_metrics": {"type": "array", "items": {"type": "string"}},
+                },
+                required=["path"],
+            ),
             handler=ml_train_inspect_metrics,
         ),
         ToolSpec(
             name="ml_train_checkpoint_summary",
             description="Summarize checkpoint files under a directory.",
-            input_schema=object_schema({"checkpoint_dir": {"type": "string"}, "glob": {"type": "string"}}, required=["checkpoint_dir"]),
+            input_schema=object_schema(
+                {"checkpoint_dir": {"type": "string"}, "glob": {"type": "string"}},
+                required=["checkpoint_dir"],
+            ),
             handler=ml_train_checkpoint_summary,
         ),
     ]
@@ -117,4 +128,9 @@ def ml_train_checkpoint_summary(arguments: JsonDict) -> JsonDict:
         for path in sorted(checkpoint_dir.glob(pattern))
         if path.is_file()
     ]
-    return {"status": "ok", "checkpoint_dir": str(checkpoint_dir), "file_count": len(files), "files": files}
+    return {
+        "status": "ok",
+        "checkpoint_dir": str(checkpoint_dir),
+        "file_count": len(files),
+        "files": files,
+    }

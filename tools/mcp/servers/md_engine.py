@@ -25,7 +25,9 @@ def tools() -> list[ToolSpec]:
         ToolSpec(
             name="md_engine_openmm_probe",
             description="Probe local OpenMM import and version in the audited main Python environment.",
-            input_schema=object_schema({"timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 300}}),
+            input_schema=object_schema(
+                {"timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 300}}
+            ),
             handler=md_engine_openmm_probe,
         ),
         ToolSpec(
@@ -72,7 +74,11 @@ def md_engine_profile(_arguments: JsonDict) -> JsonDict:
                 for item in ["GROMACS/2022", "LAMMPS/2Jul2021", "CP2K/8.2-toolchain"]
                 if item in audit_text
             ],
-            "executables_seen": [item for item in ["gmx", "gmx_mpi", "lmp", "lmp_mpi", "cp2k", "cp2k.psmp"] if item in audit_text],
+            "executables_seen": [
+                item
+                for item in ["gmx", "gmx_mpi", "lmp", "lmp_mpi", "cp2k", "cp2k.psmp"]
+                if item in audit_text
+            ],
         },
     }
 
@@ -95,18 +101,26 @@ print(json.dumps({"openmm": getattr(openmm, "__version__", "unknown")}))
 
 
 def md_engine_gromacs_remote_smoke(arguments: JsonDict) -> JsonDict:
-    return remote_engine_probe(arguments, default_module="GROMACS/2022", default_executable="gmx_mpi")
+    return remote_engine_probe(
+        arguments, default_module="GROMACS/2022", default_executable="gmx_mpi"
+    )
 
 
 def md_engine_lammps_remote_smoke(arguments: JsonDict) -> JsonDict:
-    return remote_engine_probe(arguments, default_module="LAMMPS/2Jul2021", default_executable="lmp")
+    return remote_engine_probe(
+        arguments, default_module="LAMMPS/2Jul2021", default_executable="lmp"
+    )
 
 
 def md_engine_cp2k_remote_smoke(arguments: JsonDict) -> JsonDict:
-    return remote_engine_probe(arguments, default_module="CP2K/8.2-toolchain", default_executable="cp2k.psmp")
+    return remote_engine_probe(
+        arguments, default_module="CP2K/8.2-toolchain", default_executable="cp2k.psmp"
+    )
 
 
-def remote_engine_probe(arguments: JsonDict, *, default_module: str, default_executable: str) -> JsonDict:
+def remote_engine_probe(
+    arguments: JsonDict, *, default_module: str, default_executable: str
+) -> JsonDict:
     target = optional_string(arguments.get("target")) or "yzw-cluster"
     module = optional_string(arguments.get("module")) or default_module
     executable = optional_string(arguments.get("executable")) or default_executable

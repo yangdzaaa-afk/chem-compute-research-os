@@ -25,13 +25,13 @@ from mcp.server.stdio import stdio_server
 from mcp import types as mcp_types
 
 RUNTIME_ROOT = Path(__file__).resolve().parent
-PROJECT_ROOT = Path(os.environ.get("CHEM_COMPUTE_REPO_ROOT") or Path(__file__).resolve().parents[2]).resolve()
+PROJECT_ROOT = Path(
+    os.environ.get("CHEM_COMPUTE_REPO_ROOT") or Path(__file__).resolve().parents[2]
+).resolve()
 DEFAULT_DESIGN_ROOT = Path(r"D:\SYSTEM\Desktop\ChemCompute_终态设计文档树")
 DEFAULT_DESIGN_DB = DEFAULT_DESIGN_ROOT / ".kb" / "design_kb.sqlite"
 DEFAULT_LEGACY_ROOT = Path(r"D:\SYSTEM\Desktop\codex-main\chemistry_programs")
-DEFAULT_AUDIT_ROOT = (
-    DEFAULT_DESIGN_ROOT / "07_附录" / "08_本机_远端_Codex工具能力审计_2026-06-22"
-)
+DEFAULT_AUDIT_ROOT = DEFAULT_DESIGN_ROOT / "07_附录" / "08_本机_远端_Codex工具能力审计_2026-06-22"
 DEFAULT_PROVIDER = "siliconflow"
 DEFAULT_MODEL = "Qwen/Qwen3-VL-Embedding-8B"
 TEXT_SUFFIXES = {".md", ".txt", ".py", ".yaml", ".yml", ".json", ".toml", ".ps1", ".bat", ".cmd"}
@@ -212,6 +212,32 @@ def object_schema(properties: JsonDict, required: list[str] | None = None) -> Js
 def design_kb_tools() -> list[ToolSpec]:
     return [
         ToolSpec(
+            name="design_kb_refresh_doc_index",
+            description="Regenerate DOC_INDEX.yaml from the current desktop design document tree.",
+            input_schema=object_schema(
+                {
+                    "docs_root": {"type": "string"},
+                }
+            ),
+            handler=design_kb_refresh_doc_index,
+        ),
+        ToolSpec(
+            name="design_kb_refresh",
+            description="Regenerate DOC_INDEX.yaml and optionally rebuild the SQLite vector index.",
+            input_schema=object_schema(
+                {
+                    "docs_root": {"type": "string"},
+                    "db": {"type": "string"},
+                    "provider": {"type": "string"},
+                    "model": {"type": "string"},
+                    "include_large_raw": {"type": "boolean"},
+                    "max_chunks": {"type": "integer", "minimum": 1},
+                    "rebuild_vector_index": {"type": "boolean"},
+                }
+            ),
+            handler=design_kb_refresh,
+        ),
+        ToolSpec(
             name="design_kb_verify",
             description="Verify the ChemCompute desktop design KB index health and metadata.",
             input_schema=object_schema(
@@ -309,6 +335,49 @@ def design_kb_verify(arguments: JsonDict) -> JsonDict:
         }
 
 
+def design_kb_refresh_doc_index(arguments: JsonDict) -> JsonDict:
+    module = load_design_kb_module()
+    summary = module.refresh_doc_index(
+        docs_root=Path(str(arguments.get("docs_root") or DEFAULT_DESIGN_ROOT))
+    )
+    summary["status"] = "ok"
+    summary["boundary"] = "DOC_INDEX refresh updates developer retrieval metadata only"
+    return summary
+
+
+def design_kb_refresh(arguments: JsonDict) -> JsonDict:
+    module = load_design_kb_module()
+    docs_root = Path(str(arguments.get("docs_root") or DEFAULT_DESIGN_ROOT))
+    db_path = Path(str(arguments.get("db") or DEFAULT_DESIGN_DB))
+    doc_index_summary = module.refresh_doc_index(docs_root=docs_root)
+    if not bool(arguments.get("rebuild_vector_index")):
+        return {
+            "status": "doc_index_refreshed_vector_rebuild_skipped",
+            "doc_index": doc_index_summary,
+            "next_command": (
+                "call again with rebuild_vector_index=true or run tools\\design_kb.py refresh "
+                "to rebuild .kb/design_kb.sqlite"
+            ),
+            "boundary": "DOC_INDEX refresh alone does not update vector search results",
+        }
+    vector_summary = module.index_design_tree(
+        docs_root=docs_root,
+        db_path=db_path,
+        provider=str(arguments.get("provider") or DEFAULT_PROVIDER),
+        model=str(arguments.get("model") or DEFAULT_MODEL),
+        include_large_raw=bool(arguments.get("include_large_raw")),
+        include_priorities=module.DEFAULT_INDEX_PRIORITIES,
+        max_chunks=arguments.get("max_chunks"),
+        progress=False,
+    )
+    return {
+        "status": "ok",
+        "doc_index": doc_index_summary,
+        "vector_index": vector_summary,
+        "boundary": "refresh updates developer retrieval only; query hits still require reading original files",
+    }
+
+
 def design_kb_query(arguments: JsonDict) -> JsonDict:
     module = load_design_kb_module()
     try:
@@ -359,7 +428,9 @@ def design_kb_slice_gate(arguments: JsonDict) -> JsonDict:
                 str(DEFAULT_DESIGN_ROOT / "08_实施规格" / "IMPLEMENTATION_QUEUE.yaml"),
             ],
         }
-    report["boundary"] = "read returned original files before editing; this is not implementation approval"
+    report["boundary"] = (
+        "read returned original files before editing; this is not implementation approval"
+    )
     return report
 
 
@@ -369,7 +440,9 @@ def design_kb_read_doc(arguments: JsonDict) -> JsonDict:
     start_line = int(arguments.get("start_line") or 1)
     max_lines = int(arguments.get("max_lines") or 160)
     max_chars = int(arguments.get("max_chars") or 20000)
-    return read_text_window(path=path, start_line=start_line, max_lines=max_lines, max_chars=max_chars)
+    return read_text_window(
+        path=path, start_line=start_line, max_lines=max_lines, max_chars=max_chars
+    )
 
 
 def legacy_reuse_tools() -> list[ToolSpec]:
@@ -957,7 +1030,11 @@ def local_list_tools(arguments: JsonDict) -> JsonDict:
     tools = []
     for tool_id, entry in sorted(registry.items()):
         rendered = json.dumps(entry, ensure_ascii=False).lower()
-        if filter_text and filter_text.lower() not in rendered and filter_text.lower() not in tool_id:
+        if (
+            filter_text
+            and filter_text.lower() not in rendered
+            and filter_text.lower() not in tool_id
+        ):
             continue
         tools.append({"tool_id": tool_id, **entry})
     return {"status": "ok", "tools": tools}
@@ -1029,7 +1106,11 @@ def wsl_list_commands(arguments: JsonDict) -> JsonDict:
     commands = []
     for tool_id, entry in sorted(wsl_command_registry().items()):
         rendered = json.dumps(entry, ensure_ascii=False).lower()
-        if filter_text and filter_text.lower() not in rendered and filter_text.lower() not in tool_id:
+        if (
+            filter_text
+            and filter_text.lower() not in rendered
+            and filter_text.lower() not in tool_id
+        ):
             continue
         commands.append({"tool_id": tool_id, **entry})
     return {
@@ -1133,7 +1214,21 @@ def wsl_run_registered_tool(arguments: JsonDict) -> JsonDict:
 
 def remote_cluster_profile() -> JsonDict:
     audit_text = read_audit_text("cluster-yzw-audit.txt", max_chars=30000)
-    scheduler = [cmd for cmd in ["sbatch", "squeue", "sinfo", "sacct", "scontrol", "qsub", "qstat", "qdel", "pbsnodes"] if cmd in audit_text]
+    scheduler = [
+        cmd
+        for cmd in [
+            "sbatch",
+            "squeue",
+            "sinfo",
+            "sacct",
+            "scontrol",
+            "qsub",
+            "qstat",
+            "qdel",
+            "pbsnodes",
+        ]
+        if cmd in audit_text
+    ]
     modules = [
         module
         for module in [
@@ -1231,7 +1326,18 @@ def remote_run_with_modules(arguments: JsonDict) -> JsonDict:
 
 def remote_scheduler(arguments: JsonDict) -> JsonDict:
     scheduler_command = str(arguments["scheduler_command"])
-    allowed = {"sbatch", "squeue", "sinfo", "sacct", "scontrol", "scancel", "qsub", "qstat", "qdel", "pbsnodes"}
+    allowed = {
+        "sbatch",
+        "squeue",
+        "sinfo",
+        "sacct",
+        "scontrol",
+        "scancel",
+        "qsub",
+        "qstat",
+        "qdel",
+        "pbsnodes",
+    }
     if scheduler_command not in allowed:
         raise ValueError(f"unsupported scheduler command: {scheduler_command}")
     args = [str(arg) for arg in arguments.get("args") or []]
@@ -1242,7 +1348,9 @@ def remote_scheduler(arguments: JsonDict) -> JsonDict:
         timeout_seconds=int(arguments.get("timeout_seconds") or 120),
         expected_outputs=[],
         tool_id=scheduler_command,
-        side_effect_level="P4_scheduler_mutation" if scheduler_command in mutation_commands else "P3_remote_probe",
+        side_effect_level="P4_scheduler_mutation"
+        if scheduler_command in mutation_commands
+        else "P3_remote_probe",
     )
 
 
@@ -1264,7 +1372,8 @@ def remote_transfer_profile() -> JsonDict:
     transfer_tools = {
         tool_id: entry
         for tool_id, entry in registry.items()
-        if tool_id in {"ssh", "scp", "sftp", "rsync", "rclone"} or str(entry.get("source")) == "chem-tools-bin"
+        if tool_id in {"ssh", "scp", "sftp", "rsync", "rclone"}
+        or str(entry.get("source")) == "chem-tools-bin"
     }
     return {
         "status": "ok",
@@ -1287,7 +1396,10 @@ def remote_transfer_get(arguments: JsonDict) -> JsonDict:
             command=command,
             workdir=str(PROJECT_ROOT),
             timeout_seconds=int(arguments.get("timeout_seconds") or 600),
-            expected_outputs=[local_path, *[str(path) for path in arguments.get("expected_outputs") or []]],
+            expected_outputs=[
+                local_path,
+                *[str(path) for path in arguments.get("expected_outputs") or []],
+            ],
             tool_id=method,
             env_id="remote-transfer",
             side_effect_level="P3_transfer_or_remote",
@@ -1310,7 +1422,10 @@ def remote_transfer_get(arguments: JsonDict) -> JsonDict:
         command=command,
         workdir=str(PROJECT_ROOT),
         timeout_seconds=int(arguments.get("timeout_seconds") or 600),
-        expected_outputs=[local_path, *[str(path) for path in arguments.get("expected_outputs") or []]],
+        expected_outputs=[
+            local_path,
+            *[str(path) for path in arguments.get("expected_outputs") or []],
+        ],
         tool_id=method,
         env_id="remote-transfer",
         side_effect_level="P3_transfer_or_remote",
@@ -1541,7 +1656,14 @@ def remote_pack(arguments: JsonDict) -> JsonDict:
 def vaspkit_vtst_profile() -> JsonDict:
     wsl_registry = wsl_command_registry()
     audit_text = read_audit_text("cluster-yzw-audit.txt", max_chars=30000)
-    vtst_tools = ["nebmake.pl", "nebef.pl", "nebbarrier.pl", "nebmovie.pl", "nebconverge.pl", "chgsum.pl"]
+    vtst_tools = [
+        "nebmake.pl",
+        "nebef.pl",
+        "nebbarrier.pl",
+        "nebmovie.pl",
+        "nebconverge.pl",
+        "chgsum.pl",
+    ]
     return {
         "status": "ok",
         "wsl": {
@@ -1712,7 +1834,8 @@ def wsl_command_registry() -> dict[str, JsonDict]:
                 "source": entry.get("source"),
                 "env_id": "wsl-wrapper",
                 "found": Path(str(entry.get("command"))).exists(),
-                "side_effect_level": entry.get("side_effect_level") or classify_tool_side_effect(tool_id),
+                "side_effect_level": entry.get("side_effect_level")
+                or classify_tool_side_effect(tool_id),
             }
     return registry
 
@@ -1720,7 +1843,9 @@ def wsl_command_registry() -> dict[str, JsonDict]:
 def wsl_command_line(*, executable: str, args: list[str], workdir: str | None) -> list[str]:
     command = [wsl_executable(), "--exec"]
     if workdir:
-        shell_command = "cd " + quote_linux(workdir) + " && " + quote_linux_args([executable, *args])
+        shell_command = (
+            "cd " + quote_linux(workdir) + " && " + quote_linux_args([executable, *args])
+        )
         return [*command, "bash", "-lc", shell_command]
     return [*command, executable, *args]
 

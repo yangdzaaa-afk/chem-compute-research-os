@@ -6,7 +6,7 @@ Project-owned MCP servers live under `tools/mcp/` so they can be versioned with 
 
 Implemented servers:
 
-- `chem-design-kb-mcp`: design KB verification, query, slice gate, and bounded original document reading.
+- `chem-design-kb-mcp`: design KB `DOC_INDEX.yaml` refresh, vector-index refresh, verification, query, slice gate, and bounded original document reading.
 - `chem-legacy-reuse-mcp`: old-project search, bounded file reading, legacy anchor lookup, and configured root listing.
 - `chem-local-runtime-mcp`: direct controlled calls into registered local Windows tools, wrappers, and Python environments.
 - `chem-wsl-runtime-mcp`: direct WSL command, shell, Python, and audited WSL-wrapper execution.
@@ -59,6 +59,7 @@ Restart Codex after changing MCP configuration.
 
 ## Boundaries
 
+- `chem-design-kb-mcp` can refresh `DOC_INDEX.yaml` and the local `.kb` vector index after desktop design-tree changes; run refresh before query/slice-gate when documents were edited.
 - `chem-design-kb-mcp` returns must-read pointers; it does not replace opening original files.
 - `chem-legacy-reuse-mcp` exposes legacy behavior references; it does not authorize legacy imports as production dependencies.
 - `chem-local-runtime-mcp` runs registered local tools; results are local execution evidence only and cannot be promoted to final scientific success.

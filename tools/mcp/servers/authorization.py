@@ -128,7 +128,9 @@ def authorization_profile(_arguments: JsonDict) -> JsonDict:
 def authorization_create_ticket(arguments: JsonDict) -> JsonDict:
     root = Path(str(arguments.get("ticket_root") or DEFAULT_TICKET_ROOT)).resolve()
     root.mkdir(parents=True, exist_ok=True)
-    ticket_id = optional_string(arguments.get("ticket_id")) or "auth." + datetime.now(UTC).strftime("%Y%m%d%H%M%S")
+    ticket_id = optional_string(arguments.get("ticket_id")) or "auth." + datetime.now(UTC).strftime(
+        "%Y%m%d%H%M%S"
+    )
     created_at = datetime.now(UTC)
     expires_at = created_at + timedelta(seconds=int(arguments.get("ttl_seconds") or 3600))
     ticket = {
@@ -225,7 +227,9 @@ def command_allowed(command: str, allowed_commands: list[str]) -> bool:
         allowed_normalized = " ".join(allowed.split())
         if allowed_normalized == "*" or normalized == allowed_normalized:
             return True
-        if allowed_normalized.endswith("*") and normalized.startswith(allowed_normalized[:-1].rstrip()):
+        if allowed_normalized.endswith("*") and normalized.startswith(
+            allowed_normalized[:-1].rstrip()
+        ):
             return True
     return False
 

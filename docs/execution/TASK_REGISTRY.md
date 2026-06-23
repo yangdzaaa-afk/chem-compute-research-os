@@ -736,8 +736,10 @@ Risk gate:
 
 Completion standard:
 
-- `tools/design_kb.py` can build a local SQLite index from `DOC_INDEX.yaml` using either the SiliconFlow embedding API or a deterministic offline test provider.
+- `tools/design_kb.py refresh` regenerates `DOC_INDEX.yaml` from the current desktop document tree and then rebuilds the local SQLite index using either the SiliconFlow embedding API or a deterministic offline test provider.
+- `tools/design_kb.py refresh-doc-index` can update `DOC_INDEX.yaml` without rebuilding SQLite when a metadata-only audit is needed.
 - The indexer fails fast when `DOC_INDEX.yaml` references missing paths instead of silently dropping design documents.
+- The indexer and verifier fail fast when the desktop document tree contains unindexed Markdown/YAML/JSON/TXT files, so new design docs cannot be silently omitted from retrieval.
 - The `verify` command checks desktop tree path presence, SQLite DB presence, metadata consistency, provider/model match, document count, chunk count, priority counts, and DB chunk paths against the current document tree.
 - The `query` command returns ranked chunks with path, heading, owner, priority, capability/slice refs, and previews so Codex can open original files instead of loading the whole tree.
 - The `slice-gate` command blocks unknown slice IDs before embedding calls, and for registered slices returns must-read originals plus separate slice, tooling, OSS, legacy, and qualification-boundary searches.
@@ -748,6 +750,7 @@ Verification:
 
 - `uv run ruff check tools\design_kb.py packages\chem_compute_core\tests\test_design_kb_tool.py`
 - `uv run pytest packages\chem_compute_core\tests\test_design_kb_tool.py -q`
+- `uv run python tools\design_kb.py refresh --docs-root "D:\SYSTEM\Desktop\ChemCompute_终态设计文档树" --db "D:\SYSTEM\Desktop\ChemCompute_终态设计文档树\.kb\design_kb.sqlite" --provider siliconflow --model "Qwen/Qwen3-VL-Embedding-8B"`
 - `uv run python tools\design_kb.py verify --docs-root "D:\SYSTEM\Desktop\ChemCompute_终态设计文档树" --db "D:\SYSTEM\Desktop\ChemCompute_终态设计文档树\.kb\design_kb.sqlite" --provider siliconflow --model "Qwen/Qwen3-VL-Embedding-8B"`
 - `uv run python tools\design_kb.py slice-gate SLICE-VASP-002 --provider siliconflow --model "Qwen/Qwen3-VL-Embedding-8B" --db "D:\SYSTEM\Desktop\ChemCompute_终态设计文档树\.kb\design_kb.sqlite" --top-k 3 --json`
 - `uv run python tools\verify_repo_contracts.py`
@@ -756,7 +759,7 @@ Risk gate:
 
 - Stop if retrieval output is treated as original-source reading, implementation approval, capability promotion, real compute evidence, or final scientific conclusion.
 - Stop if the tool stores secrets, writes outside the explicit `.kb` runtime index path, imports into production packages, or duplicates product data-platform responsibilities.
-- Stop if a missing `DOC_INDEX.yaml` path, stale DB, unknown slice ID, provider/model mismatch, or absent embedding key is ignored.
+- Stop if a missing `DOC_INDEX.yaml` path, unindexed document path, stale DB, unknown slice ID, provider/model mismatch, or absent embedding key is ignored.
 
 ### TASK-0060 Add project-owned MCP servers for design KB, legacy reuse, and local runtime
 

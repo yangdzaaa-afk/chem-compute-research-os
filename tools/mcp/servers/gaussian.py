@@ -50,7 +50,9 @@ def tools() -> list[ToolSpec]:
         ToolSpec(
             name="gaussian_parse_log_summary",
             description="Parse bounded Gaussian log status, SCF energy, frequencies, and error markers.",
-            input_schema=object_schema({"path": {"type": "string"}, "max_bytes": {"type": "integer"}}, required=["path"]),
+            input_schema=object_schema(
+                {"path": {"type": "string"}, "max_bytes": {"type": "integer"}}, required=["path"]
+            ),
             handler=gaussian_parse_log_summary,
         ),
         ToolSpec(
@@ -76,7 +78,9 @@ def gaussian_profile(_arguments: JsonDict) -> JsonDict:
         "remote": {
             "target": "yzw-cluster",
             "module_hints": [item for item in ["Gaussian/16.A03"] if item in audit_text],
-            "executables_seen": [item for item in ["g16", "g09"] if re.search(rf"\b{item}\b", audit_text)],
+            "executables_seen": [
+                item for item in ["g16", "g09"] if re.search(rf"\b{item}\b", audit_text)
+            ],
         },
         "reuse_mode": "remote module probe plus local input/log helpers; no new dependency installed",
     }
@@ -90,7 +94,9 @@ def gaussian_route_check(arguments: JsonDict) -> JsonDict:
     problems: list[str] = []
     if "/" not in normalized:
         warnings.append("route lacks explicit basis separator '/'")
-    if not any(token in lower for token in [" opt", "#opt", " freq", "#freq", " sp", "#sp", "irc", "td"]):
+    if not any(
+        token in lower for token in [" opt", "#opt", " freq", "#freq", " sp", "#sp", "irc", "td"]
+    ):
         warnings.append("route lacks an obvious job type such as opt/freq/sp/td")
     if "guess=read" in lower and "geom=check" not in lower:
         warnings.append("guess=read without geom=check often needs checkpoint continuity")
@@ -149,7 +155,9 @@ def gaussian_parse_log_summary(arguments: JsonDict) -> JsonDict:
         "last_scf_energy_hartree": float(scf_matches[-1]) if scf_matches else None,
         "frequency_count": len(freq_values),
         "imaginary_frequency_count": sum(1 for value in freq_values if value < 0),
-        "error_markers": [marker for marker in ["l9999", "link 9999", "convergence failure"] if marker in lower],
+        "error_markers": [
+            marker for marker in ["l9999", "link 9999", "convergence failure"] if marker in lower
+        ],
     }
 
 

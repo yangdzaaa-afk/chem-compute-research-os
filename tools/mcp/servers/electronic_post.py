@@ -20,7 +20,9 @@ def tools() -> list[ToolSpec]:
         ToolSpec(
             name="electronic_post_python_probe",
             description="Probe electronic post-processing Python libraries in main Python.",
-            input_schema=object_schema({"timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 300}}),
+            input_schema=object_schema(
+                {"timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 300}}
+            ),
             handler=electronic_post_python_probe,
         ),
         ToolSpec(

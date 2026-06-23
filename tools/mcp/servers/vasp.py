@@ -39,13 +39,17 @@ def tools() -> list[ToolSpec]:
         ToolSpec(
             name="vasp_parse_outcar_summary",
             description="Parse a bounded VASP OUTCAR completion and error summary.",
-            input_schema=object_schema({"path": {"type": "string"}, "max_bytes": {"type": "integer"}}, required=["path"]),
+            input_schema=object_schema(
+                {"path": {"type": "string"}, "max_bytes": {"type": "integer"}}, required=["path"]
+            ),
             handler=vasp_parse_outcar_summary,
         ),
         ToolSpec(
             name="vasp_parse_vasprun",
             description="Parse a bounded vasprun.xml summary using lightweight XML inspection.",
-            input_schema=object_schema({"path": {"type": "string"}, "max_bytes": {"type": "integer"}}, required=["path"]),
+            input_schema=object_schema(
+                {"path": {"type": "string"}, "max_bytes": {"type": "integer"}}, required=["path"]
+            ),
             handler=vasp_parse_vasprun,
         ),
         ToolSpec(
@@ -84,8 +88,14 @@ def vasp_profile(_arguments: JsonDict) -> JsonDict:
         "audit_root": str(DEFAULT_AUDIT_ROOT),
         "remote": {
             "target": "yzw-cluster",
-            "module_hints": [module for module in ["VASP/6.2.1", "VASP/5.4.4-jcpack", "VASPKIT/1.4.0"] if module in audit_text],
-            "executables_seen": [exe for exe in ["vasp_std", "vasp_gam", "vasp_ncl", "vaspkit"] if exe in audit_text],
+            "module_hints": [
+                module
+                for module in ["VASP/6.2.1", "VASP/5.4.4-jcpack", "VASPKIT/1.4.0"]
+                if module in audit_text
+            ],
+            "executables_seen": [
+                exe for exe in ["vasp_std", "vasp_gam", "vasp_ncl", "vaspkit"] if exe in audit_text
+            ],
         },
         "python_packages": {
             "pymatgen": packages.get("pymatgen"),
@@ -127,7 +137,9 @@ def vasp_validate_input_set(arguments: JsonDict) -> JsonDict:
     return {
         "status": "ok" if not problems else "invalid",
         "workdir": str(workdir),
-        "files": {name: {"path": str(path), "exists": path.exists()} for name, path in files.items()},
+        "files": {
+            name: {"path": str(path), "exists": path.exists()} for name, path in files.items()
+        },
         "problems": problems,
         "warnings": warnings,
     }
@@ -176,7 +188,8 @@ def vasp_parse_outcar_summary(arguments: JsonDict) -> JsonDict:
     return {
         "status": "ok",
         "path": str(path),
-        "completed": "general timing and accounting informations" in lower or "voluntary context switches" in lower,
+        "completed": "general timing and accounting informations" in lower
+        or "voluntary context switches" in lower,
         "reached_required_accuracy": "reached required accuracy" in lower,
         "nelm_reached": "nelm" in lower and "reached" in lower,
         "error_markers": errors,
@@ -188,7 +201,9 @@ def vasp_parse_vasprun(arguments: JsonDict) -> JsonDict:
     path = Path(str(arguments["path"])).resolve()
     text = read_bounded(path, int(arguments.get("max_bytes") or 2_000_000))
     root_match = re.search(r"<modeling[^>]*>", text)
-    generator_match = re.search(r"<generator>.*?<i[^>]*name=\"version\"[^>]*>(.*?)</i>.*?</generator>", text, re.S)
+    generator_match = re.search(
+        r"<generator>.*?<i[^>]*name=\"version\"[^>]*>(.*?)</i>.*?</generator>", text, re.S
+    )
     calculation_count = len(re.findall(r"<calculation>", text))
     return {
         "status": "ok",
@@ -202,10 +217,18 @@ def vasp_parse_vasprun(arguments: JsonDict) -> JsonDict:
 
 def vasp_diagnose_convergence(arguments: JsonDict) -> JsonDict:
     workdir = optional_string(arguments.get("workdir"))
-    oszicar_path = Path(str(arguments.get("oszicar") or (Path(workdir) / "OSZICAR" if workdir else "")))
-    outcar_path = Path(str(arguments.get("outcar") or (Path(workdir) / "OUTCAR" if workdir else "")))
+    oszicar_path = Path(
+        str(arguments.get("oszicar") or (Path(workdir) / "OSZICAR" if workdir else ""))
+    )
+    outcar_path = Path(
+        str(arguments.get("outcar") or (Path(workdir) / "OUTCAR" if workdir else ""))
+    )
     oszicar = vasp_parse_oszicar({"path": str(oszicar_path)}) if oszicar_path.exists() else None
-    outcar = vasp_parse_outcar_summary({"path": str(outcar_path), "max_bytes": 2_000_000}) if outcar_path.exists() else None
+    outcar = (
+        vasp_parse_outcar_summary({"path": str(outcar_path), "max_bytes": 2_000_000})
+        if outcar_path.exists()
+        else None
+    )
     failure_class = "unknown"
     action = "inspect OUTCAR/OSZICAR and rerun parser with full files"
     if outcar and outcar["reached_required_accuracy"]:

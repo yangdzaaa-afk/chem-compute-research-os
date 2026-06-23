@@ -31,7 +31,12 @@ def tools() -> list[ToolSpec]:
         ToolSpec(
             name="codex_ops_list_skills",
             description="List installed Codex skills from audited local skill roots.",
-            input_schema=object_schema({"filter": {"type": "string"}, "limit": {"type": "integer", "minimum": 1, "maximum": 500}}),
+            input_schema=object_schema(
+                {
+                    "filter": {"type": "string"},
+                    "limit": {"type": "integer", "minimum": 1, "maximum": 500},
+                }
+            ),
             handler=codex_ops_list_skills,
         ),
         ToolSpec(
@@ -43,7 +48,13 @@ def tools() -> list[ToolSpec]:
         ToolSpec(
             name="codex_ops_read_config_snippet",
             description="Read a bounded snippet of Codex config.toml around a marker.",
-            input_schema=object_schema({"marker": {"type": "string"}, "context_lines": {"type": "integer", "minimum": 0, "maximum": 20}}, required=["marker"]),
+            input_schema=object_schema(
+                {
+                    "marker": {"type": "string"},
+                    "context_lines": {"type": "integer", "minimum": 0, "maximum": 20},
+                },
+                required=["marker"],
+            ),
             handler=codex_ops_read_config_snippet,
         ),
     ]
@@ -60,13 +71,24 @@ def codex_ops_profile(_arguments: JsonDict) -> JsonDict:
 
 
 def codex_ops_list_mcp_config(_arguments: JsonDict) -> JsonDict:
-    text = CODEX_CONFIG.read_text(encoding="utf-8", errors="replace") if CODEX_CONFIG.exists() else ""
+    text = (
+        CODEX_CONFIG.read_text(encoding="utf-8", errors="replace") if CODEX_CONFIG.exists() else ""
+    )
     servers = []
     for line in text.splitlines():
         stripped = line.strip()
-        if stripped.startswith("[mcp_servers.") and stripped.endswith("]") and not stripped.endswith(".env]"):
+        if (
+            stripped.startswith("[mcp_servers.")
+            and stripped.endswith("]")
+            and not stripped.endswith(".env]")
+        ):
             servers.append(stripped.removeprefix("[mcp_servers.").removesuffix("]"))
-    return {"status": "ok", "config_path": str(CODEX_CONFIG), "server_count": len(servers), "servers": servers}
+    return {
+        "status": "ok",
+        "config_path": str(CODEX_CONFIG),
+        "server_count": len(servers),
+        "servers": servers,
+    }
 
 
 def codex_ops_list_skills(arguments: JsonDict) -> JsonDict:
@@ -78,7 +100,11 @@ def codex_ops_list_skills(arguments: JsonDict) -> JsonDict:
             continue
         for skill_file in root.rglob("SKILL.md"):
             name = skill_file.parent.name
-            if filter_text and filter_text not in name.lower() and filter_text not in str(skill_file).lower():
+            if (
+                filter_text
+                and filter_text not in name.lower()
+                and filter_text not in str(skill_file).lower()
+            ):
                 continue
             skills.append({"name": name, "path": str(skill_file)})
             if len(skills) >= limit:

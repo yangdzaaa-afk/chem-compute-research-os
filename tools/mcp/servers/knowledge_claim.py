@@ -39,7 +39,10 @@ def tools() -> list[ToolSpec]:
         ToolSpec(
             name="knowledge_claim_check_claim_boundary",
             description="Check whether a claim text contains forbidden finality words without support.",
-            input_schema=object_schema({"claim": {"type": "string"}, "boundary": {"type": "string"}}, required=["claim", "boundary"]),
+            input_schema=object_schema(
+                {"claim": {"type": "string"}, "boundary": {"type": "string"}},
+                required=["claim", "boundary"],
+            ),
             handler=knowledge_claim_check_claim_boundary,
         ),
         ToolSpec(
@@ -62,7 +65,12 @@ def tools() -> list[ToolSpec]:
 def knowledge_claim_profile(_arguments: JsonDict) -> JsonDict:
     return {
         "status": "ok",
-        "required_evidence_fields": ["evidence_id", "source", "result_type", "qualification_boundary"],
+        "required_evidence_fields": [
+            "evidence_id",
+            "source",
+            "result_type",
+            "qualification_boundary",
+        ],
         "claim_candidate_fields": ["claim", "evidence_ids", "boundary", "confidence"],
         "negative_result_fields": ["experiment_id", "reason", "evidence_ids"],
     }
@@ -96,8 +104,12 @@ def knowledge_claim_check_claim_boundary(arguments: JsonDict) -> JsonDict:
     claim = str(arguments["claim"])
     boundary = str(arguments["boundary"])
     lower = claim.lower()
-    forbidden = [word for word in ["proved", "proves", "definitive", "final conclusion"] if word in lower]
-    boundary_ok = bool(boundary.strip()) and not any(word in boundary.lower() for word in ["none", "unknown"])
+    forbidden = [
+        word for word in ["proved", "proves", "definitive", "final conclusion"] if word in lower
+    ]
+    boundary_ok = bool(boundary.strip()) and not any(
+        word in boundary.lower() for word in ["none", "unknown"]
+    )
     status = "ok" if not forbidden and boundary_ok else "needs_review"
     return {"status": status, "forbidden_finality_terms": forbidden, "boundary_ok": boundary_ok}
 

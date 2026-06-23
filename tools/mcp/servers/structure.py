@@ -30,7 +30,9 @@ def tools() -> list[ToolSpec]:
         ToolSpec(
             name="structure_python_probe",
             description="Probe pymatgen and ASE import availability in the audited main Python environment.",
-            input_schema=object_schema({"timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 300}}),
+            input_schema=object_schema(
+                {"timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 300}}
+            ),
             handler=structure_python_probe,
         ),
         ToolSpec(
@@ -138,7 +140,15 @@ print(f"converted {len(atoms)} atoms")
     input_format = str(arguments.get("input_format") or "")
     output_format = str(arguments.get("output_format") or "")
     return run_process(
-        command=[MAIN_PYTHON, "-c", code, str(arguments["input_path"]), str(arguments["output_path"]), input_format, output_format],
+        command=[
+            MAIN_PYTHON,
+            "-c",
+            code,
+            str(arguments["input_path"]),
+            str(arguments["output_path"]),
+            input_format,
+            output_format,
+        ],
         timeout_seconds=int(arguments.get("timeout_seconds") or 120),
         expected_outputs=[str(arguments["output_path"])],
         tool_id="ase-convert",
@@ -180,7 +190,10 @@ print(f"built {symbol} {crystalstructure or 'fcc'} atoms={len(atoms)}")
 
 def structure_run_atomsk(arguments: JsonDict) -> JsonDict:
     return run_process(
-        command=[local_command_path("atomsk"), *[str(arg) for arg in arguments.get("args") or ["--help"]]],
+        command=[
+            local_command_path("atomsk"),
+            *[str(arg) for arg in arguments.get("args") or ["--help"]],
+        ],
         workdir=arguments.get("workdir"),
         timeout_seconds=int(arguments.get("timeout_seconds") or 120),
         expected_outputs=[str(path) for path in arguments.get("expected_outputs") or []],

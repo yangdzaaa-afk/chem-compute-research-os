@@ -19,25 +19,41 @@ def tools() -> list[ToolSpec]:
         ToolSpec(
             name="notebook_create_minimal",
             description="Create a minimal notebook with one code cell.",
-            input_schema=object_schema({"output_path": {"type": "string"}, "code": {"type": "string"}}, required=["output_path"]),
+            input_schema=object_schema(
+                {"output_path": {"type": "string"}, "code": {"type": "string"}},
+                required=["output_path"],
+            ),
             handler=notebook_create_minimal,
         ),
         ToolSpec(
             name="notebook_execute",
             description="Execute a notebook with nbclient.",
-            input_schema=object_schema({"input_path": {"type": "string"}, "output_path": {"type": "string"}, "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 600}}, required=["input_path", "output_path"]),
+            input_schema=object_schema(
+                {
+                    "input_path": {"type": "string"},
+                    "output_path": {"type": "string"},
+                    "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 600},
+                },
+                required=["input_path", "output_path"],
+            ),
             handler=notebook_execute,
         ),
         ToolSpec(
             name="notebook_export_html",
             description="Export a notebook to HTML with nbconvert.",
-            input_schema=object_schema({"input_path": {"type": "string"}, "output_path": {"type": "string"}}, required=["input_path", "output_path"]),
+            input_schema=object_schema(
+                {"input_path": {"type": "string"}, "output_path": {"type": "string"}},
+                required=["input_path", "output_path"],
+            ),
             handler=notebook_export_html,
         ),
         ToolSpec(
             name="notebook_clean_outputs",
             description="Remove cell outputs and execution counts from a notebook.",
-            input_schema=object_schema({"input_path": {"type": "string"}, "output_path": {"type": "string"}}, required=["input_path", "output_path"]),
+            input_schema=object_schema(
+                {"input_path": {"type": "string"}, "output_path": {"type": "string"}},
+                required=["input_path", "output_path"],
+            ),
             handler=notebook_clean_outputs,
         ),
     ]
@@ -47,7 +63,12 @@ def notebook_experiment_profile(_arguments: JsonDict) -> JsonDict:
     return {
         "status": "ok",
         "python": MAIN_PYTHON,
-        "libraries": {"nbformat": "main-python", "nbclient": "main-python", "nbconvert": "main-python", "ipykernel": "main-python"},
+        "libraries": {
+            "nbformat": "main-python",
+            "nbclient": "main-python",
+            "nbconvert": "main-python",
+            "ipykernel": "main-python",
+        },
     }
 
 

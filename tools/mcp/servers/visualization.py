@@ -145,7 +145,12 @@ print(f"rendered points={len(x)}")
 def visualization_vesta_entrypoint(arguments: JsonDict) -> JsonDict:
     command = local_command_path("vesta")
     if not arguments.get("launch", False):
-        return {"status": "ok", "command": command, "launch": False, "note": "VESTA is a GUI wrapper; launch only on request."}
+        return {
+            "status": "ok",
+            "command": command,
+            "launch": False,
+            "note": "VESTA is a GUI wrapper; launch only on request.",
+        }
     return run_process(
         command=[command, *[str(arg) for arg in arguments.get("args") or []]],
         timeout_seconds=int(arguments.get("timeout_seconds") or 10),

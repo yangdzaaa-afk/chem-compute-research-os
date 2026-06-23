@@ -22,7 +22,9 @@ def tools() -> list[ToolSpec]:
         ToolSpec(
             name="md_analysis_python_probe",
             description="Probe numpy/pandas and optional MDAnalysis/MDTraj imports.",
-            input_schema=object_schema({"timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 300}}),
+            input_schema=object_schema(
+                {"timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 300}}
+            ),
             handler=md_analysis_python_probe,
         ),
         ToolSpec(
@@ -77,7 +79,11 @@ def md_analysis_profile(_arguments: JsonDict) -> JsonDict:
             "MDAnalysis": "optional probe",
             "MDTraj": "optional probe",
         },
-        "fallback_tools": ["energy table summary", "distance histogram", "MSD slope diffusion estimate"],
+        "fallback_tools": [
+            "energy table summary",
+            "distance histogram",
+            "MSD slope diffusion estimate",
+        ],
     }
 
 

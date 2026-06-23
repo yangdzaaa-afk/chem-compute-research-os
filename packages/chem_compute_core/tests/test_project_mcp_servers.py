@@ -80,6 +80,8 @@ def test_design_kb_mcp_lists_expected_tools() -> None:
         tool_names = {tool["name"] for tool in response["result"]["tools"]}
 
         assert {
+            "design_kb_refresh_doc_index",
+            "design_kb_refresh",
             "design_kb_verify",
             "design_kb_query",
             "design_kb_slice_gate",
@@ -463,7 +465,9 @@ def test_repair_verify_mcp_classifies_pytest_failure() -> None:
                 "method": "tools/call",
                 "params": {
                     "name": "classify_failure",
-                    "arguments": {"output": "FAILED tests/test_example.py::test_x - AssertionError"},
+                    "arguments": {
+                        "output": "FAILED tests/test_example.py::test_x - AssertionError"
+                    },
                 },
             },
         )

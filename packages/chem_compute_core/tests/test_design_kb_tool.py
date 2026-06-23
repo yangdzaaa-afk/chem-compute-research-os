@@ -43,11 +43,18 @@ def write_doc_tree(root: Path) -> Path:
         "## 验收记录\n\nraw files indexed.\n",
         encoding="utf-8",
     )
-    (docs / "07_附录" / "08_本机_远端_Codex工具能力审计_2026-06-22" / "cluster-yzw-audit.txt").write_text(
+    (
+        docs / "07_附录" / "08_本机_远端_Codex工具能力审计_2026-06-22" / "cluster-yzw-audit.txt"
+    ).write_text(
         "VASP/6.2.1 Gaussian/16.A03 Slurm module load VASP\n",
         encoding="utf-8",
     )
-    (docs / "07_附录" / "08_本机_远端_Codex工具能力审计_2026-06-22" / "windows-application-entrypoints.json").write_text(
+    (
+        docs
+        / "07_附录"
+        / "08_本机_远端_Codex工具能力审计_2026-06-22"
+        / "windows-application-entrypoints.json"
+    ).write_text(
         json.dumps({"entries": ["x" * 250_000]}),
         encoding="utf-8",
     )
@@ -105,9 +112,24 @@ def write_doc_tree(root: Path) -> Path:
                 "chunk_priority": "P3_raw_large",
                 "update_policy": "test",
             },
+            {
+                "doc_id": "doc.39661c9bb1d9",
+                "path": "DOC_INDEX.yaml",
+                "display_path": "DOC_INDEX.yaml",
+                "title": "DOC_INDEX",
+                "layer": "root",
+                "owner": "cross_package",
+                "capability_refs": [],
+                "slice_refs": [],
+                "keywords": ["DOC_INDEX"],
+                "chunk_priority": "P0",
+                "update_policy": "test",
+            },
         ]
     }
-    (docs / "DOC_INDEX.yaml").write_text(yaml.safe_dump(docs_index, allow_unicode=True), encoding="utf-8")
+    (docs / "DOC_INDEX.yaml").write_text(
+        yaml.safe_dump(docs_index, allow_unicode=True), encoding="utf-8"
+    )
     return docs
 
 
@@ -213,6 +235,85 @@ def test_index_fails_when_doc_index_path_is_missing(tmp_path: Path) -> None:
             include_priorities={"P0"},
             progress=False,
         )
+
+
+def test_verify_and_index_detect_unindexed_documents_then_refresh_fixes_them(
+    tmp_path: Path,
+) -> None:
+    design_kb = load_design_kb()
+    docs = write_doc_tree(tmp_path)
+    new_doc = docs / "02_控制与编排" / "10_科研调研_方案生成_方法参数决策层.md"
+    new_doc.parent.mkdir(parents=True)
+    new_doc.write_text(
+        "# 科研调研 方案生成 方法参数决策层\n\n"
+        "ResearchDecisionPackage MethodDecision ModelingDecision ParameterDecisionSet.\n",
+        encoding="utf-8",
+    )
+
+    stale_verification = design_kb.verify_design_kb(
+        docs_root=docs,
+        db_path=tmp_path / "missing.sqlite",
+        expected_provider="offline",
+        expected_model="offline-test",
+    )
+
+    assert stale_verification["status"] == "not_ready"
+    assert "doc_index_unindexed_paths" in stale_verification["problems"]
+    assert (
+        "02_控制与编排/10_科研调研_方案生成_方法参数决策层.md"
+        in stale_verification["unindexed_doc_paths"]
+    )
+
+    with pytest.raises(SystemExit, match=r"DOC_INDEX\.yaml is stale"):
+        design_kb.index_design_tree(
+            docs_root=docs,
+            db_path=tmp_path / "design_kb.sqlite",
+            provider="offline",
+            model="offline-test",
+            include_large_raw=False,
+            include_priorities={"P0"},
+            progress=False,
+        )
+
+    refresh_summary = design_kb.refresh_doc_index(docs_root=docs)
+
+    assert refresh_summary["documents"] == 6
+    assert refresh_summary["added_paths"] == [
+        "02_控制与编排/10_科研调研_方案生成_方法参数决策层.md"
+    ]
+
+    refreshed_records = design_kb.load_doc_index(docs)
+    refreshed_paths = {record.path for record in refreshed_records}
+    refreshed_new_doc = next(
+        record
+        for record in refreshed_records
+        if record.path == "02_控制与编排/10_科研调研_方案生成_方法参数决策层.md"
+    )
+
+    assert "02_控制与编排/10_科研调研_方案生成_方法参数决策层.md" in refreshed_paths
+    assert refreshed_new_doc.owner == "chem_compute_campaign"
+    assert refreshed_new_doc.chunk_priority == "P0"
+    assert "ResearchDecisionPackage" in refreshed_new_doc.keywords
+
+    db_path = tmp_path / "design_kb.sqlite"
+    design_kb.index_design_tree(
+        docs_root=docs,
+        db_path=db_path,
+        provider="offline",
+        model="offline-test",
+        include_large_raw=False,
+        include_priorities={"P0", "P1"},
+        progress=False,
+    )
+    ready_verification = design_kb.verify_design_kb(
+        docs_root=docs,
+        db_path=db_path,
+        expected_provider="offline",
+        expected_model="offline-test",
+    )
+
+    assert ready_verification["status"] == "ready"
+    assert ready_verification["unindexed_doc_paths"] == []
 
 
 def test_slice_gate_blocks_unknown_slice_without_embedding_call(
