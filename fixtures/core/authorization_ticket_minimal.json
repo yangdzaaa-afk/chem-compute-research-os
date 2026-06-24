@@ -1,0 +1,54 @@
+{
+  "approval_request": {
+    "approval_request_id": "approval.request.vasp-preview.001",
+    "action_scope": [
+      "compile_input_preview",
+      "prepare_local_noop_run"
+    ],
+    "side_effect_level": "P0",
+    "requested_by": "assistant",
+    "target_refs": [
+      "task_graph.adsorption.demo",
+      "task_node.vasp.input_preview"
+    ],
+    "resource_envelope_ref": "resource.envelope.fixture.local",
+    "justification": "Validate local authorization ticket model construction without real compute.",
+    "risk_summary": "Fixture-only local model construction; no execution or artifact write.",
+    "expires_at": "2026-06-25T00:00:00Z"
+  },
+  "approval_decision": {
+    "approval_decision_id": "approval.decision.vasp-preview.001",
+    "approval_request_ref": "approval.request.vasp-preview.001",
+    "decision": "granted",
+    "granted_scope": [
+      "compile_input_preview"
+    ],
+    "decided_by": "operator.fixture",
+    "decision_reason": "Scope is limited to P0 local preview model construction.",
+    "expires_at": "2026-06-25T00:00:00Z"
+  },
+  "authorization_ticket": {
+    "authorization_ticket_id": "authorization.ticket.vasp-preview.001",
+    "approval_decision_ref": "approval.decision.vasp-preview.001",
+    "side_effect_level": "P0",
+    "allowed_actions": [
+      "compile_input_preview"
+    ],
+    "runner_profile_refs": [],
+    "allowed_commands": [],
+    "resource_limits": {
+      "max_nodes": 0,
+      "max_cpus": 0,
+      "max_gpus": 0,
+      "max_walltime_minutes": 0,
+      "max_storage_write_gb": 0
+    },
+    "target_environment": "local",
+    "stop_conditions": [
+      "any remote command requested",
+      "any artifact store write requested",
+      "any claim release requested"
+    ],
+    "expires_at": "2026-06-25T00:00:00Z"
+  }
+}

@@ -47,13 +47,10 @@ def test_fixture_constructs_authoritative_state_models_without_forbidden_outputs
     campaign = build_campaign_seed(CampaignSeedRequest(**payload["campaign"]))
     task_graph = build_task_graph_seed(TaskGraphSeedRequest(**payload["task_graph"]))
     nodes = [
-        build_task_node(TaskNodeCreateRequest(**node_payload))
-        for node_payload in payload["nodes"]
+        build_task_node(TaskNodeCreateRequest(**node_payload)) for node_payload in payload["nodes"]
     ]
 
-    campaign_with_graph = campaign.model_copy(
-        update={"task_graph_ref": task_graph.task_graph_id}
-    )
+    campaign_with_graph = campaign.model_copy(update={"task_graph_ref": task_graph.task_graph_id})
 
     assert mission.mission_id == payload["mission"]["mission_id"]
     assert mission.mission_state == MissionState.DRAFTED

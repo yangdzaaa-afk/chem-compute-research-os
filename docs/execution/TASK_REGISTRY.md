@@ -152,6 +152,7 @@ Capability maturity and downstream usability are tracked in `docs/execution/CAPA
 | TASK-C2-005 | Implement MethodDecision ModelingDecision ParameterDecisionSet | assistant | completed | C2 | research-decision, method-selection, parameter-policy | no | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, CAPABILITY_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER | Completed in `INIT-0073`; campaign now exposes `MethodDecisionModel`, `ModelingDecisionModel`, `ParameterDecisionSetModel`, and `select_method_and_parameters`, producing fixture-level method/modeling/parameter decisions with per-parameter provenance blockers and ML proposal-only validation boundaries. |
 | TASK-C2-006 | Compile ResearchDecisionPackage to CampaignSpec and TaskGraph | assistant | completed | C2 | research-decision, campaign, workflow-dag | no real compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY | Completed in `INIT-0074`; campaign now exposes `ResearchDecisionPackageModel`, `CampaignSpecModel`, and decision-gated compilers to CampaignSpec/core WorkflowGraph, with tests proving direct TaskGraph compilation without ResearchDecisionPackage is rejected. |
 | TASK-CORE-001 | Implement authoritative state model seeds | assistant | completed | core-state | core-contracts, authoritative-state, task-graph-state | no real compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER | Completed in `INIT-0075`; core now exposes fixture-level Mission/Campaign/TaskGraph/TaskNode state models and pure builders, with tests for enum states, refs, edge refs, replan counts, qualification ceilings, and forbidden output absence. |
+| TASK-CORE-002 | Implement authorization ticket model seeds | assistant | completed | core-authorization | core-contracts, authorization, side-effect-gates | no real compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER | Completed in `INIT-0076`; core now exposes fixture-level ApprovalRequest/ApprovalDecision/AuthorizationTicket model seeds and pure builders with side-effect-level validation, scoped grants, P4+ command-scope guards, expiration requirements, and forbidden-output tests proving no runner, remote submit, persistence, claim release, or capability promotion is emitted. |
 
 ## Completed Baseline
 
@@ -865,6 +866,50 @@ Verification:
 Risk gate:
 
 - Stop if the slice needs a database-backed state store, event stream, TaskCenter service, execution state machine, authorization ticket, runner handle, artifact/provenance store, claim release, accepted/external scientific claim, capability promotion, engine-specific fields, production legacy imports, or new workflow/orchestration dependency.
+
+### TASK-CORE-002 Implement authorization ticket model seeds
+
+- `AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/01_TARGET_ARCHITECTURE.md`
+- `docs/02_ARCHITECTURE_INVARIANTS.md`
+- `docs/03_CODEX_EXECUTION_PROTOCOL.md`
+- `docs/04_PACKAGE_BOUNDARIES.md`
+- `docs/09_DATA_PLATFORM_CONTRACT.md`
+- `docs/22_LEGACY_TOOL_REUSE_POLICY.md`
+- `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+- `docs/execution/CAPABILITY_REGISTRY.md`
+- `docs/execution/readiness/TASK-CORE-002.md`
+- `packages/chem_compute_core/AGENTS.md`
+- `D:\SYSTEM\Desktop\ChemCompute_终态设计文档树\08_实施规格\09_CODEX_SLICE_PROMPTS\PROMPT-SLICE-CORE-002.md`
+- `D:\SYSTEM\Desktop\ChemCompute_终态设计文档树\08_实施规格\04_SLICE_CARDS\SLICE-CORE-002-authorization-ticket.md`
+- `D:\SYSTEM\Desktop\ChemCompute_终态设计文档树\08_实施规格\01_CANONICAL_ENUMS.yaml`
+- `D:\SYSTEM\Desktop\ChemCompute_终态设计文档树\03_执行与数据\06_授权票据_审批记录_副作用字段规范.md`
+- `D:\SYSTEM\Desktop\ChemCompute_终态设计文档树\08_实施规格\02B_MODEL_FIELD_SPEC.yaml`
+- `D:\SYSTEM\Desktop\ChemCompute_终态设计文档树\08_实施规格\07_ACCEPTANCE_TEST_MATRIX.yaml`
+- `D:\SYSTEM\Desktop\ChemCompute_终态设计文档树\08_实施规格\05_LEGACY_CODE_ANCHOR_MAP.yaml`
+- `D:\SYSTEM\Desktop\ChemCompute_终态设计文档树\08_实施规格\06_OSS_REFERENCE_MANIFEST.yaml`
+
+Completion standard:
+
+- `chem_compute_core.authorization` exposes `ApprovalRequestModel`, `ApprovalDecisionModel`, `AuthorizationTicketModel`, `ApprovalRequestCreate`, `ApprovalDecisionCreate`, `AuthorizationTicketIssueRequest`, `ApprovalState`, `SideEffectLevel`, `build_approval_request`, `record_approval_decision`, `issue_authorization_ticket_from_decision`, and `validate_side_effect_level`.
+- The checked-in fixture `fixtures/core/authorization_ticket_minimal.json` constructs a request -> decision -> ticket object chain with `side_effect_level`, scoped refs, granted scope, allowed actions, resource limits, target environment, and stop conditions.
+- Tests assert unknown side-effect/approval enum values are rejected, `granted_scope = all` is rejected, P4+ tickets without `allowed_commands` are rejected, missing expiration is rejected, and forbidden output fields such as runner handles, remote submit receipts, accepted claims, scientific conclusions, capability promotion, and final success are absent.
+- No network call, real compute, filesystem write, ledger mutation, artifact/provenance store, PostgreSQL/MinIO/Qdrant/NATS/Redis integration, runner submission, claim release, state-center service, or capability promotion is added.
+- Current Chem Compute Pydantic contracts, legacy execution authorization/side-effect anchors, and no-direct-OSS-dependency decision are compared and recorded.
+
+Verification:
+
+- `uv run pytest packages/chem_compute_core/tests/test_authorization_ticket.py -q`
+- `uv run pytest packages/chem_compute_core -q`
+- `uv run ruff check packages/chem_compute_core/src/chem_compute_core/authorization.py packages/chem_compute_core/src/chem_compute_core/__init__.py packages/chem_compute_core/tests/test_authorization_ticket.py`
+- `uv run python tools/verify_repo_contracts.py`
+- `uv run --all-packages pytest -q`
+- `uv run pre-commit run --all-files`
+
+Risk gate:
+
+- Stop if the slice needs a database-backed authorization store, event stream, TaskCenter service, execution state machine, runner handle, remote submit receipt, artifact/provenance store, claim release, accepted/external scientific claim, capability promotion, engine-specific fields, production legacy imports, or new workflow/orchestration dependency.
 
 ### TASK-0058 Author end-state Research OS design documentation tree from current repo, legacy systems, and OSS references
 

@@ -591,6 +591,37 @@ Promotion is stricter than task completion.
   - remove `chem_compute_core.models_state` exports, fixture, tests, and registry rows
 - last_verified: `2026-06-24`
 
+### capability.core.authorization_ticket
+
+- title: Authorization ticket model seeds
+- owner_package: `chem_compute_core`
+- capability_type: authorization
+- status: `experimental`
+- promotion_level: `candidate`
+- validation_level: `unit`
+- provides: fixture-level `ApprovalRequestModel`, `ApprovalDecisionModel`, `AuthorizationTicketModel`, side-effect and approval enums, create/request models, and pure builder functions for local authorization ticket chain construction
+- requires: no upstream capability for local model construction
+- consumes: local approval request, approval decision, and authorization ticket fixture data only
+- downstream_consumers: future TaskCenter admission, execution package gates, runner command matching, artifact/provenance receipt slices, repair reentry, API/Web projections
+- contracts: `ApprovalRequestModel`, `ApprovalDecisionModel`, `AuthorizationTicketModel`, `ApprovalRequestCreate`, `ApprovalDecisionCreate`, `AuthorizationTicketIssueRequest`, `SideEffectLevel`, `ApprovalState`, `build_approval_request`, `record_approval_decision`, `issue_authorization_ticket_from_decision`, `validate_side_effect_level`
+- fixtures: `fixtures/core/authorization_ticket_minimal.json`
+- evidence_refs: task row `TASK-CORE-002`
+- mock_dependencies:
+  - none
+- dry_run_dependencies:
+  - fixture-only local model construction
+- real_dependencies:
+  - persistent authorization store, TaskCenter admission, runner command matching, execution state transitions, artifact/provenance persistence, and event publication remain missing
+- known_limitations:
+  - models are local authorization ticket seeds only and do not create an approval workflow, authorization store, TaskCenter service, executable TaskGraph, runner handle, remote submit receipt, final input, accepted claim, scientific conclusion, or capability promotion
+  - command allowlists are required for P4+ ticket objects but are not yet matched against a runner or execution package
+- promotion_policy:
+  - usable as a fixture-level upstream for TaskCenter/runner-admission/artifact-provenance scaffolding only
+  - blocked from internal or production promotion until persistent authorization ownership, state-center integration, runner enforcement, provenance, and integration validation exist
+- rollback_policy:
+  - remove `chem_compute_core.authorization` exports, fixture, tests, and registry rows
+- last_verified: `2026-06-24`
+
 ### capability.task_admission.dependency_gate
 
 - title: Capability-gated dependency admission check

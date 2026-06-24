@@ -639,3 +639,14 @@
 - Validation: focused authoritative-state RED test failed first because `chem_compute_core.models_state` did not exist, then passed after implementation. Core package tests, touched-file ruff, and repository contract verification passed; full all-package pytest and pre-commit are recorded in `TEST_EVIDENCE.md`.
 - Follow-up: implement the next TaskCenter/authorization-gate slice so these local state seeds can be admitted into a controlled state transition path without becoming executable by themselves.
 - Process delta: slow point: design-KB MCP verify transport closed, requiring CLI fallback and later semantic slice gate wait; repeated work: manually copying slice-card acceptance metadata into task/readiness/ledger rows; reusable automation: a helper could generate a repo task/readiness skeleton from a slice-card ID; proposed rule/script change: none during this product slice; apply now: no.
+
+## TASK-CORE-002 Implement authorization ticket model seeds
+
+- Status: completed
+- Operator: assistant
+- Summary: Added `chem_compute_core.authorization` with `ApprovalRequestModel`, `ApprovalDecisionModel`, `AuthorizationTicketModel`, create/request models, side-effect and approval enums, and pure builder functions. The fixture constructs a request -> decision -> ticket chain and tests reject unknown enums, unbounded `granted_scope=all`, P4+ tickets without commands, missing ticket expiration, and forbidden output fields.
+- Reuse path: selected existing Pydantic v2 plus a narrow core-owned implementation; legacy execution-authorization and side-effect-policy anchors were semantic references only, with no dependency, code copy, or legacy import.
+- Real compute: no external compute, network call, SSH/SLURM, persistent authorization store, TaskCenter service, runner handle, remote submit receipt, artifact/provenance store, claim release, scientific conclusion, or capability promotion.
+- Validation: focused authorization-ticket RED test failed first because `chem_compute_core.authorization` did not exist, then passed after implementation. Core package tests, touched-file ruff, repository contract verification, and full all-package pytest passed; final pre-commit is recorded in `TEST_EVIDENCE.md`.
+- Follow-up: implement the next TaskCenter/admission slice so state seeds and authorization tickets can be checked together before any runner or artifact/provenance path is reachable.
+- Process delta: slow point: slice acceptance fields for authorization required manual transfer into task/readiness/registry rows; repeated work: core seed slices repeat the same fixture-only/no-runner/no-claim boundary; reusable automation: a future helper could generate task/readiness/ledger skeletons from slice-card IDs; proposed rule/script change: none during this product slice; apply now: no.

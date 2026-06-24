@@ -1,5 +1,19 @@
 """Core contracts, models, and registries."""
 
+from chem_compute_core.authorization import (
+    ApprovalDecisionCreate,
+    ApprovalDecisionModel,
+    ApprovalRequestCreate,
+    ApprovalRequestModel,
+    ApprovalState,
+    AuthorizationTicketIssueRequest,
+    AuthorizationTicketModel,
+    SideEffectLevel,
+    build_approval_request,
+    issue_authorization_ticket_from_decision,
+    record_approval_decision,
+    validate_side_effect_level,
+)
 from chem_compute_core.models_state import (
     CampaignModel,
     CampaignSeedRequest,
@@ -25,6 +39,13 @@ from chem_compute_core.noop_runner import (
 )
 
 __all__ = [
+    "ApprovalDecisionCreate",
+    "ApprovalDecisionModel",
+    "ApprovalRequestCreate",
+    "ApprovalRequestModel",
+    "ApprovalState",
+    "AuthorizationTicketIssueRequest",
+    "AuthorizationTicketModel",
     "CampaignModel",
     "CampaignSeedRequest",
     "ComputeRunRegistryEntry",
@@ -34,16 +55,21 @@ __all__ = [
     "NoOpRunReceipt",
     "NoOpRunner",
     "NodeExecutionState",
+    "SideEffectLevel",
     "TaskGraphModel",
     "TaskGraphSeedRequest",
     "TaskGraphState",
     "TaskNodeCreateRequest",
     "TaskNodeModel",
     "__version__",
+    "build_approval_request",
     "build_campaign_seed",
     "build_mission_model_from_request",
     "build_task_graph_seed",
     "build_task_node",
     "execute_authorized_no_op_run",
+    "issue_authorization_ticket_from_decision",
+    "record_approval_decision",
+    "validate_side_effect_level",
 ]
 __version__ = "0.1.0"

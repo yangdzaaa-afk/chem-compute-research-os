@@ -1396,3 +1396,37 @@ Validation evidence:
 Remaining risk:
 Persistent state store, TaskCenter service, authorization tickets, execution state transitions, artifact/provenance persistence, and event publication remain future tasks.
 ```
+
+## TASK-CORE-002 Notes
+
+```text
+Legacy path:
+No legacy production files were copied or imported. Design anchor lookup verified `legacy.md.execution_authorization.build_decision` and `legacy.cas_research_os.governance.side_effect_policy` as references for approval-decision and side-effect boundary concerns.
+
+Behavior reused:
+No legacy code was reused. The anchors were used only to preserve prohibitions against unbounded scope, uncontrolled side effects, runner submission side effects, remote receipts, and claim/promotion semantics.
+
+Why it is valuable:
+The old projects show why authorization records must stay separate from execution runners and success claims. This slice encodes that boundary in tests for bounded grants, side-effect levels, command-scope requirements, expiration, and forbidden fields.
+
+Alternatives compared:
+Existing Chem Compute Pydantic contracts, existing no-op compute authorization semantics, legacy authorization/side-effect anchors, and a narrow core-owned implementation.
+
+Selected option and reason:
+Implement a narrow core-owned authorization ticket seed module because the target is Chem Compute's approval request -> decision -> ticket object boundary, not a legacy approval workflow, runner, or policy engine.
+
+Rejected alternatives:
+Copying legacy authorization builders, importing old side-effect policy modules, adding an approval workflow service, adding runner command matching, emitting remote submit receipts, or making fixture ticket creation imply execution approval or claim/promotion success.
+
+Why old architecture was not reused:
+Legacy flows couple authorization, execution assumptions, command experience, and status state. TASK-CORE-002 only defines local ticket seed objects and pure builders.
+
+New package/component:
+`chem_compute_core.authorization`.
+
+Validation evidence:
+`uv run pytest packages/chem_compute_core/tests/test_authorization_ticket.py -q`; `uv run pytest packages/chem_compute_core -q`; `uv run python tools/verify_repo_contracts.py`.
+
+Remaining risk:
+Persistent authorization store, TaskCenter admission, runner command matching, execution state transitions, artifact/provenance persistence, and event publication remain future tasks.
+```
