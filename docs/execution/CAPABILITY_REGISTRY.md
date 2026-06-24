@@ -622,6 +622,37 @@ Promotion is stricter than task completion.
   - remove `chem_compute_core.authorization` exports, fixture, tests, and registry rows
 - last_verified: `2026-06-24`
 
+### capability.core.artifact_provenance_receipt
+
+- title: Artifact provenance receipt model seeds
+- owner_package: `chem_compute_core`
+- capability_type: artifact_provenance
+- status: `experimental`
+- promotion_level: `candidate`
+- validation_level: `unit`
+- provides: fixture-level `ArtifactReceiptModel`, `ProvenanceEventModel`, create models, and pure builder functions for local artifact/provenance receipt construction
+- requires: `capability.core.authoritative_state_models` for fixture-level state refs only
+- consumes: local artifact receipt and provenance event fixture data only
+- downstream_consumers: future knowledge evidence/claim basics, collection packages, TaskCenter/execution admission, repair reentry, engine parser/renderer evidence binding, API/Web projections
+- contracts: `ArtifactReceiptModel`, `ArtifactReceiptCreate`, `build_artifact_receipt`, `ProvenanceEventModel`, `ProvenanceEventCreate`, `build_provenance_event`
+- fixtures: `fixtures/core/artifact_provenance_minimal.json`
+- evidence_refs: task row `TASK-CORE-003`
+- mock_dependencies:
+  - none
+- dry_run_dependencies:
+  - fixture-only local model construction
+- real_dependencies:
+  - artifact store, provenance store, content addressing, event publication, TaskCenter admission, runner execution, collection, and evidence/claim integration remain missing
+- known_limitations:
+  - models are local artifact/provenance seeds only and do not create artifact storage, provenance persistence, event buses, executable TaskGraphs, runner handles, remote submit receipts, accepted claims, scientific conclusions, or capability promotion
+  - local evidence ceilings are schema guards only and do not promote parser replay, remote receipt, or model prediction evidence
+- promotion_policy:
+  - usable as a fixture-level upstream for knowledge evidence, collection, repair, and parser-evidence scaffolding only
+  - blocked from internal or production promotion until artifact/provenance persistence, state-center integration, runner/collection integration, evidence binding, and integration validation exist
+- rollback_policy:
+  - remove `ArtifactReceiptModel`/`ProvenanceEventModel` exports, fixture, tests, and registry rows
+- last_verified: `2026-06-25`
+
 ### capability.task_admission.dependency_gate
 
 - title: Capability-gated dependency admission check

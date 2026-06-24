@@ -650,3 +650,14 @@
 - Validation: focused authorization-ticket RED test failed first because `chem_compute_core.authorization` did not exist, then passed after implementation. Core package tests, touched-file ruff, repository contract verification, and full all-package pytest passed; final pre-commit is recorded in `TEST_EVIDENCE.md`.
 - Follow-up: implement the next TaskCenter/admission slice so state seeds and authorization tickets can be checked together before any runner or artifact/provenance path is reachable.
 - Process delta: slow point: slice acceptance fields for authorization required manual transfer into task/readiness/registry rows; repeated work: core seed slices repeat the same fixture-only/no-runner/no-claim boundary; reusable automation: a future helper could generate task/readiness/ledger skeletons from slice-card IDs; proposed rule/script change: none during this product slice; apply now: no.
+
+## TASK-CORE-003 Implement artifact provenance receipt model seeds
+
+- Status: completed
+- Operator: assistant
+- Summary: Added fixture-level `ArtifactReceiptModel`, `ProvenanceEventModel`, create models, and pure builders. The fixture constructs receipt/event objects with URI, SHA-256 integrity metadata, artifact role, producer refs, subject/input/output refs, actor, timestamp, state transition fields, and dry-run evidence ceilings.
+- Reuse path: selected existing Pydantic v2 plus existing core artifact/provenance contracts; AiiDA and W3C PROV were semantic references only, and legacy remote-action/task-runtime anchors were used as behavior-boundary references with no dependency, code copy, or legacy import.
+- Real compute: no external compute, network call, SSH/SLURM, artifact-store write, provenance-store write, event bus, persistent store, TaskCenter service, runner handle, remote submit receipt, claim release, scientific conclusion, or capability promotion.
+- Validation: focused artifact-provenance RED test failed first because `ArtifactReceiptCreate` did not exist, then passed after implementation. Core package tests and touched-file ruff passed; broader verifier, all-package pytest, and pre-commit are recorded in `TEST_EVIDENCE.md`.
+- Follow-up: implement the next knowledge evidence/claim basics or TaskCenter/admission slice so artifact/provenance refs can bind to evidence without becoming accepted scientific claims.
+- Process delta: slow point: field-spec search for model-specific sections is noisy because `ArtifactReceiptModel` appears as refs in many downstream models; repeated work: manually extracting slice row, acceptance row, and legacy/OSS refs into readiness/ledger rows; reusable automation: a slice-card-to-task skeleton helper would reduce this repeated work; proposed rule/script change: none during this product slice; apply now: no.

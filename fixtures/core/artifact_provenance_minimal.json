@@ -1,0 +1,38 @@
+{
+  "artifact_receipt": {
+    "artifact_receipt_id": "artifact.receipt.input-preview.001",
+    "uri": "memory://fixture/vasp-input-preview.json",
+    "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+    "byte_size": 256,
+    "media_type": "application/json",
+    "artifact_role": "input_bundle",
+    "producer_ref": "task_node.vasp.input_preview",
+    "run_ref": null,
+    "qualification_ceiling": "dry_run",
+    "metadata": {
+      "fixture": true,
+      "side_effect_level": "P0"
+    }
+  },
+  "provenance_event": {
+    "provenance_event_id": "provenance.event.input-preview.001",
+    "event_type": "artifact_registered",
+    "subject_ref": "task_node.vasp.input_preview",
+    "actor": "assistant.fixture",
+    "timestamp": "2026-06-25T00:00:00Z",
+    "input_refs": [
+      "research_decision_package.adsorption.demo",
+      "authorization.ticket.vasp-preview.001"
+    ],
+    "output_refs": [
+      "artifact.receipt.input-preview.001"
+    ],
+    "state_before": "planned",
+    "state_after": "artifact_registered",
+    "evidence_level": "dry_run",
+    "metadata": {
+      "fixture": true,
+      "side_effect_level": "P0"
+    }
+  }
+}

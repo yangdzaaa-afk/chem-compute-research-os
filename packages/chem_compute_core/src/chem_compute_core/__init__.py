@@ -1,5 +1,10 @@
 """Core contracts, models, and registries."""
 
+from chem_compute_core.artifact_provenance import (
+    ArtifactReceiptCreate,
+    ArtifactReceiptModel,
+    build_artifact_receipt,
+)
 from chem_compute_core.authorization import (
     ApprovalDecisionCreate,
     ApprovalDecisionModel,
@@ -37,6 +42,11 @@ from chem_compute_core.noop_runner import (
     NoOpRunReceipt,
     execute_authorized_no_op_run,
 )
+from chem_compute_core.provenance_events import (
+    ProvenanceEventCreate,
+    ProvenanceEventModel,
+    build_provenance_event,
+)
 
 __all__ = [
     "ApprovalDecisionCreate",
@@ -44,6 +54,8 @@ __all__ = [
     "ApprovalRequestCreate",
     "ApprovalRequestModel",
     "ApprovalState",
+    "ArtifactReceiptCreate",
+    "ArtifactReceiptModel",
     "AuthorizationTicketIssueRequest",
     "AuthorizationTicketModel",
     "CampaignModel",
@@ -55,6 +67,8 @@ __all__ = [
     "NoOpRunReceipt",
     "NoOpRunner",
     "NodeExecutionState",
+    "ProvenanceEventCreate",
+    "ProvenanceEventModel",
     "SideEffectLevel",
     "TaskGraphModel",
     "TaskGraphSeedRequest",
@@ -63,8 +77,10 @@ __all__ = [
     "TaskNodeModel",
     "__version__",
     "build_approval_request",
+    "build_artifact_receipt",
     "build_campaign_seed",
     "build_mission_model_from_request",
+    "build_provenance_event",
     "build_task_graph_seed",
     "build_task_node",
     "execute_authorized_no_op_run",

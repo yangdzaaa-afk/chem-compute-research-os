@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Any
+
+from pydantic import BaseModel, Field, field_validator
 
 from chem_compute_core.contracts import (
     ArtifactBundle,
@@ -18,6 +21,39 @@ DRY_RUN_EVIDENCE_LIMITATIONS = [
     "No real compute, object-store write, database write, or claim release was executed.",
 ]
 
+LOCAL_EVIDENCE_CEILINGS = {"dry_run", "fixture_replay", "parser_replay", "local_preview"}
+
+
+class ArtifactReceiptCreate(BaseModel):
+    artifact_receipt_id: str = Field(min_length=1)
+    uri: str = Field(min_length=1)
+    sha256: str
+    byte_size: int = Field(ge=0)
+    media_type: str = Field(min_length=1)
+    artifact_role: str = Field(min_length=1)
+    producer_ref: str = Field(min_length=1)
+    run_ref: str | None = None
+    qualification_ceiling: str = "dry_run"
+    metadata: dict[str, Any] = Field(default_factory=dict)
+
+    @field_validator("sha256")
+    @classmethod
+    def validate_sha256(cls, sha256: str) -> str:
+        if len(sha256) != 64 or any(char not in "0123456789abcdefABCDEF" for char in sha256):
+            raise ValueError("sha256 must be 64 hexadecimal characters")
+        return sha256.lower()
+
+    @field_validator("qualification_ceiling")
+    @classmethod
+    def validate_qualification_ceiling(cls, qualification_ceiling: str) -> str:
+        if qualification_ceiling not in LOCAL_EVIDENCE_CEILINGS:
+            raise ValueError("qualification_ceiling exceeds local fixture boundary")
+        return qualification_ceiling
+
+
+class ArtifactReceiptModel(ArtifactReceiptCreate):
+    pass
+
 
 @dataclass(frozen=True, slots=True)
 class DryRunEvidencePacket:
@@ -28,6 +64,10 @@ class DryRunEvidencePacket:
 
     def ref(self) -> DomainRef:
         return DomainRef(ref_id=self.packet_id, ref_type="dry_run_evidence_packet")
+
+
+def build_artifact_receipt(request: ArtifactReceiptCreate) -> ArtifactReceiptModel:
+    return ArtifactReceiptModel(**request.model_dump())
 
 
 def build_dry_run_evidence_packet(

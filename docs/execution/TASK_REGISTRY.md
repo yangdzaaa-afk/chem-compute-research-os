@@ -153,6 +153,7 @@ Capability maturity and downstream usability are tracked in `docs/execution/CAPA
 | TASK-C2-006 | Compile ResearchDecisionPackage to CampaignSpec and TaskGraph | assistant | completed | C2 | research-decision, campaign, workflow-dag | no real compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY | Completed in `INIT-0074`; campaign now exposes `ResearchDecisionPackageModel`, `CampaignSpecModel`, and decision-gated compilers to CampaignSpec/core WorkflowGraph, with tests proving direct TaskGraph compilation without ResearchDecisionPackage is rejected. |
 | TASK-CORE-001 | Implement authoritative state model seeds | assistant | completed | core-state | core-contracts, authoritative-state, task-graph-state | no real compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER | Completed in `INIT-0075`; core now exposes fixture-level Mission/Campaign/TaskGraph/TaskNode state models and pure builders, with tests for enum states, refs, edge refs, replan counts, qualification ceilings, and forbidden output absence. |
 | TASK-CORE-002 | Implement authorization ticket model seeds | assistant | completed | core-authorization | core-contracts, authorization, side-effect-gates | no real compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER | Completed in `INIT-0076`; core now exposes fixture-level ApprovalRequest/ApprovalDecision/AuthorizationTicket model seeds and pure builders with side-effect-level validation, scoped grants, P4+ command-scope guards, expiration requirements, and forbidden-output tests proving no runner, remote submit, persistence, claim release, or capability promotion is emitted. |
+| TASK-CORE-003 | Implement artifact provenance receipt model seeds | assistant | completed | core-artifact-provenance | core-contracts, artifact-provenance, evidence-boundary | no real compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER | Completed in `INIT-0077`; core now exposes fixture-level ArtifactReceipt/ProvenanceEvent model seeds and pure builders with SHA-256 integrity validation, local evidence ceilings, output-ref requirements, and forbidden-output tests proving no runner, remote submit, artifact/provenance store write, claim release, or capability promotion is emitted. |
 
 ## Completed Baseline
 
@@ -910,6 +911,50 @@ Verification:
 Risk gate:
 
 - Stop if the slice needs a database-backed authorization store, event stream, TaskCenter service, execution state machine, runner handle, remote submit receipt, artifact/provenance store, claim release, accepted/external scientific claim, capability promotion, engine-specific fields, production legacy imports, or new workflow/orchestration dependency.
+
+### TASK-CORE-003 Implement artifact provenance receipt model seeds
+
+- `AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/01_TARGET_ARCHITECTURE.md`
+- `docs/02_ARCHITECTURE_INVARIANTS.md`
+- `docs/03_CODEX_EXECUTION_PROTOCOL.md`
+- `docs/04_PACKAGE_BOUNDARIES.md`
+- `docs/08_ARTIFACT_PROVENANCE_CONTRACT.md`
+- `docs/15_TEST_AND_EVIDENCE_CONTRACT.md`
+- `docs/22_LEGACY_TOOL_REUSE_POLICY.md`
+- `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+- `docs/execution/CAPABILITY_REGISTRY.md`
+- `docs/execution/readiness/TASK-CORE-003.md`
+- `packages/chem_compute_core/AGENTS.md`
+- `D:\SYSTEM\Desktop\ChemCompute_终态设计文档树\08_实施规格\09_CODEX_SLICE_PROMPTS\PROMPT-SLICE-CORE-003.md`
+- `D:\SYSTEM\Desktop\ChemCompute_终态设计文档树\08_实施规格\04_SLICE_CARDS\SLICE-CORE-003-artifact-provenance-receipt.md`
+- `D:\SYSTEM\Desktop\ChemCompute_终态设计文档树\08_实施规格\02B_MODEL_FIELD_SPEC.yaml`
+- `D:\SYSTEM\Desktop\ChemCompute_终态设计文档树\08_实施规格\07_ACCEPTANCE_TEST_MATRIX.yaml`
+- `D:\SYSTEM\Desktop\ChemCompute_终态设计文档树\08_实施规格\05_LEGACY_CODE_ANCHOR_MAP.yaml`
+- `D:\SYSTEM\Desktop\ChemCompute_终态设计文档树\08_实施规格\06_OSS_REFERENCE_MANIFEST.yaml`
+
+Completion standard:
+
+- `chem_compute_core.artifact_provenance` exposes `ArtifactReceiptCreate`, `ArtifactReceiptModel`, and `build_artifact_receipt`.
+- `chem_compute_core.provenance_events` exposes `ProvenanceEventCreate`, `ProvenanceEventModel`, and `build_provenance_event`.
+- The checked-in fixture `fixtures/core/artifact_provenance_minimal.json` constructs receipt and event objects with artifact receipt ID, URI, SHA-256 integrity metadata, artifact role, producer ref, provenance event ID, subject/input/output refs, actor, timestamp, and evidence-level ceiling.
+- Tests assert unknown evidence level values are rejected, invalid SHA-256 metadata is rejected, provenance events must have at least one output ref, accepted/final evidence ceilings are rejected, and forbidden output fields such as runner handles, remote submit receipts, accepted claims, scientific conclusions, capability promotion, and final success are absent.
+- No network call, real compute, filesystem write outside fixtures, artifact-store write, provenance-store write, database/object-store/vector-store integration, runner submission, claim release, state-center service, or capability promotion is added.
+- Current Chem Compute artifact/provenance contracts, AiiDA/W3C PROV semantic references, and legacy remote-action/task-runtime anchors are compared and recorded.
+
+Verification:
+
+- `uv run pytest packages/chem_compute_core/tests/test_artifact_provenance_receipt.py -q`
+- `uv run pytest packages/chem_compute_core -q`
+- `uv run ruff check packages/chem_compute_core/src/chem_compute_core/artifact_provenance.py packages/chem_compute_core/src/chem_compute_core/provenance_events.py packages/chem_compute_core/src/chem_compute_core/__init__.py packages/chem_compute_core/tests/test_artifact_provenance_receipt.py`
+- `uv run python tools/verify_repo_contracts.py`
+- `uv run --all-packages pytest -q`
+- `uv run pre-commit run --all-files`
+
+Risk gate:
+
+- Stop if the slice needs a database-backed artifact/provenance store, content addressing/CAS implementation, event bus, TaskCenter service, execution state machine, runner handle, remote submit receipt, accepted/external scientific claim, capability promotion, engine-specific parser/rendering logic, production legacy imports, or new workflow/orchestration dependency.
 
 ### TASK-0058 Author end-state Research OS design documentation tree from current repo, legacy systems, and OSS references
 

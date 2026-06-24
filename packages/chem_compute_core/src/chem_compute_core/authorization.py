@@ -78,11 +78,15 @@ class AuthorizationTicketIssueRequest(BaseModel):
 
     @model_validator(mode="after")
     def validate_command_scope(self) -> AuthorizationTicketIssueRequest:
-        if self.side_effect_level in {
-            SideEffectLevel.P4,
-            SideEffectLevel.P5,
-            SideEffectLevel.P6,
-        } and not self.allowed_commands:
+        if (
+            self.side_effect_level
+            in {
+                SideEffectLevel.P4,
+                SideEffectLevel.P5,
+                SideEffectLevel.P6,
+            }
+            and not self.allowed_commands
+        ):
             raise ValueError("allowed_commands are required for P4+ tickets")
         return self
 

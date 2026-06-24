@@ -1430,3 +1430,37 @@ Validation evidence:
 Remaining risk:
 Persistent authorization store, TaskCenter admission, runner command matching, execution state transitions, artifact/provenance persistence, and event publication remain future tasks.
 ```
+
+## TASK-CORE-003 Notes
+
+```text
+Legacy path:
+No legacy production files were copied or imported. Design anchor lookup verified `legacy.gaussian.remote_action_service.record` and `legacy.vasp.task_runtime.transition` as references for remote-action receipt recording and execution-state transition concerns.
+
+Behavior reused:
+No legacy code was reused. The anchors were used only to preserve prohibitions against legacy architecture ownership, global mutable state, runner submission side effects, remote receipts, claim release, and promotion semantics.
+
+Why it is valuable:
+The old projects show why artifact/provenance receipts must stay separate from runners and remote submission records. This slice encodes that boundary in tests for local integrity metadata, evidence ceilings, output refs, and forbidden fields.
+
+Alternatives compared:
+Existing Chem Compute artifact/provenance contracts, AiiDA/W3C PROV semantic references, legacy remote-action/task-runtime anchors, and a narrow core-owned implementation.
+
+Selected option and reason:
+Implement narrow core-owned artifact/provenance receipt seed models because the target is Chem Compute's local receipt/event object boundary, not a legacy remote action recorder, artifact store, event bus, or workflow engine.
+
+Rejected alternatives:
+Copying legacy remote-action recorders, importing old task-runtime transitions, adding artifact/provenance persistence, adding content-addressed storage, adding event publication, or making fixture receipt creation imply accepted evidence or scientific success.
+
+Why old architecture was not reused:
+Legacy flows couple remote actions, execution state transitions, receipts, and runtime status. TASK-CORE-003 only defines local receipt/event seed objects and pure builders.
+
+New package/component:
+`chem_compute_core.artifact_provenance` and `chem_compute_core.provenance_events`.
+
+Validation evidence:
+`uv run pytest packages/chem_compute_core/tests/test_artifact_provenance_receipt.py -q`; `uv run pytest packages/chem_compute_core -q`; `uv run ruff check packages/chem_compute_core/src/chem_compute_core/artifact_provenance.py packages/chem_compute_core/src/chem_compute_core/provenance_events.py packages/chem_compute_core/src/chem_compute_core/__init__.py packages/chem_compute_core/tests/test_artifact_provenance_receipt.py`.
+
+Remaining risk:
+Artifact store, provenance store, content addressing, event publication, TaskCenter admission, runner collection, evidence binding, and claim review remain future tasks.
+```
