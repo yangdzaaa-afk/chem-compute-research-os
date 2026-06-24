@@ -584,3 +584,14 @@
 - Validation: focused research-decision RED test failed first because `ResearchContextPackageModel` did not exist, then passed after implementation. Campaign package tests, touched-file ruff, and repository contract verification passed.
 - Follow-up: implement `TASK-C2-003` so `CandidateWorkflowSet` consumes `ResearchContextPackageModel` without treating source metadata or tool availability as route/parameter authority.
 - Process delta: slow point: repo-specific C2 rows are not represented as design-tree slice cards; repeated work: manually bridging design KB hits from field dictionary and implementation queue into repo task rows; reusable automation: add repo C2 task IDs to design KB slice/query metadata during a future design-tree refresh; proposed rule/script change: none during this product slice; apply now: no.
+
+## TASK-C2-003 Implement CandidateWorkflowSet generation
+
+- Status: completed
+- Operator: assistant
+- Summary: Added `CandidateWorkflowModel`, `CandidateWorkflowSetModel`, and `generate_candidate_workflows` to `chem_compute_campaign`. The generator consumes `ResearchQuestionModel` plus `ResearchContextPackageModel`, emits at least three fixture-level route candidates for adsorption, diffusion, and thermochemistry, blocks context evidence gaps, and rejects single-route automatic output unless `manual_reproduction_mode=true`.
+- Reuse path: selected existing Pydantic v2 models plus narrow campaign-owned route specs; jobflow, atomate2, FireWorks, and AiiDA remain future executable workflow/DAG references and were not added as dependencies for pre-execution candidate planning.
+- Real compute: no external compute, live provider call, MCP/tool execution, SSH/SLURM, persistent store write, runner handle, TaskGraph/final input, route selection, authorization approval, claim release, or scientific conclusion.
+- Validation: focused research-decision RED test failed first because `CandidateWorkflowModel` did not exist, then passed after implementation. Campaign package tests, touched-file ruff, and repository contract verification passed; full all-package pytest and pre-commit are recorded in `TEST_EVIDENCE.md`.
+- Follow-up: implement `TASK-C2-004` so `WorkflowScoreMatrix` scores candidate routes without treating scores as scientific conclusions or execution approval.
+- Process delta: slow point: design-KB slice gate still does not recognize repo C2 task IDs and semantic query timed out; repeated work: bounded manual reads of task-named design docs; reusable automation: register repo C2 task IDs in the design-KB slice metadata when the desktop design tree is next refreshed; proposed rule/script change: none during this product slice; apply now: no.

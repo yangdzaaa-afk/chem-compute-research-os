@@ -215,6 +215,38 @@ Promotion is stricter than task completion.
   - remove context package/source need models, exports, and tests
 - last_verified: `2026-06-24`
 
+### capability.research.candidate_workflows
+
+- title: CandidateWorkflowSet generation
+- owner_package: `chem_compute_campaign`
+- capability_type: research_decision
+- status: `experimental`
+- promotion_level: `candidate`
+- validation_level: `unit`
+- provides: fixture-level `CandidateWorkflowSetModel` generation with multiple route candidates, modeling assumptions, method/profile candidates, parameter-decision candidates, required capabilities/tools/authorizations, expected artifacts, expected evidence levels, score placeholders, and rationale placeholders
+- requires: `capability.research.question_intake` and `capability.research.context_package` at fixture-level candidate use only
+- consumes: `ResearchQuestionModel`, `ResearchContextPackageModel`, method/parameter evidence refs, tool availability refs, and local route type requests for explicit manual reproduction mode
+- downstream_consumers: `capability.research.workflow_score_matrix`, `capability.research.method_modeling_parameter_decisions`, `capability.research.decision_package_to_taskgraph`
+- contracts: `CandidateWorkflowModel`, `CandidateWorkflowSetModel`, `generate_candidate_workflows`
+- fixtures: adsorption, diffusion, and thermochemistry route generation with at least three route candidates; evidence-gap blocker; manual reproduction single-route exception
+- evidence_refs: task row `TASK-C2-003`
+- mock_dependencies:
+  - none
+- dry_run_dependencies:
+  - local fixture route specs and source/tool context only
+- real_dependencies:
+  - live capability registry, tool audit refresh, resource envelope, score matrix, method/modeling/parameter decisions, compute authorization, and ResearchDecisionPackage compilation remain missing
+- known_limitations:
+  - route candidates are planning records only and cannot select routes, methods, modeling choices, parameters, TaskGraph nodes, final inputs, accepted claims, or scientific conclusions
+  - score fields and selection/rejection rationale are placeholders for `TASK-C2-004`
+  - required authorizations are refs only and do not approve real compute
+- promotion_policy:
+  - usable as a fixture-level upstream for `capability.research.workflow_score_matrix`
+  - blocked from internal or production promotion until scoring, decision packages, and stronger integration validation exist
+- rollback_policy:
+  - remove candidate workflow models, generator, exports, tests, and registry rows
+- last_verified: `2026-06-24`
+
 ### capability.source.crossref_dry_run_search
 
 - title: Crossref dry-run request preview and normalized fixture search

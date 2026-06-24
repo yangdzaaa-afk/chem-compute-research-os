@@ -2,10 +2,13 @@ from __future__ import annotations
 
 import pytest
 from chem_compute_campaign.research_decision import (
+    CandidateWorkflowModel,
+    CandidateWorkflowSetModel,
     ResearchContextPackageModel,
     ResearchQuestionModel,
     build_research_context_package,
     build_research_question_from_mission,
+    generate_candidate_workflows,
     infer_source_needs_for_research_question,
 )
 
@@ -171,6 +174,66 @@ def _source_quality_gate() -> object:
     return evaluate_source_quality_gate(SourceQualityGateRequest(route_package=route_package))
 
 
+def _question_for_goal(mission_id: str, user_goal_text: str) -> ResearchQuestionModel:
+    return build_research_question_from_mission(
+        {
+            "mission_id": mission_id,
+            "user_goal_text": user_goal_text,
+        }
+    )
+
+
+def _source_quality_gate_for_question(question: ResearchQuestionModel) -> object:
+    return evaluate_source_quality_gate(
+        SourceQualityGateRequest(
+            route_package=build_source_route_package(
+                {
+                    "route_id": f"source-route.{question.research_question_id}",
+                    "research_question_ref": question.research_question_id,
+                    "query_intent": "Find method and parameter evidence.",
+                    "provider_candidates": ["provider.crossref", "provider.openalex"],
+                    "source_candidates": [
+                        {
+                            "source_ref": "doi:10.1038/s41929-023-01008-0",
+                            "source_type": "journal-article",
+                            "evidence_role": "method",
+                        },
+                        {
+                            "source_ref": "docs:engine-method-parameters",
+                            "source_type": "official-documentation",
+                            "evidence_role": "parameter",
+                        },
+                    ],
+                    "tool_capability_refs": [
+                        "tool-audit:vasp",
+                        "tool-audit:gaussian",
+                        "tool-audit:md",
+                        "tool-audit:ml",
+                    ],
+                    "old_project_refs": ["legacy.route.reference"],
+                }
+            )
+        )
+    )
+
+
+def _context_for_question(question: ResearchQuestionModel) -> ResearchContextPackageModel:
+    return build_research_context_package(
+        {
+            "research_question": question,
+            "source_needs": infer_source_needs_for_research_question(question),
+            "source_quality_gate": _source_quality_gate_for_question(question),
+            "tool_capability_refs": [
+                "tool-audit:vasp",
+                "tool-audit:gaussian",
+                "tool-audit:md",
+                "tool-audit:ml",
+            ],
+            "old_project_refs": ["legacy.route.reference"],
+        }
+    )
+
+
 def test_infer_source_needs_for_research_question_separates_required_evidence() -> None:
     source_needs = infer_source_needs_for_research_question(_adsorption_question())
 
@@ -264,3 +327,135 @@ def test_research_context_package_blocks_missing_parameter_evidence() -> None:
     assert "parameter_evidence_gap" in context.evidence_gaps
     assert context.blocks_candidate_workflows is True
     assert context.block_reasons == ["parameter_evidence_gap", "method_evidence_gap"]
+
+
+@pytest.mark.parametrize(
+    ("mission_id", "goal", "expected_route_types"),
+    [
+        (
+            "mission.adsorption.routes",
+            "Calculate CO2 adsorption energy on Ni(111) and report adsorption sites.",
+            {"structure_preview_only", "vasp_surface_adsorption", "cross_domain_validation"},
+        ),
+        (
+            "mission.diffusion.routes",
+            "Estimate Li diffusion barrier through a layered oxide cathode.",
+            {"structure_preview_only", "vasp_neb", "md_diffusion_or_stability"},
+        ),
+        (
+            "mission.thermochemistry.routes",
+            "Compare gas phase methanol formation thermochemistry for candidate mechanisms.",
+            {"literature_only_review", "gaussian_sp_opt_freq", "cross_domain_validation"},
+        ),
+    ],
+)
+def test_generate_candidate_workflows_emits_multiple_plausible_routes(
+    mission_id: str,
+    goal: str,
+    expected_route_types: set[str],
+) -> None:
+    question = _question_for_goal(mission_id, goal)
+    context = _context_for_question(question)
+
+    workflow_set = generate_candidate_workflows(
+        {
+            "research_question": question,
+            "research_context_package": context,
+        }
+    )
+
+    assert isinstance(workflow_set, CandidateWorkflowSetModel)
+    assert workflow_set.research_question_ref == question.research_question_id
+    assert workflow_set.research_context_ref == context.context_id
+    assert workflow_set.manual_reproduction_mode is False
+    assert workflow_set.blocked is False
+    assert len(workflow_set.candidates) >= 3
+    assert {candidate.workflow_type for candidate in workflow_set.candidates}.issuperset(
+        expected_route_types
+    )
+    assert len({candidate.workflow_type for candidate in workflow_set.candidates}) > 1
+    assert workflow_set.forbidden_outputs == context.forbidden_outputs
+
+    for candidate in workflow_set.candidates:
+        assert isinstance(candidate, CandidateWorkflowModel)
+        assert candidate.workflow_id.startswith(f"candidate.{question.research_question_id}.")
+        assert candidate.target_property in question.target_properties
+        assert candidate.modeling_assumptions
+        assert candidate.method_profile_candidates
+        assert candidate.parameter_decision_candidates
+        assert candidate.required_capabilities
+        assert candidate.required_tools
+        assert candidate.expected_artifacts
+        assert candidate.expected_evidence_level
+        assert candidate.score_breakdown
+        assert candidate.rejection_or_selection_rationale
+        assert candidate.no_claim_boundary is True
+        assert "scientific_conclusion" in candidate.forbidden_outputs
+
+
+def test_candidate_workflow_generation_blocks_context_evidence_gaps() -> None:
+    question = _adsorption_question()
+    route_package = build_source_route_package(
+        {
+            "route_id": "source-route.workflow-gap",
+            "research_question_ref": question.research_question_id,
+            "query_intent": "Find source records with no method or parameter evidence.",
+            "provider_candidates": ["provider.crossref"],
+            "source_candidates": [
+                {
+                    "source_ref": "doi:10.1021/background-review",
+                    "source_type": "review",
+                    "evidence_role": "background",
+                }
+            ],
+        }
+    )
+    context = build_research_context_package(
+        {
+            "research_question": question,
+            "source_needs": infer_source_needs_for_research_question(question),
+            "source_quality_gate": evaluate_source_quality_gate(
+                SourceQualityGateRequest(route_package=route_package)
+            ),
+            "source_records": ["doi:10.1021/background-review"],
+        }
+    )
+
+    workflow_set = generate_candidate_workflows(
+        {
+            "research_question": question,
+            "research_context_package": context,
+        }
+    )
+
+    assert workflow_set.blocked is True
+    assert workflow_set.candidates == []
+    assert workflow_set.block_reasons == context.block_reasons
+    assert "evidence gap blocks route generation" in workflow_set.generation_notes
+
+
+def test_single_candidate_requires_manual_reproduction_mode() -> None:
+    question = _adsorption_question()
+    context = _context_for_question(question)
+
+    with pytest.raises(ValueError, match="single fixed-template candidate"):
+        generate_candidate_workflows(
+            {
+                "research_question": question,
+                "research_context_package": context,
+                "candidate_route_types": ["vasp_surface_adsorption"],
+            }
+        )
+
+    workflow_set = generate_candidate_workflows(
+        {
+            "research_question": question,
+            "research_context_package": context,
+            "candidate_route_types": ["vasp_surface_adsorption"],
+            "manual_reproduction_mode": True,
+        }
+    )
+
+    assert workflow_set.manual_reproduction_mode is True
+    assert len(workflow_set.candidates) == 1
+    assert workflow_set.candidates[0].workflow_type == "vasp_surface_adsorption"

@@ -14,17 +14,22 @@ from chem_compute_campaign.dry_run import (
     orchestrate_campaign_dry_run,
 )
 from chem_compute_campaign.research_decision import (
+    CandidateWorkflowModel,
+    CandidateWorkflowSetModel,
     ResearchContextPackageModel,
     ResearchQuestionModel,
     SourceNeedSet,
     build_research_context_package,
     build_research_question_from_mission,
+    generate_candidate_workflows,
     infer_source_needs_for_research_question,
 )
 
 __all__ = [
     "CampaignDryRunReceipt",
     "CampaignDryRunSpec",
+    "CandidateWorkflowModel",
+    "CandidateWorkflowSetModel",
     "ResearchContextPackageModel",
     "ResearchQuestionModel",
     "SourceNeedSet",
@@ -35,6 +40,7 @@ __all__ = [
     "build_campaign_spec_validation_cli_payload",
     "build_research_context_package",
     "build_research_question_from_mission",
+    "generate_candidate_workflows",
     "infer_source_needs_for_research_question",
     "orchestrate_campaign_dry_run",
 ]
