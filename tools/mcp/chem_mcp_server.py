@@ -233,6 +233,7 @@ def design_kb_tools() -> list[ToolSpec]:
                     "include_large_raw": {"type": "boolean"},
                     "max_chunks": {"type": "integer", "minimum": 1},
                     "rebuild_vector_index": {"type": "boolean"},
+                    "full_rebuild": {"type": "boolean"},
                 }
             ),
             handler=design_kb_refresh,
@@ -263,6 +264,7 @@ def design_kb_tools() -> list[ToolSpec]:
                     "owner": {"type": "string"},
                     "slice_id": {"type": "string"},
                     "capability_id": {"type": "string"},
+                    "query_mode": {"type": "string", "enum": ["lexical", "semantic"]},
                 },
                 required=["query"],
             ),
@@ -278,6 +280,7 @@ def design_kb_tools() -> list[ToolSpec]:
                     "db": {"type": "string"},
                     "provider": {"type": "string"},
                     "model": {"type": "string"},
+                    "query_mode": {"type": "string", "enum": ["lexical", "semantic"]},
                 },
                 required=["slice_id"],
             ),
@@ -360,7 +363,12 @@ def design_kb_refresh(arguments: JsonDict) -> JsonDict:
             ),
             "boundary": "DOC_INDEX refresh alone does not update vector search results",
         }
-    vector_summary = module.index_design_tree(
+    indexer = (
+        module.index_design_tree
+        if bool(arguments.get("full_rebuild"))
+        else module.incremental_index_design_tree
+    )
+    vector_summary = indexer(
         docs_root=docs_root,
         db_path=db_path,
         provider=str(arguments.get("provider") or DEFAULT_PROVIDER),
@@ -380,6 +388,7 @@ def design_kb_refresh(arguments: JsonDict) -> JsonDict:
 
 def design_kb_query(arguments: JsonDict) -> JsonDict:
     module = load_design_kb_module()
+    query_mode = str(arguments.get("query_mode") or "lexical")
     try:
         results = module.query_design_kb(
             db_path=Path(str(arguments.get("db") or DEFAULT_DESIGN_DB)),
@@ -390,6 +399,7 @@ def design_kb_query(arguments: JsonDict) -> JsonDict:
             owner=optional_string(arguments.get("owner")),
             slice_id=optional_string(arguments.get("slice_id")),
             capability_id=optional_string(arguments.get("capability_id")),
+            query_mode=query_mode,
         )
     except sqlite3.DatabaseError as exc:
         return {
@@ -401,8 +411,9 @@ def design_kb_query(arguments: JsonDict) -> JsonDict:
         }
     return {
         "status": "ok",
+        "query_mode": query_mode,
         "results": [module.result_to_dict(result) for result in results],
-        "boundary": "embedding hits are must-read pointers only, not capability promotion or scientific evidence",
+        "boundary": "query hits are must-read pointers only, not capability promotion or scientific evidence",
     }
 
 
@@ -416,6 +427,7 @@ def design_kb_slice_gate(arguments: JsonDict) -> JsonDict:
             provider=str(arguments.get("provider") or DEFAULT_PROVIDER),
             model=str(arguments.get("model") or DEFAULT_MODEL),
             top_k=int(arguments.get("top_k") or 5),
+            query_mode=str(arguments.get("query_mode") or "lexical"),
         )
     except Exception as exc:
         # Keep the gate usable when the embedding provider or DB search path is slow/unavailable.

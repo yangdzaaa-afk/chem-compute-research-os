@@ -13,6 +13,7 @@ import urllib.error
 import urllib.request
 from collections.abc import Iterable
 from dataclasses import dataclass
+from http.client import IncompleteRead
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -104,6 +105,13 @@ class ChunkRecord:
 
 
 @dataclass(frozen=True)
+class DocumentIndexState:
+    path: str
+    document_hash: str
+    chunk_count: int
+
+
+@dataclass(frozen=True)
 class QueryResult:
     score: float
     chunk_id: str
@@ -161,23 +169,7 @@ class SiliconFlowEmbeddingProvider:
         payload = json.dumps({"model": self.model, "input": texts}, ensure_ascii=False).encode(
             "utf-8"
         )
-        request = urllib.request.Request(
-            f"{self.base_url}/embeddings",
-            data=payload,
-            headers={
-                "Authorization": f"Bearer {self.api_key}",
-                "Content-Type": "application/json",
-            },
-            method="POST",
-        )
-        try:
-            with urllib.request.urlopen(request, timeout=120) as response:
-                raw = response.read().decode("utf-8")
-        except urllib.error.HTTPError as exc:
-            detail = exc.read().decode("utf-8", errors="replace")
-            raise RuntimeError(f"SiliconFlow embeddings HTTP {exc.code}: {detail}") from exc
-        except urllib.error.URLError as exc:
-            raise RuntimeError(f"SiliconFlow embeddings request failed: {exc}") from exc
+        raw = self._post_with_retry(payload)
         data = json.loads(raw)
         rows = data.get("data")
         if not isinstance(rows, list):
@@ -194,6 +186,42 @@ class SiliconFlowEmbeddingProvider:
                 f"SiliconFlow embeddings returned {len(vectors)} vectors for {len(texts)} inputs"
             )
         return vectors
+
+    def _post_with_retry(self, payload: bytes) -> str:
+        transient_errors: tuple[type[BaseException], ...] = (
+            TimeoutError,
+            IncompleteRead,
+            json.JSONDecodeError,
+            urllib.error.URLError,
+        )
+        last_error: BaseException | None = None
+        for attempt in range(1, 5):
+            request = urllib.request.Request(
+                f"{self.base_url}/embeddings",
+                data=payload,
+                headers={
+                    "Authorization": f"Bearer {self.api_key}",
+                    "Content-Type": "application/json",
+                },
+                method="POST",
+            )
+            try:
+                with urllib.request.urlopen(request, timeout=120) as response:
+                    raw = response.read().decode("utf-8")
+                json.loads(raw)
+                return raw
+            except urllib.error.HTTPError as exc:
+                detail = exc.read().decode("utf-8", errors="replace")
+                if exc.code not in {408, 429, 500, 502, 503, 504}:
+                    raise RuntimeError(f"SiliconFlow embeddings HTTP {exc.code}: {detail}") from exc
+                last_error = RuntimeError(f"SiliconFlow embeddings HTTP {exc.code}: {detail}")
+            except transient_errors as exc:
+                last_error = exc
+            if attempt < 4:
+                time.sleep(min(2**attempt, 10))
+        raise RuntimeError(
+            f"SiliconFlow embeddings request failed after retries: {last_error}"
+        ) from last_error
 
 
 def get_embedding_provider(provider: str, model: str) -> EmbeddingProvider:
@@ -227,8 +255,54 @@ def vector_from_json(text: str) -> list[float]:
     return [float(value) for value in data]
 
 
+def document_hash_for_chunk_fingerprints(fingerprints: Iterable[tuple[str, str]]) -> str:
+    digest = hashlib.sha256()
+    for chunk_id, content_sha256 in sorted(fingerprints):
+        digest.update(chunk_id.encode("utf-8"))
+        digest.update(b"\0")
+        digest.update(content_sha256.encode("utf-8"))
+        digest.update(b"\0")
+    return digest.hexdigest()
+
+
+def document_hash_for_chunks(chunks: list[ChunkRecord]) -> str:
+    return document_hash_for_chunk_fingerprints(
+        (chunk.chunk_id, chunk.content_sha256) for chunk in chunks
+    )
+
+
 def cosine_similarity(left: list[float], right: list[float]) -> float:
     return sum(a * b for a, b in zip(left, right, strict=False))
+
+
+def lexical_score(query: str, row: sqlite3.Row) -> float:
+    terms = {
+        term.lower()
+        for term in re.findall(r"[\w\u4e00-\u9fff\.\-]+", query)
+        if len(term.strip()) >= 2
+    }
+    if not terms:
+        return 0.0
+    haystack = " ".join(
+        str(row[column]) for column in ("path", "title", "heading_path", "content") if row[column]
+    ).lower()
+    hits = sum(1 for term in terms if term in haystack)
+    return min(hits / len(terms), 1.0)
+
+
+def retrieval_priority_score(row: sqlite3.Row) -> float:
+    priority = str(row["chunk_priority"])
+    if priority == "P0":
+        return 0.06
+    if priority == "P1":
+        return 0.04
+    if priority == "P2":
+        return 0.02
+    if priority == "P2_raw":
+        return -0.08
+    if priority == LARGE_RAW_PRIORITY:
+        return -0.12
+    return 0.0
 
 
 def doc_id_for_path(path: str) -> str:
@@ -419,6 +493,7 @@ def refresh_doc_index(docs_root: Path) -> dict[str, Any]:
     ]
     removed_paths = sorted(set(previous_by_path) - set(actual_paths))
     added_paths = sorted(set(actual_paths) - set(previous_by_path))
+    old_last_refreshed = data.get("last_refreshed_at_unix")
     data["documents"] = refreshed_rows
     coverage = data.setdefault("coverage", {})
     if isinstance(coverage, dict):
@@ -438,15 +513,26 @@ def refresh_doc_index(docs_root: Path) -> dict[str, Any]:
         coverage["embedding_backend_configs_indexed"] = sum(
             "知识库向量索引后端" in row["path"] for row in refreshed_rows
         )
-    data["last_refreshed_at_unix"] = int(time.time())
     index_path = docs_root / DOC_INDEX_FILENAME
+    should_write = bool(added_paths or removed_paths)
+    if not should_write:
+        old_rows_by_path = {str(row["path"]): row for row in existing_rows}
+        should_write = any(old_rows_by_path.get(str(row["path"])) != row for row in refreshed_rows)
+    if should_write:
+        data["last_refreshed_at_unix"] = int(time.time())
+    elif old_last_refreshed is not None:
+        data["last_refreshed_at_unix"] = old_last_refreshed
     rendered = yaml.safe_dump(data, allow_unicode=True, sort_keys=False, width=120)
-    index_path.write_text(rendered, encoding="utf-8")
+    previous_text = index_path.read_text(encoding="utf-8") if index_path.exists() else ""
+    file_changed = previous_text != rendered
+    if file_changed:
+        index_path.write_text(rendered, encoding="utf-8")
     return {
         "doc_index_path": str(index_path),
         "documents": len(refreshed_rows),
         "added_paths": added_paths,
         "removed_paths": removed_paths,
+        "file_changed": file_changed,
     }
 
 
@@ -648,10 +734,151 @@ def init_db(db_path: Path) -> None:
               token_estimate integer not null,
               embedding text not null
             );
+            create table if not exists documents (
+              path text primary key,
+              doc_id text not null,
+              document_hash text not null,
+              chunk_count integer not null,
+              owner text not null,
+              chunk_priority text not null,
+              updated_at_unix integer not null
+            );
             create index if not exists idx_chunks_path on chunks(path);
             create index if not exists idx_chunks_owner on chunks(owner);
             create index if not exists idx_chunks_priority on chunks(chunk_priority);
             """
+        )
+
+
+def chunk_insert_row(chunk: ChunkRecord, embedding: list[float]) -> tuple[Any, ...]:
+    return (
+        chunk.chunk_id,
+        chunk.doc.doc_id,
+        chunk.doc.path,
+        chunk.doc.title,
+        chunk.heading_path,
+        chunk.doc.layer,
+        chunk.doc.owner,
+        json.dumps(list(chunk.doc.capability_refs), ensure_ascii=False),
+        json.dumps(list(chunk.doc.slice_refs), ensure_ascii=False),
+        json.dumps(list(chunk.doc.keywords), ensure_ascii=False),
+        chunk.doc.chunk_priority,
+        chunk.doc.update_policy,
+        chunk.content,
+        chunk.content_sha256,
+        chunk.token_estimate,
+        vector_to_json(embedding),
+    )
+
+
+def insert_chunk_batch(
+    conn: sqlite3.Connection,
+    batch: list[ChunkRecord],
+    embeddings: list[list[float]],
+) -> None:
+    conn.executemany(
+        """
+        insert into chunks (
+          chunk_id, doc_id, path, title, heading_path, layer, owner,
+          capability_refs, slice_refs, keywords, chunk_priority, update_policy,
+          content, content_sha256, token_estimate, embedding
+        ) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        [
+            chunk_insert_row(chunk, embedding)
+            for chunk, embedding in zip(batch, embeddings, strict=True)
+        ],
+    )
+
+
+def upsert_document_state(
+    conn: sqlite3.Connection,
+    doc: DocumentRecord,
+    *,
+    document_hash: str,
+    chunk_count: int,
+    updated_at_unix: int,
+) -> None:
+    conn.execute(
+        """
+        insert into documents (
+          path, doc_id, document_hash, chunk_count, owner, chunk_priority, updated_at_unix
+        ) values (?, ?, ?, ?, ?, ?, ?)
+        on conflict(path) do update set
+          doc_id=excluded.doc_id,
+          document_hash=excluded.document_hash,
+          chunk_count=excluded.chunk_count,
+          owner=excluded.owner,
+          chunk_priority=excluded.chunk_priority,
+          updated_at_unix=excluded.updated_at_unix
+        """,
+        (
+            doc.path,
+            doc.doc_id,
+            document_hash,
+            chunk_count,
+            doc.owner,
+            doc.chunk_priority,
+            updated_at_unix,
+        ),
+    )
+
+
+def write_index_metadata(
+    conn: sqlite3.Connection,
+    *,
+    docs_root: Path,
+    provider_name: str,
+    model: str,
+    records: list[DocumentRecord],
+    chunk_count: int,
+    include_large_raw: bool,
+    include_priorities: set[str] | None,
+    max_chunks: int | None,
+    started: float,
+    index_mode: str,
+) -> None:
+    conn.execute("delete from metadata")
+    metadata = {
+        "docs_root": str(docs_root),
+        "provider": provider_name,
+        "model": model,
+        "chunk_count": str(chunk_count),
+        "document_count": str(len(records)),
+        "include_large_raw": str(include_large_raw).lower(),
+        "include_priorities": ",".join(sorted(include_priorities)) if include_priorities else "all",
+        "max_chunks": str(max_chunks) if max_chunks is not None else "all",
+        "created_at_unix": str(int(started)),
+        "index_mode": index_mode,
+    }
+    conn.executemany("insert into metadata (key, value) values (?, ?)", metadata.items())
+
+
+def backfill_document_states_from_chunks(
+    conn: sqlite3.Connection, records: list[DocumentRecord]
+) -> None:
+    docs_by_path = {doc.path: doc for doc in records}
+    rows = conn.execute(
+        """
+        select path, chunk_id, content_sha256
+        from chunks
+        order by path, chunk_id
+        """
+    ).fetchall()
+    fingerprints_by_path: dict[str, list[tuple[str, str]]] = {}
+    for path, chunk_id, content_sha256 in rows:
+        fingerprints_by_path.setdefault(str(path), []).append((str(chunk_id), str(content_sha256)))
+    updated_at_unix = int(time.time())
+    for path, fingerprints in fingerprints_by_path.items():
+        doc = docs_by_path.get(path)
+        if doc is None:
+            continue
+        upsert_document_state(
+            conn,
+            doc,
+            document_hash=document_hash_for_chunk_fingerprints(fingerprints),
+            chunk_count=len(fingerprints),
+            updated_at_unix=updated_at_unix,
         )
 
 
@@ -691,6 +918,7 @@ def index_design_tree(
     started = time.time()
     with sqlite3.connect(db_path) as conn:
         conn.execute("delete from chunks")
+        conn.execute("delete from documents")
         batches = list(batched(chunks, batch_size))
         for batch_index, batch in enumerate(batches, start=1):
             if progress:
@@ -700,51 +928,32 @@ def index_design_tree(
                     flush=True,
                 )
             embeddings = embedder.embed([chunk.content for chunk in batch])
-            conn.executemany(
-                """
-                insert into chunks (
-                  chunk_id, doc_id, path, title, heading_path, layer, owner,
-                  capability_refs, slice_refs, keywords, chunk_priority, update_policy,
-                  content, content_sha256, token_estimate, embedding
-                ) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                [
-                    (
-                        chunk.chunk_id,
-                        chunk.doc.doc_id,
-                        chunk.doc.path,
-                        chunk.doc.title,
-                        chunk.heading_path,
-                        chunk.doc.layer,
-                        chunk.doc.owner,
-                        json.dumps(list(chunk.doc.capability_refs), ensure_ascii=False),
-                        json.dumps(list(chunk.doc.slice_refs), ensure_ascii=False),
-                        json.dumps(list(chunk.doc.keywords), ensure_ascii=False),
-                        chunk.doc.chunk_priority,
-                        chunk.doc.update_policy,
-                        chunk.content,
-                        chunk.content_sha256,
-                        chunk.token_estimate,
-                        vector_to_json(embedding),
-                    )
-                    for chunk, embedding in zip(batch, embeddings, strict=True)
-                ],
+            insert_chunk_batch(conn, batch, embeddings)
+        chunks_by_path: dict[str, list[ChunkRecord]] = {}
+        for chunk in chunks:
+            chunks_by_path.setdefault(chunk.doc.path, []).append(chunk)
+        updated_at_unix = int(time.time())
+        for path_chunks in chunks_by_path.values():
+            upsert_document_state(
+                conn,
+                path_chunks[0].doc,
+                document_hash=document_hash_for_chunks(path_chunks),
+                chunk_count=len(path_chunks),
+                updated_at_unix=updated_at_unix,
             )
-        conn.execute("delete from metadata")
-        metadata = {
-            "docs_root": str(docs_root),
-            "provider": embedder.provider_name,
-            "model": embedder.model,
-            "chunk_count": str(len(chunks)),
-            "document_count": str(len(records)),
-            "include_large_raw": str(include_large_raw).lower(),
-            "include_priorities": ",".join(sorted(include_priorities))
-            if include_priorities
-            else "all",
-            "max_chunks": str(max_chunks) if max_chunks is not None else "all",
-            "created_at_unix": str(int(started)),
-        }
-        conn.executemany("insert into metadata (key, value) values (?, ?)", metadata.items())
+        write_index_metadata(
+            conn,
+            docs_root=docs_root,
+            provider_name=embedder.provider_name,
+            model=embedder.model,
+            records=records,
+            chunk_count=len(chunks),
+            include_large_raw=include_large_raw,
+            include_priorities=include_priorities,
+            max_chunks=max_chunks,
+            started=started,
+            index_mode="full",
+        )
     return {
         "db_path": str(db_path),
         "docs_root": str(docs_root),
@@ -755,6 +964,185 @@ def index_design_tree(
         "include_large_raw": include_large_raw,
         "include_priorities": sorted(include_priorities) if include_priorities else "all",
         "max_chunks": max_chunks if max_chunks is not None else "all",
+    }
+
+
+def incremental_index_design_tree(
+    *,
+    docs_root: Path,
+    db_path: Path,
+    provider: str,
+    model: str,
+    include_large_raw: bool,
+    include_priorities: set[str] | None = None,
+    batch_size: int = 16,
+    max_chunks: int | None = None,
+    progress: bool = False,
+) -> dict[str, Any]:
+    if max_chunks is not None:
+        return index_design_tree(
+            docs_root=docs_root,
+            db_path=db_path,
+            provider=provider,
+            model=model,
+            include_large_raw=include_large_raw,
+            include_priorities=include_priorities,
+            batch_size=batch_size,
+            max_chunks=max_chunks,
+            progress=progress,
+        ) | {"index_mode": "full_due_to_max_chunks"}
+
+    records = load_doc_index(docs_root)
+    missing_paths = find_missing_doc_paths(docs_root, records)
+    if missing_paths:
+        preview = ", ".join(missing_paths[:10])
+        suffix = "" if len(missing_paths) <= 10 else f" ... (+{len(missing_paths) - 10} more)"
+        raise SystemExit(f"DOC_INDEX.yaml contains missing paths: {preview}{suffix}")
+    unindexed_paths = find_unindexed_document_paths(docs_root, records)
+    if unindexed_paths:
+        preview = ", ".join(unindexed_paths[:10])
+        suffix = "" if len(unindexed_paths) <= 10 else f" ... (+{len(unindexed_paths) - 10} more)"
+        raise SystemExit(f"DOC_INDEX.yaml is stale; unindexed documents: {preview}{suffix}")
+    chunks = build_chunks(
+        docs_root,
+        records,
+        include_large_raw=include_large_raw,
+        include_priorities=include_priorities,
+    )
+    chunks_by_path: dict[str, list[ChunkRecord]] = {}
+    for chunk in chunks:
+        chunks_by_path.setdefault(chunk.doc.path, []).append(chunk)
+    target_states = {
+        path: DocumentIndexState(
+            path=path,
+            document_hash=document_hash_for_chunks(path_chunks),
+            chunk_count=len(path_chunks),
+        )
+        for path, path_chunks in chunks_by_path.items()
+    }
+    provider_name = provider.lower()
+    init_db(db_path)
+    started = time.time()
+    with sqlite3.connect(db_path) as conn:
+        metadata = {
+            str(key): str(value) for key, value in conn.execute("select key, value from metadata")
+        }
+        if (
+            metadata.get("provider") not in {None, "", provider_name}
+            or metadata.get("model") not in {None, "", model}
+            or metadata.get("docs_root") not in {None, "", str(docs_root)}
+            or metadata.get("include_large_raw") not in {None, "", str(include_large_raw).lower()}
+            or metadata.get("include_priorities")
+            not in {
+                None,
+                "",
+                ",".join(sorted(include_priorities)) if include_priorities else "all",
+            }
+        ):
+            return index_design_tree(
+                docs_root=docs_root,
+                db_path=db_path,
+                provider=provider,
+                model=model,
+                include_large_raw=include_large_raw,
+                include_priorities=include_priorities,
+                batch_size=batch_size,
+                max_chunks=max_chunks,
+                progress=progress,
+            ) | {"index_mode": "full_due_to_metadata_mismatch"}
+
+        stored_rows = conn.execute(
+            "select path, document_hash, chunk_count from documents"
+        ).fetchall()
+        stored_states = {
+            str(path): DocumentIndexState(
+                path=str(path),
+                document_hash=str(document_hash),
+                chunk_count=int(chunk_count),
+            )
+            for path, document_hash, chunk_count in stored_rows
+        }
+        if not stored_states and int(conn.execute("select count(*) from chunks").fetchone()[0]) > 0:
+            backfill_document_states_from_chunks(conn, records)
+            stored_rows = conn.execute(
+                "select path, document_hash, chunk_count from documents"
+            ).fetchall()
+            stored_states = {
+                str(path): DocumentIndexState(
+                    path=str(path),
+                    document_hash=str(document_hash),
+                    chunk_count=int(chunk_count),
+                )
+                for path, document_hash, chunk_count in stored_rows
+            }
+
+        removed_paths = sorted(set(stored_states) - set(target_states))
+        changed_paths = sorted(
+            path for path, state in target_states.items() if stored_states.get(path) != state
+        )
+        unchanged_paths = sorted(set(target_states) - set(changed_paths))
+        for path in removed_paths:
+            conn.execute("delete from chunks where path = ?", (path,))
+            conn.execute("delete from documents where path = ?", (path,))
+
+        changed_chunks = [chunk for path in changed_paths for chunk in chunks_by_path[path]]
+        updated_at_unix = int(time.time())
+        embedder = get_embedding_provider(provider=provider, model=model) if changed_paths else None
+        for path in changed_paths:
+            if embedder is None:
+                raise RuntimeError("internal error: changed paths require an embedding provider")
+            path_chunks = chunks_by_path[path]
+            conn.execute("delete from chunks where path = ?", (path,))
+            batches = list(batched(path_chunks, batch_size))
+            for batch_index, batch in enumerate(batches, start=1):
+                if progress:
+                    print(
+                        (
+                            f"[design-kb] embedding changed path {path} "
+                            f"batch {batch_index}/{len(batches)} chunks={len(batch)}"
+                        ),
+                        file=sys.stderr,
+                        flush=True,
+                    )
+                embeddings = embedder.embed([chunk.content for chunk in batch])
+                insert_chunk_batch(conn, batch, embeddings)
+            upsert_document_state(
+                conn,
+                path_chunks[0].doc,
+                document_hash=target_states[path].document_hash,
+                chunk_count=len(path_chunks),
+                updated_at_unix=updated_at_unix,
+            )
+        chunk_count = int(conn.execute("select count(*) from chunks").fetchone()[0])
+        write_index_metadata(
+            conn,
+            docs_root=docs_root,
+            provider_name=provider_name,
+            model=model,
+            records=records,
+            chunk_count=chunk_count,
+            include_large_raw=include_large_raw,
+            include_priorities=include_priorities,
+            max_chunks=max_chunks,
+            started=started,
+            index_mode="incremental",
+        )
+    return {
+        "db_path": str(db_path),
+        "docs_root": str(docs_root),
+        "provider": provider_name,
+        "model": model,
+        "documents": len(records),
+        "chunks": len(chunks),
+        "db_chunks": chunk_count,
+        "include_large_raw": include_large_raw,
+        "include_priorities": sorted(include_priorities) if include_priorities else "all",
+        "max_chunks": "all",
+        "index_mode": "incremental",
+        "changed_paths": changed_paths,
+        "removed_paths": removed_paths,
+        "unchanged_paths": len(unchanged_paths),
+        "embedded_chunks": len(changed_chunks),
     }
 
 
@@ -793,6 +1181,7 @@ def verify_design_kb(
     if not db_path.exists():
         problems.append("missing_vector_db")
     else:
+        init_db(db_path)
         with sqlite3.connect(db_path) as conn:
             metadata_rows = conn.execute("select key, value from metadata").fetchall()
             metadata = {str(key): str(value) for key, value in metadata_rows}
@@ -806,11 +1195,13 @@ def verify_design_kb(
             chunk_paths = [
                 str(row[0]) for row in conn.execute("select distinct path from chunks").fetchall()
             ]
+            document_state_count = int(conn.execute("select count(*) from documents").fetchone()[0])
         missing_chunk_paths = [path for path in chunk_paths if not (docs_root / path).exists()]
         db_summary.update(
             {
                 "metadata": metadata,
                 "chunk_count": chunk_count,
+                "document_state_count": document_state_count,
                 "priority_counts": priority_counts,
                 "missing_chunk_paths": missing_chunk_paths,
             }
@@ -828,6 +1219,8 @@ def verify_design_kb(
             metadata_chunk_count_value = -1
         if metadata_chunk_count_value != chunk_count:
             problems.append("metadata_chunk_count_mismatch")
+        if document_state_count and document_state_count != len(chunk_paths):
+            problems.append("document_state_count_mismatch")
         if missing_chunk_paths:
             problems.append("db_chunk_paths_missing_from_docs_root")
         if expected_provider and metadata.get("provider") != expected_provider.lower():
@@ -861,11 +1254,16 @@ def query_design_kb(
     owner: str | None = None,
     slice_id: str | None = None,
     capability_id: str | None = None,
+    query_mode: str = "semantic",
 ) -> list[QueryResult]:
     if not db_path.exists():
         raise SystemExit(f"Missing design KB database: {db_path}")
-    embedder = get_embedding_provider(provider=provider, model=model)
-    query_vector = embedder.embed([query])[0]
+    if query_mode not in {"semantic", "lexical"}:
+        raise ValueError("query_mode must be one of: semantic, lexical")
+    query_vector = None
+    if query_mode == "semantic":
+        embedder = get_embedding_provider(provider=provider, model=model)
+        query_vector = embedder.embed([query])[0]
     with sqlite3.connect(db_path) as conn:
         conn.row_factory = sqlite3.Row
         rows = conn.execute("select * from chunks").fetchall()
@@ -879,7 +1277,16 @@ def query_design_kb(
             continue
         if capability_id and capability_id not in capability_refs:
             continue
-        score = cosine_similarity(query_vector, vector_from_json(row["embedding"]))
+        keyword_score = lexical_score(query, row)
+        if query_mode == "lexical":
+            if keyword_score <= 0 and not (owner or slice_id or capability_id):
+                continue
+            score = keyword_score + retrieval_priority_score(row)
+        else:
+            if query_vector is None:
+                raise RuntimeError("internal error: semantic query requires a query vector")
+            semantic_score = cosine_similarity(query_vector, vector_from_json(row["embedding"]))
+            score = semantic_score + keyword_score + retrieval_priority_score(row)
         scored.append((score, row, slice_refs, capability_refs))
     scored.sort(key=lambda item: item[0], reverse=True)
     return [
@@ -915,6 +1322,7 @@ def build_slice_gate_report(
     provider: str,
     model: str,
     top_k: int,
+    query_mode: str = "semantic",
 ) -> dict[str, Any]:
     slice_bound_documents = find_slice_bound_documents(db_path=db_path, slice_id=slice_id)
     if not slice_bound_documents:
@@ -946,19 +1354,44 @@ def build_slice_gate_report(
     boundary_query = f"{slice_id} forbidden outputs final success capability promotion dry-run parser replay evidence boundary"
     checks = {
         "slice_query": query_design_kb(
-            db_path=db_path, query=base_query, provider=provider, model=model, top_k=top_k
+            db_path=db_path,
+            query=base_query,
+            provider=provider,
+            model=model,
+            top_k=top_k,
+            query_mode=query_mode,
         ),
         "tooling_query": query_design_kb(
-            db_path=db_path, query=tooling_query, provider=provider, model=model, top_k=top_k
+            db_path=db_path,
+            query=tooling_query,
+            provider=provider,
+            model=model,
+            top_k=top_k,
+            query_mode=query_mode,
         ),
         "oss_query": query_design_kb(
-            db_path=db_path, query=oss_query, provider=provider, model=model, top_k=top_k
+            db_path=db_path,
+            query=oss_query,
+            provider=provider,
+            model=model,
+            top_k=top_k,
+            query_mode=query_mode,
         ),
         "legacy_query": query_design_kb(
-            db_path=db_path, query=legacy_query, provider=provider, model=model, top_k=top_k
+            db_path=db_path,
+            query=legacy_query,
+            provider=provider,
+            model=model,
+            top_k=top_k,
+            query_mode=query_mode,
         ),
         "boundary_query": query_design_kb(
-            db_path=db_path, query=boundary_query, provider=provider, model=model, top_k=top_k
+            db_path=db_path,
+            query=boundary_query,
+            provider=provider,
+            model=model,
+            top_k=top_k,
+            query_mode=query_mode,
         ),
     }
     must_read = dedupe_paths(
@@ -967,6 +1400,7 @@ def build_slice_gate_report(
     return {
         "slice_id": slice_id,
         "status": "retrieval_gate_ready" if must_read else "retrieval_gate_empty",
+        "query_mode": query_mode,
         "slice_bound_documents": slice_bound_documents,
         "must_read": must_read,
         "search_checks": {
@@ -1088,6 +1522,7 @@ def main(argv: list[str] | None = None) -> int:
         ),
     )
     refresh_parser.add_argument("--batch-size", type=int, default=16)
+    refresh_parser.add_argument("--full-rebuild", action="store_true")
 
     verify_parser = subparsers.add_parser(
         "verify", help="Verify DOC_INDEX paths and SQLite index health."
@@ -1103,6 +1538,7 @@ def main(argv: list[str] | None = None) -> int:
     query_parser.add_argument("--owner")
     query_parser.add_argument("--slice-id")
     query_parser.add_argument("--capability-id")
+    query_parser.add_argument("--query-mode", choices=("semantic", "lexical"), default="semantic")
     query_parser.add_argument("--json", action="store_true")
 
     gate_parser = subparsers.add_parser(
@@ -1136,7 +1572,8 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if args.command == "refresh":
         doc_index_summary = refresh_doc_index(docs_root=args.docs_root)
-        index_summary = index_design_tree(
+        indexer = index_design_tree if args.full_rebuild else incremental_index_design_tree
+        index_summary = indexer(
             docs_root=args.docs_root,
             db_path=args.db,
             provider=args.provider,
@@ -1170,6 +1607,7 @@ def main(argv: list[str] | None = None) -> int:
             owner=args.owner,
             slice_id=args.slice_id,
             capability_id=args.capability_id,
+            query_mode=args.query_mode,
         )
         if args.json:
             print(

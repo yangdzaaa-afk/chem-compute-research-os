@@ -542,3 +542,12 @@
 - Validation: targeted design KB tests, real desktop `refresh`, `verify`, and query checks, and repository contract verification are recorded in TEST_EVIDENCE.
 - Follow-up: after any future edit under `D:\SYSTEM\Desktop\ChemCompute_终态设计文档树`, run `uv run python tools\design_kb.py refresh --docs-root "D:\SYSTEM\Desktop\ChemCompute_终态设计文档树" --db "D:\SYSTEM\Desktop\ChemCompute_终态设计文档树\.kb\design_kb.sqlite" --provider siliconflow --model "Qwen/Qwen3-VL-Embedding-8B"`, then verify and query the changed concept.
 - Process delta: slow point: document-tree edits required remembering separate DOC_INDEX and SQLite rebuild steps; repeated work: checking whether new docs were indexed; reusable automation: `design_kb.py refresh` plus stale-path detection in `verify`/`index`; proposed rule/script change: document-tree maintenance rules now require refresh + verify + query before declaring design updates complete; apply now: yes.
+
+## TASK-0059 / TASK-0061 / TASK-C2 Fast-start cleanup
+
+- Status: completed
+- Operator: assistant
+- Summary: Repaired the `chem-design-kb` MCP query path so default MCP retrieval uses local lexical ranking instead of blocking on online embeddings, kept explicit semantic mode available, added regression coverage, and refreshed the installed Codex MCP runtime copy. Tightened execution guidance for fast development by adding `L0`/`L1`/`L2`/`L3` protocol levels, making design-KB retrieval the context-budget control for capability slices, making MCP expansion slice-driven instead of a standalone perfection goal, and registering the C2 research-decision chain as the next mainline implementation queue.
+- Real compute: no scientific compute, SSH, SLURM, queue, database, or object-store action. External side effect was SiliconFlow embedding API usage to incrementally refresh the desktop developer KB after editing `ChemCompute_全程序落地超级执行清单.md`.
+- Validation: focused design KB tests, MCP query regression test, ruff, repository contract verification, real installed-wrapper `chem-design-kb` JSON-RPC smoke, real desktop KB refresh/verify/query, and pre-commit are recorded in `TEST_EVIDENCE.md`.
+- Follow-up: start product implementation with `TASK-C2-001` unless a higher-priority `L1_repair` is required. For future work, auto-commit verified changes to keep the worktree clean; push when the user asks for clean sync or when the task closeout requires remote synchronization.

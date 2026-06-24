@@ -21,10 +21,12 @@ This file is the repository navigation entry point. Use it to choose the smalles
 
 1. Read `AGENTS.md`.
 2. Read this file.
-3. Find the matching task route below.
-4. Read only the listed required documents, then add package-level `AGENTS.md`, relevant ADRs, and relevant registries.
-5. If the task has an entry in `docs/execution/TASK_REGISTRY.md`, follow that entry's required reading pack over any generic route here.
-6. If the task changes code, inspect internal abstractions before adding new ones.
+3. Classify the work as `L0_trivial`, `L1_repair`, `L2_capability_slice`, or `L3_real_compute_or_infra` using `docs/03_CODEX_EXECUTION_PROTOCOL.md`.
+4. For `L2_capability_slice` and `L3_real_compute_or_infra`, query the development-only design KB first through `chem-design-kb` MCP or `tools/design_kb.py`; use returned pointers to select exact design-tree documents instead of loading the whole tree.
+5. Find the matching task route below.
+6. Read only the listed required documents, then add package-level `AGENTS.md`, relevant ADRs, and relevant registries.
+7. If the task has an entry in `docs/execution/TASK_REGISTRY.md`, follow that entry's required reading pack over any generic route here.
+8. If the task changes code, inspect internal abstractions before adding new ones.
 
 ## System Map
 
@@ -32,6 +34,7 @@ This file is the repository navigation entry point. Use it to choose the smalles
 User / Codex / API
   -> chem_compute_cli
       -> chem_compute_campaign
+          -> ResearchDecisionPackage
           -> chem_compute_core.workflow
           -> chem_compute_core.plugin_registry
           -> chem_compute_vasp
@@ -55,12 +58,15 @@ Engine plugins
   -> events only through Provenance/EventBus
 ```
 
+The desktop design tree, `DOC_INDEX.yaml`, `.kb` vector index, and `chem-design-kb` MCP are development-time navigation aids only. They are required for Codex development context retrieval, but they are not product runtime dependencies and must not be imported or required by production packages. MCP tools are expanded when a capability slice needs them; MCP completeness is not a product capability promotion criterion by itself.
+
 ## Task Routes
 
 | Task type | Required reading pack | Optional follow-up |
 |---|---|---|
 | Repository governance, execution process, or documentation routing | `docs/00_PROJECT_CHARTER.md`; `docs/02_ARCHITECTURE_INVARIANTS.md`; `docs/03_CODEX_EXECUTION_PROTOCOL.md`; `docs/execution/README.md`; `docs/execution/TASK_REGISTRY.md` | `docs/adr/`; `docs/templates/` |
 | Core shared contracts or common infrastructure | `docs/01_TARGET_ARCHITECTURE.md`; `docs/02_ARCHITECTURE_INVARIANTS.md`; `docs/04_PACKAGE_BOUNDARIES.md`; `docs/execution/COMPONENT_REGISTRY.md`; `docs/execution/INTERFACE_REGISTRY.md` | `docs/05_DOMAIN_MODEL.md`; relevant schemas |
+| Research decision, candidate route, method/modeling/parameter selection, or Mission-to-TaskGraph compilation | `docs/04_PACKAGE_BOUNDARIES.md`; `docs/07_WORKFLOW_DAG_CONTRACT.md`; `docs/11_SCIENTIFIC_WORKFLOW_CONTRACT.md`; `docs/12_VALIDATION_AND_GATE_CONTRACT.md`; `D:\SYSTEM\Desktop\ChemCompute_终态设计文档树\01_总系统\07_科研决策核心对象字段字典.md`; `D:\SYSTEM\Desktop\ChemCompute_终态设计文档树\02_控制与编排\10_科研调研_方案生成_方法参数决策层.md`; `D:\SYSTEM\Desktop\ChemCompute_终态设计文档树\02_控制与编排\11_候选科研路线生成_评分_选择规则.md`; `D:\SYSTEM\Desktop\ChemCompute_终态设计文档树\08_实施规格\IMPLEMENTATION_QUEUE.yaml`; `D:\SYSTEM\Desktop\ChemCompute_终态设计文档树\08_实施规格\07_ACCEPTANCE_TEST_MATRIX.yaml` | `docs/execution/CAPABILITY_REGISTRY.md`; `docs/23_OPEN_SOURCE_REUSE_POLICY.md` |
 | Engine plugin work for VASP, Gaussian, MD, or ML | `docs/02_ARCHITECTURE_INVARIANTS.md`; `docs/04_PACKAGE_BOUNDARIES.md`; `docs/06_ENGINE_PLUGIN_CONTRACT.md`; `docs/11_SCIENTIFIC_WORKFLOW_CONTRACT.md`; `docs/12_VALIDATION_AND_GATE_CONTRACT.md` | package `AGENTS.md`; engine ADRs |
 | Campaign, workflow DAG, active learning, or cross-engine orchestration | `docs/04_PACKAGE_BOUNDARIES.md`; `docs/07_WORKFLOW_DAG_CONTRACT.md`; `docs/11_SCIENTIFIC_WORKFLOW_CONTRACT.md`; `docs/execution/COMPONENT_REGISTRY.md` | `docs/15_TEST_AND_EVIDENCE_CONTRACT.md` |
 | Artifact, provenance, evidence, claim release, or self-repair governance | `docs/02_ARCHITECTURE_INVARIANTS.md`; `docs/08_ARTIFACT_PROVENANCE_CONTRACT.md`; `docs/12_VALIDATION_AND_GATE_CONTRACT.md`; `docs/15_TEST_AND_EVIDENCE_CONTRACT.md`; `docs/adr/ADR-0012-scientific-evidence-and-repair-governance.md` | governance schemas |
@@ -90,6 +96,8 @@ engine -> another engine package
 engine -> CLI business logic
 engine -> scripts/tools
 campaign -> raw VASP/Gaussian/MD command construction
+mission/user prompt/CLI/Web/MCP -> executable TaskGraph or final domain input without ResearchDecisionPackage
+production runtime -> desktop design tree / .kb vector index / Codex MCP registration
 knowledge -> unregistered raw files
 CLI -> direct scientific computation
 ```

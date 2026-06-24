@@ -49,8 +49,10 @@ Historical task status is not enough to determine readiness. Each future ready o
 ## Execution Rules
 
 - Each implementation task must have exactly one registry row before or during execution.
-- Each ready task must include a required reading pack.
-- Each ready or active task must have a Task Readiness Report or equivalent task note with dependency gate, closure gate, mock debt gate, mainline eligibility, and allowed action mode.
+- Use the protocol level from `docs/03_CODEX_EXECUTION_PROTOCOL.md`: `L0_trivial`, `L1_repair`, `L2_capability_slice`, or `L3_real_compute_or_infra`.
+- Each `L2_capability_slice` or `L3_real_compute_or_infra` ready task must include a required reading pack.
+- Each `L2_capability_slice` or `L3_real_compute_or_infra` ready or active task must have a Task Readiness Report or equivalent task note with dependency gate, closure gate, mock debt gate, mainline eligibility, and allowed action mode.
+- `L1_repair` tasks may use a concise task note and focused validation when they do not change public contracts, capability maturity, scientific defaults, or real infrastructure.
 - The required reading pack should be the smallest sufficient set; do not default to reading every architecture document.
 - Long-lived architecture decisions go to ADRs, not this registry.
 - Current status belongs here, not in chat logs or scattered documents.
@@ -64,6 +66,9 @@ Historical task status is not enough to determine readiness. Each future ready o
 - A valid capability task should have a concrete fixture/replay/dry-run/mock/authorized-compute acceptance path, an internal object or adapter output, an evidence/provenance/gate/CLI/API observable result, and narrow validation.
 - For task creation, keep required reading packs compressed to the architecture route plus only necessary docs, ADRs, registries, and package `AGENTS.md` files.
 - Inner-loop validation should start with touched tests, affected package tests, and repo verifier. Full `uv run pytest` and `uv run pre-commit run --all-files` are required for commit readiness when the task row says so, at batch close, or for public/cross-package contract changes.
+- Query `chem-design-kb` before broad manual document reading and then read only the original source documents returned by the gate/query.
+- Do not select MCP-completeness work as mainline unless the current capability slice requires that MCP tool for retrieval, tool invocation, verification, or authorized operation.
+- Do not select UI/API/report projection ahead of the research-decision chain, authoritative state, TaskGraph compilation, authorization, artifact/provenance, evidence, and repair reentry gates.
 
 ## Implementation Phases
 
@@ -139,6 +144,12 @@ Capability maturity and downstream usability are tracked in `docs/execution/CAPA
 | TASK-0059 | Add local design KB vector indexer and slice retrieval gate | assistant | completed | P1 | developer-tooling, knowledge-ops, execution-system | live embedding API call only; no scientific compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, OSS_REUSE_LEDGER, COMPONENT_REGISTRY, INTERFACE_REGISTRY, DECISION_LOG, RISK_REGISTER | Completed in `INIT-0062`; local SQLite/SiliconFlow design KB index and slice pre-development retrieval gate now return must-read originals, local tool audit hits, OSS/legacy context, and evidence-boundary reminders before implementation. |
 | TASK-0060 | Add project-owned MCP servers for design KB, legacy reuse, and local runtime | assistant | completed | P1 | developer-tooling, mcp-integration, execution-system | local MCP stdio registration and local process smoke only; no scientific compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, OSS_REUSE_LEDGER, COMPONENT_REGISTRY, INTERFACE_REGISTRY, DECISION_LOG, RISK_REGISTER | Completed in `INIT-0063`; project-owned MCP server source, wrappers, installer, tests, install docs, installed local Codex runtime copy, and local Codex `config.toml` registrations now expose design KB, legacy reuse, and local runtime tools. |
 | TASK-0061 | Add project-owned MCP servers for WSL runtime, remote cluster, remote transfer, and VASPKIT/VTST | assistant | completed | P1 | developer-tooling, mcp-integration, remote-ops, vasp-tooling | local MCP stdio registration and non-compute protocol/profile smoke only; installed tools can perform SSH/transfer/tool actions when explicitly called | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER, EXTERNAL_DEPENDENCY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, DECISION_LOG, RISK_REGISTER | Completed in `INIT-0064`; second-wave project MCP servers now expose direct WSL command/Python/wrapper calls, SSH/module/scheduler/log calls, scp/sftp/rsync/rclone/checksum/pack transfer calls, and VASPKIT/VTST WSL/remote/local-wrapper calls, with installed local Codex registrations for all seven project MCP servers. |
+| TASK-C2-001 | Implement ResearchQuestion intake gate | assistant | ready | C2 | research-decision, campaign, workflow-planning | no | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY | First C2 gate: Mission must produce `ResearchQuestion` or clarification block before any executable TaskGraph or domain final input. |
+| TASK-C2-002 | Implement ResearchContextPackage source/tool evidence gate | assistant | candidate | C2 | research-decision, literature, legacy-reuse, tool-audit | no live provider by default; live metadata smoke only when task authorizes it | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, CAPABILITY_REGISTRY, SOURCE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER | Builds decision evidence context from source quality, tool audit, OSS docs, and legacy anchors; parameter evidence gaps must block silent defaults. |
+| TASK-C2-003 | Implement CandidateWorkflowSet generation | assistant | candidate | C2 | research-decision, campaign, cross-engine-planning | no | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY | Generates multiple scientific route candidates; single fixed template is forbidden except explicit manual reproduction mode. |
+| TASK-C2-004 | Implement WorkflowScoreMatrix and selected/rejected route rationale | assistant | candidate | C2 | research-decision, campaign, policy-gates | no | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY | Scores candidates over scientific fit, evidence, cost, setup/execution risk, recovery, capability, source support, and user constraints. |
+| TASK-C2-005 | Implement MethodDecision ModelingDecision ParameterDecisionSet | assistant | candidate | C2 | research-decision, method-selection, parameter-policy | no | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, CAPABILITY_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER | Produces method/modeling/parameter decisions with per-parameter source refs; missing source blocks real execution. |
+| TASK-C2-006 | Compile ResearchDecisionPackage to CampaignSpec and TaskGraph | assistant | candidate | C2 | research-decision, campaign, workflow-dag | no real compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY | TaskGraph executable nodes must carry research/method/modeling/parameter decision refs; Mission/direct template to executable node is forbidden. |
 
 ## Completed Baseline
 
@@ -663,6 +674,153 @@ Verification:
 Risk gate:
 
 - Stop if the slice requires real compute, SSH, SLURM, live provider calls, plugin renderer calls, runner submission, database/object-store/vector-store writes, queue consumers, accepted/external scientific claim eligibility, a duplicated schema/workflow engine, direct engine imports in CLI, production imports from legacy/tools/tests/examples, or hard-coded secrets/hosts/accounts.
+
+### TASK-C2-001 Implement ResearchQuestion intake gate
+
+- `AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/03_CODEX_EXECUTION_PROTOCOL.md`
+- `docs/04_PACKAGE_BOUNDARIES.md`
+- `docs/07_WORKFLOW_DAG_CONTRACT.md`
+- `docs/11_SCIENTIFIC_WORKFLOW_CONTRACT.md`
+- `docs/execution/CAPABILITY_REGISTRY.md`
+- `D:\SYSTEM\Desktop\ChemCompute_终态设计文档树\01_总系统\07_科研决策核心对象字段字典.md`
+- `D:\SYSTEM\Desktop\ChemCompute_终态设计文档树\02_控制与编排\10_科研调研_方案生成_方法参数决策层.md`
+- `D:\SYSTEM\Desktop\ChemCompute_终态设计文档树\08_实施规格\02_PYDANTIC_MODEL_MANIFEST.md`
+- `D:\SYSTEM\Desktop\ChemCompute_终态设计文档树\08_实施规格\02B_MODEL_FIELD_SPEC.yaml`
+- `D:\SYSTEM\Desktop\ChemCompute_终态设计文档树\08_实施规格\07_ACCEPTANCE_TEST_MATRIX.yaml`
+- `D:\SYSTEM\Desktop\ChemCompute_终态设计文档树\08_实施规格\IMPLEMENTATION_QUEUE.yaml`
+
+Completion standard:
+
+- `ResearchQuestion` runtime/Pydantic model and `build_research_question_from_mission` exist under campaign ownership.
+- User goal fixtures cover adsorption, diffusion, thermochemistry, defect stability, ML screening, and ambiguity.
+- Ambiguous tasks produce clarification/blocked output and cannot compile a TaskGraph.
+- No VASP/Gaussian/MD/ML final input, runner handle, or accepted claim is produced.
+
+Verification:
+
+- `uv run pytest packages/chem_compute_campaign/tests/test_research_decision.py -q`
+- `uv run python tools/verify_repo_contracts.py`
+
+Risk gate:
+
+- Stop if implementation maps raw user text directly to executable TaskGraph, engine task, final input, remote command, or claim.
+
+### TASK-C2-002 Implement ResearchContextPackage source/tool evidence gate
+
+- Required reading from TASK-C2-001.
+- `docs/10_KNOWLEDGE_OS_CONTRACT.md`
+- `docs/19_EXTERNAL_REFERENCE_SOURCES.md`
+- `docs/22_LEGACY_TOOL_REUSE_POLICY.md`
+- `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+- `D:\SYSTEM\Desktop\ChemCompute_终态设计文档树\04_共性子程序\11_任务驱动调研检索完整任务链.md`
+- `D:\SYSTEM\Desktop\ChemCompute_终态设计文档树\06_治理与参考\18_本机远端工具能力底图_2026-06-22.md`
+
+Completion standard:
+
+- `ResearchContextPackage` separates background evidence, method evidence, parameter evidence, conflicting evidence, legacy refs, and tool availability refs.
+- Review/editorial/news/background-only sources cannot support parameter decisions.
+- Missing method/parameter evidence produces an explicit gap or blocked decision, not silent defaults.
+- Tool audit and MCP/tool smoke can establish availability only, not route or parameter correctness.
+
+Verification:
+
+- `uv run pytest packages/chem_compute_campaign/tests/test_research_decision.py -q`
+- `uv run python tools/verify_repo_contracts.py`
+
+Risk gate:
+
+- Stop if literature metadata, tool availability, old project template, or model prediction is treated as final parameter authority.
+
+### TASK-C2-003 Implement CandidateWorkflowSet generation
+
+- Required reading from TASK-C2-001.
+- `D:\SYSTEM\Desktop\ChemCompute_终态设计文档树\02_控制与编排\11_候选科研路线生成_评分_选择规则.md`
+- `D:\SYSTEM\Desktop\ChemCompute_终态设计文档树\05_领域子程序\VASP子程序\00_VASP子程序总设计.md`
+- `D:\SYSTEM\Desktop\ChemCompute_终态设计文档树\05_领域子程序\Gaussian子程序\00_Gaussian子程序总设计.md`
+- `D:\SYSTEM\Desktop\ChemCompute_终态设计文档树\05_领域子程序\MD子程序\00_MD子程序总设计.md`
+- `D:\SYSTEM\Desktop\ChemCompute_终态设计文档树\05_领域子程序\ML子程序\00_ML子程序总设计.md`
+
+Completion standard:
+
+- `generate_candidate_workflows` emits multiple candidate routes with modeling assumptions, method candidates, parameter candidates, required capabilities, required authorizations, expected artifacts, expected evidence level, and rejection/selection rationale placeholders.
+- Adsorption, diffusion, and thermochemistry fixtures each produce at least three plausible routes.
+- Single fixed-template output is rejected unless `manual_reproduction_mode` is explicit.
+
+Verification:
+
+- `uv run pytest packages/chem_compute_campaign/tests/test_research_decision.py -q`
+- `uv run python tools/verify_repo_contracts.py`
+
+Risk gate:
+
+- Stop if a domain-specific template becomes the only route for normal automatic research tasks.
+
+### TASK-C2-004 Implement WorkflowScoreMatrix and selected/rejected route rationale
+
+- Required reading from TASK-C2-003.
+
+Completion standard:
+
+- `score_candidate_workflows` covers scientific_fit, evidence_strength, compute_cost, setup_risk, execution_risk, recovery_ease, available_capability, source_support, and user_constraint_fit.
+- `select_candidate_workflow` returns selected and rejected rationale.
+- High-cost or scientific-scope-conflicting routes set `human_review_required` instead of auto-executing.
+
+Verification:
+
+- `uv run pytest packages/chem_compute_campaign/tests/test_research_decision.py -q`
+- `uv run python tools/verify_repo_contracts.py`
+
+Risk gate:
+
+- Stop if score or rank is treated as scientific conclusion, approval, or execution success.
+
+### TASK-C2-005 Implement MethodDecision ModelingDecision ParameterDecisionSet
+
+- Required reading from TASK-C2-004.
+- `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+- Domain design docs for the affected VASP/Gaussian/MD/ML path.
+
+Completion standard:
+
+- `select_method_and_parameters` returns method, modeling, and parameter decisions with source refs for every execution-relevant parameter.
+- Missing source refs block real execution and final input compilation.
+- ML prediction can only propose downstream validation nodes, never replace VASP/Gaussian/MD validation.
+- Mature libraries and official tools are used or adapter-planned for commodity parameter/input semantics before from-scratch logic.
+
+Verification:
+
+- `uv run pytest packages/chem_compute_campaign/tests/test_research_decision.py -q`
+- `uv run python tools/verify_repo_contracts.py`
+
+Risk gate:
+
+- Stop if defaults are silently accepted without source/rule/manual provenance, or if domain code starts owning route/parameter decisions.
+
+### TASK-C2-006 Compile ResearchDecisionPackage to CampaignSpec and TaskGraph
+
+- Required reading from TASK-C2-005.
+- `docs/07_WORKFLOW_DAG_CONTRACT.md`
+- `docs/08_ARTIFACT_PROVENANCE_CONTRACT.md`
+- `docs/12_VALIDATION_AND_GATE_CONTRACT.md`
+- `docs/14_REAL_COMPUTE_AUTHORIZATION.md`
+
+Completion standard:
+
+- `ResearchDecisionPackage` is required before compiling executable TaskGraph nodes.
+- `compile_campaign_spec_from_research_decision` and `compile_task_graph_from_research_decision` attach research, method, modeling, parameter, approval, preflight, artifact/evidence, and qualification refs to domain nodes.
+- Tests prove Mission/direct template to executable TaskGraph fails.
+- Domain final input compile tasks cannot consume only raw Mission, CLI spec, web form, MCP output, or fixed template.
+
+Verification:
+
+- `uv run pytest packages/chem_compute_campaign/tests/test_research_decision.py -q`
+- `uv run python tools/verify_repo_contracts.py`
+
+Risk gate:
+
+- Stop if TaskGraph compilation can bypass `ResearchDecisionPackage`, or if compiled nodes imply real compute, accepted claim, or capability promotion.
 
 ### TASK-0058 Author end-state Research OS design documentation tree from current repo, legacy systems, and OSS references
 

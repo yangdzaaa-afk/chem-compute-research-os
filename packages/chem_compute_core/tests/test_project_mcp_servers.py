@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import sqlite3
 import subprocess
 import sys
 from pathlib import Path
@@ -67,6 +68,61 @@ def start_mcp_server(server: str) -> subprocess.Popen[bytes]:
     )
 
 
+def write_minimal_design_kb_db(tmp_path: Path) -> Path:
+    db_path = tmp_path / "design_kb.sqlite"
+    with sqlite3.connect(db_path) as conn:
+        conn.execute(
+            """
+            create table chunks (
+              chunk_id text primary key,
+              doc_id text not null,
+              path text not null,
+              title text not null,
+              heading_path text not null,
+              layer text not null,
+              owner text not null,
+              capability_refs text not null,
+              slice_refs text not null,
+              keywords text not null,
+              chunk_priority text not null,
+              update_policy text not null,
+              content text not null,
+              content_sha256 text not null,
+              token_estimate integer not null,
+              embedding text not null
+            )
+            """
+        )
+        conn.execute(
+            """
+            insert into chunks (
+              chunk_id, doc_id, path, title, heading_path, layer, owner,
+              capability_refs, slice_refs, keywords, chunk_priority, update_policy,
+              content, content_sha256, token_estimate, embedding
+            ) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                "doc.super-list::0001",
+                "doc.super-list",
+                "ChemCompute_全程序落地超级执行清单.md",
+                "ChemCompute 全程序落地超级执行清单",
+                "阶段 C2",
+                "root",
+                "cross_package",
+                json.dumps(["capability.research_decision_package"]),
+                json.dumps(["SLICE-CAMPAIGN-001"]),
+                json.dumps(["ResearchDecisionPackage", "开工顺序", "C2"]),
+                "P0",
+                "test",
+                "阶段 C2 ResearchDecisionPackage 每次任务前 执行规范 开工顺序",
+                "sha256-test",
+                32,
+                "[]",
+            ),
+        )
+    return db_path
+
+
 def test_design_kb_mcp_lists_expected_tools() -> None:
     process = start_mcp_server("design-kb")
     try:
@@ -102,6 +158,36 @@ def test_design_kb_mcp_supports_official_sdk_json_line_stdio_framing() -> None:
         tool_names = {tool["name"] for tool in response["result"]["tools"]}
 
         assert "design_kb_query" in tool_names
+    finally:
+        process.kill()
+
+
+def test_design_kb_mcp_query_defaults_to_fast_local_mode(tmp_path: Path) -> None:
+    db_path = write_minimal_design_kb_db(tmp_path)
+    process = start_mcp_server("design-kb")
+    try:
+        initialize_mcp(process)
+        response = mcp_request(
+            process,
+            {
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "tools/call",
+                "params": {
+                    "name": "design_kb_query",
+                    "arguments": {
+                        "query": "ChemCompute 全程序落地超级执行清单 开工顺序 C2 ResearchDecisionPackage",
+                        "top_k": 3,
+                        "db": str(db_path),
+                    },
+                },
+            },
+        )
+        payload = json.loads(response["result"]["content"][0]["text"])
+
+        assert payload["status"] == "ok"
+        assert payload["query_mode"] == "lexical"
+        assert payload["results"]
     finally:
         process.kill()
 

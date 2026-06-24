@@ -208,6 +208,135 @@ def test_offline_index_query_and_slice_gate(tmp_path: Path) -> None:
     assert gate["boundaries"]["not_capability_promotion"] is True
 
 
+def test_incremental_refresh_embeds_only_changed_documents(tmp_path: Path) -> None:
+    design_kb = load_design_kb()
+    docs = write_doc_tree(tmp_path)
+    db_path = tmp_path / "design_kb.sqlite"
+    include_priorities = {"P0", "P1", "P2", "P2_raw"}
+
+    full = design_kb.index_design_tree(
+        docs_root=docs,
+        db_path=db_path,
+        provider="offline",
+        model="offline-test",
+        include_large_raw=False,
+        include_priorities=include_priorities,
+        progress=False,
+    )
+    assert full["chunks"] > 0
+
+    unchanged = design_kb.incremental_index_design_tree(
+        docs_root=docs,
+        db_path=db_path,
+        provider="offline",
+        model="offline-test",
+        include_large_raw=False,
+        include_priorities=include_priorities,
+        progress=False,
+    )
+
+    assert unchanged["index_mode"] == "incremental"
+    assert unchanged["changed_paths"] == []
+    assert unchanged["removed_paths"] == []
+    assert unchanged["embedded_chunks"] == 0
+
+    target = docs / "06_治理与参考" / "18_本机远端工具能力底图_2026-06-22.md"
+    target.write_text(
+        target.read_text(encoding="utf-8") + "\n增量刷新只应重算这个文件。\n",
+        encoding="utf-8",
+    )
+
+    changed = design_kb.incremental_index_design_tree(
+        docs_root=docs,
+        db_path=db_path,
+        provider="offline",
+        model="offline-test",
+        include_large_raw=False,
+        include_priorities=include_priorities,
+        progress=False,
+    )
+
+    assert changed["changed_paths"] == ["06_治理与参考/18_本机远端工具能力底图_2026-06-22.md"]
+    assert changed["removed_paths"] == []
+    assert changed["embedded_chunks"] >= 1
+    assert changed["embedded_chunks"] < full["chunks"]
+    assert changed["db_chunks"] >= full["chunks"]
+
+
+def test_incremental_refresh_without_changes_does_not_call_embedding_provider(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    design_kb = load_design_kb()
+    docs = write_doc_tree(tmp_path)
+    db_path = tmp_path / "design_kb.sqlite"
+    include_priorities = {"P0", "P1", "P2", "P2_raw"}
+
+    design_kb.index_design_tree(
+        docs_root=docs,
+        db_path=db_path,
+        provider="offline",
+        model="offline-test",
+        include_large_raw=False,
+        include_priorities=include_priorities,
+        progress=False,
+    )
+
+    def fail_if_called(*args: object, **kwargs: object) -> object:
+        raise AssertionError("unchanged incremental refresh should not call embedding provider")
+
+    monkeypatch.setattr(design_kb, "get_embedding_provider", fail_if_called)
+
+    unchanged = design_kb.incremental_index_design_tree(
+        docs_root=docs,
+        db_path=db_path,
+        provider="offline",
+        model="offline-test",
+        include_large_raw=False,
+        include_priorities=include_priorities,
+        progress=False,
+    )
+
+    assert unchanged["changed_paths"] == []
+    assert unchanged["embedded_chunks"] == 0
+
+
+def test_lexical_query_does_not_call_embedding_provider(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    design_kb = load_design_kb()
+    docs = write_doc_tree(tmp_path)
+    db_path = tmp_path / "design_kb.sqlite"
+
+    design_kb.index_design_tree(
+        docs_root=docs,
+        db_path=db_path,
+        provider="offline",
+        model="offline-test",
+        include_large_raw=False,
+        include_priorities={"P0", "P1", "P2", "P2_raw"},
+        progress=False,
+    )
+
+    def fail_if_called(*args: object, **kwargs: object) -> object:
+        raise AssertionError("lexical query should not call embedding provider")
+
+    monkeypatch.setattr(design_kb, "get_embedding_provider", fail_if_called)
+
+    results = design_kb.query_design_kb(
+        db_path=db_path,
+        query="VASP yzw-cluster module load",
+        provider="siliconflow",
+        model="Qwen/Qwen3-VL-Embedding-8B",
+        top_k=3,
+        query_mode="lexical",
+    )
+
+    assert results
+    assert any("cluster-yzw-audit.txt" in result.path for result in results)
+
+
 def test_index_fails_when_doc_index_path_is_missing(tmp_path: Path) -> None:
     design_kb = load_design_kb()
     docs = write_doc_tree(tmp_path)

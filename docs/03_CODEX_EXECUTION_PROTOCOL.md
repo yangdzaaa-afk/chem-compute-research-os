@@ -20,19 +20,32 @@ Codex must be able to work across a very large project without losing architectu
 
 ## Start-of-task Protocol
 
-For every substantial task, Codex must:
+Use the lightest protocol level that still protects architecture, evidence, and real-compute safety:
+
+| Level | Applies to | Required startup | Required closeout |
+|---|---|---|---|
+| `L0_trivial` | Typo, comment, formatting, prompt-only answer, or read-only investigation | `git status --short`; relevant file read | State no code change, or run only the directly relevant check |
+| `L1_repair` | Focused bug fix, test fix, MCP wrapper repair, fixture repair, or local developer-tool repair that does not change product contracts | `git status --short`; `AGENTS.md`; exact affected files/tests; design KB only if design intent is unclear | Focused tests plus repo contract when code changes; no new task row unless no existing row covers it |
+| `L2_capability_slice` | New or changed product capability, public interface, package contract, parser/renderer/provider/runner/campaign/knowledge behavior, or MCP tool with product-development impact | Full substantial-task protocol below | Narrow validation, required ledgers, and registry updates only for touched areas |
+| `L3_real_compute_or_infra` | SSH/SLURM, real VASP/Gaussian/MD/ML, queue consumers, database/object-store/vector-store writes, credentials, or shared infrastructure | Full protocol plus real-compute authorization pack | Authorization/run registry, artifact/provenance/evidence refs, focused validation, and cleanup/rollback status |
+
+Do not escalate a task to a heavier level just to satisfy process. Do escalate immediately if a supposedly small task changes public contracts, cross-package boundaries, capability maturity, scientific defaults, real infrastructure, or authorization behavior.
+
+For every `L2_capability_slice` or `L3_real_compute_or_infra` task, Codex must:
 
 1. Read `AGENTS.md`.
 2. Read `docs/ARCHITECTURE_MAP.md`.
-3. Find or create the task row in `docs/execution/TASK_REGISTRY.md`.
-4. Read the task row and its required reading pack.
-5. Read relevant package-level `AGENTS.md`.
-6. Read relevant ADRs and registries named by the task row or route.
-7. Search existing internal abstractions before adding new ones.
-8. Determine whether legacy code, open-source reuse, provider/source governance, or real compute rules apply.
-9. Identify required ledger updates before editing.
+3. Query the development-only design KB through `chem-design-kb` MCP or `tools/design_kb.py` before broad manual reading; use returned document pointers to minimize token use and avoid missing current design constraints.
+4. Find or create the task row in `docs/execution/TASK_REGISTRY.md`.
+5. Read the task row and its required reading pack.
+6. Read relevant package-level `AGENTS.md`.
+7. Read relevant ADRs and registries named by the task row or route.
+8. Search existing internal abstractions before adding new ones.
+9. Determine whether legacy code, open-source reuse, provider/source governance, or real compute rules apply.
+10. Identify required ledger updates before editing.
+11. If the task can generate a TaskGraph executable node, final VASP/Gaussian/MD/ML input, real execution path, or scientific route/parameter decision, verify that the path goes through `ResearchDecisionPackage`; if not, stop and do the C2 research-decision task first.
 
-Do not default to reading every architecture document. The task registry's required reading pack is the primary context budget control.
+Do not default to reading every architecture document. The design KB retrieval result plus the task registry's required reading pack are the primary context budget controls. Developer-local design KB and MCP results are navigation aids; after they point to relevant documents, read the original source documents before changing product behavior.
 
 ## Task Registration Rules
 
@@ -59,7 +72,17 @@ Use the status model from `TASK_REGISTRY.md`. Do not invent new status values in
 
 ## Task Admission Protocol
 
-Codex must not jump directly from a task title to implementation. Before any non-trivial code or contract change, complete a Task Readiness Report and record the result in the task row or linked template.
+Codex must not jump directly from a task title to implementation. For `L2_capability_slice` and `L3_real_compute_or_infra`, complete a Task Readiness Report or concise readiness note and record the result in the task row or linked template. For `L1_repair`, a short dependency/closure statement in the final report is enough unless the repair changes capability maturity or public contracts.
+
+### 0. Research Decision Gate
+
+Chem Compute is an automatic research decision program, not a template runner. Before any implementation that can affect route selection, method selection, modeling assumptions, parameter selection, TaskGraph executable nodes, final domain input compilation, or real VASP/Gaussian/MD/ML execution, Codex must prove one of these is true:
+
+- the task implements one of the C2 research-decision capabilities;
+- the task consumes `ResearchDecisionPackage`, `MethodDecision`, `ModelingDecision`, and `ParameterDecisionSet` refs;
+- the task is explicitly `manual_reproduction_mode`, with user-supplied parameter refs, parameter source refs, qualification ceiling, and forbidden auto-upgrade fields.
+
+If none is true, the task is not `implementation_allowed`. MCP tools, parser replay, dry-run previews, model predictions, literature metadata, CLI specs, web forms, or fixed engine templates cannot replace this gate.
 
 ### 1. Task Readiness Report
 
@@ -183,17 +206,27 @@ Promotion is stricter than task completion and must be tracked in `docs/executio
 - Never add production imports from `tools`, `examples`, `docs`, `scratch`, or legacy repositories.
 - Reuse mature open-source implementations when they are licensed, maintained, scientifically appropriate, and compatible with the target architecture.
 - Prefer dependency, optional dependency, adapter, or behavior-reference reuse over from-scratch implementation.
+- Do not hand-write commodity structure conversion, VASP/Gaussian parsing, MD trajectory analysis, ML tracking/snapshot/HPO, literature metadata retrieval, notebook/report rendering, vector indexing, or durable workflow infrastructure unless the OSS reuse ledger records why mature libraries or official tools were rejected.
+- Treat the design document tree, `DOC_INDEX.yaml`, `.kb` vector database, and `chem-design-kb` MCP as development-time retrieval infrastructure only; production packages must not import them, require them, or depend on developer-local embeddings API keys at runtime.
 - Reuse legacy tools only by extraction, adaptation, adoption, fixture migration, or behavioral reimplementation under the new package boundaries.
 - Do not treat old project code as automatically preferred. It is a candidate source that must be compared against official APIs/SDKs, maintained open-source packages, existing Chem Compute abstractions, and narrow new implementation.
 - Choose the best implementation path for production correctness, maintainability, security, scientific traceability, package-boundary fit, testability, and dependency impact.
 - Record open-source reuse checks in `docs/execution/OSS_REUSE_LEDGER.md`.
 - Record legacy reuse in `docs/execution/LEGACY_REUSE_LEDGER.md`.
+- Treat MCP servers as development and operations tool surfaces. Build or expand MCP tools only when a current capability slice needs direct tool access, verification, or developer retrieval. Do not make MCP completeness a substitute for product runtime capability, and do not pause product capability work to perfect unused MCP tools.
 
 ## High-Speed Capability Slices
 
 Codex should prefer real capability slices over field-by-field receipt or ledger increments. A capability slice must advance observable behavior in at least one of these areas: parser, renderer, validator, provider, runner, campaign orchestration, knowledge projection, CLI/API, fixture replay, dry-run evidence, or authorized compute flow.
 
 Do not register standalone tasks for JSON field exposure, receipt prettification, metadata alignment, ledger wording, renames, or process documentation unless the work blocks a capability's acceptance test. If a receipt field, metadata item, registry row, or doc update is required, include it in the capability task that needs it.
+
+Default implementation priority is:
+
+1. Research-decision chain: `ResearchQuestion`, `ResearchContextPackage`, `CandidateWorkflowSet`, `WorkflowScoreMatrix`, `MethodDecision`, `ModelingDecision`, `ParameterDecisionSet`, and `ResearchDecisionPackage`.
+2. Single authoritative state, task graph compilation, authorization, artifact/provenance, evidence, and repair reentry.
+3. One narrow end-to-end domain closure at a time, using mature OSS, existing local/WSL/remote tools, and legacy behavior references before new code.
+4. MCP expansion, UI/API projection, reports, and production hardening only as they unblock or expose the current capability slice.
 
 Each capability task should include:
 
