@@ -3,7 +3,7 @@
 | Package/System | Type | Owning package | Purpose | Runtime/optional | License note | Source | Status |
 |---|---|---|---|---|---|---|---|
 | uv | tool | repo | workspace package/environment manager | dev/runtime tool | check before release | Astral official docs | accepted |
-| Pydantic | Python package | core | boundary validation models | runtime | check before release | official docs | accepted |
+| Pydantic | Python package | core / campaign | boundary validation models, including C2 research-decision intake models | runtime | check before release | official docs and locked package metadata | accepted |
 | Typer | Python package | cli | public CLI | runtime | check before release | official docs | accepted |
 | PostgreSQL | service | ops/data | authoritative metadata/provenance | runtime | PostgreSQL license | official docs | accepted |
 | MinIO/AIStor or S3-compatible store | service | ops/data | artifact lake | runtime | deployment-dependent | official docs | accepted |

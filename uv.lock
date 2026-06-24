@@ -148,6 +148,7 @@ dependencies = [
     { name = "chem-compute-knowledge" },
     { name = "chem-compute-lit" },
     { name = "chem-compute-vasp" },
+    { name = "pydantic" },
 ]
 
 [package.metadata]
@@ -156,6 +157,7 @@ requires-dist = [
     { name = "chem-compute-knowledge", editable = "packages/chem_compute_knowledge" },
     { name = "chem-compute-lit", editable = "packages/chem_compute_lit" },
     { name = "chem-compute-vasp", editable = "packages/chem_compute_vasp" },
+    { name = "pydantic", specifier = ">=2.10" },
 ]
 
 [[package]]

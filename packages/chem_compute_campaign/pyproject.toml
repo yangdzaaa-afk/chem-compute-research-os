@@ -8,6 +8,7 @@ dependencies = [
   "chem-compute-knowledge",
   "chem-compute-lit",
   "chem-compute-vasp",
+  "pydantic>=2.10",
 ]
 
 [build-system]

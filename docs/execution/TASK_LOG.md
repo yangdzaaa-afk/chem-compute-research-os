@@ -551,3 +551,14 @@
 - Real compute: no scientific compute, SSH, SLURM, queue, database, or object-store action. External side effect was SiliconFlow embedding API usage to incrementally refresh the desktop developer KB after editing `ChemCompute_全程序落地超级执行清单.md`.
 - Validation: focused design KB tests, MCP query regression test, ruff, repository contract verification, real installed-wrapper `chem-design-kb` JSON-RPC smoke, real desktop KB refresh/verify/query, and pre-commit are recorded in `TEST_EVIDENCE.md`.
 - Follow-up: start product implementation with `TASK-C2-001` unless a higher-priority `L1_repair` is required. For future work, auto-commit verified changes to keep the worktree clean; push when the user asks for clean sync or when the task closeout requires remote synchronization.
+
+## TASK-C2-001 Implement ResearchQuestion intake gate
+
+- Status: completed
+- Operator: assistant
+- Summary: Added campaign-owned `ResearchQuestionModel` and `build_research_question_from_mission` as the first C2 gate between mission text and downstream planning. The builder normalizes local mission fixtures for adsorption, diffusion, thermochemistry, defect stability, and ML screening, while ambiguous goals emit clarification flags and `blocks_taskgraph_compilation=true`.
+- Reuse path: selected existing Pydantic v2 runtime models plus narrow campaign-owned classification logic; no workflow engine, external decision framework, provider call, legacy import, or new third-party package was added.
+- Real compute: no external compute, no SSH/SLURM, no provider/network call, no runner handle, no final VASP/Gaussian/MD/ML input, and no claim release.
+- Validation: focused research-decision RED/GREEN test failed first because `chem_compute_campaign.research_decision` did not exist, then passed after implementation. Campaign package tests, touched-file ruff, and repository contract verification passed; full pytest and pre-commit results are recorded in `TEST_EVIDENCE.md`.
+- Follow-up: implement `TASK-C2-002` so `ResearchContextPackage` separates source/tool/method/parameter evidence before candidate routes or parameter decisions.
+- Process delta: slow point: C2 task rows exist in both repo and design-tree queues, and the design-tree slice gate does not know `TASK-C2-001`; repeated work: manual retrieval of the C2 field spec and acceptance matrix; reusable automation: add C2 slice IDs to the design KB slice registry when the design tree is next refreshed; proposed rule/script change: none during this product slice; apply now: no.

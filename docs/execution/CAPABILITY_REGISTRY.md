@@ -122,6 +122,37 @@ Promotion is stricter than task completion.
 
 ## Capability Records
 
+### capability.research.question_intake
+
+- title: ResearchQuestion mission intake gate
+- owner_package: `chem_compute_campaign`
+- capability_type: research_decision
+- status: `experimental`
+- promotion_level: `candidate`
+- validation_level: `unit`
+- provides: fixture-level `ResearchQuestionModel` construction, normalized target system/property fields, and ambiguity flags that block TaskGraph compilation
+- requires: mission-like local input mapping; full `capability.campaign.mission_service` remains incomplete
+- consumes: user goal text and local mission metadata
+- downstream_consumers: `capability.research.context_package`, `capability.research.candidate_workflows`, `capability.research.decision_package_to_taskgraph`
+- contracts: `ResearchQuestionModel`, `build_research_question_from_mission`
+- fixtures: adsorption, diffusion, thermochemistry, defect stability, ML screening, ambiguous goal
+- evidence_refs: task row `TASK-C2-001`
+- mock_dependencies:
+  - none
+- dry_run_dependencies:
+  - none
+- real_dependencies:
+  - full mission service, research context package, candidate workflow generation, scoring, method/modeling/parameter decisions, and ResearchDecisionPackage compilation remain missing
+- known_limitations:
+  - local fixture classifier only; not a literature, tool, route, method, parameter, execution, or claim authority
+  - no executable TaskGraph or final domain input may be compiled from this object alone
+- promotion_policy:
+  - usable as a fixture-level upstream for the next C2 slice only
+  - blocked from internal or production promotion until the complete C2 chain is validated
+- rollback_policy:
+  - remove `chem_compute_campaign.research_decision` exports and tests
+- last_verified: `2026-06-24`
+
 ### capability.source.crossref_dry_run_search
 
 - title: Crossref dry-run request preview and normalized fixture search
