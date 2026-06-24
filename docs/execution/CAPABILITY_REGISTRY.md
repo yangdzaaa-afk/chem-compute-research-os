@@ -309,6 +309,37 @@ Promotion is stricter than task completion.
   - remove method/modeling/parameter decision models, selector, exports, tests, and registry rows
 - last_verified: `2026-06-24`
 
+### capability.research.decision_package_to_taskgraph
+
+- title: ResearchDecisionPackage-gated CampaignSpec and TaskGraph compiler
+- owner_package: `chem_compute_campaign`
+- capability_type: research_decision
+- status: `experimental`
+- promotion_level: `candidate`
+- validation_level: `unit`
+- provides: fixture-level `ResearchDecisionPackageModel`, `CampaignSpecModel`, `compile_research_decision_package`, `compile_campaign_spec_from_research_decision`, and `compile_task_graph_from_research_decision` that attach research/method/modeling/parameter refs, approval/preflight refs, artifact/evidence expectations, and qualification boundaries to compiled planning nodes
+- requires: `capability.research.method_modeling_parameter_decisions` at fixture-level candidate use only
+- consumes: full C2 fixture chain from `ResearchQuestionModel` through `MethodModelingParameterDecisionModel`
+- downstream_consumers: future campaign TaskCenter, authorization gate, artifact/provenance, engine final input compilation, and execution slices
+- contracts: `ResearchDecisionPackageModel`, `CampaignSpecModel`, `compile_research_decision_package`, `compile_campaign_spec_from_research_decision`, `compile_task_graph_from_research_decision`
+- fixtures: adsorption decision package compilation; direct TaskGraph compile rejection without `ResearchDecisionPackageModel`; CampaignSpec/core WorkflowGraph nodes carrying decision refs and no-execution/final-input boundaries
+- evidence_refs: task row `TASK-C2-006`
+- mock_dependencies:
+  - none
+- dry_run_dependencies:
+  - local fixture C2 decision chain and core `WorkflowGraph` planning records only
+- real_dependencies:
+  - policy-backed approvals, authorization gates, resource budgets, artifact destination validation, final input rendering, TaskCenter state, runner submission, provenance emission, and authorized validation remain missing
+- known_limitations:
+  - compiled CampaignSpec/WorkflowGraph records are planning records only and cannot approve execution, render final inputs, submit runners, register artifacts, promote capabilities, or support accepted claims
+  - direct Mission/CLI/Web/MCP/template to executable TaskGraph remains forbidden and unimplemented
+- promotion_policy:
+  - usable as a fixture-level upstream for TaskCenter/authorization/artifact-provenance scaffolding
+  - blocked from internal or production promotion until approvals, authorization, artifact/provenance, state center integration, final input compilation gates, and stronger integration validation exist
+- rollback_policy:
+  - remove ResearchDecisionPackage/CampaignSpec compiler models, compiler functions, exports, tests, and registry rows
+- last_verified: `2026-06-24`
+
 ### capability.source.crossref_dry_run_search
 
 - title: Crossref dry-run request preview and normalized fixture search

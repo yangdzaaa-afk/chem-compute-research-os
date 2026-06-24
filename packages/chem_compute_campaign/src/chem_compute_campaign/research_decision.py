@@ -4,6 +4,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any, Final
 
+from chem_compute_core.contracts import DomainRef, WorkflowEdge, WorkflowGraph, WorkflowNode
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from chem_compute_lit import SourceQualityGate
@@ -393,6 +394,86 @@ class MethodModelingParameterDecisionModel(BaseModel):
         return self
 
 
+class ResearchDecisionPackageModel(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    research_decision_package_id: str
+    research_question_ref: str
+    context_package_ref: str
+    candidate_workflow_set_ref: str
+    score_matrix_ref: str
+    selected_workflow_ref: str
+    selected_workflow_type: str
+    method_decision_ref: str
+    modeling_decision_ref: str
+    parameter_decision_set_refs: list[str]
+    approval_request_refs: list[str] = Field(default_factory=list)
+    fallback_plan_ref: str | None = None
+    qualification_ceiling: str = "engineering_validation_only"
+    decision_approved_for_taskgraph: bool = False
+    execution_approved: bool = False
+    final_input_compilation_approved: bool = False
+    allowed_outputs: list[str] = Field(default_factory=list)
+    forbidden_outputs: list[str] = Field(
+        default_factory=lambda: list(_FORBIDDEN_RESEARCH_QUESTION_OUTPUTS)
+    )
+
+    @model_validator(mode="after")
+    def _validate_research_decision_package(self) -> ResearchDecisionPackageModel:
+        _require_non_empty(self.research_decision_package_id, "research_decision_package_id")
+        _require_non_empty(self.research_question_ref, "research_question_ref")
+        _require_non_empty(self.context_package_ref, "context_package_ref")
+        _require_non_empty(self.candidate_workflow_set_ref, "candidate_workflow_set_ref")
+        _require_non_empty(self.score_matrix_ref, "score_matrix_ref")
+        _require_non_empty(self.selected_workflow_ref, "selected_workflow_ref")
+        _require_non_empty(self.selected_workflow_type, "selected_workflow_type")
+        _require_non_empty(self.method_decision_ref, "method_decision_ref")
+        _require_non_empty(self.modeling_decision_ref, "modeling_decision_ref")
+        _require_non_empty_list(self.parameter_decision_set_refs, "parameter_decision_set_refs")
+        _require_non_empty(self.qualification_ceiling, "qualification_ceiling")
+        if self.execution_approved:
+            raise ValueError("ResearchDecisionPackage cannot approve execution")
+        if self.final_input_compilation_approved:
+            raise ValueError("ResearchDecisionPackage cannot approve final input compilation")
+        if "TaskGraphModel" in self.allowed_outputs:
+            raise ValueError("ResearchDecisionPackage cannot claim TaskGraph success")
+        return self
+
+
+class CampaignSpecModel(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    campaign_id: str
+    research_decision_package_ref: str
+    selected_workflow_ref: str
+    selected_workflow_type: str
+    task_graph_ref: str
+    domain_nodes: list[dict[str, object]]
+    qualification_ceiling: str
+    execution_approved: bool = False
+    final_input_compilation_approved: bool = False
+    no_claim_boundary: bool = True
+    forbidden_outputs: list[str] = Field(
+        default_factory=lambda: list(_FORBIDDEN_RESEARCH_QUESTION_OUTPUTS)
+    )
+
+    @model_validator(mode="after")
+    def _validate_campaign_spec(self) -> CampaignSpecModel:
+        _require_non_empty(self.campaign_id, "campaign_id")
+        _require_non_empty(self.research_decision_package_ref, "research_decision_package_ref")
+        _require_non_empty(self.selected_workflow_ref, "selected_workflow_ref")
+        _require_non_empty(self.selected_workflow_type, "selected_workflow_type")
+        _require_non_empty(self.task_graph_ref, "task_graph_ref")
+        if not self.domain_nodes:
+            raise ValueError("domain_nodes must be non-empty")
+        _require_non_empty(self.qualification_ceiling, "qualification_ceiling")
+        if self.execution_approved:
+            raise ValueError("CampaignSpec cannot approve execution")
+        if self.final_input_compilation_approved:
+            raise ValueError("CampaignSpec cannot approve final input compilation")
+        return self
+
+
 class ResearchQuestionModel(BaseModel):
     model_config = ConfigDict(frozen=True)
 
@@ -725,6 +806,157 @@ def select_method_and_parameters(
         blocks_final_input_compilation=blocks_final_input_compilation,
         forbidden_outputs=selected_workflow.forbidden_outputs,
     )
+
+
+def compile_research_decision_package(
+    request: Mapping[str, Any],
+) -> ResearchDecisionPackageModel:
+    question = request.get("research_question")
+    if not isinstance(question, ResearchQuestionModel):
+        raise ValueError("research_question must be a ResearchQuestionModel")
+    context = request.get("research_context_package")
+    if not isinstance(context, ResearchContextPackageModel):
+        raise ValueError("research_context_package must be a ResearchContextPackageModel")
+    workflow_set = request.get("candidate_workflow_set")
+    if not isinstance(workflow_set, CandidateWorkflowSetModel):
+        raise ValueError("candidate_workflow_set must be a CandidateWorkflowSetModel")
+    score_matrix = request.get("workflow_score_matrix")
+    if not isinstance(score_matrix, WorkflowScoreMatrixModel):
+        raise ValueError("workflow_score_matrix must be a WorkflowScoreMatrixModel")
+    selected_workflow = request.get("selected_workflow_decision")
+    if not isinstance(selected_workflow, SelectedWorkflowDecisionModel):
+        raise ValueError("selected_workflow_decision must be a SelectedWorkflowDecisionModel")
+    method_parameter_decision = request.get("method_modeling_parameter_decision")
+    if not isinstance(method_parameter_decision, MethodModelingParameterDecisionModel):
+        raise ValueError(
+            "method_modeling_parameter_decision must be a MethodModelingParameterDecisionModel"
+        )
+    _validate_research_decision_chain(
+        question=question,
+        context=context,
+        workflow_set=workflow_set,
+        score_matrix=score_matrix,
+        selected_workflow=selected_workflow,
+        method_parameter_decision=method_parameter_decision,
+    )
+    block_reasons = list(method_parameter_decision.block_reasons)
+    approval_request_refs = (
+        [f"approval.request.{selected_workflow.selected_workflow_ref}"]
+        if block_reasons or selected_workflow.human_review_required
+        else [f"approval.preflight.{selected_workflow.selected_workflow_ref}"]
+    )
+    return ResearchDecisionPackageModel(
+        research_decision_package_id=f"research-decision.{question.research_question_id}",
+        research_question_ref=question.research_question_id,
+        context_package_ref=context.context_id,
+        candidate_workflow_set_ref=workflow_set.candidate_workflow_set_id,
+        score_matrix_ref=score_matrix.workflow_score_matrix_id,
+        selected_workflow_ref=selected_workflow.selected_workflow_ref,
+        selected_workflow_type=selected_workflow.selected_workflow_type,
+        method_decision_ref=method_parameter_decision.method_decision.method_decision_id,
+        modeling_decision_ref=(method_parameter_decision.modeling_decision.modeling_decision_id),
+        parameter_decision_set_refs=[
+            method_parameter_decision.parameter_decision_set.parameter_decision_set_id
+        ],
+        approval_request_refs=approval_request_refs,
+        qualification_ceiling="engineering_validation_only",
+        decision_approved_for_taskgraph=not bool(block_reasons),
+        allowed_outputs=["CampaignSpecModel", "WorkflowGraph"],
+        forbidden_outputs=method_parameter_decision.forbidden_outputs,
+    )
+
+
+def compile_campaign_spec_from_research_decision(
+    request: Mapping[str, Any],
+) -> CampaignSpecModel:
+    package = _research_decision_package_from_request(request)
+    if not package.decision_approved_for_taskgraph:
+        raise ValueError("ResearchDecisionPackage is not approved for TaskGraph planning")
+    task_graph_ref = f"task-graph.{package.research_decision_package_id}"
+    domain_node = _domain_node_spec_from_package(package)
+    return CampaignSpecModel(
+        campaign_id=f"campaign.{package.research_decision_package_id}",
+        research_decision_package_ref=package.research_decision_package_id,
+        selected_workflow_ref=package.selected_workflow_ref,
+        selected_workflow_type=package.selected_workflow_type,
+        task_graph_ref=task_graph_ref,
+        domain_nodes=[domain_node],
+        qualification_ceiling=package.qualification_ceiling,
+        forbidden_outputs=package.forbidden_outputs,
+    )
+
+
+def compile_task_graph_from_research_decision(
+    request: Mapping[str, Any],
+) -> WorkflowGraph:
+    package = _research_decision_package_from_request(request)
+    campaign_spec = compile_campaign_spec_from_research_decision(
+        {"research_decision_package": package}
+    )
+    domain_node_ref = campaign_spec.domain_nodes[0]["node_id"]
+    if not isinstance(domain_node_ref, str):
+        raise ValueError("domain node_id must be a string")
+    nodes = [
+        WorkflowNode(
+            node_id="research_decision_package",
+            task_ref=DomainRef(
+                ref_id=package.research_decision_package_id,
+                ref_type="research_decision_package",
+            ),
+        ),
+        WorkflowNode(
+            node_id="preflight_gate",
+            task_ref=DomainRef(
+                ref_id=f"preflight.{package.research_decision_package_id}",
+                ref_type="preflight_gate",
+            ),
+            depends_on=["research_decision_package"],
+        ),
+        WorkflowNode(
+            node_id="domain_task_plan",
+            task_ref=DomainRef(ref_id=domain_node_ref, ref_type="domain_task_plan"),
+            depends_on=["preflight_gate"],
+        ),
+        WorkflowNode(
+            node_id="artifact_evidence_plan",
+            task_ref=DomainRef(
+                ref_id=f"artifact-evidence.{package.research_decision_package_id}",
+                ref_type="artifact_evidence_plan",
+            ),
+            depends_on=["domain_task_plan"],
+        ),
+        WorkflowNode(
+            node_id="qualification_boundary",
+            task_ref=DomainRef(
+                ref_id=f"qualification.{package.research_decision_package_id}",
+                ref_type="qualification_boundary",
+            ),
+            depends_on=["artifact_evidence_plan"],
+        ),
+    ]
+    edges = [
+        WorkflowEdge(
+            source_node_id="research_decision_package",
+            target_node_id="preflight_gate",
+            relation="decision_package_to_preflight",
+        ),
+        WorkflowEdge(
+            source_node_id="preflight_gate",
+            target_node_id="domain_task_plan",
+            relation="preflight_to_domain_task",
+        ),
+        WorkflowEdge(
+            source_node_id="domain_task_plan",
+            target_node_id="artifact_evidence_plan",
+            relation="domain_task_to_artifact_evidence_expectations",
+        ),
+        WorkflowEdge(
+            source_node_id="artifact_evidence_plan",
+            target_node_id="qualification_boundary",
+            relation="artifact_evidence_to_qualification_boundary",
+        ),
+    ]
+    return WorkflowGraph(graph_id=campaign_spec.task_graph_ref, nodes=nodes, edges=edges)
 
 
 def build_research_question_from_mission(mission: Mapping[str, Any]) -> ResearchQuestionModel:
@@ -1430,6 +1662,78 @@ def _has_parameter_authority(source_record: Mapping[str, object]) -> bool:
             "human_decision_ref",
         )
     )
+
+
+def _validate_research_decision_chain(
+    *,
+    question: ResearchQuestionModel,
+    context: ResearchContextPackageModel,
+    workflow_set: CandidateWorkflowSetModel,
+    score_matrix: WorkflowScoreMatrixModel,
+    selected_workflow: SelectedWorkflowDecisionModel,
+    method_parameter_decision: MethodModelingParameterDecisionModel,
+) -> None:
+    if context.research_question_ref != question.research_question_id:
+        raise ValueError("research_context_package must match research_question")
+    if workflow_set.research_question_ref != question.research_question_id:
+        raise ValueError("candidate_workflow_set must match research_question")
+    if workflow_set.research_context_ref != context.context_id:
+        raise ValueError("candidate_workflow_set must match research_context_package")
+    if score_matrix.candidate_workflow_set_ref != workflow_set.candidate_workflow_set_id:
+        raise ValueError("workflow_score_matrix must match candidate_workflow_set")
+    if selected_workflow.selected_workflow_ref not in {
+        candidate.workflow_id for candidate in workflow_set.candidates
+    }:
+        raise ValueError("selected_workflow_decision must reference candidate_workflow_set")
+    if method_parameter_decision.selected_workflow_ref != selected_workflow.selected_workflow_ref:
+        raise ValueError("method_modeling_parameter_decision must match selected_workflow_decision")
+    if method_parameter_decision.blocks_real_execution:
+        raise ValueError("parameter blockers prevent ResearchDecisionPackage compilation")
+
+
+def _research_decision_package_from_request(
+    request: Mapping[str, Any],
+) -> ResearchDecisionPackageModel:
+    package = request.get("research_decision_package")
+    if not isinstance(package, ResearchDecisionPackageModel):
+        raise ValueError("research_decision_package must be a ResearchDecisionPackageModel")
+    return package
+
+
+def _domain_node_spec_from_package(package: ResearchDecisionPackageModel) -> dict[str, object]:
+    node_id = f"domain-node.{package.selected_workflow_ref}"
+    return {
+        "node_id": node_id,
+        "node_type": "domain_task_plan",
+        "research_decision_package_ref": package.research_decision_package_id,
+        "selected_workflow_ref": package.selected_workflow_ref,
+        "selected_workflow_type": package.selected_workflow_type,
+        "method_decision_ref": package.method_decision_ref,
+        "modeling_decision_ref": package.modeling_decision_ref,
+        "parameter_decision_set_refs": package.parameter_decision_set_refs,
+        "approval_refs": package.approval_request_refs,
+        "preflight_gate_refs": [
+            f"schema_gate.{package.research_decision_package_id}",
+            f"compute_authorization_gate.{package.research_decision_package_id}",
+            f"resource_budget_gate.{package.research_decision_package_id}",
+            f"artifact_destination_gate.{package.research_decision_package_id}",
+        ],
+        "expected_artifacts": [
+            "input_bundle_manifest",
+            "raw_output_artifact_refs",
+            "parsed_result_refs",
+        ],
+        "expected_evidence_level": package.qualification_ceiling,
+        "artifact_expectation_refs": [
+            f"artifact.expectation.{package.research_decision_package_id}"
+        ],
+        "evidence_expectation_refs": [
+            f"evidence.expectation.{package.research_decision_package_id}"
+        ],
+        "qualification_ceiling": package.qualification_ceiling,
+        "final_domain_input_ready": False,
+        "execution_approved": False,
+    }
 
 
 def _mapping_str(payload: Mapping[str, Any], key: str) -> str:

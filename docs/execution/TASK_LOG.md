@@ -617,3 +617,14 @@
 - Validation: focused research-decision RED test failed first because `MethodDecisionModel` did not exist, then passed after implementation. Campaign package tests passed; broader verifier, all-package pytest, and pre-commit are recorded in `TEST_EVIDENCE.md`.
 - Follow-up: implement `TASK-C2-006` so `ResearchDecisionPackage` compilation is required before CampaignSpec/TaskGraph paths and can carry method/modeling/parameter refs without approving execution.
 - Process delta: slow point: design-KB MCP transport remained closed and required CLI fallback again; repeated work: C2 readiness reports repeat the same fixture-only/no-execution boundary; reusable automation: a small readiness template could prefill common C2 gates once this chain stabilizes; proposed rule/script change: none during this capability slice; apply now: no.
+
+## TASK-C2-006 Compile ResearchDecisionPackage to CampaignSpec and TaskGraph
+
+- Status: completed
+- Operator: assistant
+- Summary: Added `ResearchDecisionPackageModel`, `CampaignSpecModel`, `compile_research_decision_package`, `compile_campaign_spec_from_research_decision`, and `compile_task_graph_from_research_decision` to `chem_compute_campaign`. The compiler requires a ResearchDecisionPackage before CampaignSpec/core WorkflowGraph planning and attaches research/method/modeling/parameter refs, approval/preflight refs, artifact/evidence expectations, and qualification boundaries to domain nodes.
+- Reuse path: selected existing core `WorkflowGraph` contracts plus narrow campaign-owned compiler models; jobflow, atomate2, FireWorks, AiiDA, and durable orchestration systems remain future adapter/ADR candidates.
+- Real compute: no external compute, live provider call, MCP/tool execution, SSH/SLURM, persistent store write, final input rendering, compute authorization, runner handle, artifact write, claim release, or scientific conclusion.
+- Validation: focused research-decision RED test failed first because `CampaignSpecModel` did not exist, then passed after implementation. Campaign package tests passed; broader verifier, all-package pytest, and pre-commit are recorded in `TEST_EVIDENCE.md`.
+- Follow-up: implement the next state-center/TaskCenter or authorization-gate slice so compiled planning nodes cannot be treated as executable without approval, resource, artifact, and provenance gates.
+- Process delta: slow point: broad workflow-engine searches were noisy until narrowed to official domains; repeated work: task readiness reports manually list common C2 dependency gates; reusable automation: future C2 template could include a reusable upstream-capability checklist; proposed rule/script change: none during this capability slice; apply now: no.

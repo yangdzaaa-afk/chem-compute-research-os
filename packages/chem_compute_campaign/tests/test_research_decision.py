@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import pytest
 from chem_compute_campaign.research_decision import (
+    CampaignSpecModel,
     CandidateWorkflowModel,
     CandidateWorkflowSetModel,
     MethodDecisionModel,
@@ -9,10 +10,14 @@ from chem_compute_campaign.research_decision import (
     ModelingDecisionModel,
     ParameterDecisionSetModel,
     ResearchContextPackageModel,
+    ResearchDecisionPackageModel,
     ResearchQuestionModel,
     WorkflowScoreMatrixModel,
     build_research_context_package,
     build_research_question_from_mission,
+    compile_campaign_spec_from_research_decision,
+    compile_research_decision_package,
+    compile_task_graph_from_research_decision,
     generate_candidate_workflows,
     infer_source_needs_for_research_question,
     score_candidate_workflows,
@@ -704,3 +709,155 @@ def test_ml_method_decision_only_proposes_downstream_validation() -> None:
         "md_validation_candidate",
     ]
     assert decision.execution_approved is False
+
+
+def _research_decision_chain_for_adsorption() -> tuple[
+    ResearchQuestionModel,
+    ResearchContextPackageModel,
+    CandidateWorkflowSetModel,
+    object,
+    object,
+    MethodModelingParameterDecisionModel,
+]:
+    question = _adsorption_question()
+    context = _context_for_question(question)
+    workflow_set = generate_candidate_workflows(
+        {
+            "research_question": question,
+            "research_context_package": context,
+        }
+    )
+    score_matrix = score_candidate_workflows({"candidate_workflow_set": workflow_set})
+    selected_workflow = select_candidate_workflow({"workflow_score_matrix": score_matrix})
+    method_parameter_decision = select_method_and_parameters(
+        {
+            "research_context_package": context,
+            "candidate_workflow_set": workflow_set,
+            "selected_workflow_decision": selected_workflow,
+        }
+    )
+    return (
+        question,
+        context,
+        workflow_set,
+        score_matrix,
+        selected_workflow,
+        method_parameter_decision,
+    )
+
+
+def test_compile_research_decision_package_binds_full_c2_chain() -> None:
+    (
+        question,
+        context,
+        workflow_set,
+        score_matrix,
+        selected_workflow,
+        method_parameter_decision,
+    ) = _research_decision_chain_for_adsorption()
+
+    package = compile_research_decision_package(
+        {
+            "research_question": question,
+            "research_context_package": context,
+            "candidate_workflow_set": workflow_set,
+            "workflow_score_matrix": score_matrix,
+            "selected_workflow_decision": selected_workflow,
+            "method_modeling_parameter_decision": method_parameter_decision,
+        }
+    )
+
+    assert isinstance(package, ResearchDecisionPackageModel)
+    assert package.research_question_ref == question.research_question_id
+    assert package.context_package_ref == context.context_id
+    assert package.candidate_workflow_set_ref == workflow_set.candidate_workflow_set_id
+    assert package.score_matrix_ref == score_matrix.workflow_score_matrix_id
+    assert package.selected_workflow_ref == selected_workflow.selected_workflow_ref
+    assert (
+        package.method_decision_ref == method_parameter_decision.method_decision.method_decision_id
+    )
+    assert (
+        package.modeling_decision_ref
+        == method_parameter_decision.modeling_decision.modeling_decision_id
+    )
+    assert package.parameter_decision_set_refs == [
+        method_parameter_decision.parameter_decision_set.parameter_decision_set_id
+    ]
+    assert package.decision_approved_for_taskgraph is True
+    assert package.execution_approved is False
+    assert "TaskGraphModel" not in package.allowed_outputs
+    assert "final_domain_input" in package.forbidden_outputs
+
+
+def test_compile_task_graph_requires_research_decision_package() -> None:
+    (
+        _question,
+        _context,
+        workflow_set,
+        _score_matrix,
+        selected_workflow,
+        method_parameter_decision,
+    ) = _research_decision_chain_for_adsorption()
+
+    with pytest.raises(ValueError, match="ResearchDecisionPackageModel"):
+        compile_task_graph_from_research_decision(
+            {
+                "candidate_workflow_set": workflow_set,
+                "selected_workflow_decision": selected_workflow,
+                "method_modeling_parameter_decision": method_parameter_decision,
+            }
+        )
+
+
+def test_compile_campaign_spec_and_task_graph_attach_decision_refs() -> None:
+    (
+        question,
+        context,
+        workflow_set,
+        score_matrix,
+        selected_workflow,
+        method_parameter_decision,
+    ) = _research_decision_chain_for_adsorption()
+    package = compile_research_decision_package(
+        {
+            "research_question": question,
+            "research_context_package": context,
+            "candidate_workflow_set": workflow_set,
+            "workflow_score_matrix": score_matrix,
+            "selected_workflow_decision": selected_workflow,
+            "method_modeling_parameter_decision": method_parameter_decision,
+        }
+    )
+
+    campaign_spec = compile_campaign_spec_from_research_decision(
+        {"research_decision_package": package}
+    )
+    task_graph = compile_task_graph_from_research_decision({"research_decision_package": package})
+
+    assert isinstance(campaign_spec, CampaignSpecModel)
+    assert campaign_spec.research_decision_package_ref == package.research_decision_package_id
+    assert campaign_spec.campaign_id.startswith("campaign.")
+    assert campaign_spec.execution_approved is False
+    assert campaign_spec.final_input_compilation_approved is False
+    assert campaign_spec.domain_nodes
+    for node_spec in campaign_spec.domain_nodes:
+        assert node_spec["research_decision_package_ref"] == package.research_decision_package_id
+        assert node_spec["method_decision_ref"] == package.method_decision_ref
+        assert node_spec["modeling_decision_ref"] == package.modeling_decision_ref
+        assert node_spec["parameter_decision_set_refs"] == package.parameter_decision_set_refs
+        assert node_spec["approval_refs"]
+        assert node_spec["preflight_gate_refs"]
+        assert node_spec["expected_artifacts"]
+        assert node_spec["expected_evidence_level"]
+        assert node_spec["final_domain_input_ready"] is False
+        assert node_spec["execution_approved"] is False
+
+    assert task_graph.graph_id == campaign_spec.task_graph_ref
+    assert [node.node_id for node in task_graph.nodes] == [
+        "research_decision_package",
+        "preflight_gate",
+        "domain_task_plan",
+        "artifact_evidence_plan",
+        "qualification_boundary",
+    ]
+    assert task_graph.nodes[2].task_ref.ref_id == campaign_spec.domain_nodes[0]["node_id"]
