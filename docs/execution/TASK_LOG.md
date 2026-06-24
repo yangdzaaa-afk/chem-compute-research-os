@@ -628,3 +628,14 @@
 - Validation: focused research-decision RED test failed first because `CampaignSpecModel` did not exist, then passed after implementation. Campaign package tests passed; broader verifier, all-package pytest, and pre-commit are recorded in `TEST_EVIDENCE.md`.
 - Follow-up: implement the next state-center/TaskCenter or authorization-gate slice so compiled planning nodes cannot be treated as executable without approval, resource, artifact, and provenance gates.
 - Process delta: slow point: broad workflow-engine searches were noisy until narrowed to official domains; repeated work: task readiness reports manually list common C2 dependency gates; reusable automation: future C2 template could include a reusable upstream-capability checklist; proposed rule/script change: none during this capability slice; apply now: no.
+
+## TASK-CORE-001 Implement authoritative state model seeds
+
+- Status: completed
+- Operator: assistant
+- Summary: Added `chem_compute_core.models_state` with `MissionModel`, `CampaignModel`, `TaskGraphModel`, `TaskNodeModel`, state enums, request models, and pure builder functions. The fixture constructs all four local state seeds and tests reject unknown states, negative replan counts, bad edge refs, and forbidden output fields.
+- Reuse path: selected existing Pydantic v2 plus a narrow core-owned implementation; AiiDA provenance/process concepts and legacy state-transition anchors were semantic references only, with no dependency, code copy, or legacy import.
+- Real compute: no external compute, network call, SSH/SLURM, persistent store write, TaskCenter service, authorization ticket, runner handle, final input rendering, artifact/provenance store, claim release, scientific conclusion, or capability promotion.
+- Validation: focused authoritative-state RED test failed first because `chem_compute_core.models_state` did not exist, then passed after implementation. Core package tests, touched-file ruff, and repository contract verification passed; full all-package pytest and pre-commit are recorded in `TEST_EVIDENCE.md`.
+- Follow-up: implement the next TaskCenter/authorization-gate slice so these local state seeds can be admitted into a controlled state transition path without becoming executable by themselves.
+- Process delta: slow point: design-KB MCP verify transport closed, requiring CLI fallback and later semantic slice gate wait; repeated work: manually copying slice-card acceptance metadata into task/readiness/ledger rows; reusable automation: a helper could generate a repo task/readiness skeleton from a slice-card ID; proposed rule/script change: none during this product slice; apply now: no.

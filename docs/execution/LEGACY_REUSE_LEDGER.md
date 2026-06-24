@@ -1362,3 +1362,37 @@ Validation evidence:
 Remaining risk:
 ResearchDecisionPackage compilation, policy-backed method profiles, live source extraction, final input rendering, authorization gates, artifact/provenance binding, and real validation remain future tasks.
 ```
+
+## TASK-CORE-001 Notes
+
+```text
+Legacy path:
+No legacy production files were copied or imported. Design anchor lookup verified `legacy.cas_research_os.workflow.state_objects` and `legacy.vasp.task_runtime.transition` as references for state-object and transition concerns.
+
+Behavior reused:
+No legacy code was reused. The anchors were used only to preserve prohibitions against legacy architecture ownership, global mutable state, runner submission side effects, and claim/promotion semantics.
+
+Why it is valuable:
+The old projects show why state objects must not silently include runner handles, remote receipts, or claim/promotion semantics. This slice encodes that boundary in tests for forbidden fields.
+
+Alternatives compared:
+Existing Chem Compute Pydantic contracts, AiiDA semantic reference, legacy state anchors, and a narrow core-owned implementation.
+
+Selected option and reason:
+Implement a narrow core-owned state model seed module because the target is Chem Compute's single formal state object boundary, not a legacy state machine or external workflow engine.
+
+Rejected alternatives:
+Copying legacy task runtime transitions, importing old workflow state objects, adding global mutable state, adding runner submission side effects, or making fixture model creation imply claim/promotion success.
+
+Why old architecture was not reused:
+Legacy flows couple state transitions with execution/runtime behavior. TASK-CORE-001 only defines local state seed objects and pure builders.
+
+New package/component:
+`chem_compute_core.models_state`.
+
+Validation evidence:
+`uv run pytest packages/chem_compute_core/tests/test_authoritative_state_models.py -q`; `uv run pytest packages/chem_compute_core -q`; `uv run python tools/verify_repo_contracts.py`.
+
+Remaining risk:
+Persistent state store, TaskCenter service, authorization tickets, execution state transitions, artifact/provenance persistence, and event publication remain future tasks.
+```

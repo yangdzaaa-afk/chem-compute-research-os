@@ -560,6 +560,37 @@ Promotion is stricter than task completion.
   - revert to prior payload serializer
 - last_verified: `2026-06-20`
 
+### capability.core.authoritative_state_models
+
+- title: Authoritative state model seeds
+- owner_package: `chem_compute_core`
+- capability_type: authoritative_state
+- status: `experimental`
+- promotion_level: `candidate`
+- validation_level: `unit`
+- provides: fixture-level `MissionModel`, `CampaignModel`, `TaskGraphModel`, `TaskNodeModel`, state enums, request models, and pure builder functions for local state seed construction
+- requires: no upstream capability for local model construction
+- consumes: local mission/campaign/task-graph fixture data only
+- downstream_consumers: future campaign mission service, TaskCenter, authorization gate, artifact/provenance, repair reentry, API/Web projections
+- contracts: `MissionModel`, `CampaignModel`, `TaskGraphModel`, `TaskNodeModel`, `build_mission_model_from_request`, `build_campaign_seed`, `build_task_graph_seed`, `build_task_node`
+- fixtures: `fixtures/core/mission_campaign_taskgraph_minimal.json`
+- evidence_refs: task row `TASK-CORE-001`
+- mock_dependencies:
+  - none
+- dry_run_dependencies:
+  - fixture-only local model construction
+- real_dependencies:
+  - persistent state store, TaskCenter, authorization tickets, execution state transitions, artifact/provenance persistence, and event publication remain missing
+- known_limitations:
+  - models are local schema/state seeds only and do not create a state-center service, storage layer, executable TaskGraph, runner handle, final input, accepted claim, scientific conclusion, or capability promotion
+  - `CampaignModel`, `TaskGraphModel`, and `TaskNodeModel` live in core for this seed slice while lifecycle writers remain campaign/ops-owned in later service slices
+- promotion_policy:
+  - usable as a fixture-level upstream for TaskCenter/authorization/artifact-provenance scaffolding only
+  - blocked from internal or production promotion until persistent state ownership, authorization, provenance, and integration validation exist
+- rollback_policy:
+  - remove `chem_compute_core.models_state` exports, fixture, tests, and registry rows
+- last_verified: `2026-06-24`
+
 ### capability.task_admission.dependency_gate
 
 - title: Capability-gated dependency admission check

@@ -151,6 +151,7 @@ Capability maturity and downstream usability are tracked in `docs/execution/CAPA
 | TASK-C2-004 | Implement WorkflowScoreMatrix and selected/rejected route rationale | assistant | completed | C2 | research-decision, campaign, policy-gates | no | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY | Completed in `INIT-0072`; campaign now exposes `WorkflowScoreMatrixModel`, `score_candidate_workflows`, and `select_candidate_workflow`, scoring candidate routes across required dimensions while marking high-cost or scope-conflicting routes for human review without approving execution. |
 | TASK-C2-005 | Implement MethodDecision ModelingDecision ParameterDecisionSet | assistant | completed | C2 | research-decision, method-selection, parameter-policy | no | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, CAPABILITY_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER | Completed in `INIT-0073`; campaign now exposes `MethodDecisionModel`, `ModelingDecisionModel`, `ParameterDecisionSetModel`, and `select_method_and_parameters`, producing fixture-level method/modeling/parameter decisions with per-parameter provenance blockers and ML proposal-only validation boundaries. |
 | TASK-C2-006 | Compile ResearchDecisionPackage to CampaignSpec and TaskGraph | assistant | completed | C2 | research-decision, campaign, workflow-dag | no real compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY | Completed in `INIT-0074`; campaign now exposes `ResearchDecisionPackageModel`, `CampaignSpecModel`, and decision-gated compilers to CampaignSpec/core WorkflowGraph, with tests proving direct TaskGraph compilation without ResearchDecisionPackage is rejected. |
+| TASK-CORE-001 | Implement authoritative state model seeds | assistant | completed | core-state | core-contracts, authoritative-state, task-graph-state | no real compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER | Completed in `INIT-0075`; core now exposes fixture-level Mission/Campaign/TaskGraph/TaskNode state models and pure builders, with tests for enum states, refs, edge refs, replan counts, qualification ceilings, and forbidden output absence. |
 
 ## Completed Baseline
 
@@ -822,6 +823,48 @@ Verification:
 Risk gate:
 
 - Stop if TaskGraph compilation can bypass `ResearchDecisionPackage`, or if compiled nodes imply real compute, accepted claim, or capability promotion.
+
+### TASK-CORE-001 Implement authoritative state model seeds
+
+- `AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/01_TARGET_ARCHITECTURE.md`
+- `docs/02_ARCHITECTURE_INVARIANTS.md`
+- `docs/03_CODEX_EXECUTION_PROTOCOL.md`
+- `docs/04_PACKAGE_BOUNDARIES.md`
+- `docs/09_DATA_PLATFORM_CONTRACT.md`
+- `docs/22_LEGACY_TOOL_REUSE_POLICY.md`
+- `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+- `docs/execution/CAPABILITY_REGISTRY.md`
+- `docs/execution/readiness/TASK-CORE-001.md`
+- `packages/chem_compute_core/AGENTS.md`
+- `D:\SYSTEM\Desktop\ChemCompute_终态设计文档树\08_实施规格\09_CODEX_SLICE_PROMPTS\PROMPT-SLICE-CORE-001.md`
+- `D:\SYSTEM\Desktop\ChemCompute_终态设计文档树\08_实施规格\04_SLICE_CARDS\SLICE-CORE-001-authoritative-state-models.md`
+- `D:\SYSTEM\Desktop\ChemCompute_终态设计文档树\08_实施规格\02B_MODEL_FIELD_SPEC.yaml`
+- `D:\SYSTEM\Desktop\ChemCompute_终态设计文档树\08_实施规格\07_ACCEPTANCE_TEST_MATRIX.yaml`
+- `D:\SYSTEM\Desktop\ChemCompute_终态设计文档树\08_实施规格\05_LEGACY_CODE_ANCHOR_MAP.yaml`
+- `D:\SYSTEM\Desktop\ChemCompute_终态设计文档树\08_实施规格\06_OSS_REFERENCE_MANIFEST.yaml`
+
+Completion standard:
+
+- `chem_compute_core.models_state` exposes `MissionModel`, `CampaignModel`, `TaskGraphModel`, and `TaskNodeModel` plus pure builders `build_mission_model_from_request`, `build_campaign_seed`, `build_task_graph_seed`, and `build_task_node`.
+- The checked-in fixture `fixtures/core/mission_campaign_taskgraph_minimal.json` constructs all four models with enum-bound state fields, refs, and a qualification ceiling no higher than engineering/dry-run fixture scope.
+- Tests assert unknown state enum values are rejected, negative replan counts are rejected, and forbidden output fields such as runner handles, remote submit receipts, accepted claims, scientific conclusions, capability promotion, and final success are absent.
+- No network call, real compute, filesystem write, ledger mutation, artifact/provenance store, PostgreSQL/MinIO/Qdrant/NATS/Redis integration, runner submission, claim release, state-center service, or capability promotion is added.
+- Current Chem Compute Pydantic contracts, AiiDA provenance/process concepts, and legacy state-transition anchors are compared and recorded.
+
+Verification:
+
+- `uv run pytest packages/chem_compute_core/tests/test_authoritative_state_models.py -q`
+- `uv run pytest packages/chem_compute_core -q`
+- `uv run ruff check packages/chem_compute_core/src/chem_compute_core/models_state.py packages/chem_compute_core/src/chem_compute_core/__init__.py packages/chem_compute_core/tests/test_authoritative_state_models.py`
+- `uv run python tools/verify_repo_contracts.py`
+- `uv run --all-packages pytest -q`
+- `uv run pre-commit run --all-files`
+
+Risk gate:
+
+- Stop if the slice needs a database-backed state store, event stream, TaskCenter service, execution state machine, authorization ticket, runner handle, artifact/provenance store, claim release, accepted/external scientific claim, capability promotion, engine-specific fields, production legacy imports, or new workflow/orchestration dependency.
 
 ### TASK-0058 Author end-state Research OS design documentation tree from current repo, legacy systems, and OSS references
 

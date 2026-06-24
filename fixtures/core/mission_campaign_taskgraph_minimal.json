@@ -1,0 +1,84 @@
+{
+  "mission": {
+    "mission_id": "mission.adsorption.co2-cu-001",
+    "user_goal_text": "Screen CO2 adsorption on Cu(111) and prepare a gated VASP validation plan.",
+    "normalized_goal_summary": "CO2 adsorption on Cu(111) with VASP validation planning.",
+    "selected_program_refs": [
+      "program.vasp"
+    ],
+    "source_need_refs": [
+      "source_need.adsorption.method",
+      "source_need.adsorption.parameters"
+    ]
+  },
+  "campaign": {
+    "campaign_id": "campaign.adsorption.co2-cu-001",
+    "mission_ref": "mission.adsorption.co2-cu-001",
+    "route_policy_ref": "route_policy.adsorption.fixture",
+    "hypothesis_refs": [
+      "hypothesis.co2-cu.binding"
+    ],
+    "reference_state_ref": "reference_state.fixture"
+  },
+  "task_graph": {
+    "task_graph_id": "task_graph.adsorption.co2-cu-001",
+    "campaign_ref": "campaign.adsorption.co2-cu-001",
+    "node_refs": [
+      "node.vasp.relax.adsorbate",
+      "node.vasp.static.adsorbate"
+    ],
+    "edge_refs": [
+      {
+        "source_node_id": "node.vasp.relax.adsorbate",
+        "target_node_id": "node.vasp.static.adsorbate",
+        "relation": "depends_on"
+      }
+    ],
+    "authorization_summary": {
+      "requires_authorization": true,
+      "authorization_ticket_ref": null
+    }
+  },
+  "nodes": [
+    {
+      "node_id": "node.vasp.relax.adsorbate",
+      "task_graph_ref": "task_graph.adsorption.co2-cu-001",
+      "node_type": "vasp_relaxation",
+      "owner_package": "chem_compute_vasp",
+      "capability_ref": "capability.vasp.input_preview_compile",
+      "input_refs": [
+        "artifact.structure.co2-cu111"
+      ],
+      "output_role_plan": {
+        "rendered_inputs": [
+          "POSCAR",
+          "INCAR",
+          "KPOINTS"
+        ]
+      },
+      "expected_output_roles": [
+        "rendered_input_bundle"
+      ]
+    },
+    {
+      "node_id": "node.vasp.static.adsorbate",
+      "task_graph_ref": "task_graph.adsorption.co2-cu-001",
+      "node_type": "vasp_static",
+      "owner_package": "chem_compute_vasp",
+      "capability_ref": "capability.vasp.input_preview_compile",
+      "input_refs": [
+        "node.vasp.relax.adsorbate"
+      ],
+      "output_role_plan": {
+        "rendered_inputs": [
+          "POSCAR",
+          "INCAR",
+          "KPOINTS"
+        ]
+      },
+      "expected_output_roles": [
+        "rendered_input_bundle"
+      ]
+    }
+  ]
+}
