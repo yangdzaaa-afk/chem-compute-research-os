@@ -153,6 +153,37 @@ Promotion is stricter than task completion.
   - remove `chem_compute_campaign.research_decision` exports and tests
 - last_verified: `2026-06-24`
 
+### capability.lit.source_route_and_quality
+
+- title: Fixture-level source route and source-quality gate
+- owner_package: `chem_compute_lit`
+- capability_type: source_governance
+- status: `experimental`
+- promotion_level: `candidate`
+- validation_level: `unit`
+- provides: local `SourceRoutePackage`, `SourceQualityGate`, source candidate routing, source-type rejection, parameter-evidence gap flags, and no-claim boundary
+- requires: local source candidate fixtures and source/provider refs
+- consumes: research question refs, provider candidates, source candidates, tool audit refs, legacy refs
+- downstream_consumers: `capability.research.context_package`
+- contracts: `SourceRouteRequest`, `SourceRoutePackage`, `SourceQualityGateRequest`, `SourceQualityGate`, `build_source_route_package`, `evaluate_source_quality_gate`
+- fixtures: `fixtures/lit/source_route_minimal.json` with journal article, editorial, and official documentation records
+- evidence_refs: task row `TASK-LIT-001`
+- mock_dependencies:
+  - none
+- dry_run_dependencies:
+  - local fixture source candidates only
+- real_dependencies:
+  - live provider retrieval, source registry persistence, document artifacts, extraction, and durable source quality records remain missing
+- known_limitations:
+  - cannot support parameter authority, route selection, accepted claims, external release, or scientific conclusions
+  - tool availability and legacy refs are context inputs only
+- promotion_policy:
+  - usable as a fixture-level upstream for `capability.research.context_package`
+  - blocked from internal or production promotion until live provider/source ingestion and stronger evidence gates exist
+- rollback_policy:
+  - remove source route/source quality modules and exports
+- last_verified: `2026-06-24`
+
 ### capability.source.crossref_dry_run_search
 
 - title: Crossref dry-run request preview and normalized fixture search

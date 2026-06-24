@@ -1,0 +1,36 @@
+{
+  "route_id": "source-route.co2.adsorption",
+  "research_question_ref": "rq.mission.adsorption.co2.ni111",
+  "query_intent": "Find primary method and parameter evidence for CO2 adsorption.",
+  "provider_candidates": [
+    "provider.crossref",
+    "provider.openalex"
+  ],
+  "source_candidates": [
+    {
+      "source_ref": "doi:10.1038/s41929-023-01008-0",
+      "source_type": "journal-article",
+      "evidence_role": "method",
+      "title": "Electrochemical CO2 reduction with single-atom catalysts"
+    },
+    {
+      "source_ref": "doi:10.1021/example-editorial",
+      "source_type": "editorial",
+      "evidence_role": "parameter",
+      "title": "Editorial: Perspectives on CO2 electrocatalysis"
+    },
+    {
+      "source_ref": "docs:vasp-incar",
+      "source_type": "official-documentation",
+      "evidence_role": "parameter",
+      "title": "VASP INCAR documentation"
+    }
+  ],
+  "tool_capability_refs": [
+    "tool-audit:crossref",
+    "tool-audit:vasp-docs"
+  ],
+  "old_project_refs": [
+    "legacy.ml.literature.source_route"
+  ]
+}

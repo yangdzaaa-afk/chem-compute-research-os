@@ -562,3 +562,14 @@
 - Validation: focused research-decision RED/GREEN test failed first because `chem_compute_campaign.research_decision` did not exist, then passed after implementation. Campaign package tests, touched-file ruff, and repository contract verification passed; full pytest and pre-commit results are recorded in `TEST_EVIDENCE.md`.
 - Follow-up: implement `TASK-C2-002` so `ResearchContextPackage` separates source/tool/method/parameter evidence before candidate routes or parameter decisions.
 - Process delta: slow point: C2 task rows exist in both repo and design-tree queues, and the design-tree slice gate does not know `TASK-C2-001`; repeated work: manual retrieval of the C2 field spec and acceptance matrix; reusable automation: add C2 slice IDs to the design KB slice registry when the design tree is next refreshed; proposed rule/script change: none during this product slice; apply now: no.
+
+## TASK-LIT-001 Add fixture-level source route and quality gate
+
+- Status: completed
+- Operator: assistant
+- Summary: Added `SourceRouteRequest`, `SourceRoutePackage`, `SourceQualityGateRequest`, `SourceQualityGate`, `build_source_route_package`, and `evaluate_source_quality_gate` to `chem_compute_lit`. The gate accepts local primary/method/documentation records, records background-only context, rejects editorial/review/background-only sources when offered as method or parameter evidence, and reports parameter-evidence gaps without live provider calls or claim release.
+- Reuse path: selected narrow Pydantic runtime models and local source-type policy under current Chem Compute boundaries; legacy anchors were used as behavior/semantic references only and no old code was copied.
+- Real compute: no external compute, no live provider/network call, no SSH/SLURM, no file write, no runner, no claim release.
+- Validation: focused source-route RED/GREEN tests failed first because `chem_compute_lit.source_quality` and request models did not exist; an over-blocking regression test also failed before narrowing background-only rejection to method/parameter roles. Lit package tests, touched-file ruff, and repository contract verification passed.
+- Follow-up: resume `TASK-C2-002` and use the new source-route/quality gate as an explicit fixture upstream for `ResearchContextPackage`.
+- Process delta: slow point: C2 dependency gate exposed an unregistered repo task for `SLICE-LIT-001`; repeated work: mapping design-queue slice IDs into repo task rows; reusable automation: future design-KB refresh should register first-wave slice IDs directly in repo task candidates; proposed rule/script change: none during this product slice; apply now: no.

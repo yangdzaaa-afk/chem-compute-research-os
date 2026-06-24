@@ -1259,3 +1259,38 @@ Validation evidence:
 Remaining risk:
 Future production remote runners, compute authorization records, artifact ingestion, VASP completion qualification, NEB proof, and accepted scientific claims still require product-layer tasks and cannot be inferred from MCP tool output.
 ```
+
+## TASK-LIT-001 Notes
+
+```text
+Legacy path:
+D:\SYSTEM\Desktop\codex-main\chemistry_programs\machine_learning\providers\literature\access_route_provider\provider.py;
+D:\SYSTEM\Desktop\codex-main\chemistry_programs\gaussian_automation\src\gaussian_automation\mission\tool_catalog.py.
+
+Behavior reused:
+No production code was reused. The design anchor map was used as behavior/semantic reference for route-readiness and tool/capability row boundaries only.
+
+Why it is valuable:
+The anchors capture prior lessons that source route/tool availability records are planning inputs, not claim or parameter authority.
+
+Alternatives compared:
+Existing Chem Compute `SourceProvider` and Crossref dry-run records, official provider concepts, Pydantic runtime models, legacy source-route/tool-catalog anchors, and a narrow new implementation.
+
+Selected option and reason:
+Implement narrow `chem_compute_lit` source route and quality gate models that reject background-only source types as parameter evidence. This unblocks C2 context packaging without importing old workflow architecture or adding live provider dependencies.
+
+Rejected alternatives:
+Importing legacy providers, copying legacy tool catalog rows, adding live provider calls, adding a source store, or treating tool availability as parameter authority.
+
+Why old architecture was not reused:
+The legacy paths belong to old provider/tool-catalog flows and are not compatible with the new package boundaries, evidence ceilings, or claim-release governance.
+
+New package/component:
+`chem_compute_lit.source_route` and `chem_compute_lit.source_quality`.
+
+Validation evidence:
+`uv run pytest packages/chem_compute_lit/tests/test_source_route.py -q`; `uv run pytest packages/chem_compute_lit -q`; `uv run python tools/verify_repo_contracts.py`.
+
+Remaining risk:
+Live provider retrieval, source registry persistence, extraction, and durable source quality records remain future tasks.
+```
