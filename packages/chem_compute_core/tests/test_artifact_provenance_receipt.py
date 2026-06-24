@@ -17,10 +17,7 @@ from chem_compute_core.provenance_events import (
 from pydantic import ValidationError
 
 FIXTURE_PATH = (
-    Path(__file__).resolve().parents[3]
-    / "fixtures"
-    / "core"
-    / "artifact_provenance_minimal.json"
+    Path(__file__).resolve().parents[3] / "fixtures" / "core" / "artifact_provenance_minimal.json"
 )
 
 FORBIDDEN_OUTPUT_FIELDS = {
@@ -37,20 +34,16 @@ def _fixture() -> dict:
     return json.loads(FIXTURE_PATH.read_text(encoding="utf-8"))
 
 
-def test_fixture_constructs_artifact_receipt_and_provenance_event_without_forbidden_outputs() -> None:
+def test_fixture_constructs_artifact_receipt_and_provenance_event_without_forbidden_outputs() -> (
+    None
+):
     payload = _fixture()
 
-    artifact_receipt = build_artifact_receipt(
-        ArtifactReceiptCreate(**payload["artifact_receipt"])
-    )
-    provenance_event = build_provenance_event(
-        ProvenanceEventCreate(**payload["provenance_event"])
-    )
+    artifact_receipt = build_artifact_receipt(ArtifactReceiptCreate(**payload["artifact_receipt"]))
+    provenance_event = build_provenance_event(ProvenanceEventCreate(**payload["provenance_event"]))
 
     assert isinstance(artifact_receipt, ArtifactReceiptModel)
-    assert artifact_receipt.artifact_receipt_id == (
-        "artifact.receipt.input-preview.001"
-    )
+    assert artifact_receipt.artifact_receipt_id == ("artifact.receipt.input-preview.001")
     assert artifact_receipt.uri == "memory://fixture/vasp-input-preview.json"
     assert artifact_receipt.sha256 == (
         "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
@@ -60,9 +53,7 @@ def test_fixture_constructs_artifact_receipt_and_provenance_event_without_forbid
     assert artifact_receipt.qualification_ceiling == "dry_run"
 
     assert isinstance(provenance_event, ProvenanceEventModel)
-    assert provenance_event.provenance_event_id == (
-        "provenance.event.input-preview.001"
-    )
+    assert provenance_event.provenance_event_id == ("provenance.event.input-preview.001")
     assert provenance_event.event_type == "artifact_registered"
     assert provenance_event.subject_ref == "task_node.vasp.input_preview"
     assert provenance_event.output_refs == [artifact_receipt.artifact_receipt_id]
@@ -80,27 +71,21 @@ def test_artifact_receipt_rejects_invalid_sha256() -> None:
     payload = _fixture()
 
     with pytest.raises(ValidationError, match="sha256"):
-        ArtifactReceiptCreate(
-            **(payload["artifact_receipt"] | {"sha256": "not-a-sha256"})
-        )
+        ArtifactReceiptCreate(**(payload["artifact_receipt"] | {"sha256": "not-a-sha256"}))
 
 
 def test_provenance_event_rejects_unknown_evidence_level() -> None:
     payload = _fixture()
 
     with pytest.raises(ValidationError):
-        ProvenanceEventCreate(
-            **(payload["provenance_event"] | {"evidence_level": "accepted"})
-        )
+        ProvenanceEventCreate(**(payload["provenance_event"] | {"evidence_level": "accepted"}))
 
 
 def test_provenance_event_requires_output_refs() -> None:
     payload = _fixture()
 
     with pytest.raises(ValidationError, match="output_refs"):
-        ProvenanceEventCreate(
-            **(payload["provenance_event"] | {"output_refs": []})
-        )
+        ProvenanceEventCreate(**(payload["provenance_event"] | {"output_refs": []}))
 
 
 def test_artifact_and_event_reject_final_or_accepted_qualification_ceiling() -> None:
@@ -108,12 +93,7 @@ def test_artifact_and_event_reject_final_or_accepted_qualification_ceiling() -> 
 
     with pytest.raises(ValidationError, match="qualification_ceiling"):
         ArtifactReceiptCreate(
-            **(
-                payload["artifact_receipt"]
-                | {"qualification_ceiling": "accepted"}
-            )
+            **(payload["artifact_receipt"] | {"qualification_ceiling": "accepted"})
         )
     with pytest.raises(ValidationError, match="evidence_level"):
-        ProvenanceEventCreate(
-            **(payload["provenance_event"] | {"evidence_level": "final"})
-        )
+        ProvenanceEventCreate(**(payload["provenance_event"] | {"evidence_level": "final"}))

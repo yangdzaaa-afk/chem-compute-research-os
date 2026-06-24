@@ -6,12 +6,30 @@ from chem_compute_knowledge.claim_projection import (
     KnowledgeProjectionNode,
     build_dry_run_claim_evidence_projection,
 )
+from chem_compute_knowledge.claim_service import (
+    ClaimDraftRequest,
+    ClaimModel,
+    ClaimState,
+    build_draft_claim,
+)
+from chem_compute_knowledge.evidence_service import (
+    EvidenceRecordCreate,
+    EvidenceRecordModel,
+    build_evidence_record,
+)
 
 __all__ = [
+    "ClaimDraftRequest",
+    "ClaimModel",
+    "ClaimState",
     "DryRunClaimEvidenceProjection",
+    "EvidenceRecordCreate",
+    "EvidenceRecordModel",
     "KnowledgeProjectionEdge",
     "KnowledgeProjectionNode",
     "__version__",
+    "build_draft_claim",
     "build_dry_run_claim_evidence_projection",
+    "build_evidence_record",
 ]
 __version__ = "0.1.0"

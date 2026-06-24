@@ -661,3 +661,14 @@
 - Validation: focused artifact-provenance RED test failed first because `ArtifactReceiptCreate` did not exist, then passed after implementation. Core package tests and touched-file ruff passed; broader verifier, all-package pytest, and pre-commit are recorded in `TEST_EVIDENCE.md`.
 - Follow-up: implement the next knowledge evidence/claim basics or TaskCenter/admission slice so artifact/provenance refs can bind to evidence without becoming accepted scientific claims.
 - Process delta: slow point: field-spec search for model-specific sections is noisy because `ArtifactReceiptModel` appears as refs in many downstream models; repeated work: manually extracting slice row, acceptance row, and legacy/OSS refs into readiness/ledger rows; reusable automation: a slice-card-to-task skeleton helper would reduce this repeated work; proposed rule/script change: none during this product slice; apply now: no.
+
+## TASK-KNOW-001 Implement evidence and claim basics model seeds
+
+- Status: completed
+- Operator: assistant
+- Summary: Added fixture-level `EvidenceRecordModel`, `ClaimModel`, create/request models, and pure builders. The fixture constructs evidence and draft claim objects with evidence level, source ref, content summary, artifact/provenance refs, quality flags, claim eligibility, evidence refs, qualification ceiling, and no release state.
+- Reuse path: selected existing Pydantic v2 through the current core dependency plus existing core evidence/claim eligibility enums and ceilings; `SLICE-KNOW-001` declares no OSS dependency, and the legacy evidence-path anchor was used only as behavior-boundary reference with no code copy or import.
+- Real compute: no external compute, network call, SSH/SLURM, knowledge-store write, evidence-ledger write, claim-store write, review workflow, claim release, accepted claim, scientific conclusion, or capability promotion.
+- Validation: focused evidence/claim RED test failed first because `chem_compute_knowledge.claim_service` did not exist, then passed after implementation. Knowledge package tests and touched-file ruff passed; broader verifier, all-package pytest, and pre-commit are recorded in `TEST_EVIDENCE.md`.
+- Follow-up: implement claim review/release gate scaffolding or evidence package binding so evidence/claim seeds can enter the qualification chain without becoming accepted scientific claims.
+- Process delta: slow point: design KB semantic slice gate timed out and required local fallback to original design files; repeated work: task/readiness/ledger scaffolding is now repeated across core/knowledge seed slices; reusable automation: a slice-card-to-task skeleton helper remains useful; proposed rule/script change: none during this product slice; apply now: no.

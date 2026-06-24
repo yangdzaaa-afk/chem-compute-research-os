@@ -1464,3 +1464,37 @@ Validation evidence:
 Remaining risk:
 Artifact store, provenance store, content addressing, event publication, TaskCenter admission, runner collection, evidence binding, and claim review remain future tasks.
 ```
+
+## TASK-KNOW-001 Notes
+
+```text
+Legacy path:
+`D:\SYSTEM\Desktop\codex-main\chemistry_programs\machine_learning\packages\core_models\chemresearch_core_models\evidence.py`
+
+Behavior reused:
+No legacy code was reused. The legacy `EvidenceRecordModel` anchor was verified present and used only as a behavior-boundary reference for evidence/source/provenance/review concerns.
+
+Why it is valuable:
+The old model shows evidence records should carry source and provenance context, but the old project layout and claim/review semantics must not become the new knowledge architecture.
+
+Alternatives compared:
+Existing Chem Compute core evidence/claim governance contracts, `SLICE-KNOW-001` no-OSS dependency decision, legacy evidence-path anchor, and a narrow knowledge-owned implementation.
+
+Selected option and reason:
+Implement narrow knowledge-owned evidence and draft-claim seed models because the target is Chem Compute's local EvidenceRecord/Claim object boundary, not a legacy evidence store, review workflow, or claim-release system.
+
+Rejected alternatives:
+Copying the legacy dataclass model, importing legacy packages, adding a knowledge graph store, adding evidence ledger persistence, adding claim review/release workflow, or making fixture evidence imply accepted claims or scientific success.
+
+Why old architecture was not reused:
+Legacy evidence models include old project-specific ownership and review/status semantics. TASK-KNOW-001 only defines local fixture-level evidence and draft-claim seed objects under the current package boundary.
+
+New package/component:
+`chem_compute_knowledge.evidence_service` and `chem_compute_knowledge.claim_service`.
+
+Validation evidence:
+`uv run pytest packages/chem_compute_knowledge/tests/test_evidence_and_claim_basics.py -q`; `uv run pytest packages/chem_compute_knowledge -q`; `uv run ruff check packages/chem_compute_knowledge/src/chem_compute_knowledge/evidence_service.py packages/chem_compute_knowledge/src/chem_compute_knowledge/claim_service.py packages/chem_compute_knowledge/src/chem_compute_knowledge/__init__.py packages/chem_compute_knowledge/tests/test_evidence_and_claim_basics.py`.
+
+Remaining risk:
+Durable knowledge store, evidence ledger, claim store, claim review/release workflow, evidence package binding, report qualification, and accepted/external claim validation remain future tasks.
+```

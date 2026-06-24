@@ -1,0 +1,31 @@
+{
+  "evidence_record": {
+    "evidence_record_id": "evidence.fixture.adsorption.preview.001",
+    "source_ref": "artifact.receipt.vasp.preview.001",
+    "evidence_level": "fixture",
+    "content_summary": "Fixture evidence links a local VASP preview artifact to a draft adsorption-energy claim.",
+    "artifact_receipt_refs": [
+      "artifact.receipt.vasp.preview.001"
+    ],
+    "provenance_event_refs": [
+      "provenance.event.vasp.preview.001"
+    ],
+    "quality_flags": [
+      "fixture_only",
+      "not_real_compute"
+    ],
+    "claim_eligibility": "engineering_validation"
+  },
+  "draft_claim": {
+    "claim_id": "claim.fixture.adsorption.preview.001",
+    "claim_text": "The fixture preview supports only an engineering-validation adsorption workflow draft.",
+    "claim_state": "draft",
+    "evidence_record_refs": [
+      "evidence.fixture.adsorption.preview.001"
+    ],
+    "qualification_ceiling": "engineering_validation",
+    "limitations": [
+      "Fixture evidence only; no accepted scientific claim or release decision exists."
+    ]
+  }
+}

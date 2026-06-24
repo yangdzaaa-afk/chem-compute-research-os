@@ -154,6 +154,7 @@ Capability maturity and downstream usability are tracked in `docs/execution/CAPA
 | TASK-CORE-001 | Implement authoritative state model seeds | assistant | completed | core-state | core-contracts, authoritative-state, task-graph-state | no real compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER | Completed in `INIT-0075`; core now exposes fixture-level Mission/Campaign/TaskGraph/TaskNode state models and pure builders, with tests for enum states, refs, edge refs, replan counts, qualification ceilings, and forbidden output absence. |
 | TASK-CORE-002 | Implement authorization ticket model seeds | assistant | completed | core-authorization | core-contracts, authorization, side-effect-gates | no real compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER | Completed in `INIT-0076`; core now exposes fixture-level ApprovalRequest/ApprovalDecision/AuthorizationTicket model seeds and pure builders with side-effect-level validation, scoped grants, P4+ command-scope guards, expiration requirements, and forbidden-output tests proving no runner, remote submit, persistence, claim release, or capability promotion is emitted. |
 | TASK-CORE-003 | Implement artifact provenance receipt model seeds | assistant | completed | core-artifact-provenance | core-contracts, artifact-provenance, evidence-boundary | no real compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER | Completed in `INIT-0077`; core now exposes fixture-level ArtifactReceipt/ProvenanceEvent model seeds and pure builders with SHA-256 integrity validation, local evidence ceilings, output-ref requirements, and forbidden-output tests proving no runner, remote submit, artifact/provenance store write, claim release, or capability promotion is emitted. |
+| TASK-KNOW-001 | Implement evidence and claim basics model seeds | assistant | completed | knowledge-evidence | knowledge, evidence-boundary, claim-boundary | no real compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER | Completed in `INIT-0078`; knowledge now exposes fixture-level EvidenceRecord/Claim model seeds and pure builders with evidence-level ceilings, artifact/provenance refs, evidence refs, and draft-only claim boundaries, without knowledge stores, claim release, accepted claims, or capability promotion. |
 
 ## Completed Baseline
 
@@ -955,6 +956,52 @@ Verification:
 Risk gate:
 
 - Stop if the slice needs a database-backed artifact/provenance store, content addressing/CAS implementation, event bus, TaskCenter service, execution state machine, runner handle, remote submit receipt, accepted/external scientific claim, capability promotion, engine-specific parser/rendering logic, production legacy imports, or new workflow/orchestration dependency.
+
+### TASK-KNOW-001 Implement evidence and claim basics model seeds
+
+- `AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/02_ARCHITECTURE_INVARIANTS.md`
+- `docs/03_CODEX_EXECUTION_PROTOCOL.md`
+- `docs/08_ARTIFACT_PROVENANCE_CONTRACT.md`
+- `docs/10_KNOWLEDGE_OS_CONTRACT.md`
+- `docs/15_TEST_AND_EVIDENCE_CONTRACT.md`
+- `docs/22_LEGACY_TOOL_REUSE_POLICY.md`
+- `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+- `docs/adr/ADR-0012-scientific-evidence-and-repair-governance.md`
+- `docs/execution/CAPABILITY_REGISTRY.md`
+- `docs/execution/readiness/TASK-KNOW-001.md`
+- `packages/chem_compute_knowledge/AGENTS.md`
+- `D:\SYSTEM\Desktop\ChemCompute_终态设计文档树\08_实施规格\00_SPEC_INDEX.yaml`
+- `D:\SYSTEM\Desktop\ChemCompute_终态设计文档树\08_实施规格\03_CAPABILITY_REGISTRY_INITIAL.yaml`
+- `D:\SYSTEM\Desktop\ChemCompute_终态设计文档树\08_实施规格\09_CODEX_SLICE_PROMPTS\PROMPT-SLICE-KNOW-001.md`
+- `D:\SYSTEM\Desktop\ChemCompute_终态设计文档树\08_实施规格\04_SLICE_CARDS\SLICE-KNOW-001-evidence-and-claim-basics.md`
+- `D:\SYSTEM\Desktop\ChemCompute_终态设计文档树\08_实施规格\02B_MODEL_FIELD_SPEC.yaml`
+- `D:\SYSTEM\Desktop\ChemCompute_终态设计文档树\08_实施规格\07_ACCEPTANCE_TEST_MATRIX.yaml`
+- `D:\SYSTEM\Desktop\ChemCompute_终态设计文档树\08_实施规格\05_LEGACY_CODE_ANCHOR_MAP.yaml`
+- `D:\SYSTEM\Desktop\ChemCompute_终态设计文档树\08_实施规格\06_OSS_REFERENCE_MANIFEST.yaml`
+
+Completion standard:
+
+- `chem_compute_knowledge.evidence_service` exposes `EvidenceRecordCreate`, `EvidenceRecordModel`, and `build_evidence_record`.
+- `chem_compute_knowledge.claim_service` exposes `ClaimDraftRequest`, `ClaimModel`, and `build_draft_claim`.
+- The checked-in fixture `fixtures/knowledge/evidence_claim_minimal.json` constructs draft evidence and claim objects with evidence level, source ref, content summary, artifact/provenance refs, quality flags, claim eligibility, evidence record refs, qualification ceiling, and no release state.
+- Tests assert unknown enum values are rejected, evidence claim eligibility cannot exceed the evidence-level ceiling, draft claims must include evidence refs, draft claim qualification ceilings cannot exceed proposal/internal review support, and forbidden output fields such as runner handles, remote submit receipts, accepted claims, scientific conclusions, capability promotion, and final success are absent.
+- No network call, real compute, filesystem write outside fixtures, knowledge store, evidence ledger, claim store, review workflow, claim release, database/object-store/vector-store integration, runner submission, or capability promotion is added.
+- Current Chem Compute core governance contracts, the `SLICE-KNOW-001` no-OSS dependency decision, and legacy evidence-path behavior anchor are compared and recorded.
+
+Verification:
+
+- `uv run pytest packages/chem_compute_knowledge/tests/test_evidence_and_claim_basics.py -q`
+- `uv run pytest packages/chem_compute_knowledge -q`
+- `uv run ruff check packages/chem_compute_knowledge/src/chem_compute_knowledge/evidence_service.py packages/chem_compute_knowledge/src/chem_compute_knowledge/claim_service.py packages/chem_compute_knowledge/src/chem_compute_knowledge/__init__.py packages/chem_compute_knowledge/tests/test_evidence_and_claim_basics.py`
+- `uv run python tools/verify_repo_contracts.py`
+- `uv run --all-packages pytest -q`
+- `uv run pre-commit run --all-files`
+
+Risk gate:
+
+- Stop if the slice needs a database-backed knowledge store, evidence ledger, claim store, claim-review workflow, claim release, policy engine, artifact/provenance store, event bus, TaskCenter service, runner handle, remote submit receipt, accepted/external scientific claim, capability promotion, production legacy imports, or new knowledge graph/provenance dependency.
 
 ### TASK-0058 Author end-state Research OS design documentation tree from current repo, legacy systems, and OSS references
 

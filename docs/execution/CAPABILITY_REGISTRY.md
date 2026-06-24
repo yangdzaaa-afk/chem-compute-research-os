@@ -653,6 +653,37 @@ Promotion is stricter than task completion.
   - remove `ArtifactReceiptModel`/`ProvenanceEventModel` exports, fixture, tests, and registry rows
 - last_verified: `2026-06-25`
 
+### capability.knowledge.evidence_and_claim_basics
+
+- title: Evidence and claim basics model seeds
+- owner_package: `chem_compute_knowledge`
+- capability_type: knowledge_evidence
+- status: `experimental`
+- promotion_level: `candidate`
+- validation_level: `unit`
+- provides: fixture-level `EvidenceRecordModel`, `ClaimModel`, create/request models, and pure builder functions for local evidence and draft-claim construction
+- requires: `capability.core.artifact_provenance_receipt` for fixture-level artifact/provenance refs only
+- consumes: local evidence and draft claim fixture data only
+- downstream_consumers: future evidence packages, claim review/release chain, qualified reports, repair reentry, engine parser/renderer evidence binding, API/Web projections
+- contracts: `EvidenceRecordModel`, `EvidenceRecordCreate`, `build_evidence_record`, `ClaimModel`, `ClaimDraftRequest`, `build_draft_claim`
+- fixtures: `fixtures/knowledge/evidence_claim_minimal.json`
+- evidence_refs: task row `TASK-KNOW-001`
+- mock_dependencies:
+  - none
+- dry_run_dependencies:
+  - fixture-only local model construction
+- real_dependencies:
+  - durable knowledge store, evidence ledger, claim store, claim review workflow, release policy closure, artifact/provenance persistence, runner collection, and report qualification remain missing
+- known_limitations:
+  - models are local evidence/claim seeds only and do not create a knowledge store, evidence ledger, claim-review workflow, release decision, accepted claim, scientific conclusion, or capability promotion
+  - fixture and engineering-validation ceilings are schema guards only and do not promote parser replay, remote receipt, model prediction, or local probe evidence
+- promotion_policy:
+  - usable as a fixture-level upstream for evidence package, claim review, repair, and report scaffolding only
+  - blocked from internal or production promotion until persistent evidence/claim ownership, artifact/provenance binding, review/release gates, and integration validation exist
+- rollback_policy:
+  - remove `EvidenceRecordModel`/`ClaimModel` exports, fixture, tests, and registry rows
+- last_verified: `2026-06-25`
+
 ### capability.task_admission.dependency_gate
 
 - title: Capability-gated dependency admission check
