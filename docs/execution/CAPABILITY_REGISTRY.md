@@ -247,6 +247,37 @@ Promotion is stricter than task completion.
   - remove candidate workflow models, generator, exports, tests, and registry rows
 - last_verified: `2026-06-24`
 
+### capability.research.workflow_score_matrix
+
+- title: WorkflowScoreMatrix and route rationale
+- owner_package: `chem_compute_campaign`
+- capability_type: research_decision
+- status: `experimental`
+- promotion_level: `candidate`
+- validation_level: `unit`
+- provides: fixture-level workflow scoring across scientific_fit, evidence_strength, compute_cost, setup_risk, execution_risk, recovery_ease, available_capability, source_support, and user_constraint_fit, plus selected/rejected rationale records and human-review flags
+- requires: `capability.research.candidate_workflows` at fixture-level candidate use only
+- consumes: `CandidateWorkflowSetModel`, candidate route fields, user constraint hints, and explicit scientific scope conflict route types
+- downstream_consumers: `capability.research.method_modeling_parameter_decisions`, `capability.research.decision_package_to_taskgraph`
+- contracts: `WorkflowScoreRecordModel`, `WorkflowScoreMatrixModel`, `RejectedWorkflowRecordModel`, `SelectedWorkflowDecisionModel`, `score_candidate_workflows`, `select_candidate_workflow`
+- fixtures: adsorption score matrix with all required dimensions, diffusion selected/rejected rationale, thermochemistry scope-conflict human-review gate
+- evidence_refs: task row `TASK-C2-004`
+- mock_dependencies:
+  - none
+- dry_run_dependencies:
+  - local fixture candidate routes and transparent score policy only
+- real_dependencies:
+  - live capability registry, resource envelope, policy registry, approval workflow, method/modeling/parameter decisions, compute authorization, and ResearchDecisionPackage compilation remain missing
+- known_limitations:
+  - scores and ranks are policy/explainability records only and cannot approve execution, select final scientific methods, compile TaskGraph nodes, or support accepted claims
+  - high-cost or scope-conflicting route flags require later approval/policy handling before real compute
+- promotion_policy:
+  - usable as a fixture-level upstream for method/modeling/parameter decision scaffolding
+  - blocked from internal or production promotion until policy-backed scoring, approval gates, and stronger integration validation exist
+- rollback_policy:
+  - remove score/decision models, scoring/selection functions, exports, tests, and registry rows
+- last_verified: `2026-06-24`
+
 ### capability.source.crossref_dry_run_search
 
 - title: Crossref dry-run request preview and normalized fixture search

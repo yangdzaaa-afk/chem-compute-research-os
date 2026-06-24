@@ -17,6 +17,17 @@ _FORBIDDEN_RESEARCH_QUESTION_OUTPUTS: Final = [
     "scientific_conclusion",
     "capability_promoted",
 ]
+_SCORE_DIMENSIONS: Final = (
+    "scientific_fit",
+    "evidence_strength",
+    "compute_cost",
+    "setup_risk",
+    "execution_risk",
+    "recovery_ease",
+    "available_capability",
+    "source_support",
+    "user_constraint_fit",
+)
 
 
 class SourceNeedSet(BaseModel):
@@ -141,6 +152,102 @@ class CandidateWorkflowSetModel(BaseModel):
             raise ValueError("block_reasons must be non-empty when blocked")
         if not self.blocked and not self.manual_reproduction_mode and len(self.candidates) == 1:
             raise ValueError("single fixed-template candidate requires manual_reproduction_mode")
+        return self
+
+
+class WorkflowScoreRecordModel(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    workflow_ref: str
+    workflow_type: str
+    score_breakdown: dict[str, int]
+    total_score: int
+    compute_cost_label: str
+    human_review_required: bool = False
+    review_reasons: list[str] = Field(default_factory=list)
+    execution_approved: bool = False
+    rationale: str
+
+    @model_validator(mode="after")
+    def _validate_score_record(self) -> WorkflowScoreRecordModel:
+        _require_non_empty(self.workflow_ref, "workflow_ref")
+        _require_non_empty(self.workflow_type, "workflow_type")
+        _require_non_empty(self.compute_cost_label, "compute_cost_label")
+        _require_non_empty(self.rationale, "rationale")
+        if set(self.score_breakdown) != set(_SCORE_DIMENSIONS):
+            raise ValueError("score_breakdown must include all workflow score dimensions")
+        if self.execution_approved:
+            raise ValueError("workflow scoring cannot approve execution")
+        if self.human_review_required and not self.review_reasons:
+            raise ValueError("review_reasons must be non-empty when review is required")
+        return self
+
+
+class WorkflowScoreMatrixModel(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    workflow_score_matrix_id: str
+    candidate_workflow_set_ref: str
+    score_records: list[WorkflowScoreRecordModel]
+    scoring_dimensions: list[str] = Field(default_factory=list)
+    no_claim_boundary: bool = True
+    forbidden_outputs: list[str] = Field(
+        default_factory=lambda: list(_FORBIDDEN_RESEARCH_QUESTION_OUTPUTS)
+    )
+
+    @model_validator(mode="after")
+    def _validate_score_matrix(self) -> WorkflowScoreMatrixModel:
+        _require_non_empty(self.workflow_score_matrix_id, "workflow_score_matrix_id")
+        _require_non_empty(self.candidate_workflow_set_ref, "candidate_workflow_set_ref")
+        if not self.score_records:
+            raise ValueError("score_records must be non-empty")
+        if self.scoring_dimensions and self.scoring_dimensions != list(_SCORE_DIMENSIONS):
+            raise ValueError("scoring_dimensions must match workflow score dimensions")
+        return self
+
+
+class RejectedWorkflowRecordModel(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    workflow_ref: str
+    workflow_type: str
+    total_score: int
+    rationale: str
+    human_review_required: bool = False
+    review_reasons: list[str] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def _validate_rejected_workflow(self) -> RejectedWorkflowRecordModel:
+        _require_non_empty(self.workflow_ref, "workflow_ref")
+        _require_non_empty(self.workflow_type, "workflow_type")
+        _require_non_empty(self.rationale, "rationale")
+        return self
+
+
+class SelectedWorkflowDecisionModel(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    selected_workflow_ref: str
+    selected_workflow_type: str
+    selected_rationale: str
+    rejected_workflows: list[RejectedWorkflowRecordModel]
+    human_review_required: bool = False
+    decision_notes: list[str] = Field(default_factory=list)
+    execution_approved: bool = False
+    no_claim_boundary: bool = True
+    forbidden_outputs: list[str] = Field(
+        default_factory=lambda: list(_FORBIDDEN_RESEARCH_QUESTION_OUTPUTS)
+    )
+
+    @model_validator(mode="after")
+    def _validate_selected_decision(self) -> SelectedWorkflowDecisionModel:
+        _require_non_empty(self.selected_workflow_ref, "selected_workflow_ref")
+        _require_non_empty(self.selected_workflow_type, "selected_workflow_type")
+        _require_non_empty(self.selected_rationale, "selected_rationale")
+        if self.execution_approved:
+            raise ValueError("workflow selection cannot approve execution")
+        if self.human_review_required and not self.decision_notes:
+            raise ValueError("decision_notes must be non-empty when review is required")
         return self
 
 
@@ -301,6 +408,73 @@ def generate_candidate_workflows(
             "score fields are placeholders for TASK-C2-004",
         ],
         forbidden_outputs=context.forbidden_outputs,
+    )
+
+
+def score_candidate_workflows(request: Mapping[str, Any]) -> WorkflowScoreMatrixModel:
+    workflow_set = request.get("candidate_workflow_set")
+    if not isinstance(workflow_set, CandidateWorkflowSetModel):
+        raise ValueError("candidate_workflow_set must be a CandidateWorkflowSetModel")
+    if workflow_set.blocked:
+        raise ValueError("blocked candidate workflow sets cannot be scored")
+    user_constraints = _optional_mapping(request, "user_constraints")
+    scientific_scope_conflicts = set(_optional_str_list(request, "scientific_scope_conflicts"))
+    score_records = [
+        _score_candidate_workflow(
+            candidate=candidate,
+            user_constraints=user_constraints,
+            scientific_scope_conflicts=scientific_scope_conflicts,
+        )
+        for candidate in workflow_set.candidates
+    ]
+    return WorkflowScoreMatrixModel(
+        workflow_score_matrix_id=f"workflow-scores.{workflow_set.candidate_workflow_set_id}",
+        candidate_workflow_set_ref=workflow_set.candidate_workflow_set_id,
+        score_records=score_records,
+        scoring_dimensions=list(_SCORE_DIMENSIONS),
+        forbidden_outputs=workflow_set.forbidden_outputs,
+    )
+
+
+def select_candidate_workflow(request: Mapping[str, Any]) -> SelectedWorkflowDecisionModel:
+    score_matrix = request.get("workflow_score_matrix")
+    if not isinstance(score_matrix, WorkflowScoreMatrixModel):
+        raise ValueError("workflow_score_matrix must be a WorkflowScoreMatrixModel")
+    selected = max(
+        score_matrix.score_records,
+        key=lambda record: (record.total_score, not record.human_review_required),
+    )
+    rejected_workflows = [
+        RejectedWorkflowRecordModel(
+            workflow_ref=record.workflow_ref,
+            workflow_type=record.workflow_type,
+            total_score=record.total_score,
+            rationale=(
+                "lower score or higher review burden than selected workflow"
+                if record.workflow_ref != selected.workflow_ref
+                else "selected"
+            ),
+            human_review_required=record.human_review_required,
+            review_reasons=record.review_reasons,
+        )
+        for record in score_matrix.score_records
+        if record.workflow_ref != selected.workflow_ref
+    ]
+    human_review_required = any(
+        record.human_review_required for record in score_matrix.score_records
+    )
+    decision_notes = ["approval_or_scoring_review_required"] if human_review_required else []
+    return SelectedWorkflowDecisionModel(
+        selected_workflow_ref=selected.workflow_ref,
+        selected_workflow_type=selected.workflow_type,
+        selected_rationale=(
+            "highest transparent fixture score; pending downstream method and "
+            "parameter decisions before any execution"
+        ),
+        rejected_workflows=rejected_workflows,
+        human_review_required=human_review_required,
+        decision_notes=decision_notes,
+        forbidden_outputs=score_matrix.forbidden_outputs,
     )
 
 
@@ -702,6 +876,146 @@ def _candidate_from_route_spec(
         rejection_or_selection_rationale="pending TASK-C2-004 scoring and selection",
         forbidden_outputs=context.forbidden_outputs,
     )
+
+
+def _score_candidate_workflow(
+    *,
+    candidate: CandidateWorkflowModel,
+    user_constraints: Mapping[str, object],
+    scientific_scope_conflicts: set[str],
+) -> WorkflowScoreRecordModel:
+    compute_cost = _compute_cost_score(candidate.workflow_type)
+    score_breakdown = {
+        "scientific_fit": _scientific_fit_score(candidate.workflow_type),
+        "evidence_strength": _evidence_strength_score(candidate.expected_evidence_level),
+        "compute_cost": compute_cost,
+        "setup_risk": _setup_risk_score(candidate.workflow_type),
+        "execution_risk": _execution_risk_score(candidate.workflow_type),
+        "recovery_ease": _recovery_ease_score(candidate.workflow_type),
+        "available_capability": _available_capability_score(candidate.required_tools),
+        "source_support": _source_support_score(candidate),
+        "user_constraint_fit": _user_constraint_fit_score(
+            candidate.workflow_type, user_constraints
+        ),
+    }
+    review_reasons = _review_reasons(
+        candidate=candidate,
+        compute_cost_label=_compute_cost_label(candidate.workflow_type),
+        scientific_scope_conflicts=scientific_scope_conflicts,
+    )
+    return WorkflowScoreRecordModel(
+        workflow_ref=candidate.workflow_id,
+        workflow_type=candidate.workflow_type,
+        score_breakdown=score_breakdown,
+        total_score=sum(score_breakdown.values()),
+        compute_cost_label=_compute_cost_label(candidate.workflow_type),
+        human_review_required=bool(review_reasons),
+        review_reasons=review_reasons,
+        rationale=(
+            "transparent fixture score over scientific fit, evidence, cost, "
+            "risk, capability, source support, and user constraints"
+        ),
+    )
+
+
+def _scientific_fit_score(workflow_type: str) -> int:
+    if workflow_type in {
+        "vasp_surface_adsorption",
+        "vasp_neb",
+        "gaussian_sp_opt_freq",
+    }:
+        return 5
+    if workflow_type in {"cross_domain_validation", "md_diffusion_or_stability"}:
+        return 4
+    if workflow_type == "structure_preview_only":
+        return 3
+    return 2
+
+
+def _evidence_strength_score(expected_evidence_level: str) -> int:
+    if expected_evidence_level == "calculation_candidate":
+        return 5
+    if expected_evidence_level in {"cross_check_candidate", "sampling_candidate"}:
+        return 4
+    if expected_evidence_level == "engineering_preview":
+        return 3
+    return 2
+
+
+def _compute_cost_score(workflow_type: str) -> int:
+    label = _compute_cost_label(workflow_type)
+    if label == "low":
+        return 5
+    if label == "medium":
+        return 3
+    return 1
+
+
+def _compute_cost_label(workflow_type: str) -> str:
+    if workflow_type in {"literature_only_review", "structure_preview_only"}:
+        return "low"
+    if workflow_type in {"md_diffusion_or_stability", "ml_screening"}:
+        return "medium"
+    return "high"
+
+
+def _setup_risk_score(workflow_type: str) -> int:
+    if workflow_type in {"literature_only_review", "structure_preview_only"}:
+        return 5
+    if workflow_type in {"cross_domain_validation", "vasp_neb"}:
+        return 2
+    return 3
+
+
+def _execution_risk_score(workflow_type: str) -> int:
+    if workflow_type in {"literature_only_review", "structure_preview_only"}:
+        return 5
+    if workflow_type in {"vasp_neb", "md_diffusion_or_stability"}:
+        return 2
+    return 3
+
+
+def _recovery_ease_score(workflow_type: str) -> int:
+    if workflow_type in {"literature_only_review", "structure_preview_only"}:
+        return 5
+    if workflow_type == "vasp_neb":
+        return 2
+    return 3
+
+
+def _available_capability_score(required_tools: list[str]) -> int:
+    if not required_tools:
+        return 1
+    if all(tool_ref.startswith("tool-audit:") for tool_ref in required_tools):
+        return 4
+    return 2
+
+
+def _source_support_score(candidate: CandidateWorkflowModel) -> int:
+    if candidate.required_authorizations:
+        return 4
+    return 3
+
+
+def _user_constraint_fit_score(workflow_type: str, user_constraints: Mapping[str, object]) -> int:
+    max_compute_cost = user_constraints.get("max_compute_cost")
+    if max_compute_cost == "preview_or_single_dft" and _compute_cost_label(workflow_type) == "high":
+        return 2
+    return 4
+
+
+def _review_reasons(
+    *,
+    candidate: CandidateWorkflowModel,
+    compute_cost_label: str,
+    scientific_scope_conflicts: set[str],
+) -> list[str]:
+    reasons = []
+    if compute_cost_label == "high":
+        reasons.append("high_compute_cost")
+    if candidate.workflow_type in scientific_scope_conflicts:
+        reasons.append("scientific_scope_conflict")
+    return reasons
 
 
 def _mapping_str(payload: Mapping[str, Any], key: str) -> str:

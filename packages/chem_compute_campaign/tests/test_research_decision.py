@@ -6,10 +6,13 @@ from chem_compute_campaign.research_decision import (
     CandidateWorkflowSetModel,
     ResearchContextPackageModel,
     ResearchQuestionModel,
+    WorkflowScoreMatrixModel,
     build_research_context_package,
     build_research_question_from_mission,
     generate_candidate_workflows,
     infer_source_needs_for_research_question,
+    score_candidate_workflows,
+    select_candidate_workflow,
 )
 
 from chem_compute_lit import (
@@ -459,3 +462,112 @@ def test_single_candidate_requires_manual_reproduction_mode() -> None:
     assert workflow_set.manual_reproduction_mode is True
     assert len(workflow_set.candidates) == 1
     assert workflow_set.candidates[0].workflow_type == "vasp_surface_adsorption"
+
+
+def test_score_candidate_workflows_covers_required_dimensions() -> None:
+    question = _adsorption_question()
+    workflow_set = generate_candidate_workflows(
+        {
+            "research_question": question,
+            "research_context_package": _context_for_question(question),
+        }
+    )
+
+    score_matrix = score_candidate_workflows(
+        {
+            "candidate_workflow_set": workflow_set,
+            "user_constraints": {"max_compute_cost": "preview_or_single_dft"},
+        }
+    )
+
+    assert isinstance(score_matrix, WorkflowScoreMatrixModel)
+    assert score_matrix.candidate_workflow_set_ref == workflow_set.candidate_workflow_set_id
+    assert score_matrix.no_claim_boundary is True
+    assert "scientific_conclusion" in score_matrix.forbidden_outputs
+    assert len(score_matrix.score_records) == len(workflow_set.candidates)
+
+    required_dimensions = {
+        "scientific_fit",
+        "evidence_strength",
+        "compute_cost",
+        "setup_risk",
+        "execution_risk",
+        "recovery_ease",
+        "available_capability",
+        "source_support",
+        "user_constraint_fit",
+    }
+    for score_record in score_matrix.score_records:
+        assert set(score_record.score_breakdown) == required_dimensions
+        assert score_record.total_score > 0
+        assert score_record.rationale
+        assert score_record.execution_approved is False
+
+    high_cost_records = [
+        record for record in score_matrix.score_records if record.compute_cost_label == "high"
+    ]
+    assert high_cost_records
+    assert all(record.human_review_required for record in high_cost_records)
+
+
+def test_select_candidate_workflow_returns_selected_and_rejected_rationale() -> None:
+    question = _question_for_goal(
+        "mission.diffusion.scoring",
+        "Estimate Li diffusion barrier through a layered oxide cathode.",
+    )
+    workflow_set = generate_candidate_workflows(
+        {
+            "research_question": question,
+            "research_context_package": _context_for_question(question),
+        }
+    )
+    score_matrix = score_candidate_workflows({"candidate_workflow_set": workflow_set})
+
+    decision = select_candidate_workflow({"workflow_score_matrix": score_matrix})
+
+    assert decision.selected_workflow_ref in {
+        candidate.workflow_id for candidate in workflow_set.candidates
+    }
+    assert decision.selected_rationale
+    assert decision.rejected_workflows
+    assert {rejected.workflow_ref for rejected in decision.rejected_workflows}.isdisjoint(
+        {decision.selected_workflow_ref}
+    )
+    assert all(rejected.rationale for rejected in decision.rejected_workflows)
+    assert decision.execution_approved is False
+    assert decision.no_claim_boundary is True
+    assert "accepted_claim" in decision.forbidden_outputs
+
+
+def test_scope_conflict_requires_human_review_instead_of_auto_execution() -> None:
+    question = _question_for_goal(
+        "mission.thermochemistry.scope",
+        "Compare gas phase methanol formation thermochemistry for candidate mechanisms.",
+    )
+    workflow_set = generate_candidate_workflows(
+        {
+            "research_question": question,
+            "research_context_package": _context_for_question(question),
+        }
+    )
+    score_matrix = score_candidate_workflows(
+        {
+            "candidate_workflow_set": workflow_set,
+            "scientific_scope_conflicts": ["cross_domain_validation"],
+        }
+    )
+
+    conflict_record = next(
+        record
+        for record in score_matrix.score_records
+        if record.workflow_type == "cross_domain_validation"
+    )
+    assert conflict_record.human_review_required is True
+    assert "scientific_scope_conflict" in conflict_record.review_reasons
+    assert conflict_record.execution_approved is False
+
+    decision = select_candidate_workflow({"workflow_score_matrix": score_matrix})
+
+    assert decision.execution_approved is False
+    assert decision.human_review_required is True
+    assert "approval_or_scoring_review_required" in decision.decision_notes

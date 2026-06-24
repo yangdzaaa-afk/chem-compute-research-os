@@ -18,11 +18,15 @@ from chem_compute_campaign.research_decision import (
     CandidateWorkflowSetModel,
     ResearchContextPackageModel,
     ResearchQuestionModel,
+    SelectedWorkflowDecisionModel,
     SourceNeedSet,
+    WorkflowScoreMatrixModel,
     build_research_context_package,
     build_research_question_from_mission,
     generate_candidate_workflows,
     infer_source_needs_for_research_question,
+    score_candidate_workflows,
+    select_candidate_workflow,
 )
 
 __all__ = [
@@ -32,7 +36,9 @@ __all__ = [
     "CandidateWorkflowSetModel",
     "ResearchContextPackageModel",
     "ResearchQuestionModel",
+    "SelectedWorkflowDecisionModel",
     "SourceNeedSet",
+    "WorkflowScoreMatrixModel",
     "__version__",
     "build_campaign_dry_run_cli_payload",
     "build_campaign_dry_run_cli_payload_from_spec",
@@ -43,5 +49,7 @@ __all__ = [
     "generate_candidate_workflows",
     "infer_source_needs_for_research_question",
     "orchestrate_campaign_dry_run",
+    "score_candidate_workflows",
+    "select_candidate_workflow",
 ]
 __version__ = "0.1.0"

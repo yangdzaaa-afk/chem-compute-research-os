@@ -595,3 +595,14 @@
 - Validation: focused research-decision RED test failed first because `CandidateWorkflowModel` did not exist, then passed after implementation. Campaign package tests, touched-file ruff, and repository contract verification passed; full all-package pytest and pre-commit are recorded in `TEST_EVIDENCE.md`.
 - Follow-up: implement `TASK-C2-004` so `WorkflowScoreMatrix` scores candidate routes without treating scores as scientific conclusions or execution approval.
 - Process delta: slow point: design-KB slice gate still does not recognize repo C2 task IDs and semantic query timed out; repeated work: bounded manual reads of task-named design docs; reusable automation: register repo C2 task IDs in the design-KB slice metadata when the desktop design tree is next refreshed; proposed rule/script change: none during this product slice; apply now: no.
+
+## TASK-C2-004 Implement WorkflowScoreMatrix and selected/rejected route rationale
+
+- Status: completed
+- Operator: assistant
+- Summary: Added `WorkflowScoreRecordModel`, `WorkflowScoreMatrixModel`, `RejectedWorkflowRecordModel`, `SelectedWorkflowDecisionModel`, `score_candidate_workflows`, and `select_candidate_workflow` to `chem_compute_campaign`. The scorer covers all required dimensions and marks high-cost or scientific-scope-conflicting routes for human review without approving execution.
+- Reuse path: selected existing Pydantic v2 models plus narrow transparent scoring policy; pyDecision and pymcdm were considered as MCDA references but not added because this slice needs explicit fixture policy records, not an opaque general-purpose ranking dependency.
+- Real compute: no external compute, live provider call, MCP/tool execution, SSH/SLURM, persistent store write, runner handle, TaskGraph/final input, compute authorization, claim release, or scientific conclusion.
+- Validation: focused research-decision RED test failed first because `WorkflowScoreMatrixModel` did not exist, then passed after implementation. Campaign package tests, touched-file ruff, and repository contract verification passed; full all-package pytest and pre-commit are recorded in `TEST_EVIDENCE.md`.
+- Follow-up: implement `TASK-C2-005` so method/modeling/parameter decisions consume scored route refs and require source refs for execution-relevant parameters.
+- Process delta: slow point: design-KB MCP transport remained closed, forcing direct original-doc reads; repeated work: documenting the same C2 fixture-only evidence boundary in each readiness report; reusable automation: future C2 task template could prefill the common no-execution/no-claim boundary; proposed rule/script change: none during this product slice; apply now: no.
