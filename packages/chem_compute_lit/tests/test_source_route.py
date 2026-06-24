@@ -15,7 +15,9 @@ from chem_compute_lit.source_route import (
     build_source_route_package,
 )
 
-_FIXTURE_PATH = Path(__file__).resolve().parents[3] / "fixtures" / "lit" / "source_route_minimal.json"
+_FIXTURE_PATH = (
+    Path(__file__).resolve().parents[3] / "fixtures" / "lit" / "source_route_minimal.json"
+)
 
 
 def _source_route_request() -> dict[str, object]:

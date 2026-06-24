@@ -1294,3 +1294,37 @@ Validation evidence:
 Remaining risk:
 Live provider retrieval, source registry persistence, extraction, and durable source quality records remain future tasks.
 ```
+
+## TASK-C2-002 Notes
+
+```text
+Legacy path:
+No legacy production files were copied or imported. Design KB and legacy anchor lookup were used to check for relevant source/context/tool-audit anchors; no specific repo anchor was selected for implementation.
+
+Behavior reused:
+No legacy code was reused. The old-project concept is represented only as `old_project_refs` / `LegacyBehaviorReference`-style input metadata for future decisions.
+
+Why it is valuable:
+Legacy refs can be planning context for method or parameter investigation, but they must not become parameter authority or claim support.
+
+Alternatives compared:
+Existing `chem_compute_campaign` ResearchQuestion model, existing `chem_compute_lit.SourceQualityGate`, registered source providers, tool-audit design refs, legacy behavior refs, and a narrow new campaign-owned context model.
+
+Selected option and reason:
+Implement narrow campaign-owned `SourceNeedSet` and `ResearchContextPackageModel` builders that consume fixture source-quality results. This advances the C2 chain without importing old workflows, executing tools, or treating old templates as parameter evidence.
+
+Rejected alternatives:
+Importing legacy planners, copying old tool catalogs/templates, running MCP/tool probes as implementation evidence, adding live provider calls, or letting legacy/source/tool metadata select parameters.
+
+Why old architecture was not reused:
+Old flows mix planning, tool availability, execution assumptions, and workflow state. The new C2 gate only organizes evidence and blockers before candidate workflow generation.
+
+New package/component:
+`chem_compute_campaign.research_decision.SourceNeedSet` and `ResearchContextPackageModel`.
+
+Validation evidence:
+`uv run pytest packages/chem_compute_campaign/tests/test_research_decision.py -q`; `uv run pytest packages/chem_compute_campaign -q`; `uv run python tools/verify_repo_contracts.py`.
+
+Remaining risk:
+Live provider retrieval, live tool audit refresh, evidence extraction, conflict resolution, candidate workflow generation, and downstream method/parameter decisions remain future tasks.
+```

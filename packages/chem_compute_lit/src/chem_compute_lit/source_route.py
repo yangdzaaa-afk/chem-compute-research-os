@@ -52,7 +52,9 @@ class SourceRoutePackage(BaseModel):
     old_project_refs: list[str] = Field(default_factory=list)
     evidence_ceiling: str = "background_only"
     no_claim_boundary: bool = True
-    forbidden_outputs: list[str] = Field(default_factory=lambda: list(FORBIDDEN_SOURCE_ROUTE_OUTPUTS))
+    forbidden_outputs: list[str] = Field(
+        default_factory=lambda: list(FORBIDDEN_SOURCE_ROUTE_OUTPUTS)
+    )
 
     @model_validator(mode="after")
     def _validate_package(self) -> SourceRoutePackage:
@@ -68,9 +70,13 @@ class SourceRoutePackage(BaseModel):
         return self
 
 
-def build_source_route_package(request: SourceRouteRequest | Mapping[str, Any]) -> SourceRoutePackage:
+def build_source_route_package(
+    request: SourceRouteRequest | Mapping[str, Any],
+) -> SourceRoutePackage:
     route_request = (
-        request if isinstance(request, SourceRouteRequest) else SourceRouteRequest.model_validate(request)
+        request
+        if isinstance(request, SourceRouteRequest)
+        else SourceRouteRequest.model_validate(request)
     )
     return SourceRoutePackage(
         route_id=route_request.route_id,

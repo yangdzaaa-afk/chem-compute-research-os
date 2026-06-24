@@ -2,8 +2,17 @@ from __future__ import annotations
 
 import pytest
 from chem_compute_campaign.research_decision import (
+    ResearchContextPackageModel,
     ResearchQuestionModel,
+    build_research_context_package,
     build_research_question_from_mission,
+    infer_source_needs_for_research_question,
+)
+
+from chem_compute_lit import (
+    SourceQualityGateRequest,
+    build_source_route_package,
+    evaluate_source_quality_gate,
 )
 
 
@@ -120,3 +129,138 @@ def test_research_question_model_rejects_missing_required_scientific_fields() ->
             target_system={"research_task_kind": "surface_adsorption"},
             target_properties=[],
         )
+
+
+def _adsorption_question() -> ResearchQuestionModel:
+    return build_research_question_from_mission(
+        {
+            "mission_id": "mission.adsorption.co2.ni111",
+            "user_goal_text": "Calculate CO2 adsorption energy on Ni(111) and report adsorption sites.",
+        }
+    )
+
+
+def _source_quality_gate() -> object:
+    route_package = build_source_route_package(
+        {
+            "route_id": "source-route.co2.adsorption",
+            "research_question_ref": "rq.mission.adsorption.co2.ni111",
+            "query_intent": "Find method and parameter evidence for CO2 adsorption.",
+            "provider_candidates": ["provider.crossref", "provider.openalex"],
+            "source_candidates": [
+                {
+                    "source_ref": "doi:10.1038/s41929-023-01008-0",
+                    "source_type": "journal-article",
+                    "evidence_role": "method",
+                },
+                {
+                    "source_ref": "doi:10.1021/example-editorial",
+                    "source_type": "editorial",
+                    "evidence_role": "background",
+                },
+                {
+                    "source_ref": "docs:vasp-incar",
+                    "source_type": "official-documentation",
+                    "evidence_role": "parameter",
+                },
+            ],
+            "tool_capability_refs": ["tool-audit:vasp", "tool-audit:crossref"],
+            "old_project_refs": ["legacy.vasp.adsorption.templates"],
+        }
+    )
+    return evaluate_source_quality_gate(SourceQualityGateRequest(route_package=route_package))
+
+
+def test_infer_source_needs_for_research_question_separates_required_evidence() -> None:
+    source_needs = infer_source_needs_for_research_question(_adsorption_question())
+
+    assert source_needs.research_question_ref == "rq.mission.adsorption.co2.ni111"
+    assert source_needs.provider_candidates == ["provider.crossref", "provider.openalex"]
+    assert "official_software_documentation" in source_needs.required_source_types
+    assert "method_evidence" in source_needs.required_evidence_roles
+    assert "parameter_evidence" in source_needs.required_evidence_roles
+    assert source_needs.no_claim_boundary is True
+    assert source_needs.forbidden_outputs == [
+        "TaskGraphModel",
+        "final_domain_input",
+        "RunHandle",
+        "remote_submit_receipt",
+        "accepted_claim",
+        "scientific_conclusion",
+        "capability_promoted",
+    ]
+
+
+def test_build_research_context_package_separates_evidence_and_tool_availability() -> None:
+    question = _adsorption_question()
+    source_needs = infer_source_needs_for_research_question(question)
+    gate = _source_quality_gate()
+
+    context = build_research_context_package(
+        {
+            "research_question": question,
+            "source_needs": source_needs,
+            "source_quality_gate": gate,
+            "source_records": [
+                "doi:10.1038/s41929-023-01008-0",
+                "doi:10.1021/example-editorial",
+                "docs:vasp-incar",
+            ],
+            "old_project_refs": ["legacy.vasp.adsorption.templates"],
+            "tool_capability_refs": ["tool-audit:vasp", "tool-audit:crossref"],
+        }
+    )
+
+    assert isinstance(context, ResearchContextPackageModel)
+    assert context.context_id == "context.rq.mission.adsorption.co2.ni111"
+    assert context.research_question_ref == question.research_question_id
+    assert context.source_records == [
+        "doi:10.1038/s41929-023-01008-0",
+        "doi:10.1021/example-editorial",
+        "docs:vasp-incar",
+    ]
+    assert context.background_evidence == [{"source_ref": "doi:10.1021/example-editorial"}]
+    assert context.method_evidence == [{"source_ref": "doi:10.1038/s41929-023-01008-0"}]
+    assert context.parameter_evidence == [{"source_ref": "docs:vasp-incar"}]
+    assert context.tool_availability == [
+        {"tool_ref": "tool-audit:vasp", "authority": "availability_only"},
+        {"tool_ref": "tool-audit:crossref", "authority": "availability_only"},
+    ]
+    assert context.evidence_gaps == []
+    assert context.blocks_candidate_workflows is False
+    assert context.no_claim_boundary is True
+    assert context.forbidden_outputs == source_needs.forbidden_outputs
+
+
+def test_research_context_package_blocks_missing_parameter_evidence() -> None:
+    question = _adsorption_question()
+    route_package = build_source_route_package(
+        {
+            "route_id": "source-route.parameter-gap",
+            "research_question_ref": question.research_question_id,
+            "query_intent": "Find source records with no parameter evidence.",
+            "provider_candidates": ["provider.crossref"],
+            "source_candidates": [
+                {
+                    "source_ref": "doi:10.1021/background-review",
+                    "source_type": "review",
+                    "evidence_role": "parameter",
+                }
+            ],
+        }
+    )
+    gate = evaluate_source_quality_gate(SourceQualityGateRequest(route_package=route_package))
+
+    context = build_research_context_package(
+        {
+            "research_question": question,
+            "source_needs": infer_source_needs_for_research_question(question),
+            "source_quality_gate": gate,
+            "source_records": ["doi:10.1021/background-review"],
+        }
+    )
+
+    assert context.parameter_evidence == []
+    assert "parameter_evidence_gap" in context.evidence_gaps
+    assert context.blocks_candidate_workflows is True
+    assert context.block_reasons == ["parameter_evidence_gap", "method_evidence_gap"]

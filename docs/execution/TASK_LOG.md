@@ -573,3 +573,14 @@
 - Validation: focused source-route RED/GREEN tests failed first because `chem_compute_lit.source_quality` and request models did not exist; an over-blocking regression test also failed before narrowing background-only rejection to method/parameter roles. Lit package tests, touched-file ruff, and repository contract verification passed.
 - Follow-up: resume `TASK-C2-002` and use the new source-route/quality gate as an explicit fixture upstream for `ResearchContextPackage`.
 - Process delta: slow point: C2 dependency gate exposed an unregistered repo task for `SLICE-LIT-001`; repeated work: mapping design-queue slice IDs into repo task rows; reusable automation: future design-KB refresh should register first-wave slice IDs directly in repo task candidates; proposed rule/script change: none during this product slice; apply now: no.
+
+## TASK-C2-002 Implement ResearchContextPackage source/tool evidence gate
+
+- Status: completed
+- Operator: assistant
+- Summary: Added `SourceNeedSet`, `ResearchContextPackageModel`, `infer_source_needs_for_research_question`, and `build_research_context_package` to `chem_compute_campaign`. The context gate consumes fixture-level `SourceQualityGate` results, separates background/method/parameter evidence, records tool refs as availability-only, and blocks candidate workflow generation when method or parameter evidence gaps exist.
+- Reuse path: selected existing Pydantic v2 models plus current `chem_compute_lit` source-quality contracts; official literature providers remain future live-adapter candidates, and no legacy code was copied.
+- Real compute: no external compute, no live provider/network call, no MCP/tool execution, no SSH/SLURM, no persistent store write, no runner, no TaskGraph/final input, and no claim release.
+- Validation: focused research-decision RED test failed first because `ResearchContextPackageModel` did not exist, then passed after implementation. Campaign package tests, touched-file ruff, and repository contract verification passed.
+- Follow-up: implement `TASK-C2-003` so `CandidateWorkflowSet` consumes `ResearchContextPackageModel` without treating source metadata or tool availability as route/parameter authority.
+- Process delta: slow point: repo-specific C2 rows are not represented as design-tree slice cards; repeated work: manually bridging design KB hits from field dictionary and implementation queue into repo task rows; reusable automation: add repo C2 task IDs to design KB slice/query metadata during a future design-tree refresh; proposed rule/script change: none during this product slice; apply now: no.

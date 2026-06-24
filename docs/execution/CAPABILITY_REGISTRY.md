@@ -184,6 +184,37 @@ Promotion is stricter than task completion.
   - remove source route/source quality modules and exports
 - last_verified: `2026-06-24`
 
+### capability.research.context_package
+
+- title: ResearchContextPackage source/tool evidence gate
+- owner_package: `chem_compute_campaign`
+- capability_type: research_decision
+- status: `experimental`
+- promotion_level: `candidate`
+- validation_level: `unit`
+- provides: fixture-level `SourceNeedSet` inference, `ResearchContextPackageModel` construction, background/method/parameter evidence separation, tool availability records, and explicit method/parameter evidence gap blockers
+- requires: `capability.research.question_intake` and `capability.lit.source_route_and_quality` at fixture-level candidate use only
+- consumes: `ResearchQuestionModel`, `SourceQualityGate`, source refs, tool audit refs, legacy refs
+- downstream_consumers: `capability.research.candidate_workflows`
+- contracts: `SourceNeedSet`, `ResearchContextPackageModel`, `infer_source_needs_for_research_question`, `build_research_context_package`
+- fixtures: adsorption question with journal-article method evidence, editorial background evidence, official-documentation parameter evidence, and review-only parameter gap
+- evidence_refs: task row `TASK-C2-002`
+- mock_dependencies:
+  - none
+- dry_run_dependencies:
+  - local fixture source-quality gate and tool refs only
+- real_dependencies:
+  - live provider retrieval, live tool audit refresh, source registry persistence, extraction, conflict resolution, and durable evidence records remain missing
+- known_limitations:
+  - cannot select routes, methods, modeling choices, parameters, TaskGraph nodes, final inputs, accepted claims, or scientific conclusions
+  - tool availability refs are availability-only and never parameter authority
+- promotion_policy:
+  - usable as a fixture-level upstream for `capability.research.candidate_workflows`
+  - blocked from internal or production promotion until live source/tool ingestion and downstream C2 decisions exist
+- rollback_policy:
+  - remove context package/source need models, exports, and tests
+- last_verified: `2026-06-24`
+
 ### capability.source.crossref_dry_run_search
 
 - title: Crossref dry-run request preview and normalized fixture search

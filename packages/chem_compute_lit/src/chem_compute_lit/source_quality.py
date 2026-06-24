@@ -39,7 +39,9 @@ class SourceQualityGate(BaseModel):
     parameter_evidence_source_refs: list[str] = Field(default_factory=list)
     quality_flags: list[str] = Field(default_factory=list)
     no_claim_boundary: bool = True
-    forbidden_outputs: list[str] = Field(default_factory=lambda: list(FORBIDDEN_SOURCE_ROUTE_OUTPUTS))
+    forbidden_outputs: list[str] = Field(
+        default_factory=lambda: list(FORBIDDEN_SOURCE_ROUTE_OUTPUTS)
+    )
 
     @model_validator(mode="after")
     def _validate_gate(self) -> SourceQualityGate:
