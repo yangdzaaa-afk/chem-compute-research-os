@@ -606,3 +606,14 @@
 - Validation: focused research-decision RED test failed first because `WorkflowScoreMatrixModel` did not exist, then passed after implementation. Campaign package tests, touched-file ruff, and repository contract verification passed; full all-package pytest and pre-commit are recorded in `TEST_EVIDENCE.md`.
 - Follow-up: implement `TASK-C2-005` so method/modeling/parameter decisions consume scored route refs and require source refs for execution-relevant parameters.
 - Process delta: slow point: design-KB MCP transport remained closed, forcing direct original-doc reads; repeated work: documenting the same C2 fixture-only evidence boundary in each readiness report; reusable automation: future C2 task template could prefill the common no-execution/no-claim boundary; proposed rule/script change: none during this product slice; apply now: no.
+
+## TASK-C2-005 Implement MethodDecision ModelingDecision ParameterDecisionSet
+
+- Status: completed
+- Operator: assistant
+- Summary: Added `MethodDecisionModel`, `ModelingDecisionModel`, `ParameterDecisionSetModel`, `MethodModelingParameterDecisionModel`, and `select_method_and_parameters` to `chem_compute_campaign`. The selector consumes a selected workflow, emits fixture-level method/modeling/parameter decisions, blocks real execution/final input compilation when parameter provenance is missing, and keeps ML screening as proposal-only downstream validation routing.
+- Reuse path: selected existing Pydantic v2 models plus narrow Chem Compute decision contracts; pymatgen/materialsproject, cclib, MDAnalysis/MDTraj/OpenMM-class tools, scikit-learn, MLflow, and Optuna remain adapter-planned for later commodity input, parsing, MD, and ML semantics.
+- Real compute: no external compute, live provider call, MCP/tool execution, SSH/SLURM, persistent store write, runner handle, TaskGraph/final input, compute authorization, claim release, or scientific conclusion.
+- Validation: focused research-decision RED test failed first because `MethodDecisionModel` did not exist, then passed after implementation. Campaign package tests passed; broader verifier, all-package pytest, and pre-commit are recorded in `TEST_EVIDENCE.md`.
+- Follow-up: implement `TASK-C2-006` so `ResearchDecisionPackage` compilation is required before CampaignSpec/TaskGraph paths and can carry method/modeling/parameter refs without approving execution.
+- Process delta: slow point: design-KB MCP transport remained closed and required CLI fallback again; repeated work: C2 readiness reports repeat the same fixture-only/no-execution boundary; reusable automation: a small readiness template could prefill common C2 gates once this chain stabilizes; proposed rule/script change: none during this capability slice; apply now: no.

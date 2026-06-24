@@ -4,6 +4,10 @@ import pytest
 from chem_compute_campaign.research_decision import (
     CandidateWorkflowModel,
     CandidateWorkflowSetModel,
+    MethodDecisionModel,
+    MethodModelingParameterDecisionModel,
+    ModelingDecisionModel,
+    ParameterDecisionSetModel,
     ResearchContextPackageModel,
     ResearchQuestionModel,
     WorkflowScoreMatrixModel,
@@ -13,6 +17,7 @@ from chem_compute_campaign.research_decision import (
     infer_source_needs_for_research_question,
     score_candidate_workflows,
     select_candidate_workflow,
+    select_method_and_parameters,
 )
 
 from chem_compute_lit import (
@@ -571,3 +576,131 @@ def test_scope_conflict_requires_human_review_instead_of_auto_execution() -> Non
     assert decision.execution_approved is False
     assert decision.human_review_required is True
     assert "approval_or_scoring_review_required" in decision.decision_notes
+
+
+def _selected_adsorption_decision_inputs() -> tuple[
+    ResearchContextPackageModel,
+    CandidateWorkflowSetModel,
+    CandidateWorkflowModel,
+    object,
+]:
+    question = _adsorption_question()
+    context = _context_for_question(question)
+    workflow_set = generate_candidate_workflows(
+        {
+            "research_question": question,
+            "research_context_package": context,
+        }
+    )
+    score_matrix = score_candidate_workflows({"candidate_workflow_set": workflow_set})
+    selected_workflow = select_candidate_workflow({"workflow_score_matrix": score_matrix})
+    selected_candidate = next(
+        candidate
+        for candidate in workflow_set.candidates
+        if candidate.workflow_id == selected_workflow.selected_workflow_ref
+    )
+    return context, workflow_set, selected_candidate, selected_workflow
+
+
+def test_select_method_and_parameters_returns_provenance_bound_decisions() -> None:
+    context, workflow_set, selected_candidate, selected_workflow = (
+        _selected_adsorption_decision_inputs()
+    )
+
+    decision = select_method_and_parameters(
+        {
+            "research_context_package": context,
+            "candidate_workflow_set": workflow_set,
+            "selected_workflow_decision": selected_workflow,
+        }
+    )
+
+    assert isinstance(decision, MethodModelingParameterDecisionModel)
+    assert isinstance(decision.method_decision, MethodDecisionModel)
+    assert isinstance(decision.modeling_decision, ModelingDecisionModel)
+    assert isinstance(decision.parameter_decision_set, ParameterDecisionSetModel)
+    assert decision.selected_workflow_ref == selected_workflow.selected_workflow_ref
+    assert decision.method_decision.selected_workflow_ref == selected_candidate.workflow_id
+    assert (
+        decision.method_decision.method_profile_ref in selected_candidate.method_profile_candidates
+    )
+    assert (
+        decision.modeling_decision.modeling_assumptions == selected_candidate.modeling_assumptions
+    )
+    assert set(decision.parameter_decision_set.parameter_values) == set(
+        selected_candidate.parameter_decision_candidates
+    )
+    for parameter_ref, source_record in decision.parameter_decision_set.parameter_sources.items():
+        assert parameter_ref in decision.parameter_decision_set.parameter_values
+        assert (
+            source_record.get("source_ref")
+            or source_record.get("rule_ref")
+            or (source_record.get("default_profile_ref") or source_record.get("human_decision_ref"))
+        )
+    assert decision.blocks_real_execution is False
+    assert decision.blocks_final_input_compilation is False
+    assert decision.execution_approved is False
+    assert "TaskGraphModel" in decision.forbidden_outputs
+    assert "final_domain_input" in decision.forbidden_outputs
+    assert "scientific_conclusion" in decision.forbidden_outputs
+
+
+def test_missing_parameter_source_blocks_execution_and_final_input_compilation() -> None:
+    context, workflow_set, selected_candidate, selected_workflow = (
+        _selected_adsorption_decision_inputs()
+    )
+    missing_parameter_ref = selected_candidate.parameter_decision_candidates[0]
+
+    decision = select_method_and_parameters(
+        {
+            "research_context_package": context,
+            "candidate_workflow_set": workflow_set,
+            "selected_workflow_decision": selected_workflow,
+            "parameter_source_overrides": {missing_parameter_ref: {}},
+        }
+    )
+
+    assert decision.parameter_decision_set.missing_parameter_sources == [missing_parameter_ref]
+    assert decision.parameter_decision_set.blocks_real_execution is True
+    assert decision.parameter_decision_set.blocks_final_input_compilation is True
+    assert decision.blocks_real_execution is True
+    assert decision.blocks_final_input_compilation is True
+    assert "missing_parameter_source" in decision.parameter_decision_set.block_reasons
+    assert decision.execution_approved is False
+
+
+def test_ml_method_decision_only_proposes_downstream_validation() -> None:
+    question = _question_for_goal(
+        "mission.ml.boundary",
+        "Screen catalyst candidates with an ML surrogate before expensive validation.",
+    )
+    context = _context_for_question(question)
+    workflow_set = generate_candidate_workflows(
+        {
+            "research_question": question,
+            "research_context_package": context,
+            "candidate_route_types": ["ml_screening"],
+            "manual_reproduction_mode": True,
+        }
+    )
+    score_matrix = score_candidate_workflows({"candidate_workflow_set": workflow_set})
+    selected_workflow = select_candidate_workflow({"workflow_score_matrix": score_matrix})
+
+    decision = select_method_and_parameters(
+        {
+            "research_context_package": context,
+            "candidate_workflow_set": workflow_set,
+            "selected_workflow_decision": selected_workflow,
+        }
+    )
+
+    assert decision.selected_workflow_type == "ml_screening"
+    assert decision.method_decision.method_family == "ml"
+    assert decision.modeling_decision.downstream_validation_required is True
+    assert decision.modeling_decision.ml_prediction_replaces_validation is False
+    assert decision.modeling_decision.proposed_downstream_validation_nodes == [
+        "vasp_validation_candidate",
+        "gaussian_validation_candidate",
+        "md_validation_candidate",
+    ]
+    assert decision.execution_approved is False

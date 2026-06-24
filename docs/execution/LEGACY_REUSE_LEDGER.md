@@ -1328,3 +1328,37 @@ Validation evidence:
 Remaining risk:
 Live provider retrieval, live tool audit refresh, evidence extraction, conflict resolution, candidate workflow generation, and downstream method/parameter decisions remain future tasks.
 ```
+
+## TASK-C2-005 Notes
+
+```text
+Legacy path:
+No legacy production files were copied or imported. Existing legacy/context refs such as `legacy.route.reference` are carried only as planning metadata through upstream fixtures.
+
+Behavior reused:
+No legacy code was reused. The old-project concept remains a candidate behavior/reference input and cannot become parameter authority, final input, execution approval, or claim evidence in this slice.
+
+Why it is valuable:
+Legacy workflows may later help compare method profiles, parameter defaults, failure classes, and command experience, but the new C2 chain must own the decision boundary through Chem Compute contracts.
+
+Alternatives compared:
+Existing `chem_compute_campaign` C2 models, selected workflow records, official/OSS VASP/Gaussian/MD/ML tool families, legacy behavior refs, and a narrow new campaign-owned selector.
+
+Selected option and reason:
+Implement narrow campaign-owned method/modeling/parameter decision models with explicit parameter provenance blockers. This advances the C2 chain without importing old workflow architecture or treating old templates as parameter authority.
+
+Rejected alternatives:
+Importing legacy planners, copying old engine templates, letting legacy refs choose final parameters, adding live tool execution, or emitting final engine inputs from selected workflow records.
+
+Why old architecture was not reused:
+Old flows mix workflow planning, templates, execution assumptions, and status state. TASK-C2-005 only records pre-execution decisions and blockers before ResearchDecisionPackage compilation.
+
+New package/component:
+`chem_compute_campaign.research_decision.MethodDecisionModel`, `ModelingDecisionModel`, `ParameterDecisionSetModel`, and `select_method_and_parameters`.
+
+Validation evidence:
+`uv run pytest packages/chem_compute_campaign/tests/test_research_decision.py -q`; `uv run pytest packages/chem_compute_campaign -q`; `uv run python tools/verify_repo_contracts.py`.
+
+Remaining risk:
+ResearchDecisionPackage compilation, policy-backed method profiles, live source extraction, final input rendering, authorization gates, artifact/provenance binding, and real validation remain future tasks.
+```

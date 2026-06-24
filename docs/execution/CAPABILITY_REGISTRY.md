@@ -278,6 +278,37 @@ Promotion is stricter than task completion.
   - remove score/decision models, scoring/selection functions, exports, tests, and registry rows
 - last_verified: `2026-06-24`
 
+### capability.research.method_modeling_parameter_decisions
+
+- title: MethodDecision, ModelingDecision, and ParameterDecisionSet
+- owner_package: `chem_compute_campaign`
+- capability_type: research_decision
+- status: `experimental`
+- promotion_level: `candidate`
+- validation_level: `unit`
+- provides: fixture-level method, modeling, and parameter decision records for a selected workflow, per-parameter provenance records, missing-parameter-source blockers, and ML proposal-only downstream validation boundaries
+- requires: `capability.research.workflow_score_matrix` at fixture-level candidate use only
+- consumes: `ResearchContextPackageModel`, `CandidateWorkflowSetModel`, `SelectedWorkflowDecisionModel`, method evidence refs, parameter evidence refs, and explicit parameter source overrides for blocker tests
+- downstream_consumers: `capability.research.decision_package_to_taskgraph`
+- contracts: `MethodDecisionModel`, `ModelingDecisionModel`, `ParameterDecisionSetModel`, `MethodModelingParameterDecisionModel`, `select_method_and_parameters`
+- fixtures: adsorption method/modeling/parameter decisions with source-bound parameter records; missing parameter provenance blocker; ML screening route that proposes VASP/Gaussian/MD validation instead of replacing it
+- evidence_refs: task row `TASK-C2-005`
+- mock_dependencies:
+  - none
+- dry_run_dependencies:
+  - local fixture candidate routes, fixture parameter value map, and context evidence refs only
+- real_dependencies:
+  - ResearchDecisionPackage compilation, policy-backed method profiles, live source extraction, source registry persistence, resource envelopes, compute authorization, final input rendering, and authorized validation remain missing
+- known_limitations:
+  - decisions are fixture-level records only and cannot compile TaskGraph nodes, render final VASP/Gaussian/MD/ML inputs, approve execution, promote capabilities, or support accepted claims
+  - ML screening records can only propose downstream validation candidates and cannot replace VASP/Gaussian/MD validation
+- promotion_policy:
+  - usable as a fixture-level upstream for `capability.research.decision_package_to_taskgraph`
+  - blocked from internal or production promotion until ResearchDecisionPackage compilation, method-profile policy, source extraction, authorization gates, and stronger integration validation exist
+- rollback_policy:
+  - remove method/modeling/parameter decision models, selector, exports, tests, and registry rows
+- last_verified: `2026-06-24`
+
 ### capability.source.crossref_dry_run_search
 
 - title: Crossref dry-run request preview and normalized fixture search

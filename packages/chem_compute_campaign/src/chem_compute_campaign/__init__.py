@@ -16,6 +16,10 @@ from chem_compute_campaign.dry_run import (
 from chem_compute_campaign.research_decision import (
     CandidateWorkflowModel,
     CandidateWorkflowSetModel,
+    MethodDecisionModel,
+    MethodModelingParameterDecisionModel,
+    ModelingDecisionModel,
+    ParameterDecisionSetModel,
     ResearchContextPackageModel,
     ResearchQuestionModel,
     SelectedWorkflowDecisionModel,
@@ -27,6 +31,7 @@ from chem_compute_campaign.research_decision import (
     infer_source_needs_for_research_question,
     score_candidate_workflows,
     select_candidate_workflow,
+    select_method_and_parameters,
 )
 
 __all__ = [
@@ -34,6 +39,10 @@ __all__ = [
     "CampaignDryRunSpec",
     "CandidateWorkflowModel",
     "CandidateWorkflowSetModel",
+    "MethodDecisionModel",
+    "MethodModelingParameterDecisionModel",
+    "ModelingDecisionModel",
+    "ParameterDecisionSetModel",
     "ResearchContextPackageModel",
     "ResearchQuestionModel",
     "SelectedWorkflowDecisionModel",
@@ -51,5 +60,6 @@ __all__ = [
     "orchestrate_campaign_dry_run",
     "score_candidate_workflows",
     "select_candidate_workflow",
+    "select_method_and_parameters",
 ]
 __version__ = "0.1.0"
