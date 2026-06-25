@@ -1498,3 +1498,37 @@ Validation evidence:
 Remaining risk:
 Durable knowledge store, evidence ledger, claim store, claim review/release workflow, evidence package binding, report qualification, and accepted/external claim validation remain future tasks.
 ```
+
+## TASK-OPS-001 Notes
+
+```text
+Legacy path:
+No legacy production files were copied or imported. Design anchor lookup verified `legacy.ml.repo_patch.generate_repo_patch` and `legacy.ml.sandbox_provider.sandbox_flow` as references for repair patch and sandbox-flow concerns.
+
+Behavior reused:
+No legacy code was reused. The anchors were used only to preserve prohibitions against direct file patching, uncontrolled sandbox execution, subprocess validation side effects, runner submission, claim release, and promotion semantics.
+
+Why it is valuable:
+The old project anchors show why repair admission must be explicit about admitted scope, forbidden scope, sandbox refs, validation attempt refs, and reentry decisions before a repair can be considered for mainline use.
+
+Alternatives compared:
+Existing Chem Compute core state/authorization/artifact/evidence seed contracts, custodian semantic recovery concepts, legacy repo-patch/sandbox anchors, and a narrow core/ops-owned implementation.
+
+Selected option and reason:
+Implement narrow fixture-level repair admission, attempt, and reentry seed models because the target is Chem Compute's repair-boundary object contract, not a legacy patch generator, sandbox provider, repair runtime, or workflow engine.
+
+Rejected alternatives:
+Copying legacy repo-patch or sandbox providers, importing old machine-learning packages, adding a sandbox runtime, applying patches, running validation commands, adding repair ledger persistence, or making fixture reentry decisions imply capability promotion or final success.
+
+Why old architecture was not reused:
+Legacy repair flows couple patch generation, sandbox execution, subprocess behavior, and runtime status. TASK-OPS-001 only defines local repair-boundary objects and pure builders under current core/ops package ownership.
+
+New package/component:
+`chem_compute_core.repair_contracts` and `chem_compute_ops.repair_ops`.
+
+Validation evidence:
+`uv run pytest packages/chem_compute_ops/tests/test_repair_admission.py -q`; `uv run pytest packages/chem_compute_ops -q`; `uv run pytest packages/chem_compute_core -q`; `uv run python tools/verify_repo_contracts.py`.
+
+Remaining risk:
+TaskCenter repair admission, sandbox runtime, patch application, validation command execution, repair ledger persistence, artifact/provenance/evidence binding, claim review, and capability promotion remain future tasks.
+```

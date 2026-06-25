@@ -684,6 +684,37 @@ Promotion is stricter than task completion.
   - remove `EvidenceRecordModel`/`ClaimModel` exports, fixture, tests, and registry rows
 - last_verified: `2026-06-25`
 
+### capability.ops.repair_admission_and_reentry
+
+- title: Repair admission and reentry model seeds
+- owner_package: `chem_compute_ops` with core contracts in `chem_compute_core`
+- capability_type: repair_boundary
+- status: `experimental`
+- promotion_level: `candidate`
+- validation_level: `unit`
+- provides: fixture-level `RepairAdmissionRecordModel`, `RepairAttemptModel`, `ReentryDecisionModel`, request models, `RepairState`, and pure builders for local repair admission, validation attempt recording, approved reentry, and rejected reentry construction
+- requires: `capability.core.authoritative_state_models` and `capability.core.authorization_ticket` for fixture-level refs only
+- consumes: local failure refs, sandbox refs, admitted/forbidden scopes, optional authorization ticket refs, optional patch artifact refs, validation command previews, validation result refs, decision reasons, reentry target refs, and monitoring refs
+- downstream_consumers: future TaskCenter repair admission, sandbox lifecycle, repair validation evidence packages, capability restore gates, evidence/claim review, qualified reports, and API/Web projections
+- contracts: `RepairAdmissionRequest`, `RepairAdmissionRecordModel`, `RepairAttemptRecordRequest`, `RepairAttemptModel`, `ReentryDecisionRequest`, `ReentryDecisionModel`, `RepairState`, `build_repair_admission_record`, `build_repair_attempt_record`, `build_reentry_decision_record`, `admit_repair_branch`, `record_repair_attempt`, `record_reentry_decision`
+- fixtures: `fixtures/ops/repair_admission_minimal.json`
+- evidence_refs: task row `TASK-OPS-001`
+- mock_dependencies:
+  - none
+- dry_run_dependencies:
+  - fixture-only local model construction
+- real_dependencies:
+  - persistent state center, TaskCenter, sandbox runtime, file patching, validation command execution, artifact/provenance persistence, evidence ledger, repair ledger, authorization enforcement, runner collection, claim review, and capability promotion remain missing
+- known_limitations:
+  - models are local repair-boundary seeds only and do not create a sandbox runtime, apply patches, run validation commands, write repair ledgers, reenter mainline runtime, create accepted claims, prove scientific conclusions, or promote capabilities
+  - approved reentry target refs are local records only and do not approve downstream use without later validation and promotion evidence
+- promotion_policy:
+  - usable as a fixture-level upstream for TaskCenter/repair admission scaffolding only
+  - blocked from internal or production promotion until persistent state ownership, sandbox execution boundaries, authorization enforcement, artifact/provenance/evidence binding, and integration validation exist
+- rollback_policy:
+  - remove `chem_compute_core.repair_contracts`, `chem_compute_ops.repair_ops`, exports, fixture, tests, and registry rows
+- last_verified: `2026-06-25`
+
 ### capability.task_admission.dependency_gate
 
 - title: Capability-gated dependency admission check

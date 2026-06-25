@@ -1,0 +1,58 @@
+{
+  "repair_admission": {
+    "repair_admission_id": "repair.admission.parser-failure.001",
+    "source_failure_ref": "failure.event.vasp-parser.001",
+    "sandbox_ref": "sandbox.local.repair.parser-failure.001",
+    "admitted_scope": [
+      "packages/chem_compute_vasp/src/chem_compute_vasp/fixture_replay.py",
+      "packages/chem_compute_vasp/tests/test_fixture_replay.py"
+    ],
+    "forbidden_scope": [
+      "remote runner submission",
+      "claim release",
+      "capability promotion"
+    ],
+    "authorization_ticket_ref": "authorization.ticket.local-repair.001",
+    "qualification_ceiling": "fixture_replay"
+  },
+  "repair_attempt": {
+    "repair_attempt_id": "repair.attempt.parser-failure.001",
+    "repair_admission_ref": "repair.admission.parser-failure.001",
+    "patch_artifact_receipt_ref": "artifact.receipt.repair-patch.001",
+    "validation_command": [
+      "uv",
+      "run",
+      "pytest",
+      "packages/chem_compute_vasp/tests/test_fixture_replay.py",
+      "-q"
+    ],
+    "validation_result_ref": "validation.result.repair-attempt.001",
+    "limitations": [
+      "fixture-local validation only",
+      "no runner execution",
+      "no claim release"
+    ]
+  },
+  "reentry_decision": {
+    "reentry_decision_id": "reentry.decision.parser-failure.001",
+    "repair_attempt_ref": "repair.attempt.parser-failure.001",
+    "decision": "approved_for_reentry",
+    "decided_by": "codex.local",
+    "decision_reason": "Focused fixture replay validation passed inside declared repair scope.",
+    "allowed_reentry_targets": [
+      "capability.vasp.oszicar_fixture_replay"
+    ],
+    "post_reentry_monitoring_refs": [
+      "gate.parser-quality.vasp-oszicar"
+    ]
+  },
+  "reentry_rejection": {
+    "reentry_decision_id": "reentry.decision.parser-failure.rejected",
+    "repair_attempt_ref": "repair.attempt.parser-failure.001",
+    "decision": "rejected",
+    "decided_by": "codex.local",
+    "decision_reason": "Validation result is missing, so the repair cannot re-enter mainline.",
+    "allowed_reentry_targets": [],
+    "post_reentry_monitoring_refs": []
+  }
+}

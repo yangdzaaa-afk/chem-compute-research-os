@@ -672,3 +672,14 @@
 - Validation: focused evidence/claim RED test failed first because `chem_compute_knowledge.claim_service` did not exist, then passed after implementation. Knowledge package tests and touched-file ruff passed; broader verifier, all-package pytest, and pre-commit are recorded in `TEST_EVIDENCE.md`.
 - Follow-up: implement claim review/release gate scaffolding or evidence package binding so evidence/claim seeds can enter the qualification chain without becoming accepted scientific claims.
 - Process delta: slow point: design KB semantic slice gate timed out and required local fallback to original design files; repeated work: task/readiness/ledger scaffolding is now repeated across core/knowledge seed slices; reusable automation: a slice-card-to-task skeleton helper remains useful; proposed rule/script change: none during this product slice; apply now: no.
+
+## TASK-OPS-001 Implement repair admission and reentry model seeds
+
+- Status: completed
+- Operator: assistant
+- Summary: Added fixture-level `RepairAdmissionRecordModel`, `RepairAttemptModel`, `ReentryDecisionModel`, request models, `RepairState`, and pure builders in core plus ops wrapper functions. The fixture constructs admitted repair, validation attempt, approved reentry, and rejected reentry records with bounded scopes, sandbox refs, authorization/patch refs, validation command preview, limitations, target refs, and monitoring refs.
+- Reuse path: selected existing Pydantic v2 plus narrow Chem Compute repair-boundary models; `custodian` was kept as semantic reference for error recovery/job-management concepts, and legacy repo-patch/sandbox anchors were used only as behavior-boundary references with no dependency, code copy, or legacy import.
+- Real compute: no external compute, network call, SSH/SLURM, sandbox runtime, file patching, subprocess execution, persistent state store, repair ledger, artifact/provenance store write, runner handle, remote submit receipt, claim release, scientific conclusion, or capability promotion.
+- Validation: focused repair-admission tests passed. Ops package tests, core package tests, touched-file ruff, and repository contract verification passed; full all-package pytest and pre-commit are recorded in `TEST_EVIDENCE.md`.
+- Follow-up: implement TaskCenter or repair runtime admission only after persistent state, authorization enforcement, artifact/provenance storage, and repair validation evidence boundaries are ready.
+- Process delta: slow point: repair slice ledger/readiness scaffolding repeats the same fixture-only/no-side-effect boundary as recent core/knowledge seed slices; repeated work: manually transferring design-tree field specs into task/readiness/registry rows; reusable automation: a slice-card-to-task skeleton helper remains useful; proposed rule/script change: none during this capability slice; apply now: no.

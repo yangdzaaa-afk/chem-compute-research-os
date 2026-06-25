@@ -155,6 +155,7 @@ Capability maturity and downstream usability are tracked in `docs/execution/CAPA
 | TASK-CORE-002 | Implement authorization ticket model seeds | assistant | completed | core-authorization | core-contracts, authorization, side-effect-gates | no real compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER | Completed in `INIT-0076`; core now exposes fixture-level ApprovalRequest/ApprovalDecision/AuthorizationTicket model seeds and pure builders with side-effect-level validation, scoped grants, P4+ command-scope guards, expiration requirements, and forbidden-output tests proving no runner, remote submit, persistence, claim release, or capability promotion is emitted. |
 | TASK-CORE-003 | Implement artifact provenance receipt model seeds | assistant | completed | core-artifact-provenance | core-contracts, artifact-provenance, evidence-boundary | no real compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER | Completed in `INIT-0077`; core now exposes fixture-level ArtifactReceipt/ProvenanceEvent model seeds and pure builders with SHA-256 integrity validation, local evidence ceilings, output-ref requirements, and forbidden-output tests proving no runner, remote submit, artifact/provenance store write, claim release, or capability promotion is emitted. |
 | TASK-KNOW-001 | Implement evidence and claim basics model seeds | assistant | completed | knowledge-evidence | knowledge, evidence-boundary, claim-boundary | no real compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER | Completed in `INIT-0078`; knowledge now exposes fixture-level EvidenceRecord/Claim model seeds and pure builders with evidence-level ceilings, artifact/provenance refs, evidence refs, and draft-only claim boundaries, without knowledge stores, claim release, accepted claims, or capability promotion. |
+| TASK-OPS-001 | Implement repair admission and reentry model seeds | assistant | completed | ops-repair | ops, repair-boundary, state-reentry | no real compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER | Completed in `INIT-0079`; ops/core now expose fixture-level pure repair admission, repair attempt, and reentry decision records with bounded scope, qualification ceilings, approved/rejected reentry decisions, and forbidden-output tests proving no sandbox runtime, file patching, runner execution, claim release, capability promotion, or final success is emitted. |
 
 ## Completed Baseline
 
@@ -1002,6 +1003,54 @@ Verification:
 Risk gate:
 
 - Stop if the slice needs a database-backed knowledge store, evidence ledger, claim store, claim-review workflow, claim release, policy engine, artifact/provenance store, event bus, TaskCenter service, runner handle, remote submit receipt, accepted/external scientific claim, capability promotion, production legacy imports, or new knowledge graph/provenance dependency.
+
+### TASK-OPS-001 Implement repair admission and reentry model seeds
+
+- `AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/02_ARCHITECTURE_INVARIANTS.md`
+- `docs/03_CODEX_EXECUTION_PROTOCOL.md`
+- `docs/08_ARTIFACT_PROVENANCE_CONTRACT.md`
+- `docs/12_VALIDATION_AND_GATE_CONTRACT.md`
+- `docs/15_TEST_AND_EVIDENCE_CONTRACT.md`
+- `docs/22_LEGACY_TOOL_REUSE_POLICY.md`
+- `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+- `docs/adr/ADR-0012-scientific-evidence-and-repair-governance.md`
+- `docs/execution/CAPABILITY_REGISTRY.md`
+- `docs/execution/readiness/TASK-OPS-001.md`
+- `packages/chem_compute_core/AGENTS.md`
+- `packages/chem_compute_ops/AGENTS.md`
+- `D:\SYSTEM\Desktop\ChemCompute_终态设计文档树\08_实施规格\00_SPEC_INDEX.yaml`
+- `D:\SYSTEM\Desktop\ChemCompute_终态设计文档树\08_实施规格\03_CAPABILITY_REGISTRY_INITIAL.yaml`
+- `D:\SYSTEM\Desktop\ChemCompute_终态设计文档树\08_实施规格\09_CODEX_SLICE_PROMPTS\PROMPT-SLICE-OPS-001.md`
+- `D:\SYSTEM\Desktop\ChemCompute_终态设计文档树\08_实施规格\04_SLICE_CARDS\SLICE-OPS-001-repair-admission-and-reentry.md`
+- `D:\SYSTEM\Desktop\ChemCompute_终态设计文档树\08_实施规格\02B_MODEL_FIELD_SPEC.yaml`
+- `D:\SYSTEM\Desktop\ChemCompute_终态设计文档树\08_实施规格\07_ACCEPTANCE_TEST_MATRIX.yaml`
+- `D:\SYSTEM\Desktop\ChemCompute_终态设计文档树\08_实施规格\05_LEGACY_CODE_ANCHOR_MAP.yaml`
+- `D:\SYSTEM\Desktop\ChemCompute_终态设计文档树\08_实施规格\06_OSS_REFERENCE_MANIFEST.yaml`
+
+Completion standard:
+
+- `chem_compute_core.repair_contracts` exposes `RepairAdmissionRequest`, `RepairAttemptRecordRequest`, `ReentryDecisionRequest`, `RepairAdmissionRecordModel`, `RepairAttemptModel`, `ReentryDecisionModel`, and `RepairState`.
+- `chem_compute_ops.repair_ops` exposes pure P0 builders `admit_repair_branch`, `record_repair_attempt`, and `record_reentry_decision` with no file write, network call, ledger mutation, runner submission, artifact creation, claim release, or capability promotion.
+- The checked-in fixture `fixtures/ops/repair_admission_minimal.json` constructs repair admission, repair attempt, approved reentry, and rejected reentry objects with source failure refs, sandbox refs, admitted/forbidden scope, optional authorization and patch artifact refs, validation command preview, limitations, explicit decision reason, target refs, and monitoring refs.
+- Tests assert unknown repair states are rejected, admission scope is bounded and does not overlap forbidden scope, qualification ceilings cannot exceed the fixture/local boundary, approved reentry requires explicit target refs, and forbidden output fields such as runner handles, remote submit receipts, accepted claims, scientific conclusions, capability promotion, and final success are absent.
+- No sandbox runtime, direct mainline patching, subprocess execution, remote scheduler submit, network call, real compute, persistent state store, repair ledger, artifact/provenance store write, claim release, accepted/external scientific claim, capability promotion, or final success is added.
+- Current Chem Compute core state/authorization seeds, the legacy repo-patch and sandbox behavior anchors, and the custodian semantic-reference-only OSS option are compared and recorded.
+
+Verification:
+
+- `uv run pytest packages/chem_compute_ops/tests/test_repair_admission.py -q`
+- `uv run pytest packages/chem_compute_ops -q`
+- `uv run pytest packages/chem_compute_core -q`
+- `uv run ruff check packages/chem_compute_core/src/chem_compute_core/repair_contracts.py packages/chem_compute_core/src/chem_compute_core/__init__.py packages/chem_compute_ops/src/chem_compute_ops/repair_ops.py packages/chem_compute_ops/src/chem_compute_ops/__init__.py packages/chem_compute_ops/tests/test_repair_admission.py`
+- `uv run python tools/verify_repo_contracts.py`
+- `uv run --all-packages pytest -q`
+- `uv run pre-commit run --all-files`
+
+Risk gate:
+
+- Stop if the slice needs a real sandbox runtime, direct file patching, subprocess execution, runner handle, remote submit receipt, TaskCenter service, persistent state store, repair ledger, artifact/provenance store write, database/object-store/vector-store integration, claim release, accepted/external scientific claim, capability promotion, production legacy imports, or a new repair/workflow/execution framework.
 
 ### TASK-0058 Author end-state Research OS design documentation tree from current repo, legacy systems, and OSS references
 
