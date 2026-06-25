@@ -22,6 +22,7 @@ from chem_compute_ops.task_center import (
     TaskCenterAdmissionRequest,
     TaskCenterAdmissionState,
     admit_task_graph_to_task_center,
+    explain_task_center_admission_state,
 )
 
 from chem_compute_lit import (
@@ -152,6 +153,49 @@ def test_fixture_admits_decision_gated_task_graph_without_forbidden_outputs() ->
     assert FORBIDDEN_OUTPUT_FIELDS.isdisjoint(dumped)
 
 
+def test_task_center_admission_builds_state_explanation() -> None:
+    package = _compiled_adsorption_package()
+    campaign_spec = compile_campaign_spec_from_research_decision(
+        {"research_decision_package": package}
+    )
+    task_graph = compile_task_graph_from_research_decision({"research_decision_package": package})
+    payload = _load_fixture()["admission_request"]
+    request = TaskCenterAdmissionRequest(
+        **(
+            payload
+            | {
+                "research_decision_package_ref": package.research_decision_package_id,
+                "campaign_ref": campaign_spec.campaign_id,
+                "task_graph_ref": task_graph.graph_id,
+                "task_node_refs": [node.node_id for node in task_graph.nodes],
+                "node_payloads": campaign_spec.domain_nodes,
+            }
+        )
+    )
+    admission = admit_task_graph_to_task_center(request)
+
+    explanation = explain_task_center_admission_state(admission)
+
+    assert explanation.authoritative_ref == task_graph.graph_id
+    assert explanation.state_family == "task_graph"
+    assert explanation.previous_state == "validated"
+    assert explanation.current_state == "ready_to_dispatch"
+    assert explanation.actor == "assistant.fixture"
+    assert explanation.blockers == []
+    assert explanation.next_actions == ["await_taskcenter_persistence_slice"]
+    assert explanation.evidence_refs == [
+        "evidence.expectation.research-decision.rq.mission.adsorption.co2.ni111"
+    ]
+    assert explanation.qualification_ceiling == "engineering_validation"
+    assert explanation.participant_status == {"taskcenter": "participating"}
+    assert explanation.metadata["admission_id"] == "taskcenter.admission.adsorption.001"
+    assert explanation.metadata["task_center_state_ref"].startswith("taskcenter.state.")
+    assert explanation.metadata["node_readiness"]["domain_task_plan"] == "admitted"
+    assert explanation.metadata["node_readiness"]["research_decision_package"] == "admitted"
+    dumped = explanation.model_dump()
+    assert FORBIDDEN_OUTPUT_FIELDS.isdisjoint(dumped)
+
+
 def test_task_center_admission_requires_research_decision_package_ref() -> None:
     payload = _load_fixture()["admission_request"]
 
@@ -173,6 +217,15 @@ def test_task_center_admission_blocks_nodes_missing_decision_refs() -> None:
     assert admission.next_actions == ["return_to_research_decision_or_parameter_gate"]
     dumped = admission.model_dump()
     assert FORBIDDEN_OUTPUT_FIELDS.isdisjoint(dumped)
+
+    explanation = explain_task_center_admission_state(admission)
+
+    assert explanation.previous_state == "validated"
+    assert explanation.current_state == "blocked"
+    assert "missing_parameter_decision_set_ref:domain_task_plan" in explanation.blockers
+    assert explanation.next_actions == ["return_to_research_decision_or_parameter_gate"]
+    assert explanation.participant_status == {"taskcenter": "failed"}
+    assert explanation.metadata["admission_state"] == "blocked"
 
 
 def test_task_center_admission_blocks_execution_ready_payloads() -> None:

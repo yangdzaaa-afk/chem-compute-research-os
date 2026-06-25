@@ -705,3 +705,14 @@
 - Validation: focused state-center RED test failed first because `chem_compute_core.state_center` did not exist, then passed after implementation. Core package tests and touched-file ruff passed; broader verifier, all-package pytest, and pre-commit are recorded in `TEST_EVIDENCE.md`.
 - Follow-up: implement persistent StateCenter write path or TaskCenter state integration only after authorization enforcement, artifact/provenance/evidence binding, and projection refresh boundaries are explicit.
 - Process delta: slow point: repeated readiness and ledger scaffolding across consecutive seed slices; repeated work: copying validation rows and no-side-effect boundary text manually; reusable automation: a small ledger/readiness row helper would now remove repeated copy/paste; proposed rule/script change: defer until after this capability slice to avoid broad process work in a product commit; apply now: no.
+
+## TASK-OPS-003 Bridge TaskCenter admission to state explanation
+
+- Status: completed
+- Operator: assistant
+- Summary: Added `explain_task_center_admission_state` in `chem_compute_ops.task_center`. The helper converts fixture-level TaskCenter admission records into core `StateExplanationModel` DTOs through the core state-center builders, mapping admitted records to `validated -> ready_to_dispatch` and blocked records to `validated -> blocked`.
+- Reuse path: reused existing Chem Compute TaskCenter admission and core state-center DTOs plus Pydantic v2; jobflow, FireWorks, AiiDA, and Temporal remain semantic references for workflow/history/provenance behavior only, with no dependency, code copy, persistent service, or legacy import.
+- Real compute: no external compute, network call, SSH/SLURM, persistent state store, projection service, event bus, queue consumer, TaskCenter service, runner handle, remote submit receipt, command execution, final input, artifact/provenance store write, claim release, scientific conclusion, final success, or capability promotion.
+- Validation: focused TaskCenter admission test failed first because `explain_task_center_admission_state` did not exist, then passed after implementation. Ops/core package tests, touched-file ruff, repository contract verification, all-package pytest, and pre-commit are recorded in `TEST_EVIDENCE.md`.
+- Follow-up: implement persistent TaskCenter/StateCenter write path only after authorization enforcement, event/projection boundaries, artifact/provenance/evidence binding, and runner admission are explicit.
+- Process delta: slow point: repeated readiness and ledger scaffolding still dominates small bridge slices; repeated work: task/readiness/test/pr/reuse rows are manually copied across seed/bridge tasks; reusable automation: a small existing-ledger helper remains useful but should be separate from product slices; proposed rule/script change: none in this task; apply now: no.

@@ -4,6 +4,14 @@ from datetime import UTC, datetime
 from enum import StrEnum
 from typing import Any
 
+from chem_compute_core.contracts import ClaimEligibility
+from chem_compute_core.state_center import (
+    ParticipantStatus,
+    StateExplanationModel,
+    StateTransitionRequest,
+    build_state_explanation,
+    record_state_transition,
+)
 from pydantic import BaseModel, Field, model_validator
 
 from chem_compute_core import SideEffectLevel
@@ -113,6 +121,52 @@ def admit_task_graph_to_task_center(
         qualification_ceiling=request.qualification_ceiling,
         operator=request.operator,
     )
+
+
+def explain_task_center_admission_state(
+    admission: TaskCenterAdmissionRecordModel,
+) -> StateExplanationModel:
+    current_state = (
+        "ready_to_dispatch"
+        if admission.admission_state == TaskCenterAdmissionState.ADMITTED
+        else "blocked"
+    )
+    transition = record_state_transition(
+        StateTransitionRequest(
+            transition_id=f"state.transition.{admission.admission_id}",
+            authoritative_ref=admission.task_graph_ref,
+            state_family="task_graph",
+            previous_state="validated",
+            current_state=current_state,
+            actor=admission.operator,
+            blockers=admission.blockers,
+            warnings=admission.warnings,
+            next_actions=admission.next_actions,
+            evidence_refs=admission.evidence_expectation_refs,
+            qualification_ceiling=ClaimEligibility.ENGINEERING_VALIDATION,
+            participant_status={
+                "taskcenter": (
+                    ParticipantStatus.PARTICIPATING
+                    if admission.admission_state == TaskCenterAdmissionState.ADMITTED
+                    else ParticipantStatus.FAILED
+                )
+            },
+            requested_side_effect_level=admission.requested_side_effect_level,
+            metadata={
+                "admission_id": admission.admission_id,
+                "admission_state": admission.admission_state,
+                "campaign_ref": admission.campaign_ref,
+                "research_decision_package_ref": admission.research_decision_package_ref,
+                "task_center_state_ref": admission.task_center_state_ref,
+                "task_node_refs": admission.task_node_refs,
+                "node_readiness": admission.node_readiness,
+                "authorization_ticket_refs": admission.authorization_ticket_refs,
+                "artifact_expectation_refs": admission.artifact_expectation_refs,
+                "provenance_expectation_refs": admission.provenance_expectation_refs,
+            },
+        )
+    )
+    return build_state_explanation(transition)
 
 
 def _admission_blockers(request: TaskCenterAdmissionRequest) -> list[str]:

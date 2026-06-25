@@ -158,6 +158,7 @@ Capability maturity and downstream usability are tracked in `docs/execution/CAPA
 | TASK-KNOW-001 | Implement evidence and claim basics model seeds | assistant | completed | knowledge-evidence | knowledge, evidence-boundary, claim-boundary | no real compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER | Completed in `INIT-0078`; knowledge now exposes fixture-level EvidenceRecord/Claim model seeds and pure builders with evidence-level ceilings, artifact/provenance refs, evidence refs, and draft-only claim boundaries, without knowledge stores, claim release, accepted claims, or capability promotion. |
 | TASK-OPS-001 | Implement repair admission and reentry model seeds | assistant | completed | ops-repair | ops, repair-boundary, state-reentry | no real compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER | Completed in `INIT-0079`; ops/core now expose fixture-level pure repair admission, repair attempt, and reentry decision records with bounded scope, qualification ceilings, approved/rejected reentry decisions, and forbidden-output tests proving no sandbox runtime, file patching, runner execution, claim release, capability promotion, or final success is emitted. |
 | TASK-OPS-002 | Implement TaskCenter admission DTO gate | assistant | completed | ops-taskcenter | ops, taskcenter, authoritative-state, authorization, artifact-provenance | no real compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER | Completed in `INIT-0080`; ops now exposes a fixture-level TaskCenter admission request/result DTO and pure admission gate that consumes ResearchDecisionPackage-gated TaskGraph refs plus authorization/artifact/provenance/evidence expectation refs, emits admitted/blocked node readiness and next actions, and proves no persistent state, runner submission, final input, claim release, capability promotion, or final success is emitted. |
+| TASK-OPS-003 | Bridge TaskCenter admission to state explanation | assistant | completed | ops-taskcenter | ops, taskcenter, state-explanation | no real compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER | Completed in `INIT-0082`; ops now maps fixture-level TaskCenter admission records into core StateCenter explanation DTOs, preserving TaskGraph refs, blockers, next actions, evidence expectation refs, qualification ceiling, participant status, and forbidden-output boundaries without persistence, event publication, runner submission, execution approval, final input, claim release, or capability promotion. |
 
 ## Completed Baseline
 
@@ -1137,6 +1138,49 @@ Verification:
 Risk gate:
 
 - Stop if the slice needs persistent state storage, a TaskCenter service, event stream, queue consumer, runner handle, remote submit receipt, command execution, final domain input rendering, artifact/provenance store write, database/object-store/vector-store integration, claim release, accepted/external scientific claim, capability promotion, production legacy imports, direct engine imports, or a new workflow/orchestration dependency.
+
+### TASK-OPS-003 Bridge TaskCenter admission to state explanation
+
+- `AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/02_ARCHITECTURE_INVARIANTS.md`
+- `docs/03_CODEX_EXECUTION_PROTOCOL.md`
+- `docs/04_PACKAGE_BOUNDARIES.md`
+- `docs/07_WORKFLOW_DAG_CONTRACT.md`
+- `docs/12_VALIDATION_AND_GATE_CONTRACT.md`
+- `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+- `docs/execution/CAPABILITY_REGISTRY.md`
+- `docs/execution/readiness/TASK-OPS-003.md`
+- `packages/chem_compute_core/AGENTS.md`
+- `packages/chem_compute_ops/AGENTS.md`
+- `D:\SYSTEM\Desktop\ChemCompute_终态设计文档树\02_控制与编排\02_任务中枢层.md`
+- `D:\SYSTEM\Desktop\ChemCompute_终态设计文档树\02_控制与编排\04_状态体系与状态解释体系.md`
+- `D:\SYSTEM\Desktop\ChemCompute_终态设计文档树\02_控制与编排\07_正式状态机与状态转移规则.md`
+- `D:\SYSTEM\Desktop\ChemCompute_终态设计文档树\07_附录\01_状态族总表.md`
+- `D:\SYSTEM\Desktop\ChemCompute_终态设计文档树\07_附录\06_状态转移矩阵.md`
+
+Completion standard:
+
+- `chem_compute_ops.task_center` exposes `explain_task_center_admission_state`.
+- The helper consumes an existing `TaskCenterAdmissionRecordModel`, constructs a core-owned `StateTransitionRequest`, and returns a core `StateExplanationModel` through `record_state_transition` and `build_state_explanation`.
+- Admitted admission records explain the TaskGraph transition from `validated` to `ready_to_dispatch`; blocked records explain `validated` to `blocked` with blockers and next actions preserved.
+- The explanation preserves authoritative TaskGraph refs, admission metadata, node readiness, evidence expectation refs, qualification ceiling, and TaskCenter participant status while preserving forbidden output absence.
+- No persistent state center, TaskCenter service, projection service, event stream, queue consumer, runner handle, remote submit receipt, command execution, final domain input, artifact/provenance store write, claim release, accepted/external scientific claim, final success, or capability promotion is added.
+- Current Chem Compute TaskCenter/state-center contracts, mature workflow/history references, and legacy state-runtime anchors are compared and recorded.
+
+Verification:
+
+- `uv run pytest packages/chem_compute_ops/tests/test_task_center_admission.py -q`
+- `uv run pytest packages/chem_compute_ops -q`
+- `uv run pytest packages/chem_compute_core -q`
+- `uv run ruff check packages/chem_compute_ops/src/chem_compute_ops/task_center.py packages/chem_compute_ops/src/chem_compute_ops/__init__.py packages/chem_compute_ops/tests/test_task_center_admission.py`
+- `uv run python tools/verify_repo_contracts.py`
+- `uv run --all-packages pytest -q`
+- `uv run pre-commit run --all-files`
+
+Risk gate:
+
+- Stop if the slice needs persistent state storage, projection service, event bus, queue consumer, TaskCenter service, runner handle, remote submit receipt, command execution, final domain input rendering, artifact/provenance store write, database/object-store/vector-store integration, claim release, accepted/external scientific claim, capability promotion, production legacy imports, direct engine imports, or a new workflow/orchestration dependency.
 
 ### TASK-0058 Author end-state Research OS design documentation tree from current repo, legacy systems, and OSS references
 

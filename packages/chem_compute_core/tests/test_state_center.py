@@ -19,10 +19,7 @@ from pydantic import ValidationError
 from chem_compute_core import SideEffectLevel
 
 FIXTURE_PATH = (
-    Path(__file__).resolve().parents[3]
-    / "fixtures"
-    / "core"
-    / "state_transition_minimal.json"
+    Path(__file__).resolve().parents[3] / "fixtures" / "core" / "state_transition_minimal.json"
 )
 
 FORBIDDEN_OUTPUT_FIELDS = {
@@ -51,7 +48,10 @@ def test_fixture_records_state_transition_and_explanation_without_forbidden_outp
     assert transition.previous_state == TaskGraphState.DRAFTED
     assert transition.current_state == TaskGraphState.VALIDATED
     assert transition.transition_state == StateTransitionState.UPDATED
-    assert transition.authoritative_ref == "task-graph.research-decision.rq.mission.adsorption.co2.ni111"
+    assert (
+        transition.authoritative_ref
+        == "task-graph.research-decision.rq.mission.adsorption.co2.ni111"
+    )
     assert transition.actor == "assistant.fixture"
     assert transition.blockers == []
     assert transition.next_actions == ["await_taskcenter_admission"]

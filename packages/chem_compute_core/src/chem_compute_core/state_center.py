@@ -52,9 +52,7 @@ class StateTransitionRequest(BaseModel):
 class StateTransitionRecordModel(StateTransitionRequest):
     entered_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
     transition_state: StateTransitionState
-    forbidden_outputs: list[str] = Field(
-        default_factory=lambda: sorted(_FORBIDDEN_OUTPUT_FIELDS)
-    )
+    forbidden_outputs: list[str] = Field(default_factory=lambda: sorted(_FORBIDDEN_OUTPUT_FIELDS))
 
 
 class StateExplanationModel(BaseModel):
@@ -71,9 +69,7 @@ class StateExplanationModel(BaseModel):
     qualification_ceiling: ClaimEligibility
     participant_status: dict[str, ParticipantStatus] = Field(default_factory=dict)
     metadata: dict[str, Any] = Field(default_factory=dict)
-    forbidden_outputs: list[str] = Field(
-        default_factory=lambda: sorted(_FORBIDDEN_OUTPUT_FIELDS)
-    )
+    forbidden_outputs: list[str] = Field(default_factory=lambda: sorted(_FORBIDDEN_OUTPUT_FIELDS))
 
 
 _FORBIDDEN_OUTPUT_FIELDS = {
