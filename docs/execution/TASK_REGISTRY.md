@@ -156,6 +156,7 @@ Capability maturity and downstream usability are tracked in `docs/execution/CAPA
 | TASK-CORE-003 | Implement artifact provenance receipt model seeds | assistant | completed | core-artifact-provenance | core-contracts, artifact-provenance, evidence-boundary | no real compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER | Completed in `INIT-0077`; core now exposes fixture-level ArtifactReceipt/ProvenanceEvent model seeds and pure builders with SHA-256 integrity validation, local evidence ceilings, output-ref requirements, and forbidden-output tests proving no runner, remote submit, artifact/provenance store write, claim release, or capability promotion is emitted. |
 | TASK-KNOW-001 | Implement evidence and claim basics model seeds | assistant | completed | knowledge-evidence | knowledge, evidence-boundary, claim-boundary | no real compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER | Completed in `INIT-0078`; knowledge now exposes fixture-level EvidenceRecord/Claim model seeds and pure builders with evidence-level ceilings, artifact/provenance refs, evidence refs, and draft-only claim boundaries, without knowledge stores, claim release, accepted claims, or capability promotion. |
 | TASK-OPS-001 | Implement repair admission and reentry model seeds | assistant | completed | ops-repair | ops, repair-boundary, state-reentry | no real compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER | Completed in `INIT-0079`; ops/core now expose fixture-level pure repair admission, repair attempt, and reentry decision records with bounded scope, qualification ceilings, approved/rejected reentry decisions, and forbidden-output tests proving no sandbox runtime, file patching, runner execution, claim release, capability promotion, or final success is emitted. |
+| TASK-OPS-002 | Implement TaskCenter admission DTO gate | assistant | completed | ops-taskcenter | ops, taskcenter, authoritative-state, authorization, artifact-provenance | no real compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER | Completed in `INIT-0080`; ops now exposes a fixture-level TaskCenter admission request/result DTO and pure admission gate that consumes ResearchDecisionPackage-gated TaskGraph refs plus authorization/artifact/provenance/evidence expectation refs, emits admitted/blocked node readiness and next actions, and proves no persistent state, runner submission, final input, claim release, capability promotion, or final success is emitted. |
 
 ## Completed Baseline
 
@@ -1051,6 +1052,51 @@ Verification:
 Risk gate:
 
 - Stop if the slice needs a real sandbox runtime, direct file patching, subprocess execution, runner handle, remote submit receipt, TaskCenter service, persistent state store, repair ledger, artifact/provenance store write, database/object-store/vector-store integration, claim release, accepted/external scientific claim, capability promotion, production legacy imports, or a new repair/workflow/execution framework.
+
+### TASK-OPS-002 Implement TaskCenter admission DTO gate
+
+- `AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/02_ARCHITECTURE_INVARIANTS.md`
+- `docs/03_CODEX_EXECUTION_PROTOCOL.md`
+- `docs/04_PACKAGE_BOUNDARIES.md`
+- `docs/07_WORKFLOW_DAG_CONTRACT.md`
+- `docs/08_ARTIFACT_PROVENANCE_CONTRACT.md`
+- `docs/12_VALIDATION_AND_GATE_CONTRACT.md`
+- `docs/15_TEST_AND_EVIDENCE_CONTRACT.md`
+- `docs/22_LEGACY_TOOL_REUSE_POLICY.md`
+- `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+- `docs/execution/CAPABILITY_REGISTRY.md`
+- `docs/execution/readiness/TASK-OPS-002.md`
+- `packages/chem_compute_core/AGENTS.md`
+- `packages/chem_compute_ops/AGENTS.md`
+- `D:\SYSTEM\Desktop\ChemCompute_终态设计文档树\08_实施规格\IMPLEMENTATION_QUEUE.yaml`
+- `D:\SYSTEM\Desktop\ChemCompute_终态设计文档树\08_实施规格\07_ACCEPTANCE_TEST_MATRIX.yaml`
+- `D:\SYSTEM\Desktop\ChemCompute_终态设计文档树\08_实施规格\02_PYDANTIC_MODEL_MANIFEST.md`
+- `D:\SYSTEM\Desktop\ChemCompute_终态设计文档树\02_控制与编排\02_任务中枢层.md`
+- `D:\SYSTEM\Desktop\ChemCompute_终态设计文档树\02_控制与编排\04_状态体系与状态解释体系.md`
+
+Completion standard:
+
+- `chem_compute_ops.task_center` exposes `TaskCenterAdmissionRequest`, `TaskCenterAdmissionRecordModel`, `TaskCenterAdmissionState`, and `admit_task_graph_to_task_center`.
+- The checked-in fixture `fixtures/ops/task_center_admission_minimal.json` constructs a local TaskCenter admission request with ResearchDecisionPackage, CampaignSpec, TaskGraph, task-node, authorization-ticket, artifact-expectation, provenance-expectation, and evidence-expectation refs.
+- Tests assert a ResearchDecisionPackage-gated CampaignSpec/TaskGraph can be admitted into fixture-local TaskCenter readiness, missing decision refs block admission, execution-ready/final-input-ready payloads are rejected, and forbidden output fields such as runner handles, remote submit receipts, final domain inputs, accepted claims, scientific conclusions, capability promotion, and final success are absent.
+- `chem_compute_ops` remains the owner of local admission DTOs and does not create persistent TaskCenter state, a queue, runner submission, artifact/provenance store writes, final input rendering, claim release, or capability promotion.
+- Current Chem Compute C2/core contracts, mature workflow/orchestration references, and legacy TaskCenter/state-runtime anchors are compared and recorded.
+
+Verification:
+
+- `uv run pytest packages/chem_compute_ops/tests/test_task_center_admission.py -q`
+- `uv run pytest packages/chem_compute_ops -q`
+- `uv run pytest packages/chem_compute_core -q`
+- `uv run ruff check packages/chem_compute_ops/src/chem_compute_ops/task_center.py packages/chem_compute_ops/src/chem_compute_ops/__init__.py packages/chem_compute_ops/tests/test_task_center_admission.py packages/chem_compute_ops/tests/test_repair_admission.py`
+- `uv run python tools/verify_repo_contracts.py`
+- `uv run --all-packages pytest -q`
+- `uv run pre-commit run --all-files`
+
+Risk gate:
+
+- Stop if the slice needs persistent state storage, a TaskCenter service, event stream, queue consumer, runner handle, remote submit receipt, command execution, final domain input rendering, artifact/provenance store write, database/object-store/vector-store integration, claim release, accepted/external scientific claim, capability promotion, production legacy imports, direct engine imports, or a new workflow/orchestration dependency.
 
 ### TASK-0058 Author end-state Research OS design documentation tree from current repo, legacy systems, and OSS references
 

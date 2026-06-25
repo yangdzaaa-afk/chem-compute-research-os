@@ -1,0 +1,62 @@
+{
+  "admission_request": {
+    "admission_id": "taskcenter.admission.adsorption.001",
+    "research_decision_package_ref": "research-decision.rq.mission.adsorption.co2.ni111",
+    "campaign_ref": "campaign.research-decision.rq.mission.adsorption.co2.ni111",
+    "task_graph_ref": "task-graph.research-decision.rq.mission.adsorption.co2.ni111",
+    "task_node_refs": [
+      "domain_task_plan"
+    ],
+    "node_payloads": [
+      {
+        "node_id": "domain_task_plan",
+        "node_type": "domain_task_plan",
+        "research_decision_package_ref": "research-decision.rq.mission.adsorption.co2.ni111",
+        "method_decision_ref": "method-decision.candidate.rq.mission.adsorption.co2.ni111.01.vasp_surface_adsorption",
+        "modeling_decision_ref": "modeling-decision.candidate.rq.mission.adsorption.co2.ni111.01.vasp_surface_adsorption",
+        "parameter_decision_set_refs": [
+          "parameter-decisions.candidate.rq.mission.adsorption.co2.ni111.01.vasp_surface_adsorption"
+        ],
+        "approval_refs": [
+          "approval.preflight.candidate.rq.mission.adsorption.co2.ni111.01.vasp_surface_adsorption"
+        ],
+        "preflight_gate_refs": [
+          "schema_gate.research-decision.rq.mission.adsorption.co2.ni111",
+          "compute_authorization_gate.research-decision.rq.mission.adsorption.co2.ni111",
+          "resource_budget_gate.research-decision.rq.mission.adsorption.co2.ni111",
+          "artifact_destination_gate.research-decision.rq.mission.adsorption.co2.ni111"
+        ],
+        "artifact_expectation_refs": [
+          "artifact.expectation.research-decision.rq.mission.adsorption.co2.ni111"
+        ],
+        "evidence_expectation_refs": [
+          "evidence.expectation.research-decision.rq.mission.adsorption.co2.ni111"
+        ],
+        "expected_artifacts": [
+          "input_bundle_manifest",
+          "raw_output_artifact_refs",
+          "parsed_result_refs"
+        ],
+        "expected_evidence_level": "engineering_validation_only",
+        "qualification_ceiling": "engineering_validation_only",
+        "final_domain_input_ready": false,
+        "execution_approved": false
+      }
+    ],
+    "authorization_ticket_refs": [
+      "authorization.ticket.vasp-preview.001"
+    ],
+    "artifact_expectation_refs": [
+      "artifact.expectation.research-decision.rq.mission.adsorption.co2.ni111"
+    ],
+    "provenance_expectation_refs": [
+      "provenance.expectation.research-decision.rq.mission.adsorption.co2.ni111"
+    ],
+    "evidence_expectation_refs": [
+      "evidence.expectation.research-decision.rq.mission.adsorption.co2.ni111"
+    ],
+    "requested_side_effect_level": "P0",
+    "qualification_ceiling": "engineering_validation_only",
+    "operator": "assistant.fixture"
+  }
+}

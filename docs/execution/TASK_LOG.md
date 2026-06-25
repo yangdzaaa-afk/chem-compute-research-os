@@ -683,3 +683,14 @@
 - Validation: focused repair-admission tests passed. Ops package tests, core package tests, touched-file ruff, and repository contract verification passed; full all-package pytest and pre-commit are recorded in `TEST_EVIDENCE.md`.
 - Follow-up: implement TaskCenter or repair runtime admission only after persistent state, authorization enforcement, artifact/provenance storage, and repair validation evidence boundaries are ready.
 - Process delta: slow point: repair slice ledger/readiness scaffolding repeats the same fixture-only/no-side-effect boundary as recent core/knowledge seed slices; repeated work: manually transferring design-tree field specs into task/readiness/registry rows; reusable automation: a slice-card-to-task skeleton helper remains useful; proposed rule/script change: none during this capability slice; apply now: no.
+
+## TASK-OPS-002 Implement TaskCenter admission DTO gate
+
+- Status: completed
+- Operator: assistant
+- Summary: Added `chem_compute_ops.task_center` with `TaskCenterAdmissionRequest`, `TaskCenterAdmissionRecordModel`, `TaskCenterAdmissionState`, and `admit_task_graph_to_task_center`. The gate consumes ResearchDecisionPackage-gated TaskGraph refs plus authorization/artifact/provenance/evidence expectation refs, records admitted/blocked readiness and next actions, and rejects execution-ready or final-input-ready payloads without creating persistent TaskCenter state, queue entries, runner handles, or claim release.
+- Reuse path: compared existing Chem Compute core state/authorization/artifact contracts and mature workflow/orchestration references (jobflow, FireWorks, AiiDA, Temporal); kept the implementation as a narrow local DTO gate with no new dependency and no legacy import.
+- Real compute: no external compute, no TaskCenter service, no queue/event stream, no runner submission, no final input, no artifact/provenance store write, no claim release, and no capability promotion.
+- Validation: `uv run pytest packages/chem_compute_ops/tests/test_task_center_admission.py -q`; `uv run pytest packages/chem_compute_ops -q`; `uv run pytest packages/chem_compute_core -q`; `uv run ruff check packages/chem_compute_ops/src/chem_compute_ops/task_center.py packages/chem_compute_ops/src/chem_compute_ops/__init__.py packages/chem_compute_ops/tests/test_task_center_admission.py packages/chem_compute_ops/tests/test_repair_admission.py`; `uv run python tools/verify_repo_contracts.py`; `uv run pytest -q`; `uv run pre-commit run --all-files`
+- Follow-up: the next gate is persistent TaskCenter state plus authorization/runner admission integration, then repair reentry and API/Web state explanation slices.
+- Process delta: slow point: repeated manual ledger and readiness edits across capability slices; repeated work: appending task/PR/test evidence rows by hand; reusable automation: a small helper for ledger row scaffolding would reduce copy/paste; proposed rule/script change: none this turn; apply now: no.

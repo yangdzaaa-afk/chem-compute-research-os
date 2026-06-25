@@ -149,6 +149,4 @@ def test_reentry_approval_requires_explicit_target_refs() -> None:
     payload = _fixture()
 
     with pytest.raises(ValidationError, match="allowed_reentry_targets"):
-        ReentryDecisionRequest(
-            **(payload["reentry_decision"] | {"allowed_reentry_targets": []})
-        )
+        ReentryDecisionRequest(**(payload["reentry_decision"] | {"allowed_reentry_targets": []}))

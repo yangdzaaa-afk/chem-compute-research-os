@@ -715,6 +715,37 @@ Promotion is stricter than task completion.
   - remove `chem_compute_core.repair_contracts`, `chem_compute_ops.repair_ops`, exports, fixture, tests, and registry rows
 - last_verified: `2026-06-25`
 
+### capability.ops.taskcenter_admission_gate
+
+- title: TaskCenter admission DTO gate
+- owner_package: `chem_compute_ops`
+- capability_type: taskcenter_admission
+- status: `experimental`
+- promotion_level: `candidate`
+- validation_level: `unit`
+- provides: fixture-level `TaskCenterAdmissionRequest`, `TaskCenterAdmissionRecordModel`, `TaskCenterAdmissionState`, and pure admission builder for local admitted/blocked TaskGraph readiness records
+- requires: `capability.research.decision_package_to_taskgraph`, `capability.core.authoritative_state_models`, `capability.core.authorization_ticket`, and `capability.core.artifact_provenance_receipt` for fixture-level refs only
+- consumes: ResearchDecisionPackage refs, CampaignSpec refs, TaskGraph refs, task-node refs, domain-node payloads with method/modeling/parameter decision refs, authorization ticket refs, artifact expectation refs, provenance expectation refs, evidence expectation refs, requested side-effect level, qualification ceiling, and operator ref
+- downstream_consumers: future persistent TaskCenter state center, authorization enforcement, runner admission, artifact/provenance/evidence binding, repair reentry, and API/Web state explanations
+- contracts: `TaskCenterAdmissionRequest`, `TaskCenterAdmissionRecordModel`, `TaskCenterAdmissionState`, `admit_task_graph_to_task_center`
+- fixtures: `fixtures/ops/task_center_admission_minimal.json`
+- evidence_refs: task row `TASK-OPS-002`
+- mock_dependencies:
+  - none
+- dry_run_dependencies:
+  - fixture-only local admission record construction
+- real_dependencies:
+  - persistent state center, TaskCenter service, authorization enforcement, runner command matching, artifact/provenance persistence, evidence ledger, event publication, and dispatch integration remain missing
+- known_limitations:
+  - records are local TaskCenter-admission DTOs only and do not create persistent state, queue entries, runner handles, remote submit receipts, final domain inputs, accepted claims, scientific conclusions, final success, or capability promotion
+  - admitted readiness is restricted to P0 fixture-local admission and must not be treated as execution authorization or downstream usability without later validation and promotion evidence
+- promotion_policy:
+  - usable as a fixture-level upstream for persistent TaskCenter, authorization/runner admission, artifact/provenance/evidence, and repair-reentry scaffolding only
+  - blocked from internal or production promotion until persistent state ownership, authorization enforcement, artifact/provenance/evidence binding, runner admission, event publication, and integration validation exist
+- rollback_policy:
+  - remove `chem_compute_ops.task_center`, exports, fixture, tests, readiness report, and registry rows
+- last_verified: `2026-06-25`
+
 ### capability.task_admission.dependency_gate
 
 - title: Capability-gated dependency admission check
