@@ -61,9 +61,7 @@ class TaskCenterAdmissionRecordModel(BaseModel):
     qualification_ceiling: str
     operator: str
     entered_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
-    forbidden_outputs: list[str] = Field(
-        default_factory=lambda: sorted(_FORBIDDEN_OUTPUT_FIELDS)
-    )
+    forbidden_outputs: list[str] = Field(default_factory=lambda: sorted(_FORBIDDEN_OUTPUT_FIELDS))
 
 
 _FORBIDDEN_OUTPUT_FIELDS = {
@@ -101,9 +99,7 @@ def admit_task_graph_to_task_center(
         task_center_state_ref=f"taskcenter.state.{request.admission_id}",
         node_readiness=node_readiness,
         blockers=blockers,
-        warnings=[
-            "fixture-local admission only; persistent TaskCenter state is not implemented"
-        ],
+        warnings=["fixture-local admission only; persistent TaskCenter state is not implemented"],
         next_actions=(
             ["await_taskcenter_persistence_slice"]
             if admitted

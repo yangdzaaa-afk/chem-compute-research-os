@@ -31,10 +31,7 @@ from chem_compute_lit import (
 )
 
 FIXTURE_PATH = (
-    Path(__file__).resolve().parents[3]
-    / "fixtures"
-    / "ops"
-    / "task_center_admission_minimal.json"
+    Path(__file__).resolve().parents[3] / "fixtures" / "ops" / "task_center_admission_minimal.json"
 )
 
 FORBIDDEN_OUTPUT_FIELDS = {

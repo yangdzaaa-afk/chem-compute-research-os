@@ -1,0 +1,32 @@
+{
+  "transition_request": {
+    "transition_id": "state.transition.taskgraph.adsorption.001",
+    "authoritative_ref": "task-graph.research-decision.rq.mission.adsorption.co2.ni111",
+    "state_family": "task_graph",
+    "previous_state": "drafted",
+    "current_state": "validated",
+    "actor": "assistant.fixture",
+    "blockers": [],
+    "warnings": [
+      "fixture-local state transition only; persistent state center is not implemented"
+    ],
+    "next_actions": [
+      "await_taskcenter_admission"
+    ],
+    "evidence_refs": [
+      "evidence.expectation.research-decision.rq.mission.adsorption.co2.ni111"
+    ],
+    "qualification_ceiling": "engineering_validation",
+    "participant_status": {
+      "taskcenter": "participating"
+    },
+    "requested_side_effect_level": "P0",
+    "metadata": {
+      "research_decision_package_ref": "research-decision.rq.mission.adsorption.co2.ni111",
+      "campaign_ref": "campaign.research-decision.rq.mission.adsorption.co2.ni111",
+      "task_node_refs": [
+        "domain_task_plan"
+      ]
+    }
+  }
+}

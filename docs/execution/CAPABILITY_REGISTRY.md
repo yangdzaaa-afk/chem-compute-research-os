@@ -653,6 +653,37 @@ Promotion is stricter than task completion.
   - remove `ArtifactReceiptModel`/`ProvenanceEventModel` exports, fixture, tests, and registry rows
 - last_verified: `2026-06-25`
 
+### capability.core.state_center
+
+- title: Local state transition and explanation seeds
+- owner_package: `chem_compute_core`
+- capability_type: authoritative_state
+- status: `experimental`
+- promotion_level: `candidate`
+- validation_level: `unit`
+- provides: fixture-level `StateTransitionRequest`, `StateTransitionRecordModel`, `StateExplanationModel`, `ParticipantStatus`, `StateTransitionState`, and pure builders for local state transition and explanation construction
+- requires: `capability.core.authoritative_state_models`, `capability.core.authorization_ticket`, and `capability.core.artifact_provenance_receipt` for fixture-level refs only
+- consumes: local authoritative object refs, state family, previous/current state, actor refs, blockers, warnings, next actions, evidence refs, qualification ceilings, participant status maps, and P0 side-effect markers
+- downstream_consumers: future unique state center, TaskCenter state explanations, repair reentry, API/Web projections, and projection refresh slices
+- contracts: `StateTransitionRequest`, `StateTransitionRecordModel`, `StateExplanationModel`, `ParticipantStatus`, `StateTransitionState`, `record_state_transition`, `build_state_explanation`
+- fixtures: `fixtures/core/state_transition_minimal.json`
+- evidence_refs: task row `TASK-CORE-004`
+- mock_dependencies:
+  - none
+- dry_run_dependencies:
+  - fixture-only local state transition and explanation record construction
+- real_dependencies:
+  - persistent state store, TaskCenter state writer, event publication, projection refresh, authorization enforcement, artifact/provenance persistence, and API/Web projection integration remain missing
+- known_limitations:
+  - records are local state/explanation seeds only and do not create a persistent state center, projection service, event bus, queue, runner handle, remote submit receipt, final domain input, accepted claim, scientific conclusion, final success, or capability promotion
+  - participant statuses and explanations are local DTOs and must not be treated as execution approval or downstream usability without later validation and promotion evidence
+- promotion_policy:
+  - usable as a fixture-level upstream for TaskCenter/state explanation scaffolding only
+  - blocked from internal or production promotion until persistent state ownership, authorization enforcement, event/projection integration, artifact/provenance/evidence binding, and integration validation exist
+- rollback_policy:
+  - remove `chem_compute_core.state_center`, exports, fixture, tests, readiness report, and registry rows
+- last_verified: `2026-06-25`
+
 ### capability.knowledge.evidence_and_claim_basics
 
 - title: Evidence and claim basics model seeds
