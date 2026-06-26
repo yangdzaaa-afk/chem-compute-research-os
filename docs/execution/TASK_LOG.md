@@ -487,6 +487,8 @@
 - Real compute: no external compute
 - Validation: Narrow verifier RED/GREEN loop added in `packages\chem_compute_core\tests\test_repo_contract_verifier.py`; the new verifier check failed first because `docs/execution/CAPABILITY_REGISTRY.md` and other admission artifacts were missing, then passed after the governance docs, registry, ADR, and templates were added. Baseline `python -m pytest -q` also showed pre-existing CLI Typer failures unrelated to this task, while `uv run pytest -q` passed in the current workspace.
 - Follow-up: Run `TASK-0055` next to audit historical completed tasks against the new dependency, closure, and promotion model before advancing another downstream engine or receipt slice.
+- Closeout: `B-001` confirmed `INIT-0060` evidence, ADR-0015, verifier coverage, capability registry entries, PR ledger, and test evidence are present; `TASK_REGISTRY.md` status was corrected from stale `in_progress` to `completed` without promoting any business capability.
+- Process delta: slow point: stale task status required manual cross-check against PR/test/task ledgers; repeated work: comparing task rows with PR ledger evidence; reusable automation: a future stale-status checker could flag `in_progress` rows with completed PR/test evidence; proposed rule/script change: none in this ledger-only closeout; apply now: no.
 
 ## TASK-0058 Author end-state Research OS design documentation tree from current repo, legacy systems, and OSS references
 
