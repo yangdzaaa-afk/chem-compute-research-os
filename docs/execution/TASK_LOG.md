@@ -729,3 +729,14 @@
 - Validation: focused readiness-audit tests, touched-file Ruff, full project MCP tests, compileall, repo contracts, installed Codex MCP smoke, and pre-commit are recorded in `TEST_EVIDENCE.md`.
 - Follow-up: convert high-value audit sections into product-owned VASP/structure validators once the execution path has ResearchDecisionPackage, authorization, artifact/provenance, and StateCenter integration.
 - Process delta: slow point: repeated MCP ledger/README updates; repeated work: copying developer-tooling boundaries across docs; reusable automation: a future MCP task ledger helper could append task/test/pr/interface rows from tool metadata; proposed rule/script change: none during this task; apply now: no.
+
+## TASK-0063 Add VASP MCP compute-task audit aggregator
+
+- Status: completed
+- Operator: assistant
+- Summary: Added four `chem-vasp` developer-tooling tools: `vasp_compute_task_audit`, `vasp_task_dependency_dag_check`, `vasp_cost_queue_strategy`, and `vasp_canonical_directory_check`. The aggregate report merges existing readiness/family/postprocess outputs with dependency lineage, cost/queue, canonical-directory, and provenance summaries in standard JSON.
+- Reuse path: reused existing `chem-vasp` audit parsers and task-family matrix; jobflow/atomate2/custodian-style workflow and recovery semantics were treated as behavior references only. No new dependency, copied code, remote command, or legacy import was added.
+- Real compute: no external compute, SSH/SLURM command, VASP run, file transfer, directory mutation, product StateCenter write, artifact promotion, accepted claim, or capability promotion.
+- Validation: RED tests failed first for missing tools, then focused compute-audit tests passed. Full project MCP tests, Ruff, compileall, repo contracts, installed Codex MCP smoke, and pre-commit are recorded in `TEST_EVIDENCE.md`.
+- Follow-up: move any audit rule that becomes product-critical into package-owned validators once ResearchDecisionPackage, authorization, artifact/provenance, and StateCenter integration are active.
+- Process delta: slow point: MCP tool additions still require repetitive registry/README/test evidence edits; repeated work: interface and risk rows repeat the developer-tooling boundary; reusable automation: a small MCP tool metadata-to-ledger helper would now save time; proposed rule/script change: none in this task; apply now: no.

@@ -371,6 +371,10 @@ def test_third_wave_mcp_servers_list_expected_tools() -> None:
             "vasp_acceptance_by_family",
             "vasp_postprocess_route",
             "vasp_restart_plan",
+            "vasp_task_dependency_dag_check",
+            "vasp_cost_queue_strategy",
+            "vasp_canonical_directory_check",
+            "vasp_compute_task_audit",
             "vasp_remote_version_smoke",
         },
     }
@@ -743,6 +747,199 @@ def write_minimal_vasp_input_set(workdir: Path) -> None:
         encoding="utf-8",
     )
     (workdir / "POTCAR").write_text("VRHFIN =H: s1\n", encoding="utf-8")
+
+
+def write_completed_vasp_task(
+    workdir: Path,
+    *,
+    task_family: str,
+    logical_task_id: str,
+    accepted: bool = True,
+    parent_workdir: Path | None = None,
+) -> None:
+    write_minimal_vasp_input_set(workdir)
+    nsw = "40" if task_family == "relax" else "0"
+    (workdir / "INCAR").write_text(
+        f"ENCUT=400\nEDIFF=1E-5\nNSW={nsw}\nISMEAR=0\nSIGMA=0.05\n",
+        encoding="utf-8",
+    )
+    (workdir / "OSZICAR").write_text(
+        " 1 F= -.10000000E+01 E0= -.10000000E+01 d E =-.100000E-05\n",
+        encoding="utf-8",
+    )
+    (workdir / "OUTCAR").write_text(
+        "\n".join(
+            [
+                "vasp.6.2.1",
+                "free  energy   TOTEN  =       -1.00000000 eV",
+                "reached required accuracy - stopping structural energy minimisation",
+                "General timing and accounting informations for this job:",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    (workdir / "CONTCAR").write_text(
+        (workdir / "POSCAR").read_text(encoding="utf-8"),
+        encoding="utf-8",
+    )
+    (workdir / "vasp.err").write_text("", encoding="utf-8")
+    metadata: dict[str, Any] = {
+        "task_id": logical_task_id.replace(" ", "-"),
+        "logical_task_id": logical_task_id,
+        "task_family": task_family,
+        "stage": task_family,
+        "accepted": accepted,
+        "acceptance_status": "accepted" if accepted else "pending",
+    }
+    if parent_workdir is not None:
+        metadata["parent_workdir"] = str(parent_workdir)
+        metadata["dependencies"] = [
+            {
+                "task_id": "relax-parent",
+                "task_family": "relax",
+                "stage": "relax",
+                "workdir": str(parent_workdir),
+                "status": "accepted",
+            }
+        ]
+    (workdir / "metadata.json").write_text(json.dumps(metadata), encoding="utf-8")
+
+
+def test_vasp_dependency_dag_blocks_static_without_relax_parent(tmp_path: Path) -> None:
+    write_completed_vasp_task(
+        tmp_path,
+        task_family="static",
+        logical_task_id="static no parent",
+    )
+    process = start_mcp_server("vasp")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "vasp_task_dependency_dag_check",
+            {"workdir": str(tmp_path), "task_family": "static", "stage": "acceptance"},
+        )
+
+        assert payload["status"] == "BLOCK"
+        assert any(
+            finding["check_id"] == "dag.static_relax_parent_missing"
+            for finding in payload["findings"]
+        )
+    finally:
+        process.kill()
+
+
+def test_vasp_cost_queue_strategy_estimates_from_poscar_and_kpoints(tmp_path: Path) -> None:
+    write_minimal_vasp_input_set(tmp_path)
+    (tmp_path / "POSCAR").write_text(
+        "\n".join(
+            [
+                "H slab",
+                "1.0",
+                "10 0 0",
+                "0 10 0",
+                "0 0 15",
+                "H",
+                "12",
+                "Cartesian",
+                *["0 0 0" for _ in range(12)],
+            ]
+        ),
+        encoding="utf-8",
+    )
+    (tmp_path / "KPOINTS").write_text(
+        "Monkhorst\n0\nMonkhorst-Pack\n4 4 2\n0 0 0\n",
+        encoding="utf-8",
+    )
+    process = start_mcp_server("vasp")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "vasp_cost_queue_strategy",
+            {"workdir": str(tmp_path), "task_family": "hybrid"},
+        )
+
+        assert payload["status"] == "ok"
+        assert payload["atom_count"] == 12
+        assert payload["kpoint_count"] == 32
+        assert payload["cost_score"] > 0
+        assert payload["queue_strategy"]["priority_class"] in {
+            "standard",
+            "expensive",
+            "very_expensive",
+        }
+    finally:
+        process.kill()
+
+
+def test_vasp_canonical_directory_check_detects_duplicate_logical_task(tmp_path: Path) -> None:
+    canonical = tmp_path / "static-h2"
+    duplicate = tmp_path / "static_h2_copy"
+    write_completed_vasp_task(canonical, task_family="static", logical_task_id="static h2")
+    write_completed_vasp_task(duplicate, task_family="static", logical_task_id="static h2")
+    process = start_mcp_server("vasp")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "vasp_canonical_directory_check",
+            {
+                "workdir": str(canonical),
+                "campaign_root": str(tmp_path),
+                "logical_task_id": "static h2",
+            },
+        )
+
+        assert payload["status"] == "BLOCK"
+        assert payload["canonical_workdir"] == str(canonical.resolve())
+        assert str(duplicate.resolve()) in payload["duplicate_dirs"]
+    finally:
+        process.kill()
+
+
+def test_vasp_compute_task_audit_merges_cross_mcp_sections(tmp_path: Path) -> None:
+    parent = tmp_path / "relax-parent"
+    current = tmp_path / "static-h2"
+    write_completed_vasp_task(parent, task_family="relax", logical_task_id="relax parent")
+    write_completed_vasp_task(
+        current,
+        task_family="static",
+        logical_task_id="static h2",
+        parent_workdir=parent,
+    )
+    process = start_mcp_server("vasp")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "vasp_compute_task_audit",
+            {
+                "workdir": str(current),
+                "task_family": "static",
+                "stage": "acceptance",
+                "campaign_root": str(tmp_path),
+                "logical_task_id": "static h2",
+            },
+        )
+
+        assert payload["status"] in {"PASS", "WARN", "REVIEW", "BLOCK", "FAIL"}
+        assert payload["dependency_dag"]["status"] == "PASS"
+        assert payload["canonical_directory"]["status"] == "PASS"
+        assert payload["cost_queue"]["status"] == "ok"
+        assert {
+            "structure",
+            "vasp",
+            "remote",
+            "postprocess",
+            "provenance",
+            "dependency_dag",
+            "cost_queue",
+            "canonical_directory",
+        }.issubset(payload["sections"])
+        assert payload["can_promote_to_success"] is False
+    finally:
+        process.kill()
 
 
 def test_vasp_acceptance_check_accepts_complete_clean_fixture(tmp_path: Path) -> None:
