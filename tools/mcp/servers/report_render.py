@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import html
 import json
+import tempfile
 from pathlib import Path
 
 from chem_mcp_shared import JsonDict, ToolSpec, local_command_path, object_schema, run_process
@@ -28,7 +29,7 @@ def tools() -> list[ToolSpec]:
         ),
         ToolSpec(
             name="report_render_latex_smoke",
-            description="Run pdflatex --version as a local LaTeX availability smoke.",
+            description="Compile a minimal LaTeX document with pdflatex as a local availability smoke.",
             input_schema=object_schema(
                 {"timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 300}}
             ),
@@ -94,14 +95,32 @@ print(output_path)
 
 
 def report_render_latex_smoke(arguments: JsonDict) -> JsonDict:
-    return run_process(
-        command=[local_command_path("pdflatex"), "--version"],
+    workdir = Path(tempfile.mkdtemp(prefix="chem-report-latex-"))
+    tex_path = workdir / "smoke.tex"
+    pdf_path = workdir / "smoke.pdf"
+    tex_path.write_text(
+        r"\documentclass{article}\begin{document}Chem Compute LaTeX smoke.\end{document}",
+        encoding="utf-8",
+    )
+    result = run_process(
+        command=[
+            local_command_path("pdflatex"),
+            "-interaction=nonstopmode",
+            "-halt-on-error",
+            "-output-directory",
+            str(workdir),
+            str(tex_path),
+        ],
         timeout_seconds=int(arguments.get("timeout_seconds") or 60),
         tool_id="pdflatex",
         env_id="windows-command",
-        side_effect_level="P1_local_process",
-        qualification_boundary="pdflatex version command only",
+        side_effect_level="P2_local_file_write",
+        expected_outputs=[str(pdf_path)],
+        qualification_boundary="pdflatex minimal compile result only",
     )
+    result["workdir"] = str(workdir)
+    result["pdf_path"] = str(pdf_path)
+    return result
 
 
 def report_render_pdf_smoke(arguments: JsonDict) -> JsonDict:

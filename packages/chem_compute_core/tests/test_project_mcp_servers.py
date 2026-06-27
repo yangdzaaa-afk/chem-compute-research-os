@@ -50,6 +50,22 @@ def initialize_mcp(process: subprocess.Popen[bytes]) -> dict[str, Any]:
     return response
 
 
+def call_mcp_tool(
+    process: subprocess.Popen[bytes], name: str, arguments: dict[str, Any], request_id: int = 1
+) -> dict[str, Any]:
+    response = mcp_request(
+        process,
+        {
+            "jsonrpc": "2.0",
+            "id": request_id,
+            "method": "tools/call",
+            "params": {"name": name, "arguments": arguments},
+        },
+    )
+    assert "error" not in response, response.get("error")
+    return json.loads(response["result"]["content"][0]["text"])
+
+
 def start_mcp_server(server: str) -> subprocess.Popen[bytes]:
     env = os.environ.copy()
     env.setdefault("CHEM_COMPUTE_REPO_ROOT", str(ROOT))
@@ -259,6 +275,9 @@ def test_second_wave_mcp_servers_list_expected_tools() -> None:
             "remote_run_with_modules",
             "remote_scheduler",
             "remote_tail_file",
+            "remote_stage_vasp_input_bundle",
+            "remote_submit_short_smoke_job",
+            "remote_tail_scheduler_logs",
         },
         "remote-transfer": {
             "remote_transfer_profile",
@@ -269,12 +288,20 @@ def test_second_wave_mcp_servers_list_expected_tools() -> None:
             "remote_rclone",
             "remote_checksum",
             "remote_pack",
+            "remote_collect_vasp_artifacts",
+            "transfer_collect_task_artifacts_with_hash",
         },
         "vaspkit-vtst": {
             "vaspkit_vtst_profile",
             "vaspkit_run_task",
             "vaspkit_run_command",
             "vtst_run_script",
+            "vaspkit_generate_kpoints",
+            "vaspkit_dos_postprocess",
+            "vaspkit_band_postprocess",
+            "vaspkit_neb_postprocess",
+            "vtst_neb_check",
+            "vtst_neb_summarize",
         },
     }
 
@@ -318,6 +345,32 @@ def test_third_wave_mcp_servers_list_expected_tools() -> None:
             "vasp_parse_outcar_summary",
             "vasp_parse_vasprun",
             "vasp_diagnose_convergence",
+            "vasp_acceptance_check",
+            "vasp_task_family_check",
+            "vasp_neb_check",
+            "vasp_dos_band_check",
+            "vasp_phonon_check",
+            "vasp_aimd_check",
+            "vasp_soc_magnetism_check",
+            "vasp_charge_post_check",
+            "vasp_defect_check",
+            "vasp_hybrid_check",
+            "vasp_elastic_eos_check",
+            "vasp_restart_check",
+            "vasp_parse_neb",
+            "vasp_parse_dos_band",
+            "vasp_parse_aimd",
+            "vasp_parse_phonon",
+            "vasp_parse_elastic_eos",
+            "vasp_validate_incar_profile",
+            "vasp_recovery_advice",
+            "vasp_task_family_matrix",
+            "vasp_input_bundle_compile",
+            "vasp_kpoints_plan",
+            "vasp_potcar_verify_order",
+            "vasp_acceptance_by_family",
+            "vasp_postprocess_route",
+            "vasp_restart_plan",
             "vasp_remote_version_smoke",
         },
     }
@@ -346,6 +399,16 @@ def test_fourth_wave_mcp_servers_list_expected_tools() -> None:
             "structure_build_bulk_with_ase",
             "structure_run_atomsk",
             "structure_run_packmol",
+            "structure_adsorption_preflight",
+            "structure_adsorption_batch_preflight",
+            "structure_build_slab",
+            "structure_build_adsorption_sites",
+            "structure_build_interface",
+            "structure_build_defect",
+            "structure_build_dopant",
+            "structure_build_vacancy_interstitial",
+            "structure_batch_generate_candidates",
+            "structure_scientific_preflight_by_task_family",
         },
         "defect": {
             "defect_profile",
@@ -357,6 +420,13 @@ def test_fourth_wave_mcp_servers_list_expected_tools() -> None:
             "electronic_post_profile",
             "electronic_post_python_probe",
             "electronic_run_tool",
+            "bader_run_and_parse",
+            "critic2_run_and_parse",
+            "lobster_run_and_parse",
+            "phonopy_run_and_parse",
+            "sumo_band_dos_render",
+            "pyprocar_band_dos_render",
+            "wannier90_postprocess_check",
         },
         "visualization": {
             "visualization_profile",
@@ -590,6 +660,696 @@ def test_vasp_mcp_parses_oszicar(tmp_path: Path) -> None:
         process.kill()
 
 
+def test_vasp_mcp_outcar_summary_uses_explicit_error_markers(tmp_path: Path) -> None:
+    outcar = tmp_path / "OUTCAR"
+    outcar.write_text(
+        "\n".join(
+            [
+                " vasp.6.2.1 test fixture",
+                " this ordinary sentence mentions an error estimate and should not be fatal",
+                " number of electronic steps is a parameter description, not a reached limit",
+                " reached required accuracy - stopping structural energy minimisation",
+                " General timing and accounting informations for this job:",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    process = start_mcp_server("vasp")
+    try:
+        initialize_mcp(process)
+        response = mcp_request(
+            process,
+            {
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "tools/call",
+                "params": {"name": "vasp_parse_outcar_summary", "arguments": {"path": str(outcar)}},
+            },
+        )
+        payload = json.loads(response["result"]["content"][0]["text"])
+        assert payload["status"] == "ok"
+        assert payload["completed"] is True
+        assert payload["reached_required_accuracy"] is True
+        assert payload["nelm_reached"] is False
+        assert payload["error_markers"] == []
+    finally:
+        process.kill()
+
+
+def test_vasp_mcp_outcar_summary_detects_explicit_failures(tmp_path: Path) -> None:
+    outcar = tmp_path / "OUTCAR"
+    outcar.write_text(
+        "ZBRENT: fatal error in bracketing\nWARNING: NELM reached before convergence\n",
+        encoding="utf-8",
+    )
+    process = start_mcp_server("vasp")
+    try:
+        initialize_mcp(process)
+        response = mcp_request(
+            process,
+            {
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "tools/call",
+                "params": {"name": "vasp_parse_outcar_summary", "arguments": {"path": str(outcar)}},
+            },
+        )
+        payload = json.loads(response["result"]["content"][0]["text"])
+        assert payload["status"] == "ok"
+        assert payload["nelm_reached"] is True
+        assert "zbrent_fatal_error" in payload["error_markers"]
+    finally:
+        process.kill()
+
+
+def write_minimal_vasp_input_set(workdir: Path) -> None:
+    workdir.mkdir(parents=True, exist_ok=True)
+    (workdir / "INCAR").write_text("ENCUT = 400\nEDIFF = 1E-5\n", encoding="utf-8")
+    (workdir / "KPOINTS").write_text("Gamma\n0\nGamma\n1 1 1\n0 0 0\n", encoding="utf-8")
+    (workdir / "POSCAR").write_text(
+        "\n".join(
+            [
+                "H slab",
+                "1.0",
+                "10 0 0",
+                "0 10 0",
+                "0 0 15",
+                "H",
+                "1",
+                "Cartesian",
+                "0 0 0",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    (workdir / "POTCAR").write_text("VRHFIN =H: s1\n", encoding="utf-8")
+
+
+def test_vasp_acceptance_check_accepts_complete_clean_fixture(tmp_path: Path) -> None:
+    write_minimal_vasp_input_set(tmp_path)
+    (tmp_path / "INCAR").write_text(
+        "ENCUT=400\nEDIFF=1E-5\nNSW=0\nISMEAR=0\nSIGMA=0.05\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "runbook.md").write_text("method_profile: static\n", encoding="utf-8")
+    (tmp_path / "OSZICAR").write_text(
+        " 1 F= -.10000000E+01 E0= -.10000000E+01 d E =-.100000E-05\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "OUTCAR").write_text(
+        "\n".join(
+            [
+                "vasp.6.2.1",
+                "reached required accuracy - stopping structural energy minimisation",
+                "General timing and accounting informations for this job:",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    (tmp_path / "CONTCAR").write_text(
+        (tmp_path / "POSCAR").read_text(encoding="utf-8"), encoding="utf-8"
+    )
+    (tmp_path / "vasp.err").write_text("", encoding="utf-8")
+    process = start_mcp_server("vasp")
+    try:
+        initialize_mcp(process)
+        response = mcp_request(
+            process,
+            {
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "tools/call",
+                "params": {
+                    "name": "vasp_acceptance_check",
+                    "arguments": {"workdir": str(tmp_path), "task_type": "static"},
+                },
+            },
+        )
+        payload = json.loads(response["result"]["content"][0]["text"])
+        assert payload["status"] == "accepted"
+        assert payload["failure_class"] == "converged"
+        assert payload["blockers"] == []
+        assert payload["profile_summary"]["status"] == "ok"
+    finally:
+        process.kill()
+
+
+def test_vasp_acceptance_check_rejects_stderr_and_nelm(tmp_path: Path) -> None:
+    write_minimal_vasp_input_set(tmp_path)
+    (tmp_path / "OSZICAR").write_text(" RMM: 1 -1.0E+00\n", encoding="utf-8")
+    (tmp_path / "OUTCAR").write_text("WARNING: NELM reached before convergence\n", encoding="utf-8")
+    (tmp_path / "CONTCAR").write_text(
+        (tmp_path / "POSCAR").read_text(encoding="utf-8"), encoding="utf-8"
+    )
+    (tmp_path / "vasp.err").write_text("MPI_Abort called by rank 0\n", encoding="utf-8")
+    process = start_mcp_server("vasp")
+    try:
+        initialize_mcp(process)
+        response = mcp_request(
+            process,
+            {
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "tools/call",
+                "params": {
+                    "name": "vasp_acceptance_check",
+                    "arguments": {"workdir": str(tmp_path)},
+                },
+            },
+        )
+        payload = json.loads(response["result"]["content"][0]["text"])
+        assert payload["status"] == "rejected"
+        assert payload["failure_class"] == "stderr_runtime_error"
+        assert "stderr_clean" in payload["blockers"]
+        assert "no_nelm_reached" in payload["blockers"]
+    finally:
+        process.kill()
+
+
+def test_vasp_task_family_check_neb_detects_ready_fixture(tmp_path: Path) -> None:
+    write_minimal_vasp_input_set(tmp_path)
+    (tmp_path / "INCAR").write_text(
+        "ENCUT=400\nEDIFF=1E-5\nIMAGES=1\nIBRION=3\nPOTIM=0.1\nLCLIMB=.TRUE.\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "runbook.md").write_text("method_profile: neb\n", encoding="utf-8")
+    for image in ["00", "01", "02"]:
+        image_dir = tmp_path / image
+        image_dir.mkdir()
+        (image_dir / "POSCAR").write_text(
+            (tmp_path / "POSCAR").read_text(encoding="utf-8"), encoding="utf-8"
+        )
+        (image_dir / "OUTCAR").write_text("force on ions\n", encoding="utf-8")
+    (tmp_path / "neb.dat").write_text("0 0.0\n1 0.1\n", encoding="utf-8")
+    process = start_mcp_server("vasp")
+    try:
+        initialize_mcp(process)
+        response = mcp_request(
+            process,
+            {
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "tools/call",
+                "params": {"name": "vasp_neb_check", "arguments": {"workdir": str(tmp_path)}},
+            },
+        )
+        payload = json.loads(response["result"]["content"][0]["text"])
+        assert payload["status"] == "ok"
+        assert payload["details"]["image_dirs"] == ["00", "01", "02"]
+    finally:
+        process.kill()
+
+
+def test_vasp_task_family_check_aimd_rejects_missing_trajectory(tmp_path: Path) -> None:
+    write_minimal_vasp_input_set(tmp_path)
+    (tmp_path / "INCAR").write_text("ENCUT=400\nEDIFF=1E-5\nNSW=100\nPOTIM=1.0\n", encoding="utf-8")
+    process = start_mcp_server("vasp")
+    try:
+        initialize_mcp(process)
+        response = mcp_request(
+            process,
+            {
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "tools/call",
+                "params": {
+                    "name": "vasp_task_family_check",
+                    "arguments": {"workdir": str(tmp_path), "task_family": "aimd"},
+                },
+            },
+        )
+        payload = json.loads(response["result"]["content"][0]["text"])
+        assert payload["status"] == "needs_attention"
+        assert "missing_aimd_trajectory_or_energy_output" in payload["blockers"]
+    finally:
+        process.kill()
+
+
+def test_vasp_task_family_check_charge_post_accepts_bader_artifacts(tmp_path: Path) -> None:
+    write_minimal_vasp_input_set(tmp_path)
+    (tmp_path / "INCAR").write_text("ENCUT=400\nEDIFF=1E-5\nLAECHG=.TRUE.\n", encoding="utf-8")
+    for name in ["CHGCAR", "AECCAR0", "AECCAR2"]:
+        (tmp_path / name).write_text("grid fixture\n", encoding="utf-8")
+    process = start_mcp_server("vasp")
+    try:
+        initialize_mcp(process)
+        response = mcp_request(
+            process,
+            {
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "tools/call",
+                "params": {
+                    "name": "vasp_charge_post_check",
+                    "arguments": {"workdir": str(tmp_path)},
+                },
+            },
+        )
+        payload = json.loads(response["result"]["content"][0]["text"])
+        assert payload["status"] == "ok"
+        assert payload["details"]["artifacts"] == ["CHGCAR", "AECCAR0", "AECCAR2"]
+    finally:
+        process.kill()
+
+
+def test_vasp_real_family_parsers_extract_core_metrics(tmp_path: Path) -> None:
+    neb = tmp_path / "neb"
+    write_minimal_vasp_input_set(neb)
+    for image, energy, force in [("00", 0.0, 0.01), ("01", 0.4, 0.03), ("02", 0.1, 0.02)]:
+        image_dir = neb / image
+        image_dir.mkdir()
+        (image_dir / "POSCAR").write_text(
+            (neb / "POSCAR").read_text(encoding="utf-8"), encoding="utf-8"
+        )
+        (image_dir / "OSZICAR").write_text(
+            f" 1 F= {energy:.6E} E0= {energy:.6E} d E =-.1E-04\n", encoding="utf-8"
+        )
+        (image_dir / "OUTCAR").write_text(f" 0 0 0 0 0 {force}\n", encoding="utf-8")
+    (neb / "neb.dat").write_text("0.0 0.0\n0.5 0.4\n1.0 0.1\n", encoding="utf-8")
+
+    dos = tmp_path / "dos"
+    write_minimal_vasp_input_set(dos)
+    (dos / "DOSCAR").write_text(
+        "\n".join(["h"] * 5 + ["10 -10 3 5.5 1", "-1 0.1", "0 0.2", "1 0.3"]), encoding="utf-8"
+    )
+    (dos / "EIGENVAL").write_text(
+        "\n".join(["h"] * 5 + ["2 1 2", "0 0 0 1", "1 4.0 1.0", "2 6.0 0.0"]),
+        encoding="utf-8",
+    )
+    (dos / "PROCAR").write_text("procar\n", encoding="utf-8")
+
+    aimd = tmp_path / "aimd"
+    write_minimal_vasp_input_set(aimd)
+    (aimd / "XDATCAR").write_text(
+        "Direct configuration= 1\nDirect configuration= 2\n", encoding="utf-8"
+    )
+    (aimd / "OSZICAR").write_text("1 T= 300.0 E= -10.0\n2 T= 305.0 E= -9.5\n", encoding="utf-8")
+
+    phonon = tmp_path / "phonon"
+    write_minimal_vasp_input_set(phonon)
+    (phonon / "FORCE_CONSTANTS").write_text("fc\n", encoding="utf-8")
+    (phonon / "phonopy.yaml").write_text("frequency: -1.25\nfrequency: 2.5\n", encoding="utf-8")
+
+    eos = tmp_path / "eos"
+    write_minimal_vasp_input_set(eos)
+    for label, volume, energy in [("vol_0", 10.0, -1.0), ("vol_1", 11.0, -1.1)]:
+        directory = eos / label
+        directory.mkdir()
+        (directory / "OUTCAR").write_text(
+            f"volume of cell : {volume}\nfree  energy   TOTEN  = {energy} eV\nin kB 1 2 3 4 5 6\n",
+            encoding="utf-8",
+        )
+
+    process = start_mcp_server("vasp")
+    try:
+        initialize_mcp(process)
+        calls = [
+            ("vasp_parse_neb", {"workdir": str(neb)}),
+            ("vasp_parse_dos_band", {"workdir": str(dos)}),
+            ("vasp_parse_aimd", {"workdir": str(aimd)}),
+            ("vasp_parse_phonon", {"workdir": str(phonon)}),
+            ("vasp_parse_elastic_eos", {"workdir": str(eos)}),
+        ]
+        payloads = {}
+        for name, args in calls:
+            response = mcp_request(
+                process,
+                {
+                    "jsonrpc": "2.0",
+                    "id": len(payloads) + 1,
+                    "method": "tools/call",
+                    "params": {"name": name, "arguments": args},
+                },
+            )
+            payloads[name] = json.loads(response["result"]["content"][0]["text"])
+        assert payloads["vasp_parse_neb"]["barrier"] == 0.4
+        assert payloads["vasp_parse_dos_band"]["fermi_energy"] == 5.5
+        assert payloads["vasp_parse_dos_band"]["band_gap"] == 2.0
+        assert payloads["vasp_parse_aimd"]["temperature_drift"] == 5.0
+        assert payloads["vasp_parse_phonon"]["imaginary_mode_count"] == 1
+        assert payloads["vasp_parse_elastic_eos"]["fit_input"][0]["volume"] == 10.0
+    finally:
+        process.kill()
+
+
+def test_vasp_neb_parser_reports_broken_image_reasons(tmp_path: Path) -> None:
+    write_minimal_vasp_input_set(tmp_path)
+    for image, energy in [("00", 0.0), ("01", 0.4), ("02", 0.1)]:
+        image_dir = tmp_path / image
+        image_dir.mkdir()
+        (image_dir / "POSCAR").write_text(
+            (tmp_path / "POSCAR").read_text(encoding="utf-8"), encoding="utf-8"
+        )
+        if image != "02":
+            (image_dir / "OSZICAR").write_text(
+                f" 1 F= {energy:.6E} E0= {energy:.6E} d E =-.1E-04\n",
+                encoding="utf-8",
+            )
+        if image == "00":
+            (image_dir / "OUTCAR").write_text(" 0 0 0 0.0 0.0 0.02\n", encoding="utf-8")
+    (tmp_path / "neb.dat").write_text("0.0 0.0\n0.5 0.4\n1.0 0.1\n", encoding="utf-8")
+    process = start_mcp_server("vasp")
+    try:
+        initialize_mcp(process)
+        response = mcp_request(
+            process,
+            {
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "tools/call",
+                "params": {"name": "vasp_parse_neb", "arguments": {"workdir": str(tmp_path)}},
+            },
+        )
+        payload = json.loads(response["result"]["content"][0]["text"])
+        assert payload["barrier"] == 0.4
+        assert payload["broken_images"] == ["01", "02"]
+        assert payload["images"][0]["outcar_summary"]["status"] == "ok"
+        assert payload["image_break_reasons"]["01"] == ["missing_outcar", "missing_max_force"]
+        assert payload["image_break_reasons"]["02"] == [
+            "missing_oszicar",
+            "missing_outcar",
+            "missing_energy",
+            "missing_max_force",
+        ]
+    finally:
+        process.kill()
+
+
+def test_vasp_dos_band_parser_handles_spin_eigenval_and_procar_summary(tmp_path: Path) -> None:
+    write_minimal_vasp_input_set(tmp_path)
+    (tmp_path / "DOSCAR").write_text(
+        "\n".join(["h"] * 5 + ["10 -10 3 5.5 1", "-1 0.1", "0 0.2", "1 0.3"]),
+        encoding="utf-8",
+    )
+    (tmp_path / "EIGENVAL").write_text(
+        "\n".join(
+            [
+                "h",
+                "h",
+                "h",
+                "h",
+                "h",
+                "4 1 2",
+                "0 0 0 1",
+                "1 4.0 4.5 1.0 1.0",
+                "2 6.0 6.5 0.0 0.0",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    (tmp_path / "PROCAR").write_text(
+        "# of k-points:     1         # of bands:     2         # of ions:     3\n"
+        "ion      s      p      d      tot\n"
+        "tot    0.1    0.2    0.3    0.6\n",
+        encoding="utf-8",
+    )
+    process = start_mcp_server("vasp")
+    try:
+        initialize_mcp(process)
+        response = mcp_request(
+            process,
+            {
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "tools/call",
+                "params": {"name": "vasp_parse_dos_band", "arguments": {"workdir": str(tmp_path)}},
+            },
+        )
+        payload = json.loads(response["result"]["content"][0]["text"])
+        assert payload["spin_channels"] == 2
+        assert payload["band_gap"] == 2.0
+        assert payload["spin_band_gaps"] == {"up": 2.0, "down": 2.0}
+        assert payload["procar_summary"]["kpoint_count"] == 1
+        assert payload["procar_summary"]["band_count"] == 2
+        assert payload["procar_summary"]["has_projection_weights"] is True
+    finally:
+        process.kill()
+
+
+def test_vasp_profile_validation_and_recovery_advice(tmp_path: Path) -> None:
+    write_minimal_vasp_input_set(tmp_path)
+    (tmp_path / "INCAR").write_text(
+        "ENCUT=400\nEDIFF=1E-5\nNSW=60\nIBRION=2\nISIF=2\nEDIFFG=-0.03\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "runbook.md").write_text("method_profile: relax\n", encoding="utf-8")
+    (tmp_path / "OUTCAR").write_text("WARNING: NELM reached before convergence\n", encoding="utf-8")
+    (tmp_path / "CONTCAR").write_text(
+        (tmp_path / "POSCAR").read_text(encoding="utf-8"), encoding="utf-8"
+    )
+    (tmp_path / "CHGCAR").write_text("chg\n", encoding="utf-8")
+    process = start_mcp_server("vasp")
+    try:
+        initialize_mcp(process)
+        response = mcp_request(
+            process,
+            {
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "tools/call",
+                "params": {
+                    "name": "vasp_validate_incar_profile",
+                    "arguments": {"workdir": str(tmp_path), "profile": "relax"},
+                },
+            },
+        )
+        profile_payload = json.loads(response["result"]["content"][0]["text"])
+        assert profile_payload["status"] == "ok"
+        assert profile_payload["method_profile_declared"] is True
+
+        response = mcp_request(
+            process,
+            {
+                "jsonrpc": "2.0",
+                "id": 2,
+                "method": "tools/call",
+                "params": {"name": "vasp_recovery_advice", "arguments": {"workdir": str(tmp_path)}},
+            },
+        )
+        recovery_payload = json.loads(response["result"]["content"][0]["text"])
+        assert recovery_payload["restart_eligible"] is True
+        assert any("NELM" in item for item in recovery_payload["recommendations"])
+    finally:
+        process.kill()
+
+
+def test_vasp_profile_validation_rejects_conflicting_runbook_and_bad_combinations(
+    tmp_path: Path,
+) -> None:
+    write_minimal_vasp_input_set(tmp_path)
+    (tmp_path / "INCAR").write_text(
+        "ENCUT=400\nEDIFF=1E-5\nNSW=5\nICHARG=2\nLORBIT=11\nISMEAR=0\nSIGMA=-0.1\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "runbook.md").write_text("method_profile: relax\n", encoding="utf-8")
+    process = start_mcp_server("vasp")
+    try:
+        initialize_mcp(process)
+        response = mcp_request(
+            process,
+            {
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "tools/call",
+                "params": {
+                    "name": "vasp_validate_incar_profile",
+                    "arguments": {"workdir": str(tmp_path), "profile": "dos"},
+                },
+            },
+        )
+        payload = json.loads(response["result"]["content"][0]["text"])
+        assert payload["status"] == "invalid"
+        assert payload["declared_profiles"] == ["relax"]
+        assert "runbook_method_profile_conflict" in payload["blockers"]
+        assert "nsw_value_not_allowed" in payload["blockers"]
+        assert "icharg_value_not_allowed" in payload["blockers"]
+        assert "sigma_must_be_nonnegative" in payload["blockers"]
+    finally:
+        process.kill()
+
+
+def test_vasp_acceptance_check_rejects_method_profile_conflict(tmp_path: Path) -> None:
+    write_minimal_vasp_input_set(tmp_path)
+    (tmp_path / "INCAR").write_text(
+        "ENCUT=400\nEDIFF=1E-5\nNSW=0\nISMEAR=0\nSIGMA=0.05\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "runbook.md").write_text("method_profile: relax\n", encoding="utf-8")
+    (tmp_path / "OSZICAR").write_text(
+        " 1 F= -.10000000E+01 E0= -.10000000E+01 d E =-.100000E-05\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "OUTCAR").write_text(
+        "reached required accuracy - stopping structural energy minimisation\n"
+        "General timing and accounting informations for this job:\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "CONTCAR").write_text(
+        (tmp_path / "POSCAR").read_text(encoding="utf-8"), encoding="utf-8"
+    )
+    process = start_mcp_server("vasp")
+    try:
+        initialize_mcp(process)
+        response = mcp_request(
+            process,
+            {
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "tools/call",
+                "params": {
+                    "name": "vasp_acceptance_check",
+                    "arguments": {"workdir": str(tmp_path), "task_type": "static"},
+                },
+            },
+        )
+        payload = json.loads(response["result"]["content"][0]["text"])
+        assert payload["status"] == "rejected"
+        assert "method_profile_valid" in payload["blockers"]
+        assert "runbook_method_profile_conflict" in payload["profile_summary"]["blockers"]
+    finally:
+        process.kill()
+
+
+def test_vasp_recovery_advice_classifies_restart_artifacts_after_walltime(tmp_path: Path) -> None:
+    write_minimal_vasp_input_set(tmp_path)
+    (tmp_path / "OUTCAR").write_text("wall time exceeded\n", encoding="utf-8")
+    (tmp_path / "OSZICAR").write_text(
+        " 1 F= -.100000E+01 E0= -.100000E+01 d E =-.1E-04\n", encoding="utf-8"
+    )
+    (tmp_path / "CONTCAR").write_text(
+        (tmp_path / "POSCAR").read_text(encoding="utf-8"), encoding="utf-8"
+    )
+    (tmp_path / "WAVECAR").write_text("wave\n", encoding="utf-8")
+    (tmp_path / "vasp.err").write_text("CANCELLED DUE TO TIME LIMIT\n", encoding="utf-8")
+    process = start_mcp_server("vasp")
+    try:
+        initialize_mcp(process)
+        response = mcp_request(
+            process,
+            {
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "tools/call",
+                "params": {"name": "vasp_recovery_advice", "arguments": {"workdir": str(tmp_path)}},
+            },
+        )
+        payload = json.loads(response["result"]["content"][0]["text"])
+        assert payload["restart_eligible"] is True
+        assert payload["restart_mode"] == "wavefunction_only"
+        assert payload["missing_restart_artifacts"] == ["CHGCAR"]
+        assert any("CHGCAR missing" in item for item in payload["recommendations"])
+    finally:
+        process.kill()
+
+
+def test_vasp_required_task_family_tools_run_on_fixture(tmp_path: Path) -> None:
+    write_minimal_vasp_input_set(tmp_path)
+    (tmp_path / "INCAR").write_text(
+        "ENCUT=400\nEDIFF=1E-5\nNSW=0\nISMEAR=0\nSIGMA=0.05\nLCHARG=.TRUE.\nLWAVE=.TRUE.\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "runbook.md").write_text(
+        "method_profile: static\ntask_family: static\n", encoding="utf-8"
+    )
+    (tmp_path / "OSZICAR").write_text(
+        " 1 F= -.10000000E+01 E0= -.10000000E+01 d E =-.100000E-05\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "OUTCAR").write_text(
+        "reached required accuracy - stopping structural energy minimisation\n"
+        "General timing and accounting informations for this job:\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "CONTCAR").write_text(
+        (tmp_path / "POSCAR").read_text(encoding="utf-8"), encoding="utf-8"
+    )
+    (tmp_path / "WAVECAR").write_text("wave\n", encoding="utf-8")
+    (tmp_path / "CHGCAR").write_text("chg\n", encoding="utf-8")
+    process = start_mcp_server("vasp")
+    try:
+        initialize_mcp(process)
+        matrix = call_mcp_tool(process, "vasp_task_family_matrix", {}, 1)
+        assert matrix["status"] == "ok"
+        assert {"static", "neb", "dos_band", "aimd", "phonon", "defect", "hybrid"}.issubset(
+            matrix["families"]
+        )
+
+        gamma = call_mcp_tool(process, "vasp_kpoints_plan", {"strategy": "gamma"}, 2)
+        line = call_mcp_tool(
+            process,
+            "vasp_kpoints_plan",
+            {"strategy": "line", "line_path": ["G 0 0 0", "X 0.5 0 0"]},
+            3,
+        )
+        slab = call_mcp_tool(
+            process, "vasp_kpoints_plan", {"strategy": "slab-2d", "mesh": [4, 4, 9]}, 4
+        )
+        assert gamma["mode"] == "Gamma"
+        assert line["mode"] == "Line-mode"
+        assert "4 4 1" in slab["content"]
+
+        potcar = call_mcp_tool(
+            process,
+            "vasp_potcar_verify_order",
+            {"poscar_path": str(tmp_path / "POSCAR"), "potcar_path": str(tmp_path / "POTCAR")},
+            5,
+        )
+        assert potcar["status"] == "ok"
+        assert potcar["poscar_symbols"] == ["H"]
+
+        compiled = call_mcp_tool(
+            process,
+            "vasp_input_bundle_compile",
+            {
+                "workdir": str(tmp_path / "compiled"),
+                "task_family": "dos",
+                "poscar_path": str(tmp_path / "POSCAR"),
+                "potcar_path": str(tmp_path / "POTCAR"),
+                "write": True,
+            },
+            6,
+        )
+        assert compiled["status"] == "compiled"
+        assert (tmp_path / "compiled" / "INCAR").exists()
+        assert (tmp_path / "compiled" / "POSCAR").exists()
+        assert (tmp_path / "compiled" / "POTCAR").exists()
+        assert "NEDOS" in compiled["files"]["INCAR"]["content"]
+        assert compiled["input_summary"]["status"] == "ok"
+
+        accepted = call_mcp_tool(
+            process,
+            "vasp_acceptance_by_family",
+            {"workdir": str(tmp_path), "task_family": "static"},
+            7,
+        )
+        assert accepted["status"] == "accepted"
+
+        route = call_mcp_tool(
+            process,
+            "vasp_postprocess_route",
+            {"workdir": str(tmp_path), "task_family": "dos"},
+            8,
+        )
+        assert "vaspkit_dos_postprocess" in route["required_tools"]
+        assert any(step["ready"] is False for step in route["steps"])
+
+        restart = call_mcp_tool(
+            process,
+            "vasp_restart_plan",
+            {
+                "workdir": str(tmp_path),
+                "task_family": "static",
+                "target_workdir": str(tmp_path / "restart"),
+            },
+            9,
+        )
+        assert restart["status"] == "ok"
+        assert restart["restart_mode"] == "wavefunction_and_charge"
+        assert {"CONTCAR", "WAVECAR", "CHGCAR"}.issubset(set(restart["copy_files"]))
+    finally:
+        process.kill()
+
+
 def test_wsl_runtime_mcp_lists_audited_commands_without_running_them() -> None:
     process = start_mcp_server("wsl-runtime")
     try:
@@ -608,6 +1368,430 @@ def test_wsl_runtime_mcp_lists_audited_commands_without_running_them() -> None:
         assert payload["status"] == "ok"
         assert any(command["tool_id"] == "vaspkit" for command in payload["commands"])
         assert "not product capability promotion" in payload["boundary"]
+    finally:
+        process.kill()
+
+
+def test_structure_mcp_runs_packmol_with_real_input_file(tmp_path: Path) -> None:
+    water = tmp_path / "water.xyz"
+    water.write_text(
+        "3\nwater\nO 0.0 0.0 0.0\nH 0.8 0.0 0.0\nH -0.2 0.7 0.0\n",
+        encoding="utf-8",
+    )
+    input_file = tmp_path / "packmol.inp"
+    output_file = tmp_path / "packed.xyz"
+    input_file.write_text(
+        "\n".join(
+            [
+                "tolerance 2.0",
+                "filetype xyz",
+                "output packed.xyz",
+                "",
+                "structure water.xyz",
+                "  number 1",
+                "  inside box 0. 0. 0. 5. 5. 5.",
+                "end structure",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    process = start_mcp_server("structure")
+    try:
+        initialize_mcp(process)
+        response = mcp_request(
+            process,
+            {
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "tools/call",
+                "params": {
+                    "name": "structure_run_packmol",
+                    "arguments": {
+                        "args": ["-i", str(input_file.name)],
+                        "workdir": str(tmp_path),
+                        "expected_outputs": [str(output_file)],
+                        "timeout_seconds": 60,
+                    },
+                },
+            },
+        )
+        payload = json.loads(response["result"]["content"][0]["text"])
+        assert payload["status"] == "completed"
+        assert payload["exit_code"] == 0
+        assert output_file.exists()
+    finally:
+        process.kill()
+
+
+def test_electronic_post_mcp_imports_pyprocar_from_dedicated_env() -> None:
+    process = start_mcp_server("electronic-post")
+    try:
+        initialize_mcp(process)
+        response = mcp_request(
+            process,
+            {
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "tools/call",
+                "params": {
+                    "name": "electronic_post_python_probe",
+                    "arguments": {"timeout_seconds": 120},
+                },
+            },
+        )
+        payload = json.loads(response["result"]["content"][0]["text"])
+        assert payload["status"] == "completed"
+        assert payload["libraries"]["pyprocar"]["available"] is True
+        assert payload["libraries"]["pyvista"]["available"] is True
+        assert payload["libraries"]["vtk"]["available"] is True
+    finally:
+        process.kill()
+
+
+def test_electronic_post_required_tools_parse_fixture_outputs(tmp_path: Path) -> None:
+    (tmp_path / "ACF.dat").write_text(
+        "# Bader Analysis\n    1 H 0 0 0 0.55 0 0 0\n    2 O 0 0 0 7.45 0 0 0\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "critic2.out").write_text(
+        "Critical point found\nBCP 1 rho 0.123\n", encoding="utf-8"
+    )
+    (tmp_path / "lobsterout").write_text(
+        "finished successfully\nTotal spilling: 1.5 %\n", encoding="utf-8"
+    )
+    (tmp_path / "phonopy.yaml").write_text("frequency: -0.2\nfrequency: 1.3\n", encoding="utf-8")
+    (tmp_path / "band.dat").write_text("0 1\n1 2\n", encoding="utf-8")
+    (tmp_path / "dos.dat").write_text("-1 0.1\n0 0.2\n", encoding="utf-8")
+    (tmp_path / "PROCAR").write_text(
+        "# of k-points: 1 # of bands: 2 # of ions: 1\n", encoding="utf-8"
+    )
+    (tmp_path / "wannier90.win").write_text(
+        "num_wann = 4\nbegin projections\nH:s\nend projections\n", encoding="utf-8"
+    )
+    (tmp_path / "wannier90.wout").write_text("Total spread 10.5\n", encoding="utf-8")
+
+    process = start_mcp_server("electronic-post")
+    try:
+        initialize_mcp(process)
+        bader = call_mcp_tool(
+            process, "bader_run_and_parse", {"workdir": str(tmp_path), "parse_only": True}, 1
+        )
+        critic2 = call_mcp_tool(
+            process, "critic2_run_and_parse", {"workdir": str(tmp_path), "parse_only": True}, 2
+        )
+        lobster = call_mcp_tool(
+            process, "lobster_run_and_parse", {"workdir": str(tmp_path), "parse_only": True}, 3
+        )
+        phonopy = call_mcp_tool(
+            process, "phonopy_run_and_parse", {"workdir": str(tmp_path), "parse_only": True}, 4
+        )
+        sumo = call_mcp_tool(
+            process, "sumo_band_dos_render", {"workdir": str(tmp_path), "parse_only": True}, 5
+        )
+        pyprocar = call_mcp_tool(
+            process, "pyprocar_band_dos_render", {"workdir": str(tmp_path), "parse_only": True}, 6
+        )
+        wannier = call_mcp_tool(
+            process, "wannier90_postprocess_check", {"workdir": str(tmp_path)}, 7
+        )
+        assert bader["status"] == "ok"
+        assert bader["summary"]["atom_count"] == 2
+        assert critic2["summary"]["critical_point_count"] == 1
+        assert lobster["summary"]["finished"] is True
+        assert phonopy["summary"]["imaginary_mode_count"] == 1
+        assert sumo["status"] == "ok"
+        assert pyprocar["status"] == "ok"
+        assert wannier["status"] == "ok"
+        assert wannier["summary"]["num_wann"] == 4
+    finally:
+        process.kill()
+
+
+def test_structure_adsorption_preflight_checks_height_lateral_and_potcar(tmp_path: Path) -> None:
+    poscar = tmp_path / "POSCAR"
+    potcar = tmp_path / "POTCAR"
+    poscar.write_text(
+        "\n".join(
+            [
+                "adsorption fixture",
+                "1.0",
+                "10 0 0",
+                "0 10 0",
+                "0 0 20",
+                "Pt H",
+                "2 1",
+                "Cartesian",
+                "0 0 0",
+                "2 0 0",
+                "1 1 2.2",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    potcar.write_text("VRHFIN =Pt: d9s1\nVRHFIN =H: s1\n", encoding="utf-8")
+    process = start_mcp_server("structure")
+    try:
+        initialize_mcp(process)
+        response = mcp_request(
+            process,
+            {
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "tools/call",
+                "params": {
+                    "name": "structure_adsorption_preflight",
+                    "arguments": {
+                        "structure_path": str(poscar),
+                        "potcar_path": str(potcar),
+                        "adsorbate_indices": [2],
+                        "slab_indices": [0, 1],
+                        "min_adsorbate_height": 1.0,
+                        "min_lateral_image_distance": 6.0,
+                    },
+                },
+            },
+        )
+        payload = json.loads(response["result"]["content"][0]["text"])
+        assert payload["status"] == "ok"
+        assert payload["height_summary"]["min_height_above_slab"] == 2.2
+        assert payload["potcar_summary"]["symbols"] == ["Pt", "H"]
+        assert payload["problems"] == []
+    finally:
+        process.kill()
+
+
+def test_structure_adsorption_batch_preflight_checks_selective_dynamics_and_vacuum(
+    tmp_path: Path,
+) -> None:
+    good_poscar = tmp_path / "POSCAR.good"
+    bad_poscar = tmp_path / "POSCAR.bad"
+    potcar = tmp_path / "POTCAR"
+    good_poscar.write_text(
+        "\n".join(
+            [
+                "adsorption batch fixture good",
+                "1.0",
+                "10 0 0",
+                "0 10 0",
+                "0 0 20",
+                "Pt H",
+                "2 1",
+                "Selective dynamics",
+                "Cartesian",
+                "0 0 0 F F F",
+                "2 0 0 F F F",
+                "1 1 2.5 T T T",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    bad_poscar.write_text(
+        "\n".join(
+            [
+                "adsorption batch fixture bad",
+                "1.0",
+                "10 0 0",
+                "0 10 0",
+                "0 0 8",
+                "Pt H",
+                "2 1",
+                "Cartesian",
+                "0 0 0",
+                "2 0 0",
+                "1 1 0.3",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    potcar.write_text("VRHFIN =Pt: d9s1\nVRHFIN =H: s1\n", encoding="utf-8")
+    process = start_mcp_server("structure")
+    try:
+        initialize_mcp(process)
+        response = mcp_request(
+            process,
+            {
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "tools/call",
+                "params": {
+                    "name": "structure_adsorption_batch_preflight",
+                    "arguments": {
+                        "structure_paths": [str(good_poscar), str(bad_poscar)],
+                        "potcar_path": str(potcar),
+                        "adsorbate_indices": [2],
+                        "slab_indices": [0, 1],
+                        "fixed_layer_indices": [0, 1],
+                        "require_selective_dynamics": True,
+                        "min_adsorbate_height": 1.0,
+                        "min_adsorbate_slab_distance": 1.0,
+                        "min_lateral_image_distance": 6.0,
+                        "min_vacuum_thickness": 12.0,
+                    },
+                },
+            },
+        )
+        payload = json.loads(response["result"]["content"][0]["text"])
+        assert payload["status"] == "invalid"
+        assert payload["count"] == 2
+        assert payload["consistency_summary"]["valid_count"] == 1
+        assert payload["consistency_summary"]["invalid_count"] == 1
+        assert payload["consistency_summary"]["element_orders"] == [["Pt", "H"]]
+        assert payload["invalid_paths"] == [str(bad_poscar.resolve())]
+        assert payload["results"][0]["status"] == "ok"
+        assert payload["results"][0]["selective_dynamics"]["unfixed_requested_indices"] == []
+        assert payload["results"][0]["vacuum_thickness"] == 17.5
+        assert payload["results"][1]["status"] == "invalid"
+        assert "selective_dynamics_missing" in payload["results"][1]["problems"]
+        assert "adsorbate_too_close_to_slab" in payload["results"][1]["problems"]
+    finally:
+        process.kill()
+
+
+def test_structure_required_high_level_builders_run_on_fixtures(tmp_path: Path) -> None:
+    base = tmp_path / "POSCAR.base"
+    base.write_text(
+        "\n".join(
+            [
+                "Pt slab",
+                "1.0",
+                "8 0 0",
+                "0 8 0",
+                "0 0 16",
+                "Pt",
+                "2",
+                "Cartesian",
+                "0 0 0",
+                "2 2 1.5",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    adsorbate = tmp_path / "H.xyz"
+    adsorbate.write_text("1\nH\nH 0 0 0\n", encoding="utf-8")
+    potcar = tmp_path / "POTCAR"
+    potcar.write_text("VRHFIN =Pt: d9s1\nVRHFIN =H: s1\n", encoding="utf-8")
+    process = start_mcp_server("structure")
+    try:
+        initialize_mcp(process)
+        slab = call_mcp_tool(
+            process,
+            "structure_build_slab",
+            {
+                "input_path": str(base),
+                "output_path": str(tmp_path / "POSCAR.slab"),
+                "miller_index": [1, 1, 1],
+                "layers": 3,
+                "vacuum": 18,
+            },
+            1,
+        )
+        assert slab["status"] in {"completed", "planned"}
+        assert Path(slab["output_path"]).exists()
+
+        sites = call_mcp_tool(
+            process,
+            "structure_build_adsorption_sites",
+            {
+                "slab_path": str(slab["output_path"]),
+                "adsorbate_path": str(adsorbate),
+                "output_dir": str(tmp_path / "ads_sites"),
+                "site_types": ["top", "bridge", "hollow"],
+                "height": 1.8,
+            },
+            2,
+        )
+        assert sites["status"] == "ok"
+        assert len(sites["candidates"]) == 3
+        assert all(Path(candidate["path"]).exists() for candidate in sites["candidates"])
+
+        interface = call_mcp_tool(
+            process,
+            "structure_build_interface",
+            {
+                "film_path": str(base),
+                "substrate_path": str(base),
+                "output_path": str(tmp_path / "POSCAR.interface"),
+                "gap": 2.5,
+            },
+            3,
+        )
+        assert interface["status"] == "ok"
+        assert Path(interface["output_path"]).exists()
+
+        vacancy = call_mcp_tool(
+            process,
+            "structure_build_defect",
+            {
+                "structure_path": str(base),
+                "output_path": str(tmp_path / "POSCAR.vacancy"),
+                "defect_type": "vacancy",
+                "site_index": 0,
+            },
+            4,
+        )
+        assert vacancy["status"] == "ok"
+        assert vacancy["defect"]["type"] == "vacancy"
+
+        dopant = call_mcp_tool(
+            process,
+            "structure_build_dopant",
+            {
+                "structure_path": str(base),
+                "output_path": str(tmp_path / "POSCAR.dopant"),
+                "site_index": 1,
+                "dopant_symbol": "Au",
+            },
+            5,
+        )
+        assert dopant["status"] == "ok"
+        assert "Au" in dopant["symbols"]
+
+        vacancy_interstitial = call_mcp_tool(
+            process,
+            "structure_build_vacancy_interstitial",
+            {
+                "structure_path": str(base),
+                "output_dir": str(tmp_path / "vi"),
+                "vacancy_indices": [0],
+                "interstitial_symbol": "H",
+                "interstitial_frac": [0.5, 0.5, 0.5],
+            },
+            6,
+        )
+        assert vacancy_interstitial["status"] == "ok"
+        assert Path(vacancy_interstitial["vacancy_path"]).exists()
+        assert Path(vacancy_interstitial["interstitial_path"]).exists()
+
+        batch = call_mcp_tool(
+            process,
+            "structure_batch_generate_candidates",
+            {
+                "structure_path": str(base),
+                "adsorbate_path": str(adsorbate),
+                "output_dir": str(tmp_path / "batch"),
+                "task_family": "adsorption",
+            },
+            7,
+        )
+        assert batch["status"] == "ok"
+        assert len(batch["candidates"]) >= 3
+
+        preflight = call_mcp_tool(
+            process,
+            "structure_scientific_preflight_by_task_family",
+            {
+                "task_family": "adsorption",
+                "structure_path": sites["candidates"][0]["path"],
+                "potcar_path": str(potcar),
+                "adsorbate_indices": [2],
+                "slab_indices": [0, 1],
+                "min_adsorbate_height": 1.0,
+            },
+            8,
+        )
+        assert preflight["status"] == "ok"
+        assert preflight["task_family"] == "adsorption"
+        assert preflight["preflight"]["problems"] == []
     finally:
         process.kill()
 
@@ -635,6 +1819,97 @@ def test_remote_cluster_mcp_returns_audited_profile_without_ssh() -> None:
         process.kill()
 
 
+def test_remote_cluster_and_transfer_required_tools_run_locally(tmp_path: Path) -> None:
+    input_dir = tmp_path / "input"
+    write_minimal_vasp_input_set(input_dir)
+    (input_dir / "runbook.md").write_text("task_family: static\n", encoding="utf-8")
+    remote_dir = tmp_path / "remote"
+    collect_dir = tmp_path / "collected"
+    (remote_dir / "logs").mkdir(parents=True)
+    (remote_dir / "logs" / "slurm.out").write_text("job done\n", encoding="utf-8")
+    for name in ["OUTCAR", "OSZICAR", "CONTCAR", "vasprun.xml"]:
+        (remote_dir / name).write_text(f"{name} fixture\n", encoding="utf-8")
+
+    process = start_mcp_server("remote-cluster")
+    try:
+        initialize_mcp(process)
+        staged = call_mcp_tool(
+            process,
+            "remote_stage_vasp_input_bundle",
+            {
+                "backend": "local",
+                "local_bundle_dir": str(input_dir),
+                "remote_workdir": str(remote_dir / "stage"),
+                "manifest_path": str(tmp_path / "stage_manifest.json"),
+            },
+            1,
+        )
+        assert staged["status"] == "ok"
+        assert Path(staged["manifest_path"]).exists()
+        assert (remote_dir / "stage" / "INCAR").exists()
+
+        smoke = call_mcp_tool(
+            process,
+            "remote_submit_short_smoke_job",
+            {
+                "backend": "local",
+                "workdir": str(remote_dir),
+                "command": "echo smoke",
+                "timeout_seconds": 30,
+            },
+            2,
+        )
+        assert smoke["status"] == "completed"
+        assert "smoke" in smoke["stdout"]
+
+        tailed = call_mcp_tool(
+            process,
+            "remote_tail_scheduler_logs",
+            {"backend": "local", "log_path": str(remote_dir / "logs" / "slurm.out"), "lines": 5},
+            3,
+        )
+        assert tailed["status"] == "ok"
+        assert tailed["lines"] == ["job done"]
+    finally:
+        process.kill()
+
+    process = start_mcp_server("remote-transfer")
+    try:
+        initialize_mcp(process)
+        collected = call_mcp_tool(
+            process,
+            "remote_collect_vasp_artifacts",
+            {
+                "backend": "local",
+                "remote_workdir": str(remote_dir),
+                "local_dir": str(collect_dir),
+                "artifact_names": ["OUTCAR", "OSZICAR", "CONTCAR", "vasprun.xml"],
+            },
+            1,
+        )
+        assert collected["status"] == "ok"
+        assert all(item["exists"] for item in collected["artifacts"])
+
+        hashed = call_mcp_tool(
+            process,
+            "transfer_collect_task_artifacts_with_hash",
+            {
+                "backend": "local",
+                "source_dir": str(remote_dir),
+                "local_dir": str(tmp_path / "hashed"),
+                "artifact_names": ["OUTCAR", "OSZICAR"],
+                "manifest_path": str(tmp_path / "artifact_manifest.json"),
+            },
+            2,
+        )
+        assert hashed["status"] == "ok"
+        assert Path(hashed["manifest_path"]).exists()
+        assert len(hashed["artifacts"]) == 2
+        assert all(len(item["sha256"]) == 64 for item in hashed["artifacts"])
+    finally:
+        process.kill()
+
+
 def test_vaspkit_vtst_mcp_returns_profile_without_running_tools() -> None:
     process = start_mcp_server("vaspkit-vtst")
     try:
@@ -654,5 +1929,50 @@ def test_vaspkit_vtst_mcp_returns_profile_without_running_tools() -> None:
         assert payload["remote"]["vaspkit_seen"] is True
         assert "vtstscripts/1029" in payload["remote"]["module_hints"]
         assert "not VASP completion" in payload["boundary"]
+    finally:
+        process.kill()
+
+
+def test_vaspkit_vtst_required_postprocess_tools_parse_fixtures(tmp_path: Path) -> None:
+    write_minimal_vasp_input_set(tmp_path)
+    (tmp_path / "DOSCAR").write_text(
+        "\n".join(["h"] * 5 + ["10 -10 3 5.5 1", "-1 0.1", "0 0.2", "1 0.3"]), encoding="utf-8"
+    )
+    (tmp_path / "EIGENVAL").write_text(
+        "\n".join(["h"] * 5 + ["2 1 2", "0 0 0 1", "1 4.0 1.0", "2 6.0 0.0"]), encoding="utf-8"
+    )
+    for image, energy, force in [("00", 0.0, 0.01), ("01", 0.4, 0.03), ("02", 0.1, 0.02)]:
+        image_dir = tmp_path / image
+        image_dir.mkdir()
+        (image_dir / "POSCAR").write_text(
+            (tmp_path / "POSCAR").read_text(encoding="utf-8"), encoding="utf-8"
+        )
+        (image_dir / "OSZICAR").write_text(
+            f" 1 F= {energy:.6E} E0= {energy:.6E} d E =-.1E-04\n", encoding="utf-8"
+        )
+        (image_dir / "OUTCAR").write_text(f" 0 0 0 0 0 {force}\n", encoding="utf-8")
+    (tmp_path / "neb.dat").write_text("0 0.0\n1 0.4\n2 0.1\n", encoding="utf-8")
+    process = start_mcp_server("vaspkit-vtst")
+    try:
+        initialize_mcp(process)
+        kpoints = call_mcp_tool(
+            process,
+            "vaspkit_generate_kpoints",
+            {"workdir": str(tmp_path), "mode": "slab-2d", "mesh": [3, 3, 5], "write": True},
+            1,
+        )
+        assert kpoints["status"] == "ok"
+        assert "3 3 1" in (tmp_path / "KPOINTS").read_text(encoding="utf-8")
+
+        dos = call_mcp_tool(process, "vaspkit_dos_postprocess", {"workdir": str(tmp_path)}, 2)
+        band = call_mcp_tool(process, "vaspkit_band_postprocess", {"workdir": str(tmp_path)}, 3)
+        neb = call_mcp_tool(process, "vaspkit_neb_postprocess", {"workdir": str(tmp_path)}, 4)
+        neb_check = call_mcp_tool(process, "vtst_neb_check", {"workdir": str(tmp_path)}, 5)
+        neb_summary = call_mcp_tool(process, "vtst_neb_summarize", {"workdir": str(tmp_path)}, 6)
+        assert dos["status"] == "ok"
+        assert band["status"] == "ok"
+        assert neb["barrier"] == 0.4
+        assert neb_check["status"] == "ok"
+        assert neb_summary["barrier"] == 0.4
     finally:
         process.kill()

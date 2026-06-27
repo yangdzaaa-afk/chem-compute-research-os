@@ -99,9 +99,12 @@ def notebook_execute(arguments: JsonDict) -> JsonDict:
     input_path = Path(str(arguments["input_path"])).resolve()
     output_path = Path(str(arguments["output_path"])).resolve()
     script = """
+import asyncio
 import sys
 import nbformat
 from nbclient import NotebookClient
+if sys.platform == "win32":
+    asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
 input_path, output_path = sys.argv[1:3]
 nb = nbformat.read(input_path, as_version=4)
 client = NotebookClient(nb, timeout=60, kernel_name="python3")

@@ -1,12 +1,15 @@
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 from chem_mcp_shared import JsonDict, ToolSpec, local_command_path, object_schema, run_process
 
 MAIN_PYTHON = r"D:\ProgramData\PyCharm\python\python3.12\python.exe"
 MAIN_SCRIPTS = Path(r"D:\ProgramData\PyCharm\python\python3.12\Scripts")
+PYPROCAR_PYTHON = r"D:\ProgramData\PyCharm\python\envs\pyprocar\Scripts\python.exe"
+PYPROCAR_SCRIPTS = Path(r"D:\ProgramData\PyCharm\python\envs\pyprocar\Scripts")
 
 
 def tools() -> list[ToolSpec]:
@@ -41,6 +44,90 @@ def tools() -> list[ToolSpec]:
             ),
             handler=electronic_run_tool,
         ),
+        ToolSpec(
+            name="bader_run_and_parse",
+            description="Run or parse Bader ACF.dat charge output.",
+            input_schema=object_schema(
+                {
+                    "workdir": {"type": "string"},
+                    "parse_only": {"type": "boolean"},
+                    "timeout_seconds": {"type": "integer"},
+                },
+                required=["workdir"],
+            ),
+            handler=bader_run_and_parse,
+        ),
+        ToolSpec(
+            name="critic2_run_and_parse",
+            description="Run or parse critic2 output for critical-point summaries.",
+            input_schema=object_schema(
+                {
+                    "workdir": {"type": "string"},
+                    "parse_only": {"type": "boolean"},
+                    "timeout_seconds": {"type": "integer"},
+                },
+                required=["workdir"],
+            ),
+            handler=critic2_run_and_parse,
+        ),
+        ToolSpec(
+            name="lobster_run_and_parse",
+            description="Run or parse LOBSTER output for spilling and completion summary.",
+            input_schema=object_schema(
+                {
+                    "workdir": {"type": "string"},
+                    "parse_only": {"type": "boolean"},
+                    "timeout_seconds": {"type": "integer"},
+                },
+                required=["workdir"],
+            ),
+            handler=lobster_run_and_parse,
+        ),
+        ToolSpec(
+            name="phonopy_run_and_parse",
+            description="Run or parse phonopy outputs for frequency and imaginary-mode summary.",
+            input_schema=object_schema(
+                {
+                    "workdir": {"type": "string"},
+                    "parse_only": {"type": "boolean"},
+                    "timeout_seconds": {"type": "integer"},
+                },
+                required=["workdir"],
+            ),
+            handler=phonopy_run_and_parse,
+        ),
+        ToolSpec(
+            name="sumo_band_dos_render",
+            description="Run or plan/parse sumo band/DOS rendering inputs and lightweight artifacts.",
+            input_schema=object_schema(
+                {
+                    "workdir": {"type": "string"},
+                    "parse_only": {"type": "boolean"},
+                    "timeout_seconds": {"type": "integer"},
+                },
+                required=["workdir"],
+            ),
+            handler=sumo_band_dos_render,
+        ),
+        ToolSpec(
+            name="pyprocar_band_dos_render",
+            description="Run or plan/parse pyprocar band/DOS rendering inputs and PROCAR summary.",
+            input_schema=object_schema(
+                {
+                    "workdir": {"type": "string"},
+                    "parse_only": {"type": "boolean"},
+                    "timeout_seconds": {"type": "integer"},
+                },
+                required=["workdir"],
+            ),
+            handler=pyprocar_band_dos_render,
+        ),
+        ToolSpec(
+            name="wannier90_postprocess_check",
+            description="Check Wannier90 win/wout files for postprocess readiness and spread summary.",
+            input_schema=object_schema({"workdir": {"type": "string"}}, required=["workdir"]),
+            handler=wannier90_postprocess_check,
+        ),
     ]
 
 
@@ -48,6 +135,7 @@ def electronic_post_profile(_arguments: JsonDict) -> JsonDict:
     return {
         "status": "ok",
         "python": MAIN_PYTHON,
+        "pyprocar_python": PYPROCAR_PYTHON,
         "tools": {
             "bader": local_command_path("bader"),
             "critic2": local_command_path("critic2"),
@@ -55,6 +143,7 @@ def electronic_post_profile(_arguments: JsonDict) -> JsonDict:
             "Multiwfn": local_command_path("Multiwfn"),
             "sumo-bandplot": str(MAIN_SCRIPTS / "sumo-bandplot.exe"),
             "phonopy": str(MAIN_SCRIPTS / "phonopy.exe"),
+            "procar.py": str(PYPROCAR_SCRIPTS / "procar.py"),
             "wsl-ifermi": local_command_path("wsl-ifermi"),
             "wsl-boltztrap2": local_command_path("wsl-boltztrap2"),
         },
@@ -63,9 +152,9 @@ def electronic_post_profile(_arguments: JsonDict) -> JsonDict:
 
 def electronic_post_python_probe(arguments: JsonDict) -> JsonDict:
     code = """
-import importlib, json
+import importlib, json, sys
 mods = {}
-for name in ["phonopy", "sumo", "pyprocar", "pymatgen"]:
+for name in sys.argv[1:]:
     try:
         mod = importlib.import_module(name)
         mods[name] = {"available": True, "version": getattr(mod, "__version__", "unknown")}
@@ -73,17 +162,40 @@ for name in ["phonopy", "sumo", "pyprocar", "pymatgen"]:
         mods[name] = {"available": False, "error": type(exc).__name__ + ": " + str(exc)}
 print(json.dumps(mods, ensure_ascii=False))
 """
-    result = run_process(
-        command=[MAIN_PYTHON, "-c", code],
+    main_result = run_process(
+        command=[MAIN_PYTHON, "-c", code, "phonopy", "sumo", "pymatgen"],
         timeout_seconds=int(arguments.get("timeout_seconds") or 60),
-        tool_id="electronic-python-probe",
+        tool_id="electronic-python-probe-main",
         env_id="main-python",
         side_effect_level="P1_local_process",
         qualification_boundary="electronic post-processing import probe only",
     )
-    if result["status"] == "completed":
-        result["libraries"] = json.loads(result["stdout"])
-    return result
+    pyprocar_result = run_process(
+        command=[PYPROCAR_PYTHON, "-c", code, "pyprocar", "pyvista", "vtk", "numpy"],
+        timeout_seconds=int(arguments.get("timeout_seconds") or 60),
+        tool_id="electronic-python-probe-pyprocar",
+        env_id="pyprocar",
+        side_effect_level="P1_local_process",
+        qualification_boundary="electronic post-processing import probe only",
+    )
+    if main_result["status"] == "completed":
+        main_result["libraries"] = json.loads(main_result["stdout"])
+    if pyprocar_result["status"] == "completed":
+        pyprocar_result["libraries"] = json.loads(pyprocar_result["stdout"])
+    status = (
+        "completed"
+        if main_result["status"] == "completed" and pyprocar_result["status"] == "completed"
+        else "failed"
+    )
+    return {
+        "status": status,
+        "main_python": main_result,
+        "pyprocar_python": pyprocar_result,
+        "libraries": {
+            **main_result.get("libraries", {}),
+            **pyprocar_result.get("libraries", {}),
+        },
+    }
 
 
 def electronic_run_tool(arguments: JsonDict) -> JsonDict:
@@ -96,20 +208,307 @@ def electronic_run_tool(arguments: JsonDict) -> JsonDict:
         "multiwfn": local_command_path("Multiwfn"),
         "sumo-bandplot": str(MAIN_SCRIPTS / "sumo-bandplot.exe"),
         "phonopy": str(MAIN_SCRIPTS / "phonopy.exe"),
+        "procar.py": str(PYPROCAR_SCRIPTS / "procar.py"),
         "wsl-ifermi": local_command_path("wsl-ifermi"),
         "wsl-boltztrap2": local_command_path("wsl-boltztrap2"),
     }
     key = tool_id if tool_id in allowed else tool_id.lower()
     if key not in allowed:
         raise ValueError(f"unsupported electronic post-processing tool: {tool_id}")
+    args = [str(arg) for arg in arguments.get("args") or []]
+    command = [allowed[key], *args]
+    env_id = "electronic-post"
+    if key == "procar.py":
+        command = [PYPROCAR_PYTHON, allowed[key], *args]
+        env_id = "pyprocar"
     return run_process(
-        command=[allowed[key], *[str(arg) for arg in arguments.get("args") or []]],
+        command=command,
         workdir=arguments.get("workdir"),
         timeout_seconds=int(arguments.get("timeout_seconds") or 120),
         expected_outputs=[str(path) for path in arguments.get("expected_outputs") or []],
         tool_id=tool_id,
-        env_id="electronic-post",
+        env_id=env_id,
         side_effect_level="P2_local_science_tool",
         stdin_text=arguments.get("stdin_text"),
         qualification_boundary="electronic post-processing command result only",
     )
+
+
+def bader_run_and_parse(arguments: JsonDict) -> JsonDict:
+    workdir = Path(str(arguments["workdir"])).resolve()
+    run_result = None
+    if not bool(arguments.get("parse_only")):
+        run_result = electronic_run_tool(
+            {
+                "tool_id": "bader",
+                "args": ["CHGCAR"],
+                "workdir": str(workdir),
+                "timeout_seconds": int(arguments.get("timeout_seconds") or 120),
+            }
+        )
+    summary = parse_bader_acf(workdir / "ACF.dat")
+    return {
+        "status": "ok" if summary["exists"] else "missing_output",
+        "workdir": str(workdir),
+        "run_result": run_result,
+        "summary": summary,
+    }
+
+
+def critic2_run_and_parse(arguments: JsonDict) -> JsonDict:
+    workdir = Path(str(arguments["workdir"])).resolve()
+    run_result = None
+    if not bool(arguments.get("parse_only")):
+        run_result = electronic_run_tool(
+            {
+                "tool_id": "critic2",
+                "args": [],
+                "workdir": str(workdir),
+                "timeout_seconds": int(arguments.get("timeout_seconds") or 120),
+            }
+        )
+    summary = parse_critic2_output(
+        first_existing(workdir, ["critic2.out", "critic2.log", "stdout.txt"])
+    )
+    return {
+        "status": "ok" if summary["exists"] else "missing_output",
+        "workdir": str(workdir),
+        "run_result": run_result,
+        "summary": summary,
+    }
+
+
+def lobster_run_and_parse(arguments: JsonDict) -> JsonDict:
+    workdir = Path(str(arguments["workdir"])).resolve()
+    run_result = None
+    if not bool(arguments.get("parse_only")):
+        run_result = electronic_run_tool(
+            {
+                "tool_id": "lobster",
+                "args": [],
+                "workdir": str(workdir),
+                "timeout_seconds": int(arguments.get("timeout_seconds") or 120),
+            }
+        )
+    summary = parse_lobster_output(workdir / "lobsterout")
+    return {
+        "status": "ok" if summary["exists"] else "missing_output",
+        "workdir": str(workdir),
+        "run_result": run_result,
+        "summary": summary,
+    }
+
+
+def phonopy_run_and_parse(arguments: JsonDict) -> JsonDict:
+    workdir = Path(str(arguments["workdir"])).resolve()
+    run_result = None
+    if not bool(arguments.get("parse_only")):
+        run_result = electronic_run_tool(
+            {
+                "tool_id": "phonopy",
+                "args": ["--version"],
+                "workdir": str(workdir),
+                "timeout_seconds": int(arguments.get("timeout_seconds") or 120),
+            }
+        )
+    summary = parse_phonopy_summary(
+        first_existing(workdir, ["phonopy.yaml", "band.yaml", "mesh.yaml"])
+    )
+    return {
+        "status": "ok" if summary["exists"] else "missing_output",
+        "workdir": str(workdir),
+        "run_result": run_result,
+        "summary": summary,
+    }
+
+
+def sumo_band_dos_render(arguments: JsonDict) -> JsonDict:
+    workdir = Path(str(arguments["workdir"])).resolve()
+    run_result = None
+    if not bool(arguments.get("parse_only")):
+        run_result = electronic_run_tool(
+            {
+                "tool_id": "sumo-bandplot",
+                "args": ["--help"],
+                "workdir": str(workdir),
+                "timeout_seconds": int(arguments.get("timeout_seconds") or 120),
+            }
+        )
+    artifacts = [
+        name
+        for name in ["vasprun.xml", "EIGENVAL", "DOSCAR", "band.dat", "dos.dat"]
+        if (workdir / name).exists()
+    ]
+    return {
+        "status": "ok" if artifacts else "missing_input",
+        "workdir": str(workdir),
+        "run_result": run_result,
+        "artifacts": artifacts,
+        "render_plan": ["sumo-bandplot", "sumo-dosplot"],
+    }
+
+
+def pyprocar_band_dos_render(arguments: JsonDict) -> JsonDict:
+    workdir = Path(str(arguments["workdir"])).resolve()
+    run_result = None
+    if not bool(arguments.get("parse_only")):
+        run_result = electronic_run_tool(
+            {
+                "tool_id": "procar.py",
+                "args": ["--help"],
+                "workdir": str(workdir),
+                "timeout_seconds": int(arguments.get("timeout_seconds") or 120),
+            }
+        )
+    summary = parse_procar_summary(workdir / "PROCAR")
+    return {
+        "status": "ok" if summary["exists"] else "missing_input",
+        "workdir": str(workdir),
+        "run_result": run_result,
+        "summary": summary,
+        "render_plan": ["pyprocar bandsplot", "pyprocar dosplot"],
+    }
+
+
+def wannier90_postprocess_check(arguments: JsonDict) -> JsonDict:
+    workdir = Path(str(arguments["workdir"])).resolve()
+    win = workdir / "wannier90.win"
+    wout = workdir / "wannier90.wout"
+    summary = parse_wannier_summary(win, wout)
+    missing = [
+        name
+        for name, path in {"wannier90.win": win, "wannier90.wout": wout}.items()
+        if not path.exists()
+    ]
+    return {
+        "status": "ok" if not missing else "missing_input",
+        "workdir": str(workdir),
+        "missing": missing,
+        "summary": summary,
+    }
+
+
+def first_existing(workdir: Path, names: list[str]) -> Path:
+    for name in names:
+        path = workdir / name
+        if path.exists():
+            return path
+    return workdir / names[0]
+
+
+def parse_bader_acf(path: Path) -> JsonDict:
+    if not path.exists():
+        return {"exists": False, "path": str(path), "atom_count": 0, "total_charge": None}
+    charges = []
+    for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+        values = parse_floats(line)
+        if len(values) >= 5 and line.strip() and line.split()[0].isdigit():
+            charges.append(values[4])
+    return {
+        "exists": True,
+        "path": str(path),
+        "atom_count": len(charges),
+        "charges": charges,
+        "total_charge": sum(charges) if charges else None,
+    }
+
+
+def parse_critic2_output(path: Path) -> JsonDict:
+    if not path.exists():
+        return {"exists": False, "path": str(path), "critical_point_count": 0}
+    text = path.read_text(encoding="utf-8", errors="replace")
+    point_lines = [
+        line
+        for line in text.splitlines()
+        if re.search(r"^\s*(?:BCP|RCP|CCP|NACP|CP)\b", line, flags=re.I)
+    ]
+    return {
+        "exists": True,
+        "path": str(path),
+        "critical_point_count": len(point_lines),
+        "rho_values": [
+            float(match.group(1))
+            for match in re.finditer(
+                r"\brho\s+([+-]?(?:\d+\.\d+|\d+)(?:[Ee][+-]?\d+)?)", text, flags=re.I
+            )
+        ],
+    }
+
+
+def parse_lobster_output(path: Path) -> JsonDict:
+    if not path.exists():
+        return {"exists": False, "path": str(path), "finished": False}
+    text = path.read_text(encoding="utf-8", errors="replace")
+    spilling = None
+    match = re.search(r"Total spilling:\s*([+-]?(?:\d+\.\d+|\d+))\s*%", text, flags=re.I)
+    if match:
+        spilling = float(match.group(1))
+    return {
+        "exists": True,
+        "path": str(path),
+        "finished": "finished" in text.lower(),
+        "total_spilling_percent": spilling,
+    }
+
+
+def parse_phonopy_summary(path: Path) -> JsonDict:
+    if not path.exists():
+        return {"exists": False, "path": str(path), "frequency_count": 0, "imaginary_mode_count": 0}
+    text = path.read_text(encoding="utf-8", errors="replace")
+    frequencies = [
+        float(match.group(1))
+        for match in re.finditer(
+            r"frequency:\s*([+-]?(?:\d+\.\d+|\d+)(?:[Ee][+-]?\d+)?)", text, flags=re.I
+        )
+    ]
+    return {
+        "exists": True,
+        "path": str(path),
+        "frequency_count": len(frequencies),
+        "imaginary_mode_count": sum(1 for value in frequencies if value < 0),
+        "min_frequency": min(frequencies) if frequencies else None,
+    }
+
+
+def parse_procar_summary(path: Path) -> JsonDict:
+    if not path.exists():
+        return {"exists": False, "path": str(path)}
+    text = path.read_text(encoding="utf-8", errors="replace")
+    header = re.search(
+        r"#\s*of\s*k-points:\s*(\d+).*?#\s*of\s*bands:\s*(\d+).*?#\s*of\s*ions:\s*(\d+)",
+        text,
+        flags=re.I | re.S,
+    )
+    return {
+        "exists": True,
+        "path": str(path),
+        "kpoint_count": int(header.group(1)) if header else None,
+        "band_count": int(header.group(2)) if header else None,
+        "ion_count": int(header.group(3)) if header else None,
+    }
+
+
+def parse_wannier_summary(win: Path, wout: Path) -> JsonDict:
+    num_wann = None
+    if win.exists():
+        match = re.search(
+            r"\bnum_wann\s*=\s*(\d+)", win.read_text(encoding="utf-8", errors="replace"), flags=re.I
+        )
+        if match:
+            num_wann = int(match.group(1))
+    total_spread = None
+    if wout.exists():
+        values = parse_floats(wout.read_text(encoding="utf-8", errors="replace"))
+        total_spread = values[-1] if values else None
+    return {
+        "num_wann": num_wann,
+        "total_spread": total_spread,
+        "win_exists": win.exists(),
+        "wout_exists": wout.exists(),
+    }
+
+
+def parse_floats(text: str) -> list[float]:
+    return [
+        float(match) for match in re.findall(r"[+-]?(?:\d+\.\d+|\.\d+|\d+)(?:[Ee][+-]?\d+)?", text)
+    ]

@@ -11,6 +11,8 @@ import shutil
 import sqlite3
 import subprocess
 import sys
+import tarfile
+import tempfile
 import time
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
@@ -851,6 +853,52 @@ def remote_cluster_tools() -> list[ToolSpec]:
             ),
             handler=remote_tail_file,
         ),
+        ToolSpec(
+            name="remote_stage_vasp_input_bundle",
+            description="Stage a VASP input bundle to a remote/local workdir and write a staging manifest.",
+            input_schema=object_schema(
+                {
+                    "backend": {"type": "string"},
+                    "target": {"type": "string"},
+                    "local_bundle_dir": {"type": "string"},
+                    "remote_workdir": {"type": "string"},
+                    "manifest_path": {"type": "string"},
+                    "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 7200},
+                },
+                required=["local_bundle_dir", "remote_workdir"],
+            ),
+            handler=remote_stage_vasp_input_bundle,
+        ),
+        ToolSpec(
+            name="remote_submit_short_smoke_job",
+            description="Submit or run a short bounded remote smoke command without long compute.",
+            input_schema=object_schema(
+                {
+                    "backend": {"type": "string"},
+                    "target": {"type": "string"},
+                    "workdir": {"type": "string"},
+                    "command": {"type": "string"},
+                    "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 300},
+                },
+                required=["workdir"],
+            ),
+            handler=remote_submit_short_smoke_job,
+        ),
+        ToolSpec(
+            name="remote_tail_scheduler_logs",
+            description="Tail scheduler stdout/stderr logs from remote/local workdirs.",
+            input_schema=object_schema(
+                {
+                    "backend": {"type": "string"},
+                    "target": {"type": "string"},
+                    "log_path": {"type": "string"},
+                    "lines": {"type": "integer", "minimum": 1, "maximum": 5000},
+                    "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 300},
+                },
+                required=["log_path"],
+            ),
+            handler=remote_tail_scheduler_logs,
+        ),
     ]
 
 
@@ -971,6 +1019,39 @@ def remote_transfer_tools() -> list[ToolSpec]:
             ),
             handler=remote_pack,
         ),
+        ToolSpec(
+            name="remote_collect_vasp_artifacts",
+            description="Collect selected VASP artifacts from remote/local workdir to local directory.",
+            input_schema=object_schema(
+                {
+                    "backend": {"type": "string"},
+                    "target": {"type": "string"},
+                    "remote_workdir": {"type": "string"},
+                    "local_dir": {"type": "string"},
+                    "artifact_names": {"type": "array", "items": {"type": "string"}},
+                    "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 7200},
+                },
+                required=["remote_workdir", "local_dir"],
+            ),
+            handler=remote_collect_vasp_artifacts,
+        ),
+        ToolSpec(
+            name="transfer_collect_task_artifacts_with_hash",
+            description="Collect task artifacts and write a SHA-256 manifest.",
+            input_schema=object_schema(
+                {
+                    "backend": {"type": "string"},
+                    "target": {"type": "string"},
+                    "source_dir": {"type": "string"},
+                    "local_dir": {"type": "string"},
+                    "artifact_names": {"type": "array", "items": {"type": "string"}},
+                    "manifest_path": {"type": "string"},
+                    "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 7200},
+                },
+                required=["source_dir", "local_dir"],
+            ),
+            handler=transfer_collect_task_artifacts_with_hash,
+        ),
     ]
 
 
@@ -1032,6 +1113,51 @@ def vaspkit_vtst_tools() -> list[ToolSpec]:
                 required=["backend", "script_name"],
             ),
             handler=vtst_run_script,
+        ),
+        ToolSpec(
+            name="vaspkit_generate_kpoints",
+            description="Generate a KPOINTS file for Gamma, Monkhorst, slab-2d, or line-mode routes.",
+            input_schema=object_schema(
+                {
+                    "workdir": {"type": "string"},
+                    "mode": {"type": "string"},
+                    "mesh": {"type": "array", "items": {"type": "integer"}},
+                    "line_path": {"type": "array", "items": {"type": "string"}},
+                    "write": {"type": "boolean"},
+                },
+                required=["workdir", "mode"],
+            ),
+            handler=vaspkit_generate_kpoints,
+        ),
+        ToolSpec(
+            name="vaspkit_dos_postprocess",
+            description="Parse or plan VASPKIT DOS post-processing from DOSCAR.",
+            input_schema=object_schema({"workdir": {"type": "string"}}, required=["workdir"]),
+            handler=vaspkit_dos_postprocess,
+        ),
+        ToolSpec(
+            name="vaspkit_band_postprocess",
+            description="Parse or plan VASPKIT band post-processing from EIGENVAL/PROCAR.",
+            input_schema=object_schema({"workdir": {"type": "string"}}, required=["workdir"]),
+            handler=vaspkit_band_postprocess,
+        ),
+        ToolSpec(
+            name="vaspkit_neb_postprocess",
+            description="Parse NEB energies and summarize VASPKIT/VTST post-processing readiness.",
+            input_schema=object_schema({"workdir": {"type": "string"}}, required=["workdir"]),
+            handler=vaspkit_neb_postprocess,
+        ),
+        ToolSpec(
+            name="vtst_neb_check",
+            description="Check VTST NEB directory/output readiness.",
+            input_schema=object_schema({"workdir": {"type": "string"}}, required=["workdir"]),
+            handler=vtst_neb_check,
+        ),
+        ToolSpec(
+            name="vtst_neb_summarize",
+            description="Summarize VTST NEB barrier, images, and force readiness.",
+            input_schema=object_schema({"workdir": {"type": "string"}}, required=["workdir"]),
+            handler=vtst_neb_summarize,
         ),
     ]
 
@@ -1334,6 +1460,153 @@ def remote_run_with_modules(arguments: JsonDict) -> JsonDict:
         tool_id=Path(executable).name,
         side_effect_level=classify_tool_side_effect(executable),
     )
+
+
+def remote_stage_vasp_input_bundle(arguments: JsonDict) -> JsonDict:
+    backend = str(arguments.get("backend") or "remote").lower()
+    source = Path(str(arguments["local_bundle_dir"])).resolve()
+    remote_workdir = str(arguments["remote_workdir"])
+    manifest_path = Path(
+        str(arguments.get("manifest_path") or source / "stage_manifest.json")
+    ).resolve()
+    names = ["INCAR", "KPOINTS", "POSCAR", "POTCAR", "runbook.md"]
+    missing = [name for name in names[:4] if not (source / name).exists()]
+    if missing:
+        return {"status": "invalid", "missing": missing, "local_bundle_dir": str(source)}
+    if backend == "local":
+        destination = Path(remote_workdir).resolve()
+        destination.mkdir(parents=True, exist_ok=True)
+        staged = []
+        for name in names:
+            src = source / name
+            if src.exists():
+                dst = destination / name
+                shutil.copy2(src, dst)
+                staged.append({"name": name, "path": str(dst), "sha256": file_sha256(dst)})
+        manifest = {
+            "backend": backend,
+            "source": str(source),
+            "remote_workdir": str(destination),
+            "files": staged,
+        }
+        manifest_path.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+        return {
+            "status": "ok",
+            "backend": backend,
+            "remote_workdir": str(destination),
+            "manifest_path": str(manifest_path),
+            "files": staged,
+        }
+    staged_files = [name for name in names if (source / name).exists()]
+    with tempfile.TemporaryDirectory(prefix="chem_compute_stage_") as temp_dir:
+        archive_path = Path(temp_dir) / "vasp_input_bundle.tgz"
+        with tarfile.open(archive_path, "w:gz") as archive:
+            for name in staged_files:
+                archive.add(source / name, arcname=name)
+        remote_archive = f"{remote_workdir.rstrip('/')}/vasp_input_bundle.tgz"
+        mkdir_result = run_remote_process(
+            target=optional_string(arguments.get("target")),
+            remote_command="bash -lc " + quote_linux(f"mkdir -p {quote_linux(remote_workdir)}"),
+            timeout_seconds=int(arguments.get("timeout_seconds") or 120),
+            expected_outputs=[],
+            tool_id="remote-stage-mkdir",
+            side_effect_level="P3_remote_file_write",
+        )
+        put_result = remote_transfer_put(
+            {
+                "target": arguments.get("target"),
+                "local_path": str(archive_path),
+                "remote_path": remote_archive,
+                "method": "scp",
+                "timeout_seconds": arguments.get("timeout_seconds") or 600,
+            }
+        )
+    remote_lines = [
+        f"mkdir -p {quote_linux(remote_workdir)}",
+        f"tar -xzf {quote_linux(remote_archive)} -C {quote_linux(remote_workdir)}",
+        f"cat > {quote_linux(remote_workdir + '/.chem_compute_stage_manifest.json')} <<'EOF'",
+        json.dumps({"source": str(source), "files": staged_files}, indent=2),
+        "EOF",
+    ]
+    unpack_result = run_remote_process(
+        target=optional_string(arguments.get("target")),
+        remote_command="bash -lc " + quote_linux("\n".join(remote_lines)),
+        timeout_seconds=int(arguments.get("timeout_seconds") or 120),
+        expected_outputs=[],
+        tool_id="remote-stage-vasp-input-bundle",
+        side_effect_level="P3_remote_file_write",
+    )
+    manifest = {
+        "backend": backend,
+        "source": str(source),
+        "remote_workdir": remote_workdir,
+        "files": staged_files,
+        "mkdir_status": mkdir_result.get("status"),
+        "put_status": put_result.get("status"),
+        "unpack_status": unpack_result.get("status"),
+    }
+    manifest_path.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+    return {
+        "status": "ok"
+        if mkdir_result.get("status") == "completed"
+        and put_result.get("status") == "completed"
+        and unpack_result.get("status") == "completed"
+        else "failed",
+        "backend": backend,
+        "remote_workdir": remote_workdir,
+        "manifest_path": str(manifest_path),
+        "mkdir_result": mkdir_result,
+        "put_result": put_result,
+        "unpack_result": unpack_result,
+        "files": staged_files,
+    }
+
+
+def remote_submit_short_smoke_job(arguments: JsonDict) -> JsonDict:
+    backend = str(arguments.get("backend") or "remote").lower()
+    workdir = str(arguments["workdir"])
+    command = str(arguments.get("command") or "hostname")
+    if is_dangerous_remote_command(command):
+        raise ValueError("dangerous command is not allowed for smoke job")
+    if backend == "local":
+        return run_process(
+            command=["powershell", "-NoProfile", "-Command", command],
+            workdir=workdir,
+            timeout_seconds=int(arguments.get("timeout_seconds") or 60),
+            expected_outputs=[],
+            tool_id="local-short-smoke",
+            env_id="local",
+            side_effect_level="P2_local_process",
+            qualification_boundary="short smoke command result only",
+        )
+    return run_remote_process(
+        target=optional_string(arguments.get("target")),
+        remote_command="bash -lc " + quote_linux(f"cd {quote_linux(workdir)} && {command}"),
+        timeout_seconds=int(arguments.get("timeout_seconds") or 60),
+        expected_outputs=[],
+        tool_id="remote-short-smoke",
+        side_effect_level="P3_remote_probe",
+    )
+
+
+def remote_tail_scheduler_logs(arguments: JsonDict) -> JsonDict:
+    backend = str(arguments.get("backend") or "remote").lower()
+    log_path = str(arguments["log_path"])
+    lines = int(arguments.get("lines") or 80)
+    if backend == "local":
+        path = Path(log_path).resolve()
+        content = path.read_text(encoding="utf-8", errors="replace").splitlines()[-lines:]
+        return {"status": "ok", "backend": backend, "path": str(path), "lines": content}
+    result = remote_tail_file(
+        {
+            "target": arguments.get("target"),
+            "path": log_path,
+            "lines": lines,
+            "timeout_seconds": arguments.get("timeout_seconds") or 60,
+        }
+    )
+    result["backend"] = backend
+    return result
 
 
 def remote_scheduler(arguments: JsonDict) -> JsonDict:
@@ -1665,6 +1938,178 @@ def remote_pack(arguments: JsonDict) -> JsonDict:
     )
 
 
+def remote_collect_vasp_artifacts(arguments: JsonDict) -> JsonDict:
+    backend = str(arguments.get("backend") or "remote").lower()
+    remote_workdir = str(arguments["remote_workdir"])
+    local_dir = Path(str(arguments["local_dir"])).resolve()
+    artifact_names = [
+        str(name)
+        for name in arguments.get("artifact_names")
+        or [
+            "OUTCAR",
+            "OSZICAR",
+            "CONTCAR",
+            "vasprun.xml",
+            "vasp.err",
+            "XDATCAR",
+            "DOSCAR",
+            "EIGENVAL",
+            "PROCAR",
+            "CHGCAR",
+            "WAVECAR",
+        ]
+    ]
+    local_dir.mkdir(parents=True, exist_ok=True)
+    if backend == "local":
+        source = Path(remote_workdir).resolve()
+        artifacts = []
+        for name in artifact_names:
+            src = source / name
+            dst = local_dir / name
+            exists = src.exists()
+            if exists:
+                if src.is_dir():
+                    if dst.exists():
+                        shutil.rmtree(dst)
+                    shutil.copytree(src, dst)
+                else:
+                    shutil.copy2(src, dst)
+            artifacts.append(
+                {
+                    "name": name,
+                    "source": str(src),
+                    "path": str(dst),
+                    "exists": dst.exists(),
+                    "sha256": file_sha256(dst) if dst.exists() and dst.is_file() else None,
+                }
+            )
+        return {
+            "status": "ok",
+            "backend": backend,
+            "remote_workdir": str(source),
+            "local_dir": str(local_dir),
+            "artifacts": artifacts,
+        }
+    archive = local_dir / "remote_vasp_artifacts.tgz"
+    list_command = "\n".join(
+        [
+            "set -e",
+            f"cd {quote_linux(remote_workdir)}",
+            "for p in "
+            + " ".join(quote_linux(name) for name in artifact_names)
+            + '; do [ -e "$p" ] && printf \'%s\\n\' "$p"; done',
+        ]
+    )
+    list_result = run_remote_process(
+        target=optional_string(arguments.get("target")),
+        remote_command="bash -lc " + quote_linux(list_command),
+        timeout_seconds=int(arguments.get("timeout_seconds") or 120),
+        expected_outputs=[],
+        tool_id="remote-list-vasp-artifacts",
+        side_effect_level="P3_remote_read",
+    )
+    existing_remote_artifacts = [
+        line.strip() for line in str(list_result.get("stdout") or "").splitlines() if line.strip()
+    ]
+    if not existing_remote_artifacts:
+        return {
+            "status": "missing_input",
+            "backend": backend,
+            "remote_workdir": remote_workdir,
+            "local_dir": str(local_dir),
+            "artifacts": [],
+            "list_result": list_result,
+        }
+    remote_paths = " ".join(quote_linux(name) for name in existing_remote_artifacts)
+    pack_result = remote_pack(
+        {
+            "target": arguments.get("target"),
+            "archive_path": f"{remote_workdir.rstrip('/')}/chem_compute_artifacts.tgz",
+            "paths": existing_remote_artifacts,
+            "workdir": remote_workdir,
+            "timeout_seconds": arguments.get("timeout_seconds") or 600,
+        }
+    )
+    get_result = remote_transfer_get(
+        {
+            "target": arguments.get("target"),
+            "remote_path": f"{remote_workdir.rstrip('/')}/chem_compute_artifacts.tgz",
+            "local_path": str(archive),
+            "method": "scp",
+            "timeout_seconds": arguments.get("timeout_seconds") or 600,
+        }
+    )
+    artifacts = []
+    if archive.exists():
+        with tarfile.open(archive, "r:gz") as handle:
+            safe_extract_tar(handle, local_dir)
+        for name in existing_remote_artifacts:
+            path = local_dir / name
+            artifacts.append(
+                {
+                    "name": name,
+                    "path": str(path),
+                    "exists": path.exists(),
+                    "sha256": file_sha256(path) if path.exists() and path.is_file() else None,
+                }
+            )
+    return {
+        "status": "ok" if get_result.get("status") == "completed" else "failed",
+        "backend": backend,
+        "list_result": list_result,
+        "pack_result": pack_result,
+        "get_result": get_result,
+        "remote_paths": remote_paths,
+        "archive_path": str(archive),
+        "artifacts": artifacts,
+    }
+
+
+def transfer_collect_task_artifacts_with_hash(arguments: JsonDict) -> JsonDict:
+    backend = str(arguments.get("backend") or "remote").lower()
+    source_dir = str(arguments["source_dir"])
+    local_dir = Path(str(arguments["local_dir"])).resolve()
+    manifest_path = Path(
+        str(arguments.get("manifest_path") or local_dir / "artifact_manifest.json")
+    ).resolve()
+    collected = remote_collect_vasp_artifacts(
+        {
+            "backend": backend,
+            "target": arguments.get("target"),
+            "remote_workdir": source_dir,
+            "local_dir": str(local_dir),
+            "artifact_names": arguments.get("artifact_names") or [],
+            "timeout_seconds": arguments.get("timeout_seconds") or 600,
+        }
+    )
+    artifacts = []
+    for item in collected.get("artifacts", []):
+        path = Path(str(item["path"]))
+        if path.exists() and path.is_file():
+            artifacts.append(
+                {
+                    "name": item["name"],
+                    "path": str(path),
+                    "size": path.stat().st_size,
+                    "sha256": file_sha256(path),
+                }
+            )
+    manifest = {
+        "backend": backend,
+        "source_dir": source_dir,
+        "local_dir": str(local_dir),
+        "artifacts": artifacts,
+    }
+    manifest_path.parent.mkdir(parents=True, exist_ok=True)
+    manifest_path.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+    return {
+        "status": "ok",
+        "manifest_path": str(manifest_path),
+        "artifacts": artifacts,
+        "collect_result": collected,
+    }
+
+
 def vaspkit_vtst_profile() -> JsonDict:
     wsl_registry = wsl_command_registry()
     audit_text = read_audit_text("cluster-yzw-audit.txt", max_chars=30000)
@@ -1758,6 +2203,101 @@ def vtst_run_script(arguments: JsonDict) -> JsonDict:
     )
 
 
+def vaspkit_generate_kpoints(arguments: JsonDict) -> JsonDict:
+    workdir = Path(str(arguments["workdir"])).resolve()
+    mode = str(arguments["mode"]).lower().replace("_", "-")
+    mesh = [int(value) for value in arguments.get("mesh") or [1, 1, 1]]
+    line_path = [
+        str(value)
+        for value in arguments.get("line_path")
+        or ["G 0 0 0", "X 0.5 0 0", "M 0.5 0.5 0", "G 0 0 0"]
+    ]
+    if mode in {"gamma", "gamma-only"}:
+        content = "Gamma\n0\nGamma\n1 1 1\n0 0 0\n"
+    elif mode in {"monkhorst", "monkhorst-pack", "mp"}:
+        content = f"Monkhorst-Pack\n0\nMonkhorst-Pack\n{mesh[0]} {mesh[1]} {mesh[2]}\n0 0 0\n"
+    elif mode in {"slab", "slab-2d", "2d"}:
+        content = f"Slab 2D\n0\nGamma\n{mesh[0]} {mesh[1]} 1\n0 0 0\n"
+    elif mode in {"line", "line-mode", "band"}:
+        content = (
+            "\n".join(["Line-mode band path", "20", "Line-mode", "reciprocal", *line_path]) + "\n"
+        )
+    else:
+        raise ValueError(f"unsupported KPOINTS mode: {mode}")
+    path = workdir / "KPOINTS"
+    if bool(arguments.get("write")):
+        workdir.mkdir(parents=True, exist_ok=True)
+        path.write_text(content, encoding="utf-8")
+    return {
+        "status": "ok",
+        "workdir": str(workdir),
+        "mode": mode,
+        "mesh": mesh,
+        "path": str(path),
+        "written": bool(arguments.get("write")),
+        "content": content,
+    }
+
+
+def vaspkit_dos_postprocess(arguments: JsonDict) -> JsonDict:
+    workdir = Path(str(arguments["workdir"])).resolve()
+    summary = parse_vaspkit_doscar(workdir / "DOSCAR")
+    return {
+        "status": "ok" if summary["exists"] else "missing_input",
+        "workdir": str(workdir),
+        "summary": summary,
+        "planned_tools": ["vaspkit DOS menu"],
+    }
+
+
+def vaspkit_band_postprocess(arguments: JsonDict) -> JsonDict:
+    workdir = Path(str(arguments["workdir"])).resolve()
+    summary = parse_vaspkit_eigenval(workdir / "EIGENVAL")
+    procar_exists = (workdir / "PROCAR").exists()
+    return {
+        "status": "ok" if summary["exists"] else "missing_input",
+        "workdir": str(workdir),
+        "summary": summary,
+        "procar_exists": procar_exists,
+        "planned_tools": ["vaspkit band menu"],
+    }
+
+
+def vaspkit_neb_postprocess(arguments: JsonDict) -> JsonDict:
+    workdir = Path(str(arguments["workdir"])).resolve()
+    neb = parse_vtst_neb(workdir)
+    return {
+        "status": "ok" if neb["image_count"] else "missing_input",
+        **neb,
+        "planned_tools": ["nebresults.pl", "nebbarrier.pl", "vaspkit NEB menu"],
+    }
+
+
+def vtst_neb_check(arguments: JsonDict) -> JsonDict:
+    workdir = Path(str(arguments["workdir"])).resolve()
+    neb = parse_vtst_neb(workdir)
+    blockers = []
+    if neb["image_count"] < 3:
+        blockers.append("neb_requires_at_least_three_images")
+    for image in neb["images"]:
+        if not image["has_poscar"]:
+            blockers.append(f"image_{image['image']}_missing_poscar")
+        if not image["has_outcar"]:
+            blockers.append(f"image_{image['image']}_missing_outcar")
+    return {
+        "status": "ok" if not blockers else "needs_attention",
+        "workdir": str(workdir),
+        "blockers": blockers,
+        "details": neb,
+    }
+
+
+def vtst_neb_summarize(arguments: JsonDict) -> JsonDict:
+    workdir = Path(str(arguments["workdir"])).resolve()
+    neb = parse_vtst_neb(workdir)
+    return {"status": "ok" if neb["barrier"] is not None else "missing_input", **neb}
+
+
 def local_tool_registry() -> dict[str, JsonDict]:
     registry: dict[str, JsonDict] = {}
     commands_path = DEFAULT_AUDIT_ROOT / "windows-commands.json"
@@ -1806,6 +2346,10 @@ def python_env_registry() -> dict[str, JsonDict]:
         "md-post": {
             "python": r"D:\ProgramData\PyCharm\python\envs\md-post\Scripts\python.exe",
             "description": "MD post-processing Python environment",
+        },
+        "pyprocar": {
+            "python": r"D:\ProgramData\PyCharm\python\envs\pyprocar\Scripts\python.exe",
+            "description": "Electronic post-processing environment for PyProcar/PyVista/VTK",
         },
     }
 
@@ -1917,6 +2461,122 @@ def local_checksum(*, path: Path, algorithm: str) -> JsonDict:
         "qualification_boundary": "checksum verifies bytes only; not artifact promotion or scientific success",
         "can_promote_to_success": False,
     }
+
+
+def file_sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def safe_extract_tar(archive: tarfile.TarFile, destination: Path) -> None:
+    destination = destination.resolve()
+    for member in archive.getmembers():
+        target = (destination / member.name).resolve()
+        if not str(target).startswith(str(destination)):
+            raise ValueError(f"unsafe tar member path: {member.name}")
+    archive.extractall(destination)
+
+
+def is_dangerous_remote_command(command: str) -> bool:
+    lowered = command.lower()
+    forbidden = [
+        "rm -rf",
+        "scancel",
+        "qdel",
+        "pkill",
+        "killall",
+        "shutdown",
+        "reboot",
+        "mkfs",
+        "dd ",
+    ]
+    return any(token in lowered for token in forbidden)
+
+
+def parse_vaspkit_doscar(path: Path) -> JsonDict:
+    if not path.exists():
+        return {"exists": False, "path": str(path), "point_count": 0, "fermi_energy": None}
+    lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+    header_values = parse_float_values(lines[5]) if len(lines) > 5 else []
+    point_count = int(header_values[2]) if len(header_values) >= 3 else max(0, len(lines) - 6)
+    fermi = header_values[3] if len(header_values) >= 4 else None
+    numeric_rows = [line for line in lines[6:] if len(parse_float_values(line)) >= 2]
+    return {
+        "exists": True,
+        "path": str(path),
+        "point_count": min(point_count, len(numeric_rows)) if point_count else len(numeric_rows),
+        "fermi_energy": fermi,
+    }
+
+
+def parse_vaspkit_eigenval(path: Path) -> JsonDict:
+    if not path.exists():
+        return {"exists": False, "path": str(path), "band_gap": None}
+    lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+    rows = [values for line in lines[6:] if len(values := parse_float_values(line)) >= 3]
+    occupied = [values[1] for values in rows if values[-1] > 0.5]
+    unoccupied = [values[1] for values in rows if values[-1] <= 0.5]
+    band_gap = min(unoccupied) - max(occupied) if occupied and unoccupied else None
+    return {"exists": True, "path": str(path), "row_count": len(rows), "band_gap": band_gap}
+
+
+def parse_vtst_neb(workdir: Path) -> JsonDict:
+    image_dirs = sorted(
+        path for path in workdir.iterdir() if path.is_dir() and re.fullmatch(r"\d{2}", path.name)
+    )
+    neb_path = workdir / "neb.dat"
+    if not neb_path.exists():
+        neb_path = workdir / "NEB.dat"
+    neb_points = []
+    if neb_path.exists():
+        for line in neb_path.read_text(encoding="utf-8", errors="replace").splitlines():
+            values = parse_float_values(line)
+            if len(values) >= 2:
+                neb_points.append({"reaction_coordinate": values[0], "energy": values[1]})
+    energies = [point["energy"] for point in neb_points]
+    barrier = max(energies) - energies[0] if energies else None
+    images = []
+    for image_dir in image_dirs:
+        force = None
+        outcar = image_dir / "OUTCAR"
+        if outcar.exists():
+            force = parse_max_force_from_text(outcar.read_text(encoding="utf-8", errors="replace"))
+        images.append(
+            {
+                "image": image_dir.name,
+                "has_poscar": (image_dir / "POSCAR").exists(),
+                "has_oszicar": (image_dir / "OSZICAR").exists(),
+                "has_outcar": outcar.exists(),
+                "max_force": force,
+            }
+        )
+    return {
+        "workdir": str(workdir),
+        "image_count": len(image_dirs),
+        "images": images,
+        "neb_dat": {"path": str(neb_path), "exists": neb_path.exists(), "points": neb_points},
+        "barrier": barrier,
+    }
+
+
+def parse_max_force_from_text(text: str) -> float | None:
+    max_force = None
+    for line in text.splitlines():
+        values = parse_float_values(line)
+        if len(values) >= 6:
+            fx, fy, fz = values[-3:]
+            norm = (fx * fx + fy * fy + fz * fz) ** 0.5
+            max_force = norm if max_force is None else max(max_force, norm)
+    return max_force
+
+
+def parse_float_values(text: str) -> list[float]:
+    return [
+        float(match) for match in re.findall(r"[+-]?(?:\d+\.\d+|\.\d+|\d+)(?:[Ee][+-]?\d+)?", text)
+    ]
 
 
 def run_backend_command_with_input(

@@ -60,9 +60,267 @@ def tools() -> list[ToolSpec]:
                     "workdir": {"type": "string"},
                     "oszicar": {"type": "string"},
                     "outcar": {"type": "string"},
+                    "vasp_err": {"type": "string"},
+                    "contcar": {"type": "string"},
+                    "runbook": {"type": "string"},
                 }
             ),
             handler=vasp_diagnose_convergence,
+        ),
+        ToolSpec(
+            name="vasp_acceptance_check",
+            description="Run an end-to-end VASP task acceptance check over inputs, outputs, stderr, CONTCAR, and optional runbook text.",
+            input_schema=object_schema(
+                {
+                    "workdir": {"type": "string"},
+                    "task_type": {"type": "string"},
+                    "runbook": {"type": "string"},
+                    "require_contcar": {"type": "boolean"},
+                    "max_err_bytes": {"type": "integer"},
+                },
+                required=["workdir"],
+            ),
+            handler=vasp_acceptance_check,
+        ),
+        ToolSpec(
+            name="vasp_task_family_check",
+            description="Run task-family-specific VASP preflight/acceptance checks for NEB, DOS/band, phonon, AIMD, SOC, charge post, defect, hybrid, elastic/EOS, or restart tasks.",
+            input_schema=object_schema(
+                {
+                    "workdir": {"type": "string"},
+                    "task_family": {"type": "string"},
+                    "mode": {"type": "string"},
+                },
+                required=["workdir", "task_family"],
+            ),
+            handler=vasp_task_family_check,
+        ),
+        ToolSpec(
+            name="vasp_neb_check",
+            description="Check NEB/CI-NEB image directories, endpoint consistency, VTST markers, and force-output availability.",
+            input_schema=object_schema({"workdir": {"type": "string"}}, required=["workdir"]),
+            handler=lambda arguments: vasp_family_result(
+                Path(str(arguments["workdir"])).resolve(), "neb", "acceptance"
+            ),
+        ),
+        ToolSpec(
+            name="vasp_dos_band_check",
+            description="Check DOS/band prerequisites and output artifacts such as DOSCAR, EIGENVAL, PROCAR, and vasprun.xml.",
+            input_schema=object_schema({"workdir": {"type": "string"}}, required=["workdir"]),
+            handler=lambda arguments: vasp_family_result(
+                Path(str(arguments["workdir"])).resolve(), "dos_band", "acceptance"
+            ),
+        ),
+        ToolSpec(
+            name="vasp_phonon_check",
+            description="Check phonon/DFPT/frozen-phonon input and force-constant artifact readiness.",
+            input_schema=object_schema({"workdir": {"type": "string"}}, required=["workdir"]),
+            handler=lambda arguments: vasp_family_result(
+                Path(str(arguments["workdir"])).resolve(), "phonon", "acceptance"
+            ),
+        ),
+        ToolSpec(
+            name="vasp_aimd_check",
+            description="Check AIMD trajectory, ensemble, step-count, and drift-readiness artifacts.",
+            input_schema=object_schema({"workdir": {"type": "string"}}, required=["workdir"]),
+            handler=lambda arguments: vasp_family_result(
+                Path(str(arguments["workdir"])).resolve(), "aimd", "acceptance"
+            ),
+        ),
+        ToolSpec(
+            name="vasp_soc_magnetism_check",
+            description="Check SOC/noncollinear/magnetism INCAR settings and magnetic output markers.",
+            input_schema=object_schema({"workdir": {"type": "string"}}, required=["workdir"]),
+            handler=lambda arguments: vasp_family_result(
+                Path(str(arguments["workdir"])).resolve(), "soc_magnetism", "acceptance"
+            ),
+        ),
+        ToolSpec(
+            name="vasp_charge_post_check",
+            description="Check Bader/ELF/LOCPOT charge-density post-processing artifact readiness.",
+            input_schema=object_schema({"workdir": {"type": "string"}}, required=["workdir"]),
+            handler=lambda arguments: vasp_family_result(
+                Path(str(arguments["workdir"])).resolve(), "charge_post", "acceptance"
+            ),
+        ),
+        ToolSpec(
+            name="vasp_defect_check",
+            description="Check charged-defect VASP artifacts, charge state hints, corrections, and potential alignment inputs.",
+            input_schema=object_schema({"workdir": {"type": "string"}}, required=["workdir"]),
+            handler=lambda arguments: vasp_family_result(
+                Path(str(arguments["workdir"])).resolve(), "defect", "acceptance"
+            ),
+        ),
+        ToolSpec(
+            name="vasp_hybrid_check",
+            description="Check HSE/hybrid/GW/RPA prerequisites and expensive-run restart artifacts.",
+            input_schema=object_schema({"workdir": {"type": "string"}}, required=["workdir"]),
+            handler=lambda arguments: vasp_family_result(
+                Path(str(arguments["workdir"])).resolve(), "hybrid", "acceptance"
+            ),
+        ),
+        ToolSpec(
+            name="vasp_elastic_eos_check",
+            description="Check elastic/stress/EOS series directories and stress/volume output readiness.",
+            input_schema=object_schema({"workdir": {"type": "string"}}, required=["workdir"]),
+            handler=lambda arguments: vasp_family_result(
+                Path(str(arguments["workdir"])).resolve(), "elastic_eos", "acceptance"
+            ),
+        ),
+        ToolSpec(
+            name="vasp_restart_check",
+            description="Check restart/recovery readiness from STOPCAR/WAVECAR/CHGCAR/CONTCAR and prior stderr.",
+            input_schema=object_schema({"workdir": {"type": "string"}}, required=["workdir"]),
+            handler=lambda arguments: vasp_family_result(
+                Path(str(arguments["workdir"])).resolve(), "restart", "acceptance"
+            ),
+        ),
+        ToolSpec(
+            name="vasp_parse_neb",
+            description="Parse NEB image directories, neb.dat energies, image OSZICAR/OUTCAR summaries, barrier, and broken-image gaps.",
+            input_schema=object_schema({"workdir": {"type": "string"}}, required=["workdir"]),
+            handler=lambda arguments: parse_neb_result(Path(str(arguments["workdir"])).resolve()),
+        ),
+        ToolSpec(
+            name="vasp_parse_dos_band",
+            description="Parse lightweight DOSCAR/EIGENVAL/PROCAR summaries: Fermi energy, DOS non-empty, band gap, and PROCAR presence.",
+            input_schema=object_schema({"workdir": {"type": "string"}}, required=["workdir"]),
+            handler=lambda arguments: parse_dos_band_result(
+                Path(str(arguments["workdir"])).resolve()
+            ),
+        ),
+        ToolSpec(
+            name="vasp_parse_aimd",
+            description="Parse XDATCAR and OSZICAR for AIMD step count, temperature/energy drift, and trajectory continuity.",
+            input_schema=object_schema({"workdir": {"type": "string"}}, required=["workdir"]),
+            handler=lambda arguments: parse_aimd_result(Path(str(arguments["workdir"])).resolve()),
+        ),
+        ToolSpec(
+            name="vasp_parse_phonon",
+            description="Parse FORCE_CONSTANTS and phonopy.yaml for force-constant readiness and imaginary modes.",
+            input_schema=object_schema({"workdir": {"type": "string"}}, required=["workdir"]),
+            handler=lambda arguments: parse_phonon_result(
+                Path(str(arguments["workdir"])).resolve()
+            ),
+        ),
+        ToolSpec(
+            name="vasp_parse_elastic_eos",
+            description="Parse elastic/EOS directory series for volume, energy, stress hints, and fitting input rows.",
+            input_schema=object_schema({"workdir": {"type": "string"}}, required=["workdir"]),
+            handler=lambda arguments: parse_elastic_eos_result(
+                Path(str(arguments["workdir"])).resolve()
+            ),
+        ),
+        ToolSpec(
+            name="vasp_validate_incar_profile",
+            description="Validate INCAR settings against method profiles: static, relax, slab, adsorption, neb, dos, band, aimd, soc, or hse.",
+            input_schema=object_schema(
+                {
+                    "workdir": {"type": "string"},
+                    "profile": {"type": "string"},
+                    "runbook": {"type": "string"},
+                },
+                required=["workdir", "profile"],
+            ),
+            handler=vasp_validate_incar_profile,
+        ),
+        ToolSpec(
+            name="vasp_recovery_advice",
+            description="Return concrete recovery/restart recommendations from VASP failure classification and available restart artifacts.",
+            input_schema=object_schema({"workdir": {"type": "string"}}, required=["workdir"]),
+            handler=lambda arguments: vasp_recovery_advice(
+                Path(str(arguments["workdir"])).resolve()
+            ),
+        ),
+        ToolSpec(
+            name="vasp_task_family_matrix",
+            description="Return the VASP task-family matrix: inputs, outputs, parser, acceptance, restart, and postprocess routes.",
+            input_schema=object_schema({"task_family": {"type": "string"}}),
+            handler=vasp_task_family_matrix,
+        ),
+        ToolSpec(
+            name="vasp_input_bundle_compile",
+            description="Compile or preview a VASP input bundle for a task family: INCAR, KPOINTS, POSCAR, POTCAR, runbook, and checks.",
+            input_schema=object_schema(
+                {
+                    "workdir": {"type": "string"},
+                    "task_family": {"type": "string"},
+                    "poscar_path": {"type": "string"},
+                    "potcar_path": {"type": "string"},
+                    "kpoints_strategy": {"type": "string"},
+                    "kpoints": {"type": "array", "items": {"type": "integer"}},
+                    "line_path": {"type": "array", "items": {"type": "string"}},
+                    "incar_overrides": {"type": "object"},
+                    "write": {"type": "boolean"},
+                },
+                required=["workdir", "task_family"],
+            ),
+            handler=vasp_input_bundle_compile,
+        ),
+        ToolSpec(
+            name="vasp_kpoints_plan",
+            description="Render a VASP KPOINTS plan for gamma, Monkhorst, line-mode band path, or slab 2D mesh.",
+            input_schema=object_schema(
+                {
+                    "strategy": {"type": "string"},
+                    "mesh": {"type": "array", "items": {"type": "integer"}},
+                    "shift": {"type": "array", "items": {"type": "number"}},
+                    "line_path": {"type": "array", "items": {"type": "string"}},
+                    "points_per_segment": {"type": "integer"},
+                },
+                required=["strategy"],
+            ),
+            handler=vasp_kpoints_plan,
+        ),
+        ToolSpec(
+            name="vasp_potcar_verify_order",
+            description="Strictly verify POSCAR element order against POTCAR VRHFIN/TITEL entries.",
+            input_schema=object_schema(
+                {
+                    "poscar_path": {"type": "string"},
+                    "potcar_path": {"type": "string"},
+                },
+                required=["poscar_path", "potcar_path"],
+            ),
+            handler=vasp_potcar_verify_order,
+        ),
+        ToolSpec(
+            name="vasp_acceptance_by_family",
+            description="Run family-specific VASP acceptance combining profile, input, output, parser, and postprocess readiness checks.",
+            input_schema=object_schema(
+                {
+                    "workdir": {"type": "string"},
+                    "task_family": {"type": "string"},
+                    "runbook": {"type": "string"},
+                },
+                required=["workdir", "task_family"],
+            ),
+            handler=vasp_acceptance_by_family,
+        ),
+        ToolSpec(
+            name="vasp_postprocess_route",
+            description="Return required and optional postprocess steps for a VASP task family and current artifact set.",
+            input_schema=object_schema(
+                {
+                    "workdir": {"type": "string"},
+                    "task_family": {"type": "string"},
+                },
+                required=["workdir", "task_family"],
+            ),
+            handler=vasp_postprocess_route,
+        ),
+        ToolSpec(
+            name="vasp_restart_plan",
+            description="Generate a concrete VASP restart plan: restart mode, files to copy, INCAR edits, and blocked/missing artifacts.",
+            input_schema=object_schema(
+                {
+                    "workdir": {"type": "string"},
+                    "task_family": {"type": "string"},
+                    "target_workdir": {"type": "string"},
+                },
+                required=["workdir"],
+            ),
+            handler=vasp_restart_plan,
         ),
         ToolSpec(
             name="vasp_remote_version_smoke",
@@ -145,6 +403,230 @@ def vasp_validate_input_set(arguments: JsonDict) -> JsonDict:
     }
 
 
+def vasp_task_family_matrix(arguments: JsonDict) -> JsonDict:
+    requested = optional_string(arguments.get("task_family"))
+    if requested:
+        family = normalize_task_family(requested)
+        if family not in VASP_TASK_FAMILY_MATRIX:
+            raise ValueError(f"unsupported VASP task family: {family}")
+        families = {family: VASP_TASK_FAMILY_MATRIX[family]}
+    else:
+        families = VASP_TASK_FAMILY_MATRIX
+    return {
+        "status": "ok",
+        "family_count": len(families),
+        "families": families,
+    }
+
+
+def vasp_input_bundle_compile(arguments: JsonDict) -> JsonDict:
+    workdir = Path(str(arguments["workdir"])).resolve()
+    family = normalize_task_family(str(arguments["task_family"]))
+    if family not in VASP_TASK_FAMILY_MATRIX:
+        raise ValueError(f"unsupported VASP task family: {family}")
+    profile = normalize_profile(family)
+    matrix = VASP_TASK_FAMILY_MATRIX[family]
+    defaults = dict(INCAR_PROFILE_DEFAULTS.get(profile, {}))
+    defaults.update(
+        {
+            str(key).upper(): str(value)
+            for key, value in (arguments.get("incar_overrides") or {}).items()
+        }
+    )
+    kpoints_strategy = optional_string(arguments.get("kpoints_strategy")) or str(
+        matrix["kpoints_strategy"]
+    )
+    kpoints_plan = vasp_kpoints_plan(
+        {
+            "strategy": kpoints_strategy,
+            "mesh": arguments.get("kpoints") or matrix.get("default_kpoints") or [1, 1, 1],
+            "line_path": arguments.get("line_path") or DEFAULT_BAND_LINE_PATH,
+            "points_per_segment": 20,
+        }
+    )
+    poscar_path = Path(str(arguments.get("poscar_path") or workdir / "POSCAR")).resolve()
+    potcar_path = Path(str(arguments.get("potcar_path") or workdir / "POTCAR")).resolve()
+    runbook_text = (
+        "\n".join(
+            [
+                f"method_profile: {profile}",
+                f"task_family: {family}",
+                "acceptance_tool: vasp_acceptance_by_family",
+                "postprocess_route_tool: vasp_postprocess_route",
+            ]
+        )
+        + "\n"
+    )
+    files = {
+        "INCAR": render_incar(defaults),
+        "KPOINTS": kpoints_plan["content"],
+        "runbook.md": runbook_text,
+    }
+    copied_files = []
+    write = bool(arguments.get("write"))
+    if write:
+        workdir.mkdir(parents=True, exist_ok=True)
+        for name, content in files.items():
+            (workdir / name).write_text(content, encoding="utf-8")
+        for source_path, name in [(poscar_path, "POSCAR"), (potcar_path, "POTCAR")]:
+            if source_path.exists():
+                target_path = workdir / name
+                if source_path.resolve() != target_path.resolve():
+                    target_path.write_bytes(source_path.read_bytes())
+                copied_files.append(name)
+    input_summary = vasp_validate_input_set({"workdir": str(workdir)}) if workdir.exists() else None
+    potcar_summary = (
+        vasp_potcar_verify_order({"poscar_path": str(poscar_path), "potcar_path": str(potcar_path)})
+        if poscar_path.exists() and potcar_path.exists()
+        else None
+    )
+    return {
+        "status": "compiled" if write else "preview",
+        "workdir": str(workdir),
+        "task_family": family,
+        "profile": profile,
+        "required_inputs": matrix["required_inputs"],
+        "expected_outputs": matrix["expected_outputs"],
+        "files": {
+            name: {
+                "path": str(workdir / name),
+                "would_write": not write,
+                "written": write,
+                "content": content,
+            }
+            for name, content in files.items()
+        },
+        "copied_files": copied_files,
+        "source_files": {"POSCAR": str(poscar_path), "POTCAR": str(potcar_path)},
+        "kpoints_plan": kpoints_plan,
+        "potcar_order": potcar_summary,
+        "input_summary": input_summary,
+    }
+
+
+def vasp_kpoints_plan(arguments: JsonDict) -> JsonDict:
+    strategy = str(arguments["strategy"]).strip().lower().replace("_", "-")
+    mesh = [int(value) for value in arguments.get("mesh") or [1, 1, 1]]
+    shift = [float(value) for value in arguments.get("shift") or [0, 0, 0]]
+    if strategy in {"gamma", "gamma-only"}:
+        content = "Gamma\n0\nGamma\n1 1 1\n0 0 0\n"
+        mode = "Gamma"
+    elif strategy in {"monkhorst", "monkhorst-pack", "mp"}:
+        content = f"Monkhorst-Pack\n0\nMonkhorst-Pack\n{mesh[0]} {mesh[1]} {mesh[2]}\n{shift[0]:g} {shift[1]:g} {shift[2]:g}\n"
+        mode = "Monkhorst-Pack"
+    elif strategy in {"slab-2d", "slab", "2d"}:
+        content = f"Slab 2D Gamma centered\n0\nGamma\n{mesh[0]} {mesh[1]} 1\n0 0 0\n"
+        mode = "Slab-2D"
+    elif strategy in {"line", "line-mode", "band"}:
+        line_path = [str(item) for item in arguments.get("line_path") or DEFAULT_BAND_LINE_PATH]
+        points = int(arguments.get("points_per_segment") or 20)
+        content = (
+            "\n".join(["Line-mode band path", str(points), "Line-mode", "reciprocal", *line_path])
+            + "\n"
+        )
+        mode = "Line-mode"
+    else:
+        raise ValueError(f"unsupported KPOINTS strategy: {strategy}")
+    return {
+        "status": "ok",
+        "strategy": strategy,
+        "mode": mode,
+        "mesh": mesh,
+        "content": content,
+    }
+
+
+def vasp_potcar_verify_order(arguments: JsonDict) -> JsonDict:
+    poscar_path = Path(str(arguments["poscar_path"])).resolve()
+    potcar_path = Path(str(arguments["potcar_path"])).resolve()
+    poscar_summary = parse_poscar_summary(poscar_path)
+    if not poscar_summary:
+        return {
+            "status": "invalid",
+            "problems": ["poscar_unparseable"],
+            "poscar_path": str(poscar_path),
+        }
+    potcar_symbols = parse_potcar_symbols(potcar_path)
+    expected = poscar_summary["symbols"]
+    actual = potcar_symbols["symbols"]
+    problems = []
+    if actual != expected:
+        problems.append("potcar_symbol_order_mismatch")
+    if len(actual) != len(expected):
+        problems.append("potcar_entry_count_mismatch")
+    return {
+        "status": "ok" if not problems else "invalid",
+        "poscar_path": str(poscar_path),
+        "potcar_path": str(potcar_path),
+        "poscar_symbols": expected,
+        "potcar_symbols": actual,
+        "problems": problems,
+    }
+
+
+def vasp_acceptance_by_family(arguments: JsonDict) -> JsonDict:
+    workdir = Path(str(arguments["workdir"])).resolve()
+    family = normalize_task_family(str(arguments["task_family"]))
+    family_result = vasp_family_result(workdir, family, "acceptance")
+    parser_result = parse_family_output(family, workdir)
+    postprocess = build_postprocess_route(workdir, family)
+    blockers = list(family_result["blockers"])
+    matrix = VASP_TASK_FAMILY_MATRIX.get(family, {})
+    for output in matrix.get("expected_outputs", []):
+        if not (workdir / output).exists():
+            blockers.append(f"missing_expected_output_{output.lower().replace('.', '_')}")
+    status = "accepted" if not blockers else "rejected"
+    return {
+        "status": status,
+        "workdir": str(workdir),
+        "task_family": family,
+        "family_check": family_result,
+        "parser_result": parser_result,
+        "postprocess_route": postprocess,
+        "blockers": sorted(set(blockers)),
+    }
+
+
+def vasp_postprocess_route(arguments: JsonDict) -> JsonDict:
+    workdir = Path(str(arguments["workdir"])).resolve()
+    family = normalize_task_family(str(arguments["task_family"]))
+    return build_postprocess_route(workdir, family)
+
+
+def vasp_restart_plan(arguments: JsonDict) -> JsonDict:
+    workdir = Path(str(arguments["workdir"])).resolve()
+    target_workdir = optional_string(arguments.get("target_workdir"))
+    family = normalize_task_family(str(arguments.get("task_family") or "restart"))
+    advice = vasp_recovery_advice(workdir)
+    files = {path.name: path for path in workdir.iterdir()} if workdir.exists() else {}
+    copy_files = [
+        name
+        for name in ["CONTCAR", "WAVECAR", "CHGCAR", "POTCAR", "KPOINTS", "INCAR"]
+        if name in files
+    ]
+    incar_edits = []
+    if "CHGCAR" in files:
+        incar_edits.append("set ICHARG = 1 when reusing charge density")
+    if "WAVECAR" in files:
+        incar_edits.append("set ISTART = 1 when reusing wavefunction")
+    if advice["failure_class"] == "electronic_nonconvergence":
+        incar_edits.extend(["increase NELM", "review ALGO/AMIX/BMIX"])
+    if "zbrent_fatal_error" in advice["markers"]:
+        incar_edits.extend(["reduce POTIM", "review IBRION and starting geometry"])
+    return {
+        "status": "ok" if advice["restart_eligible"] else "blocked",
+        "workdir": str(workdir),
+        "target_workdir": target_workdir,
+        "task_family": family,
+        "restart_mode": advice["restart_mode"],
+        "restart_eligible": advice["restart_eligible"],
+        "copy_files": copy_files,
+        "missing_restart_artifacts": advice["missing_restart_artifacts"],
+        "incar_edits": incar_edits,
+        "recommendations": advice["recommendations"],
+    }
+
+
 def vasp_parse_oszicar(arguments: JsonDict) -> JsonDict:
     path = Path(str(arguments["path"])).resolve()
     lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
@@ -181,17 +663,14 @@ def vasp_parse_outcar_summary(arguments: JsonDict) -> JsonDict:
     path = Path(str(arguments["path"])).resolve()
     text = read_bounded(path, int(arguments.get("max_bytes") or 2_000_000))
     lower = text.lower()
-    errors = []
-    for marker in ["zbrent", "eddrmm", "sub-space-matrix", "error", "very serious problems"]:
-        if marker in lower:
-            errors.append(marker)
+    errors = collect_outcar_error_markers(text)
     return {
         "status": "ok",
         "path": str(path),
         "completed": "general timing and accounting informations" in lower
         or "voluntary context switches" in lower,
         "reached_required_accuracy": "reached required accuracy" in lower,
-        "nelm_reached": "nelm" in lower and "reached" in lower,
+        "nelm_reached": detect_nelm_reached(text),
         "error_markers": errors,
         "version_line": first_matching_line(text, "vasp."),
     }
@@ -223,20 +702,44 @@ def vasp_diagnose_convergence(arguments: JsonDict) -> JsonDict:
     outcar_path = Path(
         str(arguments.get("outcar") or (Path(workdir) / "OUTCAR" if workdir else ""))
     )
+    err_path = Path(
+        str(arguments.get("vasp_err") or (Path(workdir) / "vasp.err" if workdir else ""))
+    )
+    contcar_path = Path(
+        str(arguments.get("contcar") or (Path(workdir) / "CONTCAR" if workdir else ""))
+    )
+    runbook_path = Path(
+        str(arguments.get("runbook") or (Path(workdir) / "runbook.md" if workdir else ""))
+    )
     oszicar = vasp_parse_oszicar({"path": str(oszicar_path)}) if oszicar_path.exists() else None
     outcar = (
         vasp_parse_outcar_summary({"path": str(outcar_path), "max_bytes": 2_000_000})
         if outcar_path.exists()
         else None
     )
+    stderr_summary = parse_vasp_stderr(err_path) if err_path.exists() else None
+    contcar_summary = parse_poscar_summary(contcar_path) if contcar_path.exists() else None
+    runbook_summary = parse_runbook_summary(runbook_path) if runbook_path.exists() else None
     failure_class = "unknown"
     action = "inspect OUTCAR/OSZICAR and rerun parser with full files"
-    if outcar and outcar["reached_required_accuracy"]:
-        failure_class = "converged"
-        action = "collect final artifacts and run qualification gates"
+    if stderr_summary and stderr_summary["markers"]:
+        failure_class = "stderr_runtime_error"
+        action = "inspect vasp.err/stdout before restarting or accepting outputs"
     elif outcar and outcar["error_markers"]:
         failure_class = "runtime_error_marker"
         action = "open repair branch and inspect OUTCAR error markers"
+    elif outcar and outcar["nelm_reached"]:
+        failure_class = "electronic_nonconvergence"
+        action = "inspect NELM/ALGO/MIXING/EDIFF settings and restart policy"
+    elif outcar and outcar["reached_required_accuracy"] and outcar["completed"]:
+        failure_class = "converged"
+        action = "collect final artifacts and run acceptance check"
+        if not contcar_summary:
+            failure_class = "converged_missing_contcar"
+            action = "verify final structure artifact before accepting the run"
+    elif outcar and outcar["completed"]:
+        failure_class = "completed_without_required_accuracy"
+        action = "inspect convergence criteria and final ionic/electronic state"
     elif oszicar and oszicar["ionic_step_count"] > 0:
         failure_class = "partial_progress"
         action = "check NELM/EDIFF/geometry settings before restart"
@@ -249,7 +752,1482 @@ def vasp_diagnose_convergence(arguments: JsonDict) -> JsonDict:
         "suggested_next_action": action,
         "oszicar_summary": oszicar,
         "outcar_summary": outcar,
+        "stderr_summary": stderr_summary,
+        "contcar_summary": contcar_summary,
+        "runbook_summary": runbook_summary,
     }
+
+
+def vasp_acceptance_check(arguments: JsonDict) -> JsonDict:
+    workdir = Path(str(arguments["workdir"])).resolve()
+    require_contcar = bool(arguments.get("require_contcar", True))
+    task_type = optional_string(arguments.get("task_type"))
+    input_summary = vasp_validate_input_set({"workdir": str(workdir)})
+    diagnosis = vasp_diagnose_convergence(
+        {"workdir": str(workdir), "runbook": arguments.get("runbook")}
+    )
+    profile_summary = (
+        vasp_validate_incar_profile(
+            {
+                "workdir": str(workdir),
+                "profile": task_type,
+                "runbook": arguments.get("runbook"),
+            }
+        )
+        if task_type and normalize_profile(task_type) in INCAR_PROFILES
+        else None
+    )
+    required_outputs = ["OUTCAR", "OSZICAR"]
+    if require_contcar:
+        required_outputs.append("CONTCAR")
+    missing_outputs = [name for name in required_outputs if not (workdir / name).exists()]
+    checks = {
+        "input_set_valid": input_summary["status"] == "ok",
+        "required_outputs_present": not missing_outputs,
+        "stderr_clean": not (diagnosis.get("stderr_summary") or {}).get("markers"),
+        "outcar_completed": bool((diagnosis.get("outcar_summary") or {}).get("completed")),
+        "required_accuracy": bool(
+            (diagnosis.get("outcar_summary") or {}).get("reached_required_accuracy")
+        ),
+        "no_outcar_errors": not (diagnosis.get("outcar_summary") or {}).get("error_markers"),
+        "no_nelm_reached": not (diagnosis.get("outcar_summary") or {}).get("nelm_reached"),
+        "contcar_parseable": bool(diagnosis.get("contcar_summary")) if require_contcar else True,
+        "method_profile_valid": profile_summary["status"] == "ok" if profile_summary else True,
+    }
+    if diagnosis.get("runbook_summary"):
+        checks["runbook_mentions_task_type"] = (
+            not arguments.get("task_type")
+            or str(arguments["task_type"]).lower() in diagnosis["runbook_summary"]["lower_text"]
+        )
+    blockers = [name for name, passed in checks.items() if not passed]
+    status = (
+        "accepted" if not blockers and diagnosis["failure_class"] == "converged" else "rejected"
+    )
+    return {
+        "status": status,
+        "workdir": str(workdir),
+        "task_type": optional_string(arguments.get("task_type")),
+        "checks": checks,
+        "blockers": blockers,
+        "missing_outputs": missing_outputs,
+        "failure_class": diagnosis["failure_class"],
+        "input_summary": input_summary,
+        "profile_summary": profile_summary,
+        "diagnosis": diagnosis,
+    }
+
+
+def vasp_task_family_check(arguments: JsonDict) -> JsonDict:
+    workdir = Path(str(arguments["workdir"])).resolve()
+    family = str(arguments["task_family"]).strip().lower().replace("-", "_")
+    mode = optional_string(arguments.get("mode")) or "acceptance"
+    return vasp_family_result(workdir, family, mode)
+
+
+def vasp_family_result(workdir: Path, family: str, mode: str) -> JsonDict:
+    family = normalize_task_family(family)
+    if family not in TASK_FAMILY_CHECKS:
+        raise ValueError(f"unsupported VASP task family: {family}")
+    input_summary = vasp_validate_input_set({"workdir": str(workdir)})
+    diagnosis = vasp_diagnose_convergence({"workdir": str(workdir)})
+    incar = parse_incar(workdir / "INCAR")
+    files = {path.name: path for path in workdir.iterdir()} if workdir.exists() else {}
+    result = TASK_FAMILY_CHECKS[family](workdir, incar, files, diagnosis, mode)
+    profile = normalize_profile(family)
+    profile_summary = (
+        vasp_validate_incar_profile({"workdir": str(workdir), "profile": profile})
+        if profile in INCAR_PROFILES
+        else None
+    )
+    common_blockers = []
+    if input_summary["status"] != "ok":
+        common_blockers.append("input_set_invalid")
+    if (diagnosis.get("stderr_summary") or {}).get("markers"):
+        common_blockers.append("stderr_has_error_markers")
+    if profile_summary and profile_summary["status"] != "ok":
+        common_blockers.append("method_profile_invalid")
+    blockers = [*common_blockers, *result["blockers"]]
+    status = "ok" if not blockers else "needs_attention"
+    return {
+        "status": status,
+        "workdir": str(workdir),
+        "task_family": family,
+        "mode": mode,
+        "blockers": blockers,
+        "warnings": result["warnings"],
+        "details": result["details"],
+        "input_summary": input_summary,
+        "profile_summary": profile_summary,
+        "diagnosis_failure_class": diagnosis["failure_class"],
+    }
+
+
+def normalize_task_family(family: str) -> str:
+    aliases = {
+        "band": "dos_band",
+        "dos": "dos_band",
+        "dosband": "dos_band",
+        "ci_neb": "neb",
+        "cineb": "neb",
+        "md": "aimd",
+        "molecular_dynamics": "aimd",
+        "soc": "soc_magnetism",
+        "magnetism": "soc_magnetism",
+        "charge": "charge_post",
+        "bader": "charge_post",
+        "elf": "charge_post",
+        "locpot": "charge_post",
+        "eos": "elastic_eos",
+        "elastic": "elastic_eos",
+        "hse": "hybrid",
+        "gw": "hybrid",
+        "rpa": "hybrid",
+    }
+    return aliases.get(family, family)
+
+
+def parse_incar(path: Path) -> dict[str, str]:
+    if not path.exists():
+        return {}
+    settings = {}
+    for raw_line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+        line = raw_line.split("#", 1)[0].split("!", 1)[0].strip()
+        if "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        settings[key.strip().upper()] = value.strip()
+    return settings
+
+
+def check_neb(
+    workdir: Path, incar: dict[str, str], _files: dict[str, Path], _diagnosis: JsonDict, _mode: str
+) -> JsonDict:
+    image_dirs = sorted(
+        path for path in workdir.iterdir() if path.is_dir() and re.fullmatch(r"\d{2}", path.name)
+    )
+    blockers = []
+    warnings = []
+    if len(image_dirs) < 3:
+        blockers.append("neb_requires_endpoint_and_image_directories")
+    if "IMAGES" not in incar:
+        blockers.append("incar_missing_images")
+    if not any((workdir / name).exists() for name in ["neb.dat", "NEB.dat"]):
+        warnings.append("neb_dat_missing")
+    missing_poscar = [path.name for path in image_dirs if not (path / "POSCAR").exists()]
+    if missing_poscar:
+        blockers.append("neb_image_missing_poscar")
+    outcar_ready = [path.name for path in image_dirs if (path / "OUTCAR").exists()]
+    return {
+        "blockers": blockers,
+        "warnings": warnings,
+        "details": {
+            "image_dirs": [path.name for path in image_dirs],
+            "outcar_ready_images": outcar_ready,
+            "missing_poscar_images": missing_poscar,
+            "ibrion": incar.get("IBRION"),
+            "images": incar.get("IMAGES"),
+            "lclimb": incar.get("LCLIMB"),
+        },
+    }
+
+
+def check_dos_band(
+    workdir: Path, incar: dict[str, str], files: dict[str, Path], _diagnosis: JsonDict, _mode: str
+) -> JsonDict:
+    blockers = []
+    warnings = []
+    if "KPOINTS" not in files:
+        blockers.append("missing_kpoints")
+    if not any(name in files for name in ["DOSCAR", "EIGENVAL", "vasprun.xml"]):
+        blockers.append("missing_dos_band_outputs")
+    if incar.get("ICHARG") not in {"11", "11 # non-self-consistent"} and "CHGCAR" not in files:
+        warnings.append("static_chgcar_prerequisite_not_seen")
+    return {
+        "blockers": blockers,
+        "warnings": warnings,
+        "details": {
+            "outputs": existing_names(files, ["DOSCAR", "EIGENVAL", "PROCAR", "vasprun.xml"]),
+            "icharg": incar.get("ICHARG"),
+            "lorbit": incar.get("LORBIT"),
+            "nedos": incar.get("NEDOS"),
+        },
+    }
+
+
+def check_phonon(
+    workdir: Path, incar: dict[str, str], files: dict[str, Path], _diagnosis: JsonDict, _mode: str
+) -> JsonDict:
+    blockers = []
+    warnings = []
+    ibrion = incar.get("IBRION")
+    if ibrion not in {"5", "6", "7", "8"} and "phonopy_disp.yaml" not in files:
+        blockers.append("phonon_requires_dfpt_or_displacement_metadata")
+    if not any(
+        name in files
+        for name in ["FORCE_CONSTANTS", "force_constants.hdf5", "vasprun.xml", "OUTCAR"]
+    ):
+        blockers.append("missing_phonon_force_artifact")
+    if "NFREE" not in incar and ibrion in {"5", "6"}:
+        warnings.append("nfree_not_explicit")
+    return {
+        "blockers": blockers,
+        "warnings": warnings,
+        "details": {
+            "ibrion": ibrion,
+            "nfree": incar.get("NFREE"),
+            "artifacts": existing_names(
+                files,
+                ["FORCE_CONSTANTS", "force_constants.hdf5", "phonopy_disp.yaml", "vasprun.xml"],
+            ),
+        },
+    }
+
+
+def check_aimd(
+    _workdir: Path, incar: dict[str, str], files: dict[str, Path], _diagnosis: JsonDict, _mode: str
+) -> JsonDict:
+    blockers = []
+    warnings = []
+    if not incar.get("NSW") or int_or_none(incar.get("NSW")) in {None, 0}:
+        blockers.append("aimd_requires_positive_nsw")
+    if "POTIM" not in incar:
+        blockers.append("aimd_missing_potim")
+    if "TEBEG" not in incar:
+        warnings.append("tebeg_not_explicit")
+    if not any(name in files for name in ["XDATCAR", "vasprun.xml", "OSZICAR"]):
+        blockers.append("missing_aimd_trajectory_or_energy_output")
+    return {
+        "blockers": blockers,
+        "warnings": warnings,
+        "details": {
+            "nsw": incar.get("NSW"),
+            "potim": incar.get("POTIM"),
+            "tebeg": incar.get("TEBEG"),
+            "teend": incar.get("TEEND"),
+            "smass": incar.get("SMASS"),
+            "outputs": existing_names(files, ["XDATCAR", "OSZICAR", "vasprun.xml"]),
+        },
+    }
+
+
+def check_soc_magnetism(
+    _workdir: Path, incar: dict[str, str], files: dict[str, Path], _diagnosis: JsonDict, _mode: str
+) -> JsonDict:
+    blockers = []
+    warnings = []
+    if truthy(incar.get("LSORBIT")) and "SAXIS" not in incar:
+        warnings.append("soc_saxis_not_explicit")
+    if truthy(incar.get("LNONCOLLINEAR")) and "MAGMOM" not in incar:
+        blockers.append("noncollinear_missing_magmom")
+    if (
+        not truthy(incar.get("LSORBIT"))
+        and not truthy(incar.get("LNONCOLLINEAR"))
+        and "MAGMOM" not in incar
+    ):
+        blockers.append("magnetism_settings_not_detected")
+    if not any(name in files for name in ["OUTCAR", "vasprun.xml"]):
+        blockers.append("missing_magnetic_output")
+    return {
+        "blockers": blockers,
+        "warnings": warnings,
+        "details": {
+            "lsorbit": incar.get("LSORBIT"),
+            "lnoncollinear": incar.get("LNONCOLLINEAR"),
+            "saxis": incar.get("SAXIS"),
+            "magmom_present": "MAGMOM" in incar,
+        },
+    }
+
+
+def check_charge_post(
+    _workdir: Path, incar: dict[str, str], files: dict[str, Path], _diagnosis: JsonDict, _mode: str
+) -> JsonDict:
+    blockers = []
+    warnings = []
+    if not any(name in files for name in ["CHGCAR", "AECCAR0", "AECCAR2", "ELFCAR", "LOCPOT"]):
+        blockers.append("missing_charge_density_artifact")
+    if "CHGCAR" in files and not {"AECCAR0", "AECCAR2"}.issubset(files):
+        warnings.append("bader_all_electron_pair_missing")
+    if not truthy(incar.get("LAECHG")) and not truthy(incar.get("LELF")) and "LVTOT" not in incar:
+        warnings.append("charge_post_incar_flags_not_explicit")
+    return {
+        "blockers": blockers,
+        "warnings": warnings,
+        "details": {
+            "artifacts": existing_names(
+                files, ["CHGCAR", "AECCAR0", "AECCAR2", "ELFCAR", "LOCPOT"]
+            ),
+            "laechg": incar.get("LAECHG"),
+            "lelf": incar.get("LELF"),
+            "lvtot": incar.get("LVTOT"),
+        },
+    }
+
+
+def check_defect(
+    workdir: Path, incar: dict[str, str], files: dict[str, Path], _diagnosis: JsonDict, _mode: str
+) -> JsonDict:
+    blockers = []
+    warnings = []
+    metadata = existing_names(
+        files, ["defect.json", "defect.yaml", "correction.json", "vasprun.xml", "LOCPOT"]
+    )
+    if not metadata:
+        blockers.append("missing_defect_metadata_or_alignment_artifacts")
+    if "NELECT" not in incar:
+        warnings.append("charge_state_nelect_not_explicit")
+    if not any(path.name.startswith("charge_") for path in workdir.iterdir() if path.is_dir()):
+        warnings.append("charge_state_directory_pattern_not_seen")
+    return {
+        "blockers": blockers,
+        "warnings": warnings,
+        "details": {"metadata": metadata, "nelect": incar.get("NELECT")},
+    }
+
+
+def check_hybrid(
+    _workdir: Path, incar: dict[str, str], files: dict[str, Path], _diagnosis: JsonDict, _mode: str
+) -> JsonDict:
+    blockers = []
+    warnings = []
+    if not truthy(incar.get("LHFCALC")) and not any(
+        key in incar for key in ["ALGO", "HFSCREEN", "AEXX"]
+    ):
+        blockers.append("hybrid_or_many_body_settings_not_detected")
+    if "WAVECAR" not in files and "CHGCAR" not in files:
+        warnings.append("expensive_run_restart_artifacts_not_seen")
+    if "KPOINTS" not in files:
+        blockers.append("missing_kpoints")
+    return {
+        "blockers": blockers,
+        "warnings": warnings,
+        "details": {
+            "lhfcalc": incar.get("LHFCALC"),
+            "hfscreen": incar.get("HFSCREEN"),
+            "aexx": incar.get("AEXX"),
+            "algo": incar.get("ALGO"),
+            "restart_artifacts": existing_names(files, ["WAVECAR", "CHGCAR"]),
+        },
+    }
+
+
+def check_elastic_eos(
+    workdir: Path, incar: dict[str, str], files: dict[str, Path], _diagnosis: JsonDict, _mode: str
+) -> JsonDict:
+    series_dirs = [
+        path.name
+        for path in workdir.iterdir()
+        if path.is_dir() and re.search(r"(strain|vol|eos|scale)", path.name, re.I)
+    ]
+    blockers = []
+    warnings = []
+    if len(series_dirs) < 2 and "OUTCAR" not in files:
+        blockers.append("elastic_eos_requires_series_or_outcar")
+    if "ISIF" not in incar:
+        warnings.append("isif_not_explicit")
+    if not any(name in files for name in ["OUTCAR", "vasprun.xml", "eos.json", "elastic.json"]):
+        blockers.append("missing_stress_or_fit_output")
+    return {
+        "blockers": blockers,
+        "warnings": warnings,
+        "details": {
+            "series_dirs": series_dirs,
+            "isif": incar.get("ISIF"),
+            "outputs": existing_names(files, ["OUTCAR", "vasprun.xml", "eos.json", "elastic.json"]),
+        },
+    }
+
+
+def check_restart(
+    _workdir: Path, _incar: dict[str, str], files: dict[str, Path], diagnosis: JsonDict, _mode: str
+) -> JsonDict:
+    blockers = []
+    warnings = []
+    if "CONTCAR" not in files:
+        blockers.append("restart_missing_contcar")
+    if "WAVECAR" not in files and "CHGCAR" not in files:
+        warnings.append("restart_wave_or_charge_artifacts_not_seen")
+    if (diagnosis.get("stderr_summary") or {}).get("markers"):
+        blockers.append("previous_run_has_stderr_errors")
+    return {
+        "blockers": blockers,
+        "warnings": warnings,
+        "details": {
+            "artifacts": existing_names(
+                files, ["STOPCAR", "WAVECAR", "CHGCAR", "CONTCAR", "OSZICAR", "OUTCAR"]
+            )
+        },
+    }
+
+
+def check_static(
+    _workdir: Path, incar: dict[str, str], files: dict[str, Path], diagnosis: JsonDict, _mode: str
+) -> JsonDict:
+    blockers = []
+    warnings = []
+    if int_or_none(incar.get("NSW")) not in {0, None}:
+        blockers.append("static_requires_nsw_zero")
+    if "OSZICAR" not in files:
+        blockers.append("missing_oszicar")
+    if "OUTCAR" not in files and "vasprun.xml" not in files:
+        blockers.append("missing_static_output")
+    if diagnosis.get("failure_class") not in {
+        "converged",
+        "not_enough_output",
+        "converged_missing_contcar",
+    }:
+        warnings.append("static_diagnosis_not_clean")
+    return {
+        "blockers": blockers,
+        "warnings": warnings,
+        "details": {
+            "outputs": existing_names(
+                files, ["OUTCAR", "OSZICAR", "vasprun.xml", "CHGCAR", "WAVECAR"]
+            )
+        },
+    }
+
+
+def check_relax(
+    _workdir: Path, incar: dict[str, str], files: dict[str, Path], diagnosis: JsonDict, _mode: str
+) -> JsonDict:
+    blockers = []
+    warnings = []
+    if int_or_none(incar.get("NSW")) in {None, 0}:
+        blockers.append("relax_requires_ionic_steps")
+    if "CONTCAR" not in files:
+        blockers.append("missing_contcar")
+    if "OSZICAR" not in files:
+        blockers.append("missing_oszicar")
+    if diagnosis.get("failure_class") not in {"converged", "not_enough_output"}:
+        warnings.append("relax_diagnosis_not_clean")
+    return {
+        "blockers": blockers,
+        "warnings": warnings,
+        "details": {
+            "outputs": existing_names(files, ["CONTCAR", "OUTCAR", "OSZICAR", "vasprun.xml"])
+        },
+    }
+
+
+def check_slab(
+    workdir: Path, incar: dict[str, str], files: dict[str, Path], diagnosis: JsonDict, mode: str
+) -> JsonDict:
+    result = check_relax(workdir, incar, files, diagnosis, mode)
+    if "POSCAR" in files:
+        summary = parse_poscar_summary(files["POSCAR"])
+        if summary and summary.get("coordinate_mode") and len(summary.get("counts", [])) > 0:
+            result["details"]["poscar_atom_count"] = summary["atom_count"]
+    if "LDIPOL" not in incar:
+        result["warnings"].append("slab_ldipol_not_explicit")
+    return result
+
+
+def check_adsorption(
+    workdir: Path, incar: dict[str, str], files: dict[str, Path], diagnosis: JsonDict, mode: str
+) -> JsonDict:
+    result = check_slab(workdir, incar, files, diagnosis, mode)
+    runbook = (
+        parse_runbook_summary(workdir / "runbook.md") if (workdir / "runbook.md").exists() else {}
+    )
+    if runbook and not runbook.get("mentions_adsorption"):
+        result["warnings"].append("runbook_does_not_mention_adsorption")
+    return result
+
+
+TASK_FAMILY_CHECKS = {
+    "static": check_static,
+    "relax": check_relax,
+    "slab": check_slab,
+    "adsorption": check_adsorption,
+    "neb": check_neb,
+    "dos_band": check_dos_band,
+    "phonon": check_phonon,
+    "aimd": check_aimd,
+    "soc_magnetism": check_soc_magnetism,
+    "charge_post": check_charge_post,
+    "defect": check_defect,
+    "hybrid": check_hybrid,
+    "elastic_eos": check_elastic_eos,
+    "restart": check_restart,
+}
+
+
+def existing_names(files: dict[str, Path], names: list[str]) -> list[str]:
+    return [name for name in names if name in files]
+
+
+def truthy(value: str | None) -> bool:
+    if value is None:
+        return False
+    return value.strip().strip(".").upper() in {"T", "TRUE", "1", "YES"}
+
+
+def int_or_none(value: str | None) -> int | None:
+    if value is None:
+        return None
+    try:
+        return int(float(value.split()[0]))
+    except (ValueError, IndexError):
+        return None
+
+
+def parse_neb_result(workdir: Path) -> JsonDict:
+    image_dirs = sorted(
+        path for path in workdir.iterdir() if path.is_dir() and re.fullmatch(r"\d{2}", path.name)
+    )
+    neb_dat = workdir / "neb.dat"
+    if not neb_dat.exists():
+        neb_dat = workdir / "NEB.dat"
+    neb_points = parse_neb_dat(neb_dat) if neb_dat.exists() else []
+    images = []
+    broken_images = []
+    image_break_reasons: dict[str, list[str]] = {}
+    for image_dir in image_dirs:
+        oszicar = (
+            vasp_parse_oszicar({"path": str(image_dir / "OSZICAR")})
+            if (image_dir / "OSZICAR").exists()
+            else None
+        )
+        outcar_text = (
+            read_bounded(image_dir / "OUTCAR", 2_000_000) if (image_dir / "OUTCAR").exists() else ""
+        )
+        max_force = parse_max_force(outcar_text) if outcar_text else None
+        outcar_summary = (
+            vasp_parse_outcar_summary({"path": str(image_dir / "OUTCAR"), "max_bytes": 2_000_000})
+            if (image_dir / "OUTCAR").exists()
+            else None
+        )
+        reasons = []
+        if not (image_dir / "POSCAR").exists():
+            reasons.append("missing_poscar")
+        if not oszicar:
+            reasons.append("missing_oszicar")
+        if not (image_dir / "OUTCAR").exists():
+            reasons.append("missing_outcar")
+        if not oszicar or oszicar.get("last_free_energy") is None:
+            reasons.append("missing_energy")
+        if max_force is None:
+            reasons.append("missing_max_force")
+        if reasons:
+            broken_images.append(image_dir.name)
+            image_break_reasons[image_dir.name] = reasons
+        images.append(
+            {
+                "image": image_dir.name,
+                "has_poscar": (image_dir / "POSCAR").exists(),
+                "has_oszicar": (image_dir / "OSZICAR").exists(),
+                "has_outcar": (image_dir / "OUTCAR").exists(),
+                "last_energy": oszicar["last_free_energy"] if oszicar else None,
+                "max_force": max_force,
+                "outcar_summary": outcar_summary,
+            }
+        )
+    energies = [point["energy"] for point in neb_points if point.get("energy") is not None]
+    barrier = max(energies) - energies[0] if energies else None
+    return {
+        "status": "ok",
+        "workdir": str(workdir),
+        "image_count": len(image_dirs),
+        "images": images,
+        "neb_dat": {"path": str(neb_dat), "exists": neb_dat.exists(), "points": neb_points},
+        "barrier": barrier,
+        "broken_images": broken_images,
+        "image_break_reasons": image_break_reasons,
+    }
+
+
+def parse_neb_dat(path: Path) -> list[JsonDict]:
+    points = []
+    for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+        values = parse_floats(line)
+        if len(values) >= 2:
+            points.append(
+                {"reaction_coordinate": values[0], "energy": values[1], "raw": line.strip()}
+            )
+    return points
+
+
+def parse_max_force(text: str) -> float | None:
+    max_force = None
+    for line in text.splitlines():
+        values = parse_floats(line)
+        if len(values) >= 6:
+            fx, fy, fz = values[-3:]
+            norm = (fx * fx + fy * fy + fz * fz) ** 0.5
+            max_force = norm if max_force is None else max(max_force, norm)
+    return max_force
+
+
+def parse_dos_band_result(workdir: Path) -> JsonDict:
+    doscar = parse_doscar(workdir / "DOSCAR") if (workdir / "DOSCAR").exists() else None
+    eigenval = parse_eigenval(workdir / "EIGENVAL") if (workdir / "EIGENVAL").exists() else None
+    procar_path = workdir / "PROCAR"
+    procar = parse_procar_summary(procar_path) if procar_path.exists() else None
+    return {
+        "status": "ok",
+        "workdir": str(workdir),
+        "fermi_energy": doscar.get("fermi_energy") if doscar else None,
+        "dos_nonempty": bool(doscar and doscar["point_count"] > 0),
+        "band_gap": eigenval.get("band_gap") if eigenval else None,
+        "fundamental_band_gap": eigenval.get("fundamental_band_gap") if eigenval else None,
+        "spin_band_gaps": eigenval.get("spin_band_gaps") if eigenval else None,
+        "spin_channels": eigenval.get("spin_channels") if eigenval else None,
+        "vbm": eigenval.get("vbm") if eigenval else None,
+        "cbm": eigenval.get("cbm") if eigenval else None,
+        "kpoint_count": eigenval.get("kpoint_count") if eigenval else None,
+        "band_count": eigenval.get("band_count") if eigenval else None,
+        "procar_present": procar_path.exists() and procar_path.stat().st_size > 0,
+        "procar_summary": procar,
+        "sources": {
+            "DOSCAR": str(workdir / "DOSCAR") if (workdir / "DOSCAR").exists() else None,
+            "EIGENVAL": str(workdir / "EIGENVAL") if (workdir / "EIGENVAL").exists() else None,
+            "PROCAR": str(procar_path) if procar_path.exists() else None,
+        },
+    }
+
+
+def parse_doscar(path: Path) -> JsonDict:
+    lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+    header_values = parse_floats(lines[5]) if len(lines) > 5 else []
+    point_count = int(header_values[2]) if len(header_values) >= 3 else max(0, len(lines) - 6)
+    fermi_energy = header_values[3] if len(header_values) >= 4 else None
+    numeric_points = [parse_floats(line) for line in lines[6:] if len(parse_floats(line)) >= 2]
+    return {
+        "path": str(path),
+        "point_count": min(point_count, len(numeric_points))
+        if point_count
+        else len(numeric_points),
+        "fermi_energy": fermi_energy,
+    }
+
+
+def parse_eigenval(path: Path) -> JsonDict:
+    lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+    counts = parse_floats(lines[5]) if len(lines) > 5 else []
+    electron_count = int(counts[0]) if len(counts) >= 3 else None
+    kpoint_count = int(counts[1]) if len(counts) >= 3 else None
+    band_count = int(counts[2]) if len(counts) >= 3 else None
+    band_rows: list[list[float]] = []
+    if kpoint_count and band_count:
+        cursor = 6
+        for _ in range(kpoint_count):
+            while cursor < len(lines) and not parse_floats(lines[cursor]):
+                cursor += 1
+            cursor += 1
+            for _ in range(band_count):
+                if cursor >= len(lines):
+                    break
+                values = parse_floats(lines[cursor])
+                cursor += 1
+                if len(values) >= 3:
+                    band_rows.append(values)
+    else:
+        band_rows = [values for line in lines[6:] if len(values := parse_floats(line)) >= 3]
+    spin_channels = 2 if any(len(values) >= 5 for values in band_rows) else 1
+    channels = ["up", "down"] if spin_channels == 2 else ["total"]
+    occupied_by_spin: dict[str, list[float]] = {channel: [] for channel in channels}
+    unoccupied_by_spin: dict[str, list[float]] = {channel: [] for channel in channels}
+    for values in band_rows:
+        if spin_channels == 2 and len(values) >= 5:
+            row = {"up": (values[1], values[3]), "down": (values[2], values[4])}
+        else:
+            row = {"total": (values[1], values[2])}
+        for channel, (energy, occupancy) in row.items():
+            if occupancy > 0.5:
+                occupied_by_spin[channel].append(energy)
+            else:
+                unoccupied_by_spin[channel].append(energy)
+    spin_edges = {
+        channel: {
+            "vbm": max(occupied) if occupied else None,
+            "cbm": min(unoccupied) if unoccupied else None,
+        }
+        for channel in channels
+        for occupied, unoccupied in [(occupied_by_spin[channel], unoccupied_by_spin[channel])]
+    }
+    spin_band_gaps = {
+        channel: edges["cbm"] - edges["vbm"]
+        for channel, edges in spin_edges.items()
+        if edges["vbm"] is not None and edges["cbm"] is not None
+    }
+    occupied_all = [energy for values in occupied_by_spin.values() for energy in values]
+    unoccupied_all = [energy for values in unoccupied_by_spin.values() for energy in values]
+    vbm = max(occupied_all) if occupied_all else None
+    cbm = min(unoccupied_all) if unoccupied_all else None
+    fundamental_band_gap = cbm - vbm if vbm is not None and cbm is not None else None
+    band_gap = min(spin_band_gaps.values()) if spin_band_gaps else fundamental_band_gap
+    return {
+        "path": str(path),
+        "electron_count": electron_count,
+        "kpoint_count": kpoint_count,
+        "band_count": band_count,
+        "vbm": vbm,
+        "cbm": cbm,
+        "band_gap": band_gap,
+        "fundamental_band_gap": fundamental_band_gap,
+        "spin_channels": spin_channels,
+        "spin_edges": spin_edges,
+        "spin_band_gaps": spin_band_gaps,
+    }
+
+
+def parse_procar_summary(path: Path) -> JsonDict:
+    text = read_bounded(path, 2_000_000)
+    header = re.search(
+        r"#\s*of\s*k-points:\s*(\d+).*?#\s*of\s*bands:\s*(\d+).*?#\s*of\s*ions:\s*(\d+)",
+        text,
+        flags=re.I | re.S,
+    )
+    projection_rows = [
+        line
+        for line in text.splitlines()
+        if line.strip().lower().startswith("tot") and len(parse_floats(line)) >= 2
+    ]
+    return {
+        "path": str(path),
+        "size": path.stat().st_size,
+        "kpoint_count": int(header.group(1)) if header else None,
+        "band_count": int(header.group(2)) if header else None,
+        "ion_count": int(header.group(3)) if header else None,
+        "has_projection_weights": bool(projection_rows),
+        "projection_row_count": len(projection_rows),
+    }
+
+
+def parse_aimd_result(workdir: Path) -> JsonDict:
+    xdatcar_path = workdir / "XDATCAR"
+    oszicar_path = workdir / "OSZICAR"
+    xdat_steps = parse_xdatcar_steps(xdatcar_path) if xdatcar_path.exists() else 0
+    md_steps = parse_oszicar_md(oszicar_path) if oszicar_path.exists() else []
+    temperatures = [step["temperature"] for step in md_steps if step.get("temperature") is not None]
+    energies = [step["energy"] for step in md_steps if step.get("energy") is not None]
+    trajectory_broken = bool(md_steps and xdat_steps and abs(len(md_steps) - xdat_steps) > 1)
+    return {
+        "status": "ok",
+        "workdir": str(workdir),
+        "xdatcar_steps": xdat_steps,
+        "oszicar_steps": len(md_steps),
+        "temperature_first": temperatures[0] if temperatures else None,
+        "temperature_last": temperatures[-1] if temperatures else None,
+        "temperature_drift": temperatures[-1] - temperatures[0] if len(temperatures) >= 2 else None,
+        "energy_first": energies[0] if energies else None,
+        "energy_last": energies[-1] if energies else None,
+        "energy_drift": energies[-1] - energies[0] if len(energies) >= 2 else None,
+        "trajectory_broken": trajectory_broken,
+    }
+
+
+def parse_xdatcar_steps(path: Path) -> int:
+    text = path.read_text(encoding="utf-8", errors="replace")
+    return len(re.findall(r"Direct configuration=", text, flags=re.I))
+
+
+def parse_oszicar_md(path: Path) -> list[JsonDict]:
+    steps = []
+    for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+        if "T=" not in line and "E0=" not in line and "F=" not in line:
+            continue
+        step_match = re.match(r"\s*(\d+)", line)
+        temp_match = re.search(r"\bT=\s*([+-]?\d+(?:\.\d+)?)", line)
+        energy_match = re.search(
+            r"\b(?:E0|F|E)=\s*([+-]?(?:\d+\.\d+|\.\d+|\d+)(?:[Ee][+-]?\d+)?)", line
+        )
+        if step_match or temp_match or energy_match:
+            steps.append(
+                {
+                    "step": int(step_match.group(1)) if step_match else len(steps) + 1,
+                    "temperature": float(temp_match.group(1)) if temp_match else None,
+                    "energy": float(energy_match.group(1)) if energy_match else None,
+                }
+            )
+    return steps
+
+
+def parse_phonon_result(workdir: Path) -> JsonDict:
+    force_constants = workdir / "FORCE_CONSTANTS"
+    phonopy_yaml = workdir / "phonopy.yaml"
+    if not phonopy_yaml.exists():
+        phonopy_yaml = workdir / "band.yaml"
+    frequencies = parse_phonopy_frequencies(phonopy_yaml) if phonopy_yaml.exists() else []
+    imaginary = [value for value in frequencies if value < -1e-6]
+    return {
+        "status": "ok",
+        "workdir": str(workdir),
+        "force_constants_present": force_constants.exists() and force_constants.stat().st_size > 0,
+        "phonopy_yaml": str(phonopy_yaml) if phonopy_yaml.exists() else None,
+        "frequency_count": len(frequencies),
+        "imaginary_mode_count": len(imaginary),
+        "min_frequency": min(frequencies) if frequencies else None,
+        "imaginary_modes": imaginary[:20],
+    }
+
+
+def parse_phonopy_frequencies(path: Path) -> list[float]:
+    frequencies = []
+    for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+        match = re.search(r"frequency:\s*([+-]?(?:\d+\.\d+|\.\d+|\d+)(?:[Ee][+-]?\d+)?)", line)
+        if match:
+            frequencies.append(float(match.group(1)))
+    return frequencies
+
+
+def parse_elastic_eos_result(workdir: Path) -> JsonDict:
+    candidate_dirs = [workdir, *[path for path in workdir.iterdir() if path.is_dir()]]
+    rows = []
+    for directory in sorted(candidate_dirs, key=lambda path: str(path)):
+        outcar = directory / "OUTCAR"
+        if not outcar.exists():
+            continue
+        text = read_bounded(outcar, 2_000_000)
+        rows.append(
+            {
+                "label": directory.name,
+                "path": str(outcar),
+                "volume": parse_last_match_float(
+                    text, r"volume of cell\s*:\s*([+-]?\d+(?:\.\d+)?)"
+                ),
+                "energy": parse_last_match_float(
+                    text,
+                    r"free\s+energy\s+TOTEN\s*=\s*([+-]?(?:\d+\.\d+|\.\d+|\d+)(?:[Ee][+-]?\d+)?)",
+                ),
+                "stress_kb": parse_stress_kb(text),
+            }
+        )
+    return {
+        "status": "ok",
+        "workdir": str(workdir),
+        "row_count": len(rows),
+        "fit_input": [
+            {"label": row["label"], "volume": row["volume"], "energy": row["energy"]}
+            for row in rows
+            if row["volume"] is not None and row["energy"] is not None
+        ],
+        "rows": rows,
+    }
+
+
+def parse_last_match_float(text: str, pattern: str) -> float | None:
+    matches = re.findall(pattern, text, flags=re.I)
+    return float(matches[-1]) if matches else None
+
+
+def parse_stress_kb(text: str) -> list[float] | None:
+    for line in reversed(text.splitlines()):
+        if "in kB" in line:
+            values = parse_floats(line)
+            if len(values) >= 6:
+                return values[-6:]
+    return None
+
+
+def parse_floats(text: str) -> list[float]:
+    return [
+        float(match) for match in re.findall(r"[+-]?(?:\d+\.\d+|\.\d+|\d+)(?:[Ee][+-]?\d+)?", text)
+    ]
+
+
+def vasp_validate_incar_profile(arguments: JsonDict) -> JsonDict:
+    workdir = Path(str(arguments["workdir"])).resolve()
+    profile = normalize_profile(str(arguments["profile"]))
+    if profile not in INCAR_PROFILES:
+        raise ValueError(f"unsupported INCAR profile: {profile}")
+    incar = parse_incar(workdir / "INCAR")
+    rules = INCAR_PROFILES[profile]
+    blockers = []
+    warnings = []
+    for key in rules.get("required", []):
+        if key not in incar:
+            blockers.append(f"missing_required_{key.lower()}")
+    for key in rules.get("recommended", []):
+        if key not in incar:
+            warnings.append(f"missing_recommended_{key.lower()}")
+    for key, allowed in rules.get("allowed_values", {}).items():
+        if key in incar and normalize_incar_value(incar[key]) not in allowed:
+            blockers.append(f"{key.lower()}_value_not_allowed")
+    for key, forbidden in rules.get("forbidden_values", {}).items():
+        if key in incar and normalize_incar_value(incar[key]) in forbidden:
+            blockers.append(f"{key.lower()}_value_forbidden")
+    for key in rules.get("positive_integer", []):
+        value = int_or_none(incar.get(key))
+        if value is None or value <= 0:
+            blockers.append(f"{key.lower()}_must_be_positive")
+    for key in rules.get("nonnegative_float", []):
+        value = float_or_none(incar.get(key)) if key in incar else None
+        if key in incar and (value is None or value < 0):
+            blockers.append(f"{key.lower()}_must_be_nonnegative")
+    for key, minimum in rules.get("minimum_float", {}).items():
+        value = float_or_none(incar.get(key)) if key in incar else None
+        if key in incar and (value is None or value < float(minimum)):
+            blockers.append(f"{key.lower()}_below_minimum")
+    apply_profile_combination_rules(profile, incar, blockers, warnings)
+    runbook_text = read_runbook_argument(arguments.get("runbook"), workdir)
+    declared_profiles = extract_runbook_profiles(runbook_text)
+    method_declared = profile in declared_profiles
+    if not declared_profiles:
+        blockers.append("runbook_missing_method_profile")
+    elif not method_declared:
+        blockers.append("runbook_method_profile_conflict")
+    return {
+        "status": "ok" if not blockers else "invalid",
+        "workdir": str(workdir),
+        "profile": profile,
+        "blockers": blockers,
+        "warnings": warnings,
+        "settings_seen": {
+            key: incar.get(key)
+            for key in sorted(set(rules.get("required", []) + rules.get("recommended", [])))
+        },
+        "method_profile_declared": method_declared,
+        "declared_profiles": declared_profiles,
+    }
+
+
+def normalize_profile(profile: str) -> str:
+    return {
+        "dos_band": "dos",
+        "band_structure": "band",
+        "md": "aimd",
+        "hse06": "hse",
+        "soc_magnetism": "soc",
+    }.get(profile.strip().lower().replace("-", "_"), profile.strip().lower().replace("-", "_"))
+
+
+def normalize_incar_value(value: str) -> str:
+    return value.split()[0].strip().strip(".").upper()
+
+
+def float_or_none(value: str | None) -> float | None:
+    if value is None:
+        return None
+    try:
+        return float(value.split()[0])
+    except (ValueError, IndexError):
+        return None
+
+
+def extract_runbook_profiles(text: str) -> list[str]:
+    profiles = []
+    for match in re.finditer(
+        r"\b(?:method_profile|profile)\s*[:=]\s*([A-Za-z0-9_.-]+)", text, flags=re.I
+    ):
+        profile = normalize_profile(match.group(1))
+        if profile not in profiles:
+            profiles.append(profile)
+    return profiles
+
+
+def apply_profile_combination_rules(
+    profile: str, incar: dict[str, str], blockers: list[str], warnings: list[str]
+) -> None:
+    nsw = int_or_none(incar.get("NSW"))
+    ibrion = normalize_incar_value(incar["IBRION"]) if "IBRION" in incar else None
+    isif = normalize_incar_value(incar["ISIF"]) if "ISIF" in incar else None
+    if profile == "static" and nsw not in {0, None}:
+        blockers.append("static_requires_nsw_zero")
+    if profile in {"relax", "slab", "adsorption"} and nsw == 0:
+        blockers.append(f"{profile}_requires_ionic_steps")
+    if profile == "relax" and ibrion == "-1":
+        blockers.append("relax_requires_ionic_optimizer")
+    if profile == "slab" and isif and isif not in {"2", "4"}:
+        warnings.append("slab_isif_should_not_relax_cell_by_default")
+    if profile == "adsorption" and isif and isif not in {"2"}:
+        warnings.append("adsorption_isif_should_keep_cell_fixed")
+    if profile == "neb" and ibrion not in {"1", "2", "3"}:
+        blockers.append("neb_requires_supported_optimizer_ibrion")
+    if profile in {"dos", "band"} and nsw != 0:
+        blockers.append(f"{profile}_requires_nsw_zero")
+    if profile == "dos" and int_or_none(incar.get("NEDOS")) in {None, 0}:
+        blockers.append("dos_requires_positive_nedos")
+    if profile == "band" and "KPOINTS" in incar:
+        warnings.append("band_kpoints_should_be_path_file_not_incar")
+    if profile == "aimd":
+        if nsw is None or nsw <= 0:
+            blockers.append("aimd_requires_positive_nsw")
+        if float_or_none(incar.get("POTIM")) in {None, 0.0}:
+            blockers.append("aimd_requires_positive_potim")
+    if profile == "soc" and not truthy(incar.get("LSORBIT")):
+        blockers.append("soc_requires_lsorbit_true")
+    if profile == "hse" and not truthy(incar.get("LHFCALC")):
+        blockers.append("hse_requires_lhfcalc_true")
+
+
+def read_runbook_argument(raw: object, workdir: Path) -> str:
+    if raw:
+        candidate = Path(str(raw))
+        if candidate.exists():
+            return candidate.read_text(encoding="utf-8", errors="replace")
+        return str(raw)
+    default = workdir / "runbook.md"
+    if default.exists():
+        return default.read_text(encoding="utf-8", errors="replace")
+    return ""
+
+
+INCAR_PROFILES: dict[str, JsonDict] = {
+    "static": {
+        "required": ["ENCUT", "EDIFF", "NSW"],
+        "recommended": ["ISMEAR", "SIGMA", "LCHARG", "LWAVE"],
+        "allowed_values": {"NSW": {"0"}},
+        "nonnegative_float": ["SIGMA"],
+    },
+    "relax": {
+        "required": ["ENCUT", "EDIFF", "EDIFFG", "IBRION", "NSW", "ISIF"],
+        "recommended": ["ISMEAR", "SIGMA"],
+        "positive_integer": ["NSW"],
+        "nonnegative_float": ["SIGMA"],
+        "forbidden_values": {"IBRION": {"-1"}},
+    },
+    "slab": {
+        "required": ["ENCUT", "EDIFF", "ISMEAR", "SIGMA"],
+        "recommended": ["LDIPOL", "IDIPOL", "EDIFFG"],
+        "nonnegative_float": ["SIGMA"],
+    },
+    "adsorption": {
+        "required": ["ENCUT", "EDIFF", "ISMEAR", "SIGMA", "EDIFFG"],
+        "recommended": ["LDIPOL", "IDIPOL", "IBRION", "NSW"],
+        "positive_integer": ["NSW"],
+        "nonnegative_float": ["SIGMA"],
+    },
+    "neb": {
+        "required": ["ENCUT", "EDIFF", "IMAGES", "IBRION", "POTIM"],
+        "recommended": ["LCLIMB", "EDIFFG", "SPRING"],
+        "positive_integer": ["IMAGES"],
+        "minimum_float": {"POTIM": 0.0},
+    },
+    "dos": {
+        "required": ["ENCUT", "EDIFF", "NSW", "ICHARG", "LORBIT", "NEDOS"],
+        "recommended": ["ISMEAR", "SIGMA"],
+        "allowed_values": {"NSW": {"0"}, "ICHARG": {"11"}},
+        "positive_integer": ["NEDOS"],
+        "nonnegative_float": ["SIGMA"],
+    },
+    "band": {
+        "required": ["ENCUT", "EDIFF", "NSW", "ICHARG"],
+        "recommended": ["LORBIT", "LWAVE"],
+        "allowed_values": {"NSW": {"0"}, "ICHARG": {"11"}},
+    },
+    "aimd": {
+        "required": ["ENCUT", "EDIFF", "NSW", "POTIM", "TEBEG"],
+        "recommended": ["TEEND", "SMASS", "MDALGO"],
+        "positive_integer": ["NSW"],
+        "minimum_float": {"POTIM": 0.0},
+    },
+    "soc": {
+        "required": ["ENCUT", "EDIFF", "LSORBIT", "MAGMOM"],
+        "recommended": ["SAXIS", "LNONCOLLINEAR"],
+        "allowed_values": {"LSORBIT": {"T", "TRUE", "1", "YES"}},
+    },
+    "hse": {
+        "required": ["ENCUT", "EDIFF", "LHFCALC", "HFSCREEN"],
+        "recommended": ["AEXX", "ALGO", "TIME", "PRECFOCK"],
+        "allowed_values": {"LHFCALC": {"T", "TRUE", "1", "YES"}},
+    },
+}
+
+
+DEFAULT_BAND_LINE_PATH = ["G 0.0 0.0 0.0", "X 0.5 0.0 0.0", "M 0.5 0.5 0.0", "G 0.0 0.0 0.0"]
+
+INCAR_PROFILE_DEFAULTS: dict[str, dict[str, str]] = {
+    "static": {
+        "ENCUT": "400",
+        "EDIFF": "1E-5",
+        "NSW": "0",
+        "ISMEAR": "0",
+        "SIGMA": "0.05",
+        "LCHARG": ".TRUE.",
+        "LWAVE": ".TRUE.",
+    },
+    "relax": {
+        "ENCUT": "400",
+        "EDIFF": "1E-5",
+        "EDIFFG": "-0.03",
+        "IBRION": "2",
+        "NSW": "80",
+        "ISIF": "2",
+        "ISMEAR": "0",
+        "SIGMA": "0.05",
+    },
+    "slab": {
+        "ENCUT": "400",
+        "EDIFF": "1E-5",
+        "EDIFFG": "-0.03",
+        "IBRION": "2",
+        "NSW": "80",
+        "ISIF": "2",
+        "ISMEAR": "0",
+        "SIGMA": "0.05",
+        "LDIPOL": ".TRUE.",
+        "IDIPOL": "3",
+    },
+    "adsorption": {
+        "ENCUT": "400",
+        "EDIFF": "1E-5",
+        "EDIFFG": "-0.03",
+        "IBRION": "2",
+        "NSW": "100",
+        "ISIF": "2",
+        "ISMEAR": "0",
+        "SIGMA": "0.05",
+        "LDIPOL": ".TRUE.",
+        "IDIPOL": "3",
+    },
+    "neb": {
+        "ENCUT": "400",
+        "EDIFF": "1E-5",
+        "IMAGES": "3",
+        "IBRION": "3",
+        "POTIM": "0.1",
+        "LCLIMB": ".TRUE.",
+        "SPRING": "-5",
+    },
+    "dos": {
+        "ENCUT": "400",
+        "EDIFF": "1E-5",
+        "NSW": "0",
+        "ICHARG": "11",
+        "LORBIT": "11",
+        "NEDOS": "2001",
+        "ISMEAR": "0",
+        "SIGMA": "0.05",
+    },
+    "band": {
+        "ENCUT": "400",
+        "EDIFF": "1E-5",
+        "NSW": "0",
+        "ICHARG": "11",
+        "LORBIT": "11",
+        "LWAVE": ".FALSE.",
+    },
+    "aimd": {
+        "ENCUT": "400",
+        "EDIFF": "1E-5",
+        "NSW": "1000",
+        "POTIM": "1.0",
+        "TEBEG": "300",
+        "TEEND": "300",
+        "SMASS": "0",
+        "MDALGO": "2",
+    },
+    "soc": {
+        "ENCUT": "400",
+        "EDIFF": "1E-6",
+        "LSORBIT": ".TRUE.",
+        "LNONCOLLINEAR": ".TRUE.",
+        "SAXIS": "0 0 1",
+        "MAGMOM": "0 0 1",
+    },
+    "hse": {
+        "ENCUT": "400",
+        "EDIFF": "1E-6",
+        "LHFCALC": ".TRUE.",
+        "HFSCREEN": "0.2",
+        "AEXX": "0.25",
+        "ALGO": "Damped",
+        "TIME": "0.4",
+    },
+}
+
+POSTPROCESS_INPUTS: dict[str, list[str]] = {
+    "vaspkit_dos_postprocess": ["DOSCAR"],
+    "vaspkit_band_postprocess": ["EIGENVAL"],
+    "vaspkit_neb_postprocess": ["neb.dat"],
+    "bader_run_and_parse": ["CHGCAR"],
+    "phonopy_run_and_parse": ["FORCE_CONSTANTS"],
+    "lobster_run_and_parse": ["lobsterout"],
+    "sumo_band_dos_render": ["vasprun.xml"],
+    "pyprocar_band_dos_render": ["PROCAR"],
+}
+
+VASP_TASK_FAMILY_MATRIX: dict[str, JsonDict] = {
+    "static": {
+        "required_inputs": ["INCAR", "POSCAR", "KPOINTS", "POTCAR"],
+        "expected_outputs": ["OUTCAR", "OSZICAR"],
+        "parser": "vasp_acceptance_check",
+        "acceptance_rule": "clean stderr, completed OUTCAR, converged OSZICAR, static INCAR profile",
+        "kpoints_strategy": "gamma",
+        "default_kpoints": [1, 1, 1],
+        "postprocess_tools": [],
+    },
+    "relax": {
+        "required_inputs": ["INCAR", "POSCAR", "KPOINTS", "POTCAR"],
+        "expected_outputs": ["OUTCAR", "OSZICAR", "CONTCAR"],
+        "parser": "vasp_acceptance_check",
+        "acceptance_rule": "relax profile valid and CONTCAR present after clean convergence",
+        "kpoints_strategy": "gamma",
+        "default_kpoints": [2, 2, 2],
+        "postprocess_tools": [],
+    },
+    "slab": {
+        "required_inputs": ["INCAR", "POSCAR", "KPOINTS", "POTCAR", "runbook.md"],
+        "expected_outputs": ["OUTCAR", "OSZICAR", "CONTCAR"],
+        "parser": "vasp_acceptance_by_family",
+        "acceptance_rule": "slab profile, vacuum/dipole checks, clean relaxation outputs",
+        "kpoints_strategy": "slab-2d",
+        "default_kpoints": [3, 3, 1],
+        "postprocess_tools": [],
+    },
+    "adsorption": {
+        "required_inputs": ["INCAR", "POSCAR", "KPOINTS", "POTCAR", "runbook.md"],
+        "expected_outputs": ["OUTCAR", "OSZICAR", "CONTCAR"],
+        "parser": "vasp_acceptance_by_family",
+        "acceptance_rule": "adsorption profile, structure preflight, clean relaxation outputs",
+        "kpoints_strategy": "slab-2d",
+        "default_kpoints": [3, 3, 1],
+        "postprocess_tools": ["bader_run_and_parse"],
+    },
+    "neb": {
+        "required_inputs": ["INCAR", "KPOINTS", "POTCAR", "00/POSCAR", "01/POSCAR", "02/POSCAR"],
+        "expected_outputs": ["neb.dat"],
+        "parser": "vasp_parse_neb",
+        "acceptance_rule": "all NEB image directories complete, barrier parsed, forces present",
+        "kpoints_strategy": "gamma",
+        "default_kpoints": [1, 1, 1],
+        "postprocess_tools": ["vaspkit_neb_postprocess"],
+    },
+    "dos_band": {
+        "required_inputs": ["INCAR", "POSCAR", "KPOINTS", "POTCAR", "CHGCAR"],
+        "expected_outputs": ["DOSCAR", "EIGENVAL"],
+        "parser": "vasp_parse_dos_band",
+        "acceptance_rule": "DOS/band outputs parse and static CHGCAR prerequisite is explicit",
+        "kpoints_strategy": "line",
+        "default_kpoints": [6, 6, 6],
+        "postprocess_tools": [
+            "vaspkit_dos_postprocess",
+            "vaspkit_band_postprocess",
+            "sumo_band_dos_render",
+            "pyprocar_band_dos_render",
+            "lobster_run_and_parse",
+        ],
+    },
+    "phonon": {
+        "required_inputs": ["INCAR", "POSCAR", "KPOINTS", "POTCAR"],
+        "expected_outputs": ["FORCE_CONSTANTS"],
+        "parser": "vasp_parse_phonon",
+        "acceptance_rule": "force constants or phonopy metadata parse with imaginary-mode summary",
+        "kpoints_strategy": "gamma",
+        "default_kpoints": [2, 2, 2],
+        "postprocess_tools": ["phonopy_run_and_parse"],
+    },
+    "aimd": {
+        "required_inputs": ["INCAR", "POSCAR", "KPOINTS", "POTCAR"],
+        "expected_outputs": ["XDATCAR", "OSZICAR"],
+        "parser": "vasp_parse_aimd",
+        "acceptance_rule": "AIMD trajectory and temperature/energy drift parse",
+        "kpoints_strategy": "gamma",
+        "default_kpoints": [1, 1, 1],
+        "postprocess_tools": [],
+    },
+    "defect": {
+        "required_inputs": ["INCAR", "POSCAR", "KPOINTS", "POTCAR", "defect metadata"],
+        "expected_outputs": ["OUTCAR", "vasprun.xml", "LOCPOT"],
+        "parser": "vasp_defect_check",
+        "acceptance_rule": "defect metadata, charge-state hints, and alignment artifacts present",
+        "kpoints_strategy": "gamma",
+        "default_kpoints": [2, 2, 2],
+        "postprocess_tools": ["bader_run_and_parse"],
+    },
+    "hybrid": {
+        "required_inputs": ["INCAR", "POSCAR", "KPOINTS", "POTCAR"],
+        "expected_outputs": ["OUTCAR", "vasprun.xml"],
+        "parser": "vasp_hybrid_check",
+        "acceptance_rule": "hybrid/HSE flags explicit and expensive-run restart artifacts tracked",
+        "kpoints_strategy": "gamma",
+        "default_kpoints": [2, 2, 2],
+        "postprocess_tools": ["sumo_band_dos_render", "lobster_run_and_parse"],
+    },
+    "soc_magnetism": {
+        "required_inputs": ["INCAR", "POSCAR", "KPOINTS", "POTCAR", "CHGCAR"],
+        "expected_outputs": ["OUTCAR", "vasprun.xml"],
+        "parser": "vasp_soc_magnetism_check",
+        "acceptance_rule": "SOC/noncollinear settings and magnetic output markers present",
+        "kpoints_strategy": "gamma",
+        "default_kpoints": [3, 3, 3],
+        "postprocess_tools": ["sumo_band_dos_render"],
+    },
+    "charge_post": {
+        "required_inputs": ["CHGCAR", "AECCAR0", "AECCAR2"],
+        "expected_outputs": ["CHGCAR"],
+        "parser": "vasp_charge_post_check",
+        "acceptance_rule": "charge-density artifacts present for Bader/ELF/LOCPOT route",
+        "kpoints_strategy": "gamma",
+        "default_kpoints": [1, 1, 1],
+        "postprocess_tools": ["bader_run_and_parse", "critic2_run_and_parse"],
+    },
+    "elastic_eos": {
+        "required_inputs": ["INCAR", "POSCAR", "KPOINTS", "POTCAR", "series directories"],
+        "expected_outputs": ["OUTCAR"],
+        "parser": "vasp_parse_elastic_eos",
+        "acceptance_rule": "series volume/energy/stress rows parse for fitting",
+        "kpoints_strategy": "gamma",
+        "default_kpoints": [4, 4, 4],
+        "postprocess_tools": [],
+    },
+    "restart": {
+        "required_inputs": ["CONTCAR", "INCAR", "KPOINTS", "POTCAR"],
+        "expected_outputs": ["CONTCAR"],
+        "parser": "vasp_restart_plan",
+        "acceptance_rule": "restart artifacts classified and copy/edit plan produced",
+        "kpoints_strategy": "gamma",
+        "default_kpoints": [1, 1, 1],
+        "postprocess_tools": [],
+    },
+}
+
+
+def render_incar(settings: dict[str, str]) -> str:
+    return "".join(f"{key} = {value}\n" for key, value in sorted(settings.items()))
+
+
+def parse_potcar_symbols(path: Path) -> JsonDict:
+    if not path.exists():
+        return {"path": str(path), "symbols": [], "entry_count": 0}
+    text = path.read_text(encoding="utf-8", errors="replace")
+    symbols = [
+        match.group(1) for match in re.finditer(r"VRHFIN\s*=\s*([A-Za-z][A-Za-z]?)\s*:", text)
+    ]
+    if not symbols:
+        symbols = [
+            match.group(1)
+            for match in re.finditer(r"TITEL\s*=\s*PAW(?:_[A-Z]+)?\s+([A-Za-z][A-Za-z]?)\b", text)
+        ]
+    return {"path": str(path), "symbols": symbols, "entry_count": len(symbols)}
+
+
+def parse_family_output(family: str, workdir: Path) -> JsonDict:
+    if family == "neb":
+        return parse_neb_result(workdir)
+    if family == "dos_band":
+        return parse_dos_band_result(workdir)
+    if family == "aimd":
+        return parse_aimd_result(workdir)
+    if family == "phonon":
+        return parse_phonon_result(workdir)
+    if family == "elastic_eos":
+        return parse_elastic_eos_result(workdir)
+    if family == "restart":
+        return vasp_restart_plan({"workdir": str(workdir)})
+    return vasp_acceptance_check({"workdir": str(workdir), "task_type": normalize_profile(family)})
+
+
+def build_postprocess_route(workdir: Path, family: str) -> JsonDict:
+    family = normalize_task_family(family)
+    matrix = VASP_TASK_FAMILY_MATRIX.get(family, {})
+    tools = [str(tool) for tool in matrix.get("postprocess_tools", [])]
+    steps = []
+    for tool in tools:
+        required_files = POSTPROCESS_INPUTS.get(tool, [])
+        steps.append(
+            {
+                "tool": tool,
+                "required_inputs": required_files,
+                "ready": postprocess_tool_ready(
+                    tool,
+                    {path.name: path for path in workdir.iterdir()} if workdir.exists() else {},
+                ),
+                "missing_inputs": [
+                    name for name in required_files if not (workdir / name).exists()
+                ],
+            }
+        )
+    return {
+        "status": "ok",
+        "workdir": str(workdir),
+        "task_family": family,
+        "required_tools": tools,
+        "steps": steps,
+    }
+
+
+def postprocess_tool_ready(tool: str, files: dict[str, Path]) -> bool:
+    required = POSTPROCESS_INPUTS.get(tool, [])
+    if not required:
+        return True
+    return any(name in files for name in required)
+
+
+def vasp_recovery_advice(workdir: Path) -> JsonDict:
+    diagnosis = vasp_diagnose_convergence({"workdir": str(workdir)})
+    files = {path.name: path for path in workdir.iterdir()} if workdir.exists() else {}
+    failure_class = str(diagnosis.get("failure_class"))
+    markers = set((diagnosis.get("outcar_summary") or {}).get("error_markers") or [])
+    markers.update((diagnosis.get("stderr_summary") or {}).get("markers") or [])
+    recommendations = []
+    if failure_class == "electronic_nonconvergence" or (diagnosis.get("outcar_summary") or {}).get(
+        "nelm_reached"
+    ):
+        recommendations.extend(
+            [
+                "increase NELM and verify EDIFF is not unrealistically strict",
+                "try ALGO = Normal or All after Fast/RMM-DIIS instability",
+                "tune AMIX/BMIX or use smaller mixing for difficult metallic/slab systems",
+                "restart from CHGCAR with ICHARG = 1 when charge density is trustworthy",
+            ]
+        )
+    if "zbrent_fatal_error" in markers:
+        recommendations.extend(
+            [
+                "inspect geometry for close contacts or bad adsorbate placement",
+                "reduce POTIM or switch optimizer IBRION",
+                "relax in stages with looser EDIFFG before final optimization",
+            ]
+        )
+    if "walltime_stop" in markers or "slurm_cancelled" in markers:
+        recommendations.extend(
+            [
+                "check whether CONTCAR is newer than POSCAR before restart",
+                "restart with WAVECAR/CHGCAR if present and compatible",
+                "increase walltime or reduce KPOINTS/ENCUT only through method-profile change",
+            ]
+        )
+    if failure_class == "converged_missing_contcar" or "CONTCAR" not in files:
+        recommendations.append(
+            "do not restart from final geometry until CONTCAR exists and is parseable"
+        )
+    if "WAVECAR" not in files and "CHGCAR" not in files:
+        recommendations.append("restart will be geometry-only because WAVECAR/CHGCAR are missing")
+    if "WAVECAR" in files and "CHGCAR" not in files:
+        recommendations.append(
+            "CHGCAR missing; wavefunction-only restart is possible but charge-density restart is not"
+        )
+    if "CHGCAR" in files and "WAVECAR" not in files:
+        recommendations.append(
+            "WAVECAR missing; charge-density restart with ICHARG = 1 may be possible"
+        )
+    restart_mode = classify_restart_mode(files)
+    missing_restart_artifacts = [
+        name for name in ["CONTCAR", "WAVECAR", "CHGCAR"] if name not in files
+    ]
+    stderr_markers = set((diagnosis.get("stderr_summary") or {}).get("markers") or [])
+    restart_blocking_markers = stderr_markers - {"walltime_stop", "slurm_cancelled"}
+    restart_eligible = "CONTCAR" in files and not restart_blocking_markers
+    return {
+        "status": "ok",
+        "workdir": str(workdir),
+        "failure_class": failure_class,
+        "markers": sorted(markers),
+        "restart_eligible": restart_eligible,
+        "restart_mode": restart_mode,
+        "restart_artifacts": existing_names(files, ["CONTCAR", "WAVECAR", "CHGCAR", "STOPCAR"]),
+        "missing_restart_artifacts": missing_restart_artifacts,
+        "recommendations": recommendations
+        or ["inspect OUTCAR/OSZICAR/vasp.err manually; no specific recovery rule matched"],
+        "diagnosis": diagnosis,
+    }
+
+
+def classify_restart_mode(files: dict[str, Path]) -> str:
+    if "CONTCAR" not in files:
+        return "not_restartable"
+    has_wave = "WAVECAR" in files
+    has_charge = "CHGCAR" in files
+    if has_wave and has_charge:
+        return "wavefunction_and_charge"
+    if has_wave:
+        return "wavefunction_only"
+    if has_charge:
+        return "charge_density_only"
+    return "geometry_only"
 
 
 def vasp_remote_version_smoke(arguments: JsonDict) -> JsonDict:
@@ -292,3 +2270,111 @@ def first_matching_line(text: str, needle: str) -> str | None:
         if needle_lower in line.lower():
             return line.strip()
     return None
+
+
+OUTCAR_ERROR_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("zbrent_fatal_error", re.compile(r"\bZBRENT:\s*fatal error\b", re.I)),
+    ("edddav_error", re.compile(r"\bERROR\s+EDDDAV\b|\bError\s+EDDDAV\b")),
+    ("eddrmm_error", re.compile(r"\bERROR\s+EDDRMM\b|\bError\s+EDDRMM\b")),
+    ("very_bad_news", re.compile(r"\bVERY BAD NEWS!\b", re.I)),
+    ("brmix_serious", re.compile(r"\bBRMIX:\s+very serious problems\b", re.I)),
+    ("zhegv_failed", re.compile(r"\b(call to\s+)?ZHEGV\s+failed\b", re.I)),
+    ("internal_error", re.compile(r"\binternal error in subroutine\b", re.I)),
+    ("segmentation_fault", re.compile(r"\bsegmentation fault\b|\bSIGSEGV\b", re.I)),
+    ("walltime_stop", re.compile(r"\bwall\s*time\b.*\bexceeded\b|\btime limit\b", re.I)),
+    ("out_of_memory", re.compile(r"\bout of memory\b|\bOOM\b|\bcannot allocate memory\b", re.I)),
+    ("mpi_abort", re.compile(r"\bMPI_Abort\b|\bMPI_ABORT\b|\bmpirun noticed\b", re.I)),
+    ("forrtl_error", re.compile(r"\bforrtl:\s*(severe|error)\b", re.I)),
+)
+
+
+NELM_REACHED_PATTERNS: tuple[re.Pattern[str], ...] = (
+    re.compile(r"\bNELM\b[^\n]{0,80}\breached\b", re.I),
+    re.compile(r"\breached\b[^\n]{0,80}\bNELM\b", re.I),
+    re.compile(r"\baborting loop because\b[^\n]{0,80}\bNELM\b", re.I),
+)
+
+
+def collect_outcar_error_markers(text: str) -> list[str]:
+    markers: list[str] = []
+    for marker, pattern in OUTCAR_ERROR_PATTERNS:
+        if pattern.search(text):
+            markers.append(marker)
+    return markers
+
+
+def detect_nelm_reached(text: str) -> bool:
+    for line in text.splitlines():
+        if any(pattern.search(line) for pattern in NELM_REACHED_PATTERNS):
+            return True
+    return False
+
+
+STDERR_ERROR_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("traceback", re.compile(r"\bTraceback \(most recent call last\):", re.I)),
+    ("segmentation_fault", re.compile(r"\bsegmentation fault\b|\bSIGSEGV\b", re.I)),
+    ("mpi_abort", re.compile(r"\bMPI_Abort\b|\bMPI_ABORT\b|\bmpirun noticed\b", re.I)),
+    ("slurm_cancelled", re.compile(r"\bCANCELLED\b|\bDUE TO TIME LIMIT\b", re.I)),
+    ("walltime_stop", re.compile(r"\bwall\s*time\b.*\bexceeded\b|\btime limit\b", re.I)),
+    ("out_of_memory", re.compile(r"\bout of memory\b|\bOOM\b|\bcannot allocate memory\b", re.I)),
+    ("forrtl_error", re.compile(r"\bforrtl:\s*(severe|error)\b", re.I)),
+    ("zbrent_fatal_error", re.compile(r"\bZBRENT:\s*fatal error\b", re.I)),
+    ("vasp_error", re.compile(r"\bERROR\s+(EDDDAV|EDDRMM)\b", re.I)),
+)
+
+
+def parse_vasp_stderr(path: Path, max_bytes: int = 1_000_000) -> JsonDict:
+    text = read_bounded(path, max_bytes)
+    markers = [marker for marker, pattern in STDERR_ERROR_PATTERNS if pattern.search(text)]
+    nonempty_tail = [line.strip() for line in text.splitlines() if line.strip()][-10:]
+    return {
+        "path": str(path),
+        "size": path.stat().st_size,
+        "markers": markers,
+        "tail": nonempty_tail,
+    }
+
+
+def parse_runbook_summary(path: Path) -> JsonDict:
+    text = read_bounded(path, 200_000)
+    lower = text.lower()
+    return {
+        "path": str(path),
+        "lower_text": lower,
+        "mentions_restart": "restart" in lower or "rerun" in lower,
+        "mentions_acceptance": "accept" in lower or "验收" in lower,
+        "mentions_adsorption": "adsorption" in lower or "adsorb" in lower or "吸附" in lower,
+    }
+
+
+def parse_poscar_summary(path: Path) -> JsonDict | None:
+    if not path.exists() or path.stat().st_size == 0:
+        return None
+    lines = [
+        line.strip() for line in path.read_text(encoding="utf-8", errors="replace").splitlines()
+    ]
+    if len(lines) < 8:
+        return None
+    scale = parse_float(lines[1])
+    symbols_line_index = 5
+    counts_line_index = 6
+    symbols = lines[symbols_line_index].split()
+    counts = [int(float(part)) for part in lines[counts_line_index].split()]
+    if not symbols or not counts or len(symbols) != len(counts):
+        return None
+    return {
+        "path": str(path),
+        "title": lines[0],
+        "scale": scale,
+        "symbols": symbols,
+        "counts": counts,
+        "atom_count": sum(counts),
+        "coordinate_mode": lines[7],
+    }
+
+
+def parse_float(text: str) -> float | None:
+    try:
+        return float(text.split()[0])
+    except (IndexError, ValueError):
+        return None
