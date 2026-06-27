@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import base64
 import json
 import os
 import sqlite3
@@ -274,6 +275,11 @@ def test_second_wave_mcp_servers_list_expected_tools() -> None:
             "remote_run_shell",
             "remote_run_with_modules",
             "remote_scheduler",
+            "remote_slurm_queue",
+            "remote_node_status",
+            "remote_job_detail",
+            "remote_project_tree",
+            "remote_vasp_progress",
             "remote_tail_file",
             "remote_stage_vasp_input_bundle",
             "remote_submit_short_smoke_job",
@@ -940,6 +946,89 @@ def test_vasp_compute_task_audit_merges_cross_mcp_sections(tmp_path: Path) -> No
         assert payload["can_promote_to_success"] is False
     finally:
         process.kill()
+
+
+def test_vasp_compute_task_audit_supports_remote_backend_snapshot(tmp_path: Path) -> None:
+    parent = tmp_path / "campaign" / "relax-parent"
+    current = tmp_path / "campaign" / "static-h2"
+    write_completed_vasp_task(parent, task_family="relax", logical_task_id="relax parent")
+    write_completed_vasp_task(
+        current,
+        task_family="static",
+        logical_task_id="static h2",
+        parent_workdir=parent,
+    )
+    process = start_mcp_server("vasp")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "vasp_compute_task_audit",
+            {
+                "backend": "remote",
+                "target": "yzw-cluster",
+                "workdir": str(current),
+                "task_family": "static",
+                "stage": "acceptance",
+                "campaign_root": str(tmp_path / "campaign"),
+                "logical_task_id": "static h2",
+                "remote_fixture_mode": "local_snapshot",
+            },
+        )
+
+        assert payload["backend"] == "remote"
+        assert payload["remote"]["status"] == "ok"
+        assert payload["remote"]["source_workdir"] == str(current)
+        assert payload["dependency_dag"]["status"] == "PASS"
+        assert payload["canonical_directory"]["status"] == "PASS"
+    finally:
+        process.kill()
+
+
+def test_vasp_remote_snapshot_decoder_creates_destination_dir(tmp_path: Path) -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    from servers import vasp_remote_audit
+
+    destination = tmp_path / "remote-parent"
+    payload = "__CHEM_FILE__|OUTCAR|4\nVEVTVA==\n__CHEM_ENDFILE__\n"
+
+    vasp_remote_audit.decode_remote_snapshot_stdout(payload, destination)
+
+    assert (destination / "OUTCAR").read_text(encoding="utf-8") == "TEST"
+
+
+def test_vasp_remote_snapshot_fetch_preserves_large_stdout(
+    tmp_path: Path, monkeypatch: Any
+) -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    from servers import vasp_remote_audit
+
+    payload = "A" * 30000
+    stdout = "\n".join(
+        [
+            "__CHEM_FILE__|OUTCAR|30000",
+            base64.b64encode(payload.encode("utf-8")).decode("ascii"),
+            "__CHEM_ENDFILE__",
+        ]
+    )
+
+    def fake_remote_snapshot_process(**kwargs: Any) -> dict[str, Any]:
+        assert kwargs["tool_id"] == "remote-vasp-audit-snapshot"
+        return {"status": "completed", "stdout": stdout, "duration_seconds": 0.01}
+
+    monkeypatch.setattr(
+        vasp_remote_audit, "run_remote_snapshot_process", fake_remote_snapshot_process
+    )
+
+    result = vasp_remote_audit.fetch_remote_vasp_files(
+        source_workdir="/remote/task",
+        target="yzw-cluster",
+        destination=tmp_path / "snapshot",
+        max_file_bytes=40000,
+    )
+
+    assert result["status"] == "completed"
+    assert (tmp_path / "snapshot" / "OUTCAR").read_text(encoding="utf-8") == payload
 
 
 def test_vasp_acceptance_check_accepts_complete_clean_fixture(tmp_path: Path) -> None:
@@ -2191,6 +2280,109 @@ def test_remote_cluster_mcp_returns_audited_profile_without_ssh() -> None:
         assert payload["profile_id"] == "yzw-cluster"
         assert "sbatch" in payload["scheduler_commands"]
         assert "VASPKIT/1.4.0" in payload["module_hints"]
+    finally:
+        process.kill()
+
+
+def test_remote_cluster_mcp_accepts_client_prefixed_profile_tool_name() -> None:
+    process = start_mcp_server("remote-cluster")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(process, "mcp__chem_remote_cluster.remote_cluster_profile", {})
+
+        assert payload["status"] == "ok"
+        assert payload["profile_id"] == "yzw-cluster"
+
+        payload = call_mcp_tool(
+            process,
+            "mcp__chem_remote_clusterremote_cluster_profile",
+            {},
+            2,
+        )
+
+        assert payload["status"] == "ok"
+        assert payload["profile_id"] == "yzw-cluster"
+    finally:
+        process.kill()
+
+
+def test_remote_cluster_stable_interfaces_parse_fixture_outputs(tmp_path: Path) -> None:
+    workdir = tmp_path / "campaign" / "static-h2"
+    write_completed_vasp_task(workdir, task_family="static", logical_task_id="static h2")
+    sibling = tmp_path / "campaign" / "relax-h2"
+    sibling.mkdir(parents=True)
+    (sibling / "OUTCAR").write_text("relax fixture\n", encoding="utf-8")
+
+    process = start_mcp_server("remote-cluster")
+    try:
+        initialize_mcp(process)
+        queue = call_mcp_tool(
+            process,
+            "remote_slurm_queue",
+            {
+                "fixture_stdout": (
+                    "123|debug|static-h2|yangz|RUNNING|00:02|1|node01|"
+                    "/home/gengzi/yzw/projects/static-h2\n"
+                    "124|debug|other|other|PENDING|00:00|1|(Priority)|/tmp/other\n"
+                ),
+                "project_filter": "static",
+                "user": "yangz",
+            },
+            1,
+        )
+        assert queue["status"] == "ok"
+        assert [job["job_id"] for job in queue["jobs"]] == ["123"]
+
+        nodes = call_mcp_tool(
+            process,
+            "remote_node_status",
+            {"fixture_stdout": "node01|idle|64|0/0/64|idle\nnode02|alloc|64|64/0/0|busy\n"},
+            2,
+        )
+        assert nodes["status"] == "ok"
+        assert nodes["nodes"][0]["node"] == "node01"
+        assert nodes["nodes"][0]["state"] == "idle"
+
+        detail = call_mcp_tool(
+            process,
+            "remote_job_detail",
+            {
+                "job_ids": ["123"],
+                "fixture_stdout": (
+                    "JobId=123 JobName=static-h2 UserId=yangz(1000) "
+                    "JobState=RUNNING WorkDir=/home/gengzi/yzw/projects/static-h2\n"
+                    "   RunTime=00:02:00 NumNodes=1\n"
+                ),
+            },
+            3,
+        )
+        assert detail["status"] == "ok"
+        assert detail["jobs"][0]["JobId"] == "123"
+        assert detail["jobs"][0]["JobState"] == "RUNNING"
+
+        tree = call_mcp_tool(
+            process,
+            "remote_project_tree",
+            {
+                "backend": "local",
+                "project_root": str(tmp_path / "campaign"),
+                "max_depth": 2,
+                "max_entries": 20,
+            },
+            4,
+        )
+        assert tree["status"] == "ok"
+        assert any(entry["path"].endswith("static-h2") for entry in tree["entries"])
+
+        progress = call_mcp_tool(
+            process,
+            "remote_vasp_progress",
+            {"backend": "local", "workdirs": [str(workdir)], "lines": 5},
+            5,
+        )
+        assert progress["status"] == "ok"
+        assert progress["tasks"][0]["files"]["OUTCAR"]["exists"] is True
+        assert "TOTEN" in progress["tasks"][0]["outcar_tail"]
     finally:
         process.kill()
 

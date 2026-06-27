@@ -741,14 +741,16 @@ Completion standard:
 
 - `chem-vasp` exposes `vasp_compute_task_audit`, `vasp_task_dependency_dag_check`, `vasp_cost_queue_strategy`, and `vasp_canonical_directory_check`.
 - `vasp_compute_task_audit` returns one JSON report combining structure, VASP, remote, postprocess, provenance, dependency-DAG, cost/queue, and canonical-directory sections.
+- `vasp_compute_task_audit` supports `backend=remote`, `target`, bounded remote white-list snapshots, and declared parent/dependency snapshot reuse before running the same local audit chain.
 - DAG checks block static tasks without an accepted relax/slab/adsorption parent and block postprocess/electronic tasks without an accepted static parent.
 - Cost/queue strategy estimates atom count, KPOINTS count, family multiplier, resource assumption, cost score, priority class, and manual budget review flag without submitting jobs.
 - Canonical directory checks detect non-canonical names and duplicate logical-task branches under the provided campaign root.
-- No dependency, remote command, file transfer, VASP run, product state write, artifact promotion, or capability promotion is introduced.
+- No dependency, job submission, VASP run, remote mutation, product state write, artifact promotion, or capability promotion is introduced.
 
 Verification:
 
 - `uv run pytest packages/chem_compute_core/tests/test_project_mcp_servers.py -q -k "dependency_dag or cost_queue_strategy or canonical_directory or compute_task_audit"`
+- `uv run pytest packages/chem_compute_core/tests/test_project_mcp_servers.py -q -k "vasp_compute_task_audit_supports_remote_backend_snapshot or vasp_remote_snapshot_decoder_creates_destination_dir"`
 - `uv run pytest packages/chem_compute_core/tests/test_project_mcp_servers.py -q`
 - `uv run ruff check tools/mcp/servers/vasp.py packages/chem_compute_core/tests/test_project_mcp_servers.py`
 - `uv run ruff check tools/mcp packages/chem_compute_core/tests/test_project_mcp_servers.py`
@@ -759,7 +761,7 @@ Verification:
 
 Risk gate:
 
-- This MCP aggregation is a developer audit report only. It must not become the product StateCenter, runner, queue strategy authority, artifact/provenance store, accepted VASP result, or final scientific conclusion.
+- This MCP aggregation is a developer audit report only. It must not become the product StateCenter, runner, queue strategy authority, artifact/provenance store, accepted VASP result, remote file mutator, or final scientific conclusion.
 
 ### TASK-C2-001 Implement ResearchQuestion intake gate
 
@@ -1425,6 +1427,8 @@ Completion standard:
 - The installer and wrappers register all seven project MCP servers for local Codex use.
 - `chem-wsl-runtime` exposes direct WSL executable, shell, Python, and audited wrapper calls.
 - `chem-remote-cluster` exposes direct SSH executable/shell/module calls, Slurm/PBS scheduler commands, remote log tailing, and an audited profile surface.
+- `chem-remote-cluster` exposes stable parsed developer-query tools for Slurm queue, node status, job detail, bounded project-tree listing, and VASP progress snapshots.
+- The MCP dispatcher accepts direct tool names plus Codex client-prefixed or concatenated tool names such as `mcp__chem_remote_cluster.remote_cluster_profile` and `mcp__chem_remote_clusterremote_cluster_profile`.
 - `chem-remote-transfer` exposes direct scp, sftp, rsync, rclone, checksum, and remote packaging actions.
 - `chem-vaspkit-vtst` exposes direct VASPKIT task/menu calls and VTST script calls across WSL, remote, and local-wrapper backends.
 - Legacy remote/VASPKIT/Slurm behavior is used as reference only; no legacy package import path, CLI, runner framework, state store, or workflow architecture is reused.
@@ -1434,6 +1438,7 @@ Verification:
 
 - `uv run ruff check tools\mcp\chem_mcp_server.py packages\chem_compute_core\tests\test_project_mcp_servers.py`
 - `uv run pytest packages\chem_compute_core\tests\test_project_mcp_servers.py -q`
+- `uv run pytest packages\chem_compute_core\tests\test_project_mcp_servers.py -q -k "remote_cluster_mcp_accepts_client_prefixed_profile_tool_name or remote_cluster_stable_interfaces_parse_fixture_outputs"`
 - `tools\mcp\install_local_codex_mcp.ps1 -RepoRoot D:\SYSTEM\Desktop\chem_compute_codex_workspace -UpdateConfig`
 - Copied-wrapper stdio smoke test for all seven project MCP servers returning expected `tools/list` counts.
 - Python TOML parse check confirms local Codex `config.toml` contains all seven MCP registrations pointing at installed wrapper files.
@@ -1443,6 +1448,7 @@ Risk gate:
 
 - Stop if an MCP output is treated as product state, capability promotion, artifact promotion, authorization proof, VASP completion, NEB proof, or final scientific success.
 - Stop if remote SSH/scheduler/transfer calls are hidden behind local-runtime or design-KB MCPs instead of their own explicit server and side-effect boundary.
+- Stop if stable remote-query helper output is treated as product runner state, compute-run promotion, or permission to mutate remote data.
 - Stop if remote transfer success is interpreted as Chem Compute artifact-store ingestion or evidence-ledger promotion.
 - Stop if VASPKIT/VTST setup/postprocess output is interpreted as a completed VASP calculation or accepted scientific conclusion.
 - Stop if old remote runner/state/store workflow architecture is copied instead of wrapping direct developer tool actions.

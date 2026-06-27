@@ -23,6 +23,7 @@ import anyio
 import yaml
 from mcp.server import InitializationOptions, NotificationOptions, Server
 from mcp.server.stdio import stdio_server
+from servers import remote_cluster as remote_cluster_handlers
 
 from mcp import types as mcp_types
 
@@ -130,6 +131,7 @@ async def run_sdk_mcp_server(server: str) -> None:
 
     @app.call_tool()
     async def call_tool(name: str, arguments: dict[str, Any] | None) -> dict[str, Any]:
+        name = normalize_tool_call_name(server, name, tools)
         if name not in tools:
             raise ValueError(f"unknown tool: {name}")
         payload = await anyio.to_thread.run_sync(tools[name].handler, arguments or {})
@@ -150,6 +152,29 @@ async def run_sdk_mcp_server(server: str) -> None:
                 ),
             ),
         )
+
+
+def normalize_tool_call_name(server: str, name: str, tools: dict[str, ToolSpec]) -> str:
+    if name in tools:
+        return name
+    server_underscore = server.replace("-", "_")
+    server_dash = server.replace("_", "-")
+    prefixes = [
+        f"mcp__chem_{server_underscore}.",
+        f"mcp__chem_{server_underscore}__",
+        f"mcp__chem_{server_underscore}_",
+        f"mcp__chem_{server_underscore}",
+        f"mcp__chem-{server_dash}.",
+        f"mcp__chem-{server_dash}__",
+        f"mcp__chem-{server_dash}-",
+        f"mcp__chem-{server_dash}",
+    ]
+    for prefix in prefixes:
+        if name.startswith(prefix):
+            candidate = name[len(prefix) :].lstrip("._-")
+            if candidate in tools:
+                return candidate
+    return name
 
 
 def build_tools(server: str) -> dict[str, ToolSpec]:
@@ -838,6 +863,79 @@ def remote_cluster_tools() -> list[ToolSpec]:
                 required=["scheduler_command"],
             ),
             handler=remote_scheduler,
+        ),
+        ToolSpec(
+            name="remote_slurm_queue",
+            description="Return a stable parsed Slurm queue view for project/user filtering.",
+            input_schema=object_schema(
+                {
+                    "target": {"type": "string"},
+                    "project_filter": {"type": "string"},
+                    "user": {"type": "string"},
+                    "states": {"type": "array", "items": {"type": "string"}},
+                    "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 300},
+                    "fixture_stdout": {"type": "string"},
+                },
+            ),
+            handler=remote_cluster_handlers.remote_slurm_queue,
+        ),
+        ToolSpec(
+            name="remote_node_status",
+            description="Return a stable parsed Slurm node status view.",
+            input_schema=object_schema(
+                {
+                    "target": {"type": "string"},
+                    "nodes": {"type": "array", "items": {"type": "string"}},
+                    "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 300},
+                    "fixture_stdout": {"type": "string"},
+                },
+            ),
+            handler=remote_cluster_handlers.remote_node_status,
+        ),
+        ToolSpec(
+            name="remote_job_detail",
+            description="Return parsed scheduler job details for one or more Slurm job IDs.",
+            input_schema=object_schema(
+                {
+                    "target": {"type": "string"},
+                    "job_ids": {"type": "array", "items": {"type": "string"}},
+                    "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 300},
+                    "fixture_stdout": {"type": "string"},
+                },
+                required=["job_ids"],
+            ),
+            handler=remote_cluster_handlers.remote_job_detail,
+        ),
+        ToolSpec(
+            name="remote_project_tree",
+            description="List a bounded local or remote project directory tree for task discovery.",
+            input_schema=object_schema(
+                {
+                    "backend": {"type": "string"},
+                    "target": {"type": "string"},
+                    "project_root": {"type": "string"},
+                    "max_depth": {"type": "integer", "minimum": 0, "maximum": 8},
+                    "max_entries": {"type": "integer", "minimum": 1, "maximum": 2000},
+                    "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 300},
+                },
+                required=["project_root"],
+            ),
+            handler=remote_cluster_handlers.remote_project_tree,
+        ),
+        ToolSpec(
+            name="remote_vasp_progress",
+            description="Summarize bounded OUTCAR/OSZICAR/vasp.err progress for local or remote VASP workdirs.",
+            input_schema=object_schema(
+                {
+                    "backend": {"type": "string"},
+                    "target": {"type": "string"},
+                    "workdirs": {"type": "array", "items": {"type": "string"}},
+                    "lines": {"type": "integer", "minimum": 1, "maximum": 500},
+                    "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 300},
+                },
+                required=["workdirs"],
+            ),
+            handler=remote_cluster_handlers.remote_vasp_progress,
         ),
         ToolSpec(
             name="remote_tail_file",
