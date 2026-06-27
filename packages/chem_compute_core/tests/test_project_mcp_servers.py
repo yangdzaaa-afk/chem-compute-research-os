@@ -1181,6 +1181,7 @@ def test_vasp_acceptance_check_rejects_method_profile_conflict(tmp_path: Path) -
     )
     (tmp_path / "OUTCAR").write_text(
         "reached required accuracy - stopping structural energy minimisation\n"
+        "free  energy   TOTEN  =      -1.000000 eV\n"
         "General timing and accounting informations for this job:\n",
         encoding="utf-8",
     )
@@ -1206,6 +1207,177 @@ def test_vasp_acceptance_check_rejects_method_profile_conflict(tmp_path: Path) -
         assert payload["status"] == "rejected"
         assert "method_profile_valid" in payload["blockers"]
         assert "runbook_method_profile_conflict" in payload["profile_summary"]["blockers"]
+    finally:
+        process.kill()
+
+
+def test_vasp_task_readiness_audit_reports_full_checklist_and_structured_risks(
+    tmp_path: Path,
+) -> None:
+    write_minimal_vasp_input_set(tmp_path)
+    (tmp_path / "INCAR").write_text(
+        "ENCUT=400\nEDIFF=1E-5\nNSW=80\nIBRION=2\nISIF=2\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "KPOINTS").write_text(
+        "Gamma\n0\nGamma\n3 3 2\n0 0 0\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "POSCAR").write_text(
+        "\n".join(
+            [
+                "O on H slab",
+                "1.0",
+                "6 0 0",
+                "0 6 0",
+                "0 0 10",
+                "H O",
+                "1 1",
+                "Cartesian",
+                "0 0 0",
+                "0 0 1.0",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    (tmp_path / "POTCAR").write_text(
+        "VRHFIN =O: p4\nENMAX = 400; ENMIN = 300\nVRHFIN =H: s1\nENMAX = 250; ENMIN = 200\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "runbook.md").write_text(
+        "method_profile: adsorption\ntask_family: adsorption\n",
+        encoding="utf-8",
+    )
+    process = start_mcp_server("vasp")
+    try:
+        initialize_mcp(process)
+        catalog = call_mcp_tool(process, "vasp_rule_catalog", {}, 1)
+        assert catalog["section_count"] == 26
+        assert "directory_integrity" in catalog["section_ids"]
+        assert "risk_output" in catalog["section_ids"]
+
+        payload = call_mcp_tool(
+            process,
+            "vasp_task_readiness_audit",
+            {"workdir": str(tmp_path), "task_family": "adsorption", "stage": "acceptance"},
+            2,
+        )
+        assert payload["status"] in {"BLOCK", "FAIL"}
+        assert payload["coverage"]["section_count"] == 26
+        assert payload["risk_levels"] == [
+            "PASS",
+            "WARN",
+            "REVIEW",
+            "BLOCK",
+            "FAIL",
+            "RUNNING",
+            "PENDING",
+        ]
+
+        check_ids = {finding["check_id"] for finding in payload["findings"]}
+        assert "potcar.symbol_order_mismatch" in check_ids
+        assert "kpoints.slab_z_not_one" in check_ids
+        assert "adsorption.missing_site_provenance" in check_ids
+        assert "directory.missing_output.OUTCAR" in check_ids
+        assert "provenance.missing_stage_id" in check_ids
+        for finding in payload["findings"]:
+            assert {"evidence_file", "actual_value", "expected_rule", "impact"}.issubset(finding)
+    finally:
+        process.kill()
+
+
+def test_vasp_task_readiness_audit_static_acceptance_does_not_require_relax_accuracy(
+    tmp_path: Path,
+) -> None:
+    write_minimal_vasp_input_set(tmp_path)
+    (tmp_path / "INCAR").write_text(
+        "ENCUT=400\nEDIFF=1E-5\nNSW=0\nIBRION=-1\nISMEAR=0\nSIGMA=0.05\nLCHARG=.TRUE.\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "OUTCAR").write_text(
+        "\n".join(
+            [
+                "vasp.6.2.1",
+                "free  energy   TOTEN  =      -1.234567 eV",
+                "General timing and accounting informations for this job:",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    (tmp_path / "OSZICAR").write_text(
+        " 1 F= -.12345670E+01 E0= -.12345670E+01 d E =-.100000E-05\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "CONTCAR").write_text(
+        (tmp_path / "POSCAR").read_text(encoding="utf-8"), encoding="utf-8"
+    )
+    (tmp_path / "CHGCAR").write_text("charge grid\n", encoding="utf-8")
+    (tmp_path / "vasp.err").write_text("", encoding="utf-8")
+    (tmp_path / "slurm.sh").write_text(
+        "#!/bin/bash\n#SBATCH -N 1\n#SBATCH -n 16\n#SBATCH -t 00:10:00\n"
+        "module load VASP\nsrun vasp_std\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "runbook.md").write_text(
+        "\n".join(
+            [
+                "stage_id: stage-static-001",
+                "logical_item: static-energy",
+                "parent_stage: stage-relax-001",
+                "input_source: accepted CONTCAR",
+                "job_id: 12345",
+                "node: test-node",
+                "submitted_at: 2026-06-27T00:00:00Z",
+                "completed_at: 2026-06-27T00:05:00Z",
+                "runtime: 00:05:00",
+                "method_profile: static",
+                "task_family: static",
+                "energy_unit: eV",
+                "energy_source: static",
+                "clean_parent_reference: clean-parent",
+                "gas_reference: gas-reference",
+                "adsorption_energy_formula: E_ads = E_total - E_clean - E_gas",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    process = start_mcp_server("vasp")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "vasp_task_readiness_audit",
+            {"workdir": str(tmp_path), "task_family": "static", "stage": "acceptance"},
+            1,
+        )
+        check_ids = {finding["check_id"] for finding in payload["findings"]}
+        assert "static.required_accuracy_missing" not in check_ids
+        assert payload["sections"]["static_acceptance"]["status"] in {"PASS", "WARN", "REVIEW"}
+        assert payload["parsed"]["outcar"]["toten"] == -1.234567
+    finally:
+        process.kill()
+
+
+def test_vasp_task_readiness_audit_band_requires_line_mode_kpoints(tmp_path: Path) -> None:
+    write_minimal_vasp_input_set(tmp_path)
+    (tmp_path / "CHGCAR").write_text("charge grid\n", encoding="utf-8")
+    process = start_mcp_server("vasp")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "vasp_task_readiness_audit",
+            {"workdir": str(tmp_path), "task_family": "band", "stage": "preflight"},
+            1,
+        )
+        check_ids = {finding["check_id"] for finding in payload["findings"]}
+        assert payload["requested_task_family"] == "band"
+        assert payload["task_family"] == "dos_band"
+        assert "kpoints.band_not_line_mode" in check_ids
+        assert any(
+            item["section"] == "kpoints" and item["owner_mcp"] == "chem-vaspkit-vtst"
+            for item in payload["recommended_followup_tools"]
+        )
     finally:
         process.kill()
 
@@ -1257,6 +1429,7 @@ def test_vasp_required_task_family_tools_run_on_fixture(tmp_path: Path) -> None:
     )
     (tmp_path / "OUTCAR").write_text(
         "reached required accuracy - stopping structural energy minimisation\n"
+        "free  energy   TOTEN  =      -1.000000 eV\n"
         "General timing and accounting informations for this job:\n",
         encoding="utf-8",
     )
@@ -1323,6 +1496,12 @@ def test_vasp_required_task_family_tools_run_on_fixture(tmp_path: Path) -> None:
             7,
         )
         assert accepted["status"] == "accepted"
+        assert accepted["task_readiness_audit"]["coverage"]["section_count"] == 26
+        assert accepted["task_readiness_audit"]["sections"]["static_acceptance"]["status"] in {
+            "PASS",
+            "WARN",
+            "REVIEW",
+        }
 
         route = call_mcp_tool(
             process,

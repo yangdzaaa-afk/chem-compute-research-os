@@ -718,3 +718,14 @@
 - Validation: focused TaskCenter admission test failed first because `explain_task_center_admission_state` did not exist, then passed after implementation. Ops/core package tests, touched-file ruff, repository contract verification, all-package pytest, and pre-commit are recorded in `TEST_EVIDENCE.md`.
 - Follow-up: implement persistent TaskCenter/StateCenter write path only after authorization enforcement, event/projection boundaries, artifact/provenance/evidence binding, and runner admission are explicit.
 - Process delta: slow point: repeated readiness and ledger scaffolding still dominates small bridge slices; repeated work: task/readiness/test/pr/reuse rows are manually copied across seed/bridge tasks; reusable automation: a small existing-ledger helper remains useful but should be separate from product slices; proposed rule/script change: none in this task; apply now: no.
+
+## TASK-0062 Add VASP MCP task-readiness audit checklist
+
+- Status: completed
+- Operator: assistant
+- Summary: Added `chem-vasp` developer-tooling support for the pasted 26-section VASP checklist through `vasp_rule_catalog` and `vasp_task_readiness_audit`. The audit performs lightweight task-directory parsing, emits structured PASS/WARN/REVIEW/BLOCK/FAIL/RUNNING/PENDING findings, includes `recommended_followup_tools` for specialized MCP owners, and is consumed by `vasp_acceptance_by_family` as a blocker source.
+- Reuse path: selected official VASP documentation as behavior reference plus existing specialized MCP capabilities. No new dependency was added; ASE/pymatgen-backed structure work remains in `chem-structure`, VASPKIT/VTST work remains in `chem-vaspkit-vtst`, and electronic/defect/postprocess work remains in their MCPs.
+- Real compute: no external compute, SSH/SLURM, VASP run, file transfer, artifact promotion, product StateCenter write, accepted claim, or capability promotion.
+- Validation: focused readiness-audit tests, touched-file Ruff, full project MCP tests, compileall, repo contracts, installed Codex MCP smoke, and pre-commit are recorded in `TEST_EVIDENCE.md`.
+- Follow-up: convert high-value audit sections into product-owned VASP/structure validators once the execution path has ResearchDecisionPackage, authorization, artifact/provenance, and StateCenter integration.
+- Process delta: slow point: repeated MCP ledger/README updates; repeated work: copying developer-tooling boundaries across docs; reusable automation: a future MCP task ledger helper could append task/test/pr/interface rows from tool metadata; proposed rule/script change: none during this task; apply now: no.

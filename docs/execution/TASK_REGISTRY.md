@@ -144,6 +144,7 @@ Capability maturity and downstream usability are tracked in `docs/execution/CAPA
 | TASK-0059 | Add local design KB vector indexer and slice retrieval gate | assistant | completed | P1 | developer-tooling, knowledge-ops, execution-system | live embedding API call only; no scientific compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, OSS_REUSE_LEDGER, COMPONENT_REGISTRY, INTERFACE_REGISTRY, DECISION_LOG, RISK_REGISTER | Completed in `INIT-0062`; local SQLite/SiliconFlow design KB index and slice pre-development retrieval gate now return must-read originals, local tool audit hits, OSS/legacy context, and evidence-boundary reminders before implementation. |
 | TASK-0060 | Add project-owned MCP servers for design KB, legacy reuse, and local runtime | assistant | completed | P1 | developer-tooling, mcp-integration, execution-system | local MCP stdio registration and local process smoke only; no scientific compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, OSS_REUSE_LEDGER, COMPONENT_REGISTRY, INTERFACE_REGISTRY, DECISION_LOG, RISK_REGISTER | Completed in `INIT-0063`; project-owned MCP server source, wrappers, installer, tests, install docs, installed local Codex runtime copy, and local Codex `config.toml` registrations now expose design KB, legacy reuse, and local runtime tools. |
 | TASK-0061 | Add project-owned MCP servers for WSL runtime, remote cluster, remote transfer, and VASPKIT/VTST | assistant | completed | P1 | developer-tooling, mcp-integration, remote-ops, vasp-tooling | local MCP stdio registration and non-compute protocol/profile smoke only; installed tools can perform SSH/transfer/tool actions when explicitly called | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER, EXTERNAL_DEPENDENCY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, DECISION_LOG, RISK_REGISTER | Completed in `INIT-0064`; second-wave project MCP servers now expose direct WSL command/Python/wrapper calls, SSH/module/scheduler/log calls, scp/sftp/rsync/rclone/checksum/pack transfer calls, and VASPKIT/VTST WSL/remote/local-wrapper calls, with installed local Codex registrations for all seven project MCP servers. |
+| TASK-0062 | Add VASP MCP task-readiness audit checklist | assistant | completed | P1 | developer-tooling, mcp-integration, vasp-tooling | no real compute; local fixture/MCP smoke only | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, OSS_REUSE_LEDGER, COMPONENT_REGISTRY, INTERFACE_REGISTRY, RISK_REGISTER | Completed in `INIT-0084`; `chem-vasp` now exposes a 26-section VASP rule catalog and task-readiness audit, wires audit blockers into family acceptance, emits structured PASS/WARN/REVIEW/BLOCK/FAIL/RUNNING/PENDING findings, and routes specialized follow-up checks to structure/defect/electronic/remote/VASPKIT MCP owners without adding new dependencies or claiming product-level VASP acceptance. |
 | TASK-C2-001 | Implement ResearchQuestion intake gate | assistant | completed | C2 | research-decision, campaign, workflow-planning | no | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, EXTERNAL_DEPENDENCY_REGISTRY | Completed in `INIT-0068`; campaign now exposes `ResearchQuestionModel` and `build_research_question_from_mission`, with fixture coverage for adsorption, diffusion, thermochemistry, defect stability, ML screening, and ambiguity blocking before any executable TaskGraph or final domain input. |
 | TASK-LIT-001 | Add fixture-level source route and quality gate | assistant | completed | C2 | literature, source-governance, evidence-boundary | no live provider | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER | Completed in `INIT-0069`; lit now exposes `SourceRoutePackage`, `SourceQualityGate`, `build_source_route_package`, and `evaluate_source_quality_gate` so background-only sources are rejected as parameter evidence before C2 context packaging. |
 | TASK-C2-002 | Implement ResearchContextPackage source/tool evidence gate | assistant | completed | C2 | research-decision, literature, legacy-reuse, tool-audit | no live provider by default; live metadata smoke only when task authorizes it | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER | Completed in `INIT-0070`; campaign now exposes `SourceNeedSet`, `ResearchContextPackageModel`, `infer_source_needs_for_research_question`, and `build_research_context_package`, separating background/method/parameter evidence and blocking method/parameter gaps before candidate workflows. |
@@ -683,6 +684,43 @@ Verification:
 Risk gate:
 
 - Stop if the slice requires real compute, SSH, SLURM, live provider calls, plugin renderer calls, runner submission, database/object-store/vector-store writes, queue consumers, accepted/external scientific claim eligibility, a duplicated schema/workflow engine, direct engine imports in CLI, production imports from legacy/tools/tests/examples, or hard-coded secrets/hosts/accounts.
+
+### TASK-0062 Add VASP MCP task-readiness audit checklist
+
+- `AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/03_CODEX_EXECUTION_PROTOCOL.md`
+- `docs/06_ENGINE_PLUGIN_CONTRACT.md`
+- `docs/22_LEGACY_TOOL_REUSE_POLICY.md`
+- `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+- `docs/execution/TASK_REGISTRY.md`
+- `tools/mcp/README.md`
+- `tools/mcp/servers/vasp.py`
+- `packages/chem_compute_core/tests/test_project_mcp_servers.py`
+- `C:\Users\yangz\.codex\attachments\30be648c-0f82-4084-9c6a-9be9c28414d7\pasted-text-1.txt`
+
+Completion standard:
+
+- `chem-vasp` exposes `vasp_rule_catalog` for the 26-section checklist and `vasp_task_readiness_audit` for task-directory auditing.
+- Audit output uses the required risk levels and each finding carries `check_id`, `evidence_file`, `actual_value`, `expected_rule`, and `impact`.
+- Static acceptance requires parseable `TOTEN` but does not require relax-only `reached required accuracy`.
+- `vasp_acceptance_by_family` includes the readiness audit and rejects when audit status is `BLOCK` or `FAIL`.
+- Specialized structure, defect, electronic postprocess, remote cluster, VASPKIT/VTST, MD, and knowledge follow-up work is surfaced as owner MCP recommendations instead of duplicating those MCP responsibilities inside VASP audit.
+- No new Python dependency or real compute is introduced.
+
+Verification:
+
+- `uv run ruff check tools/mcp/servers/vasp.py tools/mcp/servers/vasp_audit.py tools/mcp/servers/vasp_audit_utils.py packages/chem_compute_core/tests/test_project_mcp_servers.py`
+- `uv run pytest packages/chem_compute_core/tests/test_project_mcp_servers.py -q -k "vasp_task_readiness_audit or vasp_required_task_family_tools_run_on_fixture"`
+- `uv run pytest packages/chem_compute_core/tests/test_project_mcp_servers.py -q`
+- `uv run python -m compileall tools/mcp`
+- `uv run python tools/verify_repo_contracts.py`
+- `uv run pre-commit run --all-files`
+- local Codex MCP installer rerun and installed `chem-vasp` `initialize`/`tools/list`/`vasp_rule_catalog` smoke.
+
+Risk gate:
+
+- This developer-tooling audit is not product StateCenter truth, not compute authorization, not artifact promotion, not capability promotion, and not final scientific acceptance. Deep structure/electronic/defect/remote checks remain owned by their specialized MCPs and future product validators.
 
 ### TASK-C2-001 Implement ResearchQuestion intake gate
 

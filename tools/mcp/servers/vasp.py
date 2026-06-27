@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import importlib.util
 import json
 import re
 from pathlib import Path
+from types import ModuleType
 
 from chem_mcp_shared import (
     DEFAULT_AUDIT_ROOT,
@@ -23,6 +25,28 @@ def tools() -> list[ToolSpec]:
             description="Return audited VASP, parser, and helper-tool availability.",
             input_schema=object_schema({}),
             handler=vasp_profile,
+        ),
+        ToolSpec(
+            name="vasp_rule_catalog",
+            description="Return the 26-section VASP task-readiness and acceptance rule catalog.",
+            input_schema=object_schema({}),
+            handler=vasp_rule_catalog,
+        ),
+        ToolSpec(
+            name="vasp_task_readiness_audit",
+            description="Audit a VASP task directory against the 26-section checklist with PASS/WARN/REVIEW/BLOCK/FAIL/RUNNING/PENDING findings.",
+            input_schema=object_schema(
+                {
+                    "workdir": {"type": "string"},
+                    "task_family": {"type": "string"},
+                    "stage": {"type": "string"},
+                    "runbook": {"type": "string"},
+                    "metadata_path": {"type": "string"},
+                    "site_spec": {"type": "object"},
+                },
+                required=["workdir"],
+            ),
+            handler=vasp_task_readiness_audit,
         ),
         ToolSpec(
             name="vasp_validate_input_set",
@@ -338,6 +362,24 @@ def tools() -> list[ToolSpec]:
     ]
 
 
+def load_vasp_audit_module() -> ModuleType:
+    module_path = Path(__file__).with_name("vasp_audit.py")
+    spec = importlib.util.spec_from_file_location("chem_compute_mcp_vasp_audit", module_path)
+    if spec is None or spec.loader is None:
+        raise RuntimeError(f"cannot load VASP audit module from {module_path}")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def vasp_rule_catalog(arguments: JsonDict) -> JsonDict:
+    return load_vasp_audit_module().rule_catalog(arguments)
+
+
+def vasp_task_readiness_audit(arguments: JsonDict) -> JsonDict:
+    return load_vasp_audit_module().build_task_readiness_audit(arguments)
+
+
 def vasp_profile(_arguments: JsonDict) -> JsonDict:
     audit_text = read_audit_text("cluster-yzw-audit.txt")
     packages = load_main_python_packages()
@@ -570,11 +612,21 @@ def vasp_acceptance_by_family(arguments: JsonDict) -> JsonDict:
     family_result = vasp_family_result(workdir, family, "acceptance")
     parser_result = parse_family_output(family, workdir)
     postprocess = build_postprocess_route(workdir, family)
+    task_readiness_audit = vasp_task_readiness_audit(
+        {
+            "workdir": str(workdir),
+            "task_family": family,
+            "stage": "acceptance",
+            "runbook": arguments.get("runbook"),
+        }
+    )
     blockers = list(family_result["blockers"])
     matrix = VASP_TASK_FAMILY_MATRIX.get(family, {})
     for output in matrix.get("expected_outputs", []):
         if not (workdir / output).exists():
             blockers.append(f"missing_expected_output_{output.lower().replace('.', '_')}")
+    if task_readiness_audit["status"] in {"BLOCK", "FAIL"}:
+        blockers.append("task_readiness_audit_blocked")
     status = "accepted" if not blockers else "rejected"
     return {
         "status": status,
@@ -583,6 +635,7 @@ def vasp_acceptance_by_family(arguments: JsonDict) -> JsonDict:
         "family_check": family_result,
         "parser_result": parser_result,
         "postprocess_route": postprocess,
+        "task_readiness_audit": task_readiness_audit,
         "blockers": sorted(set(blockers)),
     }
 

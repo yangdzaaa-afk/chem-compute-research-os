@@ -48,7 +48,17 @@ New-Item -ItemType Directory -Force -Path $RuntimeWrappers | Out-Null
 Copy-Item -LiteralPath (Join-Path -Path $PSScriptRoot -ChildPath "chem_mcp_server.py") -Destination (Join-Path -Path $RuntimeRoot -ChildPath "chem_mcp_server.py") -Force
 Copy-Item -LiteralPath (Join-Path -Path $PSScriptRoot -ChildPath "chem_mcp_shared.py") -Destination (Join-Path -Path $RuntimeRoot -ChildPath "chem_mcp_shared.py") -Force
 Copy-Item -LiteralPath (Join-Path -Path $RepoRoot -ChildPath "tools\design_kb.py") -Destination (Join-Path -Path $RuntimeRoot -ChildPath "design_kb.py") -Force
-Copy-Item -LiteralPath (Join-Path -Path $PSScriptRoot -ChildPath "servers") -Destination (Join-Path -Path $RuntimeRoot -ChildPath "servers") -Recurse -Force
+$ServerSource = Join-Path -Path $PSScriptRoot -ChildPath "servers"
+$ServerDestination = Join-Path -Path $RuntimeRoot -ChildPath "servers"
+if (Test-Path -LiteralPath $ServerDestination) {
+    $runtimeFull = [System.IO.Path]::GetFullPath($RuntimeRoot)
+    $destinationFull = [System.IO.Path]::GetFullPath($ServerDestination)
+    if (-not $destinationFull.StartsWith($runtimeFull, [System.StringComparison]::OrdinalIgnoreCase)) {
+        throw "Refusing to remove MCP server destination outside runtime root: $destinationFull"
+    }
+    Remove-Item -LiteralPath $ServerDestination -Recurse -Force
+}
+Copy-Item -LiteralPath $ServerSource -Destination $RuntimeRoot -Recurse -Force
 
 foreach ($Server in $Servers) {
     $source = Join-Path -Path $PSScriptRoot -ChildPath ("wrappers\" + $Server.Script)

@@ -15,7 +15,7 @@ Implemented servers:
 - `chem-vaspkit-vtst-mcp`: VASPKIT, VTST script, NEB/postprocess, and VASP post-processing tool entrypoints on WSL or remote backends.
 - `chem-authorization-mcp`: authorization ticket, side-effect preview, and execution record helper tools.
 - `chem-repair-verify-mcp`: ruff, pytest, compileall, repo-contract, and failure classification helpers.
-- `chem-vasp-mcp`: VASP input checks, parser smoke, convergence diagnosis, and remote version smoke helpers.
+- `chem-vasp-mcp`: VASP input checks, parser smoke, convergence diagnosis, remote version smoke helpers, plus a 26-section `vasp_rule_catalog` and `vasp_task_readiness_audit` for task-family readiness/acceptance gating.
 - `chem-structure-mcp`: ASE/pymatgen structure probing, ASE conversion/generation, atomsk, and packmol entrypoints.
 - `chem-defect-mcp`: defects Python environment probing plus pydefect, shakenbreak, vise, and sxdefectalign entrypoints.
 - `chem-electronic-post-mcp`: bader, critic2, lobster, Multiwfn, phonopy, sumo, ifermi, and BoltzTraP2 entrypoints.
@@ -67,4 +67,6 @@ Restart Codex after changing MCP configuration.
 - `chem-remote-cluster-mcp` runs SSH/module/scheduler/log commands; it does not replace compute authorization or product runner contracts.
 - `chem-remote-transfer-mcp` moves and verifies bytes; it does not promote artifacts into the product artifact/evidence system.
 - `chem-vaspkit-vtst-mcp` exposes VASPKIT/VTST tooling; VASPKIT/VTST outputs are postprocess/setup evidence and must not be treated as VASP completion, NEB proof, or final scientific conclusions.
+- `chem-vasp-mcp` owns the unified VASP readiness/audit entrypoint. It performs lightweight standard-library parsing of INCAR/KPOINTS/POSCAR/POTCAR/OUTCAR/OSZICAR and emits structured risk findings plus `recommended_followup_tools` for specialized MCP owners. It does not duplicate mature structure, defect, electronic-post, remote, VASPKIT/VTST, MD-analysis, or knowledge-claim tool responsibilities.
+- Deep structure checks should use `chem-structure-mcp` with ASE/pymatgen-backed tools such as `structure_scientific_preflight_by_task_family`, `structure_adsorption_preflight`, and `structure_build_slab`. VASP audit findings for structure sections are routing/gating signals, not a replacement for those tools.
 - `chem-structure-mcp`, `chem-defect-mcp`, `chem-electronic-post-mcp`, and `chem-visualization-mcp` expose installed local/WSL scientific utilities for controlled developer calls; product workflows must still route accepted state, artifacts, gates, and claims through Chem Compute contracts.
