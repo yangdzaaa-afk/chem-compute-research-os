@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import base64
 import json
 import os
 import subprocess
@@ -29,6 +30,7 @@ DEFAULT_DESIGN_ROOT = Path(r"D:\SYSTEM\Desktop\ChemCompute_终态设计文档树
 DEFAULT_AUDIT_ROOT = DEFAULT_DESIGN_ROOT / "07_附录" / "08_本机_远端_Codex工具能力审计_2026-06-22"
 REMOTE_PROFILE_ID = "yzw-cluster"
 REMOTE_DEFAULT_TARGET = os.environ.get("CHEM_REMOTE_YZW_SSH_TARGET", REMOTE_PROFILE_ID)
+REMOTE_TARGET_ALIASES = {"default": REMOTE_DEFAULT_TARGET, REMOTE_PROFILE_ID: REMOTE_DEFAULT_TARGET}
 
 
 def object_schema(properties: JsonDict, required: list[str] | None = None) -> JsonDict:
@@ -45,6 +47,13 @@ def optional_string(value: Any) -> str | None:
         return None
     text = str(value).strip()
     return text or None
+
+
+def normalize_remote_target(target: str | None) -> str:
+    text = optional_string(target)
+    if not text:
+        return REMOTE_DEFAULT_TARGET
+    return REMOTE_TARGET_ALIASES.get(text, text)
 
 
 def read_audit_text(filename: str, *, max_chars: int = 30000) -> str:
@@ -221,7 +230,7 @@ def run_remote_process(
     tool_id: str,
     side_effect_level: str,
 ) -> JsonDict:
-    ssh_target = target or REMOTE_DEFAULT_TARGET
+    ssh_target = normalize_remote_target(target)
     return run_process(
         command=[local_command_path("ssh"), ssh_target, remote_command],
         workdir=str(PROJECT_ROOT),
@@ -231,3 +240,154 @@ def run_remote_process(
         side_effect_level=side_effect_level,
         qualification_boundary="remote command result only",
     )
+
+
+def fetch_remote_file_snapshot(
+    *,
+    source_workdir: str,
+    filenames: list[str],
+    target: str | None,
+    destination: Path,
+    max_file_bytes: int,
+    timeout_seconds: int = 120,
+    tool_id: str = "remote-file-snapshot",
+) -> JsonDict:
+    script = build_remote_file_snapshot_script(source_workdir, filenames, max_file_bytes)
+    result = run_remote_snapshot_process(
+        target=target,
+        remote_command="bash -lc " + quote_linux(script),
+        timeout_seconds=timeout_seconds,
+        tool_id=tool_id,
+        side_effect_level="P3_remote_read",
+    )
+    if result.get("status") != "completed":
+        return {
+            "status": result.get("status"),
+            "failure_class": result.get("failure_class"),
+            "stderr": result.get("stderr"),
+            "exit_code": result.get("exit_code"),
+            "tool_id": tool_id,
+            "target": normalize_remote_target(target),
+        }
+    decode_remote_snapshot_stdout(str(result.get("stdout") or ""), destination)
+    return {
+        "status": "completed",
+        "tool_id": result.get("tool_id"),
+        "env_id": result.get("env_id"),
+        "target": normalize_remote_target(target),
+        "duration_seconds": result.get("duration_seconds"),
+    }
+
+
+def run_remote_snapshot_process(
+    *,
+    target: str | None,
+    remote_command: str,
+    timeout_seconds: int,
+    tool_id: str,
+    side_effect_level: str,
+) -> JsonDict:
+    ssh_target = normalize_remote_target(target)
+    command = [local_command_path("ssh"), ssh_target, remote_command]
+    started = time.time()
+    run_kwargs: dict[str, Any] = {
+        "cwd": str(PROJECT_ROOT),
+        "stdin": subprocess.DEVNULL,
+        "stdout": subprocess.PIPE,
+        "stderr": subprocess.PIPE,
+        "timeout": timeout_seconds,
+        "check": False,
+    }
+    if os.name == "nt":
+        run_kwargs["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP
+    try:
+        completed = subprocess.run(command, **run_kwargs)
+    except subprocess.TimeoutExpired as exc:
+        return {
+            "status": "failed",
+            "failure_class": "timeout",
+            "exit_code": None,
+            "tool_id": tool_id,
+            "env_id": f"remote:{ssh_target}",
+            "command_preview": command,
+            "side_effect_level": side_effect_level,
+            "stdout": _decode_process_text(exc.stdout),
+            "stderr": _decode_process_text(exc.stderr)[-20000:],
+            "duration_seconds": round(time.time() - started, 3),
+        }
+    except OSError as exc:
+        return {
+            "status": "failed",
+            "failure_class": "launch_error",
+            "exit_code": None,
+            "tool_id": tool_id,
+            "env_id": f"remote:{ssh_target}",
+            "command_preview": command,
+            "side_effect_level": side_effect_level,
+            "stdout": "",
+            "stderr": f"{type(exc).__name__}: {exc}",
+            "duration_seconds": round(time.time() - started, 3),
+        }
+    return {
+        "status": "completed" if completed.returncode == 0 else "failed",
+        "failure_class": None if completed.returncode == 0 else "nonzero_exit",
+        "exit_code": completed.returncode,
+        "tool_id": tool_id,
+        "env_id": f"remote:{ssh_target}",
+        "command_preview": command,
+        "side_effect_level": side_effect_level,
+        "stdout": _decode_process_text(completed.stdout),
+        "stderr": _decode_process_text(completed.stderr)[-20000:],
+        "duration_seconds": round(time.time() - started, 3),
+    }
+
+
+def build_remote_file_snapshot_script(
+    source_workdir: str, filenames: list[str], max_file_bytes: int
+) -> str:
+    quoted_workdir = quote_linux(source_workdir)
+    files = " ".join(quote_linux(name) for name in filenames)
+    return "\n".join(
+        [
+            "set -e",
+            f"cd {quoted_workdir}",
+            f"for f in {files}; do",
+            '  if [ -f "$f" ]; then',
+            '    size=$(stat -c %s "$f" 2>/dev/null || wc -c < "$f")',
+            f'    if [ "$size" -le {max_file_bytes} ]; then',
+            '      echo "__CHEM_FILE__|$f|$size"',
+            '      base64 "$f"',
+            "      echo '__CHEM_ENDFILE__'",
+            "    fi",
+            "  fi",
+            "done",
+        ]
+    )
+
+
+def decode_remote_snapshot_stdout(stdout: str, destination: Path) -> None:
+    destination.mkdir(parents=True, exist_ok=True)
+    current_name: str | None = None
+    current_lines: list[str] = []
+    for line in stdout.splitlines():
+        if line.startswith("__CHEM_FILE__|"):
+            current_name = line.split("|", 2)[1]
+            current_lines = []
+            continue
+        if line == "__CHEM_ENDFILE__":
+            if current_name:
+                data = base64.b64decode("".join(current_lines))
+                (destination / current_name).write_bytes(data)
+            current_name = None
+            current_lines = []
+            continue
+        if current_name:
+            current_lines.append(line.strip())
+
+
+def _decode_process_text(value: str | bytes | None) -> str:
+    if value is None:
+        return ""
+    if isinstance(value, bytes):
+        return value.decode("utf-8", errors="replace")
+    return value

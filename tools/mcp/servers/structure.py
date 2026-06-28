@@ -3,9 +3,18 @@ from __future__ import annotations
 import json
 import math
 import re
+import tempfile
 from pathlib import Path
 
-from chem_mcp_shared import JsonDict, ToolSpec, local_command_path, object_schema, run_process
+from chem_mcp_shared import (
+    JsonDict,
+    ToolSpec,
+    fetch_remote_file_snapshot,
+    local_command_path,
+    normalize_remote_target,
+    object_schema,
+    run_process,
+)
 
 MAIN_PYTHON = r"D:\ProgramData\PyCharm\python\python3.12\python.exe"
 PYTHON_SNIPPET = """
@@ -134,6 +143,30 @@ def tools() -> list[ToolSpec]:
                 required=["structure_paths", "adsorbate_indices"],
             ),
             handler=structure_adsorption_batch_preflight,
+        ),
+        ToolSpec(
+            name="structure_remote_adsorption_batch_preflight",
+            description="Snapshot remote POSCAR/CONTCAR/POTCAR files and run adsorption preflight across remote task directories.",
+            input_schema=object_schema(
+                {
+                    "target": {"type": "string"},
+                    "workdirs": {"type": "array", "items": {"type": "string"}},
+                    "structure_filename": {"type": "string"},
+                    "remote_fixture_mode": {"type": "string"},
+                    "remote_max_file_bytes": {"type": "integer", "minimum": 1024},
+                    "adsorbate_indices": {"type": "array", "items": {"type": "integer"}},
+                    "slab_indices": {"type": "array", "items": {"type": "integer"}},
+                    "adsorbate_symbols": {"type": "array", "items": {"type": "string"}},
+                    "min_adsorbate_height": {"type": "number"},
+                    "min_adsorbate_slab_distance": {"type": "number"},
+                    "min_lateral_image_distance": {"type": "number"},
+                    "min_vacuum_thickness": {"type": "number"},
+                    "require_selective_dynamics": {"type": "boolean"},
+                    "fixed_layer_indices": {"type": "array", "items": {"type": "integer"}},
+                },
+                required=["workdirs"],
+            ),
+            handler=structure_remote_adsorption_batch_preflight,
         ),
         ToolSpec(
             name="structure_build_slab",
@@ -474,6 +507,147 @@ def structure_adsorption_batch_preflight(arguments: JsonDict) -> JsonDict:
         "consistency_summary": consistency_summary,
         "results": results,
     }
+
+
+def structure_remote_adsorption_batch_preflight(arguments: JsonDict) -> JsonDict:
+    target = normalize_remote_target(str(arguments.get("target") or "default"))
+    structure_filename = str(arguments.get("structure_filename") or "CONTCAR")
+    workdirs = [str(workdir) for workdir in arguments.get("workdirs") or []]
+    if not workdirs:
+        raise ValueError("workdirs cannot be empty")
+    max_file_bytes = int(arguments.get("remote_max_file_bytes") or 2_000_000)
+    results: list[JsonDict] = []
+    snapshot_root = Path(tempfile.mkdtemp(prefix="chem_compute_structure_remote_"))
+    for index, remote_workdir in enumerate(workdirs):
+        snapshot_dir = snapshot_root / f"{index:04d}_{safe_snapshot_name(remote_workdir)}"
+        execution = snapshot_structure_remote_workdir(
+            remote_workdir=remote_workdir,
+            target=target,
+            destination=snapshot_dir,
+            filenames=[structure_filename, "POSCAR", "CONTCAR", "POTCAR"],
+            max_file_bytes=max_file_bytes,
+            fixture_mode=str(arguments.get("remote_fixture_mode") or ""),
+        )
+        structure_path = snapshot_dir / structure_filename
+        if not structure_path.exists():
+            structure_path = snapshot_dir / "CONTCAR"
+        if not structure_path.exists():
+            structure_path = snapshot_dir / "POSCAR"
+        if not structure_path.exists():
+            results.append(
+                {
+                    "status": "invalid",
+                    "remote_workdir": remote_workdir,
+                    "snapshot_workdir": str(snapshot_dir),
+                    "execution": execution,
+                    "problems": ["structure_file_missing"],
+                    "evidence_paths": {
+                        "remote_structure_path": join_remote_path(
+                            remote_workdir, structure_filename
+                        ),
+                        "snapshot_structure_path": str(structure_path),
+                    },
+                }
+            )
+            continue
+        atom_sets = infer_adsorption_atom_sets(structure_path, arguments)
+        item_args = dict(arguments)
+        item_args["structure_path"] = str(structure_path)
+        item_args["adsorbate_indices"] = atom_sets["adsorbate_indices"]
+        item_args["slab_indices"] = atom_sets["slab_indices"]
+        item_args.pop("workdirs", None)
+        item_args.pop("target", None)
+        item_args.pop("remote_fixture_mode", None)
+        item_args.pop("remote_max_file_bytes", None)
+        item_args.pop("structure_filename", None)
+        item_args.pop("adsorbate_symbols", None)
+        potcar_path = snapshot_dir / "POTCAR"
+        if potcar_path.exists():
+            item_args["potcar_path"] = str(potcar_path)
+        preflight = structure_adsorption_preflight(item_args)
+        preflight["backend"] = "remote"
+        preflight["target"] = target
+        preflight["remote_workdir"] = remote_workdir
+        preflight["snapshot_workdir"] = str(snapshot_dir)
+        preflight["execution"] = execution
+        preflight["adsorbate_indices"] = atom_sets["adsorbate_indices"]
+        preflight["slab_indices"] = atom_sets["slab_indices"]
+        preflight["evidence_paths"] = {
+            "remote_structure_path": join_remote_path(remote_workdir, structure_path.name),
+            "snapshot_structure_path": str(structure_path),
+            "remote_potcar_path": join_remote_path(remote_workdir, "POTCAR"),
+            "snapshot_potcar_path": str(potcar_path) if potcar_path.exists() else None,
+        }
+        results.append(preflight)
+    consistency_summary = adsorption_batch_consistency_summary(results)
+    return {
+        "status": "ok" if all(result["status"] == "ok" for result in results) else "invalid",
+        "backend": "remote",
+        "target": target,
+        "count": len(results),
+        "invalid_workdirs": [
+            result["remote_workdir"] for result in results if result["status"] != "ok"
+        ],
+        "consistency_summary": consistency_summary,
+        "results": results,
+    }
+
+
+def snapshot_structure_remote_workdir(
+    *,
+    remote_workdir: str,
+    target: str,
+    destination: Path,
+    filenames: list[str],
+    max_file_bytes: int,
+    fixture_mode: str,
+) -> JsonDict:
+    if fixture_mode == "local_snapshot":
+        source = Path(remote_workdir).resolve()
+        destination.mkdir(parents=True, exist_ok=True)
+        copied = []
+        for name in filenames:
+            src = source / name
+            if src.exists() and src.is_file():
+                (destination / name).write_bytes(src.read_bytes())
+                copied.append(name)
+        return {"status": "fixture", "mode": fixture_mode, "copied_files": copied}
+    return fetch_remote_file_snapshot(
+        source_workdir=remote_workdir,
+        filenames=filenames,
+        target=target,
+        destination=destination,
+        max_file_bytes=max_file_bytes,
+        timeout_seconds=120,
+        tool_id="remote-structure-snapshot",
+    )
+
+
+def infer_adsorption_atom_sets(structure_path: Path, arguments: JsonDict) -> JsonDict:
+    structure = parse_poscar(structure_path)
+    atom_count = len(structure["atom_symbols"])
+    adsorbate_indices = [int(index) for index in arguments.get("adsorbate_indices") or []]
+    if not adsorbate_indices:
+        adsorbate_symbols = {str(symbol) for symbol in arguments.get("adsorbate_symbols") or []}
+        adsorbate_indices = [
+            index
+            for index, symbol in enumerate(structure["atom_symbols"])
+            if symbol in adsorbate_symbols
+        ]
+    slab_indices = [int(index) for index in arguments.get("slab_indices") or []]
+    if not slab_indices:
+        adsorbate_set = set(adsorbate_indices)
+        slab_indices = [index for index in range(atom_count) if index not in adsorbate_set]
+    return {"adsorbate_indices": adsorbate_indices, "slab_indices": slab_indices}
+
+
+def safe_snapshot_name(remote_workdir: str) -> str:
+    name = re.split(r"[\\/]", remote_workdir.rstrip("/\\"))[-1]
+    return re.sub(r"[^A-Za-z0-9_.-]+", "_", name) or "task"
+
+
+def join_remote_path(remote_workdir: str, filename: str) -> str:
+    return remote_workdir.rstrip("/\\") + "/" + filename
 
 
 def structure_build_slab(arguments: JsonDict) -> JsonDict:

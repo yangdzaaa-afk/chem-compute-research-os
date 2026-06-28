@@ -5,7 +5,10 @@ from pathlib import Path
 
 from chem_mcp_shared import (
     REMOTE_DEFAULT_TARGET,
+    REMOTE_PROFILE_ID,
+    REMOTE_TARGET_ALIASES,
     JsonDict,
+    normalize_remote_target,
     optional_string,
     quote_linux,
     quote_linux_args,
@@ -75,20 +78,26 @@ def remote_job_detail(arguments: JsonDict) -> JsonDict:
     job_ids = [str(job_id) for job_id in arguments.get("job_ids") or []]
     if not job_ids:
         raise ValueError("job_ids cannot be empty")
-    command = quote_linux_args(["scontrol", "show", "job", *job_ids, "-o"])
-    stdout, execution = remote_text_or_fixture(
-        arguments,
-        command,
-        tool_id="scontrol",
-        side_effect_level="P3_remote_probe",
-    )
-    jobs = parse_scontrol_jobs(stdout)
+    stdout_parts: list[str] = []
+    executions: list[JsonDict] = []
+    for job_id in job_ids:
+        command = quote_linux_args(["scontrol", "show", "job", job_id, "-o"])
+        stdout, execution = remote_text_or_fixture(
+            arguments,
+            command,
+            tool_id="scontrol",
+            side_effect_level="P3_remote_probe",
+        )
+        stdout_parts.append(stdout)
+        executions.append(execution)
+    jobs = parse_scontrol_jobs("\n".join(stdout_parts))
+    ok = all(execution.get("status") in {"fixture", "completed"} for execution in executions)
     return {
-        "status": "ok" if execution.get("status") in {"fixture", "completed"} else "failed",
-        "target": optional_string(arguments.get("target")) or REMOTE_DEFAULT_TARGET,
+        "status": "ok" if ok else "failed",
+        "target": normalize_remote_target(optional_string(arguments.get("target"))),
         "job_ids": job_ids,
         "jobs": jobs,
-        "execution": execution,
+        "execution": merge_job_detail_executions(executions),
         "boundary": "parsed scheduler job detail snapshot only",
         "can_promote_to_success": False,
     }
@@ -100,7 +109,9 @@ def remote_project_tree(arguments: JsonDict) -> JsonDict:
     max_depth = int(arguments.get("max_depth") or 3)
     max_entries = int(arguments.get("max_entries") or 300)
     if backend == "local":
-        entries = local_project_tree(Path(project_root), max_depth=max_depth, max_entries=max_entries)
+        entries = local_project_tree(
+            Path(project_root), max_depth=max_depth, max_entries=max_entries
+        )
         return {
             "status": "ok",
             "backend": backend,
@@ -181,13 +192,34 @@ def remote_text_or_fixture(
             "command_preview": remote_command,
         }
     result = run_remote_process(
-        target=optional_string(arguments.get("target")),
+        target=normalize_remote_target(optional_string(arguments.get("target"))),
         remote_command=remote_command,
         timeout_seconds=int(arguments.get("timeout_seconds") or 60),
         tool_id=tool_id,
         side_effect_level=side_effect_level,
     )
     return str(result.get("stdout") or ""), compact_process_result(result)
+
+
+def remote_targets(_arguments: JsonDict) -> JsonDict:
+    return {
+        "status": "ok",
+        "default_target": REMOTE_DEFAULT_TARGET,
+        "targets": [REMOTE_PROFILE_ID],
+        "target_aliases": dict(REMOTE_TARGET_ALIASES),
+        "boundary": "developer SSH target discovery only",
+        "can_promote_to_success": False,
+    }
+
+
+def merge_job_detail_executions(executions: list[JsonDict]) -> JsonDict:
+    return {
+        "status": "completed"
+        if all(execution.get("status") in {"fixture", "completed"} for execution in executions)
+        else "failed",
+        "commands": [execution.get("command_preview") for execution in executions],
+        "results": executions,
+    }
 
 
 def compact_process_result(result: JsonDict) -> JsonDict:

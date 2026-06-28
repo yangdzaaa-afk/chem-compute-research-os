@@ -254,6 +254,7 @@ def tools() -> list[ToolSpec]:
                     "workdir": {"type": "string"},
                     "profile": {"type": "string"},
                     "runbook": {"type": "string"},
+                    "require_runbook_profile": {"type": "boolean"},
                 },
                 required=["workdir", "profile"],
             ),
@@ -327,6 +328,7 @@ def tools() -> list[ToolSpec]:
                     "workdir": {"type": "string"},
                     "task_family": {"type": "string"},
                     "runbook": {"type": "string"},
+                    "profile": {"type": "string"},
                 },
                 required=["workdir", "task_family"],
             ),
@@ -363,10 +365,13 @@ def tools() -> list[ToolSpec]:
             input_schema=object_schema(
                 {
                     "workdir": {"type": "string"},
+                    "backend": {"type": "string"},
                     "task_family": {"type": "string"},
                     "stage": {"type": "string"},
                     "metadata_path": {"type": "string"},
                     "parent_workdir": {"type": "string"},
+                    "parent_accepted": {"type": "boolean"},
+                    "parent_acceptance_json": {"type": "object"},
                     "dependencies": {"type": "array", "items": {"type": "object"}},
                 },
                 required=["workdir"],
@@ -379,6 +384,7 @@ def tools() -> list[ToolSpec]:
             input_schema=object_schema(
                 {
                     "workdir": {"type": "string"},
+                    "backend": {"type": "string"},
                     "task_family": {"type": "string"},
                     "atom_count": {"type": "integer"},
                     "kpoints": {"type": "array", "items": {"type": "integer"}},
@@ -394,9 +400,11 @@ def tools() -> list[ToolSpec]:
             input_schema=object_schema(
                 {
                     "workdir": {"type": "string"},
+                    "backend": {"type": "string"},
                     "campaign_root": {"type": "string"},
                     "logical_task_id": {"type": "string"},
                     "metadata_path": {"type": "string"},
+                    "naming_policy": {"type": "string"},
                 },
                 required=["workdir"],
             ),
@@ -414,14 +422,25 @@ def tools() -> list[ToolSpec]:
                     "remote_max_file_bytes": {"type": "integer", "minimum": 1024},
                     "task_family": {"type": "string"},
                     "stage": {"type": "string"},
+                    "profile": {"type": "string"},
                     "runbook": {"type": "string"},
                     "metadata_path": {"type": "string"},
                     "parent_workdir": {"type": "string"},
+                    "parent_accepted": {"type": "boolean"},
+                    "parent_acceptance_json": {"type": "object"},
                     "dependencies": {"type": "array", "items": {"type": "object"}},
                     "campaign_root": {"type": "string"},
                     "logical_task_id": {"type": "string"},
+                    "naming_policy": {"type": "string"},
                     "resources": {"type": "object"},
                     "site_spec": {"type": "object"},
+                    "structure_preflight": {"type": "boolean"},
+                    "adsorbate_indices": {"type": "array", "items": {"type": "integer"}},
+                    "slab_indices": {"type": "array", "items": {"type": "integer"}},
+                    "min_adsorbate_height": {"type": "number"},
+                    "min_adsorbate_slab_distance": {"type": "number"},
+                    "min_lateral_image_distance": {"type": "number"},
+                    "min_vacuum_thickness": {"type": "number"},
                 },
                 required=["workdir"],
             ),
@@ -690,7 +709,14 @@ def vasp_potcar_verify_order(arguments: JsonDict) -> JsonDict:
 def vasp_acceptance_by_family(arguments: JsonDict) -> JsonDict:
     workdir = Path(str(arguments["workdir"])).resolve()
     family = normalize_task_family(str(arguments["task_family"]))
-    family_result = vasp_family_result(workdir, family, "acceptance")
+    profile = optional_string(arguments.get("profile"))
+    family_result = vasp_family_result(
+        workdir,
+        family,
+        "acceptance",
+        profile=profile,
+        runbook=arguments.get("runbook"),
+    )
     parser_result = parse_family_output(family, workdir)
     postprocess = build_postprocess_route(workdir, family)
     task_readiness_audit = vasp_task_readiness_audit(
@@ -762,8 +788,10 @@ def vasp_restart_plan(arguments: JsonDict) -> JsonDict:
 
 
 def vasp_task_dependency_dag_check(arguments: JsonDict) -> JsonDict:
-    workdir = Path(str(arguments["workdir"])).resolve()
-    metadata = read_vasp_metadata(workdir, arguments.get("metadata_path"))
+    remote_backend = is_remote_backend(arguments.get("backend"))
+    raw_workdir = str(arguments["workdir"])
+    workdir = Path(raw_workdir).resolve() if not remote_backend else None
+    metadata = {} if remote_backend else read_vasp_metadata(workdir, arguments.get("metadata_path"))
     family = normalize_task_family(
         str(arguments.get("task_family") or metadata.get("task_family") or "generic")
     )
@@ -789,7 +817,7 @@ def vasp_task_dependency_dag_check(arguments: JsonDict) -> JsonDict:
                 "dependency_dag",
                 "dag.static_relax_parent_missing",
                 "BLOCK",
-                str(workdir),
+                path_display(raw_workdir, workdir),
                 [compact_dependency(dependency) for dependency in dependencies],
                 "static tasks must reference an accepted relax/slab/adsorption parent",
                 "Static energy cannot be treated as downstream-ready without a relaxed source.",
@@ -809,7 +837,7 @@ def vasp_task_dependency_dag_check(arguments: JsonDict) -> JsonDict:
                 "dependency_dag",
                 "dag.postprocess_static_parent_missing",
                 "BLOCK",
-                str(workdir),
+                path_display(raw_workdir, workdir),
                 [compact_dependency(dependency) for dependency in dependencies],
                 "postprocess/electronic tasks must reference an accepted static parent",
                 "Postprocess artifacts may be detached from the formal electronic source.",
@@ -824,13 +852,13 @@ def vasp_task_dependency_dag_check(arguments: JsonDict) -> JsonDict:
                 "dependency_dag",
                 "dag.neb_endpoints_missing",
                 "BLOCK",
-                str(workdir),
+                path_display(raw_workdir, workdir),
                 [compact_dependency(dependency) for dependency in dependencies],
                 "NEB tasks must reference at least two accepted endpoint parents",
                 "Reaction path endpoints are not traceable.",
             )
 
-    child = metadata.get("task_id") or metadata.get("logical_task_id") or workdir.name
+    child = metadata.get("task_id") or metadata.get("logical_task_id") or path_name(raw_workdir)
     edges = [
         {
             "parent": dependency.get("task_id")
@@ -847,7 +875,8 @@ def vasp_task_dependency_dag_check(arguments: JsonDict) -> JsonDict:
     status = highest_audit_risk([finding["risk"] for finding in findings])
     return {
         "status": status,
-        "workdir": str(workdir),
+        "workdir": path_display(raw_workdir, workdir),
+        "backend": "remote" if remote_backend else "local",
         "task_family": family,
         "stage": stage,
         "dependencies": [compact_dependency(dependency) for dependency in dependencies],
@@ -859,14 +888,39 @@ def vasp_task_dependency_dag_check(arguments: JsonDict) -> JsonDict:
 
 
 def vasp_cost_queue_strategy(arguments: JsonDict) -> JsonDict:
-    workdir = Path(str(arguments["workdir"])).resolve()
+    remote_backend = is_remote_backend(arguments.get("backend"))
+    raw_workdir = str(arguments["workdir"])
+    workdir = Path(raw_workdir).resolve() if not remote_backend else None
     family = normalize_task_family(str(arguments.get("task_family") or "static"))
-    parsed_poscar = parse_vasp_audit_poscar(workdir / "POSCAR")
-    parsed_kpoints = parse_vasp_audit_kpoints(workdir / "KPOINTS")
+    parsed_poscar = parse_vasp_audit_poscar(workdir / "POSCAR") if workdir is not None else {}
+    parsed_kpoints = parse_vasp_audit_kpoints(workdir / "KPOINTS") if workdir is not None else {}
+    missing_inputs = []
+    if arguments.get("atom_count") is None and not parsed_poscar.get("atom_count"):
+        missing_inputs.append("POSCAR")
+    if arguments.get("kpoints") is None and not parsed_kpoints.get("mesh"):
+        missing_inputs.append("KPOINTS")
     atom_count = int(arguments.get("atom_count") or parsed_poscar.get("atom_count") or 0)
-    mesh = [
-        int(value) for value in arguments.get("kpoints") or parsed_kpoints.get("mesh") or [1, 1, 1]
-    ]
+    mesh = [int(value) for value in arguments.get("kpoints") or parsed_kpoints.get("mesh") or []]
+    if missing_inputs:
+        return {
+            "status": "REVIEW",
+            "workdir": path_display(raw_workdir, workdir),
+            "backend": "remote" if remote_backend else "local",
+            "task_family": family,
+            "atom_count": atom_count,
+            "kpoints_mesh": mesh,
+            "kpoint_count": 0,
+            "missing_inputs": missing_inputs,
+            "family_multiplier": None,
+            "resource_assumption": {},
+            "cost_score": None,
+            "queue_strategy": {
+                "priority_class": "unknown",
+                "recommendation": "provide POSCAR atom count and KPOINTS mesh before queue strategy is treated as actionable",
+                "requires_manual_budget_review": True,
+            },
+            "can_promote_to_success": False,
+        }
     kpoint_count = max(1, mesh[0] * mesh[1] * mesh[2]) if len(mesh) >= 3 else 1
     resources = dict(arguments.get("resources") or {})
     family_multiplier = {
@@ -901,11 +955,13 @@ def vasp_cost_queue_strategy(arguments: JsonDict) -> JsonDict:
         queue_hint = "short or normal queue is appropriate after audit pass"
     return {
         "status": "ok",
-        "workdir": str(workdir),
+        "workdir": path_display(raw_workdir, workdir),
+        "backend": "remote" if remote_backend else "local",
         "task_family": family,
         "atom_count": atom_count,
         "kpoints_mesh": mesh,
         "kpoint_count": kpoint_count,
+        "missing_inputs": [],
         "family_multiplier": family_multiplier,
         "resource_assumption": {
             "nodes": node_count,
@@ -923,32 +979,41 @@ def vasp_cost_queue_strategy(arguments: JsonDict) -> JsonDict:
 
 
 def vasp_canonical_directory_check(arguments: JsonDict) -> JsonDict:
-    workdir = Path(str(arguments["workdir"])).resolve()
-    metadata = read_vasp_metadata(workdir, arguments.get("metadata_path"))
+    remote_backend = is_remote_backend(arguments.get("backend"))
+    raw_workdir = str(arguments["workdir"])
+    workdir = Path(raw_workdir).resolve() if not remote_backend else None
+    metadata = {} if remote_backend else read_vasp_metadata(workdir, arguments.get("metadata_path"))
     logical_task_id = (
         optional_string(arguments.get("logical_task_id"))
         or optional_string(metadata.get("logical_task_id"))
         or optional_string(metadata.get("task_id"))
-        or workdir.name
+        or path_name(raw_workdir)
     )
-    canonical_name = slugify_logical_task_id(str(logical_task_id))
-    canonical_workdir = workdir.parent / canonical_name
-    campaign_root = Path(str(arguments.get("campaign_root") or workdir.parent)).resolve()
-    duplicate_dirs = find_duplicate_logical_task_dirs(
-        campaign_root=campaign_root,
-        workdir=workdir,
-        logical_task_id=str(logical_task_id),
-        canonical_name=canonical_name,
+    naming_policy = resolve_naming_policy(arguments, metadata, path_name(raw_workdir))
+    canonical_name = canonical_task_name(str(logical_task_id), naming_policy)
+    canonical_workdir = join_path(path_parent(raw_workdir), canonical_name)
+    campaign_root_raw = str(arguments.get("campaign_root") or path_parent(raw_workdir))
+    campaign_root = Path(campaign_root_raw).resolve() if not remote_backend else None
+    duplicate_dirs = (
+        []
+        if remote_backend
+        else find_duplicate_logical_task_dirs(
+            campaign_root=campaign_root,
+            workdir=workdir,
+            logical_task_id=str(logical_task_id),
+            canonical_name=canonical_name,
+            naming_policy=naming_policy,
+        )
     )
     findings: list[JsonDict] = []
-    if workdir.name != canonical_name:
+    if path_name(raw_workdir) != canonical_name:
         add_audit_finding(
             findings,
             "canonical_directory",
             "canonical.noncanonical_directory_name",
             "REVIEW",
-            str(workdir),
-            workdir.name,
+            path_display(raw_workdir, workdir),
+            path_name(raw_workdir),
             canonical_name,
             "Directory name does not match the logical task canonical slug.",
         )
@@ -958,7 +1023,7 @@ def vasp_canonical_directory_check(arguments: JsonDict) -> JsonDict:
             "canonical_directory",
             "canonical.duplicate_logical_task_dirs",
             "BLOCK",
-            str(campaign_root),
+            path_display(campaign_root_raw, campaign_root),
             duplicate_dirs,
             "one logical task maps to one canonical directory",
             "Multiple branches can split artifacts, status, and provenance.",
@@ -966,12 +1031,16 @@ def vasp_canonical_directory_check(arguments: JsonDict) -> JsonDict:
     status = highest_audit_risk([finding["risk"] for finding in findings])
     return {
         "status": status,
-        "workdir": str(workdir),
-        "campaign_root": str(campaign_root),
+        "workdir": path_display(raw_workdir, workdir),
+        "backend": "remote" if remote_backend else "local",
+        "campaign_root": path_display(campaign_root_raw, campaign_root),
         "logical_task_id": str(logical_task_id),
+        "naming_policy": naming_policy,
         "canonical_name": canonical_name,
-        "canonical_workdir": str(canonical_workdir.resolve()),
-        "is_canonical": workdir.name == canonical_name,
+        "canonical_workdir": str(canonical_workdir.resolve())
+        if isinstance(canonical_workdir, Path)
+        else canonical_workdir,
+        "is_canonical": path_name(raw_workdir) == canonical_name,
         "duplicate_dirs": duplicate_dirs,
         "findings": findings,
         "can_promote_to_success": False,
@@ -992,6 +1061,9 @@ def vasp_compute_task_audit_local(arguments: JsonDict) -> JsonDict:
         str(arguments.get("task_family") or metadata.get("task_family") or "static")
     )
     stage = str(arguments.get("stage") or metadata.get("stage") or "acceptance")
+    profile = optional_string(arguments.get("profile")) or optional_string(
+        metadata.get("profile") or metadata.get("method_profile")
+    )
     readiness = vasp_task_readiness_audit(
         {
             "workdir": str(workdir),
@@ -1007,6 +1079,7 @@ def vasp_compute_task_audit_local(arguments: JsonDict) -> JsonDict:
             "workdir": str(workdir),
             "task_family": family,
             "runbook": arguments.get("runbook"),
+            "profile": profile,
         }
     )
     postprocess = build_postprocess_route(workdir, family)
@@ -1018,6 +1091,8 @@ def vasp_compute_task_audit_local(arguments: JsonDict) -> JsonDict:
             "workdir": str(workdir),
             "task_family": family,
             "resources": arguments.get("resources") or {},
+            "atom_count": arguments.get("atom_count"),
+            "kpoints": arguments.get("kpoints"),
         }
     )
     canonical = vasp_canonical_directory_check(
@@ -1029,8 +1104,10 @@ def vasp_compute_task_audit_local(arguments: JsonDict) -> JsonDict:
             or metadata.get("task_id")
             or workdir.name,
             "metadata_path": arguments.get("metadata_path"),
+            "naming_policy": arguments.get("naming_policy"),
         }
     )
+    structure_preflight = build_structure_preflight_section(workdir, arguments)
     provenance = build_provenance_summary(workdir, metadata, readiness)
     sections = {
         "structure": readiness_section_status(readiness, "structure_format"),
@@ -1058,7 +1135,25 @@ def vasp_compute_task_audit_local(arguments: JsonDict) -> JsonDict:
             "findings": canonical["findings"],
         },
     }
+    if structure_preflight is not None:
+        sections["structure_preflight"] = {
+            "status": "PASS" if structure_preflight["status"] == "ok" else "BLOCK",
+            "problems": structure_preflight.get("problems", []),
+            "warnings": structure_preflight.get("warnings", []),
+        }
     findings = collect_compute_audit_findings(readiness, dag, canonical, provenance)
+    if structure_preflight and structure_preflight.get("status") != "ok":
+        for problem in structure_preflight.get("problems", []):
+            findings.append(
+                {
+                    "category": "structure_preflight",
+                    "code": f"structure.{problem}",
+                    "risk": "BLOCK",
+                    "actual": problem,
+                    "expected": "adsorption structure passes preflight constraints",
+                    "impact": "VASP task acceptance cannot rely on a failed structure preflight.",
+                }
+            )
     status = highest_audit_risk([section.get("status", "PASS") for section in sections.values()])
     return {
         "status": status,
@@ -1066,9 +1161,13 @@ def vasp_compute_task_audit_local(arguments: JsonDict) -> JsonDict:
         "workdir": str(workdir),
         "task_family": family,
         "stage": stage,
+        "profile": profile,
         "sections": sections,
         "findings": findings,
-        "structure": {"readiness_section": sections["structure"]},
+        "structure": {
+            "readiness_section": sections["structure"],
+            "preflight": structure_preflight,
+        },
         "vasp": family_acceptance,
         "remote": sections["remote"],
         "postprocess": postprocess,
@@ -1089,6 +1188,43 @@ def vasp_compute_task_audit_remote(arguments: JsonDict) -> JsonDict:
         collect_dependencies=collect_task_dependencies,
         slugify=slugify_logical_task_id,
     )
+
+
+def build_structure_preflight_section(workdir: Path, arguments: JsonDict) -> JsonDict | None:
+    if not arguments.get("structure_preflight"):
+        return None
+    adsorbate_indices = arguments.get("adsorbate_indices")
+    if not adsorbate_indices:
+        return {
+            "status": "invalid",
+            "structure_path": str(workdir / "CONTCAR"),
+            "problems": ["adsorbate_indices_required"],
+            "warnings": [],
+        }
+    structure_path = workdir / "CONTCAR"
+    if not structure_path.exists():
+        structure_path = workdir / "POSCAR"
+    if not structure_path.exists():
+        return {
+            "status": "invalid",
+            "structure_path": str(structure_path),
+            "problems": ["structure_file_missing"],
+            "warnings": [],
+        }
+    structure_module = importlib.import_module("servers.structure")
+    preflight_args: JsonDict = {
+        "structure_path": str(structure_path),
+        "adsorbate_indices": adsorbate_indices,
+        "slab_indices": arguments.get("slab_indices") or [],
+        "min_adsorbate_height": arguments.get("min_adsorbate_height"),
+        "min_adsorbate_slab_distance": arguments.get("min_adsorbate_slab_distance"),
+        "min_lateral_image_distance": arguments.get("min_lateral_image_distance"),
+        "min_vacuum_thickness": arguments.get("min_vacuum_thickness"),
+    }
+    potcar_path = workdir / "POTCAR"
+    if potcar_path.exists():
+        preflight_args["potcar_path"] = str(potcar_path)
+    return structure_module.structure_adsorption_preflight(preflight_args)
 
 
 AUDIT_RISK_PRIORITY = {
@@ -1165,34 +1301,59 @@ def read_vasp_metadata(workdir: Path, raw_path: object | None) -> JsonDict:
 
 
 def collect_task_dependencies(arguments: JsonDict, metadata: JsonDict) -> list[JsonDict]:
+    remote_backend = is_remote_backend(arguments.get("backend"))
     raw_dependencies = arguments.get("dependencies") or metadata.get("dependencies") or []
     if isinstance(raw_dependencies, dict):
         raw_dependencies = list(raw_dependencies.values())
     dependencies: list[JsonDict] = []
     for raw_dependency in raw_dependencies:
         if isinstance(raw_dependency, dict):
-            dependencies.append(enrich_dependency_record(dict(raw_dependency)))
+            dependencies.append(
+                enrich_dependency_record(dict(raw_dependency), remote_backend=remote_backend)
+            )
     parent_workdir = arguments.get("parent_workdir") or metadata.get("parent_workdir")
     if parent_workdir and not any(
         str(parent_workdir) == str(dep.get("workdir")) for dep in dependencies
     ):
+        accepted = arguments.get("parent_accepted")
+        parent_record: JsonDict = {
+            "task_id": metadata.get("parent_task_id") or "parent",
+            "task_family": metadata.get("parent_task_family") or "relax",
+            "stage": metadata.get("parent_stage") or "relax",
+            "workdir": str(parent_workdir),
+            "status": "accepted"
+            if accepted is True
+            else metadata.get("parent_status") or "unknown",
+        }
+        if accepted is True:
+            parent_record["accepted"] = True
         dependencies.append(
             enrich_dependency_record(
-                {
-                    "task_id": metadata.get("parent_task_id") or "parent",
-                    "task_family": metadata.get("parent_task_family") or "relax",
-                    "stage": metadata.get("parent_stage") or "relax",
-                    "workdir": str(parent_workdir),
-                    "status": metadata.get("parent_status") or "unknown",
-                }
+                parent_record,
+                remote_backend=remote_backend,
             )
         )
+    parent_acceptance = arguments.get("parent_acceptance_json")
+    if isinstance(parent_acceptance, dict) and dependencies:
+        dependencies[0]["status"] = parent_acceptance.get("status") or dependency_status(
+            dependencies[0]
+        )
+        dependencies[0]["accepted"] = parent_acceptance.get("status") in {
+            "PASS",
+            "ok",
+            "accepted",
+            "verified",
+        }
     return dependencies
 
 
-def enrich_dependency_record(record: JsonDict) -> JsonDict:
+def enrich_dependency_record(record: JsonDict, *, remote_backend: bool = False) -> JsonDict:
     raw_workdir = record.get("workdir") or record.get("path")
     if raw_workdir:
+        if remote_backend:
+            record["workdir"] = str(raw_workdir)
+            record["workdir_exists"] = None
+            return record
         dependency_dir = Path(str(raw_workdir)).resolve()
         record["workdir"] = str(dependency_dir)
         metadata = read_vasp_metadata(dependency_dir, None)
@@ -1255,17 +1416,74 @@ def slugify_logical_task_id(value: str) -> str:
     return slug or "task"
 
 
+def is_remote_backend(value: object) -> bool:
+    return str(value or "local").strip().lower() in {"remote", "ssh"}
+
+
+def path_display(raw_path: str, local_path: Path | None) -> str:
+    return str(local_path) if local_path is not None else raw_path
+
+
+def path_name(raw_path: str) -> str:
+    normalized = raw_path.rstrip("/\\")
+    return re.split(r"[\\/]", normalized)[-1] if normalized else ""
+
+
+def path_parent(raw_path: str) -> str:
+    normalized = raw_path.rstrip("/\\")
+    parts = re.split(r"[\\/]", normalized)
+    if len(parts) <= 1:
+        return "."
+    separator = "/" if "/" in raw_path else "\\"
+    if raw_path.startswith("/") and separator == "/":
+        return "/" + "/".join(parts[1:-1])
+    return separator.join(parts[:-1])
+
+
+def join_path(parent: str, name: str) -> str | Path:
+    if parent in {"", "."}:
+        return name
+    separator = "/" if "/" in parent else "\\"
+    return parent.rstrip("/\\") + separator + name
+
+
+def resolve_naming_policy(arguments: JsonDict, metadata: JsonDict, current_name: str) -> str:
+    raw = optional_string(arguments.get("naming_policy")) or optional_string(
+        metadata.get("naming_policy")
+    )
+    policy = (raw or "auto").lower().replace("-", "_")
+    if policy == "auto":
+        if "_" in current_name and "-" not in current_name:
+            return "snake_case"
+        if "-" in current_name and "_" not in current_name:
+            return "kebab_case"
+        return "preserve"
+    if policy not in {"snake_case", "kebab_case", "preserve"}:
+        raise ValueError("naming_policy must be one of auto, snake_case, kebab_case, preserve")
+    return policy
+
+
+def canonical_task_name(logical_task_id: str, naming_policy: str) -> str:
+    text = logical_task_id.strip().lower()
+    if naming_policy == "snake_case":
+        return re.sub(r"[^a-z0-9]+", "_", text).strip("_") or "task"
+    if naming_policy == "preserve":
+        return logical_task_id.strip() or "task"
+    return slugify_logical_task_id(logical_task_id)
+
+
 def find_duplicate_logical_task_dirs(
     *,
     campaign_root: Path,
     workdir: Path,
     logical_task_id: str,
     canonical_name: str,
+    naming_policy: str = "kebab_case",
 ) -> list[str]:
     if not campaign_root.exists():
         return []
     current = workdir.resolve()
-    expected_slug = slugify_logical_task_id(logical_task_id)
+    expected_slug = canonical_task_name(logical_task_id, naming_policy)
     duplicates: list[str] = []
     scanned = 0
     for metadata_path in campaign_root.rglob("metadata.json"):
@@ -1281,7 +1499,7 @@ def find_duplicate_logical_task_dirs(
             or optional_string(metadata.get("task_id"))
             or candidate_dir.name
         )
-        candidate_slug = slugify_logical_task_id(str(candidate_logical))
+        candidate_slug = canonical_task_name(str(candidate_logical), naming_policy)
         if candidate_slug == expected_slug or candidate_dir.name == canonical_name:
             duplicates.append(str(candidate_dir))
     return sorted(set(duplicates))
@@ -1565,7 +1783,14 @@ def vasp_task_family_check(arguments: JsonDict) -> JsonDict:
     return vasp_family_result(workdir, family, mode)
 
 
-def vasp_family_result(workdir: Path, family: str, mode: str) -> JsonDict:
+def vasp_family_result(
+    workdir: Path,
+    family: str,
+    mode: str,
+    *,
+    profile: str | None = None,
+    runbook: object | None = None,
+) -> JsonDict:
     family = normalize_task_family(family)
     if family not in TASK_FAMILY_CHECKS:
         raise ValueError(f"unsupported VASP task family: {family}")
@@ -1574,10 +1799,18 @@ def vasp_family_result(workdir: Path, family: str, mode: str) -> JsonDict:
     incar = parse_incar(workdir / "INCAR")
     files = {path.name: path for path in workdir.iterdir()} if workdir.exists() else {}
     result = TASK_FAMILY_CHECKS[family](workdir, incar, files, diagnosis, mode)
-    profile = normalize_profile(family)
+    effective_profile = normalize_profile(profile or family)
+    require_runbook_profile = profile is None
     profile_summary = (
-        vasp_validate_incar_profile({"workdir": str(workdir), "profile": profile})
-        if profile in INCAR_PROFILES
+        vasp_validate_incar_profile(
+            {
+                "workdir": str(workdir),
+                "profile": effective_profile,
+                "runbook": runbook,
+                "require_runbook_profile": require_runbook_profile,
+            }
+        )
+        if effective_profile in INCAR_PROFILES
         else None
     )
     common_blockers = []
@@ -1593,6 +1826,7 @@ def vasp_family_result(workdir: Path, family: str, mode: str) -> JsonDict:
         "status": status,
         "workdir": str(workdir),
         "task_family": family,
+        "profile": effective_profile,
         "mode": mode,
         "blockers": blockers,
         "warnings": result["warnings"],
@@ -2405,9 +2639,10 @@ def vasp_validate_incar_profile(arguments: JsonDict) -> JsonDict:
     runbook_text = read_runbook_argument(arguments.get("runbook"), workdir)
     declared_profiles = extract_runbook_profiles(runbook_text)
     method_declared = profile in declared_profiles
-    if not declared_profiles:
+    require_runbook_profile = bool(arguments.get("require_runbook_profile", True))
+    if not declared_profiles and require_runbook_profile:
         blockers.append("runbook_missing_method_profile")
-    elif not method_declared:
+    elif declared_profiles and not method_declared:
         blockers.append("runbook_method_profile_conflict")
     return {
         "status": "ok" if not blockers else "invalid",
@@ -2564,6 +2799,12 @@ INCAR_PROFILES: dict[str, JsonDict] = {
         "recommended": ["AEXX", "ALGO", "TIME", "PRECFOCK"],
         "allowed_values": {"LHFCALC": {"T", "TRUE", "1", "YES"}},
     },
+    "group_lightweight_final": {
+        "required": ["ENCUT", "EDIFF", "PREC"],
+        "recommended": ["ISMEAR", "SIGMA"],
+        "allowed_values": {"ENCUT": {"400"}, "PREC": {"NORMAL"}},
+        "nonnegative_float": ["SIGMA"],
+    },
 }
 
 
@@ -2666,6 +2907,13 @@ INCAR_PROFILE_DEFAULTS: dict[str, dict[str, str]] = {
         "AEXX": "0.25",
         "ALGO": "Damped",
         "TIME": "0.4",
+    },
+    "group_lightweight_final": {
+        "ENCUT": "400",
+        "EDIFF": "1E-5",
+        "PREC": "Normal",
+        "ISMEAR": "0",
+        "SIGMA": "0.05",
     },
 }
 

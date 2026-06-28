@@ -755,6 +755,31 @@ def write_minimal_vasp_input_set(workdir: Path) -> None:
     (workdir / "POTCAR").write_text("VRHFIN =H: s1\n", encoding="utf-8")
 
 
+def write_adsorption_vasp_input_set(workdir: Path, *, title: str = "adsorption fixture") -> None:
+    workdir.mkdir(parents=True, exist_ok=True)
+    (workdir / "INCAR").write_text("ENCUT=400\nEDIFF=1E-5\nPREC=Normal\n", encoding="utf-8")
+    (workdir / "KPOINTS").write_text("Gamma\n0\nGamma\n1 1 1\n0 0 0\n", encoding="utf-8")
+    (workdir / "POSCAR").write_text(
+        "\n".join(
+            [
+                title,
+                "1.0",
+                "10 0 0",
+                "0 10 0",
+                "0 0 20",
+                "Pt H",
+                "2 1",
+                "Cartesian",
+                "0 0 0",
+                "2 0 0",
+                "1 1 2.4",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    (workdir / "POTCAR").write_text("VRHFIN =Pt: d9s1\nVRHFIN =H: s1\n", encoding="utf-8")
+
+
 def write_completed_vasp_task(
     workdir: Path,
     *,
@@ -811,6 +836,59 @@ def write_completed_vasp_task(
     (workdir / "metadata.json").write_text(json.dumps(metadata), encoding="utf-8")
 
 
+def test_vasp_dag_canonical_and_cost_keep_remote_paths_unresolved() -> None:
+    remote_workdir = "/home/gengzi/yzw/vasp/projects/con2c_h2o_ads_static"
+    remote_parent = "/home/gengzi/yzw/vasp/projects/con2c_h2o_ads_relax"
+    process = start_mcp_server("vasp")
+    try:
+        initialize_mcp(process)
+        dag = call_mcp_tool(
+            process,
+            "vasp_task_dependency_dag_check",
+            {
+                "backend": "remote",
+                "workdir": remote_workdir,
+                "task_family": "static",
+                "parent_workdir": remote_parent,
+                "parent_accepted": True,
+            },
+            1,
+        )
+        assert dag["status"] == "PASS"
+        assert dag["workdir"] == remote_workdir
+        assert dag["dependencies"][0]["workdir"] == remote_parent
+
+        canonical = call_mcp_tool(
+            process,
+            "vasp_canonical_directory_check",
+            {
+                "backend": "remote",
+                "workdir": remote_workdir,
+                "campaign_root": "/home/gengzi/yzw/vasp/projects",
+                "logical_task_id": "con2c_h2o_ads_static",
+                "naming_policy": "snake_case",
+            },
+            2,
+        )
+        assert canonical["status"] == "PASS"
+        assert canonical["workdir"] == remote_workdir
+        assert canonical["canonical_workdir"] == remote_workdir
+        assert canonical["canonical_name"] == "con2c_h2o_ads_static"
+
+        cost = call_mcp_tool(
+            process,
+            "vasp_cost_queue_strategy",
+            {"backend": "remote", "workdir": remote_workdir, "task_family": "static"},
+            3,
+        )
+        assert cost["status"] == "REVIEW"
+        assert cost["workdir"] == remote_workdir
+        assert set(cost["missing_inputs"]) >= {"POSCAR", "KPOINTS"}
+        assert cost["queue_strategy"]["requires_manual_budget_review"] is True
+    finally:
+        process.kill()
+
+
 def test_vasp_dependency_dag_blocks_static_without_relax_parent(tmp_path: Path) -> None:
     write_completed_vasp_task(
         tmp_path,
@@ -831,6 +909,30 @@ def test_vasp_dependency_dag_blocks_static_without_relax_parent(tmp_path: Path) 
             finding["check_id"] == "dag.static_relax_parent_missing"
             for finding in payload["findings"]
         )
+    finally:
+        process.kill()
+
+
+def test_vasp_dependency_dag_accepts_explicit_parent_acceptance() -> None:
+    process = start_mcp_server("vasp")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "vasp_task_dependency_dag_check",
+            {
+                "backend": "remote",
+                "workdir": "/remote/static",
+                "task_family": "static",
+                "parent_workdir": "/remote/relax",
+                "parent_accepted": True,
+            },
+        )
+
+        assert payload["status"] == "PASS"
+        assert payload["parent_count"] == 1
+        assert payload["dependencies"][0]["accepted"] is True
+        assert payload["dependencies"][0]["workdir"] == "/remote/relax"
     finally:
         process.kill()
 
@@ -879,6 +981,25 @@ def test_vasp_cost_queue_strategy_estimates_from_poscar_and_kpoints(tmp_path: Pa
         process.kill()
 
 
+def test_vasp_cost_queue_strategy_reviews_missing_structure_inputs(tmp_path: Path) -> None:
+    tmp_path.mkdir(parents=True, exist_ok=True)
+    process = start_mcp_server("vasp")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "vasp_cost_queue_strategy",
+            {"workdir": str(tmp_path), "task_family": "static"},
+        )
+
+        assert payload["status"] == "REVIEW"
+        assert payload["missing_inputs"] == ["POSCAR", "KPOINTS"]
+        assert payload["queue_strategy"]["priority_class"] == "unknown"
+        assert payload["queue_strategy"]["requires_manual_budget_review"] is True
+    finally:
+        process.kill()
+
+
 def test_vasp_canonical_directory_check_detects_duplicate_logical_task(tmp_path: Path) -> None:
     canonical = tmp_path / "static-h2"
     duplicate = tmp_path / "static_h2_copy"
@@ -900,6 +1021,30 @@ def test_vasp_canonical_directory_check_detects_duplicate_logical_task(tmp_path:
         assert payload["status"] == "BLOCK"
         assert payload["canonical_workdir"] == str(canonical.resolve())
         assert str(duplicate.resolve()) in payload["duplicate_dirs"]
+    finally:
+        process.kill()
+
+
+def test_vasp_canonical_directory_check_accepts_snake_case_policy(tmp_path: Path) -> None:
+    workdir = tmp_path / "con2c_h2o_ads_static"
+    write_completed_vasp_task(workdir, task_family="static", logical_task_id="con2c_h2o_ads_static")
+    process = start_mcp_server("vasp")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "vasp_canonical_directory_check",
+            {
+                "workdir": str(workdir),
+                "campaign_root": str(tmp_path),
+                "logical_task_id": "con2c_h2o_ads_static",
+                "naming_policy": "snake_case",
+            },
+        )
+
+        assert payload["status"] == "PASS"
+        assert payload["canonical_name"] == "con2c_h2o_ads_static"
+        assert payload["is_canonical"] is True
     finally:
         process.kill()
 
@@ -948,6 +1093,50 @@ def test_vasp_compute_task_audit_merges_cross_mcp_sections(tmp_path: Path) -> No
         process.kill()
 
 
+def test_vasp_compute_task_audit_accepts_profile_and_structure_preflight(
+    tmp_path: Path,
+) -> None:
+    parent = tmp_path / "con2c_h2o_ads_relax"
+    current = tmp_path / "con2c_h2o_ads_static"
+    write_completed_vasp_task(parent, task_family="relax", logical_task_id="con2c_h2o_ads_relax")
+    write_completed_vasp_task(
+        current,
+        task_family="static",
+        logical_task_id="con2c_h2o_ads_static",
+        parent_workdir=parent,
+    )
+    write_adsorption_vasp_input_set(current, title="con2c h2o adsorption static")
+    (current / "CONTCAR").write_text(
+        (current / "POSCAR").read_text(encoding="utf-8"), encoding="utf-8"
+    )
+    process = start_mcp_server("vasp")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "vasp_compute_task_audit",
+            {
+                "workdir": str(current),
+                "task_family": "static",
+                "profile": "group_lightweight_final",
+                "structure_preflight": True,
+                "adsorbate_indices": [2],
+                "slab_indices": [0, 1],
+                "naming_policy": "snake_case",
+                "campaign_root": str(tmp_path),
+                "logical_task_id": "con2c_h2o_ads_static",
+            },
+        )
+
+        assert payload["canonical_directory"]["status"] == "PASS"
+        assert payload["dependency_dag"]["status"] == "PASS"
+        assert payload["structure"]["preflight"]["status"] == "ok"
+        assert payload["sections"]["structure_preflight"]["status"] == "PASS"
+        assert "runbook_missing_method_profile" not in payload["vasp"]["blockers"]
+    finally:
+        process.kill()
+
+
 def test_vasp_compute_task_audit_supports_remote_backend_snapshot(tmp_path: Path) -> None:
     parent = tmp_path / "campaign" / "relax-parent"
     current = tmp_path / "campaign" / "static-h2"
@@ -981,6 +1170,46 @@ def test_vasp_compute_task_audit_supports_remote_backend_snapshot(tmp_path: Path
         assert payload["remote"]["source_workdir"] == str(current)
         assert payload["dependency_dag"]["status"] == "PASS"
         assert payload["canonical_directory"]["status"] == "PASS"
+    finally:
+        process.kill()
+
+
+def test_vasp_compute_task_audit_remote_fetches_parent_argument_snapshot(
+    tmp_path: Path,
+) -> None:
+    parent = tmp_path / "remote_campaign" / "con2c_h2o_ads_relax"
+    current = tmp_path / "remote_campaign" / "con2c_h2o_ads_static"
+    write_completed_vasp_task(parent, task_family="relax", logical_task_id="con2c_h2o_ads_relax")
+    write_completed_vasp_task(
+        current,
+        task_family="static",
+        logical_task_id="con2c_h2o_ads_static",
+    )
+    process = start_mcp_server("vasp")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "vasp_compute_task_audit",
+            {
+                "backend": "remote",
+                "target": "yzw-cluster",
+                "workdir": str(current),
+                "task_family": "static",
+                "parent_workdir": str(parent),
+                "naming_policy": "snake_case",
+                "campaign_root": str(current.parent),
+                "logical_task_id": "con2c_h2o_ads_static",
+                "remote_fixture_mode": "local_snapshot",
+            },
+        )
+
+        assert payload["dependency_dag"]["status"] == "PASS"
+        dependency_fetches = payload["remote"]["execution"].get("dependency_fetches", [])
+        assert any(fetch["source_workdir"] == str(parent) for fetch in dependency_fetches)
+        assert payload["dependency_dag"]["dependencies"][0]["workdir"].endswith(
+            "con2c_h2o_ads_relax"
+        )
     finally:
         process.kill()
 
@@ -2112,6 +2341,52 @@ def test_structure_adsorption_batch_preflight_checks_selective_dynamics_and_vacu
         process.kill()
 
 
+def test_structure_remote_adsorption_batch_preflight_uses_snapshot_and_infers_indices(
+    tmp_path: Path,
+) -> None:
+    remote_root = tmp_path / "remote_structures"
+    task_a = remote_root / "con2c_h2o_ads_relax"
+    task_b = remote_root / "con2c_h2o_ads_static"
+    write_adsorption_vasp_input_set(task_a, title="remote relax")
+    write_adsorption_vasp_input_set(task_b, title="remote static")
+    (task_a / "CONTCAR").write_text(
+        (task_a / "POSCAR").read_text(encoding="utf-8"), encoding="utf-8"
+    )
+    (task_b / "CONTCAR").write_text(
+        (task_b / "POSCAR").read_text(encoding="utf-8"), encoding="utf-8"
+    )
+    process = start_mcp_server("structure")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "structure_remote_adsorption_batch_preflight",
+            {
+                "target": "yzw-cluster",
+                "workdirs": [str(task_a), str(task_b)],
+                "structure_filename": "CONTCAR",
+                "remote_fixture_mode": "local_snapshot",
+                "adsorbate_symbols": ["H"],
+                "min_adsorbate_height": 1.0,
+                "min_lateral_image_distance": 6.0,
+            },
+        )
+
+        assert payload["status"] == "ok"
+        assert payload["backend"] == "remote"
+        assert payload["count"] == 2
+        assert [result["remote_workdir"] for result in payload["results"]] == [
+            str(task_a),
+            str(task_b),
+        ]
+        assert payload["results"][0]["adsorbate_indices"] == [2]
+        assert payload["results"][0]["slab_indices"] == [0, 1]
+        assert payload["results"][0]["evidence_paths"]["remote_structure_path"].endswith("/CONTCAR")
+        assert Path(payload["results"][0]["evidence_paths"]["snapshot_structure_path"]).exists()
+    finally:
+        process.kill()
+
+
 def test_structure_required_high_level_builders_run_on_fixtures(tmp_path: Path) -> None:
     base = tmp_path / "POSCAR.base"
     base.write_text(
@@ -2292,6 +2567,9 @@ def test_remote_cluster_mcp_accepts_client_prefixed_profile_tool_name() -> None:
 
         assert payload["status"] == "ok"
         assert payload["profile_id"] == "yzw-cluster"
+        assert payload["default_target"] == "yzw-cluster"
+        assert "yzw-cluster" in payload["targets"]
+        assert payload["target_aliases"]["default"] == "yzw-cluster"
 
         payload = call_mcp_tool(
             process,
@@ -2304,6 +2582,43 @@ def test_remote_cluster_mcp_accepts_client_prefixed_profile_tool_name() -> None:
         assert payload["profile_id"] == "yzw-cluster"
     finally:
         process.kill()
+
+
+def test_remote_cluster_job_detail_splits_multiple_job_commands() -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    from servers import remote_cluster
+
+    commands: list[str] = []
+
+    def fake_remote_text_or_fixture(
+        arguments: dict[str, Any],
+        remote_command: str,
+        *,
+        tool_id: str,
+        side_effect_level: str,
+    ) -> tuple[str, dict[str, Any]]:
+        commands.append(remote_command)
+        job_id = "40655" if "40655" in remote_command else "40689"
+        return (
+            f"JobId={job_id} JobName=vasp JobState=RUNNING WorkDir=/remote/{job_id}\n",
+            {"status": "completed", "tool_id": tool_id},
+        )
+
+    original = remote_cluster.remote_text_or_fixture
+    remote_cluster.remote_text_or_fixture = fake_remote_text_or_fixture
+    try:
+        payload = remote_cluster.remote_job_detail(
+            {"target": "default", "job_ids": ["40655", "40689"]}
+        )
+    finally:
+        remote_cluster.remote_text_or_fixture = original
+
+    assert commands == [
+        "'scontrol' 'show' 'job' '40655' '-o'",
+        "'scontrol' 'show' 'job' '40689' '-o'",
+    ]
+    assert payload["target"] == "yzw-cluster"
+    assert [job["JobId"] for job in payload["jobs"]] == ["40655", "40689"]
 
 
 def test_remote_cluster_stable_interfaces_parse_fixture_outputs(tmp_path: Path) -> None:

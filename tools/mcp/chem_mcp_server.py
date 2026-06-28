@@ -86,6 +86,7 @@ SERVER_MODULES = {
 }
 REMOTE_PROFILE_ID = "yzw-cluster"
 REMOTE_DEFAULT_TARGET = os.environ.get("CHEM_REMOTE_YZW_SSH_TARGET", REMOTE_PROFILE_ID)
+REMOTE_TARGET_ALIASES = {"default": REMOTE_DEFAULT_TARGET, REMOTE_PROFILE_ID: REMOTE_DEFAULT_TARGET}
 
 
 JsonDict = dict[str, Any]
@@ -805,6 +806,12 @@ def remote_cluster_tools() -> list[ToolSpec]:
             handler=lambda _arguments: remote_cluster_profile(),
         ),
         ToolSpec(
+            name="remote_targets",
+            description="Return discoverable remote SSH targets and aliases for remote MCP calls.",
+            input_schema=object_schema({}),
+            handler=remote_cluster_handlers.remote_targets,
+        ),
+        ToolSpec(
             name="remote_run_command",
             description="Run a remote executable through SSH with a quoted argument array.",
             input_schema=object_schema(
@@ -1500,6 +1507,8 @@ def remote_cluster_profile() -> JsonDict:
         "status": "ok",
         "profile_id": REMOTE_PROFILE_ID,
         "default_target": REMOTE_DEFAULT_TARGET,
+        "targets": [REMOTE_PROFILE_ID],
+        "target_aliases": REMOTE_TARGET_ALIASES,
         "audit_path": str(DEFAULT_AUDIT_ROOT / "cluster-yzw-audit.txt"),
         "scheduler_commands": scheduler,
         "module_hints": modules,
