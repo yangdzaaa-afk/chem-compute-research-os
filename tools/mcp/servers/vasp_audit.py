@@ -478,15 +478,18 @@ def check_structure_format(context: JsonDict, findings: list[JsonDict]) -> None:
             )
             continue
         if not summary["parseable"]:
+            risk = "PENDING" if is_running_contcar_pending(context, label, summary) else "BLOCK"
             add(
                 findings,
                 section,
                 f"structure.{label}.unparseable",
-                "BLOCK",
+                risk,
                 evidence,
                 summary.get("problems"),
                 "valid POSCAR/CONTCAR format",
-                "Structure cannot be trusted",
+                "CONTCAR may still be unavailable while the task is running"
+                if risk == "PENDING"
+                else "Structure cannot be trusted",
             )
             continue
         if abs(float(summary.get("volume") or 0.0)) < 1e-8:
@@ -553,6 +556,13 @@ def check_structure_format(context: JsonDict, findings: list[JsonDict]) -> None:
             "CONTCAR preserves POSCAR element order",
             "Downstream POTCAR/static comparability breaks",
         )
+
+
+def is_running_contcar_pending(context: JsonDict, label: str, summary: JsonDict) -> bool:
+    if label != "contcar" or context.get("stage") != "running":
+        return False
+    problems = set(summary.get("problems") or [])
+    return bool(problems & {"empty", "too_short"})
 
 
 def check_potcar_consistency(context: JsonDict, findings: list[JsonDict]) -> None:

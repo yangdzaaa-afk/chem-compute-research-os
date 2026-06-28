@@ -442,6 +442,14 @@ def structure_adsorption_preflight(arguments: JsonDict) -> JsonDict:
     slab_set = set(slab_indices)
     if adsorbate_set & slab_set:
         problems.append("adsorbate_slab_index_overlap")
+    if problems:
+        return {
+            "status": "invalid",
+            "structure_path": str(structure_path),
+            "problems": problems,
+            "warnings": warnings,
+            "atom_count": atom_count,
+        }
     if not slab_indices:
         slab_indices = [index for index in range(atom_count) if index not in adsorbate_set]
         warnings.append("slab_indices inferred as non-adsorbate atoms")

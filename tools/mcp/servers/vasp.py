@@ -1131,14 +1131,17 @@ def vasp_compute_task_audit_local(arguments: JsonDict) -> JsonDict:
             "site_spec": arguments.get("site_spec") or {},
         }
     )
-    family_acceptance = vasp_acceptance_by_family(
-        {
-            "workdir": str(workdir),
-            "task_family": family,
-            "runbook": arguments.get("runbook"),
-            "profile": profile,
-        }
-    )
+    if stage.lower() == "running":
+        family_acceptance = vasp_running_family_status(workdir, family, readiness)
+    else:
+        family_acceptance = vasp_acceptance_by_family(
+            {
+                "workdir": str(workdir),
+                "task_family": family,
+                "runbook": arguments.get("runbook"),
+                "profile": profile,
+            }
+        )
     postprocess = build_postprocess_route(workdir, family)
     dag = vasp_task_dependency_dag_check(
         {**arguments, "workdir": str(workdir), "task_family": family, "stage": stage}
@@ -1247,6 +1250,39 @@ def vasp_compute_task_audit_remote(arguments: JsonDict) -> JsonDict:
     )
 
 
+def vasp_running_family_status(workdir: Path, family: str, readiness: JsonDict) -> JsonDict:
+    diagnosis = vasp_diagnose_convergence({"workdir": str(workdir)})
+    blockers = running_readiness_blockers(readiness)
+    status = "running"
+    if diagnosis.get("failure_class") in {"stderr_runtime_error", "runtime_error_marker"}:
+        status = "failed"
+        blockers.append(diagnosis.get("failure_class"))
+    elif blockers:
+        status = "blocked"
+    return {
+        "status": status,
+        "workdir": str(workdir),
+        "task_family": family,
+        "family_check": {"status": status, "blockers": blockers, "warnings": []},
+        "parser_result": diagnosis,
+        "postprocess_route": build_postprocess_route(workdir, family),
+        "task_readiness_audit": readiness,
+        "blockers": sorted(set(str(blocker) for blocker in blockers if blocker)),
+    }
+
+
+def running_readiness_blockers(readiness: JsonDict) -> list[str]:
+    blockers: list[str] = []
+    for finding in readiness.get("findings", []):
+        if finding.get("risk") not in {"BLOCK", "FAIL"}:
+            continue
+        check_id = str(finding.get("check_id") or "")
+        if check_id == "structure.contcar.unparseable":
+            continue
+        blockers.append(check_id)
+    return blockers
+
+
 def build_structure_preflight_section(workdir: Path, arguments: JsonDict) -> JsonDict | None:
     if not arguments.get("structure_preflight"):
         return None
@@ -1258,15 +1294,13 @@ def build_structure_preflight_section(workdir: Path, arguments: JsonDict) -> Jso
             "problems": ["adsorbate_indices_required"],
             "warnings": [],
         }
-    structure_path = workdir / "CONTCAR"
-    if not structure_path.exists():
-        structure_path = workdir / "POSCAR"
-    if not structure_path.exists():
+    structure_path, structure_source, warnings = select_structure_preflight_path(workdir)
+    if structure_path is None:
         return {
             "status": "invalid",
-            "structure_path": str(structure_path),
+            "structure_path": str(workdir / "CONTCAR"),
             "problems": ["structure_file_missing"],
-            "warnings": [],
+            "warnings": warnings,
         }
     structure_module = importlib.import_module("servers.structure")
     preflight_args: JsonDict = {
@@ -1281,7 +1315,42 @@ def build_structure_preflight_section(workdir: Path, arguments: JsonDict) -> Jso
     potcar_path = workdir / "POTCAR"
     if potcar_path.exists():
         preflight_args["potcar_path"] = str(potcar_path)
-    return structure_module.structure_adsorption_preflight(preflight_args)
+    try:
+        result = structure_module.structure_adsorption_preflight(preflight_args)
+    except ValueError as exc:
+        return {
+            "status": "invalid",
+            "structure_path": str(structure_path),
+            "structure_source": structure_source,
+            "problems": ["structure_parse_failed"],
+            "warnings": [*warnings, str(exc)],
+        }
+    result["structure_source"] = structure_source
+    result["warnings"] = [*warnings, *result.get("warnings", [])]
+    return result
+
+
+def select_structure_preflight_path(workdir: Path) -> tuple[Path | None, str | None, list[str]]:
+    warnings: list[str] = []
+    contcar = workdir / "CONTCAR"
+    poscar = workdir / "POSCAR"
+    if is_parseable_poscar_file(contcar):
+        return contcar, "CONTCAR", warnings
+    if contcar.exists():
+        warnings.append("contcar_unusable_fell_back_to_poscar")
+    if is_parseable_poscar_file(poscar):
+        return poscar, "POSCAR", warnings
+    return None, None, warnings
+
+
+def is_parseable_poscar_file(path: Path) -> bool:
+    if not path.exists() or not path.is_file() or path.stat().st_size <= 0:
+        return False
+    try:
+        parse_poscar_summary(path)
+    except (ValueError, OSError):
+        return False
+    return True
 
 
 def classify_vasp_campaign(arguments: JsonDict) -> JsonDict:

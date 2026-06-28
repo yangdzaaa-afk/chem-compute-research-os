@@ -784,3 +784,13 @@
 - Validation: RED tests first failed for remote campaign schema rejection, remote restart schema rejection, oversized POTCAR misreported as missing, and generic `*.vasp` submit-script discovery. Focused tests, VASP MCP tests, full project MCP tests, Ruff, compileall, repo contracts, installed local Codex MCP sync, and installed-wrapper smoke passed after repair.
 - Follow-up: Codex client tool-discovery exposure should be retested in a fresh session after this installed-copy sync; direct installed wrappers expose `chem-remote-cluster`, `chem-vasp`, and `chem-structure` correctly.
 - Process delta: slow point: current Codex sessions may not refresh MCP exposure even after config changes; repeated work: installed-wrapper smoke is still custom script text; reusable automation: add a project-owned installed-wrapper smoke helper if another MCP exposure issue appears; proposed rule/script change: none in this repair; apply now: no.
+
+## TASK-0061/TASK-0063 Repair running VASP audit empty-CONTCAR semantics
+
+- Status: completed
+- Operator: assistant
+- Summary: Repaired `vasp_compute_task_audit` for running VASP tasks where `CONTCAR` exists but is still empty or too short. Running-stage audits now treat that `CONTCAR` state as `PENDING`, fall structure preflight back to parseable `POSCAR`, and avoid using completion acceptance gates as the VASP section for running tasks.
+- Reuse path: reused existing VASP readiness, diagnosis, and structure preflight code; no new dependency, legacy import, product runner, state path, or artifact system was added.
+- Real compute: no VASP job, SSH command, scheduler action, transfer, or remote mutation. Validation used local fixtures and installed-wrapper smoke only.
+- Validation: RED test first reproduced the `POSCAR/CONTCAR has fewer than 8 lines` failure; focused tests, full project MCP tests, Ruff, compileall, repo contracts, pre-commit, local Codex MCP sync, and installed-wrapper smoke passed after repair.
+- Process delta: slow point: running-stage audit semantics were mixed with acceptance-stage gates; repeated work: stage-specific VASP audit edge cases keep surfacing through real calls; reusable automation: future VASP audit fixtures should include running, pending, failed-start, and acceptance examples; proposed rule/script change: none in this repair; apply now: no.

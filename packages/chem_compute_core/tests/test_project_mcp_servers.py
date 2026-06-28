@@ -1256,6 +1256,44 @@ def test_vasp_compute_task_audit_runbook_standard_alias_sets_profile(
         process.kill()
 
 
+def test_vasp_compute_task_audit_running_empty_contcar_uses_poscar_for_structure_preflight(
+    tmp_path: Path,
+) -> None:
+    workdir = tmp_path / "running_relax"
+    write_minimal_vasp_input_set(workdir)
+    (workdir / "INCAR").write_text(
+        "ENCUT=400\nEDIFF=1E-5\nEDIFFG=-0.03\nIBRION=2\nNSW=80\nISIF=2\n",
+        encoding="utf-8",
+    )
+    (workdir / "OUTCAR").write_text("running\n", encoding="utf-8")
+    (workdir / "OSZICAR").write_text(" 1 F= -1.0 E0= -1.0 d E =-.1\n", encoding="utf-8")
+    (workdir / "CONTCAR").write_text("", encoding="utf-8")
+    process = start_mcp_server("vasp")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "vasp_compute_task_audit",
+            {
+                "workdir": str(workdir),
+                "task_family": "relax",
+                "stage": "running",
+                "structure_preflight": True,
+                "adsorbate_indices": [0],
+                "slab_indices": [],
+            },
+        )
+
+        assert payload["structure"]["preflight"]["status"] in {"ok", "invalid"}
+        assert payload["structure"]["preflight"]["structure_source"] == "POSCAR"
+        assert (
+            "contcar_unusable_fell_back_to_poscar" in payload["structure"]["preflight"]["warnings"]
+        )
+        assert payload["status"] in {"PASS", "WARN", "RUNNING", "PENDING", "REVIEW"}
+    finally:
+        process.kill()
+
+
 def test_vasp_compute_task_audit_remote_fetches_parent_argument_snapshot(
     tmp_path: Path,
 ) -> None:
