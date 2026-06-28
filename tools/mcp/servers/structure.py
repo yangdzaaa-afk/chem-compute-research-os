@@ -434,7 +434,10 @@ def tools() -> list[ToolSpec]:
             input_schema=object_schema(
                 {
                     "structure_path": {"type": "string"},
-                    "mode_vectors": {"type": "array", "items": {"type": "array", "items": {"type": "number"}}},
+                    "mode_vectors": {
+                        "type": "array",
+                        "items": {"type": "array", "items": {"type": "number"}},
+                    },
                     "amplitude": {"type": "number"},
                     "output_path": {"type": "string"},
                 },
@@ -1537,7 +1540,11 @@ def structure_extract_scan_endpoint(arguments: JsonDict) -> JsonDict:
     frame = frames[frame_index]
     write_xyz_frame(output, frame)
     return structure_boundary(
-        {"trajectory_path": str(trajectory), "output_path": str(output), "frame_index": frame_index},
+        {
+            "trajectory_path": str(trajectory),
+            "output_path": str(output),
+            "frame_index": frame_index,
+        },
         status="ok",
         side_effect_level="P2_local_file_write",
     )
@@ -1552,7 +1559,11 @@ def structure_displace_along_imaginary_mode(arguments: JsonDict) -> JsonDict:
     amplitude = float(arguments.get("amplitude") or 0.1)
     if len(vectors) != len(atoms):
         return structure_boundary(
-            {"blockers": ["mode_vector_count_mismatch"], "atom_count": len(atoms), "vector_count": len(vectors)},
+            {
+                "blockers": ["mode_vector_count_mismatch"],
+                "atom_count": len(atoms),
+                "vector_count": len(vectors),
+            },
             status="BLOCK",
             side_effect_level="P0_readonly",
         )
@@ -1595,7 +1606,11 @@ def structure_build_reaction_complex(arguments: JsonDict) -> JsonDict:
         offset += separation
     write_xyz_frame(output_path, combined)
     return structure_boundary(
-        {"output_path": str(output_path), "atom_count": len(combined), "fragment_count": len(fragments)},
+        {
+            "output_path": str(output_path),
+            "atom_count": len(combined),
+            "fragment_count": len(fragments),
+        },
         status="ok",
         side_effect_level="P2_local_file_write",
     )

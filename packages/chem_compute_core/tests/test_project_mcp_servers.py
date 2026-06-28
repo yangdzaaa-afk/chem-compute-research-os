@@ -822,7 +822,9 @@ def test_gaussian_checkpoint_tools_block_when_required_files_or_commands_missing
 def test_remote_gaussian_submit_requires_authorization_ticket(tmp_path: Path) -> None:
     bundle = tmp_path / "bundle"
     bundle.mkdir()
-    (bundle / "job.gjf").write_text("# sp hf/sto-3g\n\nh2\n\n0 1\nH 0 0 0\nH 0 0 0.74\n\n", encoding="utf-8")
+    (bundle / "job.gjf").write_text(
+        "# sp hf/sto-3g\n\nh2\n\n0 1\nH 0 0 0\nH 0 0 0.74\n\n", encoding="utf-8"
+    )
     process = start_mcp_server("remote-cluster")
     try:
         initialize_mcp(process)
@@ -1447,6 +1449,36 @@ def test_vasp_compute_task_audit_accepts_profile_and_structure_preflight(
         process.kill()
 
 
+def test_vasp_compute_task_audit_normalizes_structure_preflight_findings(
+    tmp_path: Path,
+) -> None:
+    workdir = tmp_path / "static-h2"
+    write_completed_vasp_task(workdir, task_family="static", logical_task_id="static h2")
+    process = start_mcp_server("vasp")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "vasp_compute_task_audit",
+            {
+                "workdir": str(workdir),
+                "task_family": "static",
+                "stage": "acceptance",
+                "structure_preflight": True,
+            },
+        )
+
+        assert payload["sections"]["structure_preflight"]["status"] == "BLOCK"
+        check_ids = {finding["check_id"] for finding in payload["findings"]}
+        assert "structure_preflight.adsorbate_indices_required" in check_ids
+        assert any(
+            action.startswith("structure_preflight.adsorbate_indices_required:")
+            for action in payload["recommended_actions"]
+        )
+    finally:
+        process.kill()
+
+
 def test_vasp_compute_task_audit_supports_remote_backend_snapshot(tmp_path: Path) -> None:
     parent = tmp_path / "campaign" / "relax-parent"
     current = tmp_path / "campaign" / "static-h2"
@@ -1970,6 +2002,97 @@ def test_vasp_campaign_classifier_marks_active_slurm_tasks_running(tmp_path: Pat
         assert payload["tasks"][0]["state"] == "running"
         assert payload["tasks"][0]["scheduler_state"] == "RUNNING"
         assert payload["summary"]["running"] == 1
+        assert payload["summary"]["continuable"] == 0
+    finally:
+        process.kill()
+
+
+def test_vasp_campaign_classifier_does_not_merge_static_job_into_parent_relax(
+    tmp_path: Path,
+) -> None:
+    remote_root = tmp_path / "remote_campaign"
+    parent = remote_root / "reaction" / "c"
+    static_child = parent / "static"
+    write_completed_vasp_task(parent, task_family="relax", logical_task_id="reaction c relax")
+    write_minimal_vasp_input_set(static_child)
+    process = start_mcp_server("vasp")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "classify_vasp_campaign",
+            {
+                "backend": "remote",
+                "target": "default",
+                "task_dirs": [str(parent)],
+                "remote_fixture_mode": "local_snapshot",
+                "fixture_squeue_stdout": (
+                    f"40715|64cores|static|gengzi|PENDING|00:00|1|Resources|{static_child}\n"
+                ),
+            },
+        )
+
+        assert payload["tasks"][0]["state"] == "finished"
+        assert "scheduler_state" not in payload["tasks"][0]
+        assert payload["summary"]["finished"] == 1
+        assert payload["summary"]["pending"] == 0
+    finally:
+        process.kill()
+
+
+def test_vasp_campaign_scheduler_matching_does_not_match_nested_child_workdir() -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    from servers import vasp
+
+    task = {
+        "name": "c",
+        "workdir": "/home/gengzi/zzh/3-AgCu/site-AgNP/reaction/c",
+        "source_workdir": "/home/gengzi/zzh/3-AgCu/site-AgNP/reaction/c",
+    }
+    jobs = [
+        {
+            "job_id": "40715",
+            "name": "static",
+            "state": "PENDING",
+            "workdir": "/home/gengzi/zzh/3-AgCu/site-AgNP/reaction/c/static",
+        }
+    ]
+
+    assert vasp.matching_scheduler_job(task, jobs) is None
+
+
+def test_vasp_campaign_classifier_marks_static_normal_termination_finished(
+    tmp_path: Path,
+) -> None:
+    static_task = tmp_path / "campaign" / "reaction" / "c" / "static"
+    write_completed_vasp_task(
+        static_task, task_family="static", logical_task_id="reaction c static"
+    )
+    (static_task / "OUTCAR").write_text(
+        "\n".join(
+            [
+                "vasp.6.2.1",
+                "free  energy   TOTEN  =       -2.50000000 eV",
+                "General timing and accounting informations for this job:",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    process = start_mcp_server("vasp")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "classify_vasp_campaign",
+            {
+                "project_root": str(tmp_path / "campaign"),
+                "task_dirs": [str(static_task)],
+            },
+        )
+
+        assert payload["tasks"][0]["task_family"] == "static"
+        assert payload["tasks"][0]["state"] == "finished"
+        assert payload["summary"]["finished"] == 1
         assert payload["summary"]["continuable"] == 0
     finally:
         process.kill()

@@ -9,7 +9,12 @@ from chem_mcp_shared import JsonDict, ToolSpec, object_schema
 
 def tools() -> list[ToolSpec]:
     return [
-        ToolSpec("qc_workflow_profile", "Return QC workflow workbench boundaries.", object_schema({}), qc_workflow_profile),
+        ToolSpec(
+            "qc_workflow_profile",
+            "Return QC workflow workbench boundaries.",
+            object_schema({}),
+            qc_workflow_profile,
+        ),
         ToolSpec(
             "qc_workflow_manifest_create",
             "Create a development QC workflow manifest JSON.",
@@ -93,7 +98,12 @@ def qc_workflow_manifest_validate(arguments: JsonDict) -> JsonDict:
         if not task.get("workdir"):
             blockers.append(f"task_{index}_missing_workdir")
     return boundary(
-        {"manifest_path": str(path), "task_count": len(tasks), "blockers": blockers, "input_refs": [str(path)]},
+        {
+            "manifest_path": str(path),
+            "task_count": len(tasks),
+            "blockers": blockers,
+            "input_refs": [str(path)],
+        },
         status="PASS" if not blockers else "BLOCK",
         side_effect_level="P0_readonly",
     )
@@ -109,7 +119,12 @@ def qc_workflow_next_batch(arguments: JsonDict) -> JsonDict:
         if str(task.get("status") or "pending").lower() in {"pending", "ready", "continuable"}
     ][:batch_size]
     return boundary(
-        {"manifest_path": str(path), "batch_size": batch_size, "tasks": tasks, "input_refs": [str(path)]},
+        {
+            "manifest_path": str(path),
+            "batch_size": batch_size,
+            "tasks": tasks,
+            "input_refs": [str(path)],
+        },
         status="ok",
         side_effect_level="P0_readonly",
     )
@@ -127,7 +142,12 @@ def qc_workflow_lineage_export(arguments: JsonDict) -> JsonDict:
     output_path.parent.mkdir(parents=True, exist_ok=True)
     output_path.write_text(json.dumps({"edges": edges}, indent=2), encoding="utf-8")
     return boundary(
-        {"manifest_path": str(manifest_path), "output_path": str(output_path), "edge_count": len(edges), "output_refs": [str(output_path)]},
+        {
+            "manifest_path": str(manifest_path),
+            "output_path": str(output_path),
+            "edge_count": len(edges),
+            "output_refs": [str(output_path)],
+        },
         status="ok",
         side_effect_level="P1_local_file_write",
     )

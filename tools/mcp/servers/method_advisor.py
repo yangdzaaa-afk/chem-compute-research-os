@@ -6,7 +6,9 @@ from pathlib import Path
 
 from chem_mcp_shared import JsonDict, ToolSpec, object_schema
 
-PROJECT_ROOT = Path(os.environ.get("CHEM_COMPUTE_REPO_ROOT") or Path(__file__).resolve().parents[3]).resolve()
+PROJECT_ROOT = Path(
+    os.environ.get("CHEM_COMPUTE_REPO_ROOT") or Path(__file__).resolve().parents[3]
+).resolve()
 GAUSSIAN_SRC = PROJECT_ROOT / "packages" / "chem_compute_gaussian" / "src"
 
 
@@ -23,16 +25,61 @@ toolkit = load_gaussian_toolkit()
 
 def tools() -> list[ToolSpec]:
     return [
-        ToolSpec("method_advisor_profile", "Return method advisor boundaries.", object_schema({}), method_advisor_profile),
-        ToolSpec("method_advisor_audit_gaussian_route", "Audit a Gaussian route using shared Gaussian audit logic.", object_schema({"route": {"type": "string"}}, required=["route"]), method_advisor_audit_gaussian_route),
-        ToolSpec("method_advisor_recommend_basis", "Recommend basis/ECP risk class for elements.", object_schema({"elements": {"type": "array", "items": {"type": "string"}}, "method": {"type": "string"}}), method_advisor_recommend_basis),
-        ToolSpec("method_advisor_resource_risk", "Assess Gaussian resource risk from atoms/method/basis.", object_schema({"atom_count": {"type": "integer"}, "method": {"type": "string"}, "basis": {"type": "string"}, "nprocshared": {"type": "integer"}, "memory_gb": {"type": "number"}}), method_advisor_resource_risk),
-        ToolSpec("method_advisor_missing_evidence", "List missing evidence for a proposed method.", object_schema({"evidence_refs": {"type": "array", "items": {"type": "string"}}, "required_refs": {"type": "array", "items": {"type": "string"}}}), method_advisor_missing_evidence),
+        ToolSpec(
+            "method_advisor_profile",
+            "Return method advisor boundaries.",
+            object_schema({}),
+            method_advisor_profile,
+        ),
+        ToolSpec(
+            "method_advisor_audit_gaussian_route",
+            "Audit a Gaussian route using shared Gaussian audit logic.",
+            object_schema({"route": {"type": "string"}}, required=["route"]),
+            method_advisor_audit_gaussian_route,
+        ),
+        ToolSpec(
+            "method_advisor_recommend_basis",
+            "Recommend basis/ECP risk class for elements.",
+            object_schema(
+                {
+                    "elements": {"type": "array", "items": {"type": "string"}},
+                    "method": {"type": "string"},
+                }
+            ),
+            method_advisor_recommend_basis,
+        ),
+        ToolSpec(
+            "method_advisor_resource_risk",
+            "Assess Gaussian resource risk from atoms/method/basis.",
+            object_schema(
+                {
+                    "atom_count": {"type": "integer"},
+                    "method": {"type": "string"},
+                    "basis": {"type": "string"},
+                    "nprocshared": {"type": "integer"},
+                    "memory_gb": {"type": "number"},
+                }
+            ),
+            method_advisor_resource_risk,
+        ),
+        ToolSpec(
+            "method_advisor_missing_evidence",
+            "List missing evidence for a proposed method.",
+            object_schema(
+                {
+                    "evidence_refs": {"type": "array", "items": {"type": "string"}},
+                    "required_refs": {"type": "array", "items": {"type": "string"}},
+                }
+            ),
+            method_advisor_missing_evidence,
+        ),
     ]
 
 
 def method_advisor_profile(_arguments: JsonDict) -> JsonDict:
-    return boundary({"tools": [tool.name for tool in tools()], "not_owner": "MethodDecision"}, status="ok")
+    return boundary(
+        {"tools": [tool.name for tool in tools()], "not_owner": "MethodDecision"}, status="ok"
+    )
 
 
 def method_advisor_audit_gaussian_route(arguments: JsonDict) -> JsonDict:
@@ -43,13 +90,24 @@ def method_advisor_audit_gaussian_route(arguments: JsonDict) -> JsonDict:
 
 def method_advisor_recommend_basis(arguments: JsonDict) -> JsonDict:
     elements = [str(element) for element in arguments.get("elements") or []]
-    heavy = [element for element in elements if element.lower() not in {"h", "c", "n", "o", "f", "p", "s", "cl", "br", "i"}]
+    heavy = [
+        element
+        for element in elements
+        if element.lower() not in {"h", "c", "n", "o", "f", "p", "s", "cl", "br", "i"}
+    ]
     recommendations = []
     if heavy:
         recommendations.append("use_def2_or_genecp_and_verify_ecp_for_heavy_elements")
     else:
         recommendations.append("split_valence_polarized_basis_is_reasonable_starting_point")
-    return boundary({"elements": elements, "recommendations": recommendations, "risk": "REVIEW" if heavy else "LOW"}, status="ok")
+    return boundary(
+        {
+            "elements": elements,
+            "recommendations": recommendations,
+            "risk": "REVIEW" if heavy else "LOW",
+        },
+        status="ok",
+    )
 
 
 def method_advisor_resource_risk(arguments: JsonDict) -> JsonDict:
@@ -73,4 +131,21 @@ def method_advisor_missing_evidence(arguments: JsonDict) -> JsonDict:
 
 
 def boundary(payload: JsonDict, *, status: str) -> JsonDict:
-    return {"status": status, "scheduler_completed": None, "gaussian_normal_termination": None, "scientific_gate_status": "unknown", "publication_ready": False, "can_promote_to_success": False, "side_effect_level": "P0_readonly", "warnings": payload.pop("warnings", []), "blockers": payload.pop("blockers", []), "input_refs": payload.pop("input_refs", []), "output_refs": payload.pop("output_refs", []), "provenance": {"engine": "chem-method-advisor", "boundary": "advice only; not MethodDecision owner"}, **payload}
+    return {
+        "status": status,
+        "scheduler_completed": None,
+        "gaussian_normal_termination": None,
+        "scientific_gate_status": "unknown",
+        "publication_ready": False,
+        "can_promote_to_success": False,
+        "side_effect_level": "P0_readonly",
+        "warnings": payload.pop("warnings", []),
+        "blockers": payload.pop("blockers", []),
+        "input_refs": payload.pop("input_refs", []),
+        "output_refs": payload.pop("output_refs", []),
+        "provenance": {
+            "engine": "chem-method-advisor",
+            "boundary": "advice only; not MethodDecision owner",
+        },
+        **payload,
+    }

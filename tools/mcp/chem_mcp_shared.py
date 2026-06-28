@@ -375,7 +375,7 @@ def build_remote_file_snapshot_script(
             "            echo '__CHEM_ENDFILE__'",
             "          fi",
             "          ;;",
-            '        OUTCAR|OSZICAR|vasp.err|*.out|*.log)',
+            "        OUTCAR|OSZICAR|vasp.err|*.out|*.log)",
             '          echo "__CHEM_FILE__|$f.tail|tail"',
             '          tail -c 200000 "$f" | base64',
             "          echo '__CHEM_ENDFILE__'",

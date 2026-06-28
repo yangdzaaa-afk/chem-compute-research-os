@@ -23,7 +23,6 @@ import anyio
 import yaml
 from mcp.server import InitializationOptions, NotificationOptions, Server
 from mcp.server.stdio import stdio_server
-from servers import remote_cluster as remote_cluster_handlers
 
 from mcp import types as mcp_types
 
@@ -99,6 +98,7 @@ REMOTE_TARGET_ALIASES = {"default": REMOTE_DEFAULT_TARGET, REMOTE_PROFILE_ID: RE
 
 JsonDict = dict[str, Any]
 ToolHandler = Callable[[JsonDict], Any]
+_REMOTE_CLUSTER_HANDLERS: Any | None = None
 
 
 @dataclass(frozen=True)
@@ -234,6 +234,22 @@ def load_server_module_tools(server: str) -> list[ToolSpec]:
     sys.modules[spec.name] = module
     spec.loader.exec_module(module)
     return list(module.tools())
+
+
+def get_remote_cluster_handlers() -> Any:
+    global _REMOTE_CLUSTER_HANDLERS
+    if _REMOTE_CLUSTER_HANDLERS is None:
+        from servers import remote_cluster as handlers
+
+        _REMOTE_CLUSTER_HANDLERS = handlers
+    return _REMOTE_CLUSTER_HANDLERS
+
+
+def remote_cluster_tool_handler(name: str) -> ToolHandler:
+    def _handler(arguments: JsonDict) -> Any:
+        return getattr(get_remote_cluster_handlers(), name)(arguments)
+
+    return _handler
 
 
 def object_schema(properties: JsonDict, required: list[str] | None = None) -> JsonDict:
@@ -817,7 +833,7 @@ def remote_cluster_tools() -> list[ToolSpec]:
             name="remote_targets",
             description="Return discoverable remote SSH targets and aliases for remote MCP calls.",
             input_schema=object_schema({}),
-            handler=remote_cluster_handlers.remote_targets,
+            handler=remote_cluster_tool_handler("remote_targets"),
         ),
         ToolSpec(
             name="remote_run_command",
@@ -892,7 +908,7 @@ def remote_cluster_tools() -> list[ToolSpec]:
                     "fixture_stdout": {"type": "string"},
                 },
             ),
-            handler=remote_cluster_handlers.remote_slurm_queue,
+            handler=remote_cluster_tool_handler("remote_slurm_queue"),
         ),
         ToolSpec(
             name="remote_node_status",
@@ -905,7 +921,7 @@ def remote_cluster_tools() -> list[ToolSpec]:
                     "fixture_stdout": {"type": "string"},
                 },
             ),
-            handler=remote_cluster_handlers.remote_node_status,
+            handler=remote_cluster_tool_handler("remote_node_status"),
         ),
         ToolSpec(
             name="remote_job_detail",
@@ -919,7 +935,7 @@ def remote_cluster_tools() -> list[ToolSpec]:
                 },
                 required=["job_ids"],
             ),
-            handler=remote_cluster_handlers.remote_job_detail,
+            handler=remote_cluster_tool_handler("remote_job_detail"),
         ),
         ToolSpec(
             name="remote_project_tree",
@@ -935,7 +951,7 @@ def remote_cluster_tools() -> list[ToolSpec]:
                 },
                 required=["project_root"],
             ),
-            handler=remote_cluster_handlers.remote_project_tree,
+            handler=remote_cluster_tool_handler("remote_project_tree"),
         ),
         ToolSpec(
             name="remote_vasp_progress",
@@ -950,7 +966,7 @@ def remote_cluster_tools() -> list[ToolSpec]:
                 },
                 required=["workdirs"],
             ),
-            handler=remote_cluster_handlers.remote_vasp_progress,
+            handler=remote_cluster_tool_handler("remote_vasp_progress"),
         ),
         ToolSpec(
             name="remote_tail_file",
@@ -1902,7 +1918,10 @@ def remote_submit_gaussian_job(arguments: JsonDict, *, scheduler: str) -> JsonDi
     input_file = str(arguments["input_file"])
     job_name = str(arguments.get("job_name") or Path(input_file).stem)
     module = str(arguments.get("module") or "Gaussian/16.A03")
-    script_path = str(arguments.get("script_path") or ("gaussian.sbatch" if scheduler == "slurm" else "gaussian.pbs"))
+    script_path = str(
+        arguments.get("script_path")
+        or ("gaussian.sbatch" if scheduler == "slurm" else "gaussian.pbs")
+    )
     if backend == "local":
         work = Path(workdir).resolve()
         if not (work / input_file).exists():
@@ -1919,7 +1938,12 @@ def remote_submit_gaussian_job(arguments: JsonDict, *, scheduler: str) -> JsonDi
             encoding="utf-8",
         )
         result = run_process(
-            command=["powershell", "-NoProfile", "-Command", "Write-Output 'Submitted batch job LOCAL-GAUSSIAN-SMOKE'"],
+            command=[
+                "powershell",
+                "-NoProfile",
+                "-Command",
+                "Write-Output 'Submitted batch job LOCAL-GAUSSIAN-SMOKE'",
+            ],
             workdir=str(work),
             timeout_seconds=int(arguments.get("timeout_seconds") or 60),
             expected_outputs=[str(script)],
@@ -1982,6 +2006,7 @@ def remote_submit_gaussian_job(arguments: JsonDict, *, scheduler: str) -> JsonDi
 
 
 def remote_gaussian_status(arguments: JsonDict) -> JsonDict:
+    remote_cluster_handlers = get_remote_cluster_handlers()
     if arguments.get("fixture_stdout"):
         rows = remote_cluster_handlers.parse_squeue_rows(str(arguments["fixture_stdout"]))
         return gaussian_remote_boundary(
@@ -2034,7 +2059,11 @@ def remote_gaussian_tail_log(arguments: JsonDict) -> JsonDict:
         )
     result = remote_tail_file(arguments | {"path": log_path, "lines": lines})
     return gaussian_remote_boundary(
-        {"log_path": log_path, "execution": result, "lines": str(result.get("stdout") or "").splitlines()},
+        {
+            "log_path": log_path,
+            "execution": result,
+            "lines": str(result.get("stdout") or "").splitlines(),
+        },
         status="ok" if result.get("status") == "completed" else "BLOCK",
         side_effect_level="P3_remote_read",
     )
@@ -2059,7 +2088,12 @@ def remote_cancel_own_gaussian_job(arguments: JsonDict) -> JsonDict:
         }
     )
     return gaussian_remote_boundary(
-        {"scheduler": scheduler, "job_id": str(arguments["job_id"]), "execution": result, "authorization": ticket},
+        {
+            "scheduler": scheduler,
+            "job_id": str(arguments["job_id"]),
+            "execution": result,
+            "authorization": ticket,
+        },
         status="cancelled" if result.get("status") == "completed" else "BLOCK",
         side_effect_level="P5_remote_scheduler_write",
     )
@@ -2070,7 +2104,11 @@ def remote_gaussian_cleanup_scratch(arguments: JsonDict) -> JsonDict:
     scratch_path = str(arguments["scratch_path"])
     if ticket.get("status") != "authorized":
         return gaussian_remote_boundary(
-            {"blockers": ["authorization_ticket_required"], "scratch_path": scratch_path, "authorization": ticket},
+            {
+                "blockers": ["authorization_ticket_required"],
+                "scratch_path": scratch_path,
+                "authorization": ticket,
+            },
             status="BLOCK",
             side_effect_level="P5_remote_file_delete",
         )
@@ -2098,12 +2136,17 @@ def remote_gaussian_cleanup_scratch(arguments: JsonDict) -> JsonDict:
 
 def remote_gaussian_module_probe(arguments: JsonDict) -> JsonDict:
     module = str(arguments.get("module") or "Gaussian/16.A03")
-    utilities = [str(item) for item in arguments.get("utilities") or ["g16", "formchk", "cubegen", "chkchk", "newzmat"]]
+    utilities = [
+        str(item)
+        for item in arguments.get("utilities") or ["g16", "formchk", "cubegen", "chkchk", "newzmat"]
+    ]
     command = "\n".join(
         [
             f"module load {quote_linux(module)} >/dev/null 2>&1 || true",
             "printf 'GAUSS_EXEDIR=%s\\n' \"$GAUSS_EXEDIR\"",
-            "for tool in " + " ".join(quote_linux(item) for item in utilities) + "; do command -v \"$tool\" || true; done",
+            "for tool in "
+            + " ".join(quote_linux(item) for item in utilities)
+            + '; do command -v "$tool" || true; done',
         ]
     )
     result = run_remote_process(
@@ -2139,7 +2182,9 @@ def remote_gaussian_scratch_check(arguments: JsonDict) -> JsonDict:
     )
 
 
-def gaussian_scheduler_script(*, scheduler: str, job_name: str, module: str, input_file: str) -> str:
+def gaussian_scheduler_script(
+    *, scheduler: str, job_name: str, module: str, input_file: str
+) -> str:
     if scheduler == "slurm":
         return "\n".join(
             [
@@ -2163,7 +2208,7 @@ def gaussian_scheduler_script(*, scheduler: str, job_name: str, module: str, inp
             "#PBS -l nodes=1:ppn=1",
             "#PBS -l walltime=00:10:00",
             "set -euo pipefail",
-            "cd \"$PBS_O_WORKDIR\"",
+            'cd "$PBS_O_WORKDIR"',
             f"module load {module}",
             f"g16 < {input_file} > {Path(input_file).stem}.log",
             "",
@@ -2179,7 +2224,12 @@ def validate_gaussian_authorization(arguments: JsonDict, *, action: str) -> Json
     if ticket_path:
         path = Path(ticket_path).resolve()
         if path.exists():
-            return {"status": "authorized", "mode": "file", "action": action, "ticket_path": str(path)}
+            return {
+                "status": "authorized",
+                "mode": "file",
+                "action": action,
+                "ticket_path": str(path),
+            }
     return {"status": "missing", "action": action}
 
 
@@ -2748,8 +2798,7 @@ def remote_stage_gaussian_bundle(arguments: JsonDict) -> JsonDict:
         item.name
         for item in source.iterdir()
         if item.is_file()
-        and item.suffix.lower()
-        in {".gjf", ".com", ".chk", ".fchk", ".wfn", ".wfx", ".txt", ".sh"}
+        and item.suffix.lower() in {".gjf", ".com", ".chk", ".fchk", ".wfn", ".wfx", ".txt", ".sh"}
     ]
     if not any(name.lower().endswith((".gjf", ".com")) for name in staged_names):
         return gaussian_remote_boundary(
@@ -2897,7 +2946,9 @@ def collect_named_or_glob_artifacts(
         artifacts = []
         for pattern in artifact_names:
             matches = (
-                list(source.glob(pattern)) if any(ch in pattern for ch in "*?[]") else [source / pattern]
+                list(source.glob(pattern))
+                if any(ch in pattern for ch in "*?[]")
+                else [source / pattern]
             )
             for src in matches:
                 dst = local_dir / src.name
@@ -2932,7 +2983,7 @@ def collect_named_or_glob_artifacts(
             "shopt -s nullglob",
             "for p in "
             + " ".join(quote_linux(name) for name in artifact_names)
-            + "; do [ -f \"$p\" ] && printf '%s\\n' \"$p\"; done",
+            + '; do [ -f "$p" ] && printf \'%s\\n\' "$p"; done',
         ]
     )
     list_result = run_remote_process(

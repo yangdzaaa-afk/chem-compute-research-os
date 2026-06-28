@@ -621,9 +621,7 @@ def vasp_validate_input_set(arguments: JsonDict) -> JsonDict:
             elif not file_info.get("exists"):
                 missing_after_metadata.append(str(name))
         result["problems"] = [
-            problem
-            for problem in result.get("problems", [])
-            if problem != "missing_required_files"
+            problem for problem in result.get("problems", []) if problem != "missing_required_files"
         ]
         if missing_after_metadata:
             result["problems"].append("missing_required_files")
@@ -1334,13 +1332,14 @@ def vasp_compute_task_audit_local(arguments: JsonDict) -> JsonDict:
             findings.append(
                 {
                     "category": "structure_preflight",
-                    "code": f"structure.{problem}",
+                    "code": f"structure_preflight.{problem}",
                     "risk": "BLOCK",
                     "actual": problem,
                     "expected": "adsorption structure passes preflight constraints",
                     "impact": "VASP task acceptance cannot rely on a failed structure preflight.",
                 }
             )
+    findings = normalize_compute_audit_findings(findings)
     status = highest_audit_risk([section.get("status", "PASS") for section in sections.values()])
     return {
         "status": status,
@@ -1596,7 +1595,9 @@ def fetch_remote_campaign_task_summaries(
         return []
     tasks: list[JsonDict] = []
     for batch in chunked(remote_task_dirs, REMOTE_CAMPAIGN_SUMMARY_BATCH_SIZE):
-        tasks.extend(fetch_remote_campaign_task_summary_batch(target, batch, timeout_seconds, finish_policy))
+        tasks.extend(
+            fetch_remote_campaign_task_summary_batch(target, batch, timeout_seconds, finish_policy)
+        )
     return tasks
 
 
@@ -1616,7 +1617,9 @@ def fetch_remote_campaign_task_summary_batch(
     )
     if result.get("status") != "completed":
         return [
-            remote_campaign_summary_error_task(path, result.get("stderr") or result.get("error_class"))
+            remote_campaign_summary_error_task(
+                path, result.get("stderr") or result.get("error_class")
+            )
             for path in remote_task_dirs
         ]
     rows = [
@@ -1627,7 +1630,9 @@ def fetch_remote_campaign_task_summary_batch(
     tasks = [classify_remote_campaign_summary(row, finish_policy) for row in rows]
     returned = {str(task.get("source_workdir") or task.get("workdir") or "") for task in tasks}
     missing = [path for path in remote_task_dirs if path not in returned]
-    tasks.extend(remote_campaign_summary_error_task(path, "remote_summary_missing_row") for path in missing)
+    tasks.extend(
+        remote_campaign_summary_error_task(path, "remote_summary_missing_row") for path in missing
+    )
     return tasks
 
 
@@ -1757,19 +1762,25 @@ def classify_remote_campaign_summary(row: JsonDict, finish_policy: JsonDict) -> 
         else (parse_max_force(outcar_tail) if outcar_tail else None),
         "ediffg": row_metrics.get("ediffg") if row_metrics else None,
     }
-    state = classify_vasp_task_state_from_file_info(files, outcar_summary, stderr, metrics, finish_policy)
     workdir = str(row.get("workdir") or "")
+    family = infer_campaign_task_family_from_path(workdir)
+    state = classify_vasp_task_state_from_file_info(
+        files, outcar_summary, stderr, metrics, family, finish_policy
+    )
     return {
         "name": str(row.get("name") or remote_path_name(workdir)),
         "workdir": workdir,
         "source_workdir": workdir,
+        "task_family": family,
         "state": state,
         "files": files,
         "metrics": metrics,
         "stderr_markers": stderr.get("markers", []),
         "outcar_completed": bool(outcar_summary.get("completed")),
         "reached_required_accuracy": bool(outcar_summary.get("reached_required_accuracy")),
-        "outcar_source": str(join_path(workdir, "OUTCAR")) if file_info_exists(files, "OUTCAR") else None,
+        "outcar_source": str(join_path(workdir, "OUTCAR"))
+        if file_info_exists(files, "OUTCAR")
+        else None,
         "remote_summary_mode": "batch_tail",
     }
 
@@ -1833,15 +1844,18 @@ def classify_vasp_task_state_from_file_info(
     outcar_summary: JsonDict,
     stderr: JsonDict,
     metrics: JsonDict,
+    task_family: str,
     finish_policy: JsonDict,
 ) -> str:
     _ = finish_policy
     if stderr.get("markers"):
         return "blocked"
-    if outcar_summary.get("completed") and outcar_summary.get("reached_required_accuracy"):
+    if completed_vasp_task_is_finished(outcar_summary, metrics, task_family):
         return "finished"
-    if file_info_exists(files, "CONTCAR") and file_info_size(files, "CONTCAR") > 0 and metrics.get(
-        "ionic_steps"
+    if (
+        file_info_exists(files, "CONTCAR")
+        and file_info_size(files, "CONTCAR") > 0
+        and metrics.get("ionic_steps")
     ):
         return "continuable"
     if file_info_exists(files, "OUTCAR") or file_info_exists(files, "OSZICAR"):
@@ -2049,19 +2063,21 @@ def apply_scheduler_state_to_campaign_tasks(tasks: list[JsonDict], jobs: list[Js
 def matching_scheduler_job(task: JsonDict, jobs: list[JsonDict]) -> JsonDict | None:
     task_workdir = str(task.get("source_workdir") or task.get("workdir") or "")
     task_name = str(task.get("name") or "")
-    normalized_task_workdir = task_workdir.rstrip("/\\")
+    normalized_task_workdir = normalize_scheduler_workdir(task_workdir)
     for job in jobs:
-        job_workdir = str(job.get("workdir") or "").rstrip("/\\")
+        job_workdir = normalize_scheduler_workdir(str(job.get("workdir") or ""))
         job_name = str(job.get("name") or "")
-        if job_workdir and (
-            normalized_task_workdir == job_workdir
-            or normalized_task_workdir.startswith(job_workdir.rstrip("/\\") + "/")
-            or job_workdir.startswith(normalized_task_workdir.rstrip("/\\") + "/")
-        ):
-            return job
+        if job_workdir:
+            if normalized_task_workdir == job_workdir:
+                return job
+            continue
         if task_name and job_name and task_name == job_name:
             return job
     return None
+
+
+def normalize_scheduler_workdir(value: str) -> str:
+    return value.replace("\\", "/").rstrip("/")
 
 
 def merge_remote_file_metadata_into_task(task: JsonDict, remote_files: list[JsonDict]) -> None:
@@ -2156,6 +2172,8 @@ def classify_vasp_task_dir(workdir: Path, finish_policy: JsonDict) -> JsonDict:
             "vasp.err",
         ]
     }
+    metadata = read_vasp_metadata(workdir, None)
+    family = infer_campaign_task_family(workdir, metadata)
     outcar_source = files["OUTCAR"] if files["OUTCAR"].exists() else workdir / "OUTCAR.tail"
     outcar_text = read_bounded(outcar_source, 2_000_000) if outcar_source.exists() else ""
     oszicar = (
@@ -2180,10 +2198,11 @@ def classify_vasp_task_dir(workdir: Path, finish_policy: JsonDict) -> JsonDict:
         if files["INCAR"].exists()
         else None,
     }
-    state = classify_vasp_task_state(files, outcar_summary, stderr, metrics, finish_policy)
+    state = classify_vasp_task_state(files, outcar_summary, stderr, metrics, family, finish_policy)
     return {
         "name": workdir.name,
         "workdir": str(workdir),
+        "task_family": family,
         "state": state,
         "files": {
             name: {
@@ -2205,11 +2224,13 @@ def classify_vasp_task_state(
     outcar_summary: JsonDict,
     stderr: JsonDict,
     metrics: JsonDict,
+    task_family: str,
     finish_policy: JsonDict,
 ) -> str:
+    _ = finish_policy
     if stderr.get("markers"):
         return "blocked"
-    if outcar_summary.get("completed") and outcar_summary.get("reached_required_accuracy"):
+    if completed_vasp_task_is_finished(outcar_summary, metrics, task_family):
         return "finished"
     if (
         files["CONTCAR"].exists()
@@ -2222,6 +2243,48 @@ def classify_vasp_task_state(
             return "not_started"
         return "running_pending"
     return "not_started"
+
+
+def completed_vasp_task_is_finished(
+    outcar_summary: JsonDict, metrics: JsonDict, task_family: str
+) -> bool:
+    if not outcar_summary.get("completed"):
+        return False
+    family = normalize_task_family(str(task_family or "generic"))
+    if family == "static":
+        return (
+            metrics.get("energy_toten_ev") is not None
+            or metrics.get("oszicar_last_free_energy_ev") is not None
+        )
+    return bool(outcar_summary.get("reached_required_accuracy"))
+
+
+def infer_campaign_task_family(workdir: Path, metadata: JsonDict) -> str:
+    raw = optional_string(metadata.get("task_family") or metadata.get("stage"))
+    if raw:
+        return normalize_task_family(raw)
+    family = infer_campaign_task_family_from_path(str(workdir))
+    if family != "generic":
+        return family
+    incar = parse_incar(workdir / "INCAR")
+    nsw = optional_string(incar.get("NSW"))
+    if nsw is not None:
+        try:
+            if int(float(nsw)) == 0:
+                return "static"
+        except ValueError:
+            pass
+    return "generic"
+
+
+def infer_campaign_task_family_from_path(workdir: str) -> str:
+    normalized = re.sub(r"[^a-z0-9]+", "_", path_name(workdir).lower()).strip("_")
+    tokens = {token for token in normalized.split("_") if token}
+    if normalized in {"static", "sp", "single_point"} or "static" in tokens:
+        return "static"
+    if normalized in {"relax", "opt", "optimization"} or "relax" in tokens:
+        return "relax"
+    return "generic"
 
 
 def parse_toten_energy(text: str) -> float | None:
@@ -2904,6 +2967,25 @@ def collect_compute_audit_findings(
             "Compute task audit cannot fully explain lineage.",
         )
     return findings
+
+
+def normalize_compute_audit_findings(findings: list[JsonDict]) -> list[JsonDict]:
+    normalized: list[JsonDict] = []
+    for index, finding in enumerate(findings, start=1):
+        row = dict(finding)
+        category = str(row.get("category") or "compute_audit")
+        fallback_code = f"{category}.finding_{index}"
+        row["check_id"] = str(row.get("check_id") or row.get("code") or fallback_code)
+        row["expected_rule"] = str(
+            row.get("expected_rule") or row.get("expected") or "check passes"
+        )
+        row["actual_value"] = row.get("actual_value", row.get("actual", row.get("status")))
+        row["evidence_file"] = str(
+            row.get("evidence_file") or row.get("evidence") or "compute_audit"
+        )
+        row["impact"] = str(row.get("impact") or "Compute task audit requires review.")
+        normalized.append(row)
+    return normalized
 
 
 def recommended_compute_audit_actions(

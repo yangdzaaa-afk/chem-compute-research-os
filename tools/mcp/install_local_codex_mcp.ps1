@@ -45,6 +45,44 @@ $Servers = @(
     @{ Name = "chem-method-advisor"; Script = "chem-method-advisor-mcp.ps1" }
 )
 
+function Get-ChemMcpServerArgument {
+    param([string]$ServerName)
+    return $ServerName.Substring("chem-".Length)
+}
+
+function New-ChemMcpWrapperContent {
+    param([string]$ServerArgument)
+
+    return @"
+`$ErrorActionPreference = "Stop"
+
+`$RuntimeRoot = Join-Path -Path `$PSScriptRoot -ChildPath "chem-compute-project-mcp"
+if (-not (Test-Path -LiteralPath (Join-Path -Path `$RuntimeRoot -ChildPath "chem_mcp_server.py"))) {
+    `$RuntimeRoot = Split-Path -Parent `$PSScriptRoot
+}
+
+`$RepoRoot = `$env:CHEM_COMPUTE_REPO_ROOT
+if (-not `$RepoRoot) {
+    `$RepoRootFile = Join-Path -Path `$RuntimeRoot -ChildPath "repo-root.txt"
+    if (Test-Path -LiteralPath `$RepoRootFile) {
+        `$RepoRoot = (Get-Content -LiteralPath `$RepoRootFile -Raw).Trim()
+    }
+}
+if (-not `$RepoRoot) {
+    `$RepoRoot = Split-Path -Parent (Split-Path -Parent `$RuntimeRoot)
+}
+`$env:CHEM_COMPUTE_REPO_ROOT = `$RepoRoot
+
+`$Server = Join-Path -Path `$RuntimeRoot -ChildPath "chem_mcp_server.py"
+`$PythonExe = Join-Path -Path `$RepoRoot -ChildPath ".venv\Scripts\python.exe"
+if (Test-Path -LiteralPath `$PythonExe) {
+    & `$PythonExe `$Server --server $ServerArgument
+} else {
+    & uv run --project `$RepoRoot python `$Server --server $ServerArgument
+}
+"@
+}
+
 New-Item -ItemType Directory -Force -Path $CodexMcpRoot | Out-Null
 New-Item -ItemType Directory -Force -Path $RuntimeRoot | Out-Null
 New-Item -ItemType Directory -Force -Path $RuntimeWrappers | Out-Null
@@ -65,9 +103,10 @@ if (Test-Path -LiteralPath $ServerDestination) {
 Copy-Item -LiteralPath $ServerSource -Destination $RuntimeRoot -Recurse -Force
 
 foreach ($Server in $Servers) {
-    $source = Join-Path -Path $PSScriptRoot -ChildPath ("wrappers\" + $Server.Script)
-    Copy-Item -LiteralPath $source -Destination (Join-Path -Path $CodexMcpRoot -ChildPath $Server.Script) -Force
-    Copy-Item -LiteralPath $source -Destination (Join-Path -Path $RuntimeWrappers -ChildPath $Server.Script) -Force
+    $serverArgument = Get-ChemMcpServerArgument -ServerName $Server.Name
+    $wrapperContent = New-ChemMcpWrapperContent -ServerArgument $serverArgument
+    Set-Content -LiteralPath (Join-Path -Path $CodexMcpRoot -ChildPath $Server.Script) -Value $wrapperContent -Encoding UTF8
+    Set-Content -LiteralPath (Join-Path -Path $RuntimeWrappers -ChildPath $Server.Script) -Value $wrapperContent -Encoding UTF8
 }
 
 Set-Content -LiteralPath (Join-Path -Path $RuntimeRoot -ChildPath "repo-root.txt") -Value $RepoRoot -Encoding UTF8

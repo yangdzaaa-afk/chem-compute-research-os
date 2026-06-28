@@ -394,7 +394,9 @@ def gaussian_profile(_arguments: JsonDict) -> JsonDict:
         {
             "remote": {
                 "target": "yzw-cluster",
-                "module_hints": [item for item in ["Gaussian/16.A03"] if item in audit_text + delta_text],
+                "module_hints": [
+                    item for item in ["Gaussian/16.A03"] if item in audit_text + delta_text
+                ],
                 "executables_seen": [
                     item
                     for item in ["g16", "formchk", "cubegen", "chkchk", "newzmat"]
@@ -444,9 +446,11 @@ def audit_handler(kind: str):
                 and int(match.group(1)) > float(max_mem)
             ):
                 payload.setdefault("blockers", []).append("memory_exceeds_policy")
-            if max_nproc is not None and (
-                match := re.search(r"%nprocshared=(\d+)", text, re.I)
-            ) and int(match.group(1)) > int(max_nproc):
+            if (
+                max_nproc is not None
+                and (match := re.search(r"%nprocshared=(\d+)", text, re.I))
+                and int(match.group(1)) > int(max_nproc)
+            ):
                 payload.setdefault("blockers", []).append("nprocshared_exceeds_policy")
             if not warnings and not payload.get("blockers"):
                 payload["status"] = "PASS"
@@ -634,7 +638,10 @@ def _checkpoint_render(arguments: JsonDict, job_keyword: str) -> JsonDict:
     args = dict(arguments)
     method = optional_string(args.get("method")) or "B3LYP"
     basis = optional_string(args.get("basis")) or "6-31G(d)"
-    args["route"] = optional_string(args.get("route")) or f"# {job_keyword} {method}/{basis} geom=check guess=read"
+    args["route"] = (
+        optional_string(args.get("route"))
+        or f"# {job_keyword} {method}/{basis} geom=check guess=read"
+    )
     args.setdefault("coordinates", "")
     return toolkit.write_gaussian_input("input", args)
 

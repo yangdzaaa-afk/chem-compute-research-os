@@ -102,7 +102,9 @@ def route_for_kind(kind: str, arguments: JsonDict) -> str:
     basis = _optional_string(arguments.get("basis")) or "6-31G(d)"
     options = RENDER_KIND_OPTIONS.get(kind, {})
     jobs = [str(item) for item in arguments.get("job_keywords") or options.get("jobs") or []]
-    suffix = _optional_string(arguments.get("basis_suffix")) or _optional_string(options.get("suffix"))
+    suffix = _optional_string(arguments.get("basis_suffix")) or _optional_string(
+        options.get("suffix")
+    )
     method_basis = f"{method}/{basis}{' ' + suffix if suffix else ''}"
     route_parts = [*jobs, method_basis]
     extra = _optional_string(arguments.get("extra_route"))
@@ -135,7 +137,9 @@ def render_gaussian_input(kind: str, arguments: JsonDict) -> RenderedInput:
     sections = [str(section).strip() for section in arguments.get("sections") or []]
     if sections:
         body = "\n--Link1--\n".join(section + "\n" for section in sections)
-        return RenderedInput(text=body if body.endswith("\n") else body + "\n", route=route, title=title)
+        return RenderedInput(
+            text=body if body.endswith("\n") else body + "\n", route=route, title=title
+        )
 
     lines: list[str] = []
     lines.extend(header)
@@ -236,7 +240,12 @@ def audit_charge_multiplicity(arguments: JsonDict) -> JsonDict:
         if (multiplicity % 2) == parity:
             warnings.append("charge_multiplicity_parity_unusual")
     return boundary_payload(
-        {"charge": charge, "multiplicity": multiplicity, "warnings": warnings, "blockers": blockers},
+        {
+            "charge": charge,
+            "multiplicity": multiplicity,
+            "warnings": warnings,
+            "blockers": blockers,
+        },
         status="PASS" if not blockers else "BLOCK",
         scientific_gate_status="not_evaluated",
         side_effect_level="P0_readonly",
@@ -274,7 +283,9 @@ def parse_gaussian_file(arguments: JsonDict, *, kind: str = "generic") -> JsonDi
         "utf-8", errors="replace"
     )
     parsed = parse_gaussian_text(text, source=str(path))
-    cclib_data = parse_with_cclib_bridge(path, arguments) if arguments.get("use_cclib", True) else {}
+    cclib_data = (
+        parse_with_cclib_bridge(path, arguments) if arguments.get("use_cclib", True) else {}
+    )
     if cclib_data.get("status") == "ok":
         parsed["cclib"] = cclib_data.get("data", {})
     return boundary_payload(
@@ -388,7 +399,9 @@ def classify_error_text(text: str) -> JsonDict:
         "memory_error": ["galloc", "malloc failed", "out-of-memory"],
         "syntax_error": ["qpeerr", "end of file in zsymb"],
     }
-    markers = [name for name, needles in marker_map.items() if any(needle in lower for needle in needles)]
+    markers = [
+        name for name, needles in marker_map.items() if any(needle in lower for needle in needles)
+    ]
     if "error termination" in lower and not markers:
         markers.append("error_termination")
     return {"failure_class": markers[0] if markers else "none", "markers": markers}
@@ -426,17 +439,29 @@ def recovery_options(failure_class: str) -> list[JsonDict]:
             {"rank": 2, "action": "read_guess_if_checkpoint_valid", "route_patch": "guess=read"},
         ],
         "opt_convergence": [
-            {"rank": 1, "action": "continue_opt_from_checkpoint", "route_patch": "geom=check guess=read opt=restart"},
+            {
+                "rank": 1,
+                "action": "continue_opt_from_checkpoint",
+                "route_patch": "geom=check guess=read opt=restart",
+            },
             {"rank": 2, "action": "increase_opt_cycles", "route_patch": "opt=(maxcycles=200)"},
         ],
         "link9999": [
-            {"rank": 1, "action": "inspect_final_geometry_and_restart", "route_patch": "geom=check guess=read"},
+            {
+                "rank": 1,
+                "action": "inspect_final_geometry_and_restart",
+                "route_patch": "geom=check guess=read",
+            },
         ],
         "basis_error": [{"rank": 1, "action": "audit_basis_ecp_block", "route_patch": "genecp"}],
-        "memory_error": [{"rank": 1, "action": "reduce_parallelism_or_increase_mem", "route_patch": "%mem"}],
+        "memory_error": [
+            {"rank": 1, "action": "reduce_parallelism_or_increase_mem", "route_patch": "%mem"}
+        ],
         "none": [{"rank": 1, "action": "no_failure_detected", "route_patch": ""}],
     }
-    return options.get(failure_class, [{"rank": 1, "action": "manual_log_review", "route_patch": ""}])
+    return options.get(
+        failure_class, [{"rank": 1, "action": "manual_log_review", "route_patch": ""}]
+    )
 
 
 def render_recovery_input(arguments: JsonDict) -> JsonDict:
@@ -455,7 +480,9 @@ def render_recovery_input(arguments: JsonDict) -> JsonDict:
 
 def split_link1_sections(arguments: JsonDict) -> JsonDict:
     text = _load_text_from_args(arguments)
-    sections = [section.strip() for section in re.split(r"^\s*--Link1--\s*$", text, flags=re.MULTILINE)]
+    sections = [
+        section.strip() for section in re.split(r"^\s*--Link1--\s*$", text, flags=re.MULTILINE)
+    ]
     sections = [section for section in sections if section]
     return boundary_payload(
         {"section_count": len(sections), "sections": sections},

@@ -9,11 +9,56 @@ from chem_mcp_shared import JsonDict, ToolSpec, object_schema
 
 def tools() -> list[ToolSpec]:
     return [
-        ToolSpec("spectroscopy_profile", "Return spectroscopy parser/broadening boundaries.", object_schema({}), spectroscopy_profile),
-        ToolSpec("spectroscopy_parse_gaussian_freq", "Parse Gaussian frequency lines and optional IR intensities.", io_schema(), spectroscopy_parse_gaussian_freq),
-        ToolSpec("spectroscopy_broaden_ir", "Generate Gaussian-broadened IR XY data.", object_schema({"peaks": {"type": "array", "items": {"type": "object"}}, "fwhm": {"type": "number"}, "x_min": {"type": "number"}, "x_max": {"type": "number"}, "step": {"type": "number"}}), spectroscopy_broaden_ir),
-        ToolSpec("spectroscopy_export_xy", "Write spectroscopy XY data to CSV-like text.", object_schema({"xy": {"type": "array", "items": {"type": "array"}}, "output_path": {"type": "string"}}, required=["xy", "output_path"]), spectroscopy_export_xy),
-        ToolSpec("spectroscopy_compare_experiment", "Compare computed and experimental peak positions.", object_schema({"computed_peaks": {"type": "array", "items": {"type": "object"}}, "experimental_peaks": {"type": "array", "items": {"type": "number"}}, "tolerance": {"type": "number"}}), spectroscopy_compare_experiment),
+        ToolSpec(
+            "spectroscopy_profile",
+            "Return spectroscopy parser/broadening boundaries.",
+            object_schema({}),
+            spectroscopy_profile,
+        ),
+        ToolSpec(
+            "spectroscopy_parse_gaussian_freq",
+            "Parse Gaussian frequency lines and optional IR intensities.",
+            io_schema(),
+            spectroscopy_parse_gaussian_freq,
+        ),
+        ToolSpec(
+            "spectroscopy_broaden_ir",
+            "Generate Gaussian-broadened IR XY data.",
+            object_schema(
+                {
+                    "peaks": {"type": "array", "items": {"type": "object"}},
+                    "fwhm": {"type": "number"},
+                    "x_min": {"type": "number"},
+                    "x_max": {"type": "number"},
+                    "step": {"type": "number"},
+                }
+            ),
+            spectroscopy_broaden_ir,
+        ),
+        ToolSpec(
+            "spectroscopy_export_xy",
+            "Write spectroscopy XY data to CSV-like text.",
+            object_schema(
+                {
+                    "xy": {"type": "array", "items": {"type": "array"}},
+                    "output_path": {"type": "string"},
+                },
+                required=["xy", "output_path"],
+            ),
+            spectroscopy_export_xy,
+        ),
+        ToolSpec(
+            "spectroscopy_compare_experiment",
+            "Compare computed and experimental peak positions.",
+            object_schema(
+                {
+                    "computed_peaks": {"type": "array", "items": {"type": "object"}},
+                    "experimental_peaks": {"type": "array", "items": {"type": "number"}},
+                    "tolerance": {"type": "number"},
+                }
+            ),
+            spectroscopy_compare_experiment,
+        ),
     ]
 
 
@@ -22,7 +67,9 @@ def io_schema() -> JsonDict:
 
 
 def spectroscopy_profile(_arguments: JsonDict) -> JsonDict:
-    return boundary({"tools": [tool.name for tool in tools()]}, status="ok", side_effect_level="P0_readonly")
+    return boundary(
+        {"tools": [tool.name for tool in tools()]}, status="ok", side_effect_level="P0_readonly"
+    )
 
 
 def spectroscopy_parse_gaussian_freq(arguments: JsonDict) -> JsonDict:
@@ -40,7 +87,9 @@ def spectroscopy_parse_gaussian_freq(arguments: JsonDict) -> JsonDict:
             intensities = [float(item) for item in re.findall(r"[+-]?\d+(?:\.\d+)?", line)]
             for peak, intensity in zip(peaks[-len(current_freqs) :], intensities, strict=False):
                 peak["intensity"] = intensity
-    return boundary({"peaks": peaks, "peak_count": len(peaks)}, status="ok", side_effect_level="P0_readonly")
+    return boundary(
+        {"peaks": peaks, "peak_count": len(peaks)}, status="ok", side_effect_level="P0_readonly"
+    )
 
 
 def spectroscopy_broaden_ir(arguments: JsonDict) -> JsonDict:
@@ -60,7 +109,9 @@ def spectroscopy_broaden_ir(arguments: JsonDict) -> JsonDict:
             y += intensity * math.exp(-0.5 * ((x - freq) / sigma) ** 2)
         xy.append([round(x, 6), y])
         x += step
-    return boundary({"xy": xy, "point_count": len(xy)}, status="ok", side_effect_level="P0_readonly")
+    return boundary(
+        {"xy": xy, "point_count": len(xy)}, status="ok", side_effect_level="P0_readonly"
+    )
 
 
 def spectroscopy_export_xy(arguments: JsonDict) -> JsonDict:
@@ -69,19 +120,51 @@ def spectroscopy_export_xy(arguments: JsonDict) -> JsonDict:
     lines = ["x,y"]
     lines.extend(f"{row[0]},{row[1]}" for row in arguments.get("xy") or [])
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
-    return boundary({"output_path": str(path), "output_refs": [str(path)]}, status="ok", side_effect_level="P1_local_file_write")
+    return boundary(
+        {"output_path": str(path), "output_refs": [str(path)]},
+        status="ok",
+        side_effect_level="P1_local_file_write",
+    )
 
 
 def spectroscopy_compare_experiment(arguments: JsonDict) -> JsonDict:
-    computed = [float(row.get("frequency")) for row in arguments.get("computed_peaks") or [] if row.get("frequency") is not None]
+    computed = [
+        float(row.get("frequency"))
+        for row in arguments.get("computed_peaks") or []
+        if row.get("frequency") is not None
+    ]
     experimental = [float(value) for value in arguments.get("experimental_peaks") or []]
     tolerance = float(arguments.get("tolerance") or 25.0)
     matches = []
     for exp in experimental:
         nearest = min(computed, key=lambda value: abs(value - exp)) if computed else None
-        matches.append({"experimental": exp, "computed": nearest, "delta": None if nearest is None else nearest - exp, "matched": nearest is not None and abs(nearest - exp) <= tolerance})
+        matches.append(
+            {
+                "experimental": exp,
+                "computed": nearest,
+                "delta": None if nearest is None else nearest - exp,
+                "matched": nearest is not None and abs(nearest - exp) <= tolerance,
+            }
+        )
     return boundary({"matches": matches}, status="ok", side_effect_level="P0_readonly")
 
 
 def boundary(payload: JsonDict, *, status: str, side_effect_level: str) -> JsonDict:
-    return {"status": status, "scheduler_completed": None, "gaussian_normal_termination": None, "scientific_gate_status": "unknown", "publication_ready": False, "can_promote_to_success": False, "side_effect_level": side_effect_level, "warnings": payload.pop("warnings", []), "blockers": payload.pop("blockers", []), "input_refs": payload.pop("input_refs", []), "output_refs": payload.pop("output_refs", []), "provenance": {"engine": "chem-spectroscopy", "boundary": "spectrum processing helper only"}, **payload}
+    return {
+        "status": status,
+        "scheduler_completed": None,
+        "gaussian_normal_termination": None,
+        "scientific_gate_status": "unknown",
+        "publication_ready": False,
+        "can_promote_to_success": False,
+        "side_effect_level": side_effect_level,
+        "warnings": payload.pop("warnings", []),
+        "blockers": payload.pop("blockers", []),
+        "input_refs": payload.pop("input_refs", []),
+        "output_refs": payload.pop("output_refs", []),
+        "provenance": {
+            "engine": "chem-spectroscopy",
+            "boundary": "spectrum processing helper only",
+        },
+        **payload,
+    }
