@@ -1461,6 +1461,246 @@ def test_vasp_campaign_classifier_supports_remote_snapshot_manifest(
         process.kill()
 
 
+def test_vasp_campaign_classifier_uses_manifest_output_column_for_workdirs(tmp_path: Path) -> None:
+    remote_root = tmp_path / "remote_campaign"
+    finished = remote_root / "outputs" / "ads_static_finished"
+    write_completed_vasp_task(finished, task_family="static", logical_task_id="ads static finished")
+    manifest = remote_root / "modeling_manifest.tsv"
+    manifest.parent.mkdir(parents=True, exist_ok=True)
+    manifest.write_text(
+        "site\toutput\nsite-Cu\toutputs/ads_static_finished\n",
+        encoding="utf-8",
+    )
+    process = start_mcp_server("vasp")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "classify_vasp_campaign",
+            {
+                "backend": "remote",
+                "target": "default",
+                "manifest_path": str(manifest),
+                "remote_fixture_mode": "local_snapshot",
+            },
+        )
+
+        assert [task["name"] for task in payload["tasks"]] == ["ads_static_finished"]
+        assert payload["tasks"][0]["source_workdir"] == str(finished)
+        assert payload["tasks"][0]["state"] == "finished"
+    finally:
+        process.kill()
+
+
+def test_vasp_campaign_classifier_marks_active_slurm_tasks_running(tmp_path: Path) -> None:
+    remote_root = tmp_path / "remote_campaign"
+    task = remote_root / "ads_relax_active"
+    write_minimal_vasp_input_set(task)
+    (task / "OUTCAR").write_text("running before interruption\n", encoding="utf-8")
+    (task / "OSZICAR").write_text(" 1 F= -1.0 E0= -1.0 d E =-.1\n", encoding="utf-8")
+    (task / "CONTCAR").write_text((task / "POSCAR").read_text(encoding="utf-8"), encoding="utf-8")
+    process = start_mcp_server("vasp")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "classify_vasp_campaign",
+            {
+                "backend": "remote",
+                "target": "default",
+                "task_dirs": [str(task)],
+                "remote_fixture_mode": "local_snapshot",
+                "fixture_squeue_stdout": (
+                    f"40655|compute|ads_relax_active|gengzi|RUNNING|00:10|1|node|{task}\n"
+                ),
+            },
+        )
+
+        assert payload["tasks"][0]["state"] == "running"
+        assert payload["tasks"][0]["scheduler_state"] == "RUNNING"
+        assert payload["summary"]["running"] == 1
+        assert payload["summary"]["continuable"] == 0
+    finally:
+        process.kill()
+
+
+def test_vasp_validate_input_set_supports_remote_snapshot(tmp_path: Path) -> None:
+    workdir = tmp_path / "remote_inputs"
+    write_minimal_vasp_input_set(workdir)
+    process = start_mcp_server("vasp")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "vasp_validate_input_set",
+            {
+                "backend": "remote",
+                "target": "default",
+                "workdir": str(workdir),
+                "remote_fixture_mode": "local_snapshot",
+            },
+        )
+
+        assert payload["status"] == "ok"
+        assert payload["backend"] == "remote"
+        assert payload["target"] == "yzw-cluster"
+        assert payload["source_workdir"] == str(workdir)
+        assert not payload["workdir"].startswith("D:\\home\\")
+    finally:
+        process.kill()
+
+
+def test_vasp_cost_queue_strategy_supports_remote_snapshot(tmp_path: Path) -> None:
+    workdir = tmp_path / "remote_cost"
+    write_minimal_vasp_input_set(workdir)
+    (workdir / "POSCAR").write_text(
+        "\n".join(
+            [
+                "H slab",
+                "1.0",
+                "10 0 0",
+                "0 10 0",
+                "0 0 15",
+                "H",
+                "12",
+                "Cartesian",
+                *["0 0 0" for _ in range(12)],
+            ]
+        ),
+        encoding="utf-8",
+    )
+    (workdir / "KPOINTS").write_text(
+        "Monkhorst\n0\nMonkhorst-Pack\n4 4 2\n0 0 0\n",
+        encoding="utf-8",
+    )
+    process = start_mcp_server("vasp")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "vasp_cost_queue_strategy",
+            {
+                "backend": "ssh",
+                "target": "default",
+                "workdir": str(workdir),
+                "task_family": "hybrid",
+                "remote_fixture_mode": "local_snapshot",
+            },
+        )
+
+        assert payload["status"] == "ok"
+        assert payload["backend"] == "remote"
+        assert payload["source_workdir"] == str(workdir)
+        assert payload["atom_count"] == 12
+        assert payload["kpoint_count"] == 32
+        assert payload["missing_inputs"] == []
+    finally:
+        process.kill()
+
+
+def test_vasp_potcar_verify_order_supports_remote_snapshot(tmp_path: Path) -> None:
+    workdir = tmp_path / "remote_potcar"
+    write_minimal_vasp_input_set(workdir)
+    process = start_mcp_server("vasp")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "vasp_potcar_verify_order",
+            {
+                "backend": "remote",
+                "target": "default",
+                "poscar_path": str(workdir / "POSCAR"),
+                "potcar_path": str(workdir / "POTCAR"),
+                "remote_fixture_mode": "local_snapshot",
+            },
+        )
+
+        assert payload["status"] == "ok"
+        assert payload["backend"] == "remote"
+        assert payload["source_poscar_path"] == str(workdir / "POSCAR")
+        assert payload["source_potcar_path"] == str(workdir / "POTCAR")
+        assert payload["poscar_symbols"] == ["H"]
+    finally:
+        process.kill()
+
+
+def test_vasp_remote_snapshot_low_limit_keeps_input_summaries_parseable(tmp_path: Path) -> None:
+    workdir = tmp_path / "remote_low_limit"
+    write_minimal_vasp_input_set(workdir)
+    (workdir / "POSCAR").write_text(
+        "\n".join(
+            [
+                "Pt H",
+                "1.0",
+                "10 0 0",
+                "0 10 0",
+                "0 0 20",
+                "Pt H",
+                "2 1",
+                "Cartesian",
+                "0 0 0",
+                "2 0 0",
+                "1 1 2.4",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    (workdir / "POTCAR").write_text(
+        "   VRHFIN =Pt: d9s1\n" + ("x" * 2000) + "\n   VRHFIN =H: s1\n",
+        encoding="utf-8",
+    )
+    process = start_mcp_server("vasp")
+    try:
+        initialize_mcp(process)
+        validated = call_mcp_tool(
+            process,
+            "vasp_validate_input_set",
+            {
+                "backend": "remote",
+                "target": "default",
+                "workdir": str(workdir),
+                "remote_fixture_mode": "local_snapshot",
+                "remote_max_file_bytes": 16,
+            },
+            1,
+        )
+        cost = call_mcp_tool(
+            process,
+            "vasp_cost_queue_strategy",
+            {
+                "backend": "remote",
+                "target": "default",
+                "workdir": str(workdir),
+                "remote_fixture_mode": "local_snapshot",
+                "remote_max_file_bytes": 16,
+            },
+            2,
+        )
+        potcar = call_mcp_tool(
+            process,
+            "vasp_potcar_verify_order",
+            {
+                "backend": "remote",
+                "target": "default",
+                "poscar_path": str(workdir / "POSCAR"),
+                "potcar_path": str(workdir / "POTCAR"),
+                "remote_fixture_mode": "local_snapshot",
+                "remote_max_file_bytes": 16,
+            },
+            3,
+        )
+
+        assert validated["status"] == "ok"
+        assert cost["status"] == "ok"
+        assert cost["atom_count"] == 3
+        assert potcar["status"] == "ok"
+        assert potcar["poscar_symbols"] == ["Pt", "H"]
+        assert potcar["potcar_symbols"] == ["Pt", "H"]
+    finally:
+        process.kill()
+
+
 def test_prepare_vasp_restart_auto_dry_run_for_contcar_continuation(tmp_path: Path) -> None:
     workdir = tmp_path / "restartable"
     write_minimal_vasp_input_set(workdir)
@@ -1648,6 +1888,75 @@ def test_vasp_remote_snapshot_fetch_preserves_large_stdout(
 
     assert result["status"] == "completed"
     assert (tmp_path / "snapshot" / "OUTCAR").read_text(encoding="utf-8") == payload
+
+
+def test_vasp_campaign_classifier_uses_oversized_outcar_tail_summary(
+    tmp_path: Path, monkeypatch: Any
+) -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    from servers import vasp_remote_audit
+
+    remote_root = tmp_path / "remote_campaign"
+    finished = remote_root / "ads_static_finished"
+    write_completed_vasp_task(finished, task_family="static", logical_task_id="ads static finished")
+    (finished / "OUTCAR").write_text("oversized placeholder\n", encoding="utf-8")
+    tail_text = (
+        "reached required accuracy - stopping structural energy minimisation\n"
+        "free  energy   TOTEN  =      -9.000000 eV\n"
+        "General timing and accounting informations for this job:\n"
+    )
+
+    def fake_fetch_remote_vasp_files(
+        *,
+        source_workdir: str,
+        target: str | None,
+        destination: Path,
+        max_file_bytes: int,
+    ) -> dict[str, Any]:
+        vasp_remote_audit.copy_vasp_snapshot_tree(
+            Path(source_workdir),
+            destination,
+            arguments={},
+            read_metadata=lambda _path, _raw=None: {},
+            collect_dependencies=lambda _metadata, _arguments: [],
+        )
+        (destination / "OUTCAR").unlink()
+        (destination / "OUTCAR.tail").write_text(tail_text, encoding="utf-8")
+        return {
+            "status": "completed",
+            "file_metadata": {
+                "OUTCAR": {
+                    "exists": True,
+                    "size": 4_000_000,
+                    "fetched": False,
+                    "reason": "oversized",
+                },
+                "OUTCAR.tail": {
+                    "exists": True,
+                    "size": len(tail_text),
+                    "fetched": True,
+                    "reason": "tail",
+                },
+            },
+        }
+
+    monkeypatch.setattr(vasp_remote_audit, "fetch_remote_vasp_files", fake_fetch_remote_vasp_files)
+    from servers import vasp
+
+    payload = vasp.classify_vasp_campaign(
+        {
+            "backend": "remote",
+            "target": "default",
+            "task_dirs": [str(finished)],
+            "remote_max_file_bytes": 1024,
+        }
+    )
+
+    assert payload["tasks"][0]["state"] == "finished"
+    assert payload["tasks"][0]["metrics"]["energy_toten_ev"] == -9.0
+    assert payload["tasks"][0]["outcar_source"].endswith("OUTCAR.tail")
+    assert payload["tasks"][0]["files"]["OUTCAR"]["exists"] is True
+    assert payload["tasks"][0]["files"]["OUTCAR"]["remote_reason"] == "oversized"
 
 
 def test_vasp_remote_snapshot_marks_oversized_files_present(

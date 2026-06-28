@@ -64,7 +64,16 @@ def tools() -> list[ToolSpec]:
         ToolSpec(
             name="vasp_validate_input_set",
             description="Validate a VASP input directory for required files and basic risks.",
-            input_schema=object_schema({"workdir": {"type": "string"}}, required=["workdir"]),
+            input_schema=object_schema(
+                {
+                    "workdir": {"type": "string"},
+                    "backend": {"type": "string"},
+                    "target": {"type": "string"},
+                    "remote_fixture_mode": {"type": "string"},
+                    "remote_max_file_bytes": {"type": "integer"},
+                },
+                required=["workdir"],
+            ),
             handler=vasp_validate_input_set,
         ),
         ToolSpec(
@@ -317,6 +326,10 @@ def tools() -> list[ToolSpec]:
                 {
                     "poscar_path": {"type": "string"},
                     "potcar_path": {"type": "string"},
+                    "backend": {"type": "string"},
+                    "target": {"type": "string"},
+                    "remote_fixture_mode": {"type": "string"},
+                    "remote_max_file_bytes": {"type": "integer"},
                 },
                 required=["poscar_path", "potcar_path"],
             ),
@@ -391,6 +404,9 @@ def tools() -> list[ToolSpec]:
                     "atom_count": {"type": "integer"},
                     "kpoints": {"type": "array", "items": {"type": "integer"}},
                     "resources": {"type": "object"},
+                    "target": {"type": "string"},
+                    "remote_fixture_mode": {"type": "string"},
+                    "remote_max_file_bytes": {"type": "integer"},
                 },
                 required=["workdir"],
             ),
@@ -461,6 +477,9 @@ def tools() -> list[ToolSpec]:
                     "target": {"type": "string"},
                     "remote_fixture_mode": {"type": "string"},
                     "remote_max_file_bytes": {"type": "integer"},
+                    "fixture_squeue_stdout": {"type": "string"},
+                    "include_scheduler_state": {"type": "boolean"},
+                    "scheduler_timeout_seconds": {"type": "integer"},
                 },
             ),
             handler=classify_vasp_campaign,
@@ -563,6 +582,54 @@ def vasp_profile(_arguments: JsonDict) -> JsonDict:
 
 
 def vasp_validate_input_set(arguments: JsonDict) -> JsonDict:
+    if is_remote_backend(arguments.get("backend")):
+        target = normalize_remote_target(optional_string(arguments.get("target")))
+        source_workdir = str(arguments["workdir"])
+        snapshot = snapshot_remote_single_vasp_workdir(
+            source_workdir=source_workdir,
+            target=target,
+            fixture_mode=optional_string(arguments.get("remote_fixture_mode")),
+            max_file_bytes=int(arguments.get("remote_max_file_bytes") or 2_000_000),
+            prefix="chem_compute_vasp_validate_",
+        )
+        local_arguments = dict(arguments)
+        local_arguments["backend"] = "local"
+        local_arguments["workdir"] = str(snapshot["local_workdir"])
+        result = vasp_validate_input_set(local_arguments)
+        result["backend"] = "remote"
+        result["target"] = target
+        result["source_workdir"] = source_workdir
+        result["snapshot_workdir"] = str(snapshot["local_workdir"])
+        result["remote"] = {
+            "status": snapshot["status"],
+            "files": snapshot.get("files", []),
+            "execution": snapshot.get("execution", {}),
+        }
+        for file_info in result.get("files", {}).values():
+            if file_info.get("path"):
+                file_info["snapshot_path"] = file_info["path"]
+                file_info["path"] = replace_snapshot_prefix(
+                    str(file_info["path"]), str(snapshot["local_workdir"]), source_workdir
+                )
+        remote_exists = {
+            str(item.get("name")): bool(item.get("exists")) for item in snapshot.get("files", [])
+        }
+        missing_after_metadata = []
+        for name, file_info in result.get("files", {}).items():
+            if remote_exists.get(str(name)):
+                file_info["exists"] = True
+            elif not file_info.get("exists"):
+                missing_after_metadata.append(str(name))
+        result["problems"] = [
+            problem
+            for problem in result.get("problems", [])
+            if problem != "missing_required_files"
+        ]
+        if missing_after_metadata:
+            result["problems"].append("missing_required_files")
+        result["status"] = "ok" if not result["problems"] else "invalid"
+        result["workdir"] = source_workdir
+        return result
     workdir = Path(str(arguments["workdir"])).resolve()
     required = ["INCAR", "POSCAR", "KPOINTS", "POTCAR"]
     files = {name: workdir / name for name in required}
@@ -592,6 +659,7 @@ def vasp_validate_input_set(arguments: JsonDict) -> JsonDict:
             problems.append("poscar_too_short")
     return {
         "status": "ok" if not problems else "invalid",
+        "backend": "local",
         "workdir": str(workdir),
         "files": {
             name: {"path": str(path), "exists": path.exists()} for name, path in files.items()
@@ -735,6 +803,40 @@ def vasp_kpoints_plan(arguments: JsonDict) -> JsonDict:
 
 
 def vasp_potcar_verify_order(arguments: JsonDict) -> JsonDict:
+    if is_remote_backend(arguments.get("backend")):
+        target = normalize_remote_target(optional_string(arguments.get("target")))
+        source_poscar = str(arguments["poscar_path"])
+        source_potcar = str(arguments["potcar_path"])
+        source_workdir = path_parent(source_poscar)
+        snapshot = snapshot_remote_single_vasp_workdir(
+            source_workdir=source_workdir,
+            target=target,
+            fixture_mode=optional_string(arguments.get("remote_fixture_mode")),
+            max_file_bytes=int(arguments.get("remote_max_file_bytes") or 2_000_000),
+            prefix="chem_compute_vasp_potcar_",
+        )
+        local_arguments = dict(arguments)
+        local_arguments["backend"] = "local"
+        local_arguments["poscar_path"] = str(snapshot["local_workdir"] / path_name(source_poscar))
+        local_potcar = snapshot["local_workdir"] / path_name(source_potcar)
+        if not local_potcar.exists() and (snapshot["local_workdir"] / "POTCAR.symbols").exists():
+            local_potcar = snapshot["local_workdir"] / "POTCAR.symbols"
+        local_arguments["potcar_path"] = str(local_potcar)
+        result = vasp_potcar_verify_order(local_arguments)
+        result["backend"] = "remote"
+        result["target"] = target
+        result["source_poscar_path"] = source_poscar
+        result["source_potcar_path"] = source_potcar
+        result["snapshot_poscar_path"] = local_arguments["poscar_path"]
+        result["snapshot_potcar_path"] = local_arguments["potcar_path"]
+        result["poscar_path"] = source_poscar
+        result["potcar_path"] = source_potcar
+        result["remote"] = {
+            "status": snapshot["status"],
+            "files": snapshot.get("files", []),
+            "execution": snapshot.get("execution", {}),
+        }
+        return result
     poscar_path = Path(str(arguments["poscar_path"])).resolve()
     potcar_path = Path(str(arguments["potcar_path"])).resolve()
     poscar_summary = parse_poscar_summary(poscar_path)
@@ -754,6 +856,7 @@ def vasp_potcar_verify_order(arguments: JsonDict) -> JsonDict:
         problems.append("potcar_entry_count_mismatch")
     return {
         "status": "ok" if not problems else "invalid",
+        "backend": "local",
         "poscar_path": str(poscar_path),
         "potcar_path": str(potcar_path),
         "poscar_symbols": expected,
@@ -946,6 +1049,30 @@ def vasp_task_dependency_dag_check(arguments: JsonDict) -> JsonDict:
 def vasp_cost_queue_strategy(arguments: JsonDict) -> JsonDict:
     remote_backend = is_remote_backend(arguments.get("backend"))
     raw_workdir = str(arguments["workdir"])
+    if remote_backend:
+        target = normalize_remote_target(optional_string(arguments.get("target")))
+        snapshot = snapshot_remote_single_vasp_workdir(
+            source_workdir=raw_workdir,
+            target=target,
+            fixture_mode=optional_string(arguments.get("remote_fixture_mode")),
+            max_file_bytes=int(arguments.get("remote_max_file_bytes") or 2_000_000),
+            prefix="chem_compute_vasp_cost_",
+        )
+        local_arguments = dict(arguments)
+        local_arguments["backend"] = "local"
+        local_arguments["workdir"] = str(snapshot["local_workdir"])
+        result = vasp_cost_queue_strategy(local_arguments)
+        result["backend"] = "remote"
+        result["target"] = target
+        result["workdir"] = raw_workdir
+        result["source_workdir"] = raw_workdir
+        result["snapshot_workdir"] = str(snapshot["local_workdir"])
+        result["remote"] = {
+            "status": snapshot["status"],
+            "files": snapshot.get("files", []),
+            "execution": snapshot.get("execution", {}),
+        }
+        return result
     workdir = Path(raw_workdir).resolve() if not remote_backend else None
     family = normalize_task_family(str(arguments.get("task_family") or "static"))
     parsed_poscar = parse_vasp_audit_poscar(workdir / "POSCAR") if workdir is not None else {}
@@ -1364,19 +1491,13 @@ def classify_vasp_campaign_local(arguments: JsonDict) -> JsonDict:
     task_dirs = resolve_campaign_task_dirs(arguments)
     finish_policy = dict(arguments.get("finish_policy") or {})
     tasks = [classify_vasp_task_dir(path, finish_policy) for path in task_dirs]
-    summary = {
-        state: 0
-        for state in ["finished", "running_pending", "continuable", "not_started", "blocked"]
-    }
-    for task in tasks:
-        summary[task["state"]] = summary.get(task["state"], 0) + 1
     return {
         "status": "ok",
         "backend": "local",
         "project_root": optional_string(arguments.get("project_root")),
         "manifest_path": optional_string(arguments.get("manifest_path")),
         "count": len(tasks),
-        "summary": summary,
+        "summary": summarize_vasp_campaign_tasks(tasks),
         "tasks": tasks,
         "finish_policy": finish_policy,
     }
@@ -1415,11 +1536,17 @@ def classify_vasp_campaign_remote(arguments: JsonDict) -> JsonDict:
         task["snapshot_workdir"] = str(snapshot["local_workdir"])
         task["workdir"] = source_workdir
         task["remote_files"] = snapshot.get("files", [])
+        merge_remote_file_metadata_into_task(task, snapshot.get("files", []))
+    scheduler_jobs = remote_squeue_jobs_for_campaign(arguments, target)
+    if scheduler_jobs:
+        apply_scheduler_state_to_campaign_tasks(result["tasks"], scheduler_jobs)
+        result["summary"] = summarize_vasp_campaign_tasks(result["tasks"])
     result["backend"] = "remote"
     result["target"] = target
     result["source_manifest_path"] = optional_string(arguments.get("manifest_path"))
     result["source_project_root"] = optional_string(arguments.get("project_root"))
     result["snapshot_root"] = str(snapshot_parent)
+    result["scheduler_jobs"] = scheduler_jobs
     return result
 
 
@@ -1449,6 +1576,29 @@ def resolve_remote_campaign_task_dirs(
     if not task_dirs and arguments.get("project_root"):
         task_dirs.extend(discover_remote_vasp_task_dirs(arguments, target))
     return list(dict.fromkeys(task_dirs))
+
+
+def snapshot_remote_single_vasp_workdir(
+    *,
+    source_workdir: str,
+    target: str,
+    fixture_mode: str | None,
+    max_file_bytes: int,
+    prefix: str,
+) -> JsonDict:
+    import tempfile
+
+    snapshot_parent = Path(tempfile.mkdtemp(prefix=prefix))
+    return vasp_remote_audit.snapshot_remote_vasp_workdir(
+        source_workdir=source_workdir,
+        snapshot_root=snapshot_parent / safe_snapshot_dir_name(remote_path_name(source_workdir)),
+        target=target,
+        fixture_mode=fixture_mode,
+        max_file_bytes=max_file_bytes,
+        read_metadata=read_vasp_metadata,
+        collect_dependencies=collect_task_dependencies,
+        arguments={},
+    )
 
 
 def read_campaign_manifest_text(arguments: JsonDict, snapshot_parent: Path, target: str) -> str:
@@ -1510,18 +1660,121 @@ def read_delimited_campaign_manifest_task_dirs(text: str, base: str) -> list[str
         return []
     delimiter = "\t" if "\t" in lines[0] else ","
     headers = [part.strip() for part in lines[0].split(delimiter)]
+    preferred_columns = {
+        "workdir",
+        "work_dir",
+        "path",
+        "dir",
+        "directory",
+        "output",
+        "output_dir",
+        "output_path",
+        "workdir_path",
+    }
     workdir_index = next(
-        (index for index, header in enumerate(headers) if header.lower() in {"workdir", "path"}),
+        (index for index, header in enumerate(headers) if header.lower() in preferred_columns),
         None,
     )
     if workdir_index is None:
-        return [join_remote_or_local_path(base, line.split(delimiter)[0].strip()) for line in lines]
+        return [
+            join_remote_or_local_path(base, line.split(delimiter)[0].strip())
+            for line in lines[1:]
+        ]
     task_dirs = []
     for line in lines[1:]:
         parts = [part.strip() for part in line.split(delimiter)]
         if len(parts) > workdir_index and parts[workdir_index]:
             task_dirs.append(join_remote_or_local_path(base, parts[workdir_index]))
     return task_dirs
+
+
+def summarize_vasp_campaign_tasks(tasks: list[JsonDict]) -> JsonDict:
+    summary = {
+        state: 0
+        for state in [
+            "finished",
+            "running",
+            "pending",
+            "running_pending",
+            "continuable",
+            "not_started",
+            "blocked",
+        ]
+    }
+    for task in tasks:
+        summary[str(task["state"])] = summary.get(str(task["state"]), 0) + 1
+    return summary
+
+
+def remote_squeue_jobs_for_campaign(arguments: JsonDict, target: str) -> list[JsonDict]:
+    fixture_stdout = arguments.get("fixture_squeue_stdout")
+    if fixture_stdout is not None:
+        from servers import remote_cluster
+
+        return remote_cluster.parse_squeue_rows(str(fixture_stdout))
+    if not arguments.get("include_scheduler_state"):
+        return []
+    from servers import remote_cluster
+
+    payload = remote_cluster.remote_slurm_queue(
+        {
+            "target": target,
+            "project_filter": optional_string(arguments.get("project_root"))
+            or optional_string(arguments.get("manifest_path"))
+            or "",
+            "timeout_seconds": int(arguments.get("scheduler_timeout_seconds") or 30),
+        }
+    )
+    if payload.get("status") != "ok":
+        return []
+    return list(payload.get("jobs") or [])
+
+
+def apply_scheduler_state_to_campaign_tasks(tasks: list[JsonDict], jobs: list[JsonDict]) -> None:
+    for task in tasks:
+        match = matching_scheduler_job(task, jobs)
+        if not match:
+            continue
+        state = str(match.get("state") or "").upper()
+        task["scheduler_state"] = state
+        task["scheduler_job_id"] = match.get("job_id")
+        task["scheduler_job_name"] = match.get("name")
+        if state in {"RUNNING", "R"}:
+            task["state"] = "running"
+        elif state in {"PENDING", "PD", "CONFIGURING", "COMPLETING"}:
+            task["state"] = "pending"
+
+
+def matching_scheduler_job(task: JsonDict, jobs: list[JsonDict]) -> JsonDict | None:
+    task_workdir = str(task.get("source_workdir") or task.get("workdir") or "")
+    task_name = str(task.get("name") or "")
+    normalized_task_workdir = task_workdir.rstrip("/\\")
+    for job in jobs:
+        job_workdir = str(job.get("workdir") or "").rstrip("/\\")
+        job_name = str(job.get("name") or "")
+        if job_workdir and (
+            normalized_task_workdir == job_workdir
+            or normalized_task_workdir.startswith(job_workdir.rstrip("/\\") + "/")
+            or job_workdir.startswith(normalized_task_workdir.rstrip("/\\") + "/")
+        ):
+            return job
+        if task_name and job_name and task_name == job_name:
+            return job
+    return None
+
+
+def merge_remote_file_metadata_into_task(task: JsonDict, remote_files: list[JsonDict]) -> None:
+    by_name = {str(item.get("name")): item for item in remote_files}
+    for name, file_info in (task.get("files") or {}).items():
+        metadata = by_name.get(str(name))
+        if not metadata:
+            continue
+        if metadata.get("exists"):
+            file_info["exists"] = True
+            if file_info.get("size") is None:
+                file_info["size"] = metadata.get("size")
+            file_info["remote_reason"] = metadata.get("remote_reason")
+            file_info["fetched"] = metadata.get("fetched")
 
 
 def join_remote_or_local_path(base: str, raw_path: str) -> str:
@@ -1578,7 +1831,8 @@ def classify_vasp_task_dir(workdir: Path, finish_policy: JsonDict) -> JsonDict:
             "vasp.err",
         ]
     }
-    outcar_text = read_bounded(files["OUTCAR"], 2_000_000) if files["OUTCAR"].exists() else ""
+    outcar_source = files["OUTCAR"] if files["OUTCAR"].exists() else workdir / "OUTCAR.tail"
+    outcar_text = read_bounded(outcar_source, 2_000_000) if outcar_source.exists() else ""
     oszicar = (
         vasp_parse_oszicar({"path": str(files["OSZICAR"])}) if files["OSZICAR"].exists() else {}
     )
@@ -1588,8 +1842,8 @@ def classify_vasp_task_dir(workdir: Path, finish_policy: JsonDict) -> JsonDict:
         else {"markers": []}
     )
     outcar_summary = (
-        vasp_parse_outcar_summary({"path": str(files["OUTCAR"]), "max_bytes": 2_000_000})
-        if files["OUTCAR"].exists()
+        vasp_parse_outcar_summary({"path": str(outcar_source), "max_bytes": 2_000_000})
+        if outcar_source.exists()
         else {}
     )
     metrics = {
@@ -1617,6 +1871,7 @@ def classify_vasp_task_dir(workdir: Path, finish_policy: JsonDict) -> JsonDict:
         "stderr_markers": stderr.get("markers", []),
         "outcar_completed": bool(outcar_summary.get("completed")),
         "reached_required_accuracy": bool(outcar_summary.get("reached_required_accuracy")),
+        "outcar_source": str(outcar_source) if outcar_source.exists() else None,
     }
 
 
