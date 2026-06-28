@@ -2539,7 +2539,7 @@ def run_remote_process(
     side_effect_level: str,
     stdin_text: str | None = None,
 ) -> JsonDict:
-    ssh_target = target or REMOTE_DEFAULT_TARGET
+    ssh_target = normalize_remote_target(target)
     return run_process(
         command=[local_command_path("ssh"), ssh_target, remote_command],
         workdir=str(PROJECT_ROOT),
@@ -2883,6 +2883,13 @@ def optional_string(value: Any) -> str | None:
         return None
     text = str(value).strip()
     return text or None
+
+
+def normalize_remote_target(target: str | None) -> str:
+    text = optional_string(target)
+    if not text:
+        return REMOTE_DEFAULT_TARGET
+    return REMOTE_TARGET_ALIASES.get(text, text)
 
 
 def compact_text(text: str, max_chars: int = 500) -> str:

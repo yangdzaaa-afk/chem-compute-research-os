@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import tempfile
 from collections.abc import Callable
@@ -9,6 +10,7 @@ from pathlib import Path
 from chem_mcp_shared import (
     JsonDict,
     decode_remote_snapshot_stdout,
+    normalize_remote_target,
     optional_string,
     quote_linux,
 )
@@ -45,12 +47,13 @@ def run_remote_compute_task_audit(
     slugify: Slugify,
 ) -> JsonDict:
     source_workdir = str(arguments["workdir"])
+    target = normalize_remote_target(optional_string(arguments.get("target")))
     with tempfile.TemporaryDirectory(prefix="chem_compute_vasp_remote_audit_") as temp_dir:
-        snapshot_root = Path(temp_dir) / slugify(Path(source_workdir).name or "task")
+        snapshot_root = Path(temp_dir) / safe_snapshot_dir_name(remote_path_name(source_workdir))
         snapshot = snapshot_remote_vasp_workdir(
             source_workdir=source_workdir,
             snapshot_root=snapshot_root,
-            target=optional_string(arguments.get("target")),
+            target=target,
             fixture_mode=optional_string(arguments.get("remote_fixture_mode")),
             max_file_bytes=int(arguments.get("remote_max_file_bytes") or 2_000_000),
             arguments=arguments,
@@ -72,13 +75,25 @@ def run_remote_compute_task_audit(
         result["remote_audit_section"] = result["remote"]
         result["remote"] = {
             "status": snapshot["status"],
-            "target": optional_string(arguments.get("target")) or "yzw-cluster",
+            "target": target,
             "source_workdir": source_workdir,
             "snapshot_workdir": str(snapshot["local_workdir"]),
             "files": snapshot["files"],
             "execution": snapshot["execution"],
         }
         return result
+
+
+def remote_path_name(path: str) -> str:
+    normalized = path.rstrip("/\\")
+    if not normalized:
+        return "task"
+    return re.split(r"[\\/]", normalized)[-1] or "task"
+
+
+def safe_snapshot_dir_name(name: str) -> str:
+    safe = re.sub(r"[^A-Za-z0-9._-]+", "_", name).strip("._-")
+    return safe or "task"
 
 
 def snapshot_remote_vasp_workdir(

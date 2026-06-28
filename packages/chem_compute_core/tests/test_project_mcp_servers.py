@@ -1174,6 +1174,85 @@ def test_vasp_compute_task_audit_supports_remote_backend_snapshot(tmp_path: Path
         process.kill()
 
 
+def test_vasp_compute_task_audit_supports_ssh_backend_snapshot(tmp_path: Path) -> None:
+    parent = tmp_path / "campaign" / "con2c_h2o_ads_relax"
+    current = tmp_path / "campaign" / "con2c_h2o_ads_static"
+    write_completed_vasp_task(parent, task_family="relax", logical_task_id="con2c_h2o_ads_relax")
+    write_completed_vasp_task(
+        current,
+        task_family="static",
+        logical_task_id="con2c_h2o_ads_static",
+        parent_workdir=parent,
+    )
+    process = start_mcp_server("vasp")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "vasp_compute_task_audit",
+            {
+                "backend": "ssh",
+                "target": "default",
+                "workdir": str(current),
+                "task_family": "static",
+                "stage": "acceptance",
+                "campaign_root": str(current.parent),
+                "logical_task_id": "con2c_h2o_ads_static",
+                "naming_policy": "snake_case",
+                "remote_fixture_mode": "local_snapshot",
+            },
+        )
+
+        assert payload["backend"] == "remote"
+        assert payload["source_workdir"] == str(current)
+        assert payload["remote"]["target"] == "yzw-cluster"
+        assert payload["remote"]["source_workdir"] == str(current)
+        assert payload["remote"]["status"] == "ok"
+        assert payload["workdir"] == payload["snapshot_workdir"]
+        assert payload["dependency_dag"]["status"] == "PASS"
+        assert payload["canonical_directory"]["status"] == "PASS"
+    finally:
+        process.kill()
+
+
+def test_vasp_compute_task_audit_runbook_standard_alias_sets_profile(
+    tmp_path: Path,
+) -> None:
+    parent = tmp_path / "campaign" / "con2c_h2o_ads_relax"
+    current = tmp_path / "campaign" / "con2c_h2o_ads_static"
+    write_completed_vasp_task(parent, task_family="relax", logical_task_id="con2c_h2o_ads_relax")
+    write_completed_vasp_task(
+        current,
+        task_family="static",
+        logical_task_id="con2c_h2o_ads_static",
+        parent_workdir=parent,
+    )
+    write_adsorption_vasp_input_set(current, title="con2c h2o adsorption static")
+    (current / "CONTCAR").write_text(
+        (current / "POSCAR").read_text(encoding="utf-8"), encoding="utf-8"
+    )
+    process = start_mcp_server("vasp")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "vasp_compute_task_audit",
+            {
+                "workdir": str(current),
+                "task_family": "static",
+                "runbook": "group_lightweight_final_standard",
+                "naming_policy": "snake_case",
+                "campaign_root": str(current.parent),
+                "logical_task_id": "con2c_h2o_ads_static",
+            },
+        )
+
+        assert payload["profile"] == "group_lightweight_final"
+        assert "runbook_missing_method_profile" not in payload["vasp"]["blockers"]
+    finally:
+        process.kill()
+
+
 def test_vasp_compute_task_audit_remote_fetches_parent_argument_snapshot(
     tmp_path: Path,
 ) -> None:
@@ -1209,6 +1288,170 @@ def test_vasp_compute_task_audit_remote_fetches_parent_argument_snapshot(
         assert any(fetch["source_workdir"] == str(parent) for fetch in dependency_fetches)
         assert payload["dependency_dag"]["dependencies"][0]["workdir"].endswith(
             "con2c_h2o_ads_relax"
+        )
+    finally:
+        process.kill()
+
+
+def test_vasp_dependency_dag_skips_ghost_parent_when_accepted_dependency_exists() -> None:
+    process = start_mcp_server("vasp")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "vasp_task_dependency_dag_check",
+            {
+                "backend": "remote",
+                "workdir": "/remote/campaign/con2c_h2o_ads_static",
+                "task_family": "static",
+                "stage": "static",
+                "parent_workdir": "/remote/campaign/con2c_h2o_ads_relax",
+                "dependencies": [
+                    {
+                        "task_id": "con2c_h2o_ads_relax",
+                        "task_family": "relax",
+                        "stage": "relax",
+                        "accepted": True,
+                        "status": "accepted",
+                    }
+                ],
+            },
+        )
+
+        assert payload["status"] == "PASS"
+        assert payload["parent_count"] == 1
+        assert [dependency["task_id"] for dependency in payload["dependencies"]] == [
+            "con2c_h2o_ads_relax"
+        ]
+    finally:
+        process.kill()
+
+
+def test_vasp_campaign_classifier_summarizes_task_states(tmp_path: Path) -> None:
+    finished = tmp_path / "campaign" / "ads_static_finished"
+    continuable = tmp_path / "campaign" / "ads_relax_continuable"
+    blocked = tmp_path / "campaign" / "ads_static_blocked"
+    not_started = tmp_path / "campaign" / "ads_static_not_started"
+    write_completed_vasp_task(finished, task_family="static", logical_task_id="ads static finished")
+    write_minimal_vasp_input_set(continuable)
+    (continuable / "OUTCAR").write_text("running before interruption\n", encoding="utf-8")
+    (continuable / "OSZICAR").write_text(" 1 F= -1.0 E0= -1.0 d E =-.1\n", encoding="utf-8")
+    (continuable / "CONTCAR").write_text(
+        (continuable / "POSCAR").read_text(encoding="utf-8"),
+        encoding="utf-8",
+    )
+    write_minimal_vasp_input_set(blocked)
+    (blocked / "vasp.err").write_text("ZBRENT: fatal error\n", encoding="utf-8")
+    write_minimal_vasp_input_set(not_started)
+    process = start_mcp_server("vasp")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "classify_vasp_campaign",
+            {
+                "project_root": str(tmp_path / "campaign"),
+                "task_dirs": [
+                    str(finished),
+                    str(continuable),
+                    str(blocked),
+                    str(not_started),
+                ],
+            },
+        )
+
+        states = {task["name"]: task["state"] for task in payload["tasks"]}
+        assert states["ads_static_finished"] == "finished"
+        assert states["ads_relax_continuable"] == "continuable"
+        assert states["ads_static_blocked"] == "blocked"
+        assert states["ads_static_not_started"] == "not_started"
+        assert payload["summary"]["finished"] == 1
+        assert payload["summary"]["continuable"] == 1
+        assert payload["summary"]["blocked"] == 1
+        assert payload["summary"]["not_started"] == 1
+        assert payload["tasks"][0]["metrics"]["energy_toten_ev"] == -1.0
+    finally:
+        process.kill()
+
+
+def test_prepare_vasp_restart_auto_dry_run_for_contcar_continuation(tmp_path: Path) -> None:
+    workdir = tmp_path / "restartable"
+    write_minimal_vasp_input_set(workdir)
+    (workdir / "OUTCAR").write_text("node interruption\n", encoding="utf-8")
+    (workdir / "OSZICAR").write_text(" 1 F= -1.0 E0= -1.0 d E =-.1\n", encoding="utf-8")
+    (workdir / "CONTCAR").write_text(
+        (workdir / "POSCAR").read_text(encoding="utf-8"),
+        encoding="utf-8",
+    )
+    process = start_mcp_server("vasp")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "prepare_vasp_restart",
+            {
+                "workdir": str(workdir),
+                "mode": "auto",
+                "dry_run": True,
+                "incar_overrides": {"NSW": "80"},
+            },
+        )
+
+        assert payload["status"] == "ready"
+        assert payload["restart_action"] == "continue_from_contcar"
+        assert payload["planned_file_ops"][0]["source"].endswith("CONTCAR")
+        assert payload["planned_incar_updates"]["NSW"] == "80"
+        assert payload["dry_run"] is True
+        assert (workdir / "POSCAR").read_text(encoding="utf-8").startswith("H slab")
+    finally:
+        process.kill()
+
+
+def test_generate_potcar_default_local_profile_writes_ordered_entries(tmp_path: Path) -> None:
+    workdir = tmp_path / "potcar_task"
+    workdir.mkdir()
+    (workdir / "POSCAR").write_text(
+        "\n".join(
+            [
+                "Pt H",
+                "1.0",
+                "10 0 0",
+                "0 10 0",
+                "0 0 20",
+                "Pt H",
+                "2 1",
+                "Cartesian",
+                "0 0 0",
+                "2 0 0",
+                "1 1 2.4",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    potcar_root = tmp_path / "potpaw"
+    (potcar_root / "Pt").mkdir(parents=True)
+    (potcar_root / "H").mkdir(parents=True)
+    (potcar_root / "Pt" / "POTCAR").write_text("VRHFIN =Pt: d9s1\n", encoding="utf-8")
+    (potcar_root / "H" / "POTCAR").write_text("VRHFIN =H: s1\n", encoding="utf-8")
+    process = start_mcp_server("vasp")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "generate_potcar_default",
+            {
+                "workdir": str(workdir),
+                "backend": "local",
+                "potcar_root": str(potcar_root),
+                "write": True,
+            },
+        )
+
+        assert payload["status"] == "written"
+        assert payload["symbols"] == ["Pt", "H"]
+        assert payload["verification"]["status"] == "ok"
+        assert (workdir / "POTCAR").read_text(encoding="utf-8") == (
+            "VRHFIN =Pt: d9s1\nVRHFIN =H: s1\n"
         )
     finally:
         process.kill()
@@ -2619,6 +2862,33 @@ def test_remote_cluster_job_detail_splits_multiple_job_commands() -> None:
     ]
     assert payload["target"] == "yzw-cluster"
     assert [job["JobId"] for job in payload["jobs"]] == ["40655", "40689"]
+
+
+def test_remote_run_shell_maps_default_target(monkeypatch: Any) -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    import chem_mcp_server
+
+    calls: list[dict[str, Any]] = []
+
+    def fake_run_process(**kwargs: Any) -> dict[str, Any]:
+        calls.append(kwargs)
+        return {
+            "status": "completed",
+            "env_id": "remote:yzw-cluster",
+            "command_preview": kwargs["command"],
+            "stdout": "ok\n",
+            "stderr": "",
+            "exit_code": 0,
+        }
+
+    monkeypatch.setattr(chem_mcp_server, "run_process", fake_run_process)
+
+    payload = chem_mcp_server.remote_run_shell(
+        {"target": "default", "command": "hostname", "timeout_seconds": 5}
+    )
+
+    assert calls[0]["command"][1] == "yzw-cluster"
+    assert payload["command_preview"][1] == "yzw-cluster"
 
 
 def test_remote_cluster_stable_interfaces_parse_fixture_outputs(tmp_path: Path) -> None:
