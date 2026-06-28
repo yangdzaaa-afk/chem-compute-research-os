@@ -269,13 +269,14 @@ def fetch_remote_file_snapshot(
             "tool_id": tool_id,
             "target": normalize_remote_target(target),
         }
-    decode_remote_snapshot_stdout(str(result.get("stdout") or ""), destination)
+    file_metadata = decode_remote_snapshot_stdout(str(result.get("stdout") or ""), destination)
     return {
         "status": "completed",
         "tool_id": result.get("tool_id"),
         "env_id": result.get("env_id"),
         "target": normalize_remote_target(target),
         "duration_seconds": result.get("duration_seconds"),
+        "file_metadata": file_metadata,
     }
 
 
@@ -354,10 +355,13 @@ def build_remote_file_snapshot_script(
             f"for f in {files}; do",
             '  if [ -f "$f" ]; then',
             '    size=$(stat -c %s "$f" 2>/dev/null || wc -c < "$f")',
+            '    echo "__CHEM_FILE_META__|$f|$size|present"',
             f'    if [ "$size" -le {max_file_bytes} ]; then',
             '      echo "__CHEM_FILE__|$f|$size"',
             '      base64 "$f"',
             "      echo '__CHEM_ENDFILE__'",
+            "    else",
+            '      echo "__CHEM_FILE_META__|$f|$size|oversized"',
             "    fi",
             "  fi",
             "done",
@@ -365,11 +369,21 @@ def build_remote_file_snapshot_script(
     )
 
 
-def decode_remote_snapshot_stdout(stdout: str, destination: Path) -> None:
+def decode_remote_snapshot_stdout(stdout: str, destination: Path) -> JsonDict:
     destination.mkdir(parents=True, exist_ok=True)
     current_name: str | None = None
     current_lines: list[str] = []
+    metadata: JsonDict = {}
     for line in stdout.splitlines():
+        if line.startswith("__CHEM_FILE_META__|"):
+            _tag, name, size, reason = line.split("|", 3)
+            metadata[name] = {
+                "exists": True,
+                "size": int(size) if size.isdigit() else None,
+                "fetched": reason != "oversized",
+                "reason": reason,
+            }
+            continue
         if line.startswith("__CHEM_FILE__|"):
             current_name = line.split("|", 2)[1]
             current_lines = []
@@ -378,11 +392,22 @@ def decode_remote_snapshot_stdout(stdout: str, destination: Path) -> None:
             if current_name:
                 data = base64.b64decode("".join(current_lines))
                 (destination / current_name).write_bytes(data)
+                if current_name in metadata:
+                    metadata[current_name]["fetched"] = True
+                    metadata[current_name]["reason"] = "fetched"
+                else:
+                    metadata[current_name] = {
+                        "exists": True,
+                        "size": len(data),
+                        "fetched": True,
+                        "reason": "fetched",
+                    }
             current_name = None
             current_lines = []
             continue
         if current_name:
             current_lines.append(line.strip())
+    return metadata
 
 
 def _decode_process_text(value: str | bytes | None) -> str:

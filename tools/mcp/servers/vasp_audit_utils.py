@@ -54,19 +54,41 @@ def inventory_files(workdir: Path) -> JsonDict:
         "LOCPOT",
         "ELFCAR",
     ]
+    remote_manifest = read_remote_snapshot_manifest(workdir)
     files = {}
     for name in names:
         path = workdir / name
-        files[name] = file_record(path)
+        files[name] = file_record(path, remote_manifest.get(name))
     return files
 
 
-def file_record(path: Path) -> JsonDict:
+def read_remote_snapshot_manifest(workdir: Path) -> JsonDict:
+    path = workdir / ".chem_remote_snapshot_manifest.json"
     if not path.exists():
+        return {}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8", errors="replace"))
+    except json.JSONDecodeError:
+        return {}
+    files = data.get("files") if isinstance(data, dict) else {}
+    return files if isinstance(files, dict) else {}
+
+
+def file_record(path: Path, remote_metadata: JsonDict | None = None) -> JsonDict:
+    if not path.exists():
+        if remote_metadata and remote_metadata.get("exists"):
+            return {
+                "path": str(path),
+                "exists": True,
+                "size": remote_metadata.get("size") or 0,
+                "sha256": None,
+                "fetched": False,
+                "remote_reason": remote_metadata.get("reason"),
+            }
         return {"path": str(path), "exists": False, "size": 0, "sha256": None}
     size = path.stat().st_size
     digest = hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else None
-    return {"path": str(path), "exists": True, "size": size, "sha256": digest}
+    return {"path": str(path), "exists": True, "size": size, "sha256": digest, "fetched": True}
 
 
 def read_runbook(workdir: Path, raw: object) -> str:
@@ -277,13 +299,14 @@ def parse_oszicar(path: Path) -> JsonDict:
 
 
 def parse_scheduler_script(workdir: Path) -> JsonDict:
-    candidates = [
-        workdir / "sub.vasp",
-        workdir / "slurm.sh",
-        workdir / "submit.sh",
-    ]
+    candidates = [workdir / name for name in scheduler_script_names()]
     if workdir.exists():
-        candidates.extend(sorted(workdir.glob("*.slurm")))
+        for pattern in scheduler_script_globs():
+            candidates.extend(sorted(workdir.glob(pattern)))
+    seen: set[Path] = set()
+    candidates = [
+        candidate for candidate in candidates if not (candidate in seen or seen.add(candidate))
+    ]
     path = next((candidate for candidate in candidates if candidate.exists()), None)
     if path is None:
         return {"exists": False, "path": None}
@@ -291,6 +314,7 @@ def parse_scheduler_script(workdir: Path) -> JsonDict:
     return {
         "exists": True,
         "path": str(path),
+        "script_kind": scheduler_script_kind(path),
         "has_sbatch": "#SBATCH" in text,
         "has_module": bool(re.search(r"\bmodule\s+load\b", text)),
         "has_vasp_executable": bool(re.search(r"\bvasp_(?:std|gam|ncl)\b|\bvasp\b", text)),
@@ -298,6 +322,34 @@ def parse_scheduler_script(workdir: Path) -> JsonDict:
         "has_ntasks": bool(re.search(r"#SBATCH\s+(?:-n|--ntasks)", text)),
         "has_nodes": bool(re.search(r"#SBATCH\s+(?:-N|--nodes)", text)),
     }
+
+
+def scheduler_script_names() -> list[str]:
+    return [
+        "sub.vasp",
+        "slurm.sh",
+        "submit.sh",
+        "job.sh",
+        "run.sh",
+        "submit.slurm",
+        "job.slurm",
+        "run.slurm",
+        "submit.sbatch",
+        "job.sbatch",
+    ]
+
+
+def scheduler_script_globs() -> list[str]:
+    return ["*.slurm", "*.sbatch", "*.vasp"]
+
+
+def scheduler_script_kind(path: Path) -> str:
+    suffix = path.suffix.lower()
+    if suffix == ".vasp":
+        return "vasp_submit"
+    if suffix in {".slurm", ".sbatch"}:
+        return "slurm_submit"
+    return "shell_submit"
 
 
 def text_key_hits(text: str) -> JsonDict:

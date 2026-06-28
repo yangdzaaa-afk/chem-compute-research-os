@@ -154,7 +154,7 @@ def snapshot_remote_vasp_workdir(
         "source_workdir": source_workdir,
         "local_workdir": local_workdir,
         "local_campaign_root": local_campaign_root,
-        "files": snapshot_file_manifest(local_workdir),
+        "files": snapshot_file_manifest(local_workdir, execution.get("file_metadata", {})),
         "execution": execution,
     }
 
@@ -323,13 +323,25 @@ def fetch_remote_vasp_files(
             "stderr": result.get("stderr"),
             "exit_code": result.get("exit_code"),
         }
-    decode_remote_snapshot_stdout(str(result.get("stdout") or ""), destination)
+    file_metadata = decode_remote_snapshot_stdout(str(result.get("stdout") or ""), destination)
+    write_snapshot_sidecar(destination, file_metadata)
     return {
         "status": "completed",
         "tool_id": result.get("tool_id"),
         "env_id": result.get("env_id"),
         "duration_seconds": result.get("duration_seconds"),
+        "file_metadata": file_metadata,
     }
+
+
+def write_snapshot_sidecar(destination: Path, file_metadata: JsonDict) -> None:
+    if not file_metadata:
+        return
+    destination.mkdir(parents=True, exist_ok=True)
+    (destination / ".chem_remote_snapshot_manifest.json").write_text(
+        json.dumps({"files": file_metadata}, ensure_ascii=False, sort_keys=True),
+        encoding="utf-8",
+    )
 
 
 def run_remote_snapshot_process(**kwargs: object) -> JsonDict:
@@ -344,15 +356,22 @@ def build_remote_vasp_snapshot_script(source_workdir: str, max_file_bytes: int) 
     )
 
 
-def snapshot_file_manifest(workdir: Path) -> list[JsonDict]:
+def snapshot_file_manifest(workdir: Path, file_metadata: JsonDict | None = None) -> list[JsonDict]:
+    file_metadata = file_metadata or {}
     files: list[JsonDict] = []
     for name in REMOTE_VASP_AUDIT_FILES:
         path = workdir / name
+        metadata = file_metadata.get(name) if isinstance(file_metadata.get(name), dict) else {}
+        exists = path.exists() or bool(metadata.get("exists"))
         files.append(
             {
                 "name": name,
-                "exists": path.exists(),
-                "size": path.stat().st_size if path.exists() and path.is_file() else None,
+                "exists": exists,
+                "size": path.stat().st_size
+                if path.exists() and path.is_file()
+                else metadata.get("size"),
+                "fetched": path.exists() if exists else False,
+                "remote_reason": metadata.get("reason"),
             }
         )
     return files

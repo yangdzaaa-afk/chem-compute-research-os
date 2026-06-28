@@ -381,6 +381,9 @@ def test_third_wave_mcp_servers_list_expected_tools() -> None:
             "vasp_cost_queue_strategy",
             "vasp_canonical_directory_check",
             "vasp_compute_task_audit",
+            "classify_vasp_campaign",
+            "prepare_vasp_restart",
+            "generate_potcar_default",
             "vasp_remote_version_smoke",
         },
     }
@@ -1374,6 +1377,52 @@ def test_vasp_campaign_classifier_summarizes_task_states(tmp_path: Path) -> None
         process.kill()
 
 
+def test_vasp_campaign_classifier_supports_remote_snapshot_manifest(
+    tmp_path: Path,
+) -> None:
+    remote_root = tmp_path / "remote_campaign"
+    finished = remote_root / "ads_static_finished"
+    continuable = remote_root / "ads_relax_continuable"
+    write_completed_vasp_task(finished, task_family="static", logical_task_id="ads static finished")
+    write_minimal_vasp_input_set(continuable)
+    (continuable / "OUTCAR").write_text("running before interruption\n", encoding="utf-8")
+    (continuable / "OSZICAR").write_text(" 1 F= -1.0 E0= -1.0 d E =-.1\n", encoding="utf-8")
+    (continuable / "CONTCAR").write_text(
+        (continuable / "POSCAR").read_text(encoding="utf-8"),
+        encoding="utf-8",
+    )
+    manifest = remote_root / "modeling_manifest.tsv"
+    manifest.write_text(
+        f"task_id\tworkdir\nfinished\t{finished}\ncontinuable\t{continuable}\n",
+        encoding="utf-8",
+    )
+    process = start_mcp_server("vasp")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "classify_vasp_campaign",
+            {
+                "backend": "remote",
+                "target": "default",
+                "manifest_path": str(manifest),
+                "remote_fixture_mode": "local_snapshot",
+            },
+        )
+
+        assert payload["backend"] == "remote"
+        assert payload["target"] == "yzw-cluster"
+        assert payload["source_manifest_path"] == str(manifest)
+        assert all(not task["workdir"].startswith("D:\\home\\") for task in payload["tasks"])
+        states = {task["name"]: task["state"] for task in payload["tasks"]}
+        assert states["ads_static_finished"] == "finished"
+        assert states["ads_relax_continuable"] == "continuable"
+        assert payload["summary"]["finished"] == 1
+        assert payload["summary"]["continuable"] == 1
+    finally:
+        process.kill()
+
+
 def test_prepare_vasp_restart_auto_dry_run_for_contcar_continuation(tmp_path: Path) -> None:
     workdir = tmp_path / "restartable"
     write_minimal_vasp_input_set(workdir)
@@ -1405,6 +1454,66 @@ def test_prepare_vasp_restart_auto_dry_run_for_contcar_continuation(tmp_path: Pa
         assert (workdir / "POSCAR").read_text(encoding="utf-8").startswith("H slab")
     finally:
         process.kill()
+
+
+def test_prepare_vasp_restart_supports_remote_snapshot_dry_run(tmp_path: Path) -> None:
+    workdir = tmp_path / "remote_restartable"
+    write_minimal_vasp_input_set(workdir)
+    (workdir / "OUTCAR").write_text("node interruption\n", encoding="utf-8")
+    (workdir / "OSZICAR").write_text(" 1 F= -1.0 E0= -1.0 d E =-.1\n", encoding="utf-8")
+    (workdir / "CONTCAR").write_text(
+        (workdir / "POSCAR").read_text(encoding="utf-8"),
+        encoding="utf-8",
+    )
+    process = start_mcp_server("vasp")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "prepare_vasp_restart",
+            {
+                "backend": "ssh",
+                "target": "default",
+                "workdir": str(workdir),
+                "mode": "auto",
+                "dry_run": True,
+                "remote_fixture_mode": "local_snapshot",
+            },
+        )
+
+        assert payload["status"] == "ready"
+        assert payload["backend"] == "remote"
+        assert payload["target"] == "yzw-cluster"
+        assert payload["source_workdir"] == str(workdir)
+        assert payload["snapshot_workdir"] != payload["source_workdir"]
+        assert payload["restart_action"] == "continue_from_contcar"
+        assert payload["planned_file_ops"][0]["source"].endswith("CONTCAR")
+    finally:
+        process.kill()
+
+
+def test_prepare_vasp_restart_remote_write_script_is_bounded() -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    from servers import vasp
+
+    script = vasp.build_remote_restart_script(
+        "/home/example/task",
+        [
+            {
+                "op": "copy",
+                "source": "/home/example/task/CONTCAR",
+                "destination": "/home/example/task/POSCAR",
+            },
+            {"op": "remove", "path": "/home/example/task/vasp.err"},
+        ],
+        {"NSW": "80"},
+    )
+
+    assert "cd '/home/example/task'" in script
+    assert "cp 'CONTCAR' 'POSCAR'" in script
+    assert "rm -f 'vasp.err'" in script
+    assert "NSW = 80" in script
+    assert "/home/example/task/CONTCAR" not in script
 
 
 def test_generate_potcar_default_local_profile_writes_ordered_entries(tmp_path: Path) -> None:
@@ -1501,6 +1610,73 @@ def test_vasp_remote_snapshot_fetch_preserves_large_stdout(
 
     assert result["status"] == "completed"
     assert (tmp_path / "snapshot" / "OUTCAR").read_text(encoding="utf-8") == payload
+
+
+def test_vasp_remote_snapshot_marks_oversized_files_present(
+    tmp_path: Path, monkeypatch: Any
+) -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    from servers import vasp_remote_audit
+
+    stdout = "\n".join(
+        [
+            "__CHEM_FILE_META__|POTCAR|3000000|oversized",
+            "__CHEM_FILE__|POSCAR|4",
+            base64.b64encode(b"TEST").decode("ascii"),
+            "__CHEM_ENDFILE__",
+        ]
+    )
+
+    def fake_remote_snapshot_process(**_kwargs: Any) -> dict[str, Any]:
+        return {"status": "completed", "stdout": stdout, "duration_seconds": 0.01}
+
+    monkeypatch.setattr(
+        vasp_remote_audit, "run_remote_snapshot_process", fake_remote_snapshot_process
+    )
+
+    result = vasp_remote_audit.fetch_remote_vasp_files(
+        source_workdir="/remote/task",
+        target="default",
+        destination=tmp_path / "snapshot",
+        max_file_bytes=100,
+    )
+
+    assert result["status"] == "completed"
+    assert result["file_metadata"]["POTCAR"]["exists"] is True
+    assert result["file_metadata"]["POTCAR"]["fetched"] is False
+    assert result["file_metadata"]["POTCAR"]["reason"] == "oversized"
+    manifest = vasp_remote_audit.snapshot_file_manifest(
+        tmp_path / "snapshot", result["file_metadata"]
+    )
+    potcar = next(row for row in manifest if row["name"] == "POTCAR")
+    assert potcar["exists"] is True
+    assert potcar["fetched"] is False
+
+
+def test_vasp_readiness_detects_generic_vasp_submit_script(tmp_path: Path) -> None:
+    write_minimal_vasp_input_set(tmp_path)
+    (tmp_path / "project.vasp").write_text(
+        "#!/bin/bash\n#SBATCH -N 1\n#SBATCH -n 32\nmodule load VASP\nvasp_std\n",
+        encoding="utf-8",
+    )
+    process = start_mcp_server("vasp")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "vasp_task_readiness_audit",
+            {"workdir": str(tmp_path), "task_family": "static", "stage": "preflight"},
+        )
+
+        scheduler = payload["parsed"]["scheduler"]
+        assert scheduler["exists"] is True
+        assert scheduler["path"].endswith("project.vasp")
+        assert scheduler["script_kind"] == "vasp_submit"
+        assert "directory.missing_submit_script" not in {
+            finding["check_id"] for finding in payload["findings"]
+        }
+    finally:
+        process.kill()
 
 
 def test_vasp_acceptance_check_accepts_complete_clean_fixture(tmp_path: Path) -> None:

@@ -10,6 +10,7 @@ from chem_mcp_shared import (
     DEFAULT_AUDIT_ROOT,
     JsonDict,
     ToolSpec,
+    normalize_remote_target,
     object_schema,
     optional_string,
     quote_linux,
@@ -18,6 +19,7 @@ from chem_mcp_shared import (
 )
 
 from servers import vasp_remote_audit
+from servers.vasp_remote_audit import remote_path_name, safe_snapshot_dir_name
 from servers.vasp_text import (
     collect_outcar_error_markers,
     detect_nelm_reached,
@@ -455,6 +457,10 @@ def tools() -> list[ToolSpec]:
                     "project_root": {"type": "string"},
                     "task_dirs": {"type": "array", "items": {"type": "string"}},
                     "finish_policy": {"type": "object"},
+                    "backend": {"type": "string"},
+                    "target": {"type": "string"},
+                    "remote_fixture_mode": {"type": "string"},
+                    "remote_max_file_bytes": {"type": "integer"},
                 },
             ),
             handler=classify_vasp_campaign,
@@ -470,6 +476,10 @@ def tools() -> list[ToolSpec]:
                     "write": {"type": "boolean"},
                     "incar_overrides": {"type": "object"},
                     "scheduler_target": {"type": "string"},
+                    "backend": {"type": "string"},
+                    "target": {"type": "string"},
+                    "remote_fixture_mode": {"type": "string"},
+                    "remote_max_file_bytes": {"type": "integer"},
                 },
                 required=["workdir"],
             ),
@@ -1094,7 +1104,7 @@ def vasp_canonical_directory_check(arguments: JsonDict) -> JsonDict:
 
 
 def vasp_compute_task_audit(arguments: JsonDict) -> JsonDict:
-    if is_remote_backend(arguments.get("backend")):
+    if is_remote_backend(resolve_vasp_backend(arguments)):
         return vasp_compute_task_audit_remote(arguments)
     return vasp_compute_task_audit_local(arguments)
 
@@ -1275,6 +1285,13 @@ def build_structure_preflight_section(workdir: Path, arguments: JsonDict) -> Jso
 
 
 def classify_vasp_campaign(arguments: JsonDict) -> JsonDict:
+    backend = resolve_vasp_backend(arguments)
+    if is_remote_backend(backend):
+        return classify_vasp_campaign_remote(arguments)
+    return classify_vasp_campaign_local(arguments)
+
+
+def classify_vasp_campaign_local(arguments: JsonDict) -> JsonDict:
     task_dirs = resolve_campaign_task_dirs(arguments)
     finish_policy = dict(arguments.get("finish_policy") or {})
     tasks = [classify_vasp_task_dir(path, finish_policy) for path in task_dirs]
@@ -1286,6 +1303,7 @@ def classify_vasp_campaign(arguments: JsonDict) -> JsonDict:
         summary[task["state"]] = summary.get(task["state"], 0) + 1
     return {
         "status": "ok",
+        "backend": "local",
         "project_root": optional_string(arguments.get("project_root")),
         "manifest_path": optional_string(arguments.get("manifest_path")),
         "count": len(tasks),
@@ -1293,6 +1311,47 @@ def classify_vasp_campaign(arguments: JsonDict) -> JsonDict:
         "tasks": tasks,
         "finish_policy": finish_policy,
     }
+
+
+def classify_vasp_campaign_remote(arguments: JsonDict) -> JsonDict:
+    import tempfile
+
+    target = normalize_remote_target(optional_string(arguments.get("target")))
+    snapshot_parent = Path(tempfile.mkdtemp(prefix="chem_compute_vasp_campaign_"))
+    remote_task_dirs = resolve_remote_campaign_task_dirs(arguments, snapshot_parent, target)
+    task_arguments = dict(arguments)
+    task_arguments["task_dirs"] = []
+    task_arguments.pop("manifest_path", None)
+    task_arguments.pop("project_root", None)
+    snapshots: list[JsonDict] = []
+    for remote_workdir in remote_task_dirs:
+        snapshot_root = snapshot_parent / safe_snapshot_dir_name(remote_path_name(remote_workdir))
+        snapshot = vasp_remote_audit.snapshot_remote_vasp_workdir(
+            source_workdir=remote_workdir,
+            snapshot_root=snapshot_root,
+            target=target,
+            fixture_mode=optional_string(arguments.get("remote_fixture_mode")),
+            max_file_bytes=int(arguments.get("remote_max_file_bytes") or 2_000_000),
+            read_metadata=read_vasp_metadata,
+            collect_dependencies=collect_task_dependencies,
+            arguments={},
+        )
+        snapshots.append(snapshot)
+        task_arguments["task_dirs"].append(str(snapshot["local_workdir"]))
+    result = classify_vasp_campaign_local(task_arguments)
+    for task, source_workdir, snapshot in zip(
+        result["tasks"], remote_task_dirs, snapshots, strict=False
+    ):
+        task["source_workdir"] = source_workdir
+        task["snapshot_workdir"] = str(snapshot["local_workdir"])
+        task["workdir"] = source_workdir
+        task["remote_files"] = snapshot.get("files", [])
+    result["backend"] = "remote"
+    result["target"] = target
+    result["source_manifest_path"] = optional_string(arguments.get("manifest_path"))
+    result["source_project_root"] = optional_string(arguments.get("project_root"))
+    result["snapshot_root"] = str(snapshot_parent)
+    return result
 
 
 def resolve_campaign_task_dirs(arguments: JsonDict) -> list[Path]:
@@ -1310,18 +1369,124 @@ def resolve_campaign_task_dirs(arguments: JsonDict) -> list[Path]:
     return list(dict.fromkeys(task_dirs))
 
 
+def resolve_remote_campaign_task_dirs(
+    arguments: JsonDict, snapshot_parent: Path, target: str
+) -> list[str]:
+    task_dirs = [str(path) for path in arguments.get("task_dirs") or []]
+    manifest_path = optional_string(arguments.get("manifest_path"))
+    if manifest_path:
+        manifest_text = read_campaign_manifest_text(arguments, snapshot_parent, target)
+        task_dirs.extend(read_campaign_manifest_task_dirs_from_text(manifest_text, manifest_path))
+    if not task_dirs and arguments.get("project_root"):
+        task_dirs.extend(discover_remote_vasp_task_dirs(arguments, target))
+    return list(dict.fromkeys(task_dirs))
+
+
+def read_campaign_manifest_text(arguments: JsonDict, snapshot_parent: Path, target: str) -> str:
+    manifest_path = str(arguments["manifest_path"])
+    if optional_string(arguments.get("remote_fixture_mode")) == "local_snapshot":
+        return Path(manifest_path).read_text(encoding="utf-8", errors="replace")
+    manifest_dir = path_parent(manifest_path)
+    manifest_name = path_name(manifest_path)
+    from chem_mcp_shared import fetch_remote_file_snapshot
+
+    result = fetch_remote_file_snapshot(
+        source_workdir=manifest_dir,
+        filenames=[manifest_name],
+        target=target,
+        destination=snapshot_parent / "manifest",
+        max_file_bytes=int(arguments.get("remote_max_file_bytes") or 2_000_000),
+        timeout_seconds=60,
+        tool_id="remote-vasp-campaign-manifest",
+    )
+    local_manifest = snapshot_parent / "manifest" / manifest_name
+    if result.get("status") != "completed" or not local_manifest.exists():
+        raise RuntimeError(f"cannot read remote campaign manifest: {manifest_path}")
+    return local_manifest.read_text(encoding="utf-8", errors="replace")
+
+
+def read_campaign_manifest_task_dirs_from_text(text: str, manifest_path: str) -> list[str]:
+    stripped = text.lstrip()
+    if stripped.startswith("{") or stripped.startswith("["):
+        data = json.loads(text)
+        raw_tasks = (
+            data.get("tasks") or data.get("task_dirs") or [] if isinstance(data, dict) else data
+        )
+        return manifest_task_dirs_from_records(raw_tasks, path_parent(manifest_path))
+    return read_delimited_campaign_manifest_task_dirs(text, path_parent(manifest_path))
+
+
 def read_campaign_manifest_task_dirs(path: Path) -> list[Path]:
-    data = json.loads(path.read_text(encoding="utf-8", errors="replace"))
-    raw_tasks = data.get("tasks") or data.get("task_dirs") or [] if isinstance(data, dict) else data
+    task_dirs = read_campaign_manifest_task_dirs_from_text(
+        path.read_text(encoding="utf-8", errors="replace"), str(path)
+    )
+    return [Path(task_dir).resolve() for task_dir in task_dirs]
+
+
+def manifest_task_dirs_from_records(raw_tasks: object, base: str) -> list[str]:
     task_dirs = []
-    base = path.parent
     if isinstance(raw_tasks, list):
         for raw in raw_tasks:
             raw_path = raw.get("workdir") if isinstance(raw, dict) else raw
             if raw_path:
-                task_path = Path(str(raw_path))
-                task_dirs.append(task_path if task_path.is_absolute() else base / task_path)
-    return [task_dir.resolve() for task_dir in task_dirs]
+                task_dirs.append(join_remote_or_local_path(base, str(raw_path)))
+    return task_dirs
+
+
+def read_delimited_campaign_manifest_task_dirs(text: str, base: str) -> list[str]:
+    lines = [
+        line.strip() for line in text.splitlines() if line.strip() and not line.startswith("#")
+    ]
+    if not lines:
+        return []
+    delimiter = "\t" if "\t" in lines[0] else ","
+    headers = [part.strip() for part in lines[0].split(delimiter)]
+    workdir_index = next(
+        (index for index, header in enumerate(headers) if header.lower() in {"workdir", "path"}),
+        None,
+    )
+    if workdir_index is None:
+        return [join_remote_or_local_path(base, line.split(delimiter)[0].strip()) for line in lines]
+    task_dirs = []
+    for line in lines[1:]:
+        parts = [part.strip() for part in line.split(delimiter)]
+        if len(parts) > workdir_index and parts[workdir_index]:
+            task_dirs.append(join_remote_or_local_path(base, parts[workdir_index]))
+    return task_dirs
+
+
+def join_remote_or_local_path(base: str, raw_path: str) -> str:
+    if is_absolute_remote_path(raw_path) or Path(raw_path).is_absolute():
+        return raw_path
+    if is_absolute_remote_path(base):
+        return base.rstrip("/") + "/" + raw_path
+    return str(Path(base) / raw_path)
+
+
+def discover_remote_vasp_task_dirs(arguments: JsonDict, target: str) -> list[str]:
+    project_root = str(arguments["project_root"])
+    command = (
+        f"find {quote_linux(project_root)} -maxdepth 2 -type f "
+        "\\( -name INCAR -o -name POSCAR -o -name OUTCAR -o -name OSZICAR \\) "
+        "-printf '%h\\n' 2>/dev/null | sort -u | head -n 500"
+    )
+    if optional_string(arguments.get("remote_fixture_mode")) == "local_snapshot":
+        root = Path(project_root)
+        return [
+            str(path)
+            for path in sorted(root.iterdir())
+            if path.is_dir() and looks_like_vasp_task_dir(path)
+        ]
+    result = run_remote_process(
+        target=target,
+        remote_command="bash -lc " + quote_linux(command),
+        timeout_seconds=60,
+        tool_id="remote-vasp-campaign-discover",
+        side_effect_level="P3_remote_read",
+    )
+    if result.get("status") != "completed":
+        return []
+    return [line.strip() for line in str(result.get("stdout") or "").splitlines() if line.strip()]
 
 
 def looks_like_vasp_task_dir(path: Path) -> bool:
@@ -1418,6 +1583,13 @@ def parse_toten_energy(text: str) -> float | None:
 
 
 def prepare_vasp_restart(arguments: JsonDict) -> JsonDict:
+    backend = resolve_vasp_backend(arguments)
+    if is_remote_backend(backend):
+        return prepare_vasp_restart_remote(arguments)
+    return prepare_vasp_restart_local(arguments)
+
+
+def prepare_vasp_restart_local(arguments: JsonDict) -> JsonDict:
     workdir = Path(str(arguments["workdir"])).resolve()
     mode = str(arguments.get("mode") or "auto").lower()
     dry_run = bool(arguments.get("dry_run", not arguments.get("write")))
@@ -1459,6 +1631,131 @@ def prepare_vasp_restart(arguments: JsonDict) -> JsonDict:
         "planned_incar_updates": planned_incar_updates,
         "scheduler_target": optional_string(arguments.get("scheduler_target")),
     }
+
+
+def prepare_vasp_restart_remote(arguments: JsonDict) -> JsonDict:
+    import tempfile
+
+    target = normalize_remote_target(optional_string(arguments.get("target")))
+    source_workdir = str(arguments["workdir"])
+    temp_dir = tempfile.mkdtemp(prefix="chem_compute_vasp_restart_")
+    snapshot = vasp_remote_audit.snapshot_remote_vasp_workdir(
+        source_workdir=source_workdir,
+        snapshot_root=Path(temp_dir) / safe_snapshot_dir_name(remote_path_name(source_workdir)),
+        target=target,
+        fixture_mode=optional_string(arguments.get("remote_fixture_mode")),
+        max_file_bytes=int(arguments.get("remote_max_file_bytes") or 2_000_000),
+        read_metadata=read_vasp_metadata,
+        collect_dependencies=collect_task_dependencies,
+        arguments={},
+    )
+    local_arguments = dict(arguments)
+    local_arguments["backend"] = "local"
+    local_arguments["workdir"] = str(snapshot["local_workdir"])
+    local_arguments["write"] = False
+    local_arguments["dry_run"] = True
+    result = prepare_vasp_restart_local(local_arguments)
+    result["backend"] = "remote"
+    result["target"] = target
+    result["source_workdir"] = source_workdir
+    result["snapshot_workdir"] = str(snapshot["local_workdir"])
+    result["remote"] = {
+        "status": snapshot["status"],
+        "files": snapshot.get("files", []),
+        "execution": snapshot.get("execution", {}),
+    }
+    for op in result.get("planned_file_ops", []):
+        if op.get("source"):
+            op["source"] = replace_snapshot_prefix(
+                str(op["source"]), str(snapshot["local_workdir"]), source_workdir
+            )
+        if op.get("destination"):
+            op["destination"] = replace_snapshot_prefix(
+                str(op["destination"]), str(snapshot["local_workdir"]), source_workdir
+            )
+        if op.get("path"):
+            op["path"] = replace_snapshot_prefix(
+                str(op["path"]), str(snapshot["local_workdir"]), source_workdir
+            )
+    result["write_supported"] = True
+    if arguments.get("write") and not result.get("blockers"):
+        execution = execute_remote_restart_plan(
+            source_workdir=source_workdir,
+            target=target,
+            planned_file_ops=result.get("planned_file_ops", []),
+            planned_incar_updates=result.get("planned_incar_updates", {}),
+            timeout_seconds=int(arguments.get("timeout_seconds") or 120),
+        )
+        result["execution"] = execution
+        result["status"] = "applied" if execution.get("status") == "completed" else "failed"
+    elif arguments.get("write"):
+        result["status"] = "blocked"
+    return result
+
+
+def replace_snapshot_prefix(path: str, snapshot_workdir: str, source_workdir: str) -> str:
+    if path.startswith(snapshot_workdir):
+        return source_workdir.rstrip("/\\") + path[len(snapshot_workdir) :].replace("\\", "/")
+    return path
+
+
+def execute_remote_restart_plan(
+    *,
+    source_workdir: str,
+    target: str,
+    planned_file_ops: list[JsonDict],
+    planned_incar_updates: JsonDict,
+    timeout_seconds: int,
+) -> JsonDict:
+    script = build_remote_restart_script(source_workdir, planned_file_ops, planned_incar_updates)
+    return run_remote_process(
+        target=target,
+        remote_command="bash -lc " + quote_linux(script),
+        timeout_seconds=timeout_seconds,
+        tool_id="vasp-restart-prepare",
+        side_effect_level="P4_remote_write",
+    )
+
+
+def build_remote_restart_script(
+    source_workdir: str, planned_file_ops: list[JsonDict], planned_incar_updates: JsonDict
+) -> str:
+    lines = ["set -euo pipefail", f"cd {quote_linux(source_workdir)}"]
+    for op in planned_file_ops:
+        if op.get("op") == "copy":
+            source = path_name(str(op["source"]))
+            destination = path_name(str(op["destination"]))
+            lines.append(f"test -s {quote_linux(source)}")
+            lines.append(f"cp {quote_linux(source)} {quote_linux(destination)}")
+        elif op.get("op") == "remove":
+            lines.append(f"rm -f {quote_linux(path_name(str(op['path'])))}")
+    if planned_incar_updates:
+        lines.extend(remote_incar_update_lines(planned_incar_updates))
+    return "\n".join(lines)
+
+
+def remote_incar_update_lines(updates: JsonDict) -> list[str]:
+    lines = ["test -f INCAR"]
+    for key, value in updates.items():
+        key_text = str(key).upper()
+        value_text = str(value)
+        lines.extend(
+            [
+                f"if grep -qiE '^[[:space:]]*{re.escape(key_text)}[[:space:]]*=' INCAR; then",
+                "  awk "
+                + quote_linux(
+                    "BEGIN{IGNORECASE=1} "
+                    f"$0 ~ /^[[:space:]]*{re.escape(key_text)}[[:space:]]*=/ "
+                    f'{{$0="{key_text} = {value_text}"}} {{print}}'
+                )
+                + " INCAR > INCAR.tmp",
+                "  mv INCAR.tmp INCAR",
+                "else",
+                f"  printf '\\n%s = %s\\n' {quote_linux(key_text)} {quote_linux(value_text)} >> INCAR",
+                "fi",
+            ]
+        )
+    return lines
 
 
 def choose_restart_action(
@@ -1785,6 +2082,27 @@ def slugify_logical_task_id(value: str) -> str:
 
 def is_remote_backend(value: object) -> bool:
     return str(value or "local").strip().lower() in {"remote", "ssh"}
+
+
+def resolve_vasp_backend(arguments: JsonDict) -> str:
+    explicit = optional_string(arguments.get("backend"))
+    if explicit:
+        return explicit.strip().lower()
+    for key in ["workdir", "project_root", "manifest_path"]:
+        value = optional_string(arguments.get(key))
+        if value and is_absolute_remote_path(value):
+            return "remote"
+    for value in arguments.get("task_dirs") or []:
+        if is_absolute_remote_path(str(value)):
+            return "remote"
+    return "local"
+
+
+def is_absolute_remote_path(value: str) -> bool:
+    text = value.strip()
+    if re.match(r"^[A-Za-z]:[\\/]", text):
+        return False
+    return text.startswith(("/home/", "/mnt/", "/scratch/", "/work/", "/public/"))
 
 
 def path_display(raw_path: str, local_path: Path | None) -> str:
