@@ -1509,6 +1509,12 @@ def classify_vasp_campaign_remote(arguments: JsonDict) -> JsonDict:
     target = normalize_remote_target(optional_string(arguments.get("target")))
     snapshot_parent = Path(tempfile.mkdtemp(prefix="chem_compute_vasp_campaign_"))
     remote_task_dirs = resolve_remote_campaign_task_dirs(arguments, snapshot_parent, target)
+    if optional_string(arguments.get("remote_fixture_mode")) != "local_snapshot" and all(
+        not Path(str(remote_workdir)).exists() for remote_workdir in remote_task_dirs
+    ):
+        result = classify_vasp_campaign_remote_fast(arguments, target, remote_task_dirs)
+        result["snapshot_root"] = str(snapshot_parent)
+        return result
     task_arguments = dict(arguments)
     task_arguments["task_dirs"] = []
     task_arguments.pop("manifest_path", None)
@@ -1548,6 +1554,301 @@ def classify_vasp_campaign_remote(arguments: JsonDict) -> JsonDict:
     result["snapshot_root"] = str(snapshot_parent)
     result["scheduler_jobs"] = scheduler_jobs
     return result
+
+
+def classify_vasp_campaign_remote_fast(
+    arguments: JsonDict, target: str, remote_task_dirs: list[str]
+) -> JsonDict:
+    finish_policy = dict(arguments.get("finish_policy") or {})
+    tasks = fetch_remote_campaign_task_summaries(
+        target,
+        remote_task_dirs,
+        int(arguments.get("scheduler_timeout_seconds") or 30),
+        finish_policy,
+    )
+    scheduler_jobs = remote_squeue_jobs_for_campaign(arguments, target)
+    if scheduler_jobs:
+        apply_scheduler_state_to_campaign_tasks(tasks, scheduler_jobs)
+    return {
+        "status": "ok",
+        "backend": "remote",
+        "target": target,
+        "source_manifest_path": optional_string(arguments.get("manifest_path")),
+        "source_project_root": optional_string(arguments.get("project_root")),
+        "summary": summarize_vasp_campaign_tasks(tasks),
+        "tasks": tasks,
+        "finish_policy": finish_policy,
+        "scheduler_jobs": scheduler_jobs,
+        "remote_summary_mode": "batch_tail",
+    }
+
+
+REMOTE_CAMPAIGN_SUMMARY_BATCH_SIZE = 8
+
+
+def fetch_remote_campaign_task_summaries(
+    target: str,
+    remote_task_dirs: list[str],
+    timeout_seconds: int,
+    finish_policy: JsonDict,
+) -> list[JsonDict]:
+    if not remote_task_dirs:
+        return []
+    tasks: list[JsonDict] = []
+    for batch in chunked(remote_task_dirs, REMOTE_CAMPAIGN_SUMMARY_BATCH_SIZE):
+        tasks.extend(fetch_remote_campaign_task_summary_batch(target, batch, timeout_seconds, finish_policy))
+    return tasks
+
+
+def fetch_remote_campaign_task_summary_batch(
+    target: str,
+    remote_task_dirs: list[str],
+    timeout_seconds: int,
+    finish_policy: JsonDict,
+) -> list[JsonDict]:
+    command = build_remote_campaign_summary_script(remote_task_dirs)
+    result = run_remote_process(
+        target=target,
+        remote_command="bash -lc " + quote_linux(command),
+        timeout_seconds=max(timeout_seconds, 30),
+        tool_id="remote-vasp-campaign-summary",
+        side_effect_level="P3_remote_read",
+    )
+    if result.get("status") != "completed":
+        return [
+            remote_campaign_summary_error_task(path, result.get("stderr") or result.get("error_class"))
+            for path in remote_task_dirs
+        ]
+    rows = [
+        json.loads(line)
+        for line in str(result.get("stdout") or "").splitlines()
+        if line.strip().startswith("{")
+    ]
+    tasks = [classify_remote_campaign_summary(row, finish_policy) for row in rows]
+    returned = {str(task.get("source_workdir") or task.get("workdir") or "") for task in tasks}
+    missing = [path for path in remote_task_dirs if path not in returned]
+    tasks.extend(remote_campaign_summary_error_task(path, "remote_summary_missing_row") for path in missing)
+    return tasks
+
+
+def chunked(values: list[str], size: int) -> list[list[str]]:
+    return [values[index : index + size] for index in range(0, len(values), size)]
+
+
+def build_remote_campaign_summary_script(remote_task_dirs: list[str]) -> str:
+    dirs_json = json.dumps(remote_task_dirs)
+    return f"""python3 - <<'PY'
+import json
+import math
+import re
+from pathlib import Path
+
+task_dirs = json.loads({dirs_json!r})
+file_names = ["INCAR", "POSCAR", "POTCAR", "KPOINTS", "OUTCAR", "OSZICAR", "CONTCAR", "vasp.err"]
+float_re = r"([+-]?(?:\\d+\\.\\d+|\\.\\d+|\\d+)(?:[Ee][+-]?\\d+)?)"
+
+def last_float(pattern, text):
+    matches = re.findall(pattern, text)
+    if not matches:
+        return None
+    value = matches[-1]
+    if isinstance(value, tuple):
+        value = value[-1]
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    return number if math.isfinite(number) else None
+
+for raw in task_dirs:
+    workdir = Path(raw)
+    files = {{}}
+    for name in file_names:
+        path = workdir / name
+        try:
+            files[name] = {{"exists": path.exists(), "size": path.stat().st_size if path.exists() and path.is_file() else None}}
+        except OSError:
+            files[name] = {{"exists": False, "size": None}}
+    def tail_text(name, max_bytes):
+        path = workdir / name
+        try:
+            if not path.exists() or not path.is_file():
+                return ""
+            with path.open("rb") as handle:
+                size = path.stat().st_size
+                handle.seek(max(0, size - max_bytes))
+                return handle.read(max_bytes).decode("utf-8", errors="replace")
+        except OSError:
+            return ""
+    outcar_tail = tail_text("OUTCAR", 262144)
+    oszicar_tail = tail_text("OSZICAR", 65536)
+    stderr_tail = tail_text("vasp.err", 65536)
+    outcar_lower = outcar_tail.lower()
+    stderr_lower = stderr_tail.lower()
+    stderr_markers = []
+    for marker, needle in {{
+        "zbrent_fatal_error": "zbrent",
+        "walltime_stop": "walltime",
+        "slurm_cancelled": "cancelled",
+        "segmentation_fault": "segmentation fault",
+        "out_of_memory": "out of memory",
+        "mpi_error": "mpi",
+    }}.items():
+        if needle in stderr_lower:
+            stderr_markers.append(marker)
+    oszicar_steps = sum(1 for line in oszicar_tail.splitlines() if re.match(r"\\s*\\d+\\s+", line))
+    print(json.dumps({{
+        "workdir": raw,
+        "name": workdir.name,
+        "files": files,
+        "outcar_summary": {{
+            "completed": "general timing and accounting informations" in outcar_lower or "voluntary context switches" in outcar_lower,
+            "reached_required_accuracy": "reached required accuracy" in outcar_lower,
+            "nelm_reached": "reached NELM" in outcar_tail or "ZHEGV" in outcar_tail,
+            "error_markers": [],
+        }},
+        "stderr_summary": {{"markers": stderr_markers}},
+        "metrics": {{
+            "energy_toten_ev": last_float(r"free\\s+energy\\s+TOTEN\\s*=\\s*" + float_re, outcar_tail),
+            "oszicar_last_free_energy_ev": last_float(r"\\bF=\\s*" + float_re, oszicar_tail),
+            "ionic_steps": oszicar_steps,
+            "max_force_ev_per_ang": None,
+            "ediffg": None,
+        }},
+    }}, ensure_ascii=False))
+PY"""
+
+
+def remote_campaign_summary_error_task(remote_workdir: str, error: object) -> JsonDict:
+    return {
+        "name": remote_path_name(remote_workdir),
+        "workdir": remote_workdir,
+        "source_workdir": remote_workdir,
+        "state": "blocked",
+        "files": {},
+        "metrics": {},
+        "stderr_markers": ["remote_summary_failed"],
+        "outcar_completed": False,
+        "reached_required_accuracy": False,
+        "remote_error": str(error or "remote_summary_failed"),
+    }
+
+
+def classify_remote_campaign_summary(row: JsonDict, finish_policy: JsonDict) -> JsonDict:
+    files = dict(row.get("files") or {})
+    outcar_tail = str(row.get("outcar_tail") or "")
+    oszicar_tail = str(row.get("oszicar_tail") or "")
+    stderr_tail = str(row.get("stderr_tail") or "")
+    outcar_summary = dict(row.get("outcar_summary") or summarize_outcar_tail(outcar_tail))
+    stderr = dict(row.get("stderr_summary") or summarize_vasp_stderr_text(stderr_tail))
+    row_metrics = row.get("metrics") if isinstance(row.get("metrics"), dict) else {}
+    metrics = {
+        "energy_toten_ev": row_metrics.get("energy_toten_ev")
+        if row_metrics
+        else parse_toten_energy(outcar_tail),
+        "oszicar_last_free_energy_ev": row_metrics.get("oszicar_last_free_energy_ev")
+        if row_metrics
+        else parse_oszicar_last_free_energy_from_text(oszicar_tail),
+        "ionic_steps": row_metrics.get("ionic_steps")
+        if row_metrics
+        else count_oszicar_ionic_steps(oszicar_tail),
+        "max_force_ev_per_ang": row_metrics.get("max_force_ev_per_ang")
+        if row_metrics
+        else (parse_max_force(outcar_tail) if outcar_tail else None),
+        "ediffg": row_metrics.get("ediffg") if row_metrics else None,
+    }
+    state = classify_vasp_task_state_from_file_info(files, outcar_summary, stderr, metrics, finish_policy)
+    workdir = str(row.get("workdir") or "")
+    return {
+        "name": str(row.get("name") or remote_path_name(workdir)),
+        "workdir": workdir,
+        "source_workdir": workdir,
+        "state": state,
+        "files": files,
+        "metrics": metrics,
+        "stderr_markers": stderr.get("markers", []),
+        "outcar_completed": bool(outcar_summary.get("completed")),
+        "reached_required_accuracy": bool(outcar_summary.get("reached_required_accuracy")),
+        "outcar_source": str(join_path(workdir, "OUTCAR")) if file_info_exists(files, "OUTCAR") else None,
+        "remote_summary_mode": "batch_tail",
+    }
+
+
+def summarize_outcar_tail(text: str) -> JsonDict:
+    lower = text.lower()
+    return {
+        "completed": "general timing and accounting informations" in lower
+        or "voluntary context switches" in lower,
+        "reached_required_accuracy": "reached required accuracy" in lower,
+        "nelm_reached": detect_nelm_reached(text),
+        "error_markers": collect_outcar_error_markers(text),
+    }
+
+
+def summarize_vasp_stderr_text(text: str) -> JsonDict:
+    markers = []
+    lower = text.lower()
+    marker_patterns = {
+        "zbrent_fatal_error": "zbrent",
+        "walltime_stop": "walltime",
+        "slurm_cancelled": "cancelled",
+        "segmentation_fault": "segmentation fault",
+        "out_of_memory": "out of memory",
+        "mpi_error": "mpi",
+    }
+    for marker, needle in marker_patterns.items():
+        if needle in lower:
+            markers.append(marker)
+    return {"markers": markers}
+
+
+def parse_oszicar_last_free_energy_from_text(text: str) -> float | None:
+    return parse_last_match_float(
+        text,
+        r"\bF=\s*([+-]?(?:\d+\.\d+|\.\d+|\d+)(?:[Ee][+-]?\d+)?)",
+    )
+
+
+def count_oszicar_ionic_steps(text: str) -> int:
+    return sum(1 for line in text.splitlines() if re.match(r"\s*\d+\s+", line))
+
+
+def file_info_exists(files: JsonDict, name: str) -> bool:
+    info = files.get(name)
+    return bool(isinstance(info, dict) and info.get("exists"))
+
+
+def file_info_size(files: JsonDict, name: str) -> int:
+    info = files.get(name)
+    if not isinstance(info, dict):
+        return 0
+    try:
+        return int(info.get("size") or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
+def classify_vasp_task_state_from_file_info(
+    files: JsonDict,
+    outcar_summary: JsonDict,
+    stderr: JsonDict,
+    metrics: JsonDict,
+    finish_policy: JsonDict,
+) -> str:
+    _ = finish_policy
+    if stderr.get("markers"):
+        return "blocked"
+    if outcar_summary.get("completed") and outcar_summary.get("reached_required_accuracy"):
+        return "finished"
+    if file_info_exists(files, "CONTCAR") and file_info_size(files, "CONTCAR") > 0 and metrics.get(
+        "ionic_steps"
+    ):
+        return "continuable"
+    if file_info_exists(files, "OUTCAR") or file_info_exists(files, "OSZICAR"):
+        if file_info_exists(files, "OSZICAR") and file_info_size(files, "OSZICAR") == 0:
+            return "not_started"
+        return "running_pending"
+    return "not_started"
 
 
 def resolve_campaign_task_dirs(arguments: JsonDict) -> list[Path]:
@@ -1648,7 +1949,7 @@ def manifest_task_dirs_from_records(raw_tasks: object, base: str) -> list[str]:
         for raw in raw_tasks:
             raw_path = raw.get("workdir") if isinstance(raw, dict) else raw
             if raw_path:
-                task_dirs.append(join_remote_or_local_path(base, str(raw_path)))
+                task_dirs.append(normalize_vasp_workdir_reference(base, str(raw_path)))
     return task_dirs
 
 
@@ -1677,14 +1978,14 @@ def read_delimited_campaign_manifest_task_dirs(text: str, base: str) -> list[str
     )
     if workdir_index is None:
         return [
-            join_remote_or_local_path(base, line.split(delimiter)[0].strip())
+            normalize_vasp_workdir_reference(base, line.split(delimiter)[0].strip())
             for line in lines[1:]
         ]
     task_dirs = []
     for line in lines[1:]:
         parts = [part.strip() for part in line.split(delimiter)]
         if len(parts) > workdir_index and parts[workdir_index]:
-            task_dirs.append(join_remote_or_local_path(base, parts[workdir_index]))
+            task_dirs.append(normalize_vasp_workdir_reference(base, parts[workdir_index]))
     return task_dirs
 
 
@@ -1783,6 +2084,30 @@ def join_remote_or_local_path(base: str, raw_path: str) -> str:
     if is_absolute_remote_path(base):
         return base.rstrip("/") + "/" + raw_path
     return str(Path(base) / raw_path)
+
+
+VASP_TASK_FILE_NAMES = {
+    "INCAR",
+    "POSCAR",
+    "POTCAR",
+    "KPOINTS",
+    "OUTCAR",
+    "OSZICAR",
+    "CONTCAR",
+    "DOSCAR",
+    "EIGENVAL",
+    "CHGCAR",
+    "WAVECAR",
+    "vasp.err",
+    "vasprun.xml",
+}
+
+
+def normalize_vasp_workdir_reference(base: str, raw_path: str) -> str:
+    path = join_remote_or_local_path(base, raw_path)
+    if path_name(path) in VASP_TASK_FILE_NAMES:
+        return path_parent(path)
+    return path
 
 
 def discover_remote_vasp_task_dirs(arguments: JsonDict, target: str) -> list[str]:

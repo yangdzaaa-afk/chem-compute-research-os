@@ -38,7 +38,11 @@ $Servers = @(
     @{ Name = "chem-ml-train"; Script = "chem-ml-train-mcp.ps1" },
     @{ Name = "chem-knowledge-claim"; Script = "chem-knowledge-claim-mcp.ps1" },
     @{ Name = "chem-report-render"; Script = "chem-report-render-mcp.ps1" },
-    @{ Name = "chem-notebook-experiment"; Script = "chem-notebook-experiment-mcp.ps1" }
+    @{ Name = "chem-notebook-experiment"; Script = "chem-notebook-experiment-mcp.ps1" },
+    @{ Name = "chem-qc-workflow"; Script = "chem-qc-workflow-mcp.ps1" },
+    @{ Name = "chem-reaction-profile"; Script = "chem-reaction-profile-mcp.ps1" },
+    @{ Name = "chem-spectroscopy"; Script = "chem-spectroscopy-mcp.ps1" },
+    @{ Name = "chem-method-advisor"; Script = "chem-method-advisor-mcp.ps1" }
 )
 
 New-Item -ItemType Directory -Force -Path $CodexMcpRoot | Out-Null

@@ -12,6 +12,11 @@
 | Redis | service | ops/data | cache/leases/rate limit | runtime | check before release | official docs | accepted |
 | pre-commit | Python package/tool | repo | local commit-time quality gates | dev | MIT license, check before release | official docs | accepted |
 | mcp | Python package | tools/mcp | official MCP stdio protocol/server SDK for project-owned Codex MCP servers | dev / developer-tool runtime | Apache-2.0 metadata to verify before release | Model Context Protocol official docs and PyPI package metadata | accepted |
+| cclib in main Python | Python package | gaussian / tools/mcp | Gaussian and QC log/fchk parsing through MCP toolkit adapters | developer-tool runtime | check before release | audited local main-Python environment and project tool audit | accepted |
+| RDKit/OpenBabel-class structure tooling in main Python | Python packages/tools | structure / gaussian / tools/mcp | SMILES, conformers, connectivity, atom-order, and structure conversion helpers for Gaussian workflows | developer-tool runtime | check before release | audited local main-Python environment and project tool audit | accepted |
+| basis-set-exchange | Python package | gaussian / method-advisor / tools/mcp | basis set and ECP lookup/audit support for Gaussian input generation and method advice | developer-tool runtime | check before release | audited local main-Python and optking environments | accepted |
+| QCEngine/geomeTRIC/optking/xTB/morfeus environment | D: conda environment | gaussian / structure / method-advisor / tools/mcp | lightweight local QC optimization, descriptors, and method-helper support without putting heavy solver stacks into the project venv | developer-tool runtime | check before release | `D:\ProgramData\chem-tools\conda-envs\optking` audit | accepted |
+| Gaussian/16.A03 remote module | remote system/toolchain | gaussian / remote-ops / tools/mcp | remote `g16`, `formchk`, `cubegen`, `chkchk`, and `newzmat` utility execution through SSH/module wrappers | remote developer-tool runtime | licensed cluster software; use only where authorized | `yzw-cluster` module/tool audit | accepted |
 
 
 ## Candidate dependencies to evaluate before implementing related functionality

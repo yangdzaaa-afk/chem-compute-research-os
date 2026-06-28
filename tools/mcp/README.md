@@ -10,16 +10,21 @@ Implemented servers:
 - `chem-legacy-reuse-mcp`: old-project search, bounded file reading, legacy anchor lookup, and configured root listing.
 - `chem-local-runtime-mcp`: direct controlled calls into registered local Windows tools, wrappers, and Python environments.
 - `chem-wsl-runtime-mcp`: direct WSL command, shell, Python, and audited WSL-wrapper execution.
-- `chem-remote-cluster-mcp`: SSH-backed remote shell, module, Slurm/PBS scheduler, parsed queue/node/job views, bounded project-tree listing, VASP progress snapshots, log, and profile commands. The call dispatcher also tolerates Codex client-prefixed tool names such as `mcp__chem_remote_cluster.remote_cluster_profile` and the observed concatenated form `mcp__chem_remote_clusterremote_cluster_profile`.
-- `chem-remote-transfer-mcp`: scp, sftp, rsync, rclone, checksum, packaging, and artifact collection helpers.
+- `chem-remote-cluster-mcp`: SSH-backed remote shell, module, Slurm/PBS scheduler, parsed queue/node/job views, bounded project-tree listing, VASP progress snapshots, Gaussian module/probe/status/tail/submit/cancel/cleanup helpers, log, and profile commands. The call dispatcher also tolerates Codex client-prefixed tool names such as `mcp__chem_remote_cluster.remote_cluster_profile` and the observed concatenated form `mcp__chem_remote_clusterremote_cluster_profile`.
+- `chem-remote-transfer-mcp`: scp, sftp, rsync, rclone, checksum, packaging, VASP artifact collection, and Gaussian bundle/output/hash helpers.
 - `chem-vaspkit-vtst-mcp`: VASPKIT, VTST script, NEB/postprocess, and VASP post-processing tool entrypoints on WSL or remote backends.
 - `chem-authorization-mcp`: authorization ticket, side-effect preview, and execution record helper tools.
 - `chem-repair-verify-mcp`: ruff, pytest, compileall, repo-contract, and failure classification helpers.
 - `chem-vasp-mcp`: VASP input checks, parser smoke, convergence diagnosis, remote version smoke helpers, a 26-section `vasp_rule_catalog` and `vasp_task_readiness_audit`, plus `vasp_compute_task_audit`, `vasp_task_dependency_dag_check`, `vasp_cost_queue_strategy`, and `vasp_canonical_directory_check` for cross-MCP task-risk aggregation. The audit tools support backend-aware local/remote path semantics, naming policies, explicit parent acceptance, method profiles such as `group_lightweight_final`, optional structure preflight merge, and read-only `backend=remote|ssh` snapshots. It also exposes generic VASP campaign operations through `classify_vasp_campaign`, `prepare_vasp_restart`, and `generate_potcar_default`.
-- `chem-structure-mcp`: ASE/pymatgen structure probing, ASE conversion/generation, atomsk, packmol entrypoints, adsorption preflight, and `structure_remote_adsorption_batch_preflight` for read-only remote POSCAR/CONTCAR/POTCAR snapshots.
+- `chem-structure-mcp`: ASE/pymatgen/RDKit structure probing, ASE conversion/generation, atomsk, packmol entrypoints, SMILES/PubChem/conformer/QST/reaction-complex helpers, adsorption preflight, and `structure_remote_adsorption_batch_preflight` for read-only remote POSCAR/CONTCAR/POTCAR snapshots.
 - `chem-defect-mcp`: defects Python environment probing plus pydefect, shakenbreak, vise, and sxdefectalign entrypoints.
 - `chem-electronic-post-mcp`: bader, critic2, lobster, Multiwfn, phonopy, sumo, ifermi, and BoltzTraP2 entrypoints.
 - `chem-visualization-mcp`: ASE/matplotlib static rendering plus VESTA entrypoint discovery.
+- `chem-gaussian-mcp`: Gaussian input rendering, route/input audit, cclib/text-backed log/fchk parsing, scientific gates, failure diagnosis/recovery, checkpoint/formchk/unfchk/newzmat/cubegen wrappers, and explicit boundary fields.
+- `chem-qc-workflow-mcp`: development QC workbench manifest, next-batch, and lineage helpers; it is not product TaskCenter.
+- `chem-reaction-profile-mcp`: reaction-profile energy table, missing-node, and plot-data helpers built from Gaussian gate/energy records.
+- `chem-spectroscopy-mcp`: Gaussian frequency parsing, IR broadening, XY export, and experimental peak comparison helpers.
+- `chem-method-advisor-mcp`: Gaussian method/route/basis/resource evidence advisor; it does not own final MethodDecision.
 
 These MCP servers are developer tools. They do not own product state, evidence promotion, authorization, or scientific conclusions.
 
@@ -54,6 +59,20 @@ The installer can append missing entries to `C:\Users\<you>\.codex\config.toml`.
 - `chem-defect`
 - `chem-electronic-post`
 - `chem-visualization`
+- `chem-gaussian`
+- `chem-md-engine`
+- `chem-md-analysis`
+- `chem-ml-data`
+- `chem-literature-source`
+- `chem-codex-ops`
+- `chem-ml-train`
+- `chem-knowledge-claim`
+- `chem-report-render`
+- `chem-notebook-experiment`
+- `chem-qc-workflow`
+- `chem-reaction-profile`
+- `chem-spectroscopy`
+- `chem-method-advisor`
 
 Restart Codex after changing MCP configuration.
 
@@ -65,7 +84,9 @@ Restart Codex after changing MCP configuration.
 - `chem-local-runtime-mcp` runs registered local tools; results are local execution evidence only and cannot be promoted to final scientific success.
 - `chem-wsl-runtime-mcp` runs WSL tools and wrappers directly; results are WSL runtime evidence only.
 - `chem-remote-cluster-mcp` runs SSH/module/scheduler/log commands and exposes stable parsed helpers: `remote_targets`, `remote_slurm_queue`, `remote_node_status`, `remote_job_detail`, `remote_project_tree`, and `remote_vasp_progress`. `remote_targets` exposes the default `yzw-cluster` target and aliases; `remote_job_detail` queries multiple Slurm jobs with separate `scontrol show job <id> -o` calls. These wrap short bounded commands such as `squeue`, `sinfo`, `scontrol show job`, `find`, and `tail`; they do not replace compute authorization or product runner contracts.
+- Gaussian submit/cancel/scratch cleanup tools require an authorization ticket. With a ticket they execute real scheduler/file operations; without one they return `BLOCK` rather than a pretend dry-run success.
 - `chem-remote-transfer-mcp` moves and verifies bytes; it does not promote artifacts into the product artifact/evidence system.
+- `chem-gaussian-mcp` emits `scheduler_completed`, `gaussian_normal_termination`, `scientific_gate_status`, `publication_ready=false`, and `can_promote_to_success=false` fields so parser/tool success cannot be mistaken for scheduler completion, scientific gate acceptance, or publication readiness.
 - `chem-vaspkit-vtst-mcp` exposes VASPKIT/VTST tooling; VASPKIT/VTST outputs are postprocess/setup evidence and must not be treated as VASP completion, NEB proof, or final scientific conclusions.
 - `chem-vasp-mcp` owns the unified VASP readiness/audit entrypoint. It performs lightweight standard-library parsing of INCAR/KPOINTS/POSCAR/POTCAR/OUTCAR/OSZICAR and emits structured risk findings plus `recommended_followup_tools` for specialized MCP owners. `vasp_compute_task_audit` merges readiness, family acceptance, postprocess readiness, provenance refs, dependency-DAG checks, cost/queue estimates, canonical-directory duplicate checks, optional structure preflight, method profile, naming policy, and explicit parent acceptance into one JSON developer report. With `backend=remote|ssh`, it reads a bounded read-only white-list snapshot from a remote workdir and argument/metadata parent/dependency dirs, then reuses the same local audit chain without resolving remote paths through Windows. It does not submit jobs, transfer artifacts into product storage, mutate remote files, duplicate mature structure/defect/electronic-post/remote/VASPKIT/VTST/MD-analysis/knowledge-claim tool responsibilities, or replace product validators.
 - `vasp_task_dependency_dag_check` checks declared parent/child dependencies such as relax -> static and static -> postprocess. It reads explicit MCP arguments and local metadata only; it does not discover authoritative product state.

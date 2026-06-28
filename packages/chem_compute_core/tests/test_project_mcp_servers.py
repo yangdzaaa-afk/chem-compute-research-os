@@ -284,6 +284,14 @@ def test_second_wave_mcp_servers_list_expected_tools() -> None:
             "remote_stage_vasp_input_bundle",
             "remote_submit_short_smoke_job",
             "remote_tail_scheduler_logs",
+            "remote_submit_gaussian_slurm",
+            "remote_submit_gaussian_pbs",
+            "remote_gaussian_status",
+            "remote_gaussian_tail_log",
+            "remote_cancel_own_gaussian_job",
+            "remote_gaussian_cleanup_scratch",
+            "remote_gaussian_module_probe",
+            "remote_gaussian_scratch_check",
         },
         "remote-transfer": {
             "remote_transfer_profile",
@@ -296,6 +304,9 @@ def test_second_wave_mcp_servers_list_expected_tools() -> None:
             "remote_pack",
             "remote_collect_vasp_artifacts",
             "transfer_collect_task_artifacts_with_hash",
+            "remote_stage_gaussian_bundle",
+            "remote_collect_gaussian_outputs",
+            "remote_gaussian_hash_check",
         },
         "vaspkit-vtst": {
             "vaspkit_vtst_profile",
@@ -422,6 +433,19 @@ def test_fourth_wave_mcp_servers_list_expected_tools() -> None:
             "structure_build_vacancy_interstitial",
             "structure_batch_generate_candidates",
             "structure_scientific_preflight_by_task_family",
+            "structure_from_smiles",
+            "structure_from_pubchem",
+            "structure_conformer_search",
+            "structure_mmff_optimize",
+            "structure_check_bond_lengths",
+            "structure_check_clashes",
+            "structure_check_connectivity",
+            "structure_align_atom_order",
+            "structure_align_qst_endpoints",
+            "structure_extract_scan_endpoint",
+            "structure_displace_along_imaginary_mode",
+            "structure_build_reaction_complex",
+            "structure_build_surface_adsorbate",
         },
         "defect": {
             "defect_profile",
@@ -472,6 +496,81 @@ def test_fifth_wave_mcp_servers_list_expected_tools() -> None:
             "gaussian_render_gjf",
             "gaussian_parse_log_summary",
             "gaussian_remote_version_smoke",
+            "gaussian_render_input",
+            "gaussian_render_link1",
+            "gaussian_render_sp",
+            "gaussian_render_opt",
+            "gaussian_render_freq",
+            "gaussian_render_opt_freq",
+            "gaussian_render_ts",
+            "gaussian_render_qst2",
+            "gaussian_render_qst3",
+            "gaussian_render_irc",
+            "gaussian_render_scan_modredundant",
+            "gaussian_render_td_dft",
+            "gaussian_render_nmr",
+            "gaussian_render_epr",
+            "gaussian_render_counterpoise",
+            "gaussian_render_oniom",
+            "gaussian_render_genecp",
+            "gaussian_render_nbo",
+            "gaussian_render_stability",
+            "gaussian_audit_input",
+            "gaussian_audit_route",
+            "gaussian_audit_link1",
+            "gaussian_audit_charge_multiplicity",
+            "gaussian_audit_basis_ecp",
+            "gaussian_audit_qst_atom_order",
+            "gaussian_audit_modredundant",
+            "gaussian_audit_oniom",
+            "gaussian_audit_counterpoise",
+            "gaussian_audit_resource_policy",
+            "gaussian_parse_with_cclib",
+            "gaussian_parse_sp",
+            "gaussian_parse_opt",
+            "gaussian_parse_freq",
+            "gaussian_parse_opt_freq",
+            "gaussian_parse_ts",
+            "gaussian_parse_qst",
+            "gaussian_parse_irc",
+            "gaussian_parse_scan",
+            "gaussian_parse_tddft",
+            "gaussian_parse_nmr",
+            "gaussian_parse_population",
+            "gaussian_parse_nbo",
+            "gaussian_parse_oniom",
+            "gaussian_parse_counterpoise",
+            "gaussian_parse_link1_sections",
+            "gaussian_parse_failure",
+            "gaussian_gate_single_point",
+            "gaussian_gate_minimum",
+            "gaussian_gate_transition_state",
+            "gaussian_gate_qst",
+            "gaussian_gate_irc",
+            "gaussian_gate_scan",
+            "gaussian_gate_open_shell",
+            "gaussian_gate_tddft",
+            "gaussian_gate_nmr",
+            "gaussian_gate_counterpoise",
+            "gaussian_gate_oniom",
+            "gaussian_gate_thermochemistry",
+            "gaussian_diagnose_failure",
+            "gaussian_classify_error",
+            "gaussian_recovery_plan",
+            "gaussian_render_recovery_input",
+            "gaussian_rank_recovery_options",
+            "gaussian_check_chk",
+            "gaussian_formchk",
+            "gaussian_unfchk",
+            "gaussian_parse_fchk_with_cclib",
+            "gaussian_extract_geometry_from_chk",
+            "gaussian_restart_from_chk",
+            "gaussian_freq_from_chk",
+            "gaussian_pop_from_chk",
+            "gaussian_cube_density",
+            "gaussian_cube_spin_density",
+            "gaussian_cube_mo",
+            "gaussian_cube_esp",
         },
         "md-engine": {
             "md_engine_profile",
@@ -570,6 +669,214 @@ def test_sixth_wave_mcp_servers_list_expected_tools() -> None:
             assert expected_tools.issubset(tool_names)
         finally:
             process.kill()
+
+
+def test_gaussian_workbench_mcp_servers_list_expected_tools() -> None:
+    expected = {
+        "qc-workflow": {
+            "qc_workflow_profile",
+            "qc_workflow_manifest_create",
+            "qc_workflow_manifest_validate",
+            "qc_workflow_next_batch",
+            "qc_workflow_lineage_export",
+        },
+        "reaction-profile": {
+            "reaction_profile_profile",
+            "reaction_profile_from_gaussian_gates",
+            "reaction_profile_energy_table",
+            "reaction_profile_missing_nodes",
+            "reaction_profile_plot_data",
+        },
+        "spectroscopy": {
+            "spectroscopy_profile",
+            "spectroscopy_parse_gaussian_freq",
+            "spectroscopy_broaden_ir",
+            "spectroscopy_export_xy",
+            "spectroscopy_compare_experiment",
+        },
+        "method-advisor": {
+            "method_advisor_profile",
+            "method_advisor_audit_gaussian_route",
+            "method_advisor_recommend_basis",
+            "method_advisor_resource_risk",
+            "method_advisor_missing_evidence",
+        },
+    }
+
+    for server, expected_tools in expected.items():
+        process = start_mcp_server(server)
+        try:
+            initialize_mcp(process)
+            response = mcp_request(
+                process,
+                {"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}},
+            )
+            tool_names = {tool["name"] for tool in response["result"]["tools"]}
+
+            assert expected_tools.issubset(tool_names)
+        finally:
+            process.kill()
+
+
+def test_gaussian_expert_mcp_renders_parses_gates_and_recovers(tmp_path: Path) -> None:
+    gjf = tmp_path / "water_opt_freq.gjf"
+    log = tmp_path / "water_opt_freq.log"
+    log.write_text(
+        "\n".join(
+            [
+                " Entering Gaussian System",
+                " SCF Done:  E(RB3LYP) =  -76.4000000000     A.U. after   10 cycles",
+                " Optimization completed.",
+                " Frequencies --   1600.0000  3700.0000  3800.0000",
+                " Normal termination of Gaussian 16",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    process = start_mcp_server("gaussian")
+    try:
+        initialize_mcp(process)
+        rendered = call_mcp_tool(
+            process,
+            "gaussian_render_opt_freq",
+            {
+                "output_path": str(gjf),
+                "method": "B3LYP",
+                "basis": "6-31G(d)",
+                "title": "water opt freq",
+                "charge": 0,
+                "multiplicity": 1,
+                "coordinates": "O 0 0 0\nH 0 0 0.96\nH 0.91 0 -0.24",
+                "checkpoint": "water.chk",
+                "memory": "2GB",
+                "nprocshared": 2,
+            },
+            1,
+        )
+        assert rendered["status"] == "ok"
+        assert Path(rendered["path"]).exists()
+        assert "# opt freq B3LYP/6-31G(d)" in gjf.read_text(encoding="utf-8")
+        assert rendered["scheduler_completed"] is None
+        assert rendered["gaussian_normal_termination"] is None
+        assert rendered["publication_ready"] is False
+        assert rendered["can_promote_to_success"] is False
+
+        parsed = call_mcp_tool(process, "gaussian_parse_opt_freq", {"path": str(log)}, 2)
+        assert parsed["status"] == "ok"
+        assert parsed["gaussian_normal_termination"] is True
+        assert parsed["parsed"]["last_scf_energy_hartree"] == -76.4
+        assert parsed["parsed"]["imaginary_frequency_count"] == 0
+        assert parsed["can_promote_to_success"] is False
+
+        gate = call_mcp_tool(process, "gaussian_gate_minimum", {"path": str(log)}, 3)
+        assert gate["status"] == "PASS"
+        assert gate["scientific_gate_status"] == "PASS"
+        assert gate["gaussian_normal_termination"] is True
+        assert gate["publication_ready"] is False
+
+        failure = call_mcp_tool(
+            process,
+            "gaussian_classify_error",
+            {"log_text": "Error termination via Lnk1e in l9999.exe"},
+            4,
+        )
+        assert failure["status"] == "ok"
+        assert failure["failure_class"] in {"link9999", "unknown_failure"}
+
+        recovery = call_mcp_tool(
+            process,
+            "gaussian_recovery_plan",
+            {"failure_class": "scf_convergence", "path": str(log)},
+            5,
+        )
+        assert recovery["status"] == "ok"
+        assert recovery["options"]
+        assert recovery["can_promote_to_success"] is False
+    finally:
+        process.kill()
+
+
+def test_gaussian_checkpoint_tools_block_when_required_files_or_commands_missing(
+    tmp_path: Path,
+) -> None:
+    process = start_mcp_server("gaussian")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "gaussian_formchk",
+            {
+                "backend": "local",
+                "chk_path": str(tmp_path / "missing.chk"),
+                "fchk_path": str(tmp_path / "missing.fchk"),
+            },
+            1,
+        )
+        assert payload["status"] == "BLOCK"
+        assert "missing_input" in payload["blockers"]
+        assert payload["can_promote_to_success"] is False
+    finally:
+        process.kill()
+
+
+def test_remote_gaussian_submit_requires_authorization_ticket(tmp_path: Path) -> None:
+    bundle = tmp_path / "bundle"
+    bundle.mkdir()
+    (bundle / "job.gjf").write_text("# sp hf/sto-3g\n\nh2\n\n0 1\nH 0 0 0\nH 0 0 0.74\n\n", encoding="utf-8")
+    process = start_mcp_server("remote-cluster")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "remote_submit_gaussian_slurm",
+            {
+                "backend": "local",
+                "workdir": str(bundle),
+                "input_file": "job.gjf",
+                "job_name": "gaussian-test",
+            },
+            1,
+        )
+        assert payload["status"] == "BLOCK"
+        assert "authorization_ticket_required" in payload["blockers"]
+        assert payload["side_effect_level"] == "P5_remote_scheduler_write"
+        assert payload["can_promote_to_success"] is False
+    finally:
+        process.kill()
+
+
+def test_structure_gaussian_helpers_use_rdkit_to_write_coordinates(tmp_path: Path) -> None:
+    xyz = tmp_path / "ethanol.xyz"
+    process = start_mcp_server("structure")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "structure_from_smiles",
+            {
+                "smiles": "CCO",
+                "output_path": str(xyz),
+                "output_format": "xyz",
+                "embed_3d": True,
+                "optimize": True,
+            },
+            1,
+        )
+        assert payload["status"] == "ok"
+        assert payload["atom_count"] >= 3
+        assert xyz.exists()
+        assert payload["can_promote_to_success"] is False
+
+        checked = call_mcp_tool(
+            process,
+            "structure_check_connectivity",
+            {"structure_path": str(xyz), "input_format": "xyz"},
+            2,
+        )
+        assert checked["status"] in {"ok", "WARN", "REVIEW"}
+        assert checked["atom_count"] >= 3
+    finally:
+        process.kill()
 
 
 def test_authorization_mcp_can_create_and_check_ticket(tmp_path: Path) -> None:
@@ -1490,6 +1797,150 @@ def test_vasp_campaign_classifier_uses_manifest_output_column_for_workdirs(tmp_p
         assert payload["tasks"][0]["state"] == "finished"
     finally:
         process.kill()
+
+
+def test_vasp_campaign_classifier_treats_manifest_output_poscar_as_workdir(
+    tmp_path: Path,
+) -> None:
+    remote_root = tmp_path / "remote_campaign"
+    task_a = remote_root / "site-Cu" / "NO3RR" / "a-NO3"
+    task_b = remote_root / "site-Cu" / "NO3RR" / "b-HNO3"
+    write_completed_vasp_task(task_a, task_family="static", logical_task_id="a-NO3")
+    write_completed_vasp_task(task_b, task_family="static", logical_task_id="b-HNO3")
+    manifest = remote_root / "modeling_manifest.tsv"
+    manifest.write_text(
+        "\n".join(
+            [
+                "site\tfamily\ttask\toutput\tsource\tads_counts\tfinal_counts\tnatoms",
+                f"site-Cu\tNO3RR\tNO3RR/a-NO3\t{task_a / 'POSCAR'}\t/source/a/CONTCAR\tN:1,O:3\tCu:1,N:1,O:3\t5",
+                f"site-Cu\tNO3RR\tNO3RR/b-HNO3\t{task_b / 'POSCAR'}\t/source/b/CONTCAR\tH:1,N:1,O:3\tCu:1,H:1,N:1,O:3\t6",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    process = start_mcp_server("vasp")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "classify_vasp_campaign",
+            {
+                "backend": "remote",
+                "target": "default",
+                "manifest_path": str(manifest),
+                "remote_fixture_mode": "local_snapshot",
+            },
+        )
+
+        assert [task["source_workdir"] for task in payload["tasks"]] == [str(task_a), str(task_b)]
+        assert [task["name"] for task in payload["tasks"]] == ["a-NO3", "b-HNO3"]
+        assert payload["summary"]["finished"] == 2
+    finally:
+        process.kill()
+
+
+def test_vasp_campaign_remote_fast_summary_classifies_tail_rows() -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    from servers import vasp
+
+    finished = vasp.classify_remote_campaign_summary(
+        {
+            "workdir": "/remote/site-Cu/NO3RR/a-NO3",
+            "name": "a-NO3",
+            "files": {
+                "INCAR": {"exists": True, "size": 10},
+                "POSCAR": {"exists": True, "size": 100},
+                "POTCAR": {"exists": True, "size": 1000},
+                "KPOINTS": {"exists": True, "size": 10},
+                "OUTCAR": {"exists": True, "size": 5_000_000},
+                "OSZICAR": {"exists": True, "size": 100},
+                "CONTCAR": {"exists": True, "size": 100},
+                "vasp.err": {"exists": True, "size": 0},
+            },
+            "outcar_tail": (
+                "reached required accuracy - stopping structural energy minimisation\n"
+                "General timing and accounting informations for this job:\n"
+                "free  energy   TOTEN  =       -12.345 eV\n"
+            ),
+            "oszicar_tail": " 1 F= -12.345 E0= -12.345 d E =-.1\n",
+            "stderr_tail": "",
+        },
+        {},
+    )
+    continuable = vasp.classify_remote_campaign_summary(
+        {
+            "workdir": "/remote/site-Cu/NO3RR/b-HNO3",
+            "name": "b-HNO3",
+            "files": {
+                "OUTCAR": {"exists": True, "size": 5_000_000},
+                "OSZICAR": {"exists": True, "size": 100},
+                "CONTCAR": {"exists": True, "size": 100},
+                "vasp.err": {"exists": True, "size": 0},
+            },
+            "outcar_tail": "partial output\n",
+            "oszicar_tail": " 1 F= -1.0 E0= -1.0 d E =-.1\n",
+            "stderr_tail": "",
+        },
+        {},
+    )
+
+    assert finished["state"] == "finished"
+    assert finished["metrics"]["energy_toten_ev"] == -12.345
+    assert finished["outcar_source"] == "/remote/site-Cu/NO3RR/a-NO3/OUTCAR"
+    assert continuable["state"] == "continuable"
+
+
+def test_vasp_campaign_remote_fast_summary_batches_remote_tasks(monkeypatch) -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    from servers import vasp
+
+    batches = []
+
+    def fake_build_remote_campaign_summary_script(batch):
+        batches.append(batch)
+        return "summary script"
+
+    def fake_run_remote_process(**kwargs):
+        _ = kwargs
+        batch = batches[-1]
+        return {
+            "status": "completed",
+            "stdout": "\n".join(
+                json.dumps(
+                    {
+                        "workdir": path,
+                        "name": path.rsplit("/", 1)[-1],
+                        "files": {
+                            "OUTCAR": {"exists": True, "size": 100},
+                            "OSZICAR": {"exists": True, "size": 100},
+                            "CONTCAR": {"exists": True, "size": 100},
+                            "vasp.err": {"exists": True, "size": 0},
+                        },
+                        "outcar_summary": {
+                            "completed": False,
+                            "reached_required_accuracy": False,
+                            "nelm_reached": False,
+                            "error_markers": [],
+                        },
+                        "stderr_summary": {"markers": []},
+                        "metrics": {"ionic_steps": 1},
+                    }
+                )
+                for path in batch
+            ),
+        }
+
+    monkeypatch.setattr(
+        vasp, "build_remote_campaign_summary_script", fake_build_remote_campaign_summary_script
+    )
+    monkeypatch.setattr(vasp, "run_remote_process", fake_run_remote_process)
+    task_dirs = [f"/remote/campaign/task-{index:02d}" for index in range(30)]
+
+    rows = vasp.fetch_remote_campaign_task_summaries("yzw-cluster", task_dirs, 20, {})
+
+    assert len(rows) == 30
+    assert len(batches) > 1
+    assert all(len(batch) <= vasp.REMOTE_CAMPAIGN_SUMMARY_BATCH_SIZE for batch in batches)
 
 
 def test_vasp_campaign_classifier_marks_active_slurm_tasks_running(tmp_path: Path) -> None:

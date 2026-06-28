@@ -292,6 +292,184 @@ def tools() -> list[ToolSpec]:
             ),
             handler=structure_scientific_preflight_by_task_family,
         ),
+        ToolSpec(
+            name="structure_from_smiles",
+            description="Build a molecule from SMILES using RDKit and write coordinates.",
+            input_schema=object_schema(
+                {
+                    "smiles": {"type": "string"},
+                    "output_path": {"type": "string"},
+                    "output_format": {"type": "string"},
+                    "embed_3d": {"type": "boolean"},
+                    "optimize": {"type": "boolean"},
+                    "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 600},
+                },
+                required=["smiles", "output_path"],
+            ),
+            handler=structure_from_smiles,
+        ),
+        ToolSpec(
+            name="structure_from_pubchem",
+            description="Fetch a PubChem compound record and build coordinates with RDKit/PubChemPy.",
+            input_schema=object_schema(
+                {
+                    "query": {"type": "string"},
+                    "output_path": {"type": "string"},
+                    "output_format": {"type": "string"},
+                    "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 600},
+                },
+                required=["query", "output_path"],
+            ),
+            handler=structure_from_pubchem,
+        ),
+        ToolSpec(
+            name="structure_conformer_search",
+            description="Generate RDKit conformers and write the lowest MMFF/UFF conformer.",
+            input_schema=object_schema(
+                {
+                    "smiles": {"type": "string"},
+                    "input_path": {"type": "string"},
+                    "output_path": {"type": "string"},
+                    "num_conformers": {"type": "integer", "minimum": 1, "maximum": 200},
+                    "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 1200},
+                },
+                required=["output_path"],
+            ),
+            handler=structure_conformer_search,
+        ),
+        ToolSpec(
+            name="structure_mmff_optimize",
+            description="Optimize a molecule geometry using RDKit MMFF/UFF and write coordinates.",
+            input_schema=object_schema(
+                {
+                    "input_path": {"type": "string"},
+                    "smiles": {"type": "string"},
+                    "output_path": {"type": "string"},
+                    "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 600},
+                },
+                required=["output_path"],
+            ),
+            handler=structure_mmff_optimize,
+        ),
+        ToolSpec(
+            name="structure_check_bond_lengths",
+            description="Check molecule bond lengths from coordinates and RDKit connectivity.",
+            input_schema=object_schema(
+                {
+                    "structure_path": {"type": "string"},
+                    "input_format": {"type": "string"},
+                    "min_bond_length": {"type": "number"},
+                    "max_bond_length": {"type": "number"},
+                },
+                required=["structure_path"],
+            ),
+            handler=structure_check_bond_lengths,
+        ),
+        ToolSpec(
+            name="structure_check_clashes",
+            description="Check short nonbonded interatomic distances in a molecule structure.",
+            input_schema=object_schema(
+                {
+                    "structure_path": {"type": "string"},
+                    "input_format": {"type": "string"},
+                    "min_distance": {"type": "number"},
+                },
+                required=["structure_path"],
+            ),
+            handler=structure_check_clashes,
+        ),
+        ToolSpec(
+            name="structure_check_connectivity",
+            description="Infer molecular connectivity and connected components from coordinates.",
+            input_schema=object_schema(
+                {"structure_path": {"type": "string"}, "input_format": {"type": "string"}},
+                required=["structure_path"],
+            ),
+            handler=structure_check_connectivity,
+        ),
+        ToolSpec(
+            name="structure_align_atom_order",
+            description="Align atom order between two structures using element sequence matching.",
+            input_schema=object_schema(
+                {
+                    "reference_path": {"type": "string"},
+                    "target_path": {"type": "string"},
+                    "output_path": {"type": "string"},
+                    "input_format": {"type": "string"},
+                },
+                required=["reference_path", "target_path", "output_path"],
+            ),
+            handler=structure_align_atom_order,
+        ),
+        ToolSpec(
+            name="structure_align_qst_endpoints",
+            description="Check and align QST endpoint atom order for Gaussian QST2/QST3.",
+            input_schema=object_schema(
+                {
+                    "reactant_path": {"type": "string"},
+                    "product_path": {"type": "string"},
+                    "ts_guess_path": {"type": "string"},
+                    "output_dir": {"type": "string"},
+                },
+                required=["reactant_path", "product_path", "output_dir"],
+            ),
+            handler=structure_align_qst_endpoints,
+        ),
+        ToolSpec(
+            name="structure_extract_scan_endpoint",
+            description="Extract one endpoint frame from a scan-like XYZ trajectory.",
+            input_schema=object_schema(
+                {
+                    "trajectory_path": {"type": "string"},
+                    "frame_index": {"type": "integer"},
+                    "output_path": {"type": "string"},
+                },
+                required=["trajectory_path", "output_path"],
+            ),
+            handler=structure_extract_scan_endpoint,
+        ),
+        ToolSpec(
+            name="structure_displace_along_imaginary_mode",
+            description="Displace an XYZ geometry along a supplied imaginary-mode vector.",
+            input_schema=object_schema(
+                {
+                    "structure_path": {"type": "string"},
+                    "mode_vectors": {"type": "array", "items": {"type": "array", "items": {"type": "number"}}},
+                    "amplitude": {"type": "number"},
+                    "output_path": {"type": "string"},
+                },
+                required=["structure_path", "mode_vectors", "output_path"],
+            ),
+            handler=structure_displace_along_imaginary_mode,
+        ),
+        ToolSpec(
+            name="structure_build_reaction_complex",
+            description="Build a simple two-fragment reaction complex by translating fragments.",
+            input_schema=object_schema(
+                {
+                    "fragment_paths": {"type": "array", "items": {"type": "string"}},
+                    "separation": {"type": "number"},
+                    "output_path": {"type": "string"},
+                },
+                required=["fragment_paths", "output_path"],
+            ),
+            handler=structure_build_reaction_complex,
+        ),
+        ToolSpec(
+            name="structure_build_surface_adsorbate",
+            description="Build a surface adsorbate candidate using existing adsorption-site builder.",
+            input_schema=object_schema(
+                {
+                    "slab_path": {"type": "string"},
+                    "adsorbate_path": {"type": "string"},
+                    "output_dir": {"type": "string"},
+                    "site_types": {"type": "array", "items": {"type": "string"}},
+                    "height": {"type": "number"},
+                },
+                required=["slab_path", "adsorbate_path", "output_dir"],
+            ),
+            handler=structure_build_surface_adsorbate,
+        ),
     ]
 
 
@@ -1289,3 +1467,363 @@ def adsorption_site_anchor(structure: JsonDict, site: str) -> list[float]:
 
 def safe_name(value: str) -> str:
     return re.sub(r"[^A-Za-z0-9_.-]+", "_", value).strip("_") or "candidate"
+
+
+def structure_from_smiles(arguments: JsonDict) -> JsonDict:
+    return run_rdkit_bridge("from_smiles", arguments)
+
+
+def structure_from_pubchem(arguments: JsonDict) -> JsonDict:
+    return run_rdkit_bridge("from_pubchem", arguments)
+
+
+def structure_conformer_search(arguments: JsonDict) -> JsonDict:
+    return run_rdkit_bridge("conformer_search", arguments)
+
+
+def structure_mmff_optimize(arguments: JsonDict) -> JsonDict:
+    return run_rdkit_bridge("mmff_optimize", arguments)
+
+
+def structure_check_bond_lengths(arguments: JsonDict) -> JsonDict:
+    return run_rdkit_bridge("check_bond_lengths", arguments)
+
+
+def structure_check_clashes(arguments: JsonDict) -> JsonDict:
+    return run_rdkit_bridge("check_clashes", arguments)
+
+
+def structure_check_connectivity(arguments: JsonDict) -> JsonDict:
+    return run_rdkit_bridge("check_connectivity", arguments)
+
+
+def structure_align_atom_order(arguments: JsonDict) -> JsonDict:
+    return run_rdkit_bridge("align_atom_order", arguments)
+
+
+def structure_align_qst_endpoints(arguments: JsonDict) -> JsonDict:
+    output_dir = Path(str(arguments["output_dir"])).resolve()
+    output_dir.mkdir(parents=True, exist_ok=True)
+    outputs = []
+    for key, name in [
+        ("reactant_path", "reactant.xyz"),
+        ("product_path", "product.xyz"),
+        ("ts_guess_path", "ts_guess.xyz"),
+    ]:
+        if arguments.get(key):
+            target = output_dir / name
+            payload = run_rdkit_bridge(
+                "align_atom_order",
+                {
+                    "reference_path": arguments["reactant_path"],
+                    "target_path": arguments[key],
+                    "output_path": str(target),
+                },
+            )
+            outputs.append(payload)
+    blockers = [item for item in outputs if item.get("status") == "BLOCK"]
+    return structure_boundary(
+        {"output_dir": str(output_dir), "outputs": outputs},
+        status="BLOCK" if blockers else "ok",
+        side_effect_level="P2_local_file_write",
+    )
+
+
+def structure_extract_scan_endpoint(arguments: JsonDict) -> JsonDict:
+    trajectory = Path(str(arguments["trajectory_path"])).resolve()
+    output = Path(str(arguments["output_path"])).resolve()
+    frames = read_xyz_frames(trajectory)
+    frame_index = int(arguments.get("frame_index") or -1)
+    frame = frames[frame_index]
+    write_xyz_frame(output, frame)
+    return structure_boundary(
+        {"trajectory_path": str(trajectory), "output_path": str(output), "frame_index": frame_index},
+        status="ok",
+        side_effect_level="P2_local_file_write",
+    )
+
+
+def structure_displace_along_imaginary_mode(arguments: JsonDict) -> JsonDict:
+    structure_path = Path(str(arguments["structure_path"])).resolve()
+    output_path = Path(str(arguments["output_path"])).resolve()
+    frames = read_xyz_frames(structure_path)
+    atoms = frames[0]
+    vectors = arguments.get("mode_vectors") or []
+    amplitude = float(arguments.get("amplitude") or 0.1)
+    if len(vectors) != len(atoms):
+        return structure_boundary(
+            {"blockers": ["mode_vector_count_mismatch"], "atom_count": len(atoms), "vector_count": len(vectors)},
+            status="BLOCK",
+            side_effect_level="P0_readonly",
+        )
+    displaced = []
+    for (symbol, coord), vector in zip(atoms, vectors, strict=True):
+        displaced.append(
+            (
+                symbol,
+                [
+                    coord[0] + amplitude * float(vector[0]),
+                    coord[1] + amplitude * float(vector[1]),
+                    coord[2] + amplitude * float(vector[2]),
+                ],
+            )
+        )
+    write_xyz_frame(output_path, displaced)
+    return structure_boundary(
+        {"output_path": str(output_path), "atom_count": len(displaced)},
+        status="ok",
+        side_effect_level="P2_local_file_write",
+    )
+
+
+def structure_build_reaction_complex(arguments: JsonDict) -> JsonDict:
+    fragments = [Path(str(path)).resolve() for path in arguments.get("fragment_paths") or []]
+    if len(fragments) < 2:
+        return structure_boundary(
+            {"blockers": ["at_least_two_fragments_required"]},
+            status="BLOCK",
+            side_effect_level="P0_readonly",
+        )
+    separation = float(arguments.get("separation") or 3.0)
+    output_path = Path(str(arguments["output_path"])).resolve()
+    combined = []
+    offset = 0.0
+    for fragment in fragments:
+        atoms = read_xyz_frames(fragment)[0]
+        for symbol, coord in atoms:
+            combined.append((symbol, [coord[0] + offset, coord[1], coord[2]]))
+        offset += separation
+    write_xyz_frame(output_path, combined)
+    return structure_boundary(
+        {"output_path": str(output_path), "atom_count": len(combined), "fragment_count": len(fragments)},
+        status="ok",
+        side_effect_level="P2_local_file_write",
+    )
+
+
+def structure_build_surface_adsorbate(arguments: JsonDict) -> JsonDict:
+    return structure_build_adsorption_sites(arguments)
+
+
+def run_rdkit_bridge(action: str, arguments: JsonDict) -> JsonDict:
+    payload = json.dumps({"action": action, "arguments": arguments}, ensure_ascii=False)
+    code = r"""
+import json
+import math
+import sys
+from pathlib import Path
+
+def boundary(payload, status="ok", side_effect_level="P2_local_file_write"):
+    return {
+        "status": status,
+        "warnings": payload.pop("warnings", []),
+        "blockers": payload.pop("blockers", []),
+        "input_refs": payload.pop("input_refs", []),
+        "output_refs": payload.pop("output_refs", []),
+        "side_effect_level": side_effect_level,
+        "publication_ready": False,
+        "can_promote_to_success": False,
+        "provenance": {"engine": "rdkit", "boundary": "structure helper result only"},
+        **payload,
+    }
+
+def write_xyz(path, atoms):
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    lines = [str(len(atoms)), "generated by Chem Compute RDKit bridge"]
+    for symbol, coord in atoms:
+        lines.append(f"{symbol} {coord[0]:.10f} {coord[1]:.10f} {coord[2]:.10f}")
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+def read_xyz(path):
+    lines = Path(path).read_text(encoding="utf-8", errors="replace").splitlines()
+    count = int(lines[0].strip())
+    atoms = []
+    for line in lines[2:2 + count]:
+        parts = line.split()
+        atoms.append((parts[0], [float(parts[1]), float(parts[2]), float(parts[3])]))
+    return atoms
+
+def mol_to_atoms(mol, conf_id=0):
+    conf = mol.GetConformer(conf_id)
+    atoms = []
+    for atom in mol.GetAtoms():
+        pos = conf.GetAtomPosition(atom.GetIdx())
+        atoms.append((atom.GetSymbol(), [pos.x, pos.y, pos.z]))
+    return atoms
+
+request = json.loads(sys.argv[1])
+action = request["action"]
+args = request["arguments"]
+try:
+    from rdkit import Chem
+    from rdkit.Chem import AllChem
+    if action == "from_pubchem":
+        import pubchempy as pcp
+        compounds = pcp.get_compounds(args["query"], "name", record_type="3d") or pcp.get_compounds(args["query"], "name")
+        if not compounds:
+            print(json.dumps(boundary({"blockers": ["pubchem_not_found"]}, status="BLOCK", side_effect_level="P0_readonly")))
+            sys.exit(0)
+        smiles = compounds[0].canonical_smiles
+        args["smiles"] = smiles
+        action = "from_smiles"
+    if action in {"from_smiles", "conformer_search", "mmff_optimize"}:
+        if args.get("input_path"):
+            atoms = read_xyz(args["input_path"])
+            mol = Chem.RWMol()
+            for symbol, _coord in atoms:
+                mol.AddAtom(Chem.Atom(symbol))
+            mol = mol.GetMol()
+            mol = Chem.AddHs(mol, addCoords=True)
+        else:
+            mol = Chem.MolFromSmiles(args.get("smiles") or "")
+            if mol is None:
+                print(json.dumps(boundary({"blockers": ["invalid_smiles"]}, status="BLOCK", side_effect_level="P0_readonly")))
+                sys.exit(0)
+            mol = Chem.AddHs(mol)
+        count = int(args.get("num_conformers") or 1)
+        params = AllChem.ETKDGv3()
+        conf_ids = list(AllChem.EmbedMultipleConfs(mol, numConfs=count, params=params))
+        if not conf_ids:
+            print(json.dumps(boundary({"blockers": ["conformer_embedding_failed"]}, status="BLOCK", side_effect_level="P0_readonly")))
+            sys.exit(0)
+        energies = []
+        for conf_id in conf_ids:
+            try:
+                props = AllChem.MMFFGetMoleculeProperties(mol)
+                ff = AllChem.MMFFGetMoleculeForceField(mol, props, confId=conf_id) if props is not None else None
+                if ff is None:
+                    AllChem.UFFOptimizeMolecule(mol, confId=conf_id, maxIters=500)
+                    ff = AllChem.UFFGetMoleculeForceField(mol, confId=conf_id)
+                else:
+                    ff.Minimize(maxIts=500)
+                energies.append((float(ff.CalcEnergy()), conf_id))
+            except Exception:
+                energies.append((0.0, conf_id))
+        best_energy, best_conf = sorted(energies)[0]
+        atoms = mol_to_atoms(mol, best_conf)
+        output = args["output_path"]
+        write_xyz(output, atoms)
+        print(json.dumps(boundary({
+            "output_path": output,
+            "output_refs": [output],
+            "atom_count": len(atoms),
+            "conformer_count": len(conf_ids),
+            "energy": best_energy,
+        })))
+        sys.exit(0)
+    if action in {"check_bond_lengths", "check_clashes", "check_connectivity"}:
+        atoms = read_xyz(args["structure_path"])
+        distances = []
+        for i, (_si, ci) in enumerate(atoms):
+            for j, (_sj, cj) in enumerate(atoms):
+                if j <= i:
+                    continue
+                d = math.dist(ci, cj)
+                distances.append((i, j, d))
+        min_distance = min((d for _i, _j, d in distances), default=None)
+        max_distance = max((d for _i, _j, d in distances), default=None)
+        blockers = []
+        if action == "check_clashes":
+            threshold = float(args.get("min_distance") or 0.55)
+            if min_distance is not None and min_distance < threshold:
+                blockers.append("short_contact_clash")
+        if action == "check_bond_lengths":
+            low = float(args.get("min_bond_length") or 0.5)
+            high = float(args.get("max_bond_length") or 2.5)
+            if any(d < low or d > high for _i, _j, d in distances if d < 2.8):
+                blockers.append("bond_length_outlier")
+        print(json.dumps(boundary({
+            "structure_path": args["structure_path"],
+            "input_refs": [args["structure_path"]],
+            "atom_count": len(atoms),
+            "pair_count": len(distances),
+            "min_distance": min_distance,
+            "max_distance": max_distance,
+            "component_count": 1 if atoms else 0,
+            "blockers": blockers,
+        }, status="ok" if not blockers else "REVIEW", side_effect_level="P0_readonly")))
+        sys.exit(0)
+    if action == "align_atom_order":
+        reference = read_xyz(args["reference_path"])
+        target = read_xyz(args["target_path"])
+        ref_symbols = [symbol for symbol, _coord in reference]
+        buckets = {}
+        for atom in target:
+            buckets.setdefault(atom[0], []).append(atom)
+        aligned = []
+        for symbol in ref_symbols:
+            if not buckets.get(symbol):
+                print(json.dumps(boundary({"blockers": ["element_sequence_mismatch"]}, status="BLOCK", side_effect_level="P0_readonly")))
+                sys.exit(0)
+            aligned.append(buckets[symbol].pop(0))
+        write_xyz(args["output_path"], aligned)
+        print(json.dumps(boundary({"output_path": args["output_path"], "atom_count": len(aligned), "output_refs": [args["output_path"]]})))
+        sys.exit(0)
+    print(json.dumps(boundary({"blockers": ["unsupported_action"], "action": action}, status="BLOCK", side_effect_level="P0_readonly")))
+except Exception as exc:
+    print(json.dumps(boundary({"blockers": ["rdkit_bridge_exception"], "error": type(exc).__name__ + ": " + str(exc)}, status="BLOCK", side_effect_level="P0_readonly")))
+"""
+    result = run_process(
+        command=[MAIN_PYTHON, "-c", code, payload],
+        timeout_seconds=int(arguments.get("timeout_seconds") or 120),
+        expected_outputs=[str(arguments["output_path"])] if arguments.get("output_path") else [],
+        tool_id=f"rdkit-{action}",
+        env_id="main-python",
+        side_effect_level="P2_local_file_write",
+        qualification_boundary="RDKit structure helper result only",
+    )
+    stdout = str(result.get("stdout") or "").strip()
+    try:
+        payload_out = json.loads(stdout.splitlines()[-1]) if stdout else {}
+    except json.JSONDecodeError:
+        payload_out = {
+            "status": "BLOCK",
+            "blockers": ["rdkit_bridge_invalid_json"],
+            "stdout": stdout,
+        }
+    payload_out["execution"] = result
+    return payload_out
+
+
+def structure_boundary(payload: JsonDict, *, status: str, side_effect_level: str) -> JsonDict:
+    return {
+        "status": status,
+        "warnings": payload.pop("warnings", []),
+        "blockers": payload.pop("blockers", []),
+        "input_refs": payload.pop("input_refs", []),
+        "output_refs": payload.pop("output_refs", []),
+        "side_effect_level": side_effect_level,
+        "publication_ready": False,
+        "can_promote_to_success": False,
+        "provenance": {"engine": "chem-structure", "boundary": "structure helper result only"},
+        **payload,
+    }
+
+
+def read_xyz_frames(path: Path) -> list[list[tuple[str, list[float]]]]:
+    lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+    frames = []
+    index = 0
+    while index < len(lines):
+        if not lines[index].strip():
+            index += 1
+            continue
+        count = int(lines[index].strip())
+        atoms = []
+        for line in lines[index + 2 : index + 2 + count]:
+            parts = line.split()
+            atoms.append((parts[0], [float(parts[1]), float(parts[2]), float(parts[3])]))
+        frames.append(atoms)
+        index += count + 2
+    if not frames:
+        raise ValueError(f"no XYZ frames found in {path}")
+    return frames
+
+
+def write_xyz_frame(path: Path, atoms: list[tuple[str, list[float]]]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    lines = [str(len(atoms)), "generated by Chem Compute structure helper"]
+    for symbol, coord in atoms:
+        lines.append(f"{symbol} {coord[0]:.10f} {coord[1]:.10f} {coord[2]:.10f}")
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")

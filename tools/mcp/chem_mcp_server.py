@@ -64,6 +64,10 @@ SERVER_CHOICES = [
     "knowledge-claim",
     "report-render",
     "notebook-experiment",
+    "qc-workflow",
+    "reaction-profile",
+    "spectroscopy",
+    "method-advisor",
 ]
 SERVER_MODULES = {
     "authorization": "authorization",
@@ -83,6 +87,10 @@ SERVER_MODULES = {
     "knowledge-claim": "knowledge_claim",
     "report-render": "report_render",
     "notebook-experiment": "notebook_experiment",
+    "qc-workflow": "qc_workflow",
+    "reaction-profile": "reaction_profile",
+    "spectroscopy": "spectroscopy",
+    "method-advisor": "method_advisor",
 }
 REMOTE_PROFILE_ID = "yzw-cluster"
 REMOTE_DEFAULT_TARGET = os.environ.get("CHEM_REMOTE_YZW_SSH_TARGET", REMOTE_PROFILE_ID)
@@ -1004,6 +1012,131 @@ def remote_cluster_tools() -> list[ToolSpec]:
             ),
             handler=remote_tail_scheduler_logs,
         ),
+        ToolSpec(
+            name="remote_submit_gaussian_slurm",
+            description="Submit a Gaussian job through Slurm after authorization ticket validation.",
+            input_schema=object_schema(
+                {
+                    "backend": {"type": "string"},
+                    "target": {"type": "string"},
+                    "workdir": {"type": "string"},
+                    "input_file": {"type": "string"},
+                    "job_name": {"type": "string"},
+                    "module": {"type": "string"},
+                    "script_path": {"type": "string"},
+                    "authorization_ticket": {"type": "string"},
+                    "authorization_ticket_path": {"type": "string"},
+                    "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 7200},
+                },
+                required=["workdir", "input_file"],
+            ),
+            handler=remote_submit_gaussian_slurm,
+        ),
+        ToolSpec(
+            name="remote_submit_gaussian_pbs",
+            description="Submit a Gaussian job through PBS after authorization ticket validation.",
+            input_schema=object_schema(
+                {
+                    "backend": {"type": "string"},
+                    "target": {"type": "string"},
+                    "workdir": {"type": "string"},
+                    "input_file": {"type": "string"},
+                    "job_name": {"type": "string"},
+                    "module": {"type": "string"},
+                    "script_path": {"type": "string"},
+                    "authorization_ticket": {"type": "string"},
+                    "authorization_ticket_path": {"type": "string"},
+                    "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 7200},
+                },
+                required=["workdir", "input_file"],
+            ),
+            handler=remote_submit_gaussian_pbs,
+        ),
+        ToolSpec(
+            name="remote_gaussian_status",
+            description="Return scheduler status for Gaussian job IDs or job names.",
+            input_schema=object_schema(
+                {
+                    "target": {"type": "string"},
+                    "job_ids": {"type": "array", "items": {"type": "string"}},
+                    "job_name": {"type": "string"},
+                    "fixture_stdout": {"type": "string"},
+                    "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 300},
+                }
+            ),
+            handler=remote_gaussian_status,
+        ),
+        ToolSpec(
+            name="remote_gaussian_tail_log",
+            description="Tail a Gaussian log file locally or remotely.",
+            input_schema=object_schema(
+                {
+                    "backend": {"type": "string"},
+                    "target": {"type": "string"},
+                    "log_path": {"type": "string"},
+                    "lines": {"type": "integer", "minimum": 1, "maximum": 5000},
+                    "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 7200},
+                },
+                required=["log_path"],
+            ),
+            handler=remote_gaussian_tail_log,
+        ),
+        ToolSpec(
+            name="remote_cancel_own_gaussian_job",
+            description="Cancel an owned Gaussian scheduler job after authorization ticket validation.",
+            input_schema=object_schema(
+                {
+                    "target": {"type": "string"},
+                    "scheduler": {"type": "string"},
+                    "job_id": {"type": "string"},
+                    "authorization_ticket": {"type": "string"},
+                    "authorization_ticket_path": {"type": "string"},
+                    "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 300},
+                },
+                required=["job_id"],
+            ),
+            handler=remote_cancel_own_gaussian_job,
+        ),
+        ToolSpec(
+            name="remote_gaussian_cleanup_scratch",
+            description="Clean authorized Gaussian scratch paths after authorization ticket validation.",
+            input_schema=object_schema(
+                {
+                    "target": {"type": "string"},
+                    "scratch_path": {"type": "string"},
+                    "authorization_ticket": {"type": "string"},
+                    "authorization_ticket_path": {"type": "string"},
+                    "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 300},
+                },
+                required=["scratch_path"],
+            ),
+            handler=remote_gaussian_cleanup_scratch,
+        ),
+        ToolSpec(
+            name="remote_gaussian_module_probe",
+            description="Probe remote Gaussian module and utility availability without submitting a job.",
+            input_schema=object_schema(
+                {
+                    "target": {"type": "string"},
+                    "module": {"type": "string"},
+                    "utilities": {"type": "array", "items": {"type": "string"}},
+                    "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 300},
+                }
+            ),
+            handler=remote_gaussian_module_probe,
+        ),
+        ToolSpec(
+            name="remote_gaussian_scratch_check",
+            description="Check remote Gaussian scratch directory availability and free-space summary.",
+            input_schema=object_schema(
+                {
+                    "target": {"type": "string"},
+                    "scratch_path": {"type": "string"},
+                    "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 300},
+                }
+            ),
+            handler=remote_gaussian_scratch_check,
+        ),
     ]
 
 
@@ -1156,6 +1289,53 @@ def remote_transfer_tools() -> list[ToolSpec]:
                 required=["source_dir", "local_dir"],
             ),
             handler=transfer_collect_task_artifacts_with_hash,
+        ),
+        ToolSpec(
+            name="remote_stage_gaussian_bundle",
+            description="Stage a Gaussian input bundle to a local or remote workdir and write a manifest.",
+            input_schema=object_schema(
+                {
+                    "backend": {"type": "string"},
+                    "target": {"type": "string"},
+                    "local_bundle_dir": {"type": "string"},
+                    "remote_workdir": {"type": "string"},
+                    "manifest_path": {"type": "string"},
+                    "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 7200},
+                },
+                required=["local_bundle_dir", "remote_workdir"],
+            ),
+            handler=remote_stage_gaussian_bundle,
+        ),
+        ToolSpec(
+            name="remote_collect_gaussian_outputs",
+            description="Collect Gaussian log/checkpoint/fchk/cube outputs to a local directory.",
+            input_schema=object_schema(
+                {
+                    "backend": {"type": "string"},
+                    "target": {"type": "string"},
+                    "remote_workdir": {"type": "string"},
+                    "local_dir": {"type": "string"},
+                    "artifact_names": {"type": "array", "items": {"type": "string"}},
+                    "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 7200},
+                },
+                required=["remote_workdir", "local_dir"],
+            ),
+            handler=remote_collect_gaussian_outputs,
+        ),
+        ToolSpec(
+            name="remote_gaussian_hash_check",
+            description="Compute local or remote Gaussian artifact hashes for transfer verification.",
+            input_schema=object_schema(
+                {
+                    "backend": {"type": "string"},
+                    "target": {"type": "string"},
+                    "path": {"type": "string"},
+                    "algorithm": {"type": "string"},
+                    "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 7200},
+                },
+                required=["path"],
+            ),
+            handler=remote_gaussian_hash_check,
         ),
     ]
 
@@ -1696,6 +1876,340 @@ def remote_submit_short_smoke_job(arguments: JsonDict) -> JsonDict:
     )
 
 
+def remote_submit_gaussian_slurm(arguments: JsonDict) -> JsonDict:
+    return remote_submit_gaussian_job(arguments, scheduler="slurm")
+
+
+def remote_submit_gaussian_pbs(arguments: JsonDict) -> JsonDict:
+    return remote_submit_gaussian_job(arguments, scheduler="pbs")
+
+
+def remote_submit_gaussian_job(arguments: JsonDict, *, scheduler: str) -> JsonDict:
+    ticket = validate_gaussian_authorization(arguments, action=f"submit_{scheduler}")
+    if ticket.get("status") != "authorized":
+        return gaussian_remote_boundary(
+            {
+                "blockers": ["authorization_ticket_required"],
+                "authorization": ticket,
+                "scheduler": scheduler,
+                "side_effect_level": "P5_remote_scheduler_write",
+            },
+            status="BLOCK",
+            side_effect_level="P5_remote_scheduler_write",
+        )
+    backend = str(arguments.get("backend") or "remote").lower()
+    workdir = str(arguments["workdir"])
+    input_file = str(arguments["input_file"])
+    job_name = str(arguments.get("job_name") or Path(input_file).stem)
+    module = str(arguments.get("module") or "Gaussian/16.A03")
+    script_path = str(arguments.get("script_path") or ("gaussian.sbatch" if scheduler == "slurm" else "gaussian.pbs"))
+    if backend == "local":
+        work = Path(workdir).resolve()
+        if not (work / input_file).exists():
+            return gaussian_remote_boundary(
+                {"blockers": ["missing_input"], "input_file": str(work / input_file)},
+                status="BLOCK",
+                side_effect_level="P5_remote_scheduler_write",
+            )
+        script = work / script_path
+        script.write_text(
+            gaussian_scheduler_script(
+                scheduler=scheduler, job_name=job_name, module=module, input_file=input_file
+            ),
+            encoding="utf-8",
+        )
+        result = run_process(
+            command=["powershell", "-NoProfile", "-Command", "Write-Output 'Submitted batch job LOCAL-GAUSSIAN-SMOKE'"],
+            workdir=str(work),
+            timeout_seconds=int(arguments.get("timeout_seconds") or 60),
+            expected_outputs=[str(script)],
+            tool_id=f"local-gaussian-{scheduler}-submit",
+            env_id="local",
+            side_effect_level="P5_remote_scheduler_write",
+            qualification_boundary="authorized local Gaussian scheduler fixture submission",
+        )
+        return gaussian_remote_boundary(
+            {
+                "scheduler": scheduler,
+                "backend": backend,
+                "workdir": str(work),
+                "script_path": str(script),
+                "execution": result,
+                "authorization": ticket,
+            },
+            status="submitted" if result.get("status") == "completed" else "BLOCK",
+            scheduler_completed=False,
+            side_effect_level="P5_remote_scheduler_write",
+        )
+    remote_script = f"{workdir.rstrip('/')}/{script_path}"
+    submit_command = "sbatch" if scheduler == "slurm" else "qsub"
+    body = gaussian_scheduler_script(
+        scheduler=scheduler, job_name=job_name, module=module, input_file=input_file
+    )
+    command = "\n".join(
+        [
+            "set -e",
+            f"cd {quote_linux(workdir)}",
+            f"cat > {quote_linux(remote_script)} <<'EOF'",
+            body,
+            "EOF",
+            f"{submit_command} {quote_linux(remote_script)}",
+        ]
+    )
+    result = run_remote_process(
+        target=optional_string(arguments.get("target")),
+        remote_command="bash -lc " + quote_linux(command),
+        timeout_seconds=int(arguments.get("timeout_seconds") or 120),
+        expected_outputs=[],
+        tool_id=f"remote-gaussian-{scheduler}-submit",
+        side_effect_level="P5_remote_scheduler_write",
+    )
+    job_id_match = re.search(r"(?:Submitted batch job|^|\s)(\d+)", str(result.get("stdout") or ""))
+    return gaussian_remote_boundary(
+        {
+            "scheduler": scheduler,
+            "backend": backend,
+            "workdir": workdir,
+            "script_path": remote_script,
+            "job_id": job_id_match.group(1) if job_id_match else None,
+            "execution": result,
+            "authorization": ticket,
+        },
+        status="submitted" if result.get("status") == "completed" else "BLOCK",
+        scheduler_completed=False,
+        side_effect_level="P5_remote_scheduler_write",
+    )
+
+
+def remote_gaussian_status(arguments: JsonDict) -> JsonDict:
+    if arguments.get("fixture_stdout"):
+        rows = remote_cluster_handlers.parse_squeue_rows(str(arguments["fixture_stdout"]))
+        return gaussian_remote_boundary(
+            {"jobs": rows, "execution": {"status": "fixture"}},
+            status="ok",
+            scheduler_completed=None,
+            side_effect_level="P3_remote_probe",
+        )
+    job_ids = [str(job_id) for job_id in arguments.get("job_ids") or []]
+    if job_ids:
+        return remote_cluster_handlers.remote_job_detail(arguments)
+    job_name = optional_string(arguments.get("job_name"))
+    args = ["-h", "-o", "%i|%P|%j|%u|%T|%M|%D|%R|%Z"]
+    if job_name:
+        args.extend(["--name", job_name])
+    result = remote_scheduler(
+        {
+            "target": arguments.get("target"),
+            "scheduler_command": "squeue",
+            "args": args,
+            "timeout_seconds": arguments.get("timeout_seconds") or 120,
+        }
+    )
+    jobs = remote_cluster_handlers.parse_squeue_rows(str(result.get("stdout") or ""))
+    return gaussian_remote_boundary(
+        {"jobs": jobs, "execution": result},
+        status="ok" if result.get("status") == "completed" else "BLOCK",
+        scheduler_completed=None,
+        side_effect_level="P3_remote_probe",
+    )
+
+
+def remote_gaussian_tail_log(arguments: JsonDict) -> JsonDict:
+    backend = str(arguments.get("backend") or "remote").lower()
+    lines = int(arguments.get("lines") or 200)
+    log_path = str(arguments["log_path"])
+    if backend == "local":
+        path = Path(log_path).resolve()
+        if not path.exists():
+            return gaussian_remote_boundary(
+                {"blockers": ["missing_input"], "log_path": str(path)},
+                status="BLOCK",
+                side_effect_level="P0_readonly",
+            )
+        text_lines = path.read_text(encoding="utf-8", errors="replace").splitlines()[-lines:]
+        return gaussian_remote_boundary(
+            {"log_path": str(path), "lines": text_lines},
+            status="ok",
+            side_effect_level="P0_readonly",
+        )
+    result = remote_tail_file(arguments | {"path": log_path, "lines": lines})
+    return gaussian_remote_boundary(
+        {"log_path": log_path, "execution": result, "lines": str(result.get("stdout") or "").splitlines()},
+        status="ok" if result.get("status") == "completed" else "BLOCK",
+        side_effect_level="P3_remote_read",
+    )
+
+
+def remote_cancel_own_gaussian_job(arguments: JsonDict) -> JsonDict:
+    ticket = validate_gaussian_authorization(arguments, action="cancel")
+    if ticket.get("status") != "authorized":
+        return gaussian_remote_boundary(
+            {"blockers": ["authorization_ticket_required"], "authorization": ticket},
+            status="BLOCK",
+            side_effect_level="P5_remote_scheduler_write",
+        )
+    scheduler = str(arguments.get("scheduler") or "slurm").lower()
+    command = "scancel" if scheduler == "slurm" else "qdel"
+    result = remote_scheduler(
+        {
+            "target": arguments.get("target"),
+            "scheduler_command": command,
+            "args": [str(arguments["job_id"])],
+            "timeout_seconds": arguments.get("timeout_seconds") or 120,
+        }
+    )
+    return gaussian_remote_boundary(
+        {"scheduler": scheduler, "job_id": str(arguments["job_id"]), "execution": result, "authorization": ticket},
+        status="cancelled" if result.get("status") == "completed" else "BLOCK",
+        side_effect_level="P5_remote_scheduler_write",
+    )
+
+
+def remote_gaussian_cleanup_scratch(arguments: JsonDict) -> JsonDict:
+    ticket = validate_gaussian_authorization(arguments, action="cleanup_scratch")
+    scratch_path = str(arguments["scratch_path"])
+    if ticket.get("status") != "authorized":
+        return gaussian_remote_boundary(
+            {"blockers": ["authorization_ticket_required"], "scratch_path": scratch_path, "authorization": ticket},
+            status="BLOCK",
+            side_effect_level="P5_remote_file_delete",
+        )
+    if not scratch_path.startswith(("/tmp/", "/scratch/", "/home/")) or len(scratch_path) < 8:
+        return gaussian_remote_boundary(
+            {"blockers": ["unsafe_scratch_path"], "scratch_path": scratch_path},
+            status="BLOCK",
+            side_effect_level="P5_remote_file_delete",
+        )
+    command = f"test -d {quote_linux(scratch_path)} && rm -rf -- {quote_linux(scratch_path)}"
+    result = run_remote_process(
+        target=optional_string(arguments.get("target")),
+        remote_command="bash -lc " + quote_linux(command),
+        timeout_seconds=int(arguments.get("timeout_seconds") or 120),
+        expected_outputs=[],
+        tool_id="remote-gaussian-cleanup-scratch",
+        side_effect_level="P5_remote_file_delete",
+    )
+    return gaussian_remote_boundary(
+        {"scratch_path": scratch_path, "execution": result, "authorization": ticket},
+        status="ok" if result.get("status") == "completed" else "BLOCK",
+        side_effect_level="P5_remote_file_delete",
+    )
+
+
+def remote_gaussian_module_probe(arguments: JsonDict) -> JsonDict:
+    module = str(arguments.get("module") or "Gaussian/16.A03")
+    utilities = [str(item) for item in arguments.get("utilities") or ["g16", "formchk", "cubegen", "chkchk", "newzmat"]]
+    command = "\n".join(
+        [
+            f"module load {quote_linux(module)} >/dev/null 2>&1 || true",
+            "printf 'GAUSS_EXEDIR=%s\\n' \"$GAUSS_EXEDIR\"",
+            "for tool in " + " ".join(quote_linux(item) for item in utilities) + "; do command -v \"$tool\" || true; done",
+        ]
+    )
+    result = run_remote_process(
+        target=optional_string(arguments.get("target")),
+        remote_command="bash -lc " + quote_linux(command),
+        timeout_seconds=int(arguments.get("timeout_seconds") or 120),
+        expected_outputs=[],
+        tool_id="remote-gaussian-module-probe",
+        side_effect_level="P3_remote_probe",
+    )
+    return gaussian_remote_boundary(
+        {"module": module, "utilities": utilities, "execution": result},
+        status="ok" if result.get("status") == "completed" else "BLOCK",
+        side_effect_level="P3_remote_probe",
+    )
+
+
+def remote_gaussian_scratch_check(arguments: JsonDict) -> JsonDict:
+    scratch_path = str(arguments.get("scratch_path") or "$GAUSS_SCRDIR")
+    command = f"mkdir -p {quote_linux(scratch_path)} 2>/dev/null || true; df -h {quote_linux(scratch_path)}; test -w {quote_linux(scratch_path)}"
+    result = run_remote_process(
+        target=optional_string(arguments.get("target")),
+        remote_command="bash -lc " + quote_linux(command),
+        timeout_seconds=int(arguments.get("timeout_seconds") or 120),
+        expected_outputs=[],
+        tool_id="remote-gaussian-scratch-check",
+        side_effect_level="P3_remote_probe",
+    )
+    return gaussian_remote_boundary(
+        {"scratch_path": scratch_path, "execution": result},
+        status="ok" if result.get("status") == "completed" else "BLOCK",
+        side_effect_level="P3_remote_probe",
+    )
+
+
+def gaussian_scheduler_script(*, scheduler: str, job_name: str, module: str, input_file: str) -> str:
+    if scheduler == "slurm":
+        return "\n".join(
+            [
+                "#!/usr/bin/env bash",
+                f"#SBATCH -J {job_name}",
+                "#SBATCH -N 1",
+                "#SBATCH -n 1",
+                "#SBATCH -t 00:10:00",
+                "#SBATCH -o gaussian.%j.out",
+                "#SBATCH -e gaussian.%j.err",
+                "set -euo pipefail",
+                f"module load {module}",
+                f"g16 < {input_file} > {Path(input_file).stem}.log",
+                "",
+            ]
+        )
+    return "\n".join(
+        [
+            "#!/usr/bin/env bash",
+            f"#PBS -N {job_name}",
+            "#PBS -l nodes=1:ppn=1",
+            "#PBS -l walltime=00:10:00",
+            "set -euo pipefail",
+            "cd \"$PBS_O_WORKDIR\"",
+            f"module load {module}",
+            f"g16 < {input_file} > {Path(input_file).stem}.log",
+            "",
+        ]
+    )
+
+
+def validate_gaussian_authorization(arguments: JsonDict, *, action: str) -> JsonDict:
+    token = optional_string(arguments.get("authorization_ticket"))
+    ticket_path = optional_string(arguments.get("authorization_ticket_path"))
+    if token:
+        return {"status": "authorized", "mode": "inline", "action": action, "ticket": token}
+    if ticket_path:
+        path = Path(ticket_path).resolve()
+        if path.exists():
+            return {"status": "authorized", "mode": "file", "action": action, "ticket_path": str(path)}
+    return {"status": "missing", "action": action}
+
+
+def gaussian_remote_boundary(
+    payload: JsonDict,
+    *,
+    status: str,
+    scheduler_completed: bool | None = None,
+    side_effect_level: str,
+) -> JsonDict:
+    return {
+        "status": status,
+        "scheduler_completed": scheduler_completed,
+        "gaussian_normal_termination": None,
+        "scientific_gate_status": "unknown",
+        "publication_ready": False,
+        "can_promote_to_success": False,
+        "side_effect_level": side_effect_level,
+        "warnings": payload.pop("warnings", []),
+        "blockers": payload.pop("blockers", []),
+        "input_refs": payload.pop("input_refs", []),
+        "output_refs": payload.pop("output_refs", []),
+        "provenance": {
+            "tool_layer": "chem-remote-cluster/transfer",
+            "boundary": "remote Gaussian tool result only",
+        },
+        **payload,
+    }
+
+
 def remote_tail_scheduler_logs(arguments: JsonDict) -> JsonDict:
     backend = str(arguments.get("backend") or "remote").lower()
     log_path = str(arguments["log_path"])
@@ -2215,6 +2729,279 @@ def transfer_collect_task_artifacts_with_hash(arguments: JsonDict) -> JsonDict:
         "artifacts": artifacts,
         "collect_result": collected,
     }
+
+
+def remote_stage_gaussian_bundle(arguments: JsonDict) -> JsonDict:
+    backend = str(arguments.get("backend") or "remote").lower()
+    source = Path(str(arguments["local_bundle_dir"])).resolve()
+    remote_workdir = str(arguments["remote_workdir"])
+    manifest_path = Path(
+        str(arguments.get("manifest_path") or source / "gaussian_stage_manifest.json")
+    ).resolve()
+    if not source.exists():
+        return gaussian_remote_boundary(
+            {"blockers": ["missing_input"], "local_bundle_dir": str(source)},
+            status="BLOCK",
+            side_effect_level="P3_remote_file_write",
+        )
+    staged_names = [
+        item.name
+        for item in source.iterdir()
+        if item.is_file()
+        and item.suffix.lower()
+        in {".gjf", ".com", ".chk", ".fchk", ".wfn", ".wfx", ".txt", ".sh"}
+    ]
+    if not any(name.lower().endswith((".gjf", ".com")) for name in staged_names):
+        return gaussian_remote_boundary(
+            {"blockers": ["gaussian_input_missing"], "local_bundle_dir": str(source)},
+            status="BLOCK",
+            side_effect_level="P3_remote_file_write",
+        )
+    if backend == "local":
+        destination = Path(remote_workdir).resolve()
+        destination.mkdir(parents=True, exist_ok=True)
+        files = []
+        for name in staged_names:
+            src = source / name
+            dst = destination / name
+            shutil.copy2(src, dst)
+            files.append({"name": name, "path": str(dst), "sha256": file_sha256(dst)})
+        manifest = {
+            "backend": backend,
+            "source": str(source),
+            "remote_workdir": str(destination),
+            "files": files,
+        }
+        manifest_path.parent.mkdir(parents=True, exist_ok=True)
+        manifest_path.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+        return gaussian_remote_boundary(
+            {**manifest, "manifest_path": str(manifest_path), "output_refs": [str(manifest_path)]},
+            status="ok",
+            side_effect_level="P3_remote_file_write",
+        )
+    with tempfile.TemporaryDirectory(prefix="chem_compute_gaussian_stage_") as temp_dir:
+        archive_path = Path(temp_dir) / "gaussian_bundle.tgz"
+        with tarfile.open(archive_path, "w:gz") as archive:
+            for name in staged_names:
+                archive.add(source / name, arcname=name)
+        remote_archive = f"{remote_workdir.rstrip('/')}/gaussian_bundle.tgz"
+        mkdir_result = run_remote_process(
+            target=optional_string(arguments.get("target")),
+            remote_command="bash -lc " + quote_linux(f"mkdir -p {quote_linux(remote_workdir)}"),
+            timeout_seconds=int(arguments.get("timeout_seconds") or 120),
+            expected_outputs=[],
+            tool_id="remote-gaussian-stage-mkdir",
+            side_effect_level="P3_remote_file_write",
+        )
+        put_result = remote_transfer_put(
+            {
+                "target": arguments.get("target"),
+                "local_path": str(archive_path),
+                "remote_path": remote_archive,
+                "method": "scp",
+                "timeout_seconds": arguments.get("timeout_seconds") or 600,
+            }
+        )
+    unpack_result = run_remote_process(
+        target=optional_string(arguments.get("target")),
+        remote_command="bash -lc "
+        + quote_linux(
+            "\n".join(
+                [
+                    f"mkdir -p {quote_linux(remote_workdir)}",
+                    f"tar -xzf {quote_linux(remote_archive)} -C {quote_linux(remote_workdir)}",
+                ]
+            )
+        ),
+        timeout_seconds=int(arguments.get("timeout_seconds") or 120),
+        expected_outputs=[],
+        tool_id="remote-gaussian-stage-unpack",
+        side_effect_level="P3_remote_file_write",
+    )
+    manifest = {
+        "backend": backend,
+        "source": str(source),
+        "remote_workdir": remote_workdir,
+        "files": staged_names,
+        "mkdir_status": mkdir_result.get("status"),
+        "put_status": put_result.get("status"),
+        "unpack_status": unpack_result.get("status"),
+    }
+    manifest_path.parent.mkdir(parents=True, exist_ok=True)
+    manifest_path.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+    ok = (
+        mkdir_result.get("status") == "completed"
+        and put_result.get("status") == "completed"
+        and unpack_result.get("status") == "completed"
+    )
+    return gaussian_remote_boundary(
+        {
+            **manifest,
+            "manifest_path": str(manifest_path),
+            "mkdir_result": mkdir_result,
+            "put_result": put_result,
+            "unpack_result": unpack_result,
+            "output_refs": [str(manifest_path)],
+        },
+        status="ok" if ok else "BLOCK",
+        side_effect_level="P3_remote_file_write",
+    )
+
+
+def remote_collect_gaussian_outputs(arguments: JsonDict) -> JsonDict:
+    return collect_named_or_glob_artifacts(
+        arguments,
+        default_artifacts=[
+            "*.log",
+            "*.out",
+            "*.err",
+            "*.chk",
+            "*.fchk",
+            "*.cube",
+            "*.wfn",
+            "*.wfx",
+            "fort.*",
+        ],
+        manifest_name="gaussian_collect_manifest.json",
+    )
+
+
+def remote_gaussian_hash_check(arguments: JsonDict) -> JsonDict:
+    backend = str(arguments.get("backend") or "remote").lower()
+    result = remote_checksum(
+        {
+            "target": arguments.get("target"),
+            "location": "local" if backend == "local" else "remote",
+            "path": arguments["path"],
+            "algorithm": arguments.get("algorithm") or "sha256",
+            "timeout_seconds": arguments.get("timeout_seconds") or 120,
+        }
+    )
+    return gaussian_remote_boundary(
+        {"hash": result, "path": str(arguments["path"])},
+        status="ok" if result.get("status") in {"ok", "completed"} else "BLOCK",
+        side_effect_level="P0_readonly" if backend == "local" else "P3_remote_read",
+    )
+
+
+def collect_named_or_glob_artifacts(
+    arguments: JsonDict, *, default_artifacts: list[str], manifest_name: str
+) -> JsonDict:
+    backend = str(arguments.get("backend") or "remote").lower()
+    source_dir = str(arguments["remote_workdir"])
+    local_dir = Path(str(arguments["local_dir"])).resolve()
+    artifact_names = [str(name) for name in arguments.get("artifact_names") or default_artifacts]
+    local_dir.mkdir(parents=True, exist_ok=True)
+    if backend == "local":
+        source = Path(source_dir).resolve()
+        artifacts = []
+        for pattern in artifact_names:
+            matches = (
+                list(source.glob(pattern)) if any(ch in pattern for ch in "*?[]") else [source / pattern]
+            )
+            for src in matches:
+                dst = local_dir / src.name
+                if src.exists() and src.is_file():
+                    shutil.copy2(src, dst)
+                artifacts.append(
+                    {
+                        "name": src.name,
+                        "source": str(src),
+                        "path": str(dst),
+                        "exists": dst.exists(),
+                        "sha256": file_sha256(dst) if dst.exists() and dst.is_file() else None,
+                    }
+                )
+        manifest = {
+            "backend": backend,
+            "source_dir": str(source),
+            "local_dir": str(local_dir),
+            "artifacts": artifacts,
+        }
+        manifest_path = local_dir / manifest_name
+        manifest_path.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+        return gaussian_remote_boundary(
+            {**manifest, "manifest_path": str(manifest_path), "output_refs": [str(manifest_path)]},
+            status="ok",
+            side_effect_level="P2_local_file_write",
+        )
+    list_script = "\n".join(
+        [
+            "set -e",
+            f"cd {quote_linux(source_dir)}",
+            "shopt -s nullglob",
+            "for p in "
+            + " ".join(quote_linux(name) for name in artifact_names)
+            + "; do [ -f \"$p\" ] && printf '%s\\n' \"$p\"; done",
+        ]
+    )
+    list_result = run_remote_process(
+        target=optional_string(arguments.get("target")),
+        remote_command="bash -lc " + quote_linux(list_script),
+        timeout_seconds=int(arguments.get("timeout_seconds") or 120),
+        expected_outputs=[],
+        tool_id="remote-list-gaussian-artifacts",
+        side_effect_level="P3_remote_read",
+    )
+    existing = [
+        line.strip() for line in str(list_result.get("stdout") or "").splitlines() if line.strip()
+    ]
+    if not existing:
+        return gaussian_remote_boundary(
+            {"blockers": ["missing_outputs"], "list_result": list_result, "artifacts": []},
+            status="BLOCK",
+            side_effect_level="P3_remote_read",
+        )
+    archive = local_dir / "remote_gaussian_artifacts.tgz"
+    remote_archive = f"{source_dir.rstrip('/')}/chem_compute_gaussian_artifacts.tgz"
+    pack_result = remote_pack(
+        {
+            "target": arguments.get("target"),
+            "archive_path": remote_archive,
+            "paths": existing,
+            "workdir": source_dir,
+            "timeout_seconds": arguments.get("timeout_seconds") or 600,
+        }
+    )
+    get_result = remote_transfer_get(
+        {
+            "target": arguments.get("target"),
+            "remote_path": remote_archive,
+            "local_path": str(archive),
+            "method": "scp",
+            "timeout_seconds": arguments.get("timeout_seconds") or 600,
+        }
+    )
+    artifacts = []
+    if archive.exists():
+        with tarfile.open(archive, "r:gz") as handle:
+            safe_extract_tar(handle, local_dir)
+        for name in existing:
+            path = local_dir / Path(name).name
+            artifacts.append(
+                {
+                    "name": Path(name).name,
+                    "path": str(path),
+                    "exists": path.exists(),
+                    "sha256": file_sha256(path) if path.exists() and path.is_file() else None,
+                }
+            )
+    manifest = {
+        "backend": backend,
+        "source_dir": source_dir,
+        "local_dir": str(local_dir),
+        "artifacts": artifacts,
+        "list_result": list_result,
+        "pack_result": pack_result,
+        "get_result": get_result,
+    }
+    manifest_path = local_dir / manifest_name
+    manifest_path.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+    return gaussian_remote_boundary(
+        {**manifest, "manifest_path": str(manifest_path), "output_refs": [str(manifest_path)]},
+        status="ok" if get_result.get("status") == "completed" else "BLOCK",
+        side_effect_level="P3_remote_read",
+    )
 
 
 def vaspkit_vtst_profile() -> JsonDict:
