@@ -497,6 +497,7 @@ def test_fifth_wave_mcp_servers_list_expected_tools() -> None:
             "gaussian_render_gjf",
             "gaussian_parse_log_summary",
             "gaussian_remote_version_smoke",
+            "gaussian_remote_slurm_smoke",
             "gaussian_render_input",
             "gaussian_render_link1",
             "gaussian_render_sp",
@@ -815,6 +816,25 @@ def test_gaussian_checkpoint_tools_block_when_required_files_or_commands_missing
         )
         assert payload["status"] == "BLOCK"
         assert "missing_input" in payload["blockers"]
+        assert payload["can_promote_to_success"] is False
+    finally:
+        process.kill()
+
+
+def test_gaussian_remote_slurm_smoke_requires_authorization_ticket() -> None:
+    process = start_mcp_server("gaussian")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "gaussian_remote_slurm_smoke",
+            {"target": "default", "node": "cn7", "partition": "compute", "timeout_seconds": 30},
+        )
+
+        assert payload["status"] == "BLOCK"
+        assert "authorization_ticket_required" in payload["blockers"]
+        assert payload["side_effect_level"] == "P5_remote_scheduler_write"
+        assert payload["scheduler_completed"] is False
         assert payload["can_promote_to_success"] is False
     finally:
         process.kill()

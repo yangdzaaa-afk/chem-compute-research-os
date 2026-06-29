@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 import re
 import sys
+import time
 from pathlib import Path
 
 from chem_mcp_shared import (
@@ -150,6 +151,27 @@ def tools() -> list[ToolSpec]:
                 }
             ),
             handler=gaussian_remote_version_smoke,
+        ),
+        ToolSpec(
+            name="gaussian_remote_slurm_smoke",
+            description="Submit a minimal Gaussian smoke through Slurm on an explicit compute node; never runs g16 on the login node.",
+            input_schema=object_schema(
+                {
+                    "target": {"type": "string"},
+                    "module": {"type": "string"},
+                    "executable": {"type": "string"},
+                    "partition": {"type": "string"},
+                    "node": {"type": "string"},
+                    "workdir": {"type": "string"},
+                    "job_name": {"type": "string"},
+                    "authorization_ticket": {"type": "string"},
+                    "authorization_ticket_path": {"type": "string"},
+                    "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 600},
+                    "poll_seconds": {"type": "integer", "minimum": 1, "maximum": 300},
+                },
+                required=["node"],
+            ),
+            handler=gaussian_remote_slurm_smoke,
         ),
     ]
     specs.extend(
@@ -529,6 +551,130 @@ def gaussian_remote_version_smoke(arguments: JsonDict) -> JsonDict:
         scientific_gate_status="not_evaluated",
         side_effect_level="P3_remote_probe",
     )
+
+
+def gaussian_remote_slurm_smoke(arguments: JsonDict) -> JsonDict:
+    authorization = validate_gaussian_smoke_authorization(arguments)
+    if authorization.get("status") != "authorized":
+        return toolkit.boundary_payload(
+            {
+                "blockers": ["authorization_ticket_required"],
+                "authorization": authorization,
+                "policy": "Gaussian execution smoke must run through Slurm on an explicit compute node.",
+            },
+            status="BLOCK",
+            scheduler_completed=False,
+            scientific_gate_status="not_evaluated",
+            side_effect_level="P5_remote_scheduler_write",
+        )
+    target = optional_string(arguments.get("target")) or "yzw-cluster"
+    module = optional_string(arguments.get("module")) or "Gaussian/16.A03"
+    executable = optional_string(arguments.get("executable")) or "g16"
+    node = str(arguments["node"]).strip()
+    partition = optional_string(arguments.get("partition")) or "compute"
+    job_name = optional_string(arguments.get("job_name")) or "g16_mcp_smoke"
+    timeout_seconds = int(arguments.get("timeout_seconds") or 180)
+    poll_seconds = int(arguments.get("poll_seconds") or min(120, timeout_seconds))
+    workdir = optional_string(arguments.get("workdir")) or (
+        f"/home/$USER/chem_compute_gaussian_slurm_smoke_{int(time.time())}"
+    )
+    script = "\n".join(
+        [
+            "set -euo pipefail",
+            f"workdir={quote_linux(workdir)}",
+            'workdir="${workdir/#\\$HOME/$HOME}"',
+            'workdir="${workdir/#\\~/$HOME}"',
+            'workdir="${workdir//\\$USER/$USER}"',
+            'mkdir -p "$workdir"',
+            'cd "$workdir"',
+            "cat > smoke.gjf <<'GJF'",
+            "%chk=smoke.chk",
+            "#p hf/sto-3g sp",
+            "",
+            "Chem Compute Gaussian Slurm smoke",
+            "",
+            "0 1",
+            "H 0.0 0.0 0.0",
+            "H 0.0 0.0 0.74",
+            "",
+            "GJF",
+            "cat > gaussian_mcp_smoke.sbatch <<'SBATCH'",
+            "#!/usr/bin/env bash",
+            f"#SBATCH -J {job_name}",
+            f"#SBATCH -p {partition}",
+            f"#SBATCH -w {node}",
+            "#SBATCH -N 1",
+            "#SBATCH -n 1",
+            "#SBATCH -t 00:03:00",
+            "#SBATCH -o smoke.%j.out",
+            "#SBATCH -e smoke.%j.err",
+            "set -euo pipefail",
+            "hostname",
+            f"module load {module} >/dev/null 2>&1 || true",
+            "echo GAUSS_EXEDIR=$GAUSS_EXEDIR",
+            "echo g16root=$g16root",
+            "test -w /tmp && echo TMP_WRITE=ok || echo TMP_WRITE=fail",
+            f"{executable} < smoke.gjf > smoke.log",
+            "SBATCH",
+            "jid=$(sbatch --parsable gaussian_mcp_smoke.sbatch)",
+            'echo "JOB_ID=$jid"',
+            f"deadline=$((SECONDS + {poll_seconds}))",
+            'while [ "$SECONDS" -lt "$deadline" ]; do',
+            '  state=$(squeue -h -j "$jid" -o "%T" || true)',
+            '  [ -z "$state" ] && break',
+            '  echo "STATE=$state"',
+            "  sleep 2",
+            "done",
+            'sacct -j "$jid" --format=JobID,JobName,State,ExitCode,NodeList -P 2>/dev/null || true',
+            'echo "WORKDIR=$workdir"',
+            "tail -80 smoke.log 2>/dev/null || true",
+        ]
+    )
+    result = run_remote_process(
+        target=target,
+        remote_command="bash -lc " + quote_linux(script),
+        timeout_seconds=timeout_seconds,
+        tool_id="gaussian-slurm-smoke",
+        side_effect_level="P5_remote_scheduler_write",
+    )
+    stdout = str(result.get("stdout") or "")
+    normal = "normal termination of gaussian" in stdout.lower()
+    job_id_match = re.search(r"JOB_ID=(\d+)", stdout)
+    workdir_match = re.search(r"WORKDIR=(.+)", stdout)
+    status = "ok" if result.get("status") == "completed" and normal else "BLOCK"
+    blockers = [] if status == "ok" else ["gaussian_slurm_smoke_failed"]
+    return toolkit.boundary_payload(
+        {
+            "target": target,
+            "node": node,
+            "partition": partition,
+            "job_id": job_id_match.group(1) if job_id_match else None,
+            "workdir": workdir_match.group(1).strip() if workdir_match else workdir,
+            "execution": result,
+            "authorization": authorization,
+            "blockers": blockers,
+            "policy": "Gaussian execution was submitted through Slurm to a compute node.",
+        },
+        status=status,
+        scheduler_completed=normal,
+        gaussian_normal_termination=normal,
+        scientific_gate_status="not_evaluated",
+        side_effect_level="P5_remote_scheduler_write",
+    )
+
+
+def validate_gaussian_smoke_authorization(arguments: JsonDict) -> JsonDict:
+    token = optional_string(arguments.get("authorization_ticket"))
+    if token:
+        return {"status": "authorized", "mode": "inline", "ticket": token}
+    ticket_path = optional_string(arguments.get("authorization_ticket_path"))
+    if ticket_path and Path(ticket_path).resolve().exists():
+        return {
+            "status": "authorized",
+            "mode": "file",
+            "ticket_path": str(Path(ticket_path).resolve()),
+        }
+    return {"status": "missing"}
 
 
 def gaussian_check_chk(arguments: JsonDict) -> JsonDict:
