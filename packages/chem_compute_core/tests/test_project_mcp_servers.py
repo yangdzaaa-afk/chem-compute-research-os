@@ -286,6 +286,7 @@ def test_second_wave_mcp_servers_list_expected_tools() -> None:
             "remote_tail_scheduler_logs",
             "remote_submit_gaussian_slurm",
             "remote_submit_gaussian_pbs",
+            "remote_submit_canonical_gaussian_task",
             "remote_gaussian_status",
             "remote_gaussian_tail_log",
             "remote_cancel_own_gaussian_job",
@@ -864,6 +865,76 @@ def test_remote_gaussian_submit_requires_authorization_ticket(tmp_path: Path) ->
         assert "authorization_ticket_required" in payload["blockers"]
         assert payload["side_effect_level"] == "P5_remote_scheduler_write"
         assert payload["can_promote_to_success"] is False
+    finally:
+        process.kill()
+
+
+def test_remote_canonical_gaussian_submit_selects_authorized_node_and_writes_provenance(
+    tmp_path: Path,
+) -> None:
+    workdir = tmp_path / "campaign" / "h2_sp"
+    workdir.mkdir(parents=True)
+    (workdir / "h2.gjf").write_text(
+        "#p hf/sto-3g sp\n\nh2\n\n0 1\nH 0 0 0\nH 0 0 0.74\n\n",
+        encoding="utf-8",
+    )
+    process = start_mcp_server("remote-cluster")
+    try:
+        initialize_mcp(process)
+        blocked = call_mcp_tool(
+            process,
+            "remote_submit_canonical_gaussian_task",
+            {
+                "backend": "local",
+                "workdir": str(workdir),
+                "logical_task_id": "h2_sp",
+                "task_family": "sp",
+                "authorized_nodes": ["cn7", "cn9"],
+                "fixture_sinfo_stdout": "cn7|idle|52|0/0/52/52|\ncn9|mixed|64|32/0/32/64|\n",
+            },
+            1,
+        )
+        assert blocked["status"] == "BLOCK"
+        assert blocked["blockers"] == ["authorization_ticket_required"]
+        assert blocked["preflight"]["status"] == "PASS"
+
+        payload = call_mcp_tool(
+            process,
+            "remote_submit_canonical_gaussian_task",
+            {
+                "backend": "local",
+                "workdir": str(workdir),
+                "input_file": "h2.gjf",
+                "logical_task_id": "h2_sp",
+                "task_family": "sp",
+                "authorization_ticket": "TEST-GAUSSIAN-SUBMIT",
+                "authorized_nodes": ["cn7", "cn9"],
+                "fixture_sinfo_stdout": "cn7|idle|52|0/0/52/52|\ncn9|mixed|64|32/0/32/64|\n",
+                "fixture_squeue_stdout": "40700|64cores|other|yangz|RUNNING|1:00|1|cn9|/tmp/other\n",
+                "fixture_sbatch_stdout": "Submitted batch job 40801\n",
+            },
+            2,
+        )
+
+        script = workdir / "chem_compute_gaussian_submit.sbatch"
+        provenance = workdir / "chem_compute_gaussian_provenance.json"
+        assert payload["status"] == "submitted"
+        assert payload["job_id"] == "40801"
+        assert payload["node"] == "cn7"
+        assert payload["partition"]
+        assert payload["preflight"]["status"] == "PASS"
+        assert "--nodelist=cn7" in payload["submission"]["command_preview"]
+        script_text = script.read_text(encoding="utf-8")
+        assert f"#SBATCH --chdir={workdir}" in script_text
+        assert "module load 'Gaussian/16.A03'" in script_text
+        assert "'g16' < 'h2.gjf' > 'h2.log'" in script_text
+        provenance_payload = json.loads(provenance.read_text(encoding="utf-8"))
+        assert provenance_payload["engine"] == "gaussian"
+        assert provenance_payload["logical_task_id"] == "h2_sp"
+        assert provenance_payload["job_id"] == "40801"
+        assert provenance_payload["node"] == "cn7"
+        assert provenance_payload["scheduler_completed"] is False
+        assert provenance_payload["publication_ready"] is False
     finally:
         process.kill()
 

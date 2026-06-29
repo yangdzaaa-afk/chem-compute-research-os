@@ -1069,6 +1069,37 @@ def remote_cluster_tools() -> list[ToolSpec]:
             handler=remote_submit_gaussian_pbs,
         ),
         ToolSpec(
+            name="remote_submit_canonical_gaussian_task",
+            description="Preflight one canonical Gaussian task, select an authorized Slurm node, write provenance, and submit it.",
+            input_schema=object_schema(
+                {
+                    "backend": {"type": "string"},
+                    "target": {"type": "string"},
+                    "workdir": {"type": "string"},
+                    "input_file": {"type": "string"},
+                    "logical_task_id": {"type": "string"},
+                    "task_family": {"type": "string"},
+                    "naming_policy": {"type": "string"},
+                    "authorization_ticket": {"type": "string"},
+                    "authorization_ticket_path": {"type": "string"},
+                    "authorized_nodes": {"type": "array", "items": {"type": "string"}},
+                    "partition_candidates": {"type": "array", "items": {"type": "string"}},
+                    "resources": {"type": "object"},
+                    "module": {"type": "string"},
+                    "executable": {"type": "string"},
+                    "script_name": {"type": "string"},
+                    "provenance_name": {"type": "string"},
+                    "scratch_root": {"type": "string"},
+                    "fixture_sinfo_stdout": {"type": "string"},
+                    "fixture_squeue_stdout": {"type": "string"},
+                    "fixture_sbatch_stdout": {"type": "string"},
+                    "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 7200},
+                },
+                required=["workdir"],
+            ),
+            handler=remote_submit_canonical_gaussian_task,
+        ),
+        ToolSpec(
             name="remote_gaussian_status",
             description="Return scheduler status for Gaussian job IDs or job names.",
             input_schema=object_schema(
@@ -2022,6 +2053,209 @@ def remote_submit_gaussian_job(arguments: JsonDict, *, scheduler: str) -> JsonDi
     )
 
 
+def remote_submit_canonical_gaussian_task(arguments: JsonDict) -> JsonDict:
+    backend = str(arguments.get("backend") or "remote").lower()
+    target = normalize_remote_target(optional_string(arguments.get("target")))
+    raw_workdir = str(arguments["workdir"])
+    logical_task_id = optional_string(arguments.get("logical_task_id")) or path_basename(
+        raw_workdir
+    )
+    family = normalize_gaussian_task_family(optional_string(arguments.get("task_family")) or "sp")
+    script_name = (
+        optional_string(arguments.get("script_name")) or "chem_compute_gaussian_submit.sbatch"
+    )
+    provenance_name = (
+        optional_string(arguments.get("provenance_name")) or "chem_compute_gaussian_provenance.json"
+    )
+    authorization = validate_gaussian_authorization(arguments, action="submit_canonical_slurm")
+    preflight = build_gaussian_submit_preflight(
+        arguments,
+        backend=backend,
+        target=target,
+        workdir=raw_workdir,
+        logical_task_id=logical_task_id,
+        family=family,
+    )
+    node_strategy = select_gaussian_submit_node(
+        arguments, backend=backend, target=target, family=family
+    )
+    blockers: list[str] = []
+    if preflight["status"] != "PASS":
+        blockers.append("preflight_failed")
+    if node_strategy["status"] != "ok":
+        blockers.append("node_selection_failed")
+    if authorization.get("status") != "authorized":
+        blockers.append("authorization_ticket_required")
+    if blockers:
+        return gaussian_remote_boundary(
+            {
+                "backend": backend,
+                "target": target,
+                "workdir": raw_workdir,
+                "logical_task_id": logical_task_id,
+                "task_family": family,
+                "preflight": preflight,
+                "node_strategy": node_strategy,
+                "authorization": authorization,
+                "job_id": None,
+                "blockers": blockers,
+            },
+            status="BLOCK",
+            side_effect_level="P5_remote_scheduler_write",
+        )
+    input_file = str(preflight["input_file"])
+    module = optional_string(arguments.get("module")) or "Gaussian/16.A03"
+    executable = optional_string(arguments.get("executable")) or "g16"
+    runtime = build_gaussian_submit_runtime(arguments, node_strategy, family=family)
+    script_text = render_gaussian_slurm_script(
+        workdir=preflight["resolved_workdir"],
+        input_file=input_file,
+        log_file=gaussian_log_name(input_file),
+        job_name=logical_task_id,
+        partition=str(node_strategy["partition"]),
+        node=str(node_strategy["node"]),
+        runtime=runtime,
+        module=module,
+        executable=executable,
+        scratch_root=optional_string(arguments.get("scratch_root")) or "$HOME/gaussian_scratch",
+    )
+    submitted_at = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    provenance = build_gaussian_submit_provenance(
+        arguments,
+        logical_task_id=logical_task_id,
+        family=family,
+        input_file=input_file,
+        runtime=runtime,
+        node=str(node_strategy["node"]),
+        partition=str(node_strategy["partition"]),
+        submitted_at=submitted_at,
+        job_id=None,
+    )
+    if backend == "local":
+        workdir = Path(raw_workdir).resolve()
+        script_path = workdir / script_name
+        provenance_path = workdir / provenance_name
+        script_path.write_text(script_text, encoding="utf-8")
+        stdout = str(
+            arguments.get("fixture_sbatch_stdout") or "Submitted batch job LOCAL-G16-SMOKE"
+        )
+        job_id = parse_scheduler_submit_job_id(stdout) or "LOCAL-G16-SMOKE"
+        provenance["job_id"] = job_id
+        provenance_path.write_text(json.dumps(provenance, indent=2), encoding="utf-8")
+        return gaussian_remote_boundary(
+            {
+                "backend": backend,
+                "target": target,
+                "workdir": str(workdir),
+                "logical_task_id": logical_task_id,
+                "task_family": family,
+                "input_file": input_file,
+                "job_id": job_id,
+                "node": node_strategy["node"],
+                "partition": node_strategy["partition"],
+                "runtime": runtime,
+                "preflight": preflight,
+                "node_strategy": node_strategy,
+                "authorization": authorization,
+                "submission": {
+                    "script_path": str(script_path),
+                    "command_preview": build_gaussian_sbatch_command(
+                        workdir=str(workdir),
+                        script_path=str(script_path),
+                        node=str(node_strategy["node"]),
+                        partition=str(node_strategy["partition"]),
+                        runtime=runtime,
+                        job_name=logical_task_id,
+                    ),
+                    "execution": {
+                        "status": "completed",
+                        "stdout": stdout,
+                        "stderr": "",
+                        "tool_id": "local-gaussian-canonical-submit-fixture",
+                        "side_effect_level": "P5_remote_scheduler_write",
+                    },
+                },
+                "provenance": provenance,
+                "provenance_path": str(provenance_path),
+            },
+            status="submitted",
+            scheduler_completed=False,
+            side_effect_level="P5_remote_scheduler_write",
+        )
+    remote_script_path = f"{preflight['resolved_workdir'].rstrip('/')}/{script_name}"
+    remote_provenance_path = f"{preflight['resolved_workdir'].rstrip('/')}/{provenance_name}"
+    submit_command = build_gaussian_sbatch_command(
+        workdir=str(preflight["resolved_workdir"]),
+        script_path=remote_script_path,
+        node=str(node_strategy["node"]),
+        partition=str(node_strategy["partition"]),
+        runtime=runtime,
+        job_name=logical_task_id,
+    )
+    command = "\n".join(
+        [
+            "set -euo pipefail",
+            f"cd {quote_linux(str(preflight['resolved_workdir']))}",
+            f"cat > {quote_linux(remote_script_path)} <<'SBATCH'",
+            script_text,
+            "SBATCH",
+            f"cat > {quote_linux(remote_provenance_path)} <<'JSON'",
+            json.dumps(provenance, indent=2),
+            "JSON",
+            submit_command,
+        ]
+    )
+    result = run_remote_process(
+        target=target,
+        remote_command="bash -lc " + quote_linux(command),
+        timeout_seconds=int(arguments.get("timeout_seconds") or 120),
+        expected_outputs=[],
+        tool_id="remote-gaussian-canonical-submit",
+        side_effect_level="P5_remote_scheduler_write",
+    )
+    job_id = parse_scheduler_submit_job_id(str(result.get("stdout") or ""))
+    if job_id:
+        update_result = write_remote_gaussian_provenance_job_id(
+            target=target,
+            provenance_path=remote_provenance_path,
+            job_id=job_id,
+            timeout_seconds=int(arguments.get("timeout_seconds") or 120),
+        )
+    else:
+        update_result = {"status": "skipped", "reason": "job_id_missing"}
+    status = "submitted" if result.get("status") == "completed" and job_id else "BLOCK"
+    return gaussian_remote_boundary(
+        {
+            "backend": backend,
+            "target": target,
+            "workdir": str(preflight["resolved_workdir"]),
+            "requested_workdir": raw_workdir,
+            "logical_task_id": logical_task_id,
+            "task_family": family,
+            "input_file": input_file,
+            "job_id": job_id,
+            "node": node_strategy["node"],
+            "partition": node_strategy["partition"],
+            "runtime": runtime,
+            "preflight": preflight,
+            "node_strategy": node_strategy,
+            "authorization": authorization,
+            "submission": {
+                "script_path": remote_script_path,
+                "command_preview": submit_command,
+                "execution": result,
+            },
+            "provenance": provenance | {"job_id": job_id},
+            "provenance_path": remote_provenance_path,
+            "provenance_execution": update_result,
+            "blockers": [] if status == "submitted" else ["scheduler_submit_failed"],
+        },
+        status=status,
+        scheduler_completed=False,
+        side_effect_level="P5_remote_scheduler_write",
+    )
+
+
 def remote_gaussian_status(arguments: JsonDict) -> JsonDict:
     remote_cluster_handlers = get_remote_cluster_handlers()
     if arguments.get("fixture_stdout"):
@@ -2232,6 +2466,467 @@ def remote_gaussian_scratch_check(arguments: JsonDict) -> JsonDict:
         status="ok" if result.get("status") == "completed" else "BLOCK",
         side_effect_level="P3_remote_probe",
     )
+
+
+def build_gaussian_submit_preflight(
+    arguments: JsonDict,
+    *,
+    backend: str,
+    target: str,
+    workdir: str,
+    logical_task_id: str,
+    family: str,
+) -> JsonDict:
+    canonical = gaussian_canonical_directory_check(
+        workdir=workdir,
+        logical_task_id=logical_task_id,
+        naming_policy=optional_string(arguments.get("naming_policy")) or "auto",
+    )
+    if backend == "local":
+        local_workdir = Path(workdir).resolve()
+        input_file = optional_string(arguments.get("input_file")) or discover_local_gaussian_input(
+            local_workdir
+        )
+        blockers = []
+        if not local_workdir.exists():
+            blockers.append("workdir_missing")
+        if not input_file:
+            blockers.append("gaussian_input_missing")
+        elif (
+            not (local_workdir / input_file).is_file()
+            or (local_workdir / input_file).stat().st_size <= 0
+        ):
+            blockers.append("gaussian_input_empty_or_missing")
+        if canonical["status"] != "PASS":
+            blockers.append("canonical_directory_invalid")
+        return {
+            "status": "PASS" if not blockers else "BLOCK",
+            "backend": backend,
+            "workdir": str(local_workdir),
+            "resolved_workdir": str(local_workdir),
+            "input_file": input_file,
+            "task_family": family,
+            "canonical_directory": canonical,
+            "blockers": blockers,
+            "checks": ["workdir_exists", "input_file_exists", "canonical_directory"],
+        }
+    input_file = optional_string(arguments.get("input_file"))
+    if input_file:
+        probe_script = "\n".join(
+            [
+                f"workdir={quote_linux(workdir)}",
+                'workdir="${workdir/#\\$HOME/$HOME}"',
+                'workdir="${workdir/#\\~/$HOME}"',
+                'workdir="${workdir//\\$USER/$USER}"',
+                'printf "__WORKDIR__|%s\\n" "$workdir"',
+                f'test -d "$workdir" && test -s "$workdir/{input_file}"',
+            ]
+        )
+    else:
+        probe_script = "\n".join(
+            [
+                f"workdir={quote_linux(workdir)}",
+                'workdir="${workdir/#\\$HOME/$HOME}"',
+                'workdir="${workdir/#\\~/$HOME}"',
+                'workdir="${workdir//\\$USER/$USER}"',
+                'printf "__WORKDIR__|%s\\n" "$workdir"',
+                'test -d "$workdir"',
+                'find "$workdir" -maxdepth 1 -type f \\( -name "*.gjf" -o -name "*.com" \\) -printf "%f\\n" | sort | head -n 1',
+            ]
+        )
+    result = run_remote_process(
+        target=target,
+        remote_command="bash -lc " + quote_linux(probe_script),
+        timeout_seconds=int(arguments.get("timeout_seconds") or 120),
+        expected_outputs=[],
+        tool_id="remote-gaussian-canonical-preflight",
+        side_effect_level="P3_remote_read",
+    )
+    stdout = str(result.get("stdout") or "")
+    resolved = parse_marker(stdout, "__WORKDIR__") or workdir
+    discovered = input_file or first_gaussian_input_from_stdout(stdout)
+    blockers = []
+    if result.get("status") != "completed":
+        blockers.append("remote_input_probe_failed")
+    if not discovered:
+        blockers.append("gaussian_input_missing")
+    if canonical["status"] != "PASS":
+        blockers.append("canonical_directory_invalid")
+    return {
+        "status": "PASS" if not blockers else "BLOCK",
+        "backend": backend,
+        "target": target,
+        "workdir": workdir,
+        "resolved_workdir": resolved,
+        "input_file": discovered,
+        "task_family": family,
+        "canonical_directory": canonical,
+        "execution": result,
+        "blockers": blockers,
+        "checks": ["remote_workdir_exists", "input_file_exists", "canonical_directory"],
+    }
+
+
+def gaussian_canonical_directory_check(
+    *, workdir: str, logical_task_id: str, naming_policy: str
+) -> JsonDict:
+    actual = path_basename(workdir)
+    policy = naming_policy.lower().strip()
+    expected = gaussian_canonical_name(logical_task_id, policy)
+    if policy in {"preserve", "none"}:
+        expected = actual
+    if policy == "auto":
+        expected = gaussian_canonical_name(logical_task_id, infer_gaussian_naming_policy(actual))
+    is_canonical = actual == expected
+    return {
+        "status": "PASS" if is_canonical else "BLOCK",
+        "naming_policy": policy,
+        "actual_name": actual,
+        "expected_name": expected,
+        "is_canonical": is_canonical,
+        "findings": [] if is_canonical else ["gaussian_noncanonical_workdir_name"],
+    }
+
+
+def infer_gaussian_naming_policy(name: str) -> str:
+    if "_" in name and "-" not in name:
+        return "snake_case"
+    if "-" in name and "_" not in name:
+        return "kebab_case"
+    return "preserve"
+
+
+def gaussian_canonical_name(value: str, policy: str) -> str:
+    text = re.sub(r"[^A-Za-z0-9_-]+", "_", value.strip()).strip("_-")
+    if policy == "kebab_case":
+        return re.sub(r"[_-]+", "-", text).lower()
+    if policy == "snake_case":
+        return re.sub(r"[_-]+", "_", text).lower()
+    return text or value
+
+
+def discover_local_gaussian_input(workdir: Path) -> str | None:
+    if not workdir.exists():
+        return None
+    candidates = sorted(
+        [path.name for path in workdir.iterdir() if path.suffix.lower() in {".gjf", ".com"}]
+    )
+    return candidates[0] if candidates else None
+
+
+def first_gaussian_input_from_stdout(stdout: str) -> str | None:
+    for line in stdout.splitlines():
+        stripped = line.strip()
+        if stripped.lower().endswith((".gjf", ".com")):
+            return stripped
+    return None
+
+
+def parse_marker(stdout: str, marker: str) -> str | None:
+    prefix = marker + "|"
+    for line in stdout.splitlines():
+        if line.startswith(prefix):
+            return line.split("|", 1)[1].strip()
+    return None
+
+
+def select_gaussian_submit_node(
+    arguments: JsonDict, *, backend: str, target: str, family: str
+) -> JsonDict:
+    resource_policy = gaussian_submit_resource_policy(family)
+    authorized_nodes = [str(node) for node in arguments.get("authorized_nodes") or [] if str(node)]
+    if not authorized_nodes:
+        return {
+            "status": "blocked",
+            "blockers": ["authorized_nodes_required"],
+            "reason": "Gaussian submission requires an explicit authorized node whitelist",
+            "resource_policy": resource_policy,
+        }
+    node_rows, queue_rows, execution = collect_gaussian_scheduler_snapshot(
+        arguments, backend, target
+    )
+    authorized = set(authorized_nodes)
+    active_by_node: dict[str, int] = {}
+    for job in queue_rows:
+        state = str(job.get("state") or "").upper()
+        if state not in {"RUNNING", "PENDING", "CONFIGURING", "COMPLETING"}:
+            continue
+        for node in authorized:
+            if node in str(job.get("reason") or "") or node in str(job.get("workdir") or ""):
+                active_by_node[node] = active_by_node.get(node, 0) + 1
+    candidates = []
+    for row in node_rows:
+        node = str(row.get("node") or "")
+        if node not in authorized:
+            continue
+        state = str(row.get("state") or "").lower()
+        if any(blocked in state for blocked in ["down", "drain", "fail", "alloc"]):
+            continue
+        cpus = positive_int(row.get("cpus"), default=0)
+        state_score = 0 if "idle" in state else 1 if "mix" in state else 2
+        queue_penalty = active_by_node.get(node, 0)
+        cpu_shortfall = max(0, int(resource_policy["min_cpus"]) - cpus)
+        candidates.append(
+            {
+                "node": node,
+                "state": state,
+                "cpus": cpus,
+                "cpu_state": row.get("cpu_state"),
+                "active_jobs": queue_penalty,
+                "cpu_shortfall": cpu_shortfall,
+                "score": state_score * 10000 + queue_penalty * 1000 + cpu_shortfall * 500 - cpus,
+            }
+        )
+    if not candidates:
+        return {
+            "status": "blocked",
+            "blockers": ["no_authorized_idle_or_mixed_node"],
+            "authorized_nodes": authorized_nodes,
+            "nodes": node_rows,
+            "queue": queue_rows,
+            "execution": execution,
+            "resource_policy": resource_policy,
+        }
+    selected = sorted(candidates, key=lambda row: (row["score"], str(row["node"])))[0]
+    partition = select_gaussian_partition(arguments, selected, resource_policy)
+    return {
+        "status": "ok",
+        "node": selected["node"],
+        "partition": partition,
+        "authorized_nodes": authorized_nodes,
+        "candidates": candidates,
+        "resource_policy": resource_policy,
+        "execution": execution,
+        "reason": (
+            f"selected {selected['node']} because it is {selected['state']} within the "
+            f"authorized whitelist with {selected['active_jobs']} active queued jobs; "
+            f"{family} policy priority is {resource_policy['priority_class']}"
+        ),
+    }
+
+
+def collect_gaussian_scheduler_snapshot(
+    arguments: JsonDict, backend: str, target: str
+) -> tuple[list[JsonDict], list[JsonDict], JsonDict]:
+    handlers = get_remote_cluster_handlers()
+    if arguments.get("fixture_sinfo_stdout") is not None:
+        nodes = handlers.parse_sinfo_rows(str(arguments.get("fixture_sinfo_stdout") or ""))
+        jobs = handlers.parse_squeue_rows(str(arguments.get("fixture_squeue_stdout") or ""))
+        return nodes, jobs, {"status": "fixture"}
+    if backend != "remote":
+        return [], [], {"status": "missing_fixture"}
+    node_payload = handlers.remote_node_status({"target": target})
+    queue_payload = handlers.remote_slurm_queue({"target": target})
+    return (
+        list(node_payload.get("nodes") or []),
+        list(queue_payload.get("jobs") or []),
+        {"node_status": node_payload.get("execution"), "queue": queue_payload.get("execution")},
+    )
+
+
+def gaussian_submit_resource_policy(family: str) -> JsonDict:
+    policies: dict[str, JsonDict] = {
+        "sp": {"priority_class": "standard", "default_walltime": "04:00:00", "min_cpus": 16},
+        "opt": {"priority_class": "standard", "default_walltime": "12:00:00", "min_cpus": 32},
+        "freq": {"priority_class": "standard", "default_walltime": "08:00:00", "min_cpus": 32},
+        "opt_freq": {"priority_class": "expensive", "default_walltime": "24:00:00", "min_cpus": 32},
+        "ts": {"priority_class": "expensive", "default_walltime": "24:00:00", "min_cpus": 32},
+        "irc": {"priority_class": "expensive", "default_walltime": "24:00:00", "min_cpus": 32},
+        "scan": {"priority_class": "expensive", "default_walltime": "24:00:00", "min_cpus": 32},
+        "td_dft": {"priority_class": "standard", "default_walltime": "12:00:00", "min_cpus": 32},
+        "oniom": {"priority_class": "expensive", "default_walltime": "36:00:00", "min_cpus": 32},
+    }
+    policy = dict(policies.get(family, policies["opt"]))
+    policy["family"] = family
+    policy["partition_preferences"] = ["64cores", "52cores", "compute"]
+    return policy
+
+
+def normalize_gaussian_task_family(value: str) -> str:
+    normalized = value.strip().lower().replace("-", "_")
+    aliases = {"single_point": "sp", "optfreq": "opt_freq", "td-dft": "td_dft"}
+    return aliases.get(normalized, normalized)
+
+
+def select_gaussian_partition(arguments: JsonDict, selected: JsonDict, policy: JsonDict) -> str:
+    resources = dict(arguments.get("resources") or {})
+    if resources.get("partition"):
+        return str(resources["partition"])
+    candidates = [str(partition) for partition in arguments.get("partition_candidates") or []]
+    if candidates:
+        return candidates[0]
+    cpus = positive_int(selected.get("cpus"), default=0)
+    for partition in policy["partition_preferences"]:
+        if partition == "64cores" and cpus >= 64:
+            return partition
+        if partition == "52cores" and cpus >= 52:
+            return partition
+    return "compute"
+
+
+def build_gaussian_submit_runtime(
+    arguments: JsonDict, node_strategy: JsonDict, *, family: str
+) -> JsonDict:
+    resources = dict(arguments.get("resources") or {})
+    policy = gaussian_submit_resource_policy(family)
+    cpus = positive_int((node_strategy.get("candidates") or [{}])[0].get("cpus"), default=32)
+    return {
+        "nodes": positive_int(resources.get("nodes"), default=1),
+        "ntasks": positive_int(resources.get("ntasks") or resources.get("cores"), default=cpus),
+        "walltime": str(resources.get("walltime") or policy["default_walltime"]),
+        "memory": str(resources.get("memory") or ""),
+        "resource_policy": policy,
+    }
+
+
+def render_gaussian_slurm_script(
+    *,
+    workdir: str,
+    input_file: str,
+    log_file: str,
+    job_name: str,
+    partition: str,
+    node: str,
+    runtime: JsonDict,
+    module: str,
+    executable: str,
+    scratch_root: str,
+) -> str:
+    memory_line = [f"#SBATCH --mem={runtime['memory']}"] if runtime.get("memory") else []
+    return "\n".join(
+        [
+            "#!/usr/bin/env bash",
+            f"#SBATCH --job-name={job_name}",
+            f"#SBATCH --partition={partition}",
+            f"#SBATCH --nodes={runtime['nodes']}",
+            f"#SBATCH --ntasks={runtime['ntasks']}",
+            f"#SBATCH --nodelist={node}",
+            f"#SBATCH --chdir={workdir}",
+            f"#SBATCH --time={runtime['walltime']}",
+            *memory_line,
+            "#SBATCH --output=gaussian.%j.out",
+            "#SBATCH --error=gaussian.%j.err",
+            "set -euo pipefail",
+            f"cd {quote_linux(workdir)}",
+            f"test -s {quote_linux(input_file)}",
+            f"module load {quote_linux(module)}",
+            f"export GAUSS_SCRDIR={quote_linux(scratch_root)}/$USER/$SLURM_JOB_ID",
+            'mkdir -p "$GAUSS_SCRDIR"',
+            "trap 'rm -rf \"$GAUSS_SCRDIR\"' EXIT",
+            f"{quote_linux(executable)} < {quote_linux(input_file)} > {quote_linux(log_file)}",
+            "",
+        ]
+    )
+
+
+def build_gaussian_sbatch_command(
+    *,
+    workdir: str,
+    script_path: str,
+    node: str,
+    partition: str,
+    runtime: JsonDict,
+    job_name: str,
+) -> str:
+    return quote_linux_args(
+        [
+            "sbatch",
+            f"--chdir={workdir}",
+            f"--nodelist={node}",
+            "-p",
+            partition,
+            "-N",
+            str(runtime["nodes"]),
+            "-n",
+            str(runtime["ntasks"]),
+            "-J",
+            job_name,
+            script_path,
+        ]
+    )
+
+
+def build_gaussian_submit_provenance(
+    arguments: JsonDict,
+    *,
+    logical_task_id: str,
+    family: str,
+    input_file: str,
+    runtime: JsonDict,
+    node: str,
+    partition: str,
+    submitted_at: str,
+    job_id: str | None,
+) -> JsonDict:
+    return {
+        "engine": "gaussian",
+        "scheduler": "slurm",
+        "logical_task_id": logical_task_id,
+        "task_family": family,
+        "input_file": input_file,
+        "workdir": str(arguments["workdir"]),
+        "node": node,
+        "partition": partition,
+        "runtime": runtime,
+        "job_id": job_id,
+        "submitted_at": submitted_at,
+        "completed_at": None,
+        "scheduler_completed": False,
+        "gaussian_normal_termination": None,
+        "scientific_gate_status": "unknown",
+        "publication_ready": False,
+        "can_promote_to_success": False,
+    }
+
+
+def write_remote_gaussian_provenance_job_id(
+    *, target: str, provenance_path: str, job_id: str, timeout_seconds: int
+) -> JsonDict:
+    script = "\n".join(
+        [
+            f"path={quote_linux(provenance_path)}",
+            f"job_id={quote_linux(job_id)}",
+            'python3 - "$path" "$job_id" <<\'PY\'',
+            "import json, sys",
+            "path, job_id = sys.argv[1], sys.argv[2]",
+            "with open(path, encoding='utf-8') as handle:",
+            "    payload = json.load(handle)",
+            "payload['job_id'] = job_id",
+            "with open(path, 'w', encoding='utf-8') as handle:",
+            "    json.dump(payload, handle, indent=2)",
+            "PY",
+        ]
+    )
+    return run_remote_process(
+        target=target,
+        remote_command="bash -lc " + quote_linux(script),
+        timeout_seconds=timeout_seconds,
+        expected_outputs=[],
+        tool_id="remote-gaussian-provenance-update",
+        side_effect_level="P3_remote_file_write",
+    )
+
+
+def gaussian_log_name(input_file: str) -> str:
+    return re.sub(r"\.(gjf|com)$", ".log", input_file, flags=re.IGNORECASE)
+
+
+def parse_scheduler_submit_job_id(stdout: str) -> str | None:
+    match = re.search(r"(?:Submitted batch job|^|\s)(\d+)", stdout)
+    return match.group(1) if match else None
+
+
+def path_basename(path: str) -> str:
+    normalized = path.rstrip("/\\")
+    return re.split(r"[/\\]", normalized)[-1] if normalized else normalized
+
+
+def positive_int(value: object, *, default: int) -> int:
+    try:
+        parsed = int(value)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return default
+    return parsed if parsed > 0 else default
 
 
 def gaussian_scheduler_script(
