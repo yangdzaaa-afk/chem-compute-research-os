@@ -94,6 +94,7 @@ SERVER_MODULES = {
 REMOTE_PROFILE_ID = "yzw-cluster"
 REMOTE_DEFAULT_TARGET = os.environ.get("CHEM_REMOTE_YZW_SSH_TARGET", REMOTE_PROFILE_ID)
 REMOTE_TARGET_ALIASES = {"default": REMOTE_DEFAULT_TARGET, REMOTE_PROFILE_ID: REMOTE_DEFAULT_TARGET}
+REMOTE_PROJECT_ROOT = os.environ.get("CHEM_REMOTE_PROJECT_ROOT", "/home/gengzi/yzw")
 
 
 JsonDict = dict[str, Any]
@@ -967,6 +968,83 @@ def remote_cluster_tools() -> list[ToolSpec]:
                 required=["workdirs"],
             ),
             handler=remote_cluster_tool_handler("remote_vasp_progress"),
+        ),
+        ToolSpec(
+            name="remote_task_layout_profile",
+            description="Return the shared remote task layout policy plus engine-specific file roles for VASP, Gaussian, MD, and ML.",
+            input_schema=object_schema(
+                {
+                    "target": {"type": "string"},
+                    "engine": {"type": "string"},
+                    "remote_root": {"type": "string"},
+                }
+            ),
+            handler=remote_task_layout_profile,
+        ),
+        ToolSpec(
+            name="remote_task_path_plan",
+            description="Plan canonical remote project/task/run directories from the shared yzw layout and an engine-specific profile.",
+            input_schema=object_schema(
+                {
+                    "target": {"type": "string"},
+                    "engine": {"type": "string"},
+                    "remote_root": {"type": "string"},
+                    "project_id": {"type": "string"},
+                    "campaign_id": {"type": "string"},
+                    "logical_task_id": {"type": "string"},
+                    "stage_id": {"type": "string"},
+                    "run_id": {"type": "string"},
+                    "naming_policy": {"type": "string"},
+                },
+                required=["engine", "logical_task_id"],
+            ),
+            handler=remote_task_path_plan,
+        ),
+        ToolSpec(
+            name="remote_task_path_audit",
+            description="Audit whether a local or remote task directory follows the shared layout and engine-specific file-role policy.",
+            input_schema=object_schema(
+                {
+                    "backend": {"type": "string"},
+                    "target": {"type": "string"},
+                    "engine": {"type": "string"},
+                    "remote_root": {"type": "string"},
+                    "workdir": {"type": "string"},
+                    "project_id": {"type": "string"},
+                    "campaign_id": {"type": "string"},
+                    "logical_task_id": {"type": "string"},
+                    "stage_id": {"type": "string"},
+                    "run_id": {"type": "string"},
+                    "naming_policy": {"type": "string"},
+                    "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 300},
+                    "fixture_stdout": {"type": "string"},
+                },
+                required=["engine", "workdir"],
+            ),
+            handler=remote_task_path_audit,
+        ),
+        ToolSpec(
+            name="remote_task_materialize_dirs",
+            description="Create canonical remote/local task directories and a layout policy manifest after authorization.",
+            input_schema=object_schema(
+                {
+                    "backend": {"type": "string"},
+                    "target": {"type": "string"},
+                    "engine": {"type": "string"},
+                    "remote_root": {"type": "string"},
+                    "project_id": {"type": "string"},
+                    "campaign_id": {"type": "string"},
+                    "logical_task_id": {"type": "string"},
+                    "stage_id": {"type": "string"},
+                    "run_id": {"type": "string"},
+                    "naming_policy": {"type": "string"},
+                    "authorization_ticket": {"type": "string"},
+                    "authorization_ticket_path": {"type": "string"},
+                    "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 300},
+                },
+                required=["engine", "logical_task_id"],
+            ),
+            handler=remote_task_materialize_dirs,
         ),
         ToolSpec(
             name="remote_tail_file",
@@ -1921,6 +1999,385 @@ def remote_submit_short_smoke_job(arguments: JsonDict) -> JsonDict:
         tool_id="remote-short-smoke",
         side_effect_level="P3_remote_probe",
     )
+
+
+def remote_task_layout_profile(arguments: JsonDict) -> JsonDict:
+    engine = normalize_task_layout_engine(optional_string(arguments.get("engine")) or "all")
+    remote_root = optional_string(arguments.get("remote_root")) or REMOTE_PROJECT_ROOT
+    profiles = remote_task_engine_profiles()
+    selected = profiles if engine == "all" else {engine: profiles[engine]}
+    return {
+        "status": "ok",
+        "target": normalize_remote_target(optional_string(arguments.get("target"))),
+        "remote_root": remote_root,
+        "shared_layout": shared_remote_task_layout(remote_root),
+        "engine_profiles": selected,
+        "boundary": "layout policy only; does not create directories or validate scientific readiness",
+        "can_promote_to_success": False,
+    }
+
+
+def remote_task_path_plan(arguments: JsonDict) -> JsonDict:
+    engine = normalize_task_layout_engine(str(arguments["engine"]))
+    remote_root = optional_string(arguments.get("remote_root")) or REMOTE_PROJECT_ROOT
+    project_id = optional_string(arguments.get("project_id")) or "default_project"
+    campaign_id = optional_string(arguments.get("campaign_id")) or "default_campaign"
+    logical_task_id = str(arguments["logical_task_id"])
+    stage_id = optional_string(arguments.get("stage_id")) or normalize_layout_slug(logical_task_id)
+    run_id = optional_string(arguments.get("run_id")) or "run_current"
+    naming_policy = optional_string(arguments.get("naming_policy")) or "snake_case"
+    plan = build_remote_task_layout_plan(
+        engine=engine,
+        remote_root=remote_root,
+        project_id=project_id,
+        campaign_id=campaign_id,
+        logical_task_id=logical_task_id,
+        stage_id=stage_id,
+        run_id=run_id,
+        naming_policy=naming_policy,
+    )
+    return {"status": "ok", **plan}
+
+
+def remote_task_path_audit(arguments: JsonDict) -> JsonDict:
+    backend = str(arguments.get("backend") or "remote").lower()
+    plan_payload = remote_task_path_plan(arguments)
+    plan = plan_payload["plan"]
+    workdir = str(arguments["workdir"]).rstrip("/")
+    expected = str(plan["workdir"]).rstrip("/")
+    findings = []
+    if workdir != expected:
+        findings.append(
+            {
+                "code": "layout.workdir_mismatch",
+                "severity": "WARN",
+                "expected": expected,
+                "actual": workdir,
+            }
+        )
+    if backend == "local":
+        inventory = local_layout_inventory(Path(workdir), plan["required_directories"])
+        execution = {"status": "local"}
+    else:
+        inventory, execution = remote_layout_inventory(
+            arguments, workdir, plan["required_directories"]
+        )
+    for item in inventory:
+        if item["role"] in plan["required_directories"] and not item["exists"]:
+            findings.append(
+                {
+                    "code": "layout.required_directory_missing",
+                    "severity": "BLOCK",
+                    "role": item["role"],
+                    "path": item["path"],
+                }
+            )
+    status = "PASS" if not any(item["severity"] == "BLOCK" for item in findings) else "BLOCK"
+    return {
+        "status": status,
+        "backend": backend,
+        "target": normalize_remote_target(optional_string(arguments.get("target"))),
+        "engine": plan["engine"],
+        "workdir": workdir,
+        "expected_workdir": expected,
+        "plan": plan,
+        "inventory": inventory,
+        "findings": findings,
+        "execution": execution,
+        "boundary": "layout and file-role audit only; engine-specific scientific checks stay in engine MCPs",
+        "can_promote_to_success": False,
+    }
+
+
+def remote_task_materialize_dirs(arguments: JsonDict) -> JsonDict:
+    ticket = validate_gaussian_authorization(arguments, action="materialize_remote_task_layout")
+    if ticket.get("status") != "authorized":
+        return {
+            "status": "BLOCK",
+            "blockers": ["authorization_ticket_required"],
+            "authorization": ticket,
+            "side_effect_level": "P3_remote_file_write",
+            "can_promote_to_success": False,
+        }
+    backend = str(arguments.get("backend") or "remote").lower()
+    layout = remote_task_path_plan(arguments)
+    plan = layout["plan"]
+    manifest = build_remote_task_layout_manifest(layout, ticket)
+    if backend == "local":
+        for path in plan["directories"].values():
+            Path(str(path)).mkdir(parents=True, exist_ok=True)
+        manifest_path = Path(str(plan["directories"]["provenance"])) / "layout_policy.json"
+        manifest_path.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+        execution = {"status": "completed", "mode": "local"}
+    else:
+        target = normalize_remote_target(optional_string(arguments.get("target")))
+        mkdir_lines = [
+            f"mkdir -p {quote_linux(str(path))}" for path in plan["directories"].values()
+        ]
+        manifest_path = f"{str(plan['directories']['provenance']).rstrip('/')}/layout_policy.json"
+        command = "\n".join(
+            [
+                "set -euo pipefail",
+                *mkdir_lines,
+                f"cat > {quote_linux(manifest_path)} <<'JSON'",
+                json.dumps(manifest, indent=2),
+                "JSON",
+            ]
+        )
+        execution = run_remote_process(
+            target=target,
+            remote_command="bash -lc " + quote_linux(command),
+            timeout_seconds=int(arguments.get("timeout_seconds") or 120),
+            expected_outputs=[],
+            tool_id="remote-task-layout-materialize",
+            side_effect_level="P3_remote_file_write",
+        )
+    return {
+        "status": "ok" if execution.get("status") == "completed" else "BLOCK",
+        "backend": backend,
+        "target": normalize_remote_target(optional_string(arguments.get("target"))),
+        "plan": layout,
+        "manifest": manifest,
+        "manifest_path": str(manifest_path),
+        "execution": execution,
+        "authorization": ticket,
+        "side_effect_level": "P3_remote_file_write",
+        "can_promote_to_success": False,
+    }
+
+
+def shared_remote_task_layout(remote_root: str) -> JsonDict:
+    return {
+        "remote_root": remote_root,
+        "observed_top_level": {
+            "admin": f"{remote_root.rstrip('/')}/00_admin",
+            "shared": f"{remote_root.rstrip('/')}/01_shared",
+            "vasp": f"{remote_root.rstrip('/')}/vasp",
+            "gaussian": f"{remote_root.rstrip('/')}/gaussian",
+            "md": f"{remote_root.rstrip('/')}/md",
+            "ml": f"{remote_root.rstrip('/')}/ml",
+        },
+        "identity_layers": [
+            "engine_root",
+            "projects",
+            "project_id",
+            "campaign_id",
+            "logical_task_id",
+            "stage_id",
+            "run_id",
+        ],
+        "required_run_directories": [
+            "input",
+            "submit",
+            "logs",
+            "output",
+            "provenance",
+            "scratch",
+            "artifacts",
+        ],
+    }
+
+
+def remote_task_engine_profiles() -> dict[str, JsonDict]:
+    return {
+        "vasp": {
+            "engine_root": "vasp",
+            "input_roles": ["INCAR", "POSCAR", "KPOINTS", "POTCAR"],
+            "output_roles": ["OUTCAR", "OSZICAR", "CONTCAR", "vasprun.xml", "vasp.err"],
+            "submit_roles": ["*.sbatch", "*.pbs", "*.vasp", "*.sh"],
+            "preferred_submit_tool": "submit_canonical_vasp_task",
+            "notes": "POTCAR is licensed material; provenance must record source and order.",
+        },
+        "gaussian": {
+            "engine_root": "gaussian",
+            "input_roles": ["*.gjf", "*.com", "*.chk", "*.fchk"],
+            "output_roles": ["*.log", "*.out", "*.chk", "*.fchk", "*.cube"],
+            "submit_roles": ["*.sbatch", "*.pbs", "*.sh"],
+            "preferred_submit_tool": "remote_submit_canonical_gaussian_task",
+            "notes": "Execution must go through scheduler compute nodes; login-node g16 execution is not an acceptance path.",
+        },
+        "md": {
+            "engine_root": "md",
+            "input_roles": ["topology", "coordinates", "mdp/in/control", "forcefield"],
+            "output_roles": ["trajectory", "energy", "log", "checkpoint", "final_structure"],
+            "submit_roles": ["*.sbatch", "*.pbs", "*.sh"],
+            "preferred_submit_tool": "md_engine_*_remote_smoke / future canonical MD submit",
+            "notes": "Engine-specific profiles differ for GROMACS, LAMMPS, OpenMM, and CP2K.",
+        },
+        "ml": {
+            "engine_root": "ml",
+            "input_roles": ["dataset", "features", "split_manifest", "training_config"],
+            "output_roles": ["checkpoint", "metrics", "predictions", "model_registry_record"],
+            "submit_roles": ["*.sbatch", "*.pbs", "*.sh"],
+            "preferred_submit_tool": "future canonical ML train submit",
+            "notes": "Dataset/model lineage must stay explicit; large artifacts should be collected by manifest.",
+        },
+    }
+
+
+def normalize_task_layout_engine(value: str) -> str:
+    engine = value.strip().lower().replace("-", "_")
+    aliases = {
+        "g16": "gaussian",
+        "gauss": "gaussian",
+        "lammps": "md",
+        "gromacs": "md",
+        "openmm": "md",
+        "cp2k": "md",
+        "machine_learning": "ml",
+        "ml_train": "ml",
+    }
+    engine = aliases.get(engine, engine)
+    if engine == "all":
+        return engine
+    profiles = remote_task_engine_profiles()
+    if engine not in profiles:
+        raise ValueError(f"unsupported layout engine: {value}")
+    return engine
+
+
+def build_remote_task_layout_plan(
+    *,
+    engine: str,
+    remote_root: str,
+    project_id: str,
+    campaign_id: str,
+    logical_task_id: str,
+    stage_id: str,
+    run_id: str,
+    naming_policy: str,
+) -> JsonDict:
+    profile = remote_task_engine_profiles()[engine]
+    engine_root = str(profile["engine_root"])
+    project_slug = normalize_layout_slug(project_id, policy=naming_policy)
+    campaign_slug = normalize_layout_slug(campaign_id, policy=naming_policy)
+    task_slug = normalize_layout_slug(logical_task_id, policy=naming_policy)
+    stage_slug = normalize_layout_slug(stage_id, policy=naming_policy)
+    run_slug = normalize_layout_slug(run_id, policy=naming_policy)
+    base = (
+        f"{remote_root.rstrip('/')}/{engine_root}/projects/"
+        f"{project_slug}/{campaign_slug}/{task_slug}/{stage_slug}/{run_slug}"
+    )
+    directories = {
+        role: f"{base}/{role}"
+        for role in ["input", "submit", "logs", "output", "provenance", "scratch", "artifacts"]
+    }
+    return {
+        "engine": engine,
+        "engine_profile": profile,
+        "remote_root": remote_root,
+        "naming_policy": naming_policy,
+        "project_id": project_id,
+        "campaign_id": campaign_id,
+        "logical_task_id": logical_task_id,
+        "stage_id": stage_id,
+        "run_id": run_id,
+        "slugs": {
+            "project": project_slug,
+            "campaign": campaign_slug,
+            "task": task_slug,
+            "stage": stage_slug,
+            "run": run_slug,
+        },
+        "plan": {
+            "workdir": base,
+            "engine_root": f"{remote_root.rstrip('/')}/{engine_root}",
+            "project_root": f"{remote_root.rstrip('/')}/{engine_root}/projects/{project_slug}",
+            "campaign_root": f"{remote_root.rstrip('/')}/{engine_root}/projects/{project_slug}/{campaign_slug}",
+            "task_root": f"{remote_root.rstrip('/')}/{engine_root}/projects/{project_slug}/{campaign_slug}/{task_slug}",
+            "stage_root": f"{remote_root.rstrip('/')}/{engine_root}/projects/{project_slug}/{campaign_slug}/{task_slug}/{stage_slug}",
+            "run_root": base,
+            "directories": directories,
+            "required_directories": list(directories),
+            "engine": engine,
+            "engine_profile": profile,
+        },
+        "boundary": "path plan only; does not create directories",
+        "can_promote_to_success": False,
+    }
+
+
+def normalize_layout_slug(value: str, *, policy: str = "snake_case") -> str:
+    text = re.sub(r"[^A-Za-z0-9_-]+", "_", str(value).strip()).strip("_-")
+    if not text:
+        return "default"
+    if policy == "kebab_case":
+        return re.sub(r"[_-]+", "-", text).lower()
+    if policy == "preserve":
+        return text
+    return re.sub(r"[_-]+", "_", text).lower()
+
+
+def local_layout_inventory(workdir: Path, roles: list[str]) -> list[JsonDict]:
+    return [
+        {
+            "role": role,
+            "path": str(workdir / role),
+            "exists": (workdir / role).is_dir(),
+            "type": "dir",
+        }
+        for role in roles
+    ]
+
+
+def remote_layout_inventory(
+    arguments: JsonDict, workdir: str, roles: list[str]
+) -> tuple[list[JsonDict], JsonDict]:
+    if arguments.get("fixture_stdout") is not None:
+        stdout = str(arguments.get("fixture_stdout") or "")
+        execution = {"status": "fixture"}
+    else:
+        script = "\n".join(
+            [
+                "set -e",
+                f"workdir={quote_linux(workdir)}",
+                "for role in " + " ".join(quote_linux(role) for role in roles) + "; do",
+                '  path="$workdir/$role"',
+                '  if [ -d "$path" ]; then printf "%s|dir|1|%s\\n" "$role" "$path"; else printf "%s|dir|0|%s\\n" "$role" "$path"; fi',
+                "done",
+            ]
+        )
+        execution = run_remote_process(
+            target=normalize_remote_target(optional_string(arguments.get("target"))),
+            remote_command="bash -lc " + quote_linux(script),
+            timeout_seconds=int(arguments.get("timeout_seconds") or 120),
+            expected_outputs=[],
+            tool_id="remote-task-layout-audit",
+            side_effect_level="P3_remote_read",
+        )
+        stdout = str(execution.get("stdout") or "")
+    inventory = []
+    for line in stdout.splitlines():
+        parts = line.split("|", 3)
+        if len(parts) != 4:
+            continue
+        role, kind, exists, path = parts
+        inventory.append({"role": role, "type": kind, "exists": exists == "1", "path": path})
+    return inventory, execution
+
+
+def build_remote_task_layout_manifest(plan: JsonDict, ticket: JsonDict) -> JsonDict:
+    return {
+        "schema_version": "chem_compute_remote_task_layout.v1",
+        "created_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        "engine": plan["engine"],
+        "remote_root": plan["remote_root"],
+        "workdir": plan["plan"]["workdir"],
+        "identity": {
+            "project_id": plan["project_id"],
+            "campaign_id": plan["campaign_id"],
+            "logical_task_id": plan["logical_task_id"],
+            "stage_id": plan["stage_id"],
+            "run_id": plan["run_id"],
+        },
+        "directories": plan["plan"]["directories"],
+        "engine_profile": plan["plan"]["engine_profile"],
+        "authorization": ticket,
+        "scheduler_completed": False,
+        "scientific_gate_status": "unknown",
+        "publication_ready": False,
+        "can_promote_to_success": False,
+    }
 
 
 def remote_submit_gaussian_slurm(arguments: JsonDict) -> JsonDict:

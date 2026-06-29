@@ -280,6 +280,10 @@ def test_second_wave_mcp_servers_list_expected_tools() -> None:
             "remote_job_detail",
             "remote_project_tree",
             "remote_vasp_progress",
+            "remote_task_layout_profile",
+            "remote_task_path_plan",
+            "remote_task_path_audit",
+            "remote_task_materialize_dirs",
             "remote_tail_file",
             "remote_stage_vasp_input_bundle",
             "remote_submit_short_smoke_job",
@@ -935,6 +939,110 @@ def test_remote_canonical_gaussian_submit_selects_authorized_node_and_writes_pro
         assert provenance_payload["node"] == "cn7"
         assert provenance_payload["scheduler_completed"] is False
         assert provenance_payload["publication_ready"] is False
+    finally:
+        process.kill()
+
+
+def test_remote_task_layout_policy_keeps_shared_shape_and_engine_differences(
+    tmp_path: Path,
+) -> None:
+    process = start_mcp_server("remote-cluster")
+    try:
+        initialize_mcp(process)
+        profile = call_mcp_tool(
+            process,
+            "remote_task_layout_profile",
+            {"remote_root": "/home/gengzi/yzw"},
+            1,
+        )
+        assert profile["status"] == "ok"
+        assert profile["shared_layout"]["observed_top_level"]["vasp"] == "/home/gengzi/yzw/vasp"
+        assert "POTCAR" in profile["engine_profiles"]["vasp"]["input_roles"]
+        assert "*.gjf" in profile["engine_profiles"]["gaussian"]["input_roles"]
+        assert "trajectory" in profile["engine_profiles"]["md"]["output_roles"]
+        assert "checkpoint" in profile["engine_profiles"]["ml"]["output_roles"]
+
+        planned = call_mcp_tool(
+            process,
+            "remote_task_path_plan",
+            {
+                "engine": "gaussian",
+                "remote_root": "/home/gengzi/yzw",
+                "project_id": "benzaldehyde rxn",
+                "campaign_id": "screen 01",
+                "logical_task_id": "h2 opt freq",
+                "stage_id": "opt freq",
+                "run_id": "run 001",
+            },
+            2,
+        )
+        assert planned["status"] == "ok"
+        assert planned["plan"]["workdir"] == (
+            "/home/gengzi/yzw/gaussian/projects/"
+            "benzaldehyde_rxn/screen_01/h2_opt_freq/opt_freq/run_001"
+        )
+        assert planned["plan"]["directories"]["input"].endswith("/input")
+
+        audit = call_mcp_tool(
+            process,
+            "remote_task_path_audit",
+            {
+                "backend": "remote",
+                "engine": "gaussian",
+                "remote_root": "/home/gengzi/yzw",
+                "project_id": "benzaldehyde rxn",
+                "campaign_id": "screen 01",
+                "logical_task_id": "h2 opt freq",
+                "stage_id": "opt freq",
+                "run_id": "run 001",
+                "workdir": planned["plan"]["workdir"],
+                "fixture_stdout": "input|dir|1|/x/input\nsubmit|dir|0|/x/submit\n",
+            },
+            3,
+        )
+        assert audit["status"] == "BLOCK"
+        assert any(
+            item["code"] == "layout.required_directory_missing" for item in audit["findings"]
+        )
+
+        local_root = tmp_path / "remote_root"
+        blocked = call_mcp_tool(
+            process,
+            "remote_task_materialize_dirs",
+            {
+                "backend": "local",
+                "engine": "vasp",
+                "remote_root": str(local_root),
+                "logical_task_id": "static h2",
+            },
+            4,
+        )
+        assert blocked["status"] == "BLOCK"
+        assert blocked["blockers"] == ["authorization_ticket_required"]
+
+        materialized = call_mcp_tool(
+            process,
+            "remote_task_materialize_dirs",
+            {
+                "backend": "local",
+                "engine": "vasp",
+                "remote_root": str(local_root),
+                "project_id": "project a",
+                "campaign_id": "campaign a",
+                "logical_task_id": "static h2",
+                "stage_id": "static",
+                "run_id": "run 001",
+                "authorization_ticket": "TEST-LAYOUT",
+            },
+            5,
+        )
+        assert materialized["status"] == "ok"
+        manifest_path = Path(materialized["manifest_path"])
+        assert manifest_path.exists()
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        assert manifest["engine"] == "vasp"
+        assert manifest["publication_ready"] is False
+        assert (Path(materialized["plan"]["plan"]["directories"]["input"])).is_dir()
     finally:
         process.kill()
 
