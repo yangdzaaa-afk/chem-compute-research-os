@@ -170,7 +170,7 @@ def remote_vasp_progress(arguments: JsonDict) -> JsonDict:
         "status": "ok" if execution.get("status") in {"fixture", "completed"} else "failed",
         "backend": backend,
         "target": optional_string(arguments.get("target")) or REMOTE_DEFAULT_TARGET,
-        "tasks": parse_remote_vasp_progress(stdout),
+        "tasks": ensure_vasp_progress_task_coverage(workdirs, parse_remote_vasp_progress(stdout)),
         "execution": execution,
         "boundary": "bounded VASP progress snapshot only",
         "can_promote_to_success": False,
@@ -336,6 +336,19 @@ def parse_find_rows(stdout: str, root: str) -> list[JsonDict]:
 
 def local_vasp_progress(workdir: Path, *, lines: int) -> JsonDict:
     workdir = workdir.resolve()
+    if not workdir.exists():
+        return {
+            "status": "missing",
+            "workdir": str(workdir),
+            "files": {},
+            "outcar_tail": "",
+            "oszicar_tail": "",
+            "vasp_err_tail": "",
+            "error": {
+                "failure_class": "workdir_missing",
+                "message": "requested VASP workdir does not exist",
+            },
+        }
     files = {}
     tails: dict[str, str] = {}
     for name in ["OUTCAR", "OSZICAR", "vasp.err", "CONTCAR", "vasprun.xml"]:
@@ -350,6 +363,7 @@ def local_vasp_progress(workdir: Path, *, lines: int) -> JsonDict:
                 path.read_text(encoding="utf-8", errors="replace").splitlines()[-lines:]
             )
     return {
+        "status": "ok",
         "workdir": str(workdir),
         "files": files,
         "outcar_tail": tails.get("OUTCAR", ""),
@@ -423,3 +437,29 @@ def parse_remote_vasp_progress(stdout: str) -> list[JsonDict]:
     if current is not None:
         tasks.append(current)
     return tasks
+
+
+def ensure_vasp_progress_task_coverage(
+    requested_workdirs: list[str], parsed_tasks: list[JsonDict]
+) -> list[JsonDict]:
+    by_workdir = {str(task.get("workdir")): task for task in parsed_tasks}
+    covered = []
+    for workdir in requested_workdirs:
+        task = by_workdir.get(str(workdir))
+        if task is None:
+            task = {
+                "status": "missing",
+                "workdir": str(workdir),
+                "files": {},
+                "outcar_tail": "",
+                "oszicar_tail": "",
+                "vasp_err_tail": "",
+                "error": {
+                    "failure_class": "remote_progress_missing_row",
+                    "message": "remote progress command did not return a row for this workdir",
+                },
+            }
+        else:
+            task.setdefault("status", "ok")
+        covered.append(task)
+    return covered

@@ -487,6 +487,92 @@ def tools() -> list[ToolSpec]:
             handler=classify_vasp_campaign,
         ),
         ToolSpec(
+            name="classify_vasp_campaign_dag",
+            description="Classify a VASP campaign as a multi-stage workflow DAG such as relax->static->DOS/Bader/phonon/NEB.",
+            input_schema=object_schema(
+                {
+                    "manifest_path": {"type": "string"},
+                    "project_root": {"type": "string"},
+                    "task_dirs": {"type": "array", "items": {"type": "string"}},
+                    "stage_rules": {"type": "array", "items": {"type": "object"}},
+                    "finish_policy": {"type": "object"},
+                    "backend": {"type": "string"},
+                    "target": {"type": "string"},
+                    "remote_fixture_mode": {"type": "string"},
+                    "remote_max_file_bytes": {"type": "integer"},
+                    "fixture_squeue_stdout": {"type": "string"},
+                    "include_scheduler_state": {"type": "boolean"},
+                    "scheduler_timeout_seconds": {"type": "integer"},
+                },
+            ),
+            handler=classify_vasp_campaign_dag,
+        ),
+        ToolSpec(
+            name="diagnose_vasp_stage_failure",
+            description="Classify one VASP stage failure and return severity, auto-recovery eligibility, recommended action, human review flag, and evidence.",
+            input_schema=object_schema(
+                {
+                    "workdir": {"type": "string"},
+                    "task_family": {"type": "string"},
+                    "backend": {"type": "string"},
+                    "target": {"type": "string"},
+                    "remote_fixture_mode": {"type": "string"},
+                    "remote_max_file_bytes": {"type": "integer"},
+                },
+                required=["workdir"],
+            ),
+            handler=diagnose_vasp_stage_failure,
+        ),
+        ToolSpec(
+            name="monitor_vasp_campaign_readonly",
+            description="Read-only VASP campaign monitor that merges queue, nodes, task classification, stage DAG, failures, and warnings.",
+            input_schema=object_schema(
+                {
+                    "manifest_path": {"type": "string"},
+                    "project_root": {"type": "string"},
+                    "task_dirs": {"type": "array", "items": {"type": "string"}},
+                    "stage_rules": {"type": "array", "items": {"type": "object"}},
+                    "finish_policy": {"type": "object"},
+                    "backend": {"type": "string"},
+                    "target": {"type": "string"},
+                    "remote_fixture_mode": {"type": "string"},
+                    "remote_max_file_bytes": {"type": "integer"},
+                    "fixture_squeue_stdout": {"type": "string"},
+                    "fixture_sinfo_stdout": {"type": "string"},
+                    "include_scheduler_state": {"type": "boolean"},
+                    "scheduler_timeout_seconds": {"type": "integer"},
+                },
+            ),
+            handler=monitor_vasp_campaign_readonly,
+        ),
+        ToolSpec(
+            name="preflight_vasp_submission_strategy",
+            description="Read-only submission preflight that explains can_submit, blockers, warnings, selected node/partition, script edits, and evidence.",
+            input_schema=object_schema(
+                {
+                    "workdir": {"type": "string"},
+                    "backend": {"type": "string"},
+                    "target": {"type": "string"},
+                    "campaign_root": {"type": "string"},
+                    "logical_task_id": {"type": "string"},
+                    "task_family": {"type": "string"},
+                    "parent_workdir": {"type": "string"},
+                    "parent_accepted": {"type": "boolean"},
+                    "dependencies": {"type": "array", "items": {"type": "object"}},
+                    "naming_policy": {"type": "string"},
+                    "authorized_nodes": {"type": "array", "items": {"type": "string"}},
+                    "partition_candidates": {"type": "array", "items": {"type": "string"}},
+                    "resources": {"type": "object"},
+                    "fixture_sinfo_stdout": {"type": "string"},
+                    "fixture_squeue_stdout": {"type": "string"},
+                    "remote_fixture_mode": {"type": "string"},
+                    "remote_max_file_bytes": {"type": "integer"},
+                },
+                required=["workdir"],
+            ),
+            handler=preflight_vasp_submission_strategy,
+        ),
+        ToolSpec(
             name="prepare_vasp_restart",
             description="Prepare or dry-run a VASP continuation/restart from CONTCAR/POSCAR, stderr class, INCAR overrides, and scheduler target.",
             input_schema=object_schema(
@@ -1567,6 +1653,210 @@ def classify_vasp_campaign_local(arguments: JsonDict) -> JsonDict:
     }
 
 
+def classify_vasp_campaign_dag(arguments: JsonDict) -> JsonDict:
+    campaign = classify_vasp_campaign(arguments)
+    stage_rules = normalize_vasp_stage_rules(arguments.get("stage_rules"))
+    finish_policy = dict(arguments.get("finish_policy") or {})
+    tasks = []
+    summary = empty_vasp_stage_summary()
+    for task in campaign.get("tasks", []):
+        main_workdir = str(task.get("source_workdir") or task.get("workdir") or "")
+        main_stage = build_vasp_stage_record(
+            stage="relax",
+            workdir=main_workdir,
+            task_family=str(task.get("task_family") or "relax"),
+            state=str(task.get("state") or "unknown"),
+            parent_stage=None,
+            task_payload=task,
+            finish_policy=finish_policy,
+        )
+        stages = [main_stage]
+        for rule in stage_rules:
+            stage_workdir = join_remote_or_local_path(main_workdir, str(rule["path"]))
+            stage_payload = classify_vasp_stage_path(
+                stage_workdir,
+                task_family=str(rule["task_family"]),
+                finish_policy=finish_policy,
+                scheduler_jobs=list(campaign.get("scheduler_jobs") or []),
+            )
+            stages.append(
+                build_vasp_stage_record(
+                    stage=str(rule["stage"]),
+                    workdir=stage_workdir,
+                    task_family=str(rule["task_family"]),
+                    state=str(stage_payload["state"]),
+                    parent_stage=optional_string(rule.get("parent_stage")) or "relax",
+                    task_payload=stage_payload,
+                    finish_policy=finish_policy,
+                )
+            )
+        for stage in stages:
+            summary[stage["state"]] = summary.get(stage["state"], 0) + 1
+        tasks.append(
+            {
+                "name": task.get("name"),
+                "workdir": main_workdir,
+                "task_family": task.get("task_family"),
+                "state": task.get("state"),
+                "stages": stages,
+            }
+        )
+    return {
+        "status": "ok",
+        "backend": campaign.get("backend", "local"),
+        "target": campaign.get("target"),
+        "project_root": campaign.get("project_root") or campaign.get("source_project_root"),
+        "manifest_path": campaign.get("manifest_path") or campaign.get("source_manifest_path"),
+        "stage_rules": stage_rules,
+        "summary": summary,
+        "tasks": tasks,
+        "scheduler_jobs": campaign.get("scheduler_jobs", []),
+        "can_promote_to_success": False,
+    }
+
+
+def normalize_vasp_stage_rules(raw_rules: object) -> list[JsonDict]:
+    if isinstance(raw_rules, list) and raw_rules:
+        rules = []
+        for raw in raw_rules:
+            if not isinstance(raw, dict):
+                continue
+            stage = str(raw.get("stage") or raw.get("name") or "").strip()
+            if not stage:
+                continue
+            rules.append(
+                {
+                    "stage": stage,
+                    "path": str(raw.get("path") or stage),
+                    "task_family": normalize_task_family(str(raw.get("task_family") or stage)),
+                    "parent_stage": optional_string(raw.get("parent_stage")),
+                }
+            )
+        return rules
+    return [
+        {"stage": "static", "path": "static", "task_family": "static", "parent_stage": "relax"},
+        {"stage": "dos", "path": "dos", "task_family": "dos_band", "parent_stage": "static"},
+        {"stage": "bader", "path": "bader", "task_family": "charge_post", "parent_stage": "static"},
+        {"stage": "phonon", "path": "phonon", "task_family": "phonon", "parent_stage": "relax"},
+    ]
+
+
+def empty_vasp_stage_summary() -> JsonDict:
+    return {
+        state: 0
+        for state in [
+            "missing",
+            "ready",
+            "running",
+            "pending",
+            "finished",
+            "continuable",
+            "failed",
+            "blocked",
+        ]
+    }
+
+
+def classify_vasp_stage_path(
+    workdir: str,
+    *,
+    task_family: str,
+    finish_policy: JsonDict,
+    scheduler_jobs: list[JsonDict],
+) -> JsonDict:
+    match = matching_scheduler_job({"workdir": workdir, "source_workdir": workdir}, scheduler_jobs)
+    scheduler_state = None
+    if match:
+        state = str(match.get("state") or "").upper()
+        if state in {"RUNNING", "R"}:
+            scheduler_state = "running"
+        elif state in {"PENDING", "PD", "CONFIGURING", "COMPLETING"}:
+            scheduler_state = "pending"
+    if is_absolute_remote_path(workdir):
+        return {
+            "workdir": workdir,
+            "task_family": task_family,
+            "state": scheduler_state or "missing",
+            "files": {},
+            "scheduler_job": match,
+            "scheduler_state": scheduler_state,
+        }
+    path = Path(workdir)
+    if not path.exists():
+        return {
+            "workdir": workdir,
+            "task_family": task_family,
+            "state": scheduler_state or "missing",
+            "files": {},
+            "scheduler_job": match,
+            "scheduler_state": scheduler_state,
+        }
+    task = classify_vasp_task_dir(path, finish_policy)
+    task["task_family"] = task_family
+    fatal_failure = fatal_vasp_stage_failure(path)
+    if fatal_failure["failure_family"] not in {"unknown", "none"}:
+        task["state"] = "blocked" if fatal_failure["severity"] == "BLOCK" else "failed"
+    elif scheduler_state:
+        task["state"] = scheduler_state
+    if task["state"] == "not_started" and vasp_stage_inputs_ready(path, task_family):
+        task["state"] = "ready"
+    task["scheduler_job"] = match
+    task["scheduler_state"] = scheduler_state
+    return task
+
+
+def vasp_stage_inputs_ready(workdir: Path, task_family: str) -> bool:
+    if not all((workdir / name).exists() for name in ["INCAR", "POSCAR", "POTCAR", "KPOINTS"]):
+        return False
+    return vasp_family_result(workdir, task_family, "preflight")["status"] == "ok"
+
+
+def build_vasp_stage_record(
+    *,
+    stage: str,
+    workdir: str,
+    task_family: str,
+    state: str,
+    parent_stage: str | None,
+    task_payload: JsonDict,
+    finish_policy: JsonDict,
+) -> JsonDict:
+    normalized_state = "failed" if state == "failed" else state
+    failure = None
+    if normalized_state in {"blocked", "failed"}:
+        failure = (
+            fatal_vasp_stage_failure(Path(workdir))
+            if not is_absolute_remote_path(workdir)
+            else {"failure_family": "unknown"}
+        )
+    next_action = next_vasp_stage_action(normalized_state)
+    return {
+        "stage": stage,
+        "workdir": workdir,
+        "task_family": normalize_task_family(task_family),
+        "state": normalized_state,
+        "parent_stage": parent_stage,
+        "next_action": next_action,
+        "failure": failure,
+        "metrics": task_payload.get("metrics", {}),
+        "scheduler_state": task_payload.get("scheduler_state"),
+        "finish_policy": finish_policy,
+    }
+
+
+def next_vasp_stage_action(state: str) -> str:
+    return {
+        "missing": "create_inputs",
+        "ready": "submit",
+        "running": "monitor",
+        "pending": "monitor_queue",
+        "finished": "advance_downstream",
+        "continuable": "prepare_restart",
+        "failed": "diagnose_failure",
+        "blocked": "manual_or_recovery_review",
+    }.get(state, "review")
+
+
 def classify_vasp_campaign_remote(arguments: JsonDict) -> JsonDict:
     import tempfile
 
@@ -1928,6 +2218,248 @@ def classify_vasp_task_state_from_file_info(
             return "not_started"
         return "running_pending"
     return "not_started"
+
+
+def diagnose_vasp_stage_failure(arguments: JsonDict) -> JsonDict:
+    backend = resolve_vasp_backend(arguments)
+    workdir = str(arguments["workdir"])
+    if is_remote_backend(backend):
+        target = normalize_remote_target(optional_string(arguments.get("target")))
+        snapshot = snapshot_remote_single_vasp_workdir(
+            source_workdir=workdir,
+            target=target,
+            fixture_mode=optional_string(arguments.get("remote_fixture_mode")),
+            max_file_bytes=int(arguments.get("remote_max_file_bytes") or 2_000_000),
+            prefix="chem_compute_vasp_failure_",
+        )
+        result = diagnose_vasp_stage_failure(
+            {**arguments, "backend": "local", "workdir": str(snapshot["local_workdir"])}
+        )
+        result["backend"] = "remote"
+        result["target"] = target
+        result["source_workdir"] = workdir
+        result["snapshot_workdir"] = str(snapshot["local_workdir"])
+        return result
+    path = Path(workdir).resolve()
+    failure = fatal_vasp_stage_failure(path)
+    advice = vasp_recovery_advice(path)
+    evidence = vasp_failure_evidence(path, failure)
+    return {
+        "status": "ok",
+        "backend": "local",
+        "workdir": str(path),
+        "task_family": normalize_task_family(
+            str(arguments.get("task_family") or infer_campaign_task_family(path, {}))
+        ),
+        "failure_family": failure["failure_family"],
+        "severity": failure["severity"],
+        "auto_recoverable": failure["auto_recoverable"],
+        "recommended_action": failure["recommended_action"],
+        "required_human_review": failure["required_human_review"],
+        "evidence": evidence,
+        "recovery_advice": advice,
+        "can_promote_to_success": False,
+    }
+
+
+def fatal_vasp_stage_failure(workdir: Path) -> JsonDict:
+    stderr_text = (
+        read_bounded(workdir / "vasp.err", 200_000) if (workdir / "vasp.err").exists() else ""
+    )
+    outcar_text = read_bounded(workdir / "OUTCAR", 400_000) if (workdir / "OUTCAR").exists() else ""
+    lower = f"{stderr_text}\n{outcar_text}".lower()
+    contcar_ok = (workdir / "CONTCAR").exists() and (workdir / "CONTCAR").stat().st_size > 0
+    if "out of memory" in lower or "oom" in lower or "oom-kill" in lower:
+        return {
+            "failure_family": "resource_oom",
+            "severity": "BLOCK",
+            "auto_recoverable": contcar_ok,
+            "recommended_action": "increase_memory_or_reduce_parallelism_then_continue",
+            "required_human_review": not contcar_ok,
+        }
+    if "zbrent" in lower:
+        return {
+            "failure_family": "runtime_zbrent",
+            "severity": "BLOCK",
+            "auto_recoverable": False,
+            "recommended_action": "inspect_geometry_reduce_potim_or_change_optimizer",
+            "required_human_review": True,
+        }
+    if "nelm" in lower or detect_nelm_reached(outcar_text):
+        return {
+            "failure_family": "electronic_nonconvergence",
+            "severity": "REVIEW",
+            "auto_recoverable": contcar_ok,
+            "recommended_action": "increase_nelm_review_algo_mixing_then_continue",
+            "required_human_review": False,
+        }
+    if "no incar" in lower or "no poscar" in lower or "no potcar" in lower:
+        return {
+            "failure_family": "missing_input",
+            "severity": "BLOCK",
+            "auto_recoverable": False,
+            "recommended_action": "restore_required_inputs_before_submit",
+            "required_human_review": False,
+        }
+    if "segmentation fault" in lower or "mpi" in lower:
+        return {
+            "failure_family": "runtime_mpi_or_crash",
+            "severity": "BLOCK",
+            "auto_recoverable": contcar_ok,
+            "recommended_action": "review_parallel_layout_binary_and_restart_artifacts",
+            "required_human_review": True,
+        }
+    return {
+        "failure_family": "none" if not lower.strip() else "unknown",
+        "severity": "PASS" if not lower.strip() else "REVIEW",
+        "auto_recoverable": False,
+        "recommended_action": "no_failure_detected"
+        if not lower.strip()
+        else "inspect_outputs_manually",
+        "required_human_review": bool(lower.strip()),
+    }
+
+
+def vasp_failure_evidence(workdir: Path, failure: JsonDict) -> list[JsonDict]:
+    evidence = []
+    for name in ["vasp.err", "OUTCAR", "OSZICAR", "CONTCAR"]:
+        path = workdir / name
+        if path.exists():
+            evidence.append(
+                {
+                    "path": str(path),
+                    "exists": True,
+                    "size": path.stat().st_size if path.is_file() else None,
+                    "role": "primary_failure_log" if name == "vasp.err" else "supporting_artifact",
+                }
+            )
+    if not evidence:
+        evidence.append({"path": str(workdir), "exists": workdir.exists(), "role": "workdir"})
+    evidence[0]["failure_family"] = failure["failure_family"]
+    return evidence
+
+
+def monitor_vasp_campaign_readonly(arguments: JsonDict) -> JsonDict:
+    target = normalize_remote_target(optional_string(arguments.get("target")))
+    from servers import remote_cluster
+
+    queue = remote_cluster.remote_slurm_queue(
+        {
+            "target": target,
+            "fixture_stdout": arguments.get("fixture_squeue_stdout"),
+            "project_filter": optional_string(arguments.get("project_root")) or "",
+        }
+    )
+    nodes = remote_cluster.remote_node_status(
+        {"target": target, "fixture_stdout": arguments.get("fixture_sinfo_stdout")}
+    )
+    dag = classify_vasp_campaign_dag({**arguments, "include_scheduler_state": True})
+    failures = collect_vasp_campaign_failures(dag)
+    idle_nodes = [
+        str(node.get("node"))
+        for node in nodes.get("nodes", [])
+        if "idle" in str(node.get("state") or "").lower()
+    ]
+    return {
+        "status": "ok",
+        "backend": arguments.get("backend") or "remote",
+        "target": target,
+        "side_effect_level": "P3_remote_read",
+        "queue": {"status": queue.get("status"), "jobs": queue.get("jobs", [])},
+        "nodes": {"status": nodes.get("status"), "nodes": nodes.get("nodes", [])},
+        "idle_nodes": idle_nodes,
+        "campaign_classification": dag,
+        "stage_dag": dag,
+        "recent_failures": failures,
+        "mcp_warnings": monitor_vasp_warnings(queue, nodes, dag),
+        "can_promote_to_success": False,
+    }
+
+
+def collect_vasp_campaign_failures(dag: JsonDict) -> list[JsonDict]:
+    failures = []
+    for task in dag.get("tasks", []):
+        for stage in task.get("stages", []):
+            failure = stage.get("failure")
+            if not failure or failure.get("failure_family") in {None, "none", "unknown"}:
+                continue
+            failures.append(
+                {
+                    "task": task.get("name"),
+                    "stage": stage.get("stage"),
+                    "workdir": stage.get("workdir"),
+                    **failure,
+                }
+            )
+    return failures
+
+
+def monitor_vasp_warnings(queue: JsonDict, nodes: JsonDict, dag: JsonDict) -> list[str]:
+    warnings = []
+    if queue.get("status") not in {"ok", None}:
+        warnings.append("queue_probe_failed")
+    if nodes.get("status") not in {"ok", None}:
+        warnings.append("node_probe_failed")
+    if not dag.get("tasks"):
+        warnings.append("campaign_has_no_tasks")
+    return warnings
+
+
+def preflight_vasp_submission_strategy(arguments: JsonDict) -> JsonDict:
+    backend = resolve_vasp_backend(arguments)
+    remote_backend = is_remote_backend(backend)
+    workdir_raw = str(arguments["workdir"])
+    local_workdir = None if remote_backend else Path(workdir_raw).resolve()
+    metadata = read_vasp_metadata(local_workdir, None) if local_workdir else {}
+    family = normalize_task_family(
+        str(arguments.get("task_family") or metadata.get("task_family") or "relax")
+    )
+    logical_task_id = (
+        optional_string(arguments.get("logical_task_id"))
+        or optional_string(metadata.get("logical_task_id"))
+        or path_name(workdir_raw)
+    )
+    preflight = build_vasp_submit_preflight(
+        arguments,
+        backend=backend,
+        workdir=workdir_raw,
+        local_workdir=local_workdir,
+        family=family,
+        logical_task_id=str(logical_task_id),
+    )
+    target = (
+        normalize_remote_target(optional_string(arguments.get("target")))
+        if remote_backend
+        else None
+    )
+    node_strategy = select_vasp_submit_node(
+        arguments, backend=backend, target=target, family=family
+    )
+    blocking_reasons = []
+    if preflight["status"] != "PASS":
+        blocking_reasons.extend(preflight.get("blockers", []))
+    if node_strategy["status"] != "ok":
+        blocking_reasons.extend(node_strategy.get("blockers", []))
+    return {
+        "status": "ok",
+        "backend": backend,
+        "workdir": path_display(workdir_raw, local_workdir),
+        "task_family": family,
+        "can_submit": not blocking_reasons,
+        "blocking_reasons": blocking_reasons,
+        "warnings": preflight.get("input_set", {}).get("warnings", []),
+        "selected_node": node_strategy.get("node"),
+        "selected_partition": node_strategy.get("partition"),
+        "node_strategy": node_strategy,
+        "script_edits_needed": ["write_or_update_slurm_script", "write_provenance"],
+        "validation_evidence": {
+            "input_set": preflight.get("input_set"),
+            "dependency_dag": preflight.get("dependency_dag"),
+            "family_check": preflight.get("family_check"),
+            "canonical_directory": preflight.get("canonical_directory"),
+        },
+        "can_promote_to_success": False,
+    }
 
 
 def resolve_campaign_task_dirs(arguments: JsonDict) -> list[Path]:

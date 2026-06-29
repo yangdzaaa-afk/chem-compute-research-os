@@ -398,6 +398,10 @@ def test_third_wave_mcp_servers_list_expected_tools() -> None:
             "vasp_canonical_directory_check",
             "vasp_compute_task_audit",
             "classify_vasp_campaign",
+            "classify_vasp_campaign_dag",
+            "diagnose_vasp_stage_failure",
+            "monitor_vasp_campaign_readonly",
+            "preflight_vasp_submission_strategy",
             "prepare_vasp_restart",
             "generate_potcar_default",
             "submit_canonical_vasp_task",
@@ -2232,6 +2236,194 @@ def test_vasp_campaign_classifier_summarizes_task_states(tmp_path: Path) -> None
         assert payload["summary"]["blocked"] == 1
         assert payload["summary"]["not_started"] == 1
         assert payload["tasks"][0]["metrics"]["energy_toten_ev"] == -1.0
+    finally:
+        process.kill()
+
+
+def test_vasp_campaign_dag_classifies_derived_stages(tmp_path: Path) -> None:
+    root = tmp_path / "campaign"
+    relax_done = root / "ads_a_relax"
+    static_done = relax_done / "static"
+    dos_ready = relax_done / "dos"
+    failed_phonon = relax_done / "phonon"
+    write_completed_vasp_task(relax_done, task_family="relax", logical_task_id="ads_a_relax")
+    write_completed_vasp_task(
+        static_done,
+        task_family="static",
+        logical_task_id="ads_a_static",
+        parent_workdir=relax_done,
+    )
+    write_minimal_vasp_input_set(dos_ready)
+    (dos_ready / "INCAR").write_text("ENCUT=400\nEDIFF=1E-5\nNSW=0\nICHARG=11\n", encoding="utf-8")
+    write_minimal_vasp_input_set(failed_phonon)
+    (failed_phonon / "vasp.err").write_text("out of memory\n", encoding="utf-8")
+    manifest = root / "manifest.tsv"
+    manifest.write_text(f"task_id\tworkdir\nads_a\t{relax_done}\n", encoding="utf-8")
+    process = start_mcp_server("vasp")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "classify_vasp_campaign_dag",
+            {
+                "project_root": str(root),
+                "manifest_path": str(manifest),
+                "stage_rules": [
+                    {
+                        "stage": "static",
+                        "path": "static",
+                        "task_family": "static",
+                        "parent_stage": "relax",
+                    },
+                    {
+                        "stage": "dos",
+                        "path": "dos",
+                        "task_family": "dos_band",
+                        "parent_stage": "static",
+                    },
+                    {
+                        "stage": "bader",
+                        "path": "bader",
+                        "task_family": "charge_post",
+                        "parent_stage": "static",
+                    },
+                    {
+                        "stage": "phonon",
+                        "path": "phonon",
+                        "task_family": "phonon",
+                        "parent_stage": "relax",
+                    },
+                ],
+            },
+        )
+
+        assert payload["status"] == "ok"
+        main = payload["tasks"][0]
+        stages = {stage["stage"]: stage for stage in main["stages"]}
+        assert stages["relax"]["state"] == "finished"
+        assert stages["static"]["state"] == "finished"
+        assert stages["dos"]["state"] == "ready"
+        assert stages["bader"]["state"] == "missing"
+        assert stages["phonon"]["state"] == "blocked"
+        assert stages["phonon"]["failure"]["failure_family"] == "resource_oom"
+        assert stages["dos"]["next_action"] == "submit"
+        assert payload["summary"]["missing"] == 1
+        assert payload["summary"]["ready"] == 1
+        assert payload["summary"]["blocked"] == 1
+    finally:
+        process.kill()
+
+
+def test_diagnose_vasp_stage_failure_returns_recovery_strategy(tmp_path: Path) -> None:
+    workdir = tmp_path / "campaign" / "failed_aimd"
+    write_minimal_vasp_input_set(workdir)
+    (workdir / "INCAR").write_text("ENCUT=400\nEDIFF=1E-5\nNSW=100\nPOTIM=1.0\n", encoding="utf-8")
+    (workdir / "OSZICAR").write_text(" 1 F= -1.0 E0= -1.0 d E =-.1\n", encoding="utf-8")
+    (workdir / "CONTCAR").write_text(
+        (workdir / "POSCAR").read_text(encoding="utf-8"), encoding="utf-8"
+    )
+    (workdir / "vasp.err").write_text(
+        "slurmstepd: error: Detected oom-kill event\n", encoding="utf-8"
+    )
+    process = start_mcp_server("vasp")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "diagnose_vasp_stage_failure",
+            {"workdir": str(workdir), "task_family": "aimd"},
+        )
+
+        assert payload["status"] == "ok"
+        assert payload["failure_family"] == "resource_oom"
+        assert payload["severity"] == "BLOCK"
+        assert payload["auto_recoverable"] is True
+        assert (
+            payload["recommended_action"] == "increase_memory_or_reduce_parallelism_then_continue"
+        )
+        assert payload["required_human_review"] is False
+        assert any(item["path"].endswith("vasp.err") for item in payload["evidence"])
+    finally:
+        process.kill()
+
+
+def test_monitor_vasp_campaign_readonly_merges_queue_nodes_dag_and_failures(
+    tmp_path: Path,
+) -> None:
+    root = tmp_path / "campaign"
+    relax_done = root / "ads_a_relax"
+    failed_static = relax_done / "static"
+    write_completed_vasp_task(relax_done, task_family="relax", logical_task_id="ads_a_relax")
+    write_minimal_vasp_input_set(failed_static)
+    (failed_static / "vasp.err").write_text("ZBRENT: fatal error\n", encoding="utf-8")
+    manifest = root / "manifest.tsv"
+    manifest.write_text(f"task_id\tworkdir\nads_a\t{relax_done}\n", encoding="utf-8")
+    process = start_mcp_server("vasp")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "monitor_vasp_campaign_readonly",
+            {
+                "backend": "remote",
+                "target": "default",
+                "project_root": str(root),
+                "manifest_path": str(manifest),
+                "remote_fixture_mode": "local_snapshot",
+                "stage_rules": [{"stage": "static", "path": "static", "task_family": "static"}],
+                "fixture_squeue_stdout": f"40777|64cores|ads_a_static|yangz|PENDING|0:00|1|Resources|{failed_static}\n",
+                "fixture_sinfo_stdout": "cn7|idle|52|0/0/52/52|\ncn9|alloc|64|64/0/0/64|\n",
+            },
+        )
+
+        assert payload["status"] == "ok"
+        assert payload["side_effect_level"] == "P3_remote_read"
+        assert payload["queue"]["jobs"][0]["job_id"] == "40777"
+        assert payload["idle_nodes"] == ["cn7"]
+        assert payload["stage_dag"]["summary"]["blocked"] == 1
+        assert payload["recent_failures"][0]["failure_family"] == "runtime_zbrent"
+        assert payload["mcp_warnings"] == []
+    finally:
+        process.kill()
+
+
+def test_preflight_vasp_submission_strategy_unifies_checks_and_node_policy(
+    tmp_path: Path,
+) -> None:
+    parent = tmp_path / "campaign" / "relax_parent"
+    static_task = tmp_path / "campaign" / "static_child"
+    write_completed_vasp_task(parent, task_family="relax", logical_task_id="relax_parent")
+    write_minimal_vasp_input_set(static_task)
+    (static_task / "INCAR").write_text("ENCUT=400\nEDIFF=1E-5\nNSW=0\n", encoding="utf-8")
+    process = start_mcp_server("vasp")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "preflight_vasp_submission_strategy",
+            {
+                "backend": "local",
+                "workdir": str(static_task),
+                "campaign_root": str(static_task.parent),
+                "logical_task_id": "static_child",
+                "task_family": "static",
+                "parent_workdir": str(parent),
+                "parent_accepted": True,
+                "authorized_nodes": ["cn7", "cn9"],
+                "fixture_sinfo_stdout": "cn7|idle|52|0/0/52/52|\ncn9|mixed|64|32/0/32/64|\n",
+            },
+        )
+
+        assert payload["status"] == "ok"
+        assert payload["can_submit"] is True
+        assert payload["blocking_reasons"] == []
+        assert payload["selected_node"] == "cn7"
+        assert payload["selected_partition"] == "52cores"
+        assert payload["script_edits_needed"] == [
+            "write_or_update_slurm_script",
+            "write_provenance",
+        ]
+        assert payload["validation_evidence"]["family_check"]["mode"] == "preflight"
     finally:
         process.kill()
 
@@ -4597,6 +4789,17 @@ def test_remote_cluster_stable_interfaces_parse_fixture_outputs(tmp_path: Path) 
         assert progress["status"] == "ok"
         assert progress["tasks"][0]["files"]["OUTCAR"]["exists"] is True
         assert "TOTEN" in progress["tasks"][0]["outcar_tail"]
+
+        missing = tmp_path / "campaign" / "missing-task"
+        progress = call_mcp_tool(
+            process,
+            "remote_vasp_progress",
+            {"backend": "local", "workdirs": [str(workdir), str(missing)], "lines": 5},
+            6,
+        )
+        assert [task["workdir"] for task in progress["tasks"]] == [str(workdir), str(missing)]
+        assert progress["tasks"][1]["status"] == "missing"
+        assert progress["tasks"][1]["error"]["failure_class"] == "workdir_missing"
     finally:
         process.kill()
 
