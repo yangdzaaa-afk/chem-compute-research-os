@@ -1037,6 +1037,33 @@ def vasp_task_dependency_dag_check(arguments: JsonDict) -> JsonDict:
                 "postprocess/electronic tasks must reference an accepted static parent",
                 "Postprocess artifacts may be detached from the formal electronic source.",
             )
+    if family in {"phonon", "aimd", "defect", "elastic_eos", "restart"}:
+        source_families = {
+            "phonon": {"relax", "slab", "adsorption", "static"},
+            "aimd": {"relax", "slab", "adsorption", "static"},
+            "defect": {"relax", "slab", "adsorption", "static"},
+            "elastic_eos": {"relax", "static"},
+            "restart": {"relax", "slab", "adsorption", "static", "restart"},
+        }[family]
+        source_parents = [
+            dependency
+            for dependency in dependencies
+            if normalize_task_family(
+                str(dependency.get("task_family") or dependency.get("stage") or "")
+            )
+            in source_families
+        ]
+        if not any(dependency_accepted(dependency) for dependency in source_parents):
+            add_audit_finding(
+                findings,
+                "dependency_dag",
+                f"dag.{family}_source_parent_missing",
+                "BLOCK",
+                path_display(raw_workdir, workdir),
+                [compact_dependency(dependency) for dependency in dependencies],
+                f"{family} tasks must reference an accepted source parent",
+                "Submitted work would not be traceable to a validated upstream structure or run.",
+            )
     if family == "neb":
         endpoint_count = len(
             [dependency for dependency in dependencies if dependency_accepted(dependency)]
@@ -2680,7 +2707,7 @@ def submit_canonical_vasp_task(arguments: JsonDict) -> JsonDict:
             status="BLOCK",
         )
 
-    runtime = build_vasp_submit_runtime(arguments, node_strategy)
+    runtime = build_vasp_submit_runtime(arguments, node_strategy, family=family)
     script_name = optional_string(arguments.get("script_name")) or "chem_compute_vasp_submit.sbatch"
     provenance_name = (
         optional_string(arguments.get("provenance_name")) or "chem_compute_vasp_provenance.json"
@@ -2842,6 +2869,21 @@ def build_vasp_submit_preflight(
             "naming_policy": arguments.get("naming_policy"),
         }
     )
+    family_workdir = local_workdir
+    if family_workdir is None and input_summary.get("snapshot_workdir"):
+        family_workdir = Path(str(input_summary["snapshot_workdir"]))
+    family_check = (
+        vasp_family_result(family_workdir, family, "preflight")
+        if family_workdir is not None
+        else {
+            "status": "needs_attention",
+            "mode": "preflight",
+            "task_family": family,
+            "blockers": ["family_preflight_snapshot_missing"],
+            "warnings": [],
+            "details": {},
+        }
+    )
     blockers: list[str] = []
     categories = {
         "missing_metadata": False,
@@ -2856,6 +2898,9 @@ def build_vasp_submit_preflight(
         categories["scientific_blocker"] = True
     if canonical["status"] in {"BLOCK", "FAIL"} or not canonical.get("is_canonical", True):
         blockers.append("canonical_directory_invalid")
+    if family_check["status"] != "ok":
+        blockers.append("family_preflight_failed")
+        categories["scientific_blocker"] = True
     if not remote_backend and local_workdir is not None:
         metadata = read_vasp_metadata(local_workdir, arguments.get("metadata_path"))
         categories["missing_metadata"] = not bool(metadata)
@@ -2876,6 +2921,14 @@ def build_vasp_submit_preflight(
             "status": dag["status"],
             "findings": dag.get("findings", []),
             "dependencies": dag.get("dependencies", []),
+        },
+        "family_check": {
+            "status": family_check["status"],
+            "mode": family_check["mode"],
+            "task_family": family_check["task_family"],
+            "blockers": family_check.get("blockers", []),
+            "warnings": family_check.get("warnings", []),
+            "details": family_check.get("details", {}),
         },
         "canonical_directory": {
             "status": canonical["status"],
@@ -2903,12 +2956,14 @@ def validate_vasp_submit_authorization(arguments: JsonDict) -> JsonDict:
 def select_vasp_submit_node(
     arguments: JsonDict, *, backend: str, target: str | None, family: str
 ) -> JsonDict:
+    resource_policy = vasp_submit_resource_policy(family)
     authorized_nodes = [str(node) for node in arguments.get("authorized_nodes") or [] if str(node)]
     if not authorized_nodes:
         return {
             "status": "blocked",
             "blockers": ["authorized_nodes_required"],
             "reason": "submission requires an explicit authorized node whitelist",
+            "resource_policy": resource_policy,
         }
     node_rows, queue_rows, execution = collect_vasp_scheduler_snapshot(arguments, backend, target)
     authorized = {node for node in authorized_nodes}
@@ -2931,14 +2986,20 @@ def select_vasp_submit_node(
         cpus = positive_int(row.get("cpus"), default=0)
         state_score = 0 if "idle" in state else 1 if "mix" in state else 2
         queue_penalty = active_by_node.get(node, 0)
+        cpu_shortfall = max(0, int(resource_policy["min_cpus"]) - cpus)
+        cpu_score = -cpus * (2 if resource_policy["prefer_high_cpu"] else 1)
         candidates.append(
             {
                 "node": node,
                 "state": state,
                 "cpus": cpus,
                 "cpu_state": row.get("cpu_state"),
-                "score": state_score * 1000 + queue_penalty * 100 - cpus,
+                "score": state_score * 10000
+                + queue_penalty * 1000
+                + cpu_shortfall * 500
+                + cpu_score,
                 "active_jobs": queue_penalty,
+                "cpu_shortfall": cpu_shortfall,
             }
         )
     if not candidates:
@@ -2949,6 +3010,7 @@ def select_vasp_submit_node(
             "nodes": node_rows,
             "queue": queue_rows,
             "execution": execution,
+            "resource_policy": resource_policy,
         }
     selected = sorted(candidates, key=lambda row: (row["score"], str(row["node"])))[0]
     partition = select_vasp_partition(arguments, selected, family)
@@ -2958,10 +3020,12 @@ def select_vasp_submit_node(
         "partition": partition,
         "authorized_nodes": authorized_nodes,
         "candidates": candidates,
+        "resource_policy": resource_policy,
         "reason": (
             f"selected {selected['node']} because it is {selected['state']} within the "
             f"authorized whitelist with {selected['cpus']} CPUs and "
-            f"{selected['active_jobs']} active queued jobs in the snapshot"
+            f"{selected['active_jobs']} active queued jobs in the snapshot; "
+            f"{family} policy priority is {resource_policy['priority_class']}"
         ),
         "execution": execution,
     }
@@ -2986,6 +3050,111 @@ def collect_vasp_scheduler_snapshot(
     )
 
 
+def vasp_submit_resource_policy(family: str) -> JsonDict:
+    policies: dict[str, JsonDict] = {
+        "static": {
+            "priority_class": "standard",
+            "default_walltime": "08:00:00",
+            "default_nodes": 1,
+            "min_cpus": 32,
+            "prefer_high_cpu": False,
+            "partition_preferences": ["52cores", "64cores", "compute"],
+        },
+        "relax": {
+            "priority_class": "expensive",
+            "default_walltime": "24:00:00",
+            "default_nodes": 1,
+            "min_cpus": 52,
+            "prefer_high_cpu": False,
+            "partition_preferences": ["52cores", "64cores", "compute"],
+        },
+        "neb": {
+            "priority_class": "very_expensive",
+            "default_walltime": "48:00:00",
+            "default_nodes": 1,
+            "min_cpus": 64,
+            "prefer_high_cpu": True,
+            "partition_preferences": ["64cores", "52cores"],
+        },
+        "dos_band": {
+            "priority_class": "standard",
+            "default_walltime": "12:00:00",
+            "default_nodes": 1,
+            "min_cpus": 32,
+            "prefer_high_cpu": False,
+            "partition_preferences": ["52cores", "64cores", "compute"],
+        },
+        "phonon": {
+            "priority_class": "expensive",
+            "default_walltime": "48:00:00",
+            "default_nodes": 1,
+            "min_cpus": 64,
+            "prefer_high_cpu": True,
+            "partition_preferences": ["64cores", "52cores"],
+        },
+        "aimd": {
+            "priority_class": "very_expensive",
+            "default_walltime": "72:00:00",
+            "default_nodes": 1,
+            "min_cpus": 64,
+            "prefer_high_cpu": True,
+            "partition_preferences": ["64cores", "52cores"],
+        },
+        "soc_magnetism": {
+            "priority_class": "expensive",
+            "default_walltime": "24:00:00",
+            "default_nodes": 1,
+            "min_cpus": 64,
+            "prefer_high_cpu": True,
+            "partition_preferences": ["64cores", "52cores"],
+        },
+        "charge_post": {
+            "priority_class": "standard",
+            "default_walltime": "04:00:00",
+            "default_nodes": 1,
+            "min_cpus": 32,
+            "prefer_high_cpu": False,
+            "partition_preferences": ["52cores", "64cores", "compute"],
+        },
+        "defect": {
+            "priority_class": "expensive",
+            "default_walltime": "36:00:00",
+            "default_nodes": 1,
+            "min_cpus": 52,
+            "prefer_high_cpu": False,
+            "partition_preferences": ["52cores", "64cores"],
+        },
+        "hybrid": {
+            "priority_class": "very_expensive",
+            "default_walltime": "72:00:00",
+            "default_nodes": 1,
+            "min_cpus": 64,
+            "prefer_high_cpu": True,
+            "partition_preferences": ["64cores", "52cores"],
+        },
+        "elastic_eos": {
+            "priority_class": "expensive",
+            "default_walltime": "48:00:00",
+            "default_nodes": 1,
+            "min_cpus": 52,
+            "prefer_high_cpu": False,
+            "partition_preferences": ["52cores", "64cores"],
+        },
+        "restart": {
+            "priority_class": "standard",
+            "default_walltime": "24:00:00",
+            "default_nodes": 1,
+            "min_cpus": 52,
+            "prefer_high_cpu": False,
+            "partition_preferences": ["52cores", "64cores", "compute"],
+        },
+    }
+    normalized = normalize_task_family(family)
+    policy = dict(policies.get(normalized, policies["relax"]))
+    policy["family"] = normalized
+    return policy
+
+
 def select_vasp_partition(arguments: JsonDict, selected: JsonDict, family: str) -> str:
     resources = dict(arguments.get("resources") or {})
     if resources.get("partition"):
@@ -2993,6 +3162,12 @@ def select_vasp_partition(arguments: JsonDict, selected: JsonDict, family: str) 
     candidates = [str(partition) for partition in arguments.get("partition_candidates") or []]
     if candidates:
         return candidates[0]
+    policy = vasp_submit_resource_policy(family)
+    for partition in policy["partition_preferences"]:
+        if partition == "64cores" and positive_int(selected.get("cpus"), default=0) >= 64:
+            return partition
+        if partition == "52cores" and positive_int(selected.get("cpus"), default=0) >= 52:
+            return partition
     cpus = positive_int(selected.get("cpus"), default=0)
     if cpus >= 64:
         return "64cores"
@@ -3001,13 +3176,17 @@ def select_vasp_partition(arguments: JsonDict, selected: JsonDict, family: str) 
     return "compute"
 
 
-def build_vasp_submit_runtime(arguments: JsonDict, node_strategy: JsonDict) -> JsonDict:
+def build_vasp_submit_runtime(
+    arguments: JsonDict, node_strategy: JsonDict, *, family: str
+) -> JsonDict:
     resources = dict(arguments.get("resources") or {})
+    policy = vasp_submit_resource_policy(family)
     cpus = positive_int((node_strategy.get("candidates") or [{}])[0].get("cpus"), default=32)
     return {
-        "nodes": positive_int(resources.get("nodes"), default=1),
+        "nodes": positive_int(resources.get("nodes"), default=int(policy["default_nodes"])),
         "ntasks": positive_int(resources.get("ntasks") or resources.get("cores"), default=cpus),
-        "walltime": str(resources.get("walltime") or "24:00:00"),
+        "walltime": str(resources.get("walltime") or policy["default_walltime"]),
+        "resource_policy": policy,
     }
 
 
@@ -3851,7 +4030,7 @@ def vasp_family_result(
         common_blockers.append("input_set_invalid")
     if (diagnosis.get("stderr_summary") or {}).get("markers"):
         common_blockers.append("stderr_has_error_markers")
-    if profile_summary and profile_summary["status"] != "ok":
+    if mode != "preflight" and profile_summary and profile_summary["status"] != "ok":
         common_blockers.append("method_profile_invalid")
     blockers = [*common_blockers, *result["blockers"]]
     status = "ok" if not blockers else "needs_attention"
@@ -3940,13 +4119,15 @@ def check_neb(
 
 
 def check_dos_band(
-    workdir: Path, incar: dict[str, str], files: dict[str, Path], _diagnosis: JsonDict, _mode: str
+    workdir: Path, incar: dict[str, str], files: dict[str, Path], _diagnosis: JsonDict, mode: str
 ) -> JsonDict:
     blockers = []
     warnings = []
     if "KPOINTS" not in files:
         blockers.append("missing_kpoints")
-    if not any(name in files for name in ["DOSCAR", "EIGENVAL", "vasprun.xml"]):
+    if mode != "preflight" and not any(
+        name in files for name in ["DOSCAR", "EIGENVAL", "vasprun.xml"]
+    ):
         blockers.append("missing_dos_band_outputs")
     if incar.get("ICHARG") not in {"11", "11 # non-self-consistent"} and "CHGCAR" not in files:
         warnings.append("static_chgcar_prerequisite_not_seen")
@@ -3963,14 +4144,14 @@ def check_dos_band(
 
 
 def check_phonon(
-    workdir: Path, incar: dict[str, str], files: dict[str, Path], _diagnosis: JsonDict, _mode: str
+    workdir: Path, incar: dict[str, str], files: dict[str, Path], _diagnosis: JsonDict, mode: str
 ) -> JsonDict:
     blockers = []
     warnings = []
     ibrion = incar.get("IBRION")
     if ibrion not in {"5", "6", "7", "8"} and "phonopy_disp.yaml" not in files:
         blockers.append("phonon_requires_dfpt_or_displacement_metadata")
-    if not any(
+    if mode != "preflight" and not any(
         name in files
         for name in ["FORCE_CONSTANTS", "force_constants.hdf5", "vasprun.xml", "OUTCAR"]
     ):
@@ -3992,7 +4173,7 @@ def check_phonon(
 
 
 def check_aimd(
-    _workdir: Path, incar: dict[str, str], files: dict[str, Path], _diagnosis: JsonDict, _mode: str
+    _workdir: Path, incar: dict[str, str], files: dict[str, Path], _diagnosis: JsonDict, mode: str
 ) -> JsonDict:
     blockers = []
     warnings = []
@@ -4002,7 +4183,9 @@ def check_aimd(
         blockers.append("aimd_missing_potim")
     if "TEBEG" not in incar:
         warnings.append("tebeg_not_explicit")
-    if not any(name in files for name in ["XDATCAR", "vasprun.xml", "OSZICAR"]):
+    if mode != "preflight" and not any(
+        name in files for name in ["XDATCAR", "vasprun.xml", "OSZICAR"]
+    ):
         blockers.append("missing_aimd_trajectory_or_energy_output")
     return {
         "blockers": blockers,
@@ -4019,7 +4202,7 @@ def check_aimd(
 
 
 def check_soc_magnetism(
-    _workdir: Path, incar: dict[str, str], files: dict[str, Path], _diagnosis: JsonDict, _mode: str
+    _workdir: Path, incar: dict[str, str], files: dict[str, Path], _diagnosis: JsonDict, mode: str
 ) -> JsonDict:
     blockers = []
     warnings = []
@@ -4033,7 +4216,7 @@ def check_soc_magnetism(
         and "MAGMOM" not in incar
     ):
         blockers.append("magnetism_settings_not_detected")
-    if not any(name in files for name in ["OUTCAR", "vasprun.xml"]):
+    if mode != "preflight" and not any(name in files for name in ["OUTCAR", "vasprun.xml"]):
         blockers.append("missing_magnetic_output")
     return {
         "blockers": blockers,
@@ -4048,11 +4231,13 @@ def check_soc_magnetism(
 
 
 def check_charge_post(
-    _workdir: Path, incar: dict[str, str], files: dict[str, Path], _diagnosis: JsonDict, _mode: str
+    _workdir: Path, incar: dict[str, str], files: dict[str, Path], _diagnosis: JsonDict, mode: str
 ) -> JsonDict:
     blockers = []
     warnings = []
-    if not any(name in files for name in ["CHGCAR", "AECCAR0", "AECCAR2", "ELFCAR", "LOCPOT"]):
+    if mode != "preflight" and not any(
+        name in files for name in ["CHGCAR", "AECCAR0", "AECCAR2", "ELFCAR", "LOCPOT"]
+    ):
         blockers.append("missing_charge_density_artifact")
     if "CHGCAR" in files and not {"AECCAR0", "AECCAR2"}.issubset(files):
         warnings.append("bader_all_electron_pair_missing")
@@ -4073,7 +4258,7 @@ def check_charge_post(
 
 
 def check_defect(
-    workdir: Path, incar: dict[str, str], files: dict[str, Path], _diagnosis: JsonDict, _mode: str
+    workdir: Path, incar: dict[str, str], files: dict[str, Path], _diagnosis: JsonDict, mode: str
 ) -> JsonDict:
     blockers = []
     warnings = []
@@ -4084,7 +4269,9 @@ def check_defect(
         blockers.append("missing_defect_metadata_or_alignment_artifacts")
     if "NELECT" not in incar:
         warnings.append("charge_state_nelect_not_explicit")
-    if not any(path.name.startswith("charge_") for path in workdir.iterdir() if path.is_dir()):
+    if mode != "preflight" and not any(
+        path.name.startswith("charge_") for path in workdir.iterdir() if path.is_dir()
+    ):
         warnings.append("charge_state_directory_pattern_not_seen")
     return {
         "blockers": blockers,
@@ -4094,7 +4281,7 @@ def check_defect(
 
 
 def check_hybrid(
-    _workdir: Path, incar: dict[str, str], files: dict[str, Path], _diagnosis: JsonDict, _mode: str
+    _workdir: Path, incar: dict[str, str], files: dict[str, Path], _diagnosis: JsonDict, mode: str
 ) -> JsonDict:
     blockers = []
     warnings = []
@@ -4102,7 +4289,7 @@ def check_hybrid(
         key in incar for key in ["ALGO", "HFSCREEN", "AEXX"]
     ):
         blockers.append("hybrid_or_many_body_settings_not_detected")
-    if "WAVECAR" not in files and "CHGCAR" not in files:
+    if mode != "preflight" and "WAVECAR" not in files and "CHGCAR" not in files:
         warnings.append("expensive_run_restart_artifacts_not_seen")
     if "KPOINTS" not in files:
         blockers.append("missing_kpoints")
@@ -4120,7 +4307,7 @@ def check_hybrid(
 
 
 def check_elastic_eos(
-    workdir: Path, incar: dict[str, str], files: dict[str, Path], _diagnosis: JsonDict, _mode: str
+    workdir: Path, incar: dict[str, str], files: dict[str, Path], _diagnosis: JsonDict, mode: str
 ) -> JsonDict:
     series_dirs = [
         path.name
@@ -4129,11 +4316,13 @@ def check_elastic_eos(
     ]
     blockers = []
     warnings = []
-    if len(series_dirs) < 2 and "OUTCAR" not in files:
+    if mode != "preflight" and len(series_dirs) < 2 and "OUTCAR" not in files:
         blockers.append("elastic_eos_requires_series_or_outcar")
     if "ISIF" not in incar:
         warnings.append("isif_not_explicit")
-    if not any(name in files for name in ["OUTCAR", "vasprun.xml", "eos.json", "elastic.json"]):
+    if mode != "preflight" and not any(
+        name in files for name in ["OUTCAR", "vasprun.xml", "eos.json", "elastic.json"]
+    ):
         blockers.append("missing_stress_or_fit_output")
     return {
         "blockers": blockers,
@@ -4169,24 +4358,24 @@ def check_restart(
 
 
 def check_static(
-    _workdir: Path, incar: dict[str, str], files: dict[str, Path], diagnosis: JsonDict, _mode: str
+    _workdir: Path, incar: dict[str, str], files: dict[str, Path], diagnosis: JsonDict, mode: str
 ) -> JsonDict:
     blockers = []
     warnings = []
     if int_or_none(incar.get("NSW")) not in {0, None}:
         blockers.append("static_requires_nsw_zero")
-    if "OSZICAR" not in files:
+    if mode != "preflight" and "OSZICAR" not in files:
         blockers.append("missing_oszicar")
-    if "OUTCAR" not in files and "vasprun.xml" not in files:
+    if mode != "preflight" and "OUTCAR" not in files and "vasprun.xml" not in files:
         blockers.append("missing_static_output")
     outcar_text = (
         files["OUTCAR"].read_text(encoding="utf-8", errors="replace") if "OUTCAR" in files else ""
     )
     outcar_summary = summarize_outcar_tail(outcar_text) if outcar_text else {}
     energy = parse_toten_energy(outcar_text) if outcar_text else None
-    if "OUTCAR" in files and not outcar_summary.get("completed"):
+    if mode != "preflight" and "OUTCAR" in files and not outcar_summary.get("completed"):
         blockers.append("static_outcar_not_normally_terminated")
-    if "OUTCAR" in files and energy is None:
+    if mode != "preflight" and "OUTCAR" in files and energy is None:
         blockers.append("static_energy_unparseable")
     if diagnosis.get("failure_class") not in {
         "converged",
@@ -4209,15 +4398,15 @@ def check_static(
 
 
 def check_relax(
-    _workdir: Path, incar: dict[str, str], files: dict[str, Path], diagnosis: JsonDict, _mode: str
+    _workdir: Path, incar: dict[str, str], files: dict[str, Path], diagnosis: JsonDict, mode: str
 ) -> JsonDict:
     blockers = []
     warnings = []
     if int_or_none(incar.get("NSW")) in {None, 0}:
         blockers.append("relax_requires_ionic_steps")
-    if "CONTCAR" not in files:
+    if mode != "preflight" and "CONTCAR" not in files:
         blockers.append("missing_contcar")
-    if "OSZICAR" not in files:
+    if mode != "preflight" and "OSZICAR" not in files:
         blockers.append("missing_oszicar")
     if diagnosis.get("failure_class") not in {"converged", "not_enough_output"}:
         warnings.append("relax_diagnosis_not_clean")

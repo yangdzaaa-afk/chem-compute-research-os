@@ -1925,6 +1925,162 @@ def test_submit_canonical_vasp_task_blocks_failed_preflight(tmp_path: Path) -> N
         process.kill()
 
 
+def test_submit_canonical_vasp_task_blocks_family_preflight_failure(tmp_path: Path) -> None:
+    parent = tmp_path / "campaign" / "aimd_parent_relax"
+    workdir = tmp_path / "campaign" / "aimd_task"
+    write_completed_vasp_task(parent, task_family="relax", logical_task_id="aimd_parent_relax")
+    write_minimal_vasp_input_set(workdir)
+    (workdir / "INCAR").write_text("ENCUT=400\nEDIFF=1E-5\nNSW=100\n", encoding="utf-8")
+    process = start_mcp_server("vasp")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "submit_canonical_vasp_task",
+            {
+                "backend": "local",
+                "workdir": str(workdir),
+                "campaign_root": str(workdir.parent),
+                "logical_task_id": "aimd_task",
+                "task_family": "aimd",
+                "parent_workdir": str(parent),
+                "parent_accepted": True,
+                "authorization_ticket": "TEST-VASP-SUBMIT",
+                "authorized_nodes": ["cn7"],
+                "fixture_sinfo_stdout": "cn7|idle|52|0/0/52/52|\n",
+            },
+        )
+        assert payload["status"] == "BLOCK"
+        assert "preflight_failed" in payload["blockers"]
+        assert "family_preflight_failed" in payload["preflight"]["blockers"]
+        assert payload["preflight"]["family_check"]["mode"] == "preflight"
+        assert "aimd_missing_potim" in payload["preflight"]["family_check"]["blockers"]
+        assert (
+            "missing_aimd_trajectory_or_energy_output"
+            not in payload["preflight"]["family_check"]["blockers"]
+        )
+    finally:
+        process.kill()
+
+
+def test_submit_canonical_vasp_task_has_family_preflight_and_resource_policy(
+    tmp_path: Path,
+) -> None:
+    parent = tmp_path / "campaign" / "accepted_static_parent"
+    endpoint_b = tmp_path / "campaign" / "accepted_endpoint_b"
+    write_completed_vasp_task(
+        parent, task_family="static", logical_task_id="accepted_static_parent"
+    )
+    write_completed_vasp_task(
+        endpoint_b, task_family="static", logical_task_id="accepted_endpoint_b"
+    )
+    fixtures = {
+        "neb": {
+            "incar": "ENCUT=400\nEDIFF=1E-5\nIMAGES=1\nIBRION=3\nPOTIM=0.1\n",
+            "dependencies": [
+                {"task_id": "endpoint-a", "task_family": "relax", "accepted": True},
+                {"task_id": "endpoint-b", "task_family": "relax", "accepted": True},
+            ],
+            "extra": "neb_images",
+            "priority": "very_expensive",
+        },
+        "dos_band": {
+            "incar": "ENCUT=400\nEDIFF=1E-5\nNSW=0\nICHARG=11\nLORBIT=11\n",
+            "dependencies": [
+                {"task_id": "static-parent", "task_family": "static", "accepted": True}
+            ],
+            "priority": "standard",
+        },
+        "phonon": {
+            "incar": "ENCUT=400\nEDIFF=1E-5\nIBRION=6\nNFREE=2\n",
+            "dependencies": [{"task_id": "relax-parent", "task_family": "relax", "accepted": True}],
+            "priority": "expensive",
+        },
+        "aimd": {
+            "incar": "ENCUT=400\nEDIFF=1E-5\nNSW=100\nPOTIM=1.0\nTEBEG=300\n",
+            "dependencies": [{"task_id": "relax-parent", "task_family": "relax", "accepted": True}],
+            "priority": "very_expensive",
+        },
+        "soc_magnetism": {
+            "incar": "ENCUT=400\nEDIFF=1E-5\nNSW=0\nLSORBIT=.TRUE.\nSAXIS=0 0 1\n",
+            "dependencies": [
+                {"task_id": "static-parent", "task_family": "static", "accepted": True}
+            ],
+            "priority": "expensive",
+        },
+        "defect": {
+            "incar": "ENCUT=400\nEDIFF=1E-5\nNSW=60\nNELECT=10\n",
+            "dependencies": [{"task_id": "bulk-parent", "task_family": "relax", "accepted": True}],
+            "extra": "defect_metadata",
+            "priority": "expensive",
+        },
+        "hybrid": {
+            "incar": "ENCUT=400\nEDIFF=1E-5\nNSW=0\nLHFCALC=.TRUE.\nHFSCREEN=0.2\n",
+            "dependencies": [
+                {"task_id": "static-parent", "task_family": "static", "accepted": True}
+            ],
+            "priority": "very_expensive",
+        },
+        "elastic_eos": {
+            "incar": "ENCUT=400\nEDIFF=1E-5\nNSW=80\nISIF=3\n",
+            "dependencies": [{"task_id": "relax-parent", "task_family": "relax", "accepted": True}],
+            "priority": "expensive",
+        },
+        "restart": {
+            "incar": "ENCUT=400\nEDIFF=1E-5\nNSW=80\n",
+            "dependencies": [{"task_id": "previous-run", "task_family": "relax", "accepted": True}],
+            "extra": "contcar",
+            "priority": "standard",
+        },
+    }
+    process = start_mcp_server("vasp")
+    try:
+        initialize_mcp(process)
+        for family, spec in fixtures.items():
+            workdir = tmp_path / "campaign" / f"{family}_task"
+            write_minimal_vasp_input_set(workdir)
+            (workdir / "INCAR").write_text(str(spec["incar"]), encoding="utf-8")
+            if spec.get("extra") == "neb_images":
+                for image in ["00", "01", "02"]:
+                    image_dir = workdir / image
+                    image_dir.mkdir()
+                    (image_dir / "POSCAR").write_text(
+                        (workdir / "POSCAR").read_text(encoding="utf-8"), encoding="utf-8"
+                    )
+            if spec.get("extra") == "defect_metadata":
+                (workdir / "defect.json").write_text('{"defect": "vacancy"}\n', encoding="utf-8")
+            if spec.get("extra") == "contcar":
+                (workdir / "CONTCAR").write_text(
+                    (workdir / "POSCAR").read_text(encoding="utf-8"), encoding="utf-8"
+                )
+            payload = call_mcp_tool(
+                process,
+                "submit_canonical_vasp_task",
+                {
+                    "backend": "local",
+                    "workdir": str(workdir),
+                    "campaign_root": str(workdir.parent),
+                    "logical_task_id": f"{family}_task",
+                    "task_family": family,
+                    "dependencies": spec["dependencies"],
+                    "authorized_nodes": ["cn7", "cn9"],
+                    "fixture_sinfo_stdout": "cn7|idle|52|0/0/52/52|\ncn9|idle|64|0/0/64/64|\n",
+                },
+                request_id=100 + len(family),
+            )
+            assert payload["status"] == "BLOCK"
+            assert payload["blockers"] == ["authorization_ticket_required"]
+            assert payload["preflight"]["status"] == "PASS"
+            assert payload["preflight"]["family_check"]["status"] == "ok"
+            assert payload["preflight"]["family_check"]["mode"] == "preflight"
+            policy = payload["node_strategy"]["resource_policy"]
+            assert policy["family"] == family
+            assert policy["priority_class"] == spec["priority"]
+            assert policy["default_walltime"]
+    finally:
+        process.kill()
+
+
 def test_vasp_campaign_classifier_summarizes_task_states(tmp_path: Path) -> None:
     finished = tmp_path / "campaign" / "ads_static_finished"
     continuable = tmp_path / "campaign" / "ads_relax_continuable"
