@@ -3,6 +3,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import re
+from datetime import UTC, datetime
 from pathlib import Path
 from types import ModuleType
 
@@ -14,6 +15,7 @@ from chem_mcp_shared import (
     object_schema,
     optional_string,
     quote_linux,
+    quote_linux_args,
     read_audit_text,
     run_remote_process,
 )
@@ -520,6 +522,42 @@ def tools() -> list[ToolSpec]:
                 required=["workdir"],
             ),
             handler=generate_potcar_default,
+        ),
+        ToolSpec(
+            name="submit_canonical_vasp_task",
+            description="Atomically preflight, select an authorized node, write provenance, and submit one canonical VASP task through Slurm.",
+            input_schema=object_schema(
+                {
+                    "workdir": {"type": "string"},
+                    "backend": {"type": "string"},
+                    "target": {"type": "string"},
+                    "campaign_root": {"type": "string"},
+                    "logical_task_id": {"type": "string"},
+                    "stage_id": {"type": "string"},
+                    "task_family": {"type": "string"},
+                    "parent_workdir": {"type": "string"},
+                    "parent_accepted": {"type": "boolean"},
+                    "dependencies": {"type": "array", "items": {"type": "object"}},
+                    "naming_policy": {"type": "string"},
+                    "authorization_ticket": {"type": "string"},
+                    "authorization_ticket_path": {"type": "string"},
+                    "authorized_nodes": {"type": "array", "items": {"type": "string"}},
+                    "partition_candidates": {"type": "array", "items": {"type": "string"}},
+                    "resources": {"type": "object"},
+                    "module": {"type": "string"},
+                    "executable": {"type": "string"},
+                    "script_name": {"type": "string"},
+                    "provenance_name": {"type": "string"},
+                    "fixture_sinfo_stdout": {"type": "string"},
+                    "fixture_squeue_stdout": {"type": "string"},
+                    "fixture_sbatch_stdout": {"type": "string"},
+                    "timeout_seconds": {"type": "integer"},
+                    "remote_fixture_mode": {"type": "string"},
+                    "remote_max_file_bytes": {"type": "integer"},
+                },
+                required=["workdir"],
+            ),
+            handler=submit_canonical_vasp_task,
         ),
         ToolSpec(
             name="vasp_remote_version_smoke",
@@ -2586,6 +2624,571 @@ def generate_remote_potcar_default(arguments: JsonDict) -> JsonDict:
     }
 
 
+def submit_canonical_vasp_task(arguments: JsonDict) -> JsonDict:
+    backend = resolve_vasp_backend(arguments)
+    remote_backend = is_remote_backend(backend)
+    raw_workdir = str(arguments["workdir"])
+    workdir = None if remote_backend else Path(raw_workdir).resolve()
+    target = (
+        normalize_remote_target(optional_string(arguments.get("target")))
+        if remote_backend
+        else None
+    )
+    family = normalize_task_family(str(arguments.get("task_family") or "relax"))
+    metadata_for_identity = read_vasp_metadata(workdir, None) if workdir is not None else {}
+    logical_task_id = (
+        optional_string(arguments.get("logical_task_id"))
+        or optional_string(metadata_for_identity.get("logical_task_id"))
+        or optional_string(metadata_for_identity.get("task_id"))
+        or path_name(raw_workdir)
+    )
+    preflight = build_vasp_submit_preflight(
+        arguments,
+        backend=backend,
+        workdir=raw_workdir,
+        local_workdir=workdir,
+        family=family,
+        logical_task_id=str(logical_task_id),
+    )
+    node_strategy = select_vasp_submit_node(
+        arguments, backend=backend, target=target, family=family
+    )
+    authorization = validate_vasp_submit_authorization(arguments)
+    blockers = []
+    if preflight["status"] != "PASS":
+        blockers.append("preflight_failed")
+    if node_strategy["status"] != "ok":
+        blockers.append("node_selection_failed")
+    if authorization["status"] != "authorized":
+        blockers.append("authorization_ticket_required")
+    if blockers:
+        return vasp_submit_boundary(
+            {
+                "backend": backend,
+                "target": target,
+                "workdir": path_display(raw_workdir, workdir),
+                "logical_task_id": str(logical_task_id),
+                "task_family": family,
+                "job_id": None,
+                "node": node_strategy.get("node"),
+                "partition": node_strategy.get("partition"),
+                "preflight": preflight,
+                "node_strategy": node_strategy,
+                "authorization": authorization,
+                "blockers": blockers,
+            },
+            status="BLOCK",
+        )
+
+    runtime = build_vasp_submit_runtime(arguments, node_strategy)
+    script_name = optional_string(arguments.get("script_name")) or "chem_compute_vasp_submit.sbatch"
+    provenance_name = (
+        optional_string(arguments.get("provenance_name")) or "chem_compute_vasp_provenance.json"
+    )
+    script_text = render_vasp_slurm_script(
+        workdir=raw_workdir if remote_backend else str(workdir),
+        job_name=vasp_job_name(str(logical_task_id)),
+        partition=str(node_strategy["partition"]),
+        node=str(node_strategy["node"]),
+        runtime=runtime,
+        module=optional_string(arguments.get("module")) or "VASP/6.2.1",
+        executable=optional_string(arguments.get("executable")) or "vasp_std",
+    )
+    submit_command = build_vasp_sbatch_command(
+        workdir=raw_workdir if remote_backend else str(workdir),
+        script_path=join_path(raw_workdir if remote_backend else str(workdir), script_name),
+        node=str(node_strategy["node"]),
+        partition=str(node_strategy["partition"]),
+        runtime=runtime,
+        job_name=vasp_job_name(str(logical_task_id)),
+    )
+    submitted_at = utc_now_iso()
+    provenance = build_vasp_submit_provenance(
+        arguments,
+        logical_task_id=str(logical_task_id),
+        family=family,
+        runtime=runtime,
+        node=str(node_strategy["node"]),
+        partition=str(node_strategy["partition"]),
+        submitted_at=submitted_at,
+        job_id=None,
+    )
+    if remote_backend:
+        result = execute_remote_vasp_submission(
+            arguments,
+            target=target,
+            workdir=raw_workdir,
+            script_name=script_name,
+            provenance_name=provenance_name,
+            script_text=script_text,
+            submit_command=submit_command,
+        )
+        job_id = parse_sbatch_job_id(str(result.get("stdout") or ""))
+        provenance["job_id"] = job_id
+        provenance_result = write_remote_vasp_provenance(
+            arguments,
+            target=target,
+            workdir=raw_workdir,
+            provenance_name=provenance_name,
+            provenance=provenance,
+        )
+        status = "submitted" if result.get("status") == "completed" and job_id else "BLOCK"
+        return vasp_submit_boundary(
+            {
+                "backend": backend,
+                "target": target,
+                "workdir": raw_workdir,
+                "logical_task_id": str(logical_task_id),
+                "task_family": family,
+                "job_id": job_id,
+                "node": node_strategy["node"],
+                "partition": node_strategy["partition"],
+                "runtime": runtime,
+                "preflight": preflight,
+                "node_strategy": node_strategy,
+                "authorization": authorization,
+                "submission": {
+                    "script_path": join_path(raw_workdir, script_name),
+                    "command_preview": submit_command,
+                    "execution": result,
+                },
+                "provenance": provenance,
+                "provenance_execution": provenance_result,
+                "blockers": [] if status == "submitted" else ["scheduler_submit_failed"],
+            },
+            status=status,
+        )
+
+    assert workdir is not None
+    script_path = workdir / script_name
+    provenance_path = workdir / provenance_name
+    script_path.write_text(script_text, encoding="utf-8")
+    stdout = str(arguments.get("fixture_sbatch_stdout") or "Submitted batch job LOCAL-VASP-SMOKE")
+    job_id = parse_sbatch_job_id(stdout) or "LOCAL-VASP-SMOKE"
+    provenance["job_id"] = job_id
+    provenance_path.write_text(json.dumps(provenance, indent=2), encoding="utf-8")
+    execution = {
+        "status": "completed",
+        "tool_id": "local-vasp-slurm-submit-fixture",
+        "env_id": "local",
+        "command_preview": submit_command,
+        "stdout": stdout,
+        "stderr": "",
+        "side_effect_level": "P5_remote_scheduler_write",
+        "qualification_boundary": "authorized local VASP scheduler fixture submission",
+        "can_promote_to_success": False,
+    }
+    return vasp_submit_boundary(
+        {
+            "backend": backend,
+            "target": target,
+            "workdir": str(workdir),
+            "logical_task_id": str(logical_task_id),
+            "task_family": family,
+            "job_id": job_id,
+            "node": node_strategy["node"],
+            "partition": node_strategy["partition"],
+            "runtime": runtime,
+            "preflight": preflight,
+            "node_strategy": node_strategy,
+            "authorization": authorization,
+            "submission": {
+                "script_path": str(script_path),
+                "command_preview": submit_command,
+                "execution": execution,
+            },
+            "provenance": provenance,
+            "provenance_path": str(provenance_path),
+            "blockers": [],
+        },
+        status="submitted",
+    )
+
+
+def build_vasp_submit_preflight(
+    arguments: JsonDict,
+    *,
+    backend: str,
+    workdir: str,
+    local_workdir: Path | None,
+    family: str,
+    logical_task_id: str,
+) -> JsonDict:
+    remote_backend = is_remote_backend(backend)
+    input_summary = vasp_validate_input_set(
+        {
+            "backend": backend,
+            "target": arguments.get("target"),
+            "workdir": workdir,
+            "remote_fixture_mode": arguments.get("remote_fixture_mode"),
+            "remote_max_file_bytes": arguments.get("remote_max_file_bytes"),
+        }
+    )
+    dag = vasp_task_dependency_dag_check(
+        {
+            **arguments,
+            "backend": backend,
+            "workdir": workdir,
+            "task_family": family,
+            "stage": family,
+        }
+    )
+    canonical = vasp_canonical_directory_check(
+        {
+            "backend": backend,
+            "workdir": workdir,
+            "campaign_root": arguments.get("campaign_root") or path_parent(workdir),
+            "logical_task_id": logical_task_id,
+            "naming_policy": arguments.get("naming_policy"),
+        }
+    )
+    blockers: list[str] = []
+    categories = {
+        "missing_metadata": False,
+        "missing_provenance": False,
+        "scientific_blocker": False,
+    }
+    if input_summary["status"] != "ok":
+        blockers.append("input_set_invalid")
+        categories["scientific_blocker"] = True
+    if dag["status"] in {"BLOCK", "FAIL"}:
+        blockers.append("dependency_dag_failed")
+        categories["scientific_blocker"] = True
+    if canonical["status"] in {"BLOCK", "FAIL"} or not canonical.get("is_canonical", True):
+        blockers.append("canonical_directory_invalid")
+    if not remote_backend and local_workdir is not None:
+        metadata = read_vasp_metadata(local_workdir, arguments.get("metadata_path"))
+        categories["missing_metadata"] = not bool(metadata)
+        provenance = build_provenance_summary(local_workdir, metadata, {"findings": []})
+        categories["missing_provenance"] = bool(provenance.get("missing_refs"))
+    return {
+        "status": "PASS" if not blockers else "BLOCK",
+        "backend": backend,
+        "workdir": path_display(workdir, local_workdir),
+        "blockers": blockers,
+        "categories": categories,
+        "input_set": {
+            "status": input_summary["status"],
+            "problems": input_summary.get("problems", []),
+            "warnings": input_summary.get("warnings", []),
+        },
+        "dependency_dag": {
+            "status": dag["status"],
+            "findings": dag.get("findings", []),
+            "dependencies": dag.get("dependencies", []),
+        },
+        "canonical_directory": {
+            "status": canonical["status"],
+            "is_canonical": canonical.get("is_canonical"),
+            "canonical_workdir": canonical.get("canonical_workdir"),
+            "duplicate_dirs": canonical.get("duplicate_dirs", []),
+            "findings": canonical.get("findings", []),
+        },
+        "can_promote_to_success": False,
+    }
+
+
+def validate_vasp_submit_authorization(arguments: JsonDict) -> JsonDict:
+    token = optional_string(arguments.get("authorization_ticket"))
+    ticket_path = optional_string(arguments.get("authorization_ticket_path"))
+    if token:
+        return {"status": "authorized", "mode": "inline", "ticket": token}
+    if ticket_path:
+        path = Path(ticket_path).resolve()
+        if path.exists():
+            return {"status": "authorized", "mode": "file", "ticket_path": str(path)}
+    return {"status": "missing"}
+
+
+def select_vasp_submit_node(
+    arguments: JsonDict, *, backend: str, target: str | None, family: str
+) -> JsonDict:
+    authorized_nodes = [str(node) for node in arguments.get("authorized_nodes") or [] if str(node)]
+    if not authorized_nodes:
+        return {
+            "status": "blocked",
+            "blockers": ["authorized_nodes_required"],
+            "reason": "submission requires an explicit authorized node whitelist",
+        }
+    node_rows, queue_rows, execution = collect_vasp_scheduler_snapshot(arguments, backend, target)
+    authorized = {node for node in authorized_nodes}
+    active_by_node: dict[str, int] = {}
+    for job in queue_rows:
+        state = str(job.get("state") or "").upper()
+        if state not in {"RUNNING", "PENDING", "CONFIGURING", "COMPLETING"}:
+            continue
+        for node in authorized:
+            if node in str(job.get("reason") or "") or node in str(job.get("workdir") or ""):
+                active_by_node[node] = active_by_node.get(node, 0) + 1
+    candidates = []
+    for row in node_rows:
+        node = str(row.get("node") or "")
+        if node not in authorized:
+            continue
+        state = str(row.get("state") or "").lower()
+        if any(blocked in state for blocked in ["down", "drain", "fail", "alloc"]):
+            continue
+        cpus = positive_int(row.get("cpus"), default=0)
+        state_score = 0 if "idle" in state else 1 if "mix" in state else 2
+        queue_penalty = active_by_node.get(node, 0)
+        candidates.append(
+            {
+                "node": node,
+                "state": state,
+                "cpus": cpus,
+                "cpu_state": row.get("cpu_state"),
+                "score": state_score * 1000 + queue_penalty * 100 - cpus,
+                "active_jobs": queue_penalty,
+            }
+        )
+    if not candidates:
+        return {
+            "status": "blocked",
+            "blockers": ["no_authorized_idle_or_mixed_node"],
+            "authorized_nodes": authorized_nodes,
+            "nodes": node_rows,
+            "queue": queue_rows,
+            "execution": execution,
+        }
+    selected = sorted(candidates, key=lambda row: (row["score"], str(row["node"])))[0]
+    partition = select_vasp_partition(arguments, selected, family)
+    return {
+        "status": "ok",
+        "node": selected["node"],
+        "partition": partition,
+        "authorized_nodes": authorized_nodes,
+        "candidates": candidates,
+        "reason": (
+            f"selected {selected['node']} because it is {selected['state']} within the "
+            f"authorized whitelist with {selected['cpus']} CPUs and "
+            f"{selected['active_jobs']} active queued jobs in the snapshot"
+        ),
+        "execution": execution,
+    }
+
+
+def collect_vasp_scheduler_snapshot(
+    arguments: JsonDict, backend: str, target: str | None
+) -> tuple[list[JsonDict], list[JsonDict], JsonDict]:
+    remote_cluster = importlib.import_module("servers.remote_cluster")
+    if arguments.get("fixture_sinfo_stdout") is not None:
+        nodes = remote_cluster.parse_sinfo_rows(str(arguments.get("fixture_sinfo_stdout") or ""))
+        jobs = remote_cluster.parse_squeue_rows(str(arguments.get("fixture_squeue_stdout") or ""))
+        return nodes, jobs, {"status": "fixture"}
+    if not is_remote_backend(backend):
+        return [], [], {"status": "missing_fixture"}
+    node_payload = remote_cluster.remote_node_status({"target": target})
+    queue_payload = remote_cluster.remote_slurm_queue({"target": target})
+    return (
+        list(node_payload.get("nodes") or []),
+        list(queue_payload.get("jobs") or []),
+        {"node_status": node_payload.get("execution"), "queue": queue_payload.get("execution")},
+    )
+
+
+def select_vasp_partition(arguments: JsonDict, selected: JsonDict, family: str) -> str:
+    resources = dict(arguments.get("resources") or {})
+    if resources.get("partition"):
+        return str(resources["partition"])
+    candidates = [str(partition) for partition in arguments.get("partition_candidates") or []]
+    if candidates:
+        return candidates[0]
+    cpus = positive_int(selected.get("cpus"), default=0)
+    if cpus >= 64:
+        return "64cores"
+    if cpus >= 52:
+        return "52cores"
+    return "compute"
+
+
+def build_vasp_submit_runtime(arguments: JsonDict, node_strategy: JsonDict) -> JsonDict:
+    resources = dict(arguments.get("resources") or {})
+    cpus = positive_int((node_strategy.get("candidates") or [{}])[0].get("cpus"), default=32)
+    return {
+        "nodes": positive_int(resources.get("nodes"), default=1),
+        "ntasks": positive_int(resources.get("ntasks") or resources.get("cores"), default=cpus),
+        "walltime": str(resources.get("walltime") or "24:00:00"),
+    }
+
+
+def render_vasp_slurm_script(
+    *,
+    workdir: str,
+    job_name: str,
+    partition: str,
+    node: str,
+    runtime: JsonDict,
+    module: str,
+    executable: str,
+) -> str:
+    return "\n".join(
+        [
+            "#!/usr/bin/env bash",
+            f"#SBATCH --job-name={job_name}",
+            f"#SBATCH --partition={partition}",
+            f"#SBATCH --nodes={runtime['nodes']}",
+            f"#SBATCH --ntasks={runtime['ntasks']}",
+            f"#SBATCH --nodelist={node}",
+            f"#SBATCH --chdir={workdir}",
+            f"#SBATCH --time={runtime['walltime']}",
+            "set -euo pipefail",
+            f"cd {quote_linux(workdir)}",
+            "test -s INCAR",
+            "test -s POSCAR",
+            "test -s KPOINTS",
+            "test -s POTCAR",
+            f"module load {module}",
+            f"srun {executable}",
+            "",
+        ]
+    )
+
+
+def build_vasp_sbatch_command(
+    *,
+    workdir: str,
+    script_path: str,
+    node: str,
+    partition: str,
+    runtime: JsonDict,
+    job_name: str,
+) -> str:
+    return quote_linux_args(
+        [
+            "sbatch",
+            f"--chdir={workdir}",
+            f"--nodelist={node}",
+            "-p",
+            partition,
+            "-N",
+            str(runtime["nodes"]),
+            "-n",
+            str(runtime["ntasks"]),
+            "-J",
+            job_name,
+            script_path,
+        ]
+    )
+
+
+def build_vasp_submit_provenance(
+    arguments: JsonDict,
+    *,
+    logical_task_id: str,
+    family: str,
+    runtime: JsonDict,
+    node: str,
+    partition: str,
+    submitted_at: str,
+    job_id: str | None,
+) -> JsonDict:
+    parent_workdir = optional_string(arguments.get("parent_workdir"))
+    return {
+        "stage_id": optional_string(arguments.get("stage_id")) or family,
+        "logical_task_id": logical_task_id,
+        "parent_stage": "relax" if family == "static" and parent_workdir else None,
+        "input_source": parent_workdir or optional_string(arguments.get("input_source")),
+        "node": node,
+        "partition": partition,
+        "job_id": job_id,
+        "runtime": runtime,
+        "submitted_at": submitted_at,
+        "completed_at": None,
+        "can_promote_to_success": False,
+    }
+
+
+def execute_remote_vasp_submission(
+    arguments: JsonDict,
+    *,
+    target: str | None,
+    workdir: str,
+    script_name: str,
+    provenance_name: str,
+    script_text: str,
+    submit_command: str,
+) -> JsonDict:
+    remote_script = join_path(workdir, script_name)
+    remote_provenance = join_path(workdir, provenance_name)
+    initial_provenance = json.dumps(
+        {"submitted_at": utc_now_iso(), "job_id": None, "completed_at": None}, indent=2
+    )
+    command = "\n".join(
+        [
+            "set -euo pipefail",
+            f"cd {quote_linux(workdir)}",
+            f"cat > {quote_linux(remote_script)} <<'EOF'",
+            script_text,
+            "EOF",
+            f"cat > {quote_linux(remote_provenance)} <<'EOF'",
+            initial_provenance,
+            "EOF",
+            submit_command,
+        ]
+    )
+    return run_remote_process(
+        target=target,
+        remote_command="bash -lc " + quote_linux(command),
+        timeout_seconds=int(arguments.get("timeout_seconds") or 120),
+        tool_id="remote-vasp-slurm-submit",
+        side_effect_level="P5_remote_scheduler_write",
+    )
+
+
+def write_remote_vasp_provenance(
+    arguments: JsonDict,
+    *,
+    target: str | None,
+    workdir: str,
+    provenance_name: str,
+    provenance: JsonDict,
+) -> JsonDict:
+    remote_provenance = join_path(workdir, provenance_name)
+    command = "\n".join(
+        [
+            "set -euo pipefail",
+            f"cd {quote_linux(workdir)}",
+            f"cat > {quote_linux(remote_provenance)} <<'EOF'",
+            json.dumps(provenance, indent=2),
+            "EOF",
+        ]
+    )
+    return run_remote_process(
+        target=target,
+        remote_command="bash -lc " + quote_linux(command),
+        timeout_seconds=int(arguments.get("timeout_seconds") or 120),
+        tool_id="remote-vasp-provenance-write",
+        side_effect_level="P4_remote_write",
+    )
+
+
+def vasp_submit_boundary(payload: JsonDict, *, status: str) -> JsonDict:
+    return {
+        "status": status,
+        "scheduler_completed": False if status == "submitted" else None,
+        "vasp_normal_termination": None,
+        "scientific_gate_status": "unknown",
+        "publication_ready": False,
+        "can_promote_to_success": False,
+        "side_effect_level": "P5_remote_scheduler_write",
+        **payload,
+    }
+
+
+def vasp_job_name(logical_task_id: str) -> str:
+    name = re.sub(r"[^A-Za-z0-9_.-]+", "_", logical_task_id).strip("_.-")
+    return (name or "vasp")[:120]
+
+
+def parse_sbatch_job_id(stdout: str) -> str | None:
+    match = re.search(r"(?:Submitted\s+batch\s+job\s+|^|\s)(\d{2,})", stdout)
+    return match.group(1) if match else None
+
+
+def utc_now_iso() -> str:
+    return datetime.now(UTC).isoformat().replace("+00:00", "Z")
+
+
 def poscar_symbols(path: Path) -> list[str]:
     summary = parse_poscar_summary(path)
     return [str(symbol) for symbol in (summary or {}).get("symbols", [])]
@@ -2943,6 +3546,11 @@ def build_provenance_summary(workdir: Path, metadata: JsonDict, readiness: JsonD
         "metadata_keys": sorted(str(key) for key in metadata),
         "required_refs": required_refs,
         "missing_refs": missing,
+        "categories": {
+            "missing_metadata": not bool(metadata),
+            "missing_provenance": bool(missing),
+            "scientific_blocker": False,
+        },
     }
 
 
@@ -2959,13 +3567,22 @@ def collect_compute_audit_findings(
         add_audit_finding(
             findings,
             "provenance",
-            "provenance.audit_missing_refs",
+            "missing_provenance.audit_missing_refs",
             "REVIEW",
             "metadata.json/runbook.md",
             provenance["missing_refs"],
             "logical task, family, stage, parent/dependencies, and runbook are recorded",
             "Compute task audit cannot fully explain lineage.",
         )
+    for finding in findings:
+        risk = str(finding.get("risk") or "")
+        check_id = str(finding.get("check_id") or finding.get("code") or "")
+        if risk in {"BLOCK", "FAIL"} and not check_id.startswith("missing_provenance."):
+            finding["finding_class"] = "scientific_blocker"
+        elif check_id.startswith("missing_provenance.") or "metadata" in check_id:
+            finding["finding_class"] = (
+                "missing_metadata" if "metadata" in check_id else "missing_provenance"
+            )
     return findings
 
 
@@ -3216,7 +3833,7 @@ def vasp_family_result(
     files = {path.name: path for path in workdir.iterdir()} if workdir.exists() else {}
     result = TASK_FAMILY_CHECKS[family](workdir, incar, files, diagnosis, mode)
     effective_profile = normalize_profile(profile or family)
-    require_runbook_profile = profile is None
+    require_runbook_profile = False
     profile_summary = (
         vasp_validate_incar_profile(
             {
@@ -3562,10 +4179,20 @@ def check_static(
         blockers.append("missing_oszicar")
     if "OUTCAR" not in files and "vasprun.xml" not in files:
         blockers.append("missing_static_output")
+    outcar_text = (
+        files["OUTCAR"].read_text(encoding="utf-8", errors="replace") if "OUTCAR" in files else ""
+    )
+    outcar_summary = summarize_outcar_tail(outcar_text) if outcar_text else {}
+    energy = parse_toten_energy(outcar_text) if outcar_text else None
+    if "OUTCAR" in files and not outcar_summary.get("completed"):
+        blockers.append("static_outcar_not_normally_terminated")
+    if "OUTCAR" in files and energy is None:
+        blockers.append("static_energy_unparseable")
     if diagnosis.get("failure_class") not in {
         "converged",
         "not_enough_output",
         "converged_missing_contcar",
+        "completed_without_required_accuracy",
     }:
         warnings.append("static_diagnosis_not_clean")
     return {
@@ -3574,7 +4201,9 @@ def check_static(
         "details": {
             "outputs": existing_names(
                 files, ["OUTCAR", "OSZICAR", "vasprun.xml", "CHGCAR", "WAVECAR"]
-            )
+            ),
+            "normal_termination": bool(outcar_summary.get("completed")),
+            "energy_ev": energy,
         },
     }
 

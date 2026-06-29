@@ -395,6 +395,7 @@ def test_third_wave_mcp_servers_list_expected_tools() -> None:
             "classify_vasp_campaign",
             "prepare_vasp_restart",
             "generate_potcar_default",
+            "submit_canonical_vasp_task",
             "vasp_remote_version_smoke",
         },
     }
@@ -1707,6 +1708,132 @@ def test_vasp_dependency_dag_skips_ghost_parent_when_accepted_dependency_exists(
         process.kill()
 
 
+def test_submit_canonical_vasp_task_requires_authorization_ticket(tmp_path: Path) -> None:
+    parent = tmp_path / "campaign" / "ads_relax"
+    static = tmp_path / "campaign" / "ads_static"
+    write_completed_vasp_task(parent, task_family="relax", logical_task_id="ads_relax")
+    write_completed_vasp_task(
+        static,
+        task_family="static",
+        logical_task_id="ads_static",
+        parent_workdir=parent,
+    )
+    process = start_mcp_server("vasp")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "submit_canonical_vasp_task",
+            {
+                "backend": "local",
+                "workdir": str(static),
+                "campaign_root": str(static.parent),
+                "logical_task_id": "ads_static",
+                "task_family": "static",
+                "parent_workdir": str(parent),
+                "authorized_nodes": ["cn7", "cn9"],
+                "fixture_sinfo_stdout": "cn7|idle|52|0/0/52/52|\ncn9|alloc|64|64/0/0/64|\n",
+            },
+        )
+        assert payload["status"] == "BLOCK"
+        assert "authorization_ticket_required" in payload["blockers"]
+        assert payload["preflight"]["status"] == "PASS"
+        assert payload["side_effect_level"] == "P5_remote_scheduler_write"
+    finally:
+        process.kill()
+
+
+def test_submit_canonical_vasp_task_writes_chdir_submission_and_provenance(
+    tmp_path: Path,
+) -> None:
+    parent = tmp_path / "campaign" / "ads_relax"
+    static = tmp_path / "campaign" / "ads_static"
+    write_completed_vasp_task(parent, task_family="relax", logical_task_id="ads_relax")
+    write_completed_vasp_task(
+        static,
+        task_family="static",
+        logical_task_id="ads_static",
+        parent_workdir=parent,
+    )
+    process = start_mcp_server("vasp")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "submit_canonical_vasp_task",
+            {
+                "backend": "local",
+                "workdir": str(static),
+                "campaign_root": str(static.parent),
+                "logical_task_id": "ads_static",
+                "stage_id": "static-001",
+                "task_family": "static",
+                "parent_workdir": str(parent),
+                "authorization_ticket": "TEST-VASP-SUBMIT",
+                "authorized_nodes": ["cn7", "cn9"],
+                "fixture_sinfo_stdout": "cn7|idle|52|0/0/52/52|\ncn9|mixed|64|32/0/32/64|\n",
+                "fixture_squeue_stdout": "40700|64cores|other|yangz|RUNNING|1:00|1|cn9|/tmp/other\n",
+                "fixture_sbatch_stdout": "Submitted batch job 40799\n",
+            },
+            2,
+        )
+
+        script = static / "chem_compute_vasp_submit.sbatch"
+        provenance = static / "chem_compute_vasp_provenance.json"
+        assert payload["status"] == "submitted"
+        assert payload["job_id"] == "40799"
+        assert payload["node"] == "cn7"
+        assert payload["partition"]
+        assert payload["preflight"]["status"] == "PASS"
+        assert f"--chdir={static}" in payload["submission"]["command_preview"]
+        assert "--nodelist=cn7" in payload["submission"]["command_preview"]
+        script_text = script.read_text(encoding="utf-8")
+        assert f"#SBATCH --chdir={static}" in script_text
+        assert f"cd '{static}'" in script_text
+        assert "test -s INCAR" in script_text
+        provenance_payload = json.loads(provenance.read_text(encoding="utf-8"))
+        assert provenance_payload["stage_id"] == "static-001"
+        assert provenance_payload["logical_task_id"] == "ads_static"
+        assert provenance_payload["parent_stage"] == "relax"
+        assert provenance_payload["input_source"].endswith("ads_relax")
+        assert provenance_payload["node"] == "cn7"
+        assert provenance_payload["job_id"] == "40799"
+        assert provenance_payload["runtime"]["nodes"] == 1
+        assert provenance_payload["submitted_at"]
+        assert provenance_payload["completed_at"] is None
+    finally:
+        process.kill()
+
+
+def test_submit_canonical_vasp_task_blocks_failed_preflight(tmp_path: Path) -> None:
+    workdir = tmp_path / "campaign" / "ads_static"
+    write_minimal_vasp_input_set(workdir)
+    (workdir / "POTCAR").unlink()
+    process = start_mcp_server("vasp")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "submit_canonical_vasp_task",
+            {
+                "backend": "local",
+                "workdir": str(workdir),
+                "campaign_root": str(workdir.parent),
+                "logical_task_id": "ads_static",
+                "task_family": "static",
+                "authorization_ticket": "TEST-VASP-SUBMIT",
+                "authorized_nodes": ["cn7"],
+                "fixture_sinfo_stdout": "cn7|idle|52|0/0/52/52|\n",
+            },
+        )
+        assert payload["status"] == "BLOCK"
+        assert "preflight_failed" in payload["blockers"]
+        assert "input_set_invalid" in payload["preflight"]["blockers"]
+        assert payload["job_id"] is None
+    finally:
+        process.kill()
+
+
 def test_vasp_campaign_classifier_summarizes_task_states(tmp_path: Path) -> None:
     finished = tmp_path / "campaign" / "ads_static_finished"
     continuable = tmp_path / "campaign" / "ads_relax_continuable"
@@ -2736,6 +2863,56 @@ def test_vasp_task_family_check_aimd_rejects_missing_trajectory(tmp_path: Path) 
         payload = json.loads(response["result"]["content"][0]["text"])
         assert payload["status"] == "needs_attention"
         assert "missing_aimd_trajectory_or_energy_output" in payload["blockers"]
+    finally:
+        process.kill()
+
+
+def test_vasp_task_family_check_static_requires_static_outputs_not_relax_rules(
+    tmp_path: Path,
+) -> None:
+    write_minimal_vasp_input_set(tmp_path)
+    (tmp_path / "INCAR").write_text("ENCUT=400\nEDIFF=1E-5\nNSW=0\n", encoding="utf-8")
+    (tmp_path / "OSZICAR").write_text(
+        " 1 F= -.10000000E+01 E0= -.10000000E+01 d E =-.100000E-05\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "OUTCAR").write_text(
+        "\n".join(["vasp.6.2.1", "General timing and accounting informations for this job:"]),
+        encoding="utf-8",
+    )
+    (tmp_path / "vasp.err").write_text("", encoding="utf-8")
+    process = start_mcp_server("vasp")
+    try:
+        initialize_mcp(process)
+        missing_energy = call_mcp_tool(
+            process,
+            "vasp_task_family_check",
+            {"workdir": str(tmp_path), "task_family": "static"},
+            1,
+        )
+        assert missing_energy["status"] == "needs_attention"
+        assert "static_energy_unparseable" in missing_energy["blockers"]
+        assert "relax_requires_ionic_steps" not in missing_energy["blockers"]
+
+        (tmp_path / "OUTCAR").write_text(
+            "\n".join(
+                [
+                    "vasp.6.2.1",
+                    "free  energy   TOTEN  =       -1.00000000 eV",
+                    "General timing and accounting informations for this job:",
+                ]
+            ),
+            encoding="utf-8",
+        )
+        accepted = call_mcp_tool(
+            process,
+            "vasp_task_family_check",
+            {"workdir": str(tmp_path), "task_family": "static"},
+            2,
+        )
+        assert accepted["status"] == "ok"
+        assert accepted["details"]["normal_termination"] is True
+        assert accepted["details"]["energy_ev"] == -1.0
     finally:
         process.kill()
 

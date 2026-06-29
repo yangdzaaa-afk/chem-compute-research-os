@@ -1965,7 +1965,23 @@ def remote_submit_gaussian_job(arguments: JsonDict, *, scheduler: str) -> JsonDi
             scheduler_completed=False,
             side_effect_level="P5_remote_scheduler_write",
         )
-    remote_script = f"{workdir.rstrip('/')}/{script_path}"
+    resolve_result = resolve_remote_shell_path(
+        optional_string(arguments.get("target")),
+        workdir,
+        timeout_seconds=int(arguments.get("timeout_seconds") or 120),
+    )
+    if resolve_result.get("status") != "completed" or not resolve_result.get("path"):
+        return gaussian_remote_boundary(
+            {
+                "blockers": ["remote_workdir_resolution_failed"],
+                "workdir": workdir,
+                "resolve_result": resolve_result,
+            },
+            status="BLOCK",
+            side_effect_level="P5_remote_scheduler_write",
+        )
+    resolved_workdir = str(resolve_result["path"])
+    remote_script = f"{resolved_workdir.rstrip('/')}/{script_path}"
     submit_command = "sbatch" if scheduler == "slurm" else "qsub"
     body = gaussian_scheduler_script(
         scheduler=scheduler, job_name=job_name, module=module, input_file=input_file
@@ -1973,7 +1989,7 @@ def remote_submit_gaussian_job(arguments: JsonDict, *, scheduler: str) -> JsonDi
     command = "\n".join(
         [
             "set -e",
-            f"cd {quote_linux(workdir)}",
+            f"cd {quote_linux(resolved_workdir)}",
             f"cat > {quote_linux(remote_script)} <<'EOF'",
             body,
             "EOF",
@@ -1993,7 +2009,8 @@ def remote_submit_gaussian_job(arguments: JsonDict, *, scheduler: str) -> JsonDi
         {
             "scheduler": scheduler,
             "backend": backend,
-            "workdir": workdir,
+            "workdir": resolved_workdir,
+            "requested_workdir": workdir,
             "script_path": remote_script,
             "job_id": job_id_match.group(1) if job_id_match else None,
             "execution": result,
@@ -2112,13 +2129,32 @@ def remote_gaussian_cleanup_scratch(arguments: JsonDict) -> JsonDict:
             status="BLOCK",
             side_effect_level="P5_remote_file_delete",
         )
-    if not scratch_path.startswith(("/tmp/", "/scratch/", "/home/")) or len(scratch_path) < 8:
+    resolve_result = resolve_remote_shell_path(
+        optional_string(arguments.get("target")),
+        scratch_path,
+        timeout_seconds=int(arguments.get("timeout_seconds") or 120),
+    )
+    if resolve_result.get("status") != "completed" or not resolve_result.get("path"):
         return gaussian_remote_boundary(
-            {"blockers": ["unsafe_scratch_path"], "scratch_path": scratch_path},
+            {
+                "blockers": ["remote_scratch_path_resolution_failed"],
+                "scratch_path": scratch_path,
+                "resolve_result": resolve_result,
+            },
             status="BLOCK",
             side_effect_level="P5_remote_file_delete",
         )
-    command = f"test -d {quote_linux(scratch_path)} && rm -rf -- {quote_linux(scratch_path)}"
+    resolved_scratch_path = str(resolve_result["path"])
+    if (
+        not resolved_scratch_path.startswith(("/tmp/", "/scratch/", "/home/"))
+        or len(resolved_scratch_path) < 8
+    ):
+        return gaussian_remote_boundary(
+            {"blockers": ["unsafe_scratch_path"], "scratch_path": resolved_scratch_path},
+            status="BLOCK",
+            side_effect_level="P5_remote_file_delete",
+        )
+    command = f"test -d {quote_linux(resolved_scratch_path)} && rm -rf -- {quote_linux(resolved_scratch_path)}"
     result = run_remote_process(
         target=optional_string(arguments.get("target")),
         remote_command="bash -lc " + quote_linux(command),
@@ -2128,7 +2164,12 @@ def remote_gaussian_cleanup_scratch(arguments: JsonDict) -> JsonDict:
         side_effect_level="P5_remote_file_delete",
     )
     return gaussian_remote_boundary(
-        {"scratch_path": scratch_path, "execution": result, "authorization": ticket},
+        {
+            "scratch_path": resolved_scratch_path,
+            "requested_scratch_path": scratch_path,
+            "execution": result,
+            "authorization": ticket,
+        },
         status="ok" if result.get("status") == "completed" else "BLOCK",
         side_effect_level="P5_remote_file_delete",
     )
@@ -2166,7 +2207,18 @@ def remote_gaussian_module_probe(arguments: JsonDict) -> JsonDict:
 
 def remote_gaussian_scratch_check(arguments: JsonDict) -> JsonDict:
     scratch_path = str(arguments.get("scratch_path") or "$GAUSS_SCRDIR")
-    command = f"mkdir -p {quote_linux(scratch_path)} 2>/dev/null || true; df -h {quote_linux(scratch_path)}; test -w {quote_linux(scratch_path)}"
+    command = "\n".join(
+        [
+            f"scratch={quote_linux(scratch_path)}",
+            'scratch="${scratch/#\\$HOME/$HOME}"',
+            'scratch="${scratch/#\\~/$HOME}"',
+            'scratch="${scratch//\\$USER/$USER}"',
+            'mkdir -p "$scratch" 2>/dev/null || true',
+            'df -h "$scratch"',
+            'test -w "$scratch"',
+            'printf "\\nresolved_scratch=%s\\n" "$scratch"',
+        ]
+    )
     result = run_remote_process(
         target=optional_string(arguments.get("target")),
         remote_command="bash -lc " + quote_linux(command),
@@ -2340,7 +2392,7 @@ def remote_transfer_profile() -> JsonDict:
 
 
 def remote_transfer_get(arguments: JsonDict) -> JsonDict:
-    target = optional_string(arguments.get("target")) or REMOTE_DEFAULT_TARGET
+    target = normalize_remote_target(optional_string(arguments.get("target")))
     remote_path = str(arguments["remote_path"])
     local_path = str(arguments["local_path"])
     method = str(arguments.get("method") or "scp").lower()
@@ -2390,7 +2442,7 @@ def remote_transfer_get(arguments: JsonDict) -> JsonDict:
 
 
 def remote_transfer_put(arguments: JsonDict) -> JsonDict:
-    target = optional_string(arguments.get("target")) or REMOTE_DEFAULT_TARGET
+    target = normalize_remote_target(optional_string(arguments.get("target")))
     local_path = str(arguments["local_path"])
     remote_path = str(arguments["remote_path"])
     method = str(arguments.get("method") or "scp").lower()
@@ -2833,10 +2885,27 @@ def remote_stage_gaussian_bundle(arguments: JsonDict) -> JsonDict:
         with tarfile.open(archive_path, "w:gz") as archive:
             for name in staged_names:
                 archive.add(source / name, arcname=name)
-        remote_archive = f"{remote_workdir.rstrip('/')}/gaussian_bundle.tgz"
+        resolve_result = resolve_remote_shell_path(
+            optional_string(arguments.get("target")),
+            remote_workdir,
+            timeout_seconds=int(arguments.get("timeout_seconds") or 120),
+        )
+        if resolve_result.get("status") != "completed" or not resolve_result.get("path"):
+            return gaussian_remote_boundary(
+                {
+                    "blockers": ["remote_workdir_resolution_failed"],
+                    "remote_workdir": remote_workdir,
+                    "resolve_result": resolve_result,
+                },
+                status="BLOCK",
+                side_effect_level="P3_remote_file_write",
+            )
+        resolved_remote_workdir = str(resolve_result["path"])
+        remote_archive = f"{resolved_remote_workdir.rstrip('/')}/gaussian_bundle.tgz"
         mkdir_result = run_remote_process(
             target=optional_string(arguments.get("target")),
-            remote_command="bash -lc " + quote_linux(f"mkdir -p {quote_linux(remote_workdir)}"),
+            remote_command="bash -lc "
+            + quote_linux(f"mkdir -p {quote_linux(resolved_remote_workdir)}"),
             timeout_seconds=int(arguments.get("timeout_seconds") or 120),
             expected_outputs=[],
             tool_id="remote-gaussian-stage-mkdir",
@@ -2857,8 +2926,8 @@ def remote_stage_gaussian_bundle(arguments: JsonDict) -> JsonDict:
         + quote_linux(
             "\n".join(
                 [
-                    f"mkdir -p {quote_linux(remote_workdir)}",
-                    f"tar -xzf {quote_linux(remote_archive)} -C {quote_linux(remote_workdir)}",
+                    f"mkdir -p {quote_linux(resolved_remote_workdir)}",
+                    f"tar -xzf {quote_linux(remote_archive)} -C {quote_linux(resolved_remote_workdir)}",
                 ]
             )
         ),
@@ -2870,7 +2939,8 @@ def remote_stage_gaussian_bundle(arguments: JsonDict) -> JsonDict:
     manifest = {
         "backend": backend,
         "source": str(source),
-        "remote_workdir": remote_workdir,
+        "remote_workdir": resolved_remote_workdir,
+        "requested_remote_workdir": remote_workdir,
         "files": staged_names,
         "mkdir_status": mkdir_result.get("status"),
         "put_status": put_result.get("status"),
@@ -2917,17 +2987,35 @@ def remote_collect_gaussian_outputs(arguments: JsonDict) -> JsonDict:
 
 def remote_gaussian_hash_check(arguments: JsonDict) -> JsonDict:
     backend = str(arguments.get("backend") or "remote").lower()
+    path = str(arguments["path"])
+    if backend != "local":
+        resolve_result = resolve_remote_shell_path(
+            optional_string(arguments.get("target")),
+            path,
+            timeout_seconds=int(arguments.get("timeout_seconds") or 120),
+        )
+        if resolve_result.get("status") != "completed" or not resolve_result.get("path"):
+            return gaussian_remote_boundary(
+                {
+                    "blockers": ["remote_path_resolution_failed"],
+                    "path": path,
+                    "resolve_result": resolve_result,
+                },
+                status="BLOCK",
+                side_effect_level="P3_remote_read",
+            )
+        path = str(resolve_result["path"])
     result = remote_checksum(
         {
             "target": arguments.get("target"),
             "location": "local" if backend == "local" else "remote",
-            "path": arguments["path"],
+            "path": path,
             "algorithm": arguments.get("algorithm") or "sha256",
             "timeout_seconds": arguments.get("timeout_seconds") or 120,
         }
     )
     return gaussian_remote_boundary(
-        {"hash": result, "path": str(arguments["path"])},
+        {"hash": result, "path": path, "requested_path": str(arguments["path"])},
         status="ok" if result.get("status") in {"ok", "completed"} else "BLOCK",
         side_effect_level="P0_readonly" if backend == "local" else "P3_remote_read",
     )
@@ -2976,6 +3064,23 @@ def collect_named_or_glob_artifacts(
             status="ok",
             side_effect_level="P2_local_file_write",
         )
+    resolve_result = resolve_remote_shell_path(
+        optional_string(arguments.get("target")),
+        source_dir,
+        timeout_seconds=int(arguments.get("timeout_seconds") or 120),
+    )
+    if resolve_result.get("status") != "completed" or not resolve_result.get("path"):
+        return gaussian_remote_boundary(
+            {
+                "blockers": ["remote_source_dir_resolution_failed"],
+                "source_dir": source_dir,
+                "resolve_result": resolve_result,
+            },
+            status="BLOCK",
+            side_effect_level="P3_remote_read",
+        )
+    requested_source_dir = source_dir
+    source_dir = str(resolve_result["path"])
     list_script = "\n".join(
         [
             "set -e",
@@ -3040,6 +3145,7 @@ def collect_named_or_glob_artifacts(
     manifest = {
         "backend": backend,
         "source_dir": source_dir,
+        "requested_source_dir": requested_source_dir,
         "local_dir": str(local_dir),
         "artifacts": artifacts,
         "list_result": list_result,
@@ -3389,6 +3495,30 @@ def run_remote_process(
         stdin_text=stdin_text,
         qualification_boundary="remote command result only; not product authorization or final scientific success",
     )
+
+
+def resolve_remote_shell_path(
+    target: str | None, path: str, *, timeout_seconds: int = 120
+) -> JsonDict:
+    script = "\n".join(
+        [
+            f"path={quote_linux(path)}",
+            'path="${path/#\\$HOME/$HOME}"',
+            'path="${path/#\\~/$HOME}"',
+            'path="${path//\\$USER/$USER}"',
+            'printf "%s\\n" "$path"',
+        ]
+    )
+    result = run_remote_process(
+        target=target,
+        remote_command="bash -lc " + quote_linux(script),
+        timeout_seconds=timeout_seconds,
+        expected_outputs=[],
+        tool_id="remote-resolve-shell-path",
+        side_effect_level="P0_readonly",
+    )
+    lines = [line.strip() for line in str(result.get("stdout") or "").splitlines() if line.strip()]
+    return {**result, "path": lines[-1] if lines else None}
 
 
 def local_checksum(*, path: Path, algorithm: str) -> JsonDict:

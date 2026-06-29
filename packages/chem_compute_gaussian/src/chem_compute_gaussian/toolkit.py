@@ -123,7 +123,9 @@ def render_gaussian_input(kind: str, arguments: JsonDict) -> RenderedInput:
     charge = int(arguments.get("charge") or 0)
     multiplicity = int(arguments.get("multiplicity") or 1)
     coordinates = str(arguments.get("coordinates") or "").strip()
-    if not coordinates and kind not in {"link1"}:
+    route_lower = route.lower()
+    uses_checkpoint_geometry = "geom=check" in route_lower
+    if not coordinates and kind not in {"link1"} and not uses_checkpoint_geometry:
         raise ValueError("coordinates are required unless raw_text is supplied")
 
     header: list[str] = []
@@ -143,13 +145,17 @@ def render_gaussian_input(kind: str, arguments: JsonDict) -> RenderedInput:
 
     lines: list[str] = []
     lines.extend(header)
-    lines.extend([route, "", title, "", f"{charge} {multiplicity}"])
-    lines.extend(coordinates.splitlines())
-    lines.append("")
+    lines.extend([route, "", title, ""])
+    if uses_checkpoint_geometry and not coordinates:
+        lines.append("")
+    else:
+        lines.append(f"{charge} {multiplicity}")
+        lines.extend(coordinates.splitlines())
+        lines.append("")
 
     extras = []
     for key in ["modredundant", "basis_block", "ecp_block", "oniom_layers", "nbo_block"]:
-        value = _optional_string(arguments.get(key))
+        value = _render_extra_block(arguments.get(key))
         if value:
             extras.append(value)
     for extra in extras:
@@ -176,6 +182,19 @@ def write_gaussian_input(kind: str, arguments: JsonDict) -> JsonDict:
         status="ok",
         side_effect_level="P1_local_file_write",
     )
+
+
+def _render_extra_block(value: Any) -> str | None:
+    if isinstance(value, list):
+        lines: list[str] = []
+        for item in value:
+            if isinstance(item, dict):
+                lines.append(" ".join(f"{key}={val}" for key, val in item.items()))
+            else:
+                lines.append(str(item))
+        text = "\n".join(line.strip() for line in lines if line.strip())
+        return text or None
+    return _optional_string(value)
 
 
 def audit_route(arguments: JsonDict) -> JsonDict:
@@ -286,6 +305,13 @@ def parse_gaussian_file(arguments: JsonDict, *, kind: str = "generic") -> JsonDi
     cclib_data = (
         parse_with_cclib_bridge(path, arguments) if arguments.get("use_cclib", True) else {}
     )
+    if cclib_data:
+        parsed["cclib_status"] = {
+            "status": cclib_data.get("status"),
+            "version": cclib_data.get("version"),
+            "blockers": cclib_data.get("blockers", []),
+            "python": cclib_data.get("python"),
+        }
     if cclib_data.get("status") == "ok":
         parsed["cclib"] = cclib_data.get("data", {})
     return boundary_payload(
@@ -304,6 +330,16 @@ def parse_with_cclib_bridge(path: Path, arguments: JsonDict | None = None) -> Js
     code = r"""
 import json
 import sys
+
+def jsonable(value):
+    if hasattr(value, "tolist"):
+        return jsonable(value.tolist())
+    if isinstance(value, (list, tuple)):
+        return [jsonable(item) for item in value]
+    if isinstance(value, dict):
+        return {str(key): jsonable(val) for key, val in value.items()}
+    return value
+
 try:
     import cclib
     data = cclib.io.ccread(sys.argv[1])
@@ -315,22 +351,29 @@ try:
             if hasattr(data, name):
                 value = getattr(data, name)
                 try:
-                    if hasattr(value, "tolist"):
-                        value = value.tolist()
-                    attrs[name] = value
+                    attrs[name] = jsonable(value)
                 except Exception:
                     attrs[name] = str(value)
         print(json.dumps({"status": "ok", "version": getattr(cclib, "__version__", "unknown"), "data": attrs}))
 except Exception as exc:
     print(json.dumps({"status": "BLOCK", "blockers": ["cclib_exception"], "error": type(exc).__name__ + ": " + str(exc)}))
 """
-    completed = subprocess.run(
-        [python, "-c", code, str(path)],
-        text=True,
-        capture_output=True,
-        timeout=int((arguments or {}).get("timeout_seconds") or 60),
-        check=False,
-    )
+    try:
+        completed = subprocess.run(
+            [python, "-c", code, str(path)],
+            text=True,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            timeout=int((arguments or {}).get("timeout_seconds") or 60),
+            check=False,
+        )
+    except subprocess.TimeoutExpired as exc:
+        return {
+            "status": "BLOCK",
+            "blockers": ["cclib_timeout"],
+            "error": str(exc),
+            "python": python,
+        }
     stdout = completed.stdout.strip()
     try:
         payload = json.loads(stdout) if stdout else {}
@@ -339,7 +382,35 @@ except Exception as exc:
     payload["exit_code"] = completed.returncode
     payload["stderr"] = completed.stderr[-4000:]
     payload["python"] = python
+    if payload.get("status") == "ok" and not (arguments or {}).get("include_cclib_arrays"):
+        payload["data"] = summarize_cclib_data(dict(payload.get("data") or {}))
     return payload
+
+
+def summarize_cclib_data(data: JsonDict) -> JsonDict:
+    summary: JsonDict = {}
+    if data.get("scfenergies"):
+        values = data["scfenergies"]
+        summary["scfenergies_count"] = len(values)
+        summary["last_scfenergy_ev"] = values[-1]
+    if data.get("atomnos"):
+        summary["atom_count"] = len(data["atomnos"])
+        summary["atomnos"] = data["atomnos"][:20]
+    if data.get("atomcoords"):
+        coords = data["atomcoords"]
+        summary["geometry_steps"] = len(coords)
+        summary["last_atomcoords"] = coords[-1][:20] if coords else []
+    if data.get("vibfreqs"):
+        freqs = data["vibfreqs"]
+        summary["vibfreq_count"] = len(freqs)
+        summary["vibfreqs_preview"] = freqs[:20]
+    if data.get("homos"):
+        summary["homos"] = data["homos"]
+    if data.get("moenergies"):
+        energies = data["moenergies"]
+        summary["moenergy_sets"] = len(energies)
+        summary["moenergies_preview"] = [values[:20] for values in energies[:2]]
+    return summary
 
 
 def gate_gaussian_result(gate_kind: str, arguments: JsonDict) -> JsonDict:
@@ -392,7 +463,7 @@ def gate_gaussian_result(gate_kind: str, arguments: JsonDict) -> JsonDict:
 def classify_error_text(text: str) -> JsonDict:
     lower = text.lower()
     marker_map = {
-        "link9999": ["l9999", "link 9999"],
+        "link9999": ["link 9999"],
         "scf_convergence": ["convergence failure", "scf has not converged"],
         "opt_convergence": ["optimization stopped", "maximum number of optimization cycles"],
         "basis_error": ["basis set data is not found", "wanted an integer as input"],
@@ -402,6 +473,8 @@ def classify_error_text(text: str) -> JsonDict:
     markers = [
         name for name, needles in marker_map.items() if any(needle in lower for needle in needles)
     ]
+    if "error termination" in lower and "l9999" in lower and "link9999" not in markers:
+        markers.append("link9999")
     if "error termination" in lower and not markers:
         markers.append("error_termination")
     return {"failure_class": markers[0] if markers else "none", "markers": markers}

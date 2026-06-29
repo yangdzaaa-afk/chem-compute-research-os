@@ -1617,7 +1617,64 @@ def structure_build_reaction_complex(arguments: JsonDict) -> JsonDict:
 
 
 def structure_build_surface_adsorbate(arguments: JsonDict) -> JsonDict:
-    return structure_build_adsorption_sites(arguments)
+    slab_path = Path(str(arguments["slab_path"])).resolve()
+    adsorbate_path = Path(str(arguments["adsorbate_path"])).resolve()
+    output_dir = Path(str(arguments["output_dir"])).resolve()
+    output_dir.mkdir(parents=True, exist_ok=True)
+    if slab_path.suffix.lower() != ".xyz":
+        return structure_build_adsorption_sites(arguments)
+
+    slab_atoms = read_xyz_frames(slab_path)[0]
+    adsorbate_atoms = read_adsorbate_atoms(adsorbate_path)
+    site_types = [str(site) for site in arguments.get("site_types") or ["top"]]
+    height = float(arguments.get("height") or 1.8)
+    top_z = max((coord[2] for _symbol, coord in slab_atoms), default=0.0)
+    anchors = {
+        "top": slab_atoms[0][1] if slab_atoms else [0.0, 0.0, 0.0],
+        "ontop": slab_atoms[0][1] if slab_atoms else [0.0, 0.0, 0.0],
+        "bridge": [
+            sum(coord[0] for _symbol, coord in slab_atoms[:2]) / max(1, min(2, len(slab_atoms))),
+            sum(coord[1] for _symbol, coord in slab_atoms[:2]) / max(1, min(2, len(slab_atoms))),
+            top_z,
+        ],
+        "hollow": [
+            sum(coord[0] for _symbol, coord in slab_atoms[:3]) / max(1, min(3, len(slab_atoms))),
+            sum(coord[1] for _symbol, coord in slab_atoms[:3]) / max(1, min(3, len(slab_atoms))),
+            top_z,
+        ],
+    }
+    candidates = []
+    for index, site in enumerate(site_types):
+        anchor = anchors.get(site.lower(), anchors["top"])
+        combined = [(symbol, list(coord)) for symbol, coord in slab_atoms]
+        for symbol, coord in adsorbate_atoms:
+            combined.append(
+                (symbol, [anchor[0] + coord[0], anchor[1] + coord[1], top_z + height + coord[2]])
+            )
+        path = output_dir / f"surface_adsorbate_{index:02d}_{safe_name(site)}.xyz"
+        write_xyz_frame(path, combined)
+        candidates.append(
+            {
+                "site_type": site,
+                "path": str(path),
+                "format": "xyz",
+                "adsorbate_indices": list(range(len(slab_atoms), len(combined))),
+            }
+        )
+    manifest = output_dir / "surface_adsorbate_candidates.json"
+    manifest.write_text(json.dumps({"candidates": candidates}, indent=2), encoding="utf-8")
+    return structure_boundary(
+        {
+            "slab_path": str(slab_path),
+            "adsorbate_path": str(adsorbate_path),
+            "output_dir": str(output_dir),
+            "candidates": candidates,
+            "manifest_path": str(manifest),
+            "output_refs": [str(manifest), *[item["path"] for item in candidates]],
+        },
+        status="ok",
+        side_effect_level="P2_local_file_write",
+    )
 
 
 def run_rdkit_bridge(action: str, arguments: JsonDict) -> JsonDict:

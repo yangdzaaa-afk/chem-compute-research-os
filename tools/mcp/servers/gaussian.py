@@ -334,7 +334,12 @@ def render_schema(extra: JsonDict | None = None) -> JsonDict:
         "modredundant": {"type": "string"},
         "basis_block": {"type": "string"},
         "ecp_block": {"type": "string"},
-        "oniom_layers": {"type": "string"},
+        "oniom_layers": {
+            "oneOf": [
+                {"type": "string"},
+                {"type": "array", "items": {"type": ["string", "object"]}},
+            ]
+        },
         "nbo_block": {"type": "string"},
         "failure_class": {"type": "string"},
     }
@@ -630,7 +635,15 @@ def cube_handler(kind: str):
 def gaussian_restart_from_chk(arguments: JsonDict) -> JsonDict:
     args = dict(arguments)
     args["route"] = optional_string(args.get("route")) or "# opt restart geom=check guess=read"
-    args.setdefault("coordinates", "")
+    args["raw_text"] = "\n".join(
+        [
+            str(args["route"]),
+            "",
+            optional_string(args.get("title")) or "Chem Compute Gaussian restart from checkpoint",
+            "",
+            "",
+        ]
+    )
     return toolkit.write_gaussian_input("input", args)
 
 
@@ -642,7 +655,16 @@ def _checkpoint_render(arguments: JsonDict, job_keyword: str) -> JsonDict:
         optional_string(args.get("route"))
         or f"# {job_keyword} {method}/{basis} geom=check guess=read"
     )
-    args.setdefault("coordinates", "")
+    args["raw_text"] = "\n".join(
+        [
+            str(args["route"]),
+            "",
+            optional_string(args.get("title"))
+            or f"Chem Compute Gaussian {job_keyword} from checkpoint",
+            "",
+            "",
+        ]
+    )
     return toolkit.write_gaussian_input("input", args)
 
 
