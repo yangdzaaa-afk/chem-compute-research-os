@@ -723,6 +723,11 @@ def vasp_validate_input_set(arguments: JsonDict) -> JsonDict:
         local_arguments = dict(arguments)
         local_arguments["backend"] = "local"
         local_arguments["workdir"] = str(snapshot["local_workdir"])
+        local_arguments["remote_file_metadata"] = {
+            str(item.get("name")): dict(item)
+            for item in snapshot.get("files", [])
+            if item.get("name")
+        }
         result = vasp_validate_input_set(local_arguments)
         result["backend"] = "remote"
         result["target"] = target
@@ -762,8 +767,6 @@ def vasp_validate_input_set(arguments: JsonDict) -> JsonDict:
     missing = [name for name, path in files.items() if not path.exists()]
     problems: list[str] = []
     warnings: list[str] = []
-    if missing:
-        problems.append("missing_required_files")
     if files["POTCAR"].exists():
         potcar_size = files["POTCAR"].stat().st_size
         if potcar_size <= 0:
@@ -783,6 +786,20 @@ def vasp_validate_input_set(arguments: JsonDict) -> JsonDict:
         lines = files["POSCAR"].read_text(encoding="utf-8", errors="replace").splitlines()
         if len(lines) < 8:
             problems.append("poscar_too_short")
+    remote_file_metadata = arguments.get("remote_file_metadata")
+    if missing and isinstance(remote_file_metadata, dict):
+        missing = [
+            name
+            for name in missing
+            if not bool(
+                (remote_file_metadata.get(name) or {}).get("exists")
+                or (remote_file_metadata.get(name) or {}).get("fetched")
+            )
+        ]
+        if not missing:
+            problems = [problem for problem in problems if problem != "missing_required_files"]
+    if missing:
+        problems.append("missing_required_files")
     return {
         "status": "ok" if not problems else "invalid",
         "backend": "local",

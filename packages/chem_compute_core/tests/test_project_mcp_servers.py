@@ -2655,6 +2655,44 @@ def test_preflight_vasp_submission_strategy_allows_fresh_remote_static_child(
         process.kill()
 
 
+def test_vasp_task_family_check_remote_preflight_accepts_remote_file_metadata(
+    tmp_path: Path,
+) -> None:
+    workdir = tmp_path / "remote_static"
+    write_minimal_vasp_input_set(workdir)
+    (workdir / "INCAR").write_text("ENCUT=400\nEDIFF=1E-5\nNSW=0\n", encoding="utf-8")
+    (workdir / "POTCAR").write_text(
+        "VRHFIN =Pt: d9s1\n" + ("x" * 4096) + "\nVRHFIN =H: s1\n",
+        encoding="utf-8",
+    )
+    process = start_mcp_server("vasp")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "vasp_task_family_check",
+            {
+                "backend": "remote",
+                "target": "default",
+                "workdir": str(workdir),
+                "task_family": "static",
+                "mode": "preflight",
+                "remote_fixture_mode": "local_snapshot",
+                "remote_max_file_bytes": 16,
+            },
+        )
+
+        assert payload["status"] == "ok"
+        assert payload["backend"] == "remote"
+        assert payload["mode"] == "preflight"
+        assert payload["blockers"] == []
+        assert payload["details"]["outputs"] == []
+        assert payload["remote"]["status"] == "ok"
+        assert payload["remote"]["files"]
+    finally:
+        process.kill()
+
+
 def test_vasp_campaign_classifier_supports_remote_snapshot_manifest(
     tmp_path: Path,
 ) -> None:
