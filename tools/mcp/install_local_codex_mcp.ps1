@@ -2,8 +2,9 @@ param(
     [string]$CodexMcpRoot = (Join-Path -Path $env:USERPROFILE -ChildPath ".codex\mcp"),
     [string]$RepoRoot = "",
     [string]$ConfigPath = (Join-Path -Path $env:USERPROFILE -ChildPath ".codex\config.toml"),
-    [ValidateSet("router", "full")]
-    [string]$ConfigProfile = "router",
+    [string]$ProtocolPython = "",
+    [ValidateSet("full", "router", "hybrid")]
+    [string]$ConfigProfile = "full",
     [switch]$UpdateConfig
 )
 
@@ -147,22 +148,37 @@ foreach ($Server in $AllServers) {
 Set-Content -LiteralPath (Join-Path -Path $RuntimeRoot -ChildPath "repo-root.txt") -Value $RepoRoot -Encoding UTF8
 
 if ($UpdateConfig) {
+    $ProtocolPythonExe = $ProtocolPython
+    if (-not $ProtocolPythonExe) {
+        $ProtocolPythonExe = Join-Path -Path $RepoRoot -ChildPath ".venv\Scripts\python.exe"
+    }
+    if (-not (Test-Path -LiteralPath $ProtocolPythonExe)) {
+        throw "MCP protocol Python not found: $ProtocolPythonExe. Run uv sync first or pass -ProtocolPython."
+    }
+    $ProtocolPythonExe = [System.IO.Path]::GetFullPath($ProtocolPythonExe)
+    $ServerScriptPath = [System.IO.Path]::GetFullPath((Join-Path -Path $RuntimeRoot -ChildPath "chem_mcp_server.py"))
+
     if (-not (Test-Path -LiteralPath $ConfigPath)) {
         New-Item -ItemType File -Force -Path $ConfigPath | Out-Null
     }
     $configText = Get-Content -LiteralPath $ConfigPath -Raw
     $configText = Remove-ManagedChemMcpConfigBlocks -ConfigText $configText -ManagedServers $AllServers
     Set-Content -LiteralPath $ConfigPath -Value $configText -Encoding UTF8
-    $configuredServers = if ($ConfigProfile -eq "full") { $AllServers } else { @($RouterServer) }
+    $configuredServers = switch ($ConfigProfile) {
+        "router" { @($RouterServer) }
+        "hybrid" { $AllServers }
+        default { $Servers }
+    }
     foreach ($Server in $configuredServers) {
         $name = $Server.Name
-        $scriptPath = Join-Path -Path $CodexMcpRoot -ChildPath $Server.Script
+        $serverArgument = Get-ChemMcpServerArgument -ServerName $Server.Name -ExplicitArgument $Server.Argument
         $block = @"
 
 [mcp_servers.$name]
 type = "stdio"
-command = '$PowerShellExe'
-args = ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", '$scriptPath']
+command = '$ProtocolPythonExe'
+args = ['$ServerScriptPath', '--server', '$serverArgument']
+startup_timeout_sec = 120
 
 [mcp_servers.$name.env]
 CHEM_COMPUTE_REPO_ROOT = '$RepoRoot'
@@ -178,9 +194,14 @@ CHEM_COMPUTE_REPO_ROOT = '$RepoRoot'
     runtime_root = $RuntimeRoot
     repo_root = $RepoRoot
     config_path = $ConfigPath
+    protocol_python = $(if ($UpdateConfig) { $ProtocolPythonExe } else { $null })
     server_count = $Servers.Count
     installed_wrapper_count = $AllServers.Count
     config_profile = $ConfigProfile
-    configured_server_count = $(if ($ConfigProfile -eq "full") { $AllServers.Count } else { 1 })
+    configured_server_count = $(switch ($ConfigProfile) {
+        "router" { 1 }
+        "hybrid" { $AllServers.Count }
+        default { $Servers.Count }
+    })
     config_updated = [bool]$UpdateConfig
 } | ConvertTo-Json -Depth 4

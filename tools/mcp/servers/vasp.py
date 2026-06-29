@@ -135,9 +135,13 @@ def tools() -> list[ToolSpec]:
             description="Run task-family-specific VASP preflight/acceptance checks for NEB, DOS/band, phonon, AIMD, SOC, charge post, defect, hybrid, elastic/EOS, or restart tasks.",
             input_schema=object_schema(
                 {
+                    "backend": {"type": "string"},
+                    "target": {"type": "string"},
                     "workdir": {"type": "string"},
                     "task_family": {"type": "string"},
                     "mode": {"type": "string"},
+                    "remote_fixture_mode": {"type": "string"},
+                    "remote_max_file_bytes": {"type": "integer"},
                 },
                 required=["workdir", "task_family"],
             ),
@@ -1657,10 +1661,15 @@ def classify_vasp_campaign_dag(arguments: JsonDict) -> JsonDict:
     campaign = classify_vasp_campaign(arguments)
     stage_rules = normalize_vasp_stage_rules(arguments.get("stage_rules"))
     finish_policy = dict(arguments.get("finish_policy") or {})
+    backend = str(campaign.get("backend") or resolve_vasp_backend(arguments))
+    target = normalize_remote_target(
+        optional_string(campaign.get("target") or arguments.get("target"))
+    )
     tasks = []
     summary = empty_vasp_stage_summary()
     for task in campaign.get("tasks", []):
         main_workdir = str(task.get("source_workdir") or task.get("workdir") or "")
+        main_classify_workdir = str(task.get("snapshot_workdir") or task.get("workdir") or "")
         main_stage = build_vasp_stage_record(
             stage="relax",
             workdir=main_workdir,
@@ -1673,11 +1682,19 @@ def classify_vasp_campaign_dag(arguments: JsonDict) -> JsonDict:
         stages = [main_stage]
         for rule in stage_rules:
             stage_workdir = join_remote_or_local_path(main_workdir, str(rule["path"]))
+            stage_classify_workdir = join_remote_or_local_path(
+                main_classify_workdir, str(rule["path"])
+            )
             stage_payload = classify_vasp_stage_path(
-                stage_workdir,
+                stage_classify_workdir,
                 task_family=str(rule["task_family"]),
                 finish_policy=finish_policy,
                 scheduler_jobs=list(campaign.get("scheduler_jobs") or []),
+                display_workdir=stage_workdir,
+                backend=backend,
+                target=target,
+                remote_fixture_mode=optional_string(arguments.get("remote_fixture_mode")),
+                remote_max_file_bytes=int(arguments.get("remote_max_file_bytes") or 2_000_000),
             )
             stages.append(
                 build_vasp_stage_record(
@@ -1763,8 +1780,16 @@ def classify_vasp_stage_path(
     task_family: str,
     finish_policy: JsonDict,
     scheduler_jobs: list[JsonDict],
+    display_workdir: str | None = None,
+    backend: str = "local",
+    target: str | None = None,
+    remote_fixture_mode: str | None = None,
+    remote_max_file_bytes: int = 2_000_000,
 ) -> JsonDict:
-    match = matching_scheduler_job({"workdir": workdir, "source_workdir": workdir}, scheduler_jobs)
+    source_workdir = display_workdir or workdir
+    match = matching_scheduler_job(
+        {"workdir": source_workdir, "source_workdir": source_workdir}, scheduler_jobs
+    )
     scheduler_state = None
     if match:
         state = str(match.get("state") or "").upper()
@@ -1772,19 +1797,57 @@ def classify_vasp_stage_path(
             scheduler_state = "running"
         elif state in {"PENDING", "PD", "CONFIGURING", "COMPLETING"}:
             scheduler_state = "pending"
-    if is_absolute_remote_path(workdir):
+
+    should_snapshot_remote_stage = is_remote_backend(backend) and (
+        is_absolute_remote_path(source_workdir) or remote_fixture_mode == "local_snapshot"
+    )
+    if should_snapshot_remote_stage:
+        snapshot = snapshot_remote_single_vasp_workdir(
+            source_workdir=source_workdir,
+            target=target or normalize_remote_target(None),
+            fixture_mode=remote_fixture_mode,
+            max_file_bytes=remote_max_file_bytes,
+            prefix="chem_compute_vasp_stage_",
+        )
+        if snapshot.get("status") == "ok":
+            local_payload = classify_vasp_stage_path(
+                str(snapshot["local_workdir"]),
+                task_family=task_family,
+                finish_policy=finish_policy,
+                scheduler_jobs=scheduler_jobs,
+                display_workdir=source_workdir,
+                backend="local",
+            )
+            local_payload["workdir"] = source_workdir
+            local_payload["source_workdir"] = source_workdir
+            local_payload["snapshot_workdir"] = str(snapshot["local_workdir"])
+            local_payload["remote_files"] = snapshot.get("files", [])
+            local_payload["remote"] = {
+                "status": snapshot.get("status"),
+                "execution": snapshot.get("execution", {}),
+            }
+            if scheduler_state and local_payload.get("state") not in {"blocked", "failed"}:
+                local_payload["state"] = scheduler_state
+                local_payload["scheduler_state"] = scheduler_state
+                local_payload["scheduler_job"] = match
+            return local_payload
         return {
-            "workdir": workdir,
+            "workdir": source_workdir,
+            "source_workdir": source_workdir,
             "task_family": task_family,
             "state": scheduler_state or "missing",
             "files": {},
             "scheduler_job": match,
             "scheduler_state": scheduler_state,
+            "remote": {
+                "status": snapshot.get("status"),
+                "execution": snapshot.get("execution", {}),
+            },
         }
     path = Path(workdir)
     if not path.exists():
         return {
-            "workdir": workdir,
+            "workdir": source_workdir,
             "task_family": task_family,
             "state": scheduler_state or "missing",
             "files": {},
@@ -1800,6 +1863,9 @@ def classify_vasp_stage_path(
         task["state"] = scheduler_state
     if task["state"] == "not_started" and vasp_stage_inputs_ready(path, task_family):
         task["state"] = "ready"
+    task["workdir"] = source_workdir
+    if source_workdir != str(path):
+        task["snapshot_workdir"] = str(path)
     task["scheduler_job"] = match
     task["scheduler_state"] = scheduler_state
     return task
@@ -3404,8 +3470,14 @@ def build_vasp_submit_preflight(
     family_workdir = local_workdir
     if family_workdir is None and input_summary.get("snapshot_workdir"):
         family_workdir = Path(str(input_summary["snapshot_workdir"]))
+    family_check_arguments = {
+        "backend": "local",
+        "workdir": str(family_workdir) if family_workdir is not None else workdir,
+        "task_family": family,
+        "mode": "preflight",
+    }
     family_check = (
-        vasp_family_result(family_workdir, family, "preflight")
+        vasp_task_family_check(family_check_arguments)
         if family_workdir is not None
         else {
             "status": "needs_attention",
@@ -4521,6 +4593,51 @@ def vasp_acceptance_check(arguments: JsonDict) -> JsonDict:
 
 
 def vasp_task_family_check(arguments: JsonDict) -> JsonDict:
+    if is_remote_backend(arguments.get("backend")):
+        target = normalize_remote_target(optional_string(arguments.get("target")))
+        source_workdir = str(arguments["workdir"])
+        snapshot = snapshot_remote_single_vasp_workdir(
+            source_workdir=source_workdir,
+            target=target,
+            fixture_mode=optional_string(arguments.get("remote_fixture_mode")),
+            max_file_bytes=int(arguments.get("remote_max_file_bytes") or 2_000_000),
+            prefix="chem_compute_vasp_family_",
+        )
+        if snapshot.get("status") != "ok" or not snapshot.get("local_workdir"):
+            family = str(arguments["task_family"]).strip().lower().replace("-", "_")
+            mode = optional_string(arguments.get("mode")) or "acceptance"
+            return {
+                "status": "needs_attention",
+                "backend": "remote",
+                "target": target,
+                "workdir": source_workdir,
+                "source_workdir": source_workdir,
+                "task_family": normalize_task_family(family),
+                "mode": mode,
+                "blockers": ["remote_snapshot_failed"],
+                "warnings": [],
+                "details": {},
+                "remote": {
+                    "status": snapshot.get("status"),
+                    "files": snapshot.get("files", []),
+                    "execution": snapshot.get("execution", {}),
+                },
+            }
+        local_arguments = dict(arguments)
+        local_arguments["backend"] = "local"
+        local_arguments["workdir"] = str(snapshot["local_workdir"])
+        result = vasp_task_family_check(local_arguments)
+        result["backend"] = "remote"
+        result["target"] = target
+        result["source_workdir"] = source_workdir
+        result["snapshot_workdir"] = str(snapshot["local_workdir"])
+        result["remote"] = {
+            "status": snapshot.get("status"),
+            "files": snapshot.get("files", []),
+            "execution": snapshot.get("execution", {}),
+        }
+        result["workdir"] = source_workdir
+        return result
     workdir = Path(str(arguments["workdir"])).resolve()
     family = str(arguments["task_family"]).strip().lower().replace("-", "_")
     mode = optional_string(arguments.get("mode")) or "acceptance"

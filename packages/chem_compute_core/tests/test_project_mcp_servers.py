@@ -189,15 +189,84 @@ def test_local_codex_mcp_installer_router_profile_preserves_all_wrappers(
     assert payload["installed_wrapper_count"] == 29
     assert payload["configured_server_count"] == 1
     assert payload["config_profile"] == "router"
+    assert payload["protocol_python"].endswith(r".venv\Scripts\python.exe")
     assert (codex_mcp_root / "chem-compute-mcp.ps1").exists()
     assert (codex_mcp_root / "chem-gaussian-mcp.ps1").exists()
     assert (codex_mcp_root / "chem-vasp-mcp.ps1").exists()
     assert (codex_mcp_root / "chem-remote-cluster-mcp.ps1").exists()
     assert "[mcp_servers.firecrawl]" in config_text
     assert "[mcp_servers.chem-compute]" in config_text
+    assert "chem_mcp_server.py" in config_text
+    assert "startup_timeout_sec = 120" in config_text
     assert "[mcp_servers.chem-gaussian]" not in config_text
     assert "[mcp_servers.chem-vasp]" not in config_text
     assert "[mcp_servers.chem-remote-cluster]" not in config_text
+
+
+def test_local_codex_mcp_installer_full_profile_uses_domain_servers_only(
+    tmp_path: Path,
+) -> None:
+    codex_mcp_root = tmp_path / "codex-mcp"
+    config_path = tmp_path / "config.toml"
+    config_path.write_text(
+        "\n".join(
+            [
+                "[mcp_servers.firecrawl]",
+                'type = "stdio"',
+                "command = 'node'",
+                "",
+                "[mcp_servers.chem-compute]",
+                'type = "stdio"',
+                "command = 'old-router'",
+                "",
+                "[mcp_servers.chem-compute.env]",
+                "CHEM_COMPUTE_REPO_ROOT = 'old-root'",
+                "",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    result = subprocess.run(
+        [
+            "powershell.exe",
+            "-NoProfile",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-File",
+            str(ROOT / "tools" / "mcp" / "install_local_codex_mcp.ps1"),
+            "-CodexMcpRoot",
+            str(codex_mcp_root),
+            "-RepoRoot",
+            str(ROOT),
+            "-ConfigPath",
+            str(config_path),
+            "-UpdateConfig",
+        ],
+        cwd=ROOT,
+        text=True,
+        capture_output=True,
+        check=True,
+    )
+    payload = json.loads(result.stdout)
+    config_text = config_path.read_text(encoding="utf-8")
+
+    assert payload["server_count"] == 28
+    assert payload["installed_wrapper_count"] == 29
+    assert payload["configured_server_count"] == 28
+    assert payload["config_profile"] == "full"
+    assert payload["protocol_python"].endswith(r".venv\Scripts\python.exe")
+    assert (codex_mcp_root / "chem-compute-mcp.ps1").exists()
+    assert (codex_mcp_root / "chem-gaussian-mcp.ps1").exists()
+    assert (codex_mcp_root / "chem-vasp-mcp.ps1").exists()
+    assert (codex_mcp_root / "chem-remote-cluster-mcp.ps1").exists()
+    assert "[mcp_servers.firecrawl]" in config_text
+    assert "[mcp_servers.chem-compute]" not in config_text
+    assert "[mcp_servers.chem-compute.env]" not in config_text
+    assert "[mcp_servers.chem-gaussian]" in config_text
+    assert "[mcp_servers.chem-vasp]" in config_text
+    assert "[mcp_servers.chem-remote-cluster]" in config_text
+    assert "chem_mcp_server.py" in config_text
+    assert "startup_timeout_sec = 120" in config_text
 
 
 def write_minimal_design_kb_db(tmp_path: Path) -> Path:
@@ -2543,6 +2612,49 @@ def test_preflight_vasp_submission_strategy_unifies_checks_and_node_policy(
         process.kill()
 
 
+def test_preflight_vasp_submission_strategy_allows_fresh_remote_static_child(
+    tmp_path: Path,
+) -> None:
+    remote_root = tmp_path / "remote_campaign"
+    parent = remote_root / "relax_parent"
+    static_task = remote_root / "static_child"
+    write_completed_vasp_task(parent, task_family="relax", logical_task_id="relax_parent")
+    write_minimal_vasp_input_set(static_task)
+    (static_task / "INCAR").write_text("ENCUT=400\nEDIFF=1E-5\nNSW=0\n", encoding="utf-8")
+    process = start_mcp_server("vasp")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "preflight_vasp_submission_strategy",
+            {
+                "backend": "remote",
+                "target": "default",
+                "workdir": str(static_task),
+                "campaign_root": str(remote_root),
+                "logical_task_id": "static_child",
+                "task_family": "static",
+                "parent_workdir": str(parent),
+                "parent_accepted": True,
+                "authorized_nodes": ["cn7", "cn9"],
+                "fixture_sinfo_stdout": "cn7|idle|52|0/0/52/52|\ncn9|mixed|64|32/0/32/64|\n",
+                "remote_fixture_mode": "local_snapshot",
+            },
+        )
+
+        assert payload["status"] == "ok"
+        assert payload["can_submit"] is True
+        assert "family_preflight_failed" not in payload["blocking_reasons"]
+        assert payload["selected_node"] == "cn7"
+        family_check = payload["validation_evidence"]["family_check"]
+        assert family_check["mode"] == "preflight"
+        assert family_check["details"]["outputs"] == []
+        assert family_check["details"]["normal_termination"] is False
+        assert family_check["details"]["energy_ev"] is None
+    finally:
+        process.kill()
+
+
 def test_vasp_campaign_classifier_supports_remote_snapshot_manifest(
     tmp_path: Path,
 ) -> None:
@@ -2585,6 +2697,56 @@ def test_vasp_campaign_classifier_supports_remote_snapshot_manifest(
         assert states["ads_relax_continuable"] == "continuable"
         assert payload["summary"]["finished"] == 1
         assert payload["summary"]["continuable"] == 1
+    finally:
+        process.kill()
+
+
+def test_vasp_campaign_dag_uses_remote_snapshot_manifest_output_column(
+    tmp_path: Path,
+) -> None:
+    remote_root = tmp_path / "remote_campaign"
+    relax_done = remote_root / "outputs" / "ads_a_relax"
+    static_ready = relax_done / "static"
+    write_completed_vasp_task(relax_done, task_family="relax", logical_task_id="ads_a_relax")
+    write_minimal_vasp_input_set(static_ready)
+    (static_ready / "INCAR").write_text("ENCUT=400\nEDIFF=1E-5\nNSW=0\n", encoding="utf-8")
+    manifest = remote_root / "modeling_manifest.tsv"
+    manifest.write_text(
+        "site\toutput\nsite-Cu\toutputs/ads_a_relax\n",
+        encoding="utf-8",
+    )
+    process = start_mcp_server("vasp")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "classify_vasp_campaign_dag",
+            {
+                "backend": "remote",
+                "target": "default",
+                "project_root": str(remote_root),
+                "manifest_path": str(manifest),
+                "remote_fixture_mode": "local_snapshot",
+                "stage_rules": [
+                    {
+                        "stage": "static",
+                        "path": "static",
+                        "task_family": "static",
+                        "parent_stage": "relax",
+                    }
+                ],
+            },
+        )
+
+        assert payload["status"] == "ok"
+        assert payload["backend"] == "remote"
+        assert len(payload["tasks"]) == 1
+        stages = {stage["stage"]: stage for stage in payload["tasks"][0]["stages"]}
+        assert stages["relax"]["workdir"] == str(relax_done)
+        assert stages["relax"]["state"] == "finished"
+        assert stages["static"]["workdir"] == str(static_ready)
+        assert stages["static"]["state"] == "ready"
+        assert payload["summary"]["ready"] == 1
     finally:
         process.kill()
 
