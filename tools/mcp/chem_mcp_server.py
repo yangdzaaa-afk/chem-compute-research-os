@@ -39,6 +39,7 @@ DEFAULT_MODEL = "Qwen/Qwen3-VL-Embedding-8B"
 TEXT_SUFFIXES = {".md", ".txt", ".py", ".yaml", ".yml", ".json", ".toml", ".ps1", ".bat", ".cmd"}
 SKIP_DIR_NAMES = {".git", ".venv", "__pycache__", "node_modules", ".mypy_cache", ".ruff_cache"}
 SERVER_CHOICES = [
+    "compute",
     "design-kb",
     "legacy-reuse",
     "local-runtime",
@@ -188,6 +189,8 @@ def normalize_tool_call_name(server: str, name: str, tools: dict[str, ToolSpec])
 
 
 def build_tools(server: str) -> dict[str, ToolSpec]:
+    if server == "compute":
+        return {tool.name: tool for tool in compute_router_tools()}
     if server == "design-kb":
         return {tool.name: tool for tool in design_kb_tools()}
     if server == "legacy-reuse":
@@ -205,6 +208,138 @@ def build_tools(server: str) -> dict[str, ToolSpec]:
     if server in SERVER_MODULES:
         return {tool.name: tool for tool in load_server_module_tools(server)}
     raise ValueError(f"unknown server: {server}")
+
+
+def compute_router_tools() -> list[ToolSpec]:
+    return [
+        ToolSpec(
+            name="chem_compute_list_servers",
+            description=(
+                "List all Chem Compute MCP domain servers available through the lightweight "
+                "compute router."
+            ),
+            input_schema=object_schema({}),
+            handler=chem_compute_list_servers,
+        ),
+        ToolSpec(
+            name="chem_compute_list_tools",
+            description=(
+                "List tools for one Chem Compute MCP domain server without requiring Codex to "
+                "index every domain tool at startup."
+            ),
+            input_schema=object_schema(
+                {
+                    "server": {"type": "string"},
+                    "include_schema": {"type": "boolean"},
+                },
+                required=["server"],
+            ),
+            handler=chem_compute_list_tools,
+        ),
+        ToolSpec(
+            name="chem_compute_call_tool",
+            description=(
+                "Call one tool on any Chem Compute MCP domain server through a stable router. "
+                "The target tool keeps its original side-effect and authorization behavior."
+            ),
+            input_schema=object_schema(
+                {
+                    "server": {"type": "string"},
+                    "tool": {"type": "string"},
+                    "arguments": {"type": "object"},
+                },
+                required=["server", "tool"],
+            ),
+            handler=chem_compute_call_tool,
+        ),
+    ]
+
+
+def compute_domain_servers() -> list[str]:
+    return [server for server in SERVER_CHOICES if server != "compute"]
+
+
+def normalize_compute_server_name(value: Any) -> str:
+    text = str(value or "").strip()
+    if text.startswith("chem-"):
+        text = text[len("chem-") :]
+    if text.endswith("-mcp"):
+        text = text[: -len("-mcp")]
+    text = text.replace("_", "-")
+    return text
+
+
+def chem_compute_list_servers(arguments: JsonDict) -> JsonDict:
+    _ = arguments
+    servers = compute_domain_servers()
+    return {
+        "status": "ok",
+        "servers": servers,
+        "server_count": len(servers),
+        "router_server": "chem-compute",
+        "boundary": (
+            "router only; target tools retain their original side-effect, authorization, "
+            "and scientific-evidence boundaries"
+        ),
+        "can_promote_to_success": False,
+    }
+
+
+def chem_compute_list_tools(arguments: JsonDict) -> JsonDict:
+    server = normalize_compute_server_name(arguments.get("server"))
+    if server not in compute_domain_servers():
+        return {
+            "status": "failed",
+            "failure_class": "unknown_server",
+            "server": server,
+            "available_servers": compute_domain_servers(),
+        }
+    include_schema = bool(arguments.get("include_schema"))
+    tools = []
+    for tool in build_tools(server).values():
+        row = {"name": tool.name, "description": tool.description}
+        if include_schema:
+            row["input_schema"] = tool.input_schema
+        tools.append(row)
+    return {
+        "status": "ok",
+        "server": server,
+        "tool_count": len(tools),
+        "tools": tools,
+        "can_promote_to_success": False,
+    }
+
+
+def chem_compute_call_tool(arguments: JsonDict) -> JsonDict:
+    server = normalize_compute_server_name(arguments.get("server"))
+    raw_tool = str(arguments.get("tool") or "").strip()
+    if server not in compute_domain_servers():
+        return {
+            "status": "failed",
+            "failure_class": "unknown_server",
+            "server": server,
+            "available_servers": compute_domain_servers(),
+        }
+    tools = build_tools(server)
+    tool_name = normalize_tool_call_name(server, raw_tool, tools)
+    if tool_name not in tools:
+        return {
+            "status": "failed",
+            "failure_class": "unknown_tool",
+            "server": server,
+            "tool": raw_tool,
+            "available_tools": sorted(tools),
+        }
+    payload = tools[tool_name].handler(dict(arguments.get("arguments") or {}))
+    if not isinstance(payload, dict):
+        payload = {"status": "ok", "result": payload}
+    return {
+        "status": "ok",
+        "server": server,
+        "tool": tool_name,
+        "result": payload,
+        "can_promote_to_success": False,
+    }
 
 
 def load_server_module_tools(server: str) -> list[ToolSpec]:

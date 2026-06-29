@@ -85,6 +85,121 @@ def start_mcp_server(server: str) -> subprocess.Popen[bytes]:
     )
 
 
+def test_compute_router_mcp_lists_and_calls_all_domain_servers() -> None:
+    process = start_mcp_server("compute")
+    try:
+        initialize_mcp(process)
+        listed = mcp_request(
+            process,
+            {"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}},
+        )
+        names = {tool["name"] for tool in listed["result"]["tools"]}
+        assert names == {
+            "chem_compute_list_servers",
+            "chem_compute_list_tools",
+            "chem_compute_call_tool",
+        }
+
+        servers = call_mcp_tool(process, "chem_compute_list_servers", {}, 2)
+        assert "remote-cluster" in servers["servers"]
+        assert "vasp" in servers["servers"]
+        assert "gaussian" in servers["servers"]
+        assert servers["server_count"] >= 28
+
+        remote_tools = call_mcp_tool(
+            process,
+            "chem_compute_list_tools",
+            {"server": "remote-cluster"},
+            3,
+        )
+        assert "remote_slurm_queue" in {tool["name"] for tool in remote_tools["tools"]}
+
+        remote_targets = call_mcp_tool(
+            process,
+            "chem_compute_call_tool",
+            {"server": "remote-cluster", "tool": "remote_targets", "arguments": {}},
+            4,
+        )
+        assert remote_targets["status"] == "ok"
+        assert remote_targets["result"]["default_target"] == "yzw-cluster"
+
+        vasp_profile = call_mcp_tool(
+            process,
+            "chem_compute_call_tool",
+            {"server": "vasp", "tool": "vasp_profile", "arguments": {}},
+            5,
+        )
+        assert vasp_profile["status"] == "ok"
+        assert vasp_profile["result"]["status"] == "ok"
+        assert vasp_profile["result"]["remote"]["target"] == "yzw-cluster"
+    finally:
+        process.kill()
+
+
+def test_local_codex_mcp_installer_router_profile_preserves_all_wrappers(
+    tmp_path: Path,
+) -> None:
+    codex_mcp_root = tmp_path / "codex-mcp"
+    config_path = tmp_path / "config.toml"
+    config_path.write_text(
+        "\n".join(
+            [
+                "[mcp_servers.firecrawl]",
+                'type = "stdio"',
+                "command = 'node'",
+                "",
+                "[mcp_servers.chem-gaussian]",
+                'type = "stdio"',
+                "command = 'old-gaussian'",
+                "",
+                "[mcp_servers.chem-gaussian.env]",
+                "CHEM_COMPUTE_REPO_ROOT = 'old-root'",
+                "",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    result = subprocess.run(
+        [
+            "powershell.exe",
+            "-NoProfile",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-File",
+            str(ROOT / "tools" / "mcp" / "install_local_codex_mcp.ps1"),
+            "-CodexMcpRoot",
+            str(codex_mcp_root),
+            "-RepoRoot",
+            str(ROOT),
+            "-ConfigPath",
+            str(config_path),
+            "-ConfigProfile",
+            "router",
+            "-UpdateConfig",
+        ],
+        cwd=ROOT,
+        text=True,
+        capture_output=True,
+        check=True,
+    )
+    payload = json.loads(result.stdout)
+    config_text = config_path.read_text(encoding="utf-8")
+
+    assert payload["server_count"] == 28
+    assert payload["installed_wrapper_count"] == 29
+    assert payload["configured_server_count"] == 1
+    assert payload["config_profile"] == "router"
+    assert (codex_mcp_root / "chem-compute-mcp.ps1").exists()
+    assert (codex_mcp_root / "chem-gaussian-mcp.ps1").exists()
+    assert (codex_mcp_root / "chem-vasp-mcp.ps1").exists()
+    assert (codex_mcp_root / "chem-remote-cluster-mcp.ps1").exists()
+    assert "[mcp_servers.firecrawl]" in config_text
+    assert "[mcp_servers.chem-compute]" in config_text
+    assert "[mcp_servers.chem-gaussian]" not in config_text
+    assert "[mcp_servers.chem-vasp]" not in config_text
+    assert "[mcp_servers.chem-remote-cluster]" not in config_text
+
+
 def write_minimal_design_kb_db(tmp_path: Path) -> Path:
     db_path = tmp_path / "design_kb.sqlite"
     with sqlite3.connect(db_path) as conn:

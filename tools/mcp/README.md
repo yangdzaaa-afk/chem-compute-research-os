@@ -39,12 +39,22 @@ $repo = "D:\SYSTEM\Desktop\chem_compute_codex_workspace"
 
 The installer copies the MCP runtime to `C:\Users\<you>\.codex\mcp\chem-compute-project-mcp` and generates fast-start wrapper entrypoints in `C:\Users\<you>\.codex\mcp`. The project remains the source of truth for development; the local Codex directory is an install copy.
 
+By default, `-UpdateConfig` uses `-ConfigProfile router`: Codex registers only the lightweight `chem-compute` router MCP, while the installer still writes every domain wrapper. This avoids Codex startup/tool-index pressure from exposing hundreds of domain tools at once. Use the router tools `chem_compute_list_servers`, `chem_compute_list_tools`, and `chem_compute_call_tool` to reach VASP, Gaussian, MD, structure, remote, transfer, postprocess, reporting, and every other Chem Compute MCP domain through one stable entrypoint.
+
+Use `-ConfigProfile full` only when you intentionally want Codex to expose every domain MCP server directly:
+
+```powershell
+$repo = "D:\SYSTEM\Desktop\chem_compute_codex_workspace"
+& "$repo\tools\mcp\install_local_codex_mcp.ps1" -RepoRoot $repo -UpdateConfig -ConfigProfile full
+```
+
 Run `uv sync --all-packages --all-extras --dev` before installation in a fresh clone so the official `mcp` SDK and test dependencies are available.
 
 Run the installer again after changing files under `tools/mcp/`, otherwise Codex will keep using the older installed copy.
 
-The installer can append missing entries to `C:\Users\<you>\.codex\config.toml`. It currently manages these MCP server names:
+The installer rewrites only the Chem Compute MCP entries it manages in `C:\Users\<you>\.codex\config.toml`; unrelated MCP entries such as Firecrawl, Serena, paper search, and patent search are preserved. It currently installs wrappers for these MCP server names:
 
+- `chem-compute` router
 - `chem-design-kb`
 - `chem-legacy-reuse`
 - `chem-local-runtime`

@@ -2,6 +2,8 @@ param(
     [string]$CodexMcpRoot = (Join-Path -Path $env:USERPROFILE -ChildPath ".codex\mcp"),
     [string]$RepoRoot = "",
     [string]$ConfigPath = (Join-Path -Path $env:USERPROFILE -ChildPath ".codex\config.toml"),
+    [ValidateSet("router", "full")]
+    [string]$ConfigProfile = "router",
     [switch]$UpdateConfig
 )
 
@@ -14,6 +16,7 @@ if (-not $RepoRoot) {
 $RuntimeRoot = Join-Path -Path $CodexMcpRoot -ChildPath "chem-compute-project-mcp"
 $RuntimeWrappers = Join-Path -Path $RuntimeRoot -ChildPath "wrappers"
 $PowerShellExe = "C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe"
+$RouterServer = @{ Name = "chem-compute"; Script = "chem-compute-mcp.ps1"; Argument = "compute" }
 $Servers = @(
     @{ Name = "chem-design-kb"; Script = "chem-design-kb-mcp.ps1" },
     @{ Name = "chem-legacy-reuse"; Script = "chem-legacy-reuse-mcp.ps1" },
@@ -44,9 +47,16 @@ $Servers = @(
     @{ Name = "chem-spectroscopy"; Script = "chem-spectroscopy-mcp.ps1" },
     @{ Name = "chem-method-advisor"; Script = "chem-method-advisor-mcp.ps1" }
 )
+$AllServers = @($RouterServer) + $Servers
 
 function Get-ChemMcpServerArgument {
-    param([string]$ServerName)
+    param(
+        [string]$ServerName,
+        [string]$ExplicitArgument = ""
+    )
+    if ($ExplicitArgument) {
+        return $ExplicitArgument
+    }
     return $ServerName.Substring("chem-".Length)
 }
 
@@ -83,6 +93,31 @@ if (Test-Path -LiteralPath `$PythonExe) {
 "@
 }
 
+function Remove-ManagedChemMcpConfigBlocks {
+    param(
+        [string]$ConfigText,
+        [object[]]$ManagedServers
+    )
+
+    $managedNames = @{}
+    foreach ($Server in $ManagedServers) {
+        $managedNames[$Server.Name] = $true
+    }
+    $lines = $ConfigText -split "\r?\n"
+    $kept = New-Object System.Collections.Generic.List[string]
+    $skip = $false
+    foreach ($line in $lines) {
+        if ($line -match '^\[mcp_servers\.([^\].]+)(?:\.env)?\]\s*$') {
+            $serverName = $Matches[1]
+            $skip = $managedNames.ContainsKey($serverName)
+        }
+        if (-not $skip) {
+            $kept.Add($line)
+        }
+    }
+    return ($kept -join [Environment]::NewLine).TrimEnd() + [Environment]::NewLine
+}
+
 New-Item -ItemType Directory -Force -Path $CodexMcpRoot | Out-Null
 New-Item -ItemType Directory -Force -Path $RuntimeRoot | Out-Null
 New-Item -ItemType Directory -Force -Path $RuntimeWrappers | Out-Null
@@ -102,8 +137,8 @@ if (Test-Path -LiteralPath $ServerDestination) {
 }
 Copy-Item -LiteralPath $ServerSource -Destination $RuntimeRoot -Recurse -Force
 
-foreach ($Server in $Servers) {
-    $serverArgument = Get-ChemMcpServerArgument -ServerName $Server.Name
+foreach ($Server in $AllServers) {
+    $serverArgument = Get-ChemMcpServerArgument -ServerName $Server.Name -ExplicitArgument $Server.Argument
     $wrapperContent = New-ChemMcpWrapperContent -ServerArgument $serverArgument
     Set-Content -LiteralPath (Join-Path -Path $CodexMcpRoot -ChildPath $Server.Script) -Value $wrapperContent -Encoding UTF8
     Set-Content -LiteralPath (Join-Path -Path $RuntimeWrappers -ChildPath $Server.Script) -Value $wrapperContent -Encoding UTF8
@@ -116,12 +151,13 @@ if ($UpdateConfig) {
         New-Item -ItemType File -Force -Path $ConfigPath | Out-Null
     }
     $configText = Get-Content -LiteralPath $ConfigPath -Raw
-    foreach ($Server in $Servers) {
+    $configText = Remove-ManagedChemMcpConfigBlocks -ConfigText $configText -ManagedServers $AllServers
+    Set-Content -LiteralPath $ConfigPath -Value $configText -Encoding UTF8
+    $configuredServers = if ($ConfigProfile -eq "full") { $AllServers } else { @($RouterServer) }
+    foreach ($Server in $configuredServers) {
         $name = $Server.Name
         $scriptPath = Join-Path -Path $CodexMcpRoot -ChildPath $Server.Script
-        $marker = "[mcp_servers.$name]"
-        if (-not $configText.Contains($marker)) {
-            $block = @"
+        $block = @"
 
 [mcp_servers.$name]
 type = "stdio"
@@ -131,9 +167,8 @@ args = ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", '$scriptPath']
 [mcp_servers.$name.env]
 CHEM_COMPUTE_REPO_ROOT = '$RepoRoot'
 "@
-            Add-Content -LiteralPath $ConfigPath -Value $block -Encoding UTF8
-            $configText += $block
-        }
+        Add-Content -LiteralPath $ConfigPath -Value $block -Encoding UTF8
+        $configText += $block
     }
 }
 
@@ -144,5 +179,8 @@ CHEM_COMPUTE_REPO_ROOT = '$RepoRoot'
     repo_root = $RepoRoot
     config_path = $ConfigPath
     server_count = $Servers.Count
+    installed_wrapper_count = $AllServers.Count
+    config_profile = $ConfigProfile
+    configured_server_count = $(if ($ConfigProfile -eq "full") { $AllServers.Count } else { 1 })
     config_updated = [bool]$UpdateConfig
 } | ConvertTo-Json -Depth 4
