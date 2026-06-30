@@ -1103,6 +1103,14 @@ def test_remote_canonical_gaussian_submit_selects_authorized_node_and_writes_pro
                 "task_family": "sp",
                 "authorization_ticket": "TEST-GAUSSIAN-SUBMIT",
                 "authorized_nodes": ["cn7", "cn9"],
+                "resources": {
+                    "nodes": 1,
+                    "ntasks": 1,
+                    "cpus_per_task": 52,
+                    "mem": "120GB",
+                    "exclusive": True,
+                    "nprocshared": 52,
+                },
                 "fixture_sinfo_stdout": "cn7|idle|52|0/0/52/52|\ncn9|mixed|64|32/0/32/64|\n",
                 "fixture_squeue_stdout": "40700|64cores|other|yangz|RUNNING|1:00|1|cn9|/tmp/other\n",
                 "fixture_sbatch_stdout": "Submitted batch job 40801\n",
@@ -1118,8 +1126,15 @@ def test_remote_canonical_gaussian_submit_selects_authorized_node_and_writes_pro
         assert payload["partition"]
         assert payload["preflight"]["status"] == "PASS"
         assert "--nodelist=cn7" in payload["submission"]["command_preview"]
+        assert "--cpus-per-task=52" in payload["submission"]["command_preview"]
+        assert "--mem=120GB" in payload["submission"]["command_preview"]
+        assert "--exclusive" in payload["submission"]["command_preview"]
         script_text = script.read_text(encoding="utf-8")
         assert f"#SBATCH --chdir={workdir}" in script_text
+        assert "#SBATCH --ntasks=1" in script_text
+        assert "#SBATCH --cpus-per-task=52" in script_text
+        assert "#SBATCH --mem=120GB" in script_text
+        assert "#SBATCH --exclusive" in script_text
         assert "module load 'Gaussian/16.A03'" in script_text
         assert "'g16' < 'h2.gjf' > 'h2.log'" in script_text
         provenance_payload = json.loads(provenance.read_text(encoding="utf-8"))
@@ -1127,6 +1142,9 @@ def test_remote_canonical_gaussian_submit_selects_authorized_node_and_writes_pro
         assert provenance_payload["logical_task_id"] == "h2_sp"
         assert provenance_payload["job_id"] == "40801"
         assert provenance_payload["node"] == "cn7"
+        assert provenance_payload["runtime"]["cpus_per_task"] == 52
+        assert provenance_payload["runtime"]["memory"] == "120GB"
+        assert provenance_payload["runtime"]["exclusive"] is True
         assert provenance_payload["scheduler_completed"] is False
         assert provenance_payload["publication_ready"] is False
     finally:

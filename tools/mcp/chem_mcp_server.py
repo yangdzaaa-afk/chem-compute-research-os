@@ -3587,11 +3587,17 @@ def build_gaussian_submit_runtime(
     resources = dict(arguments.get("resources") or {})
     policy = gaussian_submit_resource_policy(family)
     cpus = positive_int((node_strategy.get("candidates") or [{}])[0].get("cpus"), default=32)
+    cpus_per_task = positive_int(resources.get("cpus_per_task"), default=0)
+    if cpus_per_task <= 0:
+        cpus_per_task = positive_int(resources.get("cpus"), default=cpus)
     return {
         "nodes": positive_int(resources.get("nodes"), default=1),
-        "ntasks": positive_int(resources.get("ntasks") or resources.get("cores"), default=cpus),
+        "ntasks": positive_int(resources.get("ntasks"), default=1),
+        "cpus_per_task": cpus_per_task,
         "walltime": str(resources.get("walltime") or policy["default_walltime"]),
-        "memory": str(resources.get("memory") or ""),
+        "memory": str(resources.get("memory") or resources.get("mem") or ""),
+        "exclusive": bool(resources.get("exclusive", False)),
+        "nprocshared": positive_int(resources.get("nprocshared"), default=cpus_per_task),
         "resource_policy": policy,
     }
 
@@ -3610,6 +3616,7 @@ def render_gaussian_slurm_script(
     scratch_root: str,
 ) -> str:
     memory_line = [f"#SBATCH --mem={runtime['memory']}"] if runtime.get("memory") else []
+    exclusive_line = ["#SBATCH --exclusive"] if runtime.get("exclusive") else []
     return "\n".join(
         [
             "#!/usr/bin/env bash",
@@ -3617,10 +3624,12 @@ def render_gaussian_slurm_script(
             f"#SBATCH --partition={partition}",
             f"#SBATCH --nodes={runtime['nodes']}",
             f"#SBATCH --ntasks={runtime['ntasks']}",
+            f"#SBATCH --cpus-per-task={runtime['cpus_per_task']}",
             f"#SBATCH --nodelist={node}",
             f"#SBATCH --chdir={workdir}",
             f"#SBATCH --time={runtime['walltime']}",
             *memory_line,
+            *exclusive_line,
             "#SBATCH --output=gaussian.%j.out",
             "#SBATCH --error=gaussian.%j.err",
             "set -euo pipefail",
@@ -3645,22 +3654,24 @@ def build_gaussian_sbatch_command(
     runtime: JsonDict,
     job_name: str,
 ) -> str:
-    return quote_linux_args(
-        [
-            "sbatch",
-            f"--chdir={workdir}",
-            f"--nodelist={node}",
-            "-p",
-            partition,
-            "-N",
-            str(runtime["nodes"]),
-            "-n",
-            str(runtime["ntasks"]),
-            "-J",
-            job_name,
-            script_path,
-        ]
-    )
+    args = [
+        "sbatch",
+        f"--chdir={workdir}",
+        f"--nodelist={node}",
+        "-p",
+        partition,
+        "-N",
+        str(runtime["nodes"]),
+        "-n",
+        str(runtime["ntasks"]),
+        f"--cpus-per-task={runtime['cpus_per_task']}",
+    ]
+    if runtime.get("memory"):
+        args.append(f"--mem={runtime['memory']}")
+    if runtime.get("exclusive"):
+        args.append("--exclusive")
+    args.extend(["-J", job_name, script_path])
+    return quote_linux_args(args)
 
 
 def build_gaussian_submit_provenance(
