@@ -1292,6 +1292,8 @@ def remote_cluster_tools() -> list[ToolSpec]:
                     "workdir": {"type": "string"},
                     "input_file": {"type": "string"},
                     "logical_task_id": {"type": "string"},
+                    "stage_id": {"type": "string"},
+                    "run_id": {"type": "string"},
                     "task_family": {"type": "string"},
                     "naming_policy": {"type": "string"},
                     "authorization_ticket": {"type": "string"},
@@ -3246,6 +3248,8 @@ def build_gaussian_submit_preflight(
         workdir=workdir,
         logical_task_id=logical_task_id,
         naming_policy=optional_string(arguments.get("naming_policy")) or "auto",
+        stage_id=optional_string(arguments.get("stage_id")),
+        run_id=optional_string(arguments.get("run_id")),
     )
     if backend == "local":
         local_workdir = Path(workdir).resolve()
@@ -3333,10 +3337,22 @@ def build_gaussian_submit_preflight(
 
 
 def gaussian_canonical_directory_check(
-    *, workdir: str, logical_task_id: str, naming_policy: str
+    *,
+    workdir: str,
+    logical_task_id: str,
+    naming_policy: str,
+    stage_id: str | None = None,
+    run_id: str | None = None,
 ) -> JsonDict:
     actual = path_basename(workdir)
     policy = naming_policy.lower().strip()
+    if policy == "campaign_logical_task_stage_run":
+        return gaussian_layout_canonical_directory_check(
+            workdir=workdir,
+            logical_task_id=logical_task_id,
+            stage_id=stage_id,
+            run_id=run_id,
+        )
     expected = gaussian_canonical_name(logical_task_id, policy)
     if policy in {"preserve", "none"}:
         expected = actual
@@ -3350,6 +3366,33 @@ def gaussian_canonical_directory_check(
         "expected_name": expected,
         "is_canonical": is_canonical,
         "findings": [] if is_canonical else ["gaussian_noncanonical_workdir_name"],
+    }
+
+
+def gaussian_layout_canonical_directory_check(
+    *, workdir: str, logical_task_id: str, stage_id: str | None, run_id: str | None
+) -> JsonDict:
+    parts = [part for part in re.split(r"[/\\]+", workdir.rstrip("/\\")) if part]
+    task_slug = normalize_layout_slug(logical_task_id)
+    expected_stage = normalize_layout_slug(stage_id or parts[-2] if len(parts) >= 2 else "default")
+    expected_run = normalize_layout_slug(run_id or parts[-1] if parts else "default")
+    actual_task = parts[-3] if len(parts) >= 3 else None
+    actual_stage = parts[-2] if len(parts) >= 2 else None
+    actual_run = parts[-1] if parts else None
+    is_canonical = (
+        actual_task == task_slug and actual_stage == expected_stage and actual_run == expected_run
+    )
+    return {
+        "status": "PASS" if is_canonical else "BLOCK",
+        "naming_policy": "campaign_logical_task_stage_run",
+        "actual_name": actual_run,
+        "expected_name": expected_run,
+        "actual_task_name": actual_task,
+        "expected_task_name": task_slug,
+        "actual_stage_name": actual_stage,
+        "expected_stage_name": expected_stage,
+        "is_canonical": is_canonical,
+        "findings": [] if is_canonical else ["gaussian_noncanonical_layout_workdir"],
     }
 
 
