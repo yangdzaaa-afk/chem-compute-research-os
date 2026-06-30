@@ -253,6 +253,8 @@ def parse_potcar(path: Path) -> JsonDict:
 
 
 def parse_outcar(path: Path) -> JsonDict:
+    if not path.exists() and (path.parent / f"{path.name}.tail").exists():
+        path = path.parent / f"{path.name}.tail"
     if not path.exists():
         return {"exists": False}
     text = read_bounded(path, 2_000_000)

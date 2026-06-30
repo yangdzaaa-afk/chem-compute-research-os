@@ -154,6 +154,8 @@ def tools() -> list[ToolSpec]:
                     "structure_filename": {"type": "string"},
                     "remote_fixture_mode": {"type": "string"},
                     "remote_max_file_bytes": {"type": "integer", "minimum": 1024},
+                    "task_family": {"type": "string"},
+                    "model_type": {"type": "string"},
                     "adsorbate_indices": {"type": "array", "items": {"type": "integer"}},
                     "slab_indices": {"type": "array", "items": {"type": "integer"}},
                     "adsorbate_symbols": {"type": "array", "items": {"type": "string"}},
@@ -739,6 +741,41 @@ def structure_remote_adsorption_batch_preflight(arguments: JsonDict) -> JsonDict
                 }
             )
             continue
+        model_type = normalize_structure_model_type(arguments, structure_path)
+        if model_type in {"parent", "interface", "bulk"}:
+            structure = parse_poscar(structure_path)
+            potcar_path = snapshot_dir / "POTCAR"
+            results.append(
+                {
+                    "status": "review",
+                    "backend": "remote",
+                    "target": target,
+                    "model_type": model_type,
+                    "adsorption_rules_applied": False,
+                    "remote_workdir": remote_workdir,
+                    "snapshot_workdir": str(snapshot_dir),
+                    "execution": execution,
+                    "structure_path": str(structure_path),
+                    "atom_count": len(structure["cartesian"]),
+                    "symbols": structure["symbols"],
+                    "counts": structure["counts"],
+                    "adsorbate_indices": [],
+                    "slab_indices": [],
+                    "problems": [],
+                    "warnings": [
+                        "adsorption_rules_skipped_for_non_adsorption_model",
+                    ],
+                    "evidence_paths": {
+                        "remote_structure_path": join_remote_path(
+                            remote_workdir, structure_path.name
+                        ),
+                        "snapshot_structure_path": str(structure_path),
+                        "remote_potcar_path": join_remote_path(remote_workdir, "POTCAR"),
+                        "snapshot_potcar_path": str(potcar_path) if potcar_path.exists() else None,
+                    },
+                }
+            )
+            continue
         atom_sets = infer_adsorption_atom_sets(structure_path, arguments)
         item_args = dict(arguments)
         item_args["structure_path"] = str(structure_path)
@@ -756,6 +793,8 @@ def structure_remote_adsorption_batch_preflight(arguments: JsonDict) -> JsonDict
         preflight = structure_adsorption_preflight(item_args)
         preflight["backend"] = "remote"
         preflight["target"] = target
+        preflight["model_type"] = model_type
+        preflight["adsorption_rules_applied"] = True
         preflight["remote_workdir"] = remote_workdir
         preflight["snapshot_workdir"] = str(snapshot_dir)
         preflight["execution"] = execution
@@ -770,12 +809,16 @@ def structure_remote_adsorption_batch_preflight(arguments: JsonDict) -> JsonDict
         results.append(preflight)
     consistency_summary = adsorption_batch_consistency_summary(results)
     return {
-        "status": "ok" if all(result["status"] == "ok" for result in results) else "invalid",
+        "status": "ok"
+        if all(result["status"] in {"ok", "review"} for result in results)
+        else "invalid",
         "backend": "remote",
         "target": target,
         "count": len(results),
         "invalid_workdirs": [
-            result["remote_workdir"] for result in results if result["status"] != "ok"
+            result["remote_workdir"]
+            for result in results
+            if result["status"] != "ok" and result["status"] != "review"
         ],
         "consistency_summary": consistency_summary,
         "results": results,
@@ -810,6 +853,26 @@ def snapshot_structure_remote_workdir(
         timeout_seconds=120,
         tool_id="remote-structure-snapshot",
     )
+
+
+def normalize_structure_model_type(arguments: JsonDict, structure_path: Path) -> str:
+    raw = str(arguments.get("model_type") or arguments.get("task_family") or "").strip().lower()
+    normalized = re.sub(r"[^a-z0-9]+", "_", raw).strip("_")
+    aliases = {
+        "relax": "parent",
+        "parent_relax": "parent",
+        "bulk_relax": "bulk",
+        "heterostructure": "interface",
+        "ads": "adsorption",
+    }
+    if normalized:
+        return aliases.get(normalized, normalized)
+    path_text = str(structure_path).lower()
+    if any(token in path_text for token in ["ads", "adsorption", "slab"]):
+        return "adsorption"
+    if any(token in path_text for token in ["parent", "bulk", "interface"]):
+        return "parent"
+    return "unknown"
 
 
 def infer_adsorption_atom_sets(structure_path: Path, arguments: JsonDict) -> JsonDict:

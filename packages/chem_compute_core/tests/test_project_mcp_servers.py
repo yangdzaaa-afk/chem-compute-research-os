@@ -2524,6 +2524,129 @@ def test_vasp_compute_task_audit_remote_fetches_parent_argument_snapshot(
         process.kill()
 
 
+def test_vasp_task_readiness_audit_remote_backend_preserves_source_path(
+    tmp_path: Path,
+) -> None:
+    remote_task = tmp_path / "remote_campaign" / "parent_dual_relax"
+    write_minimal_vasp_input_set(remote_task)
+    (remote_task / "INCAR").write_text(
+        "ENCUT=400\nEDIFF=1E-5\nNSW=60\nIBRION=2\n", encoding="utf-8"
+    )
+    process = start_mcp_server("vasp")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "vasp_task_readiness_audit",
+            {
+                "backend": "remote",
+                "target": "yzw-cluster",
+                "workdir": str(remote_task),
+                "stage": "relax",
+                "task_family": "relax",
+                "remote_fixture_mode": "local_snapshot",
+            },
+            1,
+        )
+
+        assert payload["backend"] == "remote"
+        assert payload["workdir"] == str(remote_task)
+        assert payload["source_workdir"] == str(remote_task)
+        assert payload["snapshot_workdir"] != payload["source_workdir"]
+        check_ids = {finding["check_id"] for finding in payload["findings"]}
+        assert "directory.missing_input.INCAR" not in check_ids
+        assert "directory.missing_input.POSCAR" not in check_ids
+        assert "directory.missing_input.POTCAR" not in check_ids
+        assert "directory.missing_input.KPOINTS" not in check_ids
+    finally:
+        process.kill()
+
+
+def test_vasp_compute_task_audit_remote_oversized_outcar_tail_not_missing_output(
+    tmp_path: Path,
+) -> None:
+    remote_task = tmp_path / "remote_campaign" / "parent_dual_relax"
+    write_minimal_vasp_input_set(remote_task)
+    (remote_task / "INCAR").write_text(
+        "ENCUT=400\nEDIFF=1E-5\nNSW=60\nIBRION=2\n", encoding="utf-8"
+    )
+    (remote_task / "OSZICAR").write_text(
+        " 1 F= -.10000000E+01 E0= -.10000000E+01 d E =-.100000E-05\n",
+        encoding="utf-8",
+    )
+    (remote_task / "OUTCAR").write_text(
+        "header\n"
+        + ("large progress line\n" * 500)
+        + "free  energy   TOTEN  =       -1.00000000 eV\n",
+        encoding="utf-8",
+    )
+    (remote_task / "CONTCAR").write_text("", encoding="utf-8")
+    process = start_mcp_server("vasp")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "vasp_compute_task_audit",
+            {
+                "backend": "remote",
+                "target": "yzw-cluster",
+                "workdir": str(remote_task),
+                "task_family": "relax",
+                "stage": "running",
+                "remote_fixture_mode": "local_snapshot",
+                "remote_max_file_bytes": 1024,
+            },
+            1,
+        )
+
+        assert payload["backend"] == "remote"
+        outcar_remote = next(
+            item for item in payload["remote"]["files"] if item["name"] == "OUTCAR"
+        )
+        assert outcar_remote["exists"] is True
+        assert outcar_remote["fetched"] is False
+        assert outcar_remote["remote_reason"] == "oversized"
+        assert "missing_expected_output_outcar" not in payload["vasp"]["blockers"]
+        assert payload["status"] in {"PASS", "WARN", "RUNNING", "PENDING", "REVIEW"}
+    finally:
+        process.kill()
+
+
+def test_vasp_compute_task_audit_running_relax_without_accuracy_is_monitor_state(
+    tmp_path: Path,
+) -> None:
+    workdir = tmp_path / "running_relax"
+    write_minimal_vasp_input_set(workdir)
+    (workdir / "INCAR").write_text("ENCUT=400\nEDIFF=1E-5\nNSW=60\nIBRION=2\n", encoding="utf-8")
+    (workdir / "OSZICAR").write_text(
+        " 1 F= -.10000000E+01 E0= -.10000000E+01 d E =-.100000E-05\n",
+        encoding="utf-8",
+    )
+    (workdir / "OUTCAR").write_text("running without final accuracy yet\n", encoding="utf-8")
+    (workdir / "vasp.err").write_text("", encoding="utf-8")
+    process = start_mcp_server("vasp")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "vasp_compute_task_audit",
+            {
+                "workdir": str(workdir),
+                "task_family": "relax",
+                "stage": "running",
+            },
+            1,
+        )
+
+        assert payload["vasp"]["status"] == "running"
+        assert payload["risk_level"] in {"RUNNING", "REVIEW", "WARN", "PENDING"}
+        assert payload["recommended_actions"] == ["monitor"]
+        assert "relax.outcar_not_completed" not in payload["vasp"]["blockers"]
+        assert "relax.required_accuracy_missing" not in payload["vasp"]["blockers"]
+    finally:
+        process.kill()
+
+
 def test_vasp_dependency_dag_skips_ghost_parent_when_accepted_dependency_exists() -> None:
     process = start_mcp_server("vasp")
     try:
@@ -3034,6 +3157,56 @@ def test_monitor_vasp_campaign_readonly_merges_queue_nodes_dag_and_failures(
         process.kill()
 
 
+def test_monitor_vasp_campaign_readonly_defaults_to_manifest_only_without_stage_expansion(
+    tmp_path: Path,
+) -> None:
+    root = tmp_path / "campaign"
+    relax_done = root / "ads_a_relax"
+    static_top = root / "benzaldehyde_gas_static"
+    write_completed_vasp_task(relax_done, task_family="relax", logical_task_id="ads_a_relax")
+    write_completed_vasp_task(
+        static_top,
+        task_family="static",
+        logical_task_id="benzaldehyde_gas_static",
+    )
+    manifest = root / "manifest.tsv"
+    manifest.write_text(
+        f"task_id\tworkdir\nads_a\t{relax_done}\nbenzaldehyde_gas_static\t{static_top}\n",
+        encoding="utf-8",
+    )
+    process = start_mcp_server("vasp")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "monitor_vasp_campaign_readonly",
+            {
+                "backend": "remote",
+                "target": "default",
+                "project_root": str(root),
+                "manifest_path": str(manifest),
+                "remote_fixture_mode": "local_snapshot",
+                "fixture_squeue_stdout": "",
+                "fixture_sinfo_stdout": "cn7|idle|52|0/0/52/52|\n",
+            },
+            1,
+        )
+
+        assert payload["status"] == "ok"
+        assert payload["stage_dag"]["summary"]["missing"] == 0
+        assert len(payload["stage_dag"]["tasks"]) == 2
+        static_task = next(
+            task
+            for task in payload["stage_dag"]["tasks"]
+            if task["workdir"].endswith("benzaldehyde_gas_static")
+        )
+        assert static_task["stages"][0]["stage"] == "static"
+        assert static_task["stages"][0]["task_family"] == "static"
+        assert len(static_task["stages"]) == 1
+    finally:
+        process.kill()
+
+
 def test_preflight_vasp_submission_strategy_unifies_checks_and_node_policy(
     tmp_path: Path,
 ) -> None:
@@ -3071,6 +3244,56 @@ def test_preflight_vasp_submission_strategy_unifies_checks_and_node_policy(
             "write_provenance",
         ]
         assert payload["validation_evidence"]["family_check"]["mode"] == "preflight"
+    finally:
+        process.kill()
+
+
+def test_preflight_vasp_submission_strategy_family_resource_policy_controls_node_cost(
+    tmp_path: Path,
+) -> None:
+    cases = {
+        "static": (False, "cn8", "64cores"),
+        "relax": (False, "cn8", "64cores"),
+        "dos_band": (False, "cn8", "64cores"),
+        "charge_post": (False, "cn8", "64cores"),
+        "defect": (False, "cn8", "64cores"),
+        "elastic_eos": (False, "cn8", "64cores"),
+        "restart": (False, "cn8", "64cores"),
+        "neb": (True, "cn10", "104cores"),
+        "phonon": (True, "cn10", "104cores"),
+        "aimd": (True, "cn10", "104cores"),
+        "soc_magnetism": (True, "cn10", "104cores"),
+        "hybrid": (True, "cn10", "104cores"),
+    }
+    sinfo = "cn8|idle|64|0/0/64/64|\ncn10|idle|104|0/0/104/104|\n"
+    process = start_mcp_server("vasp")
+    try:
+        initialize_mcp(process)
+        for request_id, (family, expected) in enumerate(cases.items(), start=1):
+            prefer_high_cpu, expected_node, expected_partition = expected
+            workdir = tmp_path / "campaign" / f"{family}_child"
+            write_minimal_vasp_input_set(workdir)
+            payload = call_mcp_tool(
+                process,
+                "preflight_vasp_submission_strategy",
+                {
+                    "backend": "local",
+                    "workdir": str(workdir),
+                    "campaign_root": str(workdir.parent),
+                    "logical_task_id": f"{family}_child",
+                    "task_family": family,
+                    "authorized_nodes": ["cn8", "cn10"],
+                    "partition_candidates": ["104cores", "64cores"],
+                    "fixture_sinfo_stdout": sinfo,
+                },
+                request_id,
+            )
+
+            assert payload["node_strategy"]["resource_policy"]["prefer_high_cpu"] is (
+                prefer_high_cpu
+            )
+            assert payload["selected_node"] == expected_node
+            assert payload["selected_partition"] == expected_partition
     finally:
         process.kill()
 
@@ -5225,6 +5448,58 @@ def test_structure_remote_adsorption_batch_preflight_uses_snapshot_and_infers_in
         assert payload["results"][0]["slab_indices"] == [0, 1]
         assert payload["results"][0]["evidence_paths"]["remote_structure_path"].endswith("/CONTCAR")
         assert Path(payload["results"][0]["evidence_paths"]["snapshot_structure_path"]).exists()
+    finally:
+        process.kill()
+
+
+def test_structure_remote_adsorption_batch_preflight_parent_model_does_not_apply_adsorption_vacuum_rule(
+    tmp_path: Path,
+) -> None:
+    remote_root = tmp_path / "remote_structures"
+    parent = remote_root / "parent_dual_relax"
+    write_minimal_vasp_input_set(parent)
+    (parent / "CONTCAR").write_text(
+        "\n".join(
+            [
+                "compact interface parent",
+                "1.0",
+                "10 0 0",
+                "0 10 0",
+                "0 0 36",
+                "Co C N",
+                "1 1 1",
+                "Cartesian",
+                "0 0 0",
+                "1 1 18",
+                "2 2 35.3",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    process = start_mcp_server("structure")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "structure_remote_adsorption_batch_preflight",
+            {
+                "target": "yzw-cluster",
+                "workdirs": [str(parent)],
+                "structure_filename": "CONTCAR",
+                "remote_fixture_mode": "local_snapshot",
+                "task_family": "parent",
+                "min_vacuum_thickness": 12.0,
+            },
+            1,
+        )
+
+        assert payload["status"] == "ok"
+        result = payload["results"][0]
+        assert result["status"] == "review"
+        assert result["model_type"] == "parent"
+        assert result["adsorption_rules_applied"] is False
+        assert result["problems"] == []
+        assert "slab_vacuum_too_thin" not in result["problems"]
     finally:
         process.kill()
 

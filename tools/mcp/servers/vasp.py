@@ -58,6 +58,10 @@ def tools() -> list[ToolSpec]:
                     "runbook": {"type": "string"},
                     "metadata_path": {"type": "string"},
                     "site_spec": {"type": "object"},
+                    "backend": {"type": "string"},
+                    "target": {"type": "string"},
+                    "remote_fixture_mode": {"type": "string"},
+                    "remote_max_file_bytes": {"type": "integer", "minimum": 1024},
                 },
                 required=["workdir"],
             ),
@@ -680,7 +684,60 @@ def vasp_rule_catalog(arguments: JsonDict) -> JsonDict:
 
 
 def vasp_task_readiness_audit(arguments: JsonDict) -> JsonDict:
-    return load_vasp_audit_module().build_task_readiness_audit(arguments)
+    backend = resolve_vasp_backend(arguments)
+    if not is_remote_backend(backend):
+        return load_vasp_audit_module().build_task_readiness_audit(arguments)
+    target = normalize_remote_target(optional_string(arguments.get("target")))
+    source_workdir = str(arguments["workdir"])
+    snapshot = snapshot_remote_single_vasp_workdir(
+        source_workdir=source_workdir,
+        target=target,
+        fixture_mode=optional_string(arguments.get("remote_fixture_mode")),
+        max_file_bytes=int(arguments.get("remote_max_file_bytes") or 2_000_000),
+        prefix="chem_compute_vasp_readiness_",
+    )
+    if snapshot.get("status") != "ok":
+        return {
+            "status": "BLOCK",
+            "risk_level": "BLOCK",
+            "backend": "remote",
+            "target": target,
+            "workdir": source_workdir,
+            "source_workdir": source_workdir,
+            "snapshot_workdir": str(snapshot.get("local_workdir") or ""),
+            "findings": [
+                {
+                    "section": "directory_integrity",
+                    "check_id": "remote.snapshot_failed",
+                    "risk": "BLOCK",
+                    "evidence_file": source_workdir,
+                    "actual_value": snapshot.get("status"),
+                    "expected_rule": "remote snapshot readable",
+                    "impact": "Readiness audit cannot inspect remote task evidence.",
+                }
+            ],
+            "remote": {
+                "status": snapshot.get("status"),
+                "files": snapshot.get("files", []),
+                "execution": snapshot.get("execution", {}),
+            },
+            "can_promote_to_success": False,
+        }
+    local_arguments = dict(arguments)
+    local_arguments["backend"] = "local"
+    local_arguments["workdir"] = str(snapshot["local_workdir"])
+    result = load_vasp_audit_module().build_task_readiness_audit(local_arguments)
+    result["backend"] = "remote"
+    result["target"] = target
+    result["workdir"] = source_workdir
+    result["source_workdir"] = source_workdir
+    result["snapshot_workdir"] = str(snapshot["local_workdir"])
+    result["remote"] = {
+        "status": snapshot.get("status"),
+        "files": snapshot.get("files", []),
+        "execution": snapshot.get("execution", {}),
+    }
+    return result
 
 
 def vasp_profile(_arguments: JsonDict) -> JsonDict:
@@ -1031,8 +1088,9 @@ def vasp_acceptance_by_family(arguments: JsonDict) -> JsonDict:
     )
     blockers = list(family_result["blockers"])
     matrix = VASP_TASK_FAMILY_MATRIX.get(family, {})
+    remote_file_metadata = arguments.get("remote_file_metadata")
     for output in matrix.get("expected_outputs", []):
-        if not (workdir / output).exists():
+        if not vasp_output_present(workdir, output, remote_file_metadata):
             blockers.append(f"missing_expected_output_{output.lower().replace('.', '_')}")
     if task_readiness_audit["status"] in {"BLOCK", "FAIL"}:
         blockers.append("task_readiness_audit_blocked")
@@ -1047,6 +1105,15 @@ def vasp_acceptance_by_family(arguments: JsonDict) -> JsonDict:
         "task_readiness_audit": task_readiness_audit,
         "blockers": sorted(set(blockers)),
     }
+
+
+def vasp_output_present(workdir: Path, output: str, remote_file_metadata: object | None) -> bool:
+    if (workdir / output).exists() or (workdir / f"{output}.tail").exists():
+        return True
+    if isinstance(remote_file_metadata, dict):
+        metadata = remote_file_metadata.get(output)
+        return bool(isinstance(metadata, dict) and metadata.get("exists"))
+    return False
 
 
 def vasp_postprocess_route(arguments: JsonDict) -> JsonDict:
@@ -1437,6 +1504,7 @@ def vasp_compute_task_audit_local(arguments: JsonDict) -> JsonDict:
                 "task_family": family,
                 "runbook": arguments.get("runbook"),
                 "profile": profile,
+                "remote_file_metadata": arguments.get("remote_file_metadata"),
             }
         )
     postprocess = build_postprocess_route(workdir, family)
@@ -1533,7 +1601,9 @@ def vasp_compute_task_audit_local(arguments: JsonDict) -> JsonDict:
         "dependency_dag": dag,
         "cost_queue": cost,
         "canonical_directory": canonical,
-        "recommended_actions": recommended_compute_audit_actions(sections, findings),
+        "recommended_actions": recommended_compute_audit_actions(
+            sections, findings, stage=stage, family=family
+        ),
         "can_promote_to_success": False,
     }
 
@@ -1571,11 +1641,23 @@ def vasp_running_family_status(workdir: Path, family: str, readiness: JsonDict) 
 
 def running_readiness_blockers(readiness: JsonDict) -> list[str]:
     blockers: list[str] = []
+    allowed_running_check_ids = {
+        "directory.missing_output.OUTCAR",
+        "directory.missing_output.OSZICAR",
+        "directory.missing_output.CONTCAR",
+        "structure.contcar.missing",
+        "structure.contcar.unparseable",
+        "relax.outcar_not_completed",
+        "relax.required_accuracy_missing",
+        "relax.contcar_unusable",
+        "static.outcar_not_completed",
+        "static.toten_missing",
+    }
     for finding in readiness.get("findings", []):
         if finding.get("risk") not in {"BLOCK", "FAIL"}:
             continue
         check_id = str(finding.get("check_id") or "")
-        if check_id == "structure.contcar.unparseable":
+        if check_id in allowed_running_check_ids:
             continue
         blockers.append(check_id)
     return blockers
@@ -1676,7 +1758,10 @@ def classify_vasp_campaign_local(arguments: JsonDict) -> JsonDict:
 
 def classify_vasp_campaign_dag(arguments: JsonDict) -> JsonDict:
     campaign = classify_vasp_campaign(arguments)
-    stage_rules = normalize_vasp_stage_rules(arguments.get("stage_rules"))
+    stage_rules = normalize_vasp_stage_rules(
+        arguments.get("stage_rules"),
+        include_defaults=bool(arguments.get("include_default_derived_stages")),
+    )
     finish_policy = dict(arguments.get("finish_policy") or {})
     backend = str(campaign.get("backend") or resolve_vasp_backend(arguments))
     target = normalize_remote_target(
@@ -1687,10 +1772,11 @@ def classify_vasp_campaign_dag(arguments: JsonDict) -> JsonDict:
     for task in campaign.get("tasks", []):
         main_workdir = str(task.get("source_workdir") or task.get("workdir") or "")
         main_classify_workdir = str(task.get("snapshot_workdir") or task.get("workdir") or "")
+        main_family = normalize_task_family(str(task.get("task_family") or "relax"))
         main_stage = build_vasp_stage_record(
-            stage="relax",
+            stage=canonical_main_stage_for_family(main_family),
             workdir=main_workdir,
-            task_family=str(task.get("task_family") or "relax"),
+            task_family=main_family,
             state=str(task.get("state") or "unknown"),
             parent_stage=None,
             task_payload=task,
@@ -1749,7 +1835,9 @@ def classify_vasp_campaign_dag(arguments: JsonDict) -> JsonDict:
     }
 
 
-def normalize_vasp_stage_rules(raw_rules: object) -> list[JsonDict]:
+def normalize_vasp_stage_rules(
+    raw_rules: object, *, include_defaults: bool = False
+) -> list[JsonDict]:
     if isinstance(raw_rules, list) and raw_rules:
         rules = []
         for raw in raw_rules:
@@ -1767,12 +1855,33 @@ def normalize_vasp_stage_rules(raw_rules: object) -> list[JsonDict]:
                 }
             )
         return rules
+    if not include_defaults:
+        return []
     return [
         {"stage": "static", "path": "static", "task_family": "static", "parent_stage": "relax"},
         {"stage": "dos", "path": "dos", "task_family": "dos_band", "parent_stage": "static"},
         {"stage": "bader", "path": "bader", "task_family": "charge_post", "parent_stage": "static"},
         {"stage": "phonon", "path": "phonon", "task_family": "phonon", "parent_stage": "relax"},
     ]
+
+
+def canonical_main_stage_for_family(family: str) -> str:
+    normalized = normalize_task_family(family)
+    if normalized in {
+        "static",
+        "neb",
+        "dos_band",
+        "phonon",
+        "aimd",
+        "soc_magnetism",
+        "defect",
+        "hybrid",
+        "elastic_eos",
+        "restart",
+        "charge_post",
+    }:
+        return normalized
+    return "relax"
 
 
 def empty_vasp_stage_summary() -> JsonDict:
@@ -3615,7 +3724,10 @@ def select_vasp_submit_node(
         state_score = 0 if "idle" in state else 1 if "mix" in state else 2
         queue_penalty = active_by_node.get(node, 0)
         cpu_shortfall = max(0, int(resource_policy["min_cpus"]) - cpus)
-        cpu_score = -cpus * (2 if resource_policy["prefer_high_cpu"] else 1)
+        if resource_policy["prefer_high_cpu"]:
+            cpu_score = -cpus * 2
+        else:
+            cpu_score = max(0, cpus - int(resource_policy["min_cpus"]))
         candidates.append(
             {
                 "node": node,
@@ -3789,12 +3901,14 @@ def select_vasp_partition(arguments: JsonDict, selected: JsonDict, family: str) 
         return str(resources["partition"])
     candidates = [str(partition) for partition in arguments.get("partition_candidates") or []]
     if candidates:
+        cpus = positive_int(selected.get("cpus"), default=0)
+        for partition in candidates:
+            if partition_matches_node_cpus(partition, cpus):
+                return partition
         return candidates[0]
     policy = vasp_submit_resource_policy(family)
     for partition in policy["partition_preferences"]:
-        if partition == "64cores" and positive_int(selected.get("cpus"), default=0) >= 64:
-            return partition
-        if partition == "52cores" and positive_int(selected.get("cpus"), default=0) >= 52:
+        if partition_matches_node_cpus(partition, positive_int(selected.get("cpus"), default=0)):
             return partition
     cpus = positive_int(selected.get("cpus"), default=0)
     if cpus >= 64:
@@ -3802,6 +3916,13 @@ def select_vasp_partition(arguments: JsonDict, selected: JsonDict, family: str) 
     if cpus >= 52:
         return "52cores"
     return "compute"
+
+
+def partition_matches_node_cpus(partition: str, cpus: int) -> bool:
+    match = re.search(r"(\d+)\s*cores", partition, flags=re.I)
+    if not match:
+        return partition.lower() == "compute"
+    return cpus >= int(match.group(1))
 
 
 def build_vasp_submit_runtime(
@@ -4413,12 +4534,14 @@ def normalize_compute_audit_findings(findings: list[JsonDict]) -> list[JsonDict]
 
 
 def recommended_compute_audit_actions(
-    sections: dict[str, JsonDict], findings: list[JsonDict]
+    sections: dict[str, JsonDict], findings: list[JsonDict], *, stage: str, family: str
 ) -> list[str]:
     actions = []
     for finding in findings:
         if finding.get("risk") in {"FAIL", "BLOCK"}:
             actions.append(f"{finding['check_id']}: {finding['expected_rule']}")
+    if not actions and stage == "running":
+        actions.append("monitor")
     if sections["cost_queue"].get("status") == "REVIEW":
         actions.append("cost_queue: review walltime/queue budget before submission")
     if not actions:
