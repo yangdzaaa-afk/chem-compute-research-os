@@ -1069,7 +1069,7 @@ def test_remote_canonical_gaussian_submit_selects_authorized_node_and_writes_pro
     workdir = tmp_path / "campaign" / "h2_sp"
     workdir.mkdir(parents=True)
     (workdir / "h2.gjf").write_text(
-        "#p hf/sto-3g sp\n\nh2\n\n0 1\nH 0 0 0\nH 0 0 0.74\n\n",
+        "%nprocshared=52\n%mem=100GB\n#p hf/sto-3g sp\n\nh2\n\n0 1\nH 0 0 0\nH 0 0 0.74\n\n",
         encoding="utf-8",
     )
     process = start_mcp_server("remote-cluster")
@@ -1125,6 +1125,10 @@ def test_remote_canonical_gaussian_submit_selects_authorized_node_and_writes_pro
         assert payload["node"] == "cn7"
         assert payload["partition"]
         assert payload["preflight"]["status"] == "PASS"
+        assert payload["resource_contract"]["status"] == "PASS"
+        assert payload["active_conflict"]["status"] == "PASS"
+        assert payload["link0_check"]["status"] == "PASS"
+        assert payload["post_submit_verification"]["status"] == "SKIP"
         assert "--nodelist=cn7" in payload["submission"]["command_preview"]
         assert "--cpus-per-task=52" in payload["submission"]["command_preview"]
         assert "--mem=120GB" in payload["submission"]["command_preview"]
@@ -1199,7 +1203,7 @@ def test_remote_canonical_gaussian_submit_accepts_layout_policy_workdir(
     input_dir = workdir / "input"
     input_dir.mkdir(parents=True)
     (input_dir / f"{logical_task_id}.gjf").write_text(
-        "#p hf/sto-3g sp\n\nh2\n\n0 1\nH 0 0 0\nH 0 0 0.74\n\n",
+        "%nprocshared=52\n#p hf/sto-3g sp\n\nh2\n\n0 1\nH 0 0 0\nH 0 0 0.74\n\n",
         encoding="utf-8",
     )
     process = start_mcp_server("remote-cluster")
@@ -1218,6 +1222,7 @@ def test_remote_canonical_gaussian_submit_accepts_layout_policy_workdir(
                 "input_file": f"input/{logical_task_id}.gjf",
                 "task_family": "opt_freq",
                 "authorized_nodes": ["cn7"],
+                "resources": {"cpus_per_task": 52, "nprocshared": 52},
                 "fixture_sinfo_stdout": "cn7|idle|52|0/0/52/52|\n",
             },
             1,
@@ -1253,7 +1258,7 @@ def test_remote_canonical_gaussian_submit_auto_accepts_planned_layout_workdir(
     input_dir = workdir / "input"
     input_dir.mkdir(parents=True)
     (input_dir / f"{logical_task_id}.gjf").write_text(
-        "#p hf/sto-3g sp\n\nh2\n\n0 1\nH 0 0 0\nH 0 0 0.74\n\n",
+        "%nprocshared=52\n#p hf/sto-3g sp\n\nh2\n\n0 1\nH 0 0 0\nH 0 0 0.74\n\n",
         encoding="utf-8",
     )
     process = start_mcp_server("remote-cluster")
@@ -1271,6 +1276,7 @@ def test_remote_canonical_gaussian_submit_auto_accepts_planned_layout_workdir(
                 "input_file": f"input/{logical_task_id}.gjf",
                 "task_family": "opt_freq",
                 "authorized_nodes": ["cn7"],
+                "resources": {"cpus_per_task": 52, "nprocshared": 52},
                 "fixture_sinfo_stdout": "cn7|idle|52|0/0/52/52|\n",
             },
             1,
@@ -1284,6 +1290,231 @@ def test_remote_canonical_gaussian_submit_auto_accepts_planned_layout_workdir(
         assert canonical["actual_task_name"] == logical_task_id
         assert canonical["actual_stage_name"] == stage_id
         assert canonical["actual_name"] == run_id
+    finally:
+        process.kill()
+
+
+def test_remote_canonical_gaussian_submit_rejects_unknown_resource_fields(
+    tmp_path: Path,
+) -> None:
+    workdir = tmp_path / "campaign" / "h2_sp"
+    workdir.mkdir(parents=True)
+    (workdir / "h2.gjf").write_text(
+        "%nprocshared=52\n%mem=100GB\n#p hf/sto-3g sp\n\nh2\n\n0 1\nH 0 0 0\nH 0 0 0.74\n\n",
+        encoding="utf-8",
+    )
+    process = start_mcp_server("remote-cluster")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "remote_submit_canonical_gaussian_task",
+            {
+                "backend": "local",
+                "workdir": str(workdir),
+                "input_file": "h2.gjf",
+                "logical_task_id": "h2_sp",
+                "authorization_ticket": "TEST-GAUSSIAN-SUBMIT",
+                "authorized_nodes": ["cn7"],
+                "resources": {
+                    "cpus_per_task": 52,
+                    "mem": "120GB",
+                    "exclusive": True,
+                    "nprocshared": 52,
+                    "unused_scheduler_knob": "silently-dangerous",
+                },
+                "fixture_sinfo_stdout": "cn7|idle|52|0/0/52/52|\n",
+            },
+            1,
+        )
+        assert payload["status"] == "BLOCK"
+        assert "resource_contract_failed" in payload["blockers"]
+        assert payload["resource_contract"]["unknown_fields"] == ["unused_scheduler_knob"]
+    finally:
+        process.kill()
+
+
+def test_remote_canonical_gaussian_submit_blocks_link0_nproc_mismatch(
+    tmp_path: Path,
+) -> None:
+    workdir = tmp_path / "campaign" / "h2_sp"
+    workdir.mkdir(parents=True)
+    (workdir / "h2.gjf").write_text(
+        "%nprocshared=1\n%mem=100GB\n#p hf/sto-3g sp\n\nh2\n\n0 1\nH 0 0 0\nH 0 0 0.74\n\n",
+        encoding="utf-8",
+    )
+    process = start_mcp_server("remote-cluster")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "remote_submit_canonical_gaussian_task",
+            {
+                "backend": "local",
+                "workdir": str(workdir),
+                "input_file": "h2.gjf",
+                "logical_task_id": "h2_sp",
+                "authorization_ticket": "TEST-GAUSSIAN-SUBMIT",
+                "authorized_nodes": ["cn7"],
+                "resources": {
+                    "cpus_per_task": 52,
+                    "mem": "120GB",
+                    "exclusive": True,
+                    "nprocshared": 52,
+                },
+                "fixture_sinfo_stdout": "cn7|idle|52|0/0/52/52|\n",
+            },
+            1,
+        )
+        assert payload["status"] == "BLOCK"
+        assert "link0_resource_mismatch" in payload["blockers"]
+        assert "link0_nprocshared_mismatch" in payload["link0_check"]["blockers"]
+    finally:
+        process.kill()
+
+
+def test_remote_canonical_gaussian_submit_blocks_active_workdir_conflict(
+    tmp_path: Path,
+) -> None:
+    workdir = tmp_path / "campaign" / "h2_sp"
+    workdir.mkdir(parents=True)
+    (workdir / "h2.gjf").write_text(
+        "%nprocshared=52\n%mem=100GB\n#p hf/sto-3g sp\n\nh2\n\n0 1\nH 0 0 0\nH 0 0 0.74\n\n",
+        encoding="utf-8",
+    )
+    process = start_mcp_server("remote-cluster")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "remote_submit_canonical_gaussian_task",
+            {
+                "backend": "local",
+                "workdir": str(workdir),
+                "input_file": "h2.gjf",
+                "logical_task_id": "h2_sp",
+                "authorization_ticket": "TEST-GAUSSIAN-SUBMIT",
+                "authorized_nodes": ["cn7"],
+                "resources": {
+                    "cpus_per_task": 52,
+                    "mem": "120GB",
+                    "exclusive": True,
+                    "nprocshared": 52,
+                },
+                "fixture_sinfo_stdout": "cn7|idle|52|0/0/52/52|\n",
+                "fixture_squeue_stdout": f"40800|52cores|h2_sp|yangz|RUNNING|0:01|1|cn7|{workdir}\n",
+            },
+            1,
+        )
+        assert payload["status"] == "BLOCK"
+        assert "active_workdir_conflict" in payload["blockers"]
+        assert payload["active_conflict"]["conflicts"][0]["job_id"] == "40800"
+    finally:
+        process.kill()
+
+
+def test_remote_canonical_gaussian_submit_reviews_post_submit_cpu_mismatch(
+    tmp_path: Path,
+) -> None:
+    workdir = tmp_path / "campaign" / "h2_sp"
+    workdir.mkdir(parents=True)
+    (workdir / "h2.gjf").write_text(
+        "%nprocshared=52\n%mem=100GB\n#p hf/sto-3g sp\n\nh2\n\n0 1\nH 0 0 0\nH 0 0 0.74\n\n",
+        encoding="utf-8",
+    )
+    process = start_mcp_server("remote-cluster")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "remote_submit_canonical_gaussian_task",
+            {
+                "backend": "remote",
+                "target": "yzw-cluster",
+                "workdir": str(workdir).replace("\\", "/"),
+                "input_file": "h2.gjf",
+                "logical_task_id": "h2_sp",
+                "authorization_ticket": "TEST-GAUSSIAN-SUBMIT",
+                "authorized_nodes": ["cn7"],
+                "resources": {
+                    "cpus_per_task": 52,
+                    "mem": "120GB",
+                    "exclusive": True,
+                    "nprocshared": 52,
+                },
+                "fixture_sinfo_stdout": "cn7|idle|52|0/0/52/52|\n",
+                "fixture_sbatch_stdout": "Submitted batch job 40801\n",
+                "fixture_preflight_stdout": f"__WORKDIR__|{str(workdir).replace(chr(92), '/')}\nh2.gjf\n",
+                "fixture_link0_text": "%nprocshared=52\n%mem=100GB\n#p hf/sto-3g sp\n",
+                "fixture_scontrol_stdout": (
+                    "JobId=40801 JobName=h2_sp Partition=52cores2 NodeList=cn7 "
+                    "NumNodes=1 NumCPUs=1 NumTasks=1 OverSubscribe=OK "
+                    f"Command={str(workdir / 'chem_compute_gaussian_submit.sbatch').replace(chr(92), '/')} "
+                    f"WorkDir={str(workdir).replace(chr(92), '/')}\n"
+                ),
+            },
+            2,
+        )
+        assert payload["status"] == "REVIEW"
+        assert "post_submit_verification_failed" in payload["blockers"]
+        post_submit = payload["post_submit_verification"]
+        assert post_submit["status"] == "BLOCK"
+        assert "post_submit_num_cpus_mismatch" in post_submit["blockers"]
+        assert "post_submit_exclusive_not_enforced" in post_submit["blockers"]
+        assert payload["job_id"] == "40801"
+    finally:
+        process.kill()
+
+
+def test_remote_canonical_gaussian_submit_passes_post_submit_resource_verification() -> None:
+    workdir = "/home/gengzi/yzw/gaussian/test/h2_sp"
+    process = start_mcp_server("remote-cluster")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "remote_submit_canonical_gaussian_task",
+            {
+                "backend": "remote",
+                "target": "yzw-cluster",
+                "workdir": workdir,
+                "input_file": "h2.gjf",
+                "logical_task_id": "h2_sp",
+                "authorization_ticket": "TEST-GAUSSIAN-SUBMIT",
+                "authorized_nodes": ["cn7"],
+                "resources": {
+                    "nodes": 1,
+                    "ntasks": 1,
+                    "cpus_per_task": 52,
+                    "mem": "120GB",
+                    "exclusive": True,
+                    "nprocshared": 52,
+                    "account": "chem",
+                    "qos": "normal",
+                    "output": "slurm.%j.out",
+                    "error": "slurm.%j.err",
+                },
+                "fixture_sinfo_stdout": "cn7|idle|52|0/0/52/52|\n",
+                "fixture_preflight_stdout": f"__WORKDIR__|{workdir}\nh2.gjf\n",
+                "fixture_link0_text": "%nprocshared=52\n%mem=100GB\n#p hf/sto-3g sp\n",
+                "fixture_sbatch_stdout": "Submitted batch job 40801\n",
+                "fixture_scontrol_stdout": (
+                    "JobId=40801 JobName=h2_sp Partition=52cores2 NodeList=cn7 "
+                    "NumNodes=1 NumCPUs=52 NumTasks=1 OverSubscribe=NO "
+                    f"Command={workdir}/chem_compute_gaussian_submit.sbatch "
+                    f"WorkDir={workdir}\n"
+                ),
+            },
+            2,
+        )
+        assert payload["status"] == "submitted"
+        assert payload["post_submit_verification"]["status"] == "PASS"
+        command_preview = payload["submission"]["command_preview"]
+        assert "--cpus-per-task=52" in command_preview
+        assert "--mem=120GB" in command_preview
+        assert "--exclusive" in command_preview
+        assert "--account=chem" in command_preview
+        assert "--qos=normal" in command_preview
     finally:
         process.kill()
 

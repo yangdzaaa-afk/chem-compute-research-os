@@ -397,6 +397,41 @@ def object_schema(properties: JsonDict, required: list[str] | None = None) -> Js
     }
 
 
+def gaussian_submit_resources_schema() -> JsonDict:
+    return {
+        "type": "object",
+        "properties": {
+            "nodes": {"type": "integer", "minimum": 1},
+            "ntasks": {"type": "integer", "minimum": 1},
+            "cpus_per_task": {"type": "integer", "minimum": 1},
+            "cpus": {"type": "integer", "minimum": 1},
+            "nprocshared": {"type": "integer", "minimum": 1},
+            "mem": {"type": "string"},
+            "memory": {"type": "string"},
+            "mem_per_cpu": {"type": "string"},
+            "walltime": {"type": "string"},
+            "time": {"type": "string"},
+            "partition": {"type": "string"},
+            "exclusive": {"type": "boolean"},
+            "account": {"type": "string"},
+            "qos": {"type": "string"},
+            "constraint": {"type": "string"},
+            "reservation": {"type": "string"},
+            "dependency": {"type": "string"},
+            "gres": {"type": "string"},
+            "licenses": {"type": "string"},
+            "mail_user": {"type": "string"},
+            "mail_type": {"type": "string"},
+            "export": {"type": "string"},
+            "nice": {"type": "integer"},
+            "comment": {"type": "string"},
+            "output": {"type": "string"},
+            "error": {"type": "string"},
+        },
+        "additionalProperties": True,
+    }
+
+
 def design_kb_tools() -> list[ToolSpec]:
     return [
         ToolSpec(
@@ -1300,7 +1335,7 @@ def remote_cluster_tools() -> list[ToolSpec]:
                     "authorization_ticket_path": {"type": "string"},
                     "authorized_nodes": {"type": "array", "items": {"type": "string"}},
                     "partition_candidates": {"type": "array", "items": {"type": "string"}},
-                    "resources": {"type": "object"},
+                    "resources": gaussian_submit_resources_schema(),
                     "module": {"type": "string"},
                     "executable": {"type": "string"},
                     "script_name": {"type": "string"},
@@ -1308,7 +1343,10 @@ def remote_cluster_tools() -> list[ToolSpec]:
                     "scratch_root": {"type": "string"},
                     "fixture_sinfo_stdout": {"type": "string"},
                     "fixture_squeue_stdout": {"type": "string"},
+                    "fixture_preflight_stdout": {"type": "string"},
+                    "fixture_link0_text": {"type": "string"},
                     "fixture_sbatch_stdout": {"type": "string"},
+                    "fixture_scontrol_stdout": {"type": "string"},
                     "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 7200},
                 },
                 required=["workdir"],
@@ -2716,6 +2754,40 @@ def remote_submit_canonical_gaussian_task(arguments: JsonDict) -> JsonDict:
         blockers.append("node_selection_failed")
     if authorization.get("status") != "authorized":
         blockers.append("authorization_ticket_required")
+    resource_contract = validate_gaussian_resource_contract(arguments.get("resources"))
+    if resource_contract["status"] != "PASS":
+        blockers.append("resource_contract_failed")
+    active_conflict = gaussian_active_workdir_conflict(
+        arguments,
+        backend=backend,
+        target=target,
+        resolved_workdir=str(preflight.get("resolved_workdir") or raw_workdir),
+    )
+    if active_conflict["status"] != "PASS":
+        blockers.append("active_workdir_conflict")
+    runtime = (
+        build_gaussian_submit_runtime(arguments, node_strategy, family=family)
+        if node_strategy.get("status") == "ok"
+        else {}
+    )
+    link0_check = (
+        gaussian_link0_resource_check(
+            arguments,
+            backend=backend,
+            target=target,
+            workdir=str(preflight.get("resolved_workdir") or raw_workdir),
+            input_file=optional_string(preflight.get("input_file")),
+            runtime=runtime,
+        )
+        if preflight.get("status") == "PASS" and runtime
+        else {
+            "status": "SKIP",
+            "reason": "preflight_or_runtime_unavailable",
+            "blockers": [],
+        }
+    )
+    if link0_check["status"] != "PASS":
+        blockers.append("link0_resource_mismatch")
     if blockers:
         return gaussian_remote_boundary(
             {
@@ -2727,6 +2799,9 @@ def remote_submit_canonical_gaussian_task(arguments: JsonDict) -> JsonDict:
                 "preflight": preflight,
                 "node_strategy": node_strategy,
                 "authorization": authorization,
+                "resource_contract": resource_contract,
+                "active_conflict": active_conflict,
+                "link0_check": link0_check,
                 "job_id": None,
                 "blockers": blockers,
             },
@@ -2736,7 +2811,6 @@ def remote_submit_canonical_gaussian_task(arguments: JsonDict) -> JsonDict:
     input_file = str(preflight["input_file"])
     module = optional_string(arguments.get("module")) or "Gaussian/16.A03"
     executable = optional_string(arguments.get("executable")) or "g16"
-    runtime = build_gaussian_submit_runtime(arguments, node_strategy, family=family)
     script_text = render_gaussian_slurm_script(
         workdir=preflight["resolved_workdir"],
         input_file=input_file,
@@ -2772,6 +2846,21 @@ def remote_submit_canonical_gaussian_task(arguments: JsonDict) -> JsonDict:
         job_id = parse_scheduler_submit_job_id(stdout) or "LOCAL-G16-SMOKE"
         provenance["job_id"] = job_id
         provenance_path.write_text(json.dumps(provenance, indent=2), encoding="utf-8")
+        post_submit = (
+            gaussian_post_submit_verification(
+                arguments,
+                target=target,
+                job_id=job_id,
+                workdir=str(workdir),
+                script_path=str(script_path),
+                node=str(node_strategy["node"]),
+                partition=str(node_strategy["partition"]),
+                runtime=runtime,
+            )
+            if arguments.get("fixture_scontrol_stdout") is not None
+            else {"status": "SKIP", "reason": "local_fixture_without_scontrol", "blockers": []}
+        )
+        status = "submitted" if post_submit.get("status") in {"PASS", "SKIP"} else "REVIEW"
         return gaussian_remote_boundary(
             {
                 "backend": backend,
@@ -2787,6 +2876,9 @@ def remote_submit_canonical_gaussian_task(arguments: JsonDict) -> JsonDict:
                 "preflight": preflight,
                 "node_strategy": node_strategy,
                 "authorization": authorization,
+                "resource_contract": resource_contract,
+                "active_conflict": active_conflict,
+                "link0_check": link0_check,
                 "submission": {
                     "script_path": str(script_path),
                     "command_preview": build_gaussian_sbatch_command(
@@ -2807,8 +2899,12 @@ def remote_submit_canonical_gaussian_task(arguments: JsonDict) -> JsonDict:
                 },
                 "provenance": provenance,
                 "provenance_path": str(provenance_path),
+                "post_submit_verification": post_submit,
+                "blockers": []
+                if status == "submitted"
+                else ["post_submit_verification_failed", *list(post_submit.get("blockers") or [])],
             },
-            status="submitted",
+            status=status,
             scheduler_completed=False,
             side_effect_level="P5_remote_scheduler_write",
         )
@@ -2835,25 +2931,55 @@ def remote_submit_canonical_gaussian_task(arguments: JsonDict) -> JsonDict:
             submit_command,
         ]
     )
-    result = run_remote_process(
-        target=target,
-        remote_command="bash -lc " + quote_linux(command),
-        timeout_seconds=int(arguments.get("timeout_seconds") or 120),
-        expected_outputs=[],
-        tool_id="remote-gaussian-canonical-submit",
-        side_effect_level="P5_remote_scheduler_write",
-    )
+    if arguments.get("fixture_sbatch_stdout") is not None:
+        result = {
+            "status": "completed",
+            "stdout": str(arguments.get("fixture_sbatch_stdout") or ""),
+            "stderr": "",
+            "tool_id": "remote-gaussian-canonical-submit-fixture",
+            "side_effect_level": "P5_remote_scheduler_write",
+            "command_preview": "bash -lc " + quote_linux(command),
+        }
+    else:
+        result = run_remote_process(
+            target=target,
+            remote_command="bash -lc " + quote_linux(command),
+            timeout_seconds=int(arguments.get("timeout_seconds") or 120),
+            expected_outputs=[],
+            tool_id="remote-gaussian-canonical-submit",
+            side_effect_level="P5_remote_scheduler_write",
+        )
     job_id = parse_scheduler_submit_job_id(str(result.get("stdout") or ""))
     if job_id:
-        update_result = write_remote_gaussian_provenance_job_id(
+        if arguments.get("fixture_sbatch_stdout") is not None:
+            update_result = {
+                "status": "completed",
+                "tool_id": "remote-gaussian-provenance-update-fixture",
+            }
+        else:
+            update_result = write_remote_gaussian_provenance_job_id(
+                target=target,
+                provenance_path=remote_provenance_path,
+                job_id=job_id,
+                timeout_seconds=int(arguments.get("timeout_seconds") or 120),
+            )
+        post_submit = gaussian_post_submit_verification(
+            arguments,
             target=target,
-            provenance_path=remote_provenance_path,
             job_id=job_id,
-            timeout_seconds=int(arguments.get("timeout_seconds") or 120),
+            workdir=str(preflight["resolved_workdir"]),
+            script_path=remote_script_path,
+            node=str(node_strategy["node"]),
+            partition=str(node_strategy["partition"]),
+            runtime=runtime,
         )
     else:
         update_result = {"status": "skipped", "reason": "job_id_missing"}
+        post_submit = {"status": "SKIP", "reason": "job_id_missing", "blockers": []}
     status = "submitted" if result.get("status") == "completed" and job_id else "BLOCK"
+    post_submit_blockers = list(post_submit.get("blockers") or [])
+    if status == "submitted" and post_submit.get("status") != "PASS":
+        status = "REVIEW"
     return gaussian_remote_boundary(
         {
             "backend": backend,
@@ -2870,6 +2996,9 @@ def remote_submit_canonical_gaussian_task(arguments: JsonDict) -> JsonDict:
             "preflight": preflight,
             "node_strategy": node_strategy,
             "authorization": authorization,
+            "resource_contract": resource_contract,
+            "active_conflict": active_conflict,
+            "link0_check": link0_check,
             "submission": {
                 "script_path": remote_script_path,
                 "command_preview": submit_command,
@@ -2878,7 +3007,14 @@ def remote_submit_canonical_gaussian_task(arguments: JsonDict) -> JsonDict:
             "provenance": provenance | {"job_id": job_id},
             "provenance_path": remote_provenance_path,
             "provenance_execution": update_result,
-            "blockers": [] if status == "submitted" else ["scheduler_submit_failed"],
+            "post_submit_verification": post_submit,
+            "blockers": []
+            if status == "submitted"
+            else (
+                ["post_submit_verification_failed", *post_submit_blockers]
+                if job_id
+                else ["scheduler_submit_failed"]
+            ),
         },
         status=status,
         scheduler_completed=False,
@@ -3303,14 +3439,23 @@ def build_gaussian_submit_preflight(
                 'find "$workdir" -maxdepth 1 -type f \\( -name "*.gjf" -o -name "*.com" \\) -printf "%f\\n" | sort | head -n 1',
             ]
         )
-    result = run_remote_process(
-        target=target,
-        remote_command="bash -lc " + quote_linux(probe_script),
-        timeout_seconds=int(arguments.get("timeout_seconds") or 120),
-        expected_outputs=[],
-        tool_id="remote-gaussian-canonical-preflight",
-        side_effect_level="P3_remote_read",
-    )
+    if arguments.get("fixture_preflight_stdout") is not None:
+        result = {
+            "status": "completed",
+            "stdout": str(arguments.get("fixture_preflight_stdout") or ""),
+            "stderr": "",
+            "tool_id": "remote-gaussian-canonical-preflight-fixture",
+            "side_effect_level": "P3_remote_read",
+        }
+    else:
+        result = run_remote_process(
+            target=target,
+            remote_command="bash -lc " + quote_linux(probe_script),
+            timeout_seconds=int(arguments.get("timeout_seconds") or 120),
+            expected_outputs=[],
+            tool_id="remote-gaussian-canonical-preflight",
+            side_effect_level="P3_remote_read",
+        )
     stdout = str(result.get("stdout") or "")
     resolved = parse_marker(stdout, "__WORKDIR__") or workdir
     discovered = input_file or first_gaussian_input_from_stdout(stdout)
@@ -3439,6 +3584,72 @@ def first_gaussian_input_from_stdout(stdout: str) -> str | None:
     return None
 
 
+def validate_gaussian_resource_contract(resources_value: object) -> JsonDict:
+    if resources_value is None:
+        return {
+            "status": "PASS",
+            "resources": {},
+            "consumed_fields": [],
+            "blockers": [],
+        }
+    if not isinstance(resources_value, dict):
+        return {
+            "status": "BLOCK",
+            "blockers": ["resources_must_be_object"],
+            "received_type": type(resources_value).__name__,
+        }
+    allowed = {
+        "nodes",
+        "ntasks",
+        "cpus_per_task",
+        "cpus",
+        "nprocshared",
+        "mem",
+        "memory",
+        "mem_per_cpu",
+        "walltime",
+        "time",
+        "partition",
+        "exclusive",
+        "account",
+        "qos",
+        "constraint",
+        "reservation",
+        "dependency",
+        "gres",
+        "licenses",
+        "mail_user",
+        "mail_type",
+        "export",
+        "nice",
+        "comment",
+        "output",
+        "error",
+    }
+    unknown = sorted(str(key) for key in resources_value if str(key) not in allowed)
+    blockers = ["unknown_resource_fields"] if unknown else []
+    if resources_value.get("mem") and resources_value.get("memory"):
+        mem_a = str(resources_value["mem"]).strip()
+        mem_b = str(resources_value["memory"]).strip()
+        if mem_a != mem_b:
+            blockers.append("conflicting_memory_aliases")
+    if (resources_value.get("mem") or resources_value.get("memory")) and resources_value.get(
+        "mem_per_cpu"
+    ):
+        blockers.append("conflicting_memory_modes")
+    cpus = positive_int(resources_value.get("cpus_per_task"), default=0)
+    nproc = positive_int(resources_value.get("nprocshared"), default=0)
+    if cpus and nproc and nproc > cpus:
+        blockers.append("nprocshared_exceeds_cpus_per_task")
+    return {
+        "status": "PASS" if not blockers else "BLOCK",
+        "resources": dict(resources_value),
+        "consumed_fields": sorted(str(key) for key in resources_value if str(key) in allowed),
+        "unknown_fields": unknown,
+        "blockers": blockers,
+    }
+
+
 def parse_marker(stdout: str, marker: str) -> str | None:
     prefix = marker + "|"
     for line in stdout.splitlines():
@@ -3555,7 +3766,7 @@ def gaussian_submit_resource_policy(family: str) -> JsonDict:
     }
     policy = dict(policies.get(family, policies["opt"]))
     policy["family"] = family
-    policy["partition_preferences"] = ["64cores", "52cores", "compute"]
+    policy["partition_preferences"] = ["104cores", "64cores", "52cores2", "52cores1", "compute"]
     return policy
 
 
@@ -3574,11 +3785,57 @@ def select_gaussian_partition(arguments: JsonDict, selected: JsonDict, policy: J
         return candidates[0]
     cpus = positive_int(selected.get("cpus"), default=0)
     for partition in policy["partition_preferences"]:
+        if partition == "104cores" and cpus >= 104:
+            return partition
         if partition == "64cores" and cpus >= 64:
             return partition
-        if partition == "52cores" and cpus >= 52:
+        if partition.startswith("52cores") and cpus >= 52:
             return partition
     return "compute"
+
+
+def gaussian_active_workdir_conflict(
+    arguments: JsonDict, *, backend: str, target: str, resolved_workdir: str
+) -> JsonDict:
+    if backend not in {"remote", "local"}:
+        return {"status": "PASS", "blockers": [], "reason": "unsupported_backend_skipped"}
+    _, queue_rows, execution = collect_gaussian_scheduler_snapshot(arguments, backend, target)
+    if execution.get("status") == "missing_fixture":
+        return {"status": "PASS", "blockers": [], "execution": execution}
+    active_states = {"RUNNING", "PENDING", "CONFIGURING", "COMPLETING"}
+    normalized = normalize_remote_path_text(resolved_workdir)
+    conflicts = [
+        job
+        for job in queue_rows
+        if str(job.get("state") or "").upper() in active_states
+        and normalize_remote_path_text(str(job.get("workdir") or "")) == normalized
+    ]
+    status_ok = not conflicts and execution_status_ok(execution)
+    blockers = []
+    if conflicts:
+        blockers.append("active_job_for_workdir")
+    if not execution_status_ok(execution):
+        blockers.append("queue_snapshot_unavailable")
+    return {
+        "status": "PASS" if status_ok else "BLOCK",
+        "workdir": resolved_workdir,
+        "conflicts": conflicts,
+        "execution": execution,
+        "blockers": blockers,
+    }
+
+
+def normalize_remote_path_text(value: str) -> str:
+    return value.strip().rstrip("/")
+
+
+def execution_status_ok(execution: JsonDict) -> bool:
+    if execution.get("status") in {"fixture", "completed", "ok"}:
+        return True
+    return all(
+        isinstance(item, dict) and item.get("status") in {"fixture", "completed", "ok"}
+        for item in execution.get("results") or []
+    )
 
 
 def build_gaussian_submit_runtime(
@@ -3594,10 +3851,28 @@ def build_gaussian_submit_runtime(
         "nodes": positive_int(resources.get("nodes"), default=1),
         "ntasks": positive_int(resources.get("ntasks"), default=1),
         "cpus_per_task": cpus_per_task,
-        "walltime": str(resources.get("walltime") or policy["default_walltime"]),
+        "walltime": str(
+            resources.get("walltime") or resources.get("time") or policy["default_walltime"]
+        ),
         "memory": str(resources.get("memory") or resources.get("mem") or ""),
+        "mem_per_cpu": str(resources.get("mem_per_cpu") or ""),
         "exclusive": bool(resources.get("exclusive", False)),
         "nprocshared": positive_int(resources.get("nprocshared"), default=cpus_per_task),
+        "partition": optional_string(resources.get("partition")),
+        "account": optional_string(resources.get("account")),
+        "qos": optional_string(resources.get("qos")),
+        "constraint": optional_string(resources.get("constraint")),
+        "reservation": optional_string(resources.get("reservation")),
+        "dependency": optional_string(resources.get("dependency")),
+        "gres": optional_string(resources.get("gres")),
+        "licenses": optional_string(resources.get("licenses")),
+        "mail_user": optional_string(resources.get("mail_user")),
+        "mail_type": optional_string(resources.get("mail_type")),
+        "export": optional_string(resources.get("export")),
+        "nice": resources.get("nice"),
+        "comment": optional_string(resources.get("comment")),
+        "output": optional_string(resources.get("output")) or "gaussian.%j.out",
+        "error": optional_string(resources.get("error")) or "gaussian.%j.err",
         "resource_policy": policy,
     }
 
@@ -3616,7 +3891,28 @@ def render_gaussian_slurm_script(
     scratch_root: str,
 ) -> str:
     memory_line = [f"#SBATCH --mem={runtime['memory']}"] if runtime.get("memory") else []
+    mem_per_cpu_line = (
+        [f"#SBATCH --mem-per-cpu={runtime['mem_per_cpu']}"] if runtime.get("mem_per_cpu") else []
+    )
     exclusive_line = ["#SBATCH --exclusive"] if runtime.get("exclusive") else []
+    optional_lines = []
+    for key, directive in [
+        ("account", "account"),
+        ("qos", "qos"),
+        ("constraint", "constraint"),
+        ("reservation", "reservation"),
+        ("dependency", "dependency"),
+        ("gres", "gres"),
+        ("licenses", "licenses"),
+        ("mail_user", "mail-user"),
+        ("mail_type", "mail-type"),
+        ("export", "export"),
+        ("comment", "comment"),
+    ]:
+        if runtime.get(key):
+            optional_lines.append(f"#SBATCH --{directive}={runtime[key]}")
+    if runtime.get("nice") is not None:
+        optional_lines.append(f"#SBATCH --nice={runtime['nice']}")
     return "\n".join(
         [
             "#!/usr/bin/env bash",
@@ -3629,9 +3925,11 @@ def render_gaussian_slurm_script(
             f"#SBATCH --chdir={workdir}",
             f"#SBATCH --time={runtime['walltime']}",
             *memory_line,
+            *mem_per_cpu_line,
             *exclusive_line,
-            "#SBATCH --output=gaussian.%j.out",
-            "#SBATCH --error=gaussian.%j.err",
+            *optional_lines,
+            f"#SBATCH --output={runtime['output']}",
+            f"#SBATCH --error={runtime['error']}",
             "set -euo pipefail",
             f"cd {quote_linux(workdir)}",
             f"test -s {quote_linux(input_file)}",
@@ -3668,10 +3966,276 @@ def build_gaussian_sbatch_command(
     ]
     if runtime.get("memory"):
         args.append(f"--mem={runtime['memory']}")
+    if runtime.get("mem_per_cpu"):
+        args.append(f"--mem-per-cpu={runtime['mem_per_cpu']}")
     if runtime.get("exclusive"):
         args.append("--exclusive")
+    for key, option in [
+        ("account", "--account"),
+        ("qos", "--qos"),
+        ("constraint", "--constraint"),
+        ("reservation", "--reservation"),
+        ("dependency", "--dependency"),
+        ("gres", "--gres"),
+        ("licenses", "--licenses"),
+        ("mail_user", "--mail-user"),
+        ("mail_type", "--mail-type"),
+        ("export", "--export"),
+        ("comment", "--comment"),
+    ]:
+        if runtime.get(key):
+            args.append(f"{option}={runtime[key]}")
+    if runtime.get("nice") is not None:
+        args.append(f"--nice={runtime['nice']}")
     args.extend(["-J", job_name, script_path])
     return quote_linux_args(args)
+
+
+def gaussian_link0_resource_check(
+    arguments: JsonDict,
+    *,
+    backend: str,
+    target: str,
+    workdir: str,
+    input_file: str | None,
+    runtime: JsonDict,
+) -> JsonDict:
+    if not input_file:
+        return {"status": "BLOCK", "blockers": ["input_file_missing_for_link0_check"]}
+    input_text_result = read_gaussian_input_head(
+        arguments,
+        backend=backend,
+        target=target,
+        workdir=workdir,
+        input_file=input_file,
+    )
+    if input_text_result["status"] != "ok":
+        return {
+            "status": "BLOCK",
+            "blockers": ["link0_input_unreadable"],
+            "input_file": input_file,
+            "evidence": input_text_result,
+        }
+    link0 = parse_gaussian_link0_directives(str(input_text_result.get("text") or ""))
+    blockers = []
+    warnings = []
+    expected_nproc = positive_int(runtime.get("nprocshared"), default=0)
+    requested_nproc = positive_int(link0.get("nprocshared"), default=0)
+    if expected_nproc and requested_nproc != expected_nproc:
+        blockers.append("link0_nprocshared_mismatch")
+    cpus_per_task = positive_int(runtime.get("cpus_per_task"), default=0)
+    if requested_nproc and cpus_per_task and requested_nproc > cpus_per_task:
+        blockers.append("link0_nprocshared_exceeds_slurm_cpus")
+    runtime_mem = optional_string(runtime.get("memory"))
+    link0_mem = optional_string(link0.get("mem"))
+    if runtime_mem:
+        if not link0_mem:
+            blockers.append("link0_mem_missing")
+        else:
+            runtime_mb = parse_memory_to_mb(runtime_mem)
+            link0_mb = parse_memory_to_mb(link0_mem)
+            if runtime_mb is None or link0_mb is None:
+                warnings.append("memory_unit_unparsed")
+            elif link0_mb > runtime_mb:
+                blockers.append("link0_mem_exceeds_slurm_mem")
+    return {
+        "status": "PASS" if not blockers else "BLOCK",
+        "input_file": input_file,
+        "directives": link0,
+        "expected": {
+            "nprocshared": expected_nproc,
+            "cpus_per_task": cpus_per_task,
+            "memory": runtime_mem,
+        },
+        "warnings": warnings,
+        "blockers": blockers,
+        "evidence": input_text_result,
+    }
+
+
+def read_gaussian_input_head(
+    arguments: JsonDict, *, backend: str, target: str, workdir: str, input_file: str
+) -> JsonDict:
+    if arguments.get("fixture_link0_text") is not None:
+        return {
+            "status": "ok",
+            "backend": "fixture",
+            "path": f"{workdir.rstrip('/')}/{input_file}",
+            "text": str(arguments.get("fixture_link0_text") or ""),
+        }
+    line_count = positive_int(arguments.get("link0_head_lines"), default=80)
+    if backend == "local":
+        path = (Path(workdir) / input_file).resolve()
+        if not path.is_file():
+            return {"status": "failed", "failure_class": "input_file_missing", "path": str(path)}
+        text = "\n".join(
+            path.read_text(encoding="utf-8", errors="replace").splitlines()[:line_count]
+        )
+        return {"status": "ok", "backend": backend, "path": str(path), "text": text}
+    script = "\n".join(
+        [
+            "set -euo pipefail",
+            f"cd {quote_linux(workdir)}",
+            f"test -s {quote_linux(input_file)}",
+            f"sed -n '1,{line_count}p' {quote_linux(input_file)}",
+        ]
+    )
+    result = run_remote_process(
+        target=target,
+        remote_command="bash -lc " + quote_linux(script),
+        timeout_seconds=int(arguments.get("timeout_seconds") or 120),
+        expected_outputs=[],
+        tool_id="remote-gaussian-link0-read",
+        side_effect_level="P3_remote_read",
+    )
+    if result.get("status") != "completed":
+        return {
+            "status": "failed",
+            "backend": backend,
+            "failure_class": "remote_input_read_failed",
+            "execution": result,
+        }
+    return {
+        "status": "ok",
+        "backend": backend,
+        "path": f"{workdir.rstrip('/')}/{input_file}",
+        "text": str(result.get("stdout") or ""),
+        "execution": result,
+    }
+
+
+def parse_gaussian_link0_directives(text: str) -> JsonDict:
+    directives: JsonDict = {}
+    for line in text.splitlines():
+        stripped = line.strip()
+        if not stripped.startswith("%"):
+            continue
+        match = re.match(r"%\s*([A-Za-z0-9_]+)\s*=\s*(.+?)\s*$", stripped)
+        if not match:
+            continue
+        key = match.group(1).strip().lower()
+        value = match.group(2).strip()
+        if key in {"nprocshared", "nprocs", "nproc"}:
+            directives["nprocshared"] = value
+        elif key == "mem":
+            directives["mem"] = value
+        else:
+            directives[key] = value
+    return directives
+
+
+def parse_memory_to_mb(value: str) -> int | None:
+    text = value.strip().replace(" ", "")
+    match = re.fullmatch(r"(?i)(\d+(?:\.\d+)?)([KMGT]?)(?:I?B)?", text)
+    if not match:
+        return None
+    amount = float(match.group(1))
+    unit = match.group(2).upper() or "M"
+    multipliers = {"K": 1 / 1024, "M": 1, "G": 1024, "T": 1024 * 1024}
+    return int(amount * multipliers[unit])
+
+
+def gaussian_post_submit_verification(
+    arguments: JsonDict,
+    *,
+    target: str,
+    job_id: str,
+    workdir: str,
+    script_path: str,
+    node: str,
+    partition: str,
+    runtime: JsonDict,
+) -> JsonDict:
+    detail = gaussian_job_detail_snapshot(
+        arguments,
+        target=target,
+        job_id=job_id,
+    )
+    if detail["status"] != "ok":
+        return {
+            "status": "BLOCK",
+            "blockers": ["job_detail_unavailable"],
+            "job_id": job_id,
+            "job_detail": detail,
+        }
+    jobs = list(detail.get("jobs") or [])
+    if not jobs:
+        return {
+            "status": "BLOCK",
+            "blockers": ["job_detail_missing"],
+            "job_id": job_id,
+            "job_detail": detail,
+        }
+    job = jobs[0]
+    blockers = []
+    if normalize_remote_path_text(str(job.get("WorkDir") or "")) != normalize_remote_path_text(
+        workdir
+    ):
+        blockers.append("post_submit_workdir_mismatch")
+    if normalize_remote_path_text(str(job.get("Command") or "")) != normalize_remote_path_text(
+        script_path
+    ):
+        blockers.append("post_submit_command_mismatch")
+    if str(job.get("Partition") or "") != partition:
+        blockers.append("post_submit_partition_mismatch")
+    if node and node not in str(job.get("NodeList") or ""):
+        blockers.append("post_submit_node_mismatch")
+    if positive_int(job.get("NumNodes"), default=0) != positive_int(
+        runtime.get("nodes"), default=1
+    ):
+        blockers.append("post_submit_num_nodes_mismatch")
+    if positive_int(job.get("NumTasks"), default=0) != positive_int(
+        runtime.get("ntasks"), default=1
+    ):
+        blockers.append("post_submit_num_tasks_mismatch")
+    expected_num_cpus = positive_int(runtime.get("ntasks"), default=1) * positive_int(
+        runtime.get("cpus_per_task"), default=0
+    )
+    if positive_int(job.get("NumCPUs"), default=0) != expected_num_cpus:
+        blockers.append("post_submit_num_cpus_mismatch")
+    if runtime.get("exclusive") and str(job.get("OverSubscribe") or "").upper() in {"OK", "YES"}:
+        blockers.append("post_submit_exclusive_not_enforced")
+    return {
+        "status": "PASS" if not blockers else "BLOCK",
+        "job_id": job_id,
+        "expected": {
+            "WorkDir": workdir,
+            "Command": script_path,
+            "Partition": partition,
+            "NodeList": node,
+            "NumNodes": runtime.get("nodes"),
+            "NumTasks": runtime.get("ntasks"),
+            "NumCPUs": expected_num_cpus,
+            "exclusive": bool(runtime.get("exclusive")),
+        },
+        "actual": job,
+        "blockers": blockers,
+        "job_detail": detail,
+    }
+
+
+def gaussian_job_detail_snapshot(arguments: JsonDict, *, target: str, job_id: str) -> JsonDict:
+    fixture_stdout = arguments.get("fixture_scontrol_stdout")
+    if fixture_stdout is not None:
+        handlers = get_remote_cluster_handlers()
+        return {
+            "status": "ok",
+            "target": target,
+            "job_ids": [job_id],
+            "jobs": handlers.parse_scontrol_jobs(str(fixture_stdout)),
+            "execution": {
+                "status": "fixture",
+                "command_preview": quote_linux_args(["scontrol", "show", "job", job_id, "-o"]),
+            },
+        }
+    handlers = get_remote_cluster_handlers()
+    return handlers.remote_job_detail(
+        {
+            "target": target,
+            "job_ids": [job_id],
+            "timeout_seconds": arguments.get("timeout_seconds") or 120,
+        }
+    )
 
 
 def build_gaussian_submit_provenance(
