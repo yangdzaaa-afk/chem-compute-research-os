@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import base64
+import importlib
 import json
 import os
 import sqlite3
@@ -5117,6 +5118,72 @@ def test_remote_cluster_stable_interfaces_parse_fixture_outputs(tmp_path: Path) 
         assert progress["tasks"][1]["error"]["failure_class"] == "workdir_missing"
     finally:
         process.kill()
+
+
+def test_remote_vasp_progress_parser_treats_tail_as_opaque_text() -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    remote_cluster = importlib.import_module("servers.remote_cluster")
+
+    first = "/remote/task-a"
+    second = "/remote/task-b"
+    stdout = "\n".join(
+        [
+            f"__CHEM_TASK__|{first}",
+            f"__CHEM_FILE__|{first}/OUTCAR|10",
+            "__CHEM_TAIL__|OUTCAR",
+            "__CHEM_TASK__|not-a-real-task-boundary",
+            "__CHEM_FILE__|also tail text",
+            "__CHEM_ENDTAIL__",
+            f"__CHEM_TASK__|{second}",
+            f"__CHEM_FILE__|{second}/OUTCAR|20",
+        ]
+    )
+
+    tasks = remote_cluster.ensure_vasp_progress_task_coverage(
+        [first, second],
+        remote_cluster.parse_remote_vasp_progress(stdout),
+    )
+
+    assert [task["workdir"] for task in tasks] == [first, second]
+    assert [task["status"] for task in tasks] == ["ok", "ok"]
+    assert "__CHEM_TASK__|not-a-real-task-boundary" in tasks[0]["outcar_tail"]
+    assert tasks[0]["files"]["OUTCAR"]["size"] == 10
+    assert tasks[1]["files"]["OUTCAR"]["size"] == 20
+
+
+def test_remote_vasp_progress_preserves_full_structured_stdout() -> None:
+    workdirs = [f"/remote/task-{index}" for index in range(4)]
+    chunks = []
+    for index, workdir in enumerate(workdirs):
+        chunks.extend(
+            [
+                f"__CHEM_TASK__|{workdir}",
+                f"__CHEM_FILE__|{workdir}/OUTCAR|{index + 1}",
+                "__CHEM_TAIL__|OUTCAR",
+                "x" * 7000,
+                "__CHEM_ENDTAIL__",
+            ]
+        )
+    process = start_mcp_server("remote-cluster")
+    try:
+        initialize_mcp(process)
+        progress = call_mcp_tool(
+            process,
+            "remote_vasp_progress",
+            {
+                "backend": "remote",
+                "target": "default",
+                "workdirs": workdirs,
+                "fixture_stdout": "\n".join(chunks),
+            },
+            1,
+        )
+    finally:
+        process.kill()
+
+    assert [task["workdir"] for task in progress["tasks"]] == workdirs
+    assert [task["status"] for task in progress["tasks"]] == ["ok", "ok", "ok", "ok"]
+    assert progress["tasks"][0]["files"]["OUTCAR"]["size"] == 1
 
 
 def test_remote_cluster_and_transfer_required_tools_run_locally(tmp_path: Path) -> None:

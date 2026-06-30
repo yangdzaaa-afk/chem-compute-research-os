@@ -1099,6 +1099,7 @@ def remote_cluster_tools() -> list[ToolSpec]:
                     "workdirs": {"type": "array", "items": {"type": "string"}},
                     "lines": {"type": "integer", "minimum": 1, "maximum": 500},
                     "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 300},
+                    "fixture_stdout": {"type": "string"},
                 },
                 required=["workdirs"],
             ),

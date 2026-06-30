@@ -13,6 +13,7 @@ from chem_mcp_shared import (
     quote_linux,
     quote_linux_args,
     run_remote_process,
+    run_remote_snapshot_process,
 )
 
 
@@ -165,6 +166,7 @@ def remote_vasp_progress(arguments: JsonDict) -> JsonDict:
         "bash -lc " + quote_linux(remote_script),
         tool_id="remote-vasp-progress",
         side_effect_level="P3_remote_read",
+        preserve_stdout=True,
     )
     return {
         "status": "ok" if execution.get("status") in {"fixture", "completed"} else "failed",
@@ -183,6 +185,7 @@ def remote_text_or_fixture(
     *,
     tool_id: str,
     side_effect_level: str,
+    preserve_stdout: bool = False,
 ) -> tuple[str, JsonDict]:
     fixture_stdout = arguments.get("fixture_stdout")
     if fixture_stdout is not None:
@@ -191,7 +194,8 @@ def remote_text_or_fixture(
             "tool_id": tool_id,
             "command_preview": remote_command,
         }
-    result = run_remote_process(
+    runner = run_remote_snapshot_process if preserve_stdout else run_remote_process
+    result = runner(
         target=normalize_remote_target(optional_string(arguments.get("target"))),
         remote_command=remote_command,
         timeout_seconds=int(arguments.get("timeout_seconds") or 60),
@@ -394,6 +398,19 @@ def parse_remote_vasp_progress(stdout: str) -> list[JsonDict]:
     current_tail: str | None = None
     tail_lines: list[str] = []
     for line in stdout.splitlines():
+        if current is not None and current_tail:
+            if line == "__CHEM_ENDTAIL__":
+                if current_tail == "OUTCAR":
+                    current["outcar_tail"] = "\n".join(tail_lines)
+                elif current_tail == "OSZICAR":
+                    current["oszicar_tail"] = "\n".join(tail_lines)
+                elif current_tail == "vasp.err":
+                    current["vasp_err_tail"] = "\n".join(tail_lines)
+                current_tail = None
+                tail_lines = []
+            else:
+                tail_lines.append(line)
+            continue
         if line.startswith("__CHEM_TASK__|"):
             if current is not None:
                 tasks.append(current)
@@ -422,18 +439,6 @@ def parse_remote_vasp_progress(stdout: str) -> list[JsonDict]:
             current_tail = line.split("|", 1)[1]
             tail_lines = []
             continue
-        if line == "__CHEM_ENDTAIL__":
-            if current_tail == "OUTCAR":
-                current["outcar_tail"] = "\n".join(tail_lines)
-            elif current_tail == "OSZICAR":
-                current["oszicar_tail"] = "\n".join(tail_lines)
-            elif current_tail == "vasp.err":
-                current["vasp_err_tail"] = "\n".join(tail_lines)
-            current_tail = None
-            tail_lines = []
-            continue
-        if current_tail:
-            tail_lines.append(line)
     if current is not None:
         tasks.append(current)
     return tasks

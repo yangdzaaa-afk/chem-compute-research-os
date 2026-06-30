@@ -3493,6 +3493,13 @@ def build_vasp_submit_preflight(
         "task_family": family,
         "mode": "preflight",
     }
+    remote_files = (input_summary.get("remote") or {}).get("files")
+    if isinstance(remote_files, list):
+        family_check_arguments["remote_file_metadata"] = {
+            str(item.get("name")): dict(item)
+            for item in remote_files
+            if isinstance(item, dict) and item.get("name")
+        }
     family_check = (
         vasp_task_family_check(family_check_arguments)
         if family_workdir is not None
@@ -4643,6 +4650,11 @@ def vasp_task_family_check(arguments: JsonDict) -> JsonDict:
         local_arguments = dict(arguments)
         local_arguments["backend"] = "local"
         local_arguments["workdir"] = str(snapshot["local_workdir"])
+        local_arguments["remote_file_metadata"] = {
+            str(item.get("name")): dict(item)
+            for item in snapshot.get("files", [])
+            if item.get("name")
+        }
         result = vasp_task_family_check(local_arguments)
         result["backend"] = "remote"
         result["target"] = target
@@ -4658,7 +4670,12 @@ def vasp_task_family_check(arguments: JsonDict) -> JsonDict:
     workdir = Path(str(arguments["workdir"])).resolve()
     family = str(arguments["task_family"]).strip().lower().replace("-", "_")
     mode = optional_string(arguments.get("mode")) or "acceptance"
-    return vasp_family_result(workdir, family, mode)
+    return vasp_family_result(
+        workdir,
+        family,
+        mode,
+        remote_file_metadata=arguments.get("remote_file_metadata"),
+    )
 
 
 def vasp_family_result(
@@ -4668,11 +4685,15 @@ def vasp_family_result(
     *,
     profile: str | None = None,
     runbook: object | None = None,
+    remote_file_metadata: object | None = None,
 ) -> JsonDict:
     family = normalize_task_family(family)
     if family not in TASK_FAMILY_CHECKS:
         raise ValueError(f"unsupported VASP task family: {family}")
-    input_summary = vasp_validate_input_set({"workdir": str(workdir)})
+    input_arguments: JsonDict = {"workdir": str(workdir)}
+    if remote_file_metadata is not None:
+        input_arguments["remote_file_metadata"] = remote_file_metadata
+    input_summary = vasp_validate_input_set(input_arguments)
     diagnosis = vasp_diagnose_convergence({"workdir": str(workdir)})
     incar = parse_incar(workdir / "INCAR")
     files = {path.name: path for path in workdir.iterdir()} if workdir.exists() else {}
