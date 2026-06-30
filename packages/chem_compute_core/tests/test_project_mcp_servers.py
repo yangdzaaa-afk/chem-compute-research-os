@@ -1216,6 +1216,60 @@ def test_remote_canonical_gaussian_submit_accepts_layout_policy_workdir(
         process.kill()
 
 
+def test_remote_canonical_gaussian_submit_auto_accepts_planned_layout_workdir(
+    tmp_path: Path,
+) -> None:
+    logical_task_id = "ni_zn_phenethyl_neutral_adsorbed_opt_freq"
+    stage_id = "attempt_0001"
+    run_id = "node_resume_20260630"
+    workdir = (
+        tmp_path
+        / "gaussian"
+        / "projects"
+        / "project_a"
+        / "campaign_a"
+        / logical_task_id
+        / stage_id
+        / run_id
+    )
+    input_dir = workdir / "input"
+    input_dir.mkdir(parents=True)
+    (input_dir / f"{logical_task_id}.gjf").write_text(
+        "#p hf/sto-3g sp\n\nh2\n\n0 1\nH 0 0 0\nH 0 0 0.74\n\n",
+        encoding="utf-8",
+    )
+    process = start_mcp_server("remote-cluster")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "remote_submit_canonical_gaussian_task",
+            {
+                "backend": "local",
+                "workdir": str(workdir),
+                "logical_task_id": logical_task_id,
+                "stage_id": stage_id,
+                "run_id": run_id,
+                "input_file": f"input/{logical_task_id}.gjf",
+                "task_family": "opt_freq",
+                "authorized_nodes": ["cn7"],
+                "fixture_sinfo_stdout": "cn7|idle|52|0/0/52/52|\n",
+            },
+            1,
+        )
+        assert payload["status"] == "BLOCK"
+        assert payload["blockers"] == ["authorization_ticket_required"]
+        assert payload["preflight"]["status"] == "PASS"
+        canonical = payload["preflight"]["canonical_directory"]
+        assert canonical["status"] == "PASS"
+        assert canonical["naming_policy"] == "campaign_logical_task_stage_run"
+        assert canonical["actual_task_name"] == logical_task_id
+        assert canonical["actual_stage_name"] == stage_id
+        assert canonical["actual_name"] == run_id
+    finally:
+        process.kill()
+
+
 def test_remote_gaussian_adapt_node_resume_package_writes_resource_variants(
     tmp_path: Path,
 ) -> None:

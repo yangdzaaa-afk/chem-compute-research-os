@@ -3353,6 +3353,15 @@ def gaussian_canonical_directory_check(
             stage_id=stage_id,
             run_id=run_id,
         )
+    if policy == "auto" and (stage_id or run_id):
+        layout = gaussian_layout_canonical_directory_check(
+            workdir=workdir,
+            logical_task_id=logical_task_id,
+            stage_id=stage_id,
+            run_id=run_id,
+        )
+        if layout["status"] == "PASS":
+            return layout
     expected = gaussian_canonical_name(logical_task_id, policy)
     if policy in {"preserve", "none"}:
         expected = actual
