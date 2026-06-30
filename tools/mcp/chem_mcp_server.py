@@ -1314,6 +1314,22 @@ def remote_cluster_tools() -> list[ToolSpec]:
             handler=remote_submit_canonical_gaussian_task,
         ),
         ToolSpec(
+            name="remote_gaussian_adapt_node_resume_package",
+            description="Rewrite Gaussian node-resume submission packages for 48/52/64/104 node classes while preserving provenance.",
+            input_schema=object_schema(
+                {
+                    "package_path": {"type": "string"},
+                    "output_dir": {"type": "string"},
+                    "node_classes": {"type": "array", "items": {"type": "string"}},
+                    "resources_by_class": {"type": "object"},
+                    "manifest_glob": {"type": "string"},
+                    "overwrite": {"type": "boolean"},
+                },
+                required=["package_path"],
+            ),
+            handler=remote_gaussian_adapt_node_resume_package,
+        ),
+        ToolSpec(
             name="remote_gaussian_status",
             description="Return scheduler status for Gaussian job IDs or job names.",
             input_schema=object_schema(
@@ -2647,7 +2663,7 @@ def remote_submit_gaussian_job(arguments: JsonDict, *, scheduler: str) -> JsonDi
 
 
 def remote_submit_canonical_gaussian_task(arguments: JsonDict) -> JsonDict:
-    backend = str(arguments.get("backend") or "remote").lower()
+    backend = normalize_remote_submit_backend(arguments.get("backend"))
     target = normalize_remote_target(optional_string(arguments.get("target")))
     raw_workdir = str(arguments["workdir"])
     logical_task_id = optional_string(arguments.get("logical_task_id")) or path_basename(
@@ -2661,17 +2677,36 @@ def remote_submit_canonical_gaussian_task(arguments: JsonDict) -> JsonDict:
         optional_string(arguments.get("provenance_name")) or "chem_compute_gaussian_provenance.json"
     )
     authorization = validate_gaussian_authorization(arguments, action="submit_canonical_slurm")
-    preflight = build_gaussian_submit_preflight(
-        arguments,
-        backend=backend,
-        target=target,
-        workdir=raw_workdir,
-        logical_task_id=logical_task_id,
-        family=family,
-    )
-    node_strategy = select_gaussian_submit_node(
-        arguments, backend=backend, target=target, family=family
-    )
+    try:
+        preflight = build_gaussian_submit_preflight(
+            arguments,
+            backend=backend,
+            target=target,
+            workdir=raw_workdir,
+            logical_task_id=logical_task_id,
+            family=family,
+        )
+    except Exception as exc:
+        preflight = {
+            "status": "BLOCK",
+            "backend": backend,
+            "target": target,
+            "workdir": raw_workdir,
+            "blockers": ["preflight_exception"],
+            "failure_class": type(exc).__name__,
+            "error": str(exc),
+        }
+    try:
+        node_strategy = select_gaussian_submit_node(
+            arguments, backend=backend, target=target, family=family
+        )
+    except Exception as exc:
+        node_strategy = {
+            "status": "blocked",
+            "blockers": ["node_selection_exception"],
+            "failure_class": type(exc).__name__,
+            "error": str(exc),
+        }
     blockers: list[str] = []
     if preflight["status"] != "PASS":
         blockers.append("preflight_failed")
@@ -2846,6 +2881,143 @@ def remote_submit_canonical_gaussian_task(arguments: JsonDict) -> JsonDict:
         status=status,
         scheduler_completed=False,
         side_effect_level="P5_remote_scheduler_write",
+    )
+
+
+def remote_gaussian_adapt_node_resume_package(arguments: JsonDict) -> JsonDict:
+    package_path = Path(str(arguments["package_path"])).resolve()
+    if not package_path.is_file():
+        return gaussian_remote_boundary(
+            {"blockers": ["package_path_missing"], "package_path": str(package_path)},
+            status="BLOCK",
+            side_effect_level="P2_local_file_write",
+        )
+    source_root = package_path.parent
+    output_dir = Path(
+        str(arguments.get("output_dir") or source_root / "node_class_variants")
+    ).resolve()
+    overwrite = bool(arguments.get("overwrite"))
+    manifest_glob = str(arguments.get("manifest_glob") or "manifests/*.dry_run_manifest.json")
+    node_classes = [
+        str(item) for item in arguments.get("node_classes") or ["48", "52", "64", "104"]
+    ]
+    resources_by_class = gaussian_node_resource_catalog(arguments.get("resources_by_class"))
+    try:
+        package_payload = json.loads(package_path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as exc:
+        return gaussian_remote_boundary(
+            {
+                "blockers": ["package_json_invalid"],
+                "package_path": str(package_path),
+                "error": str(exc),
+            },
+            status="BLOCK",
+            side_effect_level="P2_local_file_write",
+        )
+    manifest_paths = sorted(source_root.glob(manifest_glob))
+    outputs = []
+    for node_class in node_classes:
+        if node_class not in resources_by_class:
+            outputs.append(
+                {
+                    "node_class": node_class,
+                    "status": "BLOCK",
+                    "blockers": ["unknown_node_class"],
+                }
+            )
+            continue
+        resources = resources_by_class[node_class]
+        variant_dir = output_dir / f"{node_class}core"
+        if variant_dir.exists() and any(variant_dir.iterdir()) and not overwrite:
+            outputs.append(
+                {
+                    "node_class": node_class,
+                    "status": "BLOCK",
+                    "blockers": ["variant_exists"],
+                    "variant_dir": str(variant_dir),
+                }
+            )
+            continue
+        variant_dir.mkdir(parents=True, exist_ok=True)
+        adapted_package = adapt_gaussian_resource_payload(package_payload, resources)
+        adapted_package = inject_gaussian_resource_provenance(
+            adapted_package,
+            node_class=node_class,
+            resources=resources,
+            source_path=package_path,
+        )
+        variant_package_path = variant_dir / package_path.name
+        variant_package_path.write_text(json.dumps(adapted_package, indent=2), encoding="utf-8")
+        adapted_manifests = []
+        for manifest_path in manifest_paths:
+            relative = manifest_path.relative_to(source_root)
+            target_path = variant_dir / relative
+            target_path.parent.mkdir(parents=True, exist_ok=True)
+            try:
+                manifest_payload = json.loads(manifest_path.read_text(encoding="utf-8"))
+            except json.JSONDecodeError:
+                shutil.copy2(manifest_path, target_path)
+                adapted_manifests.append(
+                    {
+                        "source": str(manifest_path),
+                        "path": str(target_path),
+                        "status": "copied_unparsed",
+                    }
+                )
+                continue
+            adapted_manifest = adapt_gaussian_resource_payload(manifest_payload, resources)
+            adapted_manifest = inject_gaussian_resource_provenance(
+                adapted_manifest,
+                node_class=node_class,
+                resources=resources,
+                source_path=manifest_path,
+            )
+            target_path.write_text(json.dumps(adapted_manifest, indent=2), encoding="utf-8")
+            adapted_manifests.append(
+                {"source": str(manifest_path), "path": str(target_path), "status": "adapted"}
+            )
+        provenance_path = variant_dir / "gaussian_node_resource_adaptation_provenance.json"
+        provenance = {
+            "schema_version": "chem_compute_gaussian_node_resource_adaptation.v1",
+            "created_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+            "node_class": node_class,
+            "resources": resources,
+            "source_package": str(package_path),
+            "variant_package": str(variant_package_path),
+            "manifest_glob": manifest_glob,
+            "adapted_manifests": adapted_manifests,
+            "scheduler_completed": False,
+            "gaussian_normal_termination": None,
+            "scientific_gate_status": "unknown",
+            "publication_ready": False,
+            "can_promote_to_success": False,
+        }
+        provenance_path.write_text(json.dumps(provenance, indent=2), encoding="utf-8")
+        outputs.append(
+            {
+                "node_class": node_class,
+                "status": "ok",
+                "resources": resources,
+                "variant_dir": str(variant_dir),
+                "package_path": str(variant_package_path),
+                "manifest_count": len(adapted_manifests),
+                "provenance_path": str(provenance_path),
+            }
+        )
+    overall_status = (
+        "ok" if outputs and all(item["status"] == "ok" for item in outputs) else "BLOCK"
+    )
+    return gaussian_remote_boundary(
+        {
+            "package_path": str(package_path),
+            "output_dir": str(output_dir),
+            "node_classes": node_classes,
+            "outputs": outputs,
+            "blockers": [] if overall_status == "ok" else ["one_or_more_variants_failed"],
+        },
+        status=overall_status,
+        scheduler_completed=False,
+        side_effect_level="P2_local_file_write",
     )
 
 
@@ -3507,6 +3679,157 @@ def gaussian_log_name(input_file: str) -> str:
 def parse_scheduler_submit_job_id(stdout: str) -> str | None:
     match = re.search(r"(?:Submitted batch job|^|\s)(\d+)", stdout)
     return match.group(1) if match else None
+
+
+def normalize_remote_submit_backend(value: object) -> str:
+    backend = str(value or "remote").strip().lower()
+    if backend in {"slurm", "ssh", "scheduler", "remote-slurm", "remote_slurm"}:
+        return "remote"
+    if backend in {"local", "remote"}:
+        return backend
+    return "remote"
+
+
+def gaussian_node_resource_catalog(overrides: object) -> dict[str, JsonDict]:
+    catalog: dict[str, JsonDict] = {
+        "48": {
+            "partition": "48cores",
+            "cpus_per_task": 48,
+            "exclusive": True,
+            "memory": "110GB",
+            "nprocshared": 48,
+        },
+        "52": {
+            "partition": "52cores",
+            "cpus_per_task": 52,
+            "exclusive": True,
+            "memory": "120GB",
+            "nprocshared": 52,
+        },
+        "64": {
+            "partition": "64cores",
+            "cpus_per_task": 64,
+            "exclusive": True,
+            "memory": "160GB",
+            "nprocshared": 64,
+        },
+        "104": {
+            "partition": "104cores",
+            "cpus_per_task": 104,
+            "exclusive": True,
+            "memory": "240GB",
+            "nprocshared": 64,
+        },
+    }
+    if isinstance(overrides, dict):
+        for key, value in overrides.items():
+            normalized = str(key).replace("cores", "").strip()
+            if isinstance(value, dict):
+                base = dict(catalog.get(normalized, {}))
+                base.update(value)
+                catalog[normalized] = normalize_gaussian_resource_block(base)
+    return {key: normalize_gaussian_resource_block(value) for key, value in catalog.items()}
+
+
+def normalize_gaussian_resource_block(value: JsonDict) -> JsonDict:
+    partition = str(value.get("partition") or "")
+    cpus = positive_int(
+        value.get("cpus_per_task") or value.get("cpus") or value.get("ntasks"), default=1
+    )
+    nproc = positive_int(value.get("nprocshared") or cpus, default=cpus)
+    memory = str(value.get("memory") or value.get("mem") or "")
+    return {
+        "partition": partition,
+        "cpus_per_task": cpus,
+        "exclusive": bool(value.get("exclusive", True)),
+        "memory": memory,
+        "nprocshared": nproc,
+    }
+
+
+def adapt_gaussian_resource_payload(payload: object, resources: JsonDict) -> object:
+    if isinstance(payload, dict):
+        adapted = {}
+        for key, value in payload.items():
+            lower = str(key).lower()
+            if lower in {"partition", "queue"}:
+                adapted[key] = resources["partition"]
+            elif lower in {"cpus_per_task", "cpus", "ntasks"}:
+                adapted[key] = resources["cpus_per_task"]
+            elif lower in {"exclusive"}:
+                adapted[key] = resources["exclusive"]
+            elif lower in {"memory", "mem"}:
+                adapted[key] = resources["memory"]
+            elif lower in {"nprocshared", "nproc", "%nprocshared"}:
+                adapted[key] = resources["nprocshared"]
+            elif lower in {
+                "resources",
+                "resource",
+                "resource_block",
+                "scheduler_resources",
+            } and isinstance(value, dict):
+                nested = dict(adapt_gaussian_resource_payload(value, resources))
+                nested.update(resources)
+                adapted[key] = nested
+            else:
+                adapted[key] = adapt_gaussian_resource_payload(value, resources)
+        return adapted
+    if isinstance(payload, list):
+        return [adapt_gaussian_resource_payload(item, resources) for item in payload]
+    if isinstance(payload, str):
+        return adapt_gaussian_resource_text(payload, resources)
+    return payload
+
+
+def adapt_gaussian_resource_text(text: str, resources: JsonDict) -> str:
+    updated = re.sub(r"(?m)^#SBATCH\s+-p\s+\S+", f"#SBATCH -p {resources['partition']}", text)
+    updated = re.sub(
+        r"(?m)^#SBATCH\s+--partition=\S+",
+        f"#SBATCH --partition={resources['partition']}",
+        updated,
+    )
+    updated = re.sub(
+        r"(?m)^#SBATCH\s+--cpus-per-task=\d+",
+        f"#SBATCH --cpus-per-task={resources['cpus_per_task']}",
+        updated,
+    )
+    updated = re.sub(
+        r"(?m)^#SBATCH\s+--mem=\S+",
+        f"#SBATCH --mem={resources['memory']}",
+        updated,
+    )
+    updated = re.sub(
+        r"(?mi)^%nprocshared=\d+",
+        f"%nprocshared={resources['nprocshared']}",
+        updated,
+    )
+    updated = re.sub(r"104cores|64cores|52cores|48cores", str(resources["partition"]), updated)
+    return updated
+
+
+def inject_gaussian_resource_provenance(
+    payload: object, *, node_class: str, resources: JsonDict, source_path: Path
+) -> object:
+    if not isinstance(payload, dict):
+        return payload
+    adapted = dict(payload)
+    provenance = dict(adapted.get("chem_compute_resource_adaptation") or {})
+    provenance.update(
+        {
+            "schema_version": "chem_compute_gaussian_node_resource_adaptation.v1",
+            "node_class": node_class,
+            "resources": resources,
+            "source_path": str(source_path),
+            "adapted_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+            "scheduler_completed": False,
+            "gaussian_normal_termination": None,
+            "scientific_gate_status": "unknown",
+            "publication_ready": False,
+            "can_promote_to_success": False,
+        }
+    )
+    adapted["chem_compute_resource_adaptation"] = provenance
+    return adapted
 
 
 def path_basename(path: str) -> str:

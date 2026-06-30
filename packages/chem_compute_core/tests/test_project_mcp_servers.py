@@ -476,6 +476,7 @@ def test_second_wave_mcp_servers_list_expected_tools() -> None:
             "remote_submit_gaussian_slurm",
             "remote_submit_gaussian_pbs",
             "remote_submit_canonical_gaussian_task",
+            "remote_gaussian_adapt_node_resume_package",
             "remote_gaussian_status",
             "remote_gaussian_tail_log",
             "remote_cancel_own_gaussian_job",
@@ -1128,6 +1129,110 @@ def test_remote_canonical_gaussian_submit_selects_authorized_node_and_writes_pro
         assert provenance_payload["node"] == "cn7"
         assert provenance_payload["scheduler_completed"] is False
         assert provenance_payload["publication_ready"] is False
+    finally:
+        process.kill()
+
+
+def test_remote_canonical_gaussian_submit_returns_structured_blockers_for_bad_state() -> None:
+    process = start_mcp_server("remote-cluster")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "remote_submit_canonical_gaussian_task",
+            {
+                "target": "yzw-cluster",
+                "backend": "slurm",
+                "workdir": r"D:\Program Files\Yangclaw\workspace\missing_gaussian_automation",
+                "logical_task_id": "probe",
+                "task_family": "gaussian",
+                "timeout_seconds": 1,
+            },
+            1,
+        )
+        assert payload["status"] == "BLOCK"
+        assert "preflight_failed" in payload["blockers"]
+        assert "node_selection_failed" in payload["blockers"]
+        assert "authorization_ticket_required" in payload["blockers"]
+        assert payload["preflight"]["status"] == "BLOCK"
+        assert payload["node_strategy"]["status"] == "blocked"
+        assert payload["job_id"] is None
+        assert payload["can_promote_to_success"] is False
+    finally:
+        process.kill()
+
+
+def test_remote_gaussian_adapt_node_resume_package_writes_resource_variants(
+    tmp_path: Path,
+) -> None:
+    package_dir = tmp_path / "node_resume"
+    manifests = package_dir / "manifests"
+    manifests.mkdir(parents=True)
+    package = package_dir / "node_resume_submission_package.json"
+    package.write_text(
+        json.dumps(
+            {
+                "tasks": [
+                    {
+                        "task_id": "a",
+                        "resources": {
+                            "partition": "104cores",
+                            "cpus_per_task": 104,
+                            "exclusive": True,
+                            "memory": "240GB",
+                            "nprocshared": 64,
+                        },
+                        "gjf_text": "%nprocshared=64\n#p b3lyp/6-31g(d) sp\n",
+                    }
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    (manifests / "a.dry_run_manifest.json").write_text(
+        json.dumps(
+            {
+                "scheduler": {
+                    "partition": "104cores",
+                    "cpus_per_task": 104,
+                    "memory": "240GB",
+                },
+                "input": "%nprocshared=64\n",
+            }
+        ),
+        encoding="utf-8",
+    )
+    process = start_mcp_server("remote-cluster")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "remote_gaussian_adapt_node_resume_package",
+            {
+                "package_path": str(package),
+                "output_dir": str(tmp_path / "variants"),
+                "node_classes": ["52", "64"],
+            },
+            1,
+        )
+        assert payload["status"] == "ok"
+        assert len(payload["outputs"]) == 2
+        variant_52 = Path(payload["outputs"][0]["package_path"])
+        adapted = json.loads(variant_52.read_text(encoding="utf-8"))
+        resources = adapted["tasks"][0]["resources"]
+        assert resources["partition"] == "52cores"
+        assert resources["cpus_per_task"] == 52
+        assert resources["memory"] == "120GB"
+        assert "%nprocshared=52" in adapted["tasks"][0]["gjf_text"]
+        assert adapted["chem_compute_resource_adaptation"]["publication_ready"] is False
+        adapted_manifest = json.loads(
+            (variant_52.parent / "manifests" / "a.dry_run_manifest.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        assert adapted_manifest["scheduler"]["partition"] == "52cores"
+        assert adapted_manifest["scheduler"]["cpus_per_task"] == 52
+        assert (variant_52.parent / "gaussian_node_resource_adaptation_provenance.json").exists()
     finally:
         process.kill()
 
