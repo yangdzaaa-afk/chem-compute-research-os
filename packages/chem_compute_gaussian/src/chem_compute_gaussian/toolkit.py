@@ -209,7 +209,10 @@ def audit_route(arguments: JsonDict) -> JsonDict:
         warnings.append("route_lacks_explicit_basis_separator")
     if not any(token in lower for token in ["opt", "freq", "sp", "irc", "td", "nmr", "epr"]):
         warnings.append("route_lacks_obvious_job_type")
-    if "guess=read" in lower and "geom=check" not in lower:
+    has_checkpoint_geometry = bool(
+        re.search(r"\bgeom\s*=\s*(?:\(\s*)?(?:allcheck|check|checkpoint)\b", lower)
+    )
+    if "guess=read" in lower and not has_checkpoint_geometry:
         warnings.append("guess_read_without_geom_check")
     return boundary_payload(
         {"route": normalized, "warnings": warnings, "blockers": blockers},
@@ -225,22 +228,32 @@ def audit_input_text(arguments: JsonDict) -> JsonDict:
     warnings: list[str] = []
     blockers: list[str] = []
     route_lines = [line.strip() for line in text.splitlines() if line.strip().startswith("#")]
+    checkpoint_geometry = uses_checkpoint_geometry(lower)
+    checkpoint_charge_multiplicity = checkpoint_geometry and "guess=read" in lower
     if not route_lines:
         blockers.append("route_missing")
-    if not re.search(r"^\s*-?\d+\s+\d+\s*$", text, flags=re.MULTILINE):
+    if not checkpoint_charge_multiplicity and not re.search(
+        r"^\s*-?\d+\s+\d+\s*$", text, flags=re.MULTILINE
+    ):
         blockers.append("charge_multiplicity_missing")
     if "counterpoise" in lower and "fragment" not in lower:
         warnings.append("counterpoise_fragment_labels_not_detected")
     if "oniom" in lower and not re.search(r"\b[HLM]\b", text):
         warnings.append("oniom_layer_markers_not_detected")
+    modredundant_findings = audit_modredundant_scan_lines(text)
+    if modredundant_findings:
+        blockers.append("modredundant_scan_initial_value_missing")
     return boundary_payload(
         {
             "route_lines": route_lines,
             "warnings": warnings,
             "blockers": blockers,
+            "modredundant_findings": modredundant_findings,
+            "checkpoint_geometry": checkpoint_geometry,
+            "checkpoint_charge_multiplicity": checkpoint_charge_multiplicity,
             "input_refs": [str(arguments["path"])] if arguments.get("path") else [],
         },
-        status="PASS" if not blockers else "BLOCK",
+        status="ok" if not blockers else "BLOCK",
         scientific_gate_status="not_evaluated",
         side_effect_level="P0_readonly",
     )
@@ -279,10 +292,16 @@ def parse_gaussian_text(text: str, *, source: str | None = None) -> JsonDict:
         if "Frequencies --" in line:
             freq_values.extend(float(item) for item in re.findall(r"[+-]?\d+(?:\.\d+)?", line))
     errors = classify_error_text(text)
+    failure_context = gaussian_failure_context(text)
+    spin_diagnostics = parse_spin_diagnostics(text)
+    normal_termination = "normal termination of gaussian" in lower
+    error_termination = "error termination" in lower
+    if normal_termination and not error_termination:
+        errors = {"failure_class": "none", "markers": []}
     parsed: JsonDict = {
         "source": source,
-        "normal_termination": "normal termination of gaussian" in lower,
-        "error_termination": "error termination" in lower or bool(errors["markers"]),
+        "normal_termination": normal_termination,
+        "error_termination": error_termination,
         "last_scf_energy_hartree": float(scf_matches[-1]) if scf_matches else None,
         "scf_energy_count": len(scf_matches),
         "frequency_count": len(freq_values),
@@ -292,6 +311,10 @@ def parse_gaussian_text(text: str, *, source: str | None = None) -> JsonDict:
         "stationary_point_found": "stationary point found" in lower,
         "error_markers": errors["markers"],
         "failure_class": errors["failure_class"],
+        "spin_diagnostics": spin_diagnostics,
+        "job_type": infer_gaussian_job_type(lower),
+        "wavefunction_stability": parse_wavefunction_stability(lower),
+        **failure_context,
     }
     return parsed
 
@@ -444,6 +467,8 @@ def gate_gaussian_result(gate_kind: str, arguments: JsonDict) -> JsonDict:
         blockers.append("frequency_data_missing")
     if parsed.get("failure_class") not in {None, "none"}:
         warnings.append(f"failure_marker:{parsed['failure_class']}")
+    if gate_kind == "scan" and parsed.get("failure_stage") == "input_parsing":
+        blockers.append("scan_input_parse_error")
     status = "PASS" if not blockers else "BLOCK"
     return boundary_payload(
         {
@@ -463,9 +488,12 @@ def gate_gaussian_result(gate_kind: str, arguments: JsonDict) -> JsonDict:
 def classify_error_text(text: str) -> JsonDict:
     lower = text.lower()
     marker_map = {
-        "link9999": ["link 9999"],
         "scf_convergence": ["convergence failure", "scf has not converged"],
         "opt_convergence": ["optimization stopped", "maximum number of optimization cycles"],
+        "input_parse_error": [
+            "wanted a floating point number as input",
+            "found an integer as input",
+        ],
         "basis_error": ["basis set data is not found", "wanted an integer as input"],
         "memory_error": ["galloc", "malloc failed", "out-of-memory"],
         "syntax_error": ["qpeerr", "end of file in zsymb"],
@@ -473,11 +501,176 @@ def classify_error_text(text: str) -> JsonDict:
     markers = [
         name for name, needles in marker_map.items() if any(needle in lower for needle in needles)
     ]
-    if "error termination" in lower and "l9999" in lower and "link9999" not in markers:
+    if (
+        "error termination" in lower
+        and ("l9999" in lower or "link 9999" in lower)
+        and "link9999" not in markers
+    ):
         markers.append("link9999")
     if "error termination" in lower and not markers:
         markers.append("error_termination")
     return {"failure_class": markers[0] if markers else "none", "markers": markers}
+
+
+def audit_modredundant_scan_lines(text: str) -> list[JsonDict]:
+    atom_count = gaussian_cartesian_atom_count(text)
+    findings: list[JsonDict] = []
+    for line_number, line in enumerate(text.splitlines()):
+        tokens = line.split()
+        if len(tokens) < 5 or tokens[0].upper() not in {"B", "A", "D", "L", "O"}:
+            continue
+        scan_index = next((index for index, token in enumerate(tokens) if token.upper() == "S"), -1)
+        if scan_index < 0 or scan_index + 2 >= len(tokens):
+            continue
+        atom_tokens = tokens[1:scan_index]
+        atom_indices = [int(token) for token in atom_tokens if token.isdigit()]
+        after_scan = tokens[scan_index + 1 :]
+        integer_then_float = (
+            len(after_scan) >= 2 and token_is_int(after_scan[0]) and token_is_float(after_scan[1])
+        )
+        if integer_then_float:
+            if scan_line_has_explicit_initial_value(tokens, scan_index):
+                continue
+            findings.append(
+                {
+                    "line_number": line_number,
+                    "line": line,
+                    "offending_token": after_scan[0],
+                    "atom_count": atom_count,
+                    "atom_indices": atom_indices,
+                    "finding": "modredundant_scan_initial_value_missing",
+                    "severity": "BLOCK",
+                    "suggested_fix": (
+                        "Verify ModRedundant scan atom indices and field order; Gaussian l101 "
+                        "reports this pattern as a floating-point parse error when the scan "
+                        "record is interpreted in the wrong slot."
+                    ),
+                }
+            )
+    return findings
+
+
+def uses_checkpoint_geometry(lower_text: str) -> bool:
+    compact = re.sub(r"\s+", "", lower_text)
+    return "geom=check" in compact or "geom=allcheck" in compact
+
+
+def scan_line_has_explicit_initial_value(tokens: list[str], scan_index: int) -> bool:
+    atom_index_counts = {"B": 2, "A": 3, "D": 4, "L": 4, "O": 4}
+    coordinate = tokens[0].upper()
+    expected_atoms = atom_index_counts.get(coordinate)
+    if expected_atoms is None:
+        return False
+    return scan_index == expected_atoms + 2 and token_is_float(tokens[scan_index - 1])
+
+
+def infer_gaussian_job_type(lower_text: str) -> str | None:
+    if "stable=opt" in lower_text or " stable" in lower_text:
+        return "stability"
+    if "frequencies --" in lower_text:
+        return "frequency"
+    if "optimization completed" in lower_text:
+        return "optimization"
+    return None
+
+
+def parse_wavefunction_stability(lower_text: str) -> JsonDict:
+    stable_phrase = "wavefunction is stable under the perturbations considered" in lower_text
+    unstable_phrase = (
+        "wavefunction has an internal instability" in lower_text
+        or "wavefunction has an external instability" in lower_text
+        or "wavefunction is unstable" in lower_text
+    )
+    instability_type = None
+    if "internal instability" in lower_text:
+        instability_type = "internal"
+    elif "external instability" in lower_text:
+        instability_type = "external"
+    return {
+        "checked": stable_phrase or unstable_phrase,
+        "stable": True if stable_phrase else False if unstable_phrase else None,
+        "instability_type": instability_type,
+    }
+
+
+def gaussian_cartesian_atom_count(text: str) -> int:
+    lines = text.splitlines()
+    charge_line_index = next(
+        (index for index, line in enumerate(lines) if re.fullmatch(r"\s*-?\d+\s+\d+\s*", line)),
+        -1,
+    )
+    if charge_line_index < 0:
+        return 0
+    count = 0
+    for line in lines[charge_line_index + 1 :]:
+        stripped = line.strip()
+        if not stripped:
+            break
+        parts = stripped.split()
+        if len(parts) >= 4 and re.match(r"^[A-Za-z]{1,3}$", parts[0]):
+            count += 1
+    return count
+
+
+def token_is_int(value: str) -> bool:
+    return bool(re.fullmatch(r"[+-]?\d+", value.strip()))
+
+
+def token_is_float(value: str) -> bool:
+    return bool(re.fullmatch(r"[+-]?(?:\d+\.\d*|\.\d+|\d+)(?:[Ee][+-]?\d+)?", value.strip()))
+
+
+def gaussian_failure_context(text: str) -> JsonDict:
+    context: JsonDict = {
+        "failure_stage": None,
+        "failure_link": None,
+        "error_link": None,
+        "offending_token": None,
+        "suggested_fix": None,
+    }
+    lower = text.lower()
+    link_match = re.search(r"error termination via lnk1e in\s+([A-Za-z0-9_.-]+)", text, re.I)
+    if link_match:
+        context["failure_link"] = link_match.group(1).lower()
+        context["error_link"] = context["failure_link"]
+    if "wanted a floating point number as input" in lower and "found an integer as input" in lower:
+        context["failure_stage"] = "input_parsing"
+        if not context["failure_link"]:
+            context["failure_link"] = "l101.exe"
+            context["error_link"] = "l101.exe"
+        for line in text.splitlines():
+            tokens = line.split()
+            if "S" in [token.upper() for token in tokens]:
+                scan_index = next(
+                    (index for index, token in enumerate(tokens) if token.upper() == "S"),
+                    -1,
+                )
+                if scan_index >= 0 and scan_index + 1 < len(tokens):
+                    context["offending_token"] = tokens[scan_index + 1]
+                    break
+        context["suggested_fix"] = (
+            "Inspect the ModRedundant scan line around S nsteps stepsize; verify atom "
+            "indices, scan field order, and any required starting value for the selected "
+            "Gaussian scan mode."
+        )
+    return context
+
+
+def parse_spin_diagnostics(text: str) -> JsonDict:
+    matches = re.findall(
+        r"S\*\*2\s+before\s+annihilation\s+([+-]?\d+(?:\.\d+)?),\s+after\s+([+-]?\d+(?:\.\d+)?)",
+        text,
+        flags=re.I,
+    )
+    if not matches:
+        return {"available": False}
+    before, after = (float(item) for item in matches[-1])
+    return {
+        "available": True,
+        "s2_before": before,
+        "s2_after": after,
+        "spin_contamination": before - after,
+    }
 
 
 def diagnose_failure(arguments: JsonDict) -> JsonDict:

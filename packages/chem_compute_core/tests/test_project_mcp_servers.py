@@ -204,7 +204,7 @@ def test_local_codex_mcp_installer_router_profile_preserves_all_wrappers(
     assert "[mcp_servers.chem-remote-cluster]" not in config_text
 
 
-def test_local_codex_mcp_installer_full_profile_uses_domain_servers_only(
+def test_local_codex_mcp_installer_defaults_to_router_profile(
     tmp_path: Path,
 ) -> None:
     codex_mcp_root = tmp_path / "codex-mcp"
@@ -253,21 +253,80 @@ def test_local_codex_mcp_installer_full_profile_uses_domain_servers_only(
 
     assert payload["server_count"] == 28
     assert payload["installed_wrapper_count"] == 29
-    assert payload["configured_server_count"] == 28
-    assert payload["config_profile"] == "full"
+    assert payload["configured_server_count"] == 1
+    assert payload["config_profile"] == "router"
     assert payload["protocol_python"].endswith(r".venv\Scripts\python.exe")
     assert (codex_mcp_root / "chem-compute-mcp.ps1").exists()
     assert (codex_mcp_root / "chem-gaussian-mcp.ps1").exists()
     assert (codex_mcp_root / "chem-vasp-mcp.ps1").exists()
     assert (codex_mcp_root / "chem-remote-cluster-mcp.ps1").exists()
     assert "[mcp_servers.firecrawl]" in config_text
+    assert "[mcp_servers.chem-compute]" in config_text
+    assert "[mcp_servers.chem-compute.env]" in config_text
+    assert "[mcp_servers.chem-gaussian]" not in config_text
+    assert "[mcp_servers.chem-vasp]" not in config_text
+    assert "[mcp_servers.chem-remote-cluster]" not in config_text
+    assert "chem_mcp_server.py" in config_text
+    assert "startup_timeout_sec = 120" in config_text
+
+
+def test_local_codex_mcp_installer_full_profile_requires_explicit_selection(
+    tmp_path: Path,
+) -> None:
+    codex_mcp_root = tmp_path / "codex-mcp"
+    config_path = tmp_path / "config.toml"
+    config_path.write_text(
+        "\n".join(
+            [
+                "[mcp_servers.firecrawl]",
+                'type = "stdio"',
+                "command = 'node'",
+                "",
+                "[mcp_servers.chem-compute]",
+                'type = "stdio"',
+                "command = 'old-router'",
+                "",
+                "[mcp_servers.chem-compute.env]",
+                "CHEM_COMPUTE_REPO_ROOT = 'old-root'",
+                "",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    result = subprocess.run(
+        [
+            "powershell.exe",
+            "-NoProfile",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-File",
+            str(ROOT / "tools" / "mcp" / "install_local_codex_mcp.ps1"),
+            "-CodexMcpRoot",
+            str(codex_mcp_root),
+            "-RepoRoot",
+            str(ROOT),
+            "-ConfigPath",
+            str(config_path),
+            "-ConfigProfile",
+            "full",
+            "-UpdateConfig",
+        ],
+        cwd=ROOT,
+        text=True,
+        capture_output=True,
+        check=True,
+    )
+    payload = json.loads(result.stdout)
+    config_text = config_path.read_text(encoding="utf-8")
+
+    assert payload["configured_server_count"] == 28
+    assert payload["config_profile"] == "full"
+    assert "[mcp_servers.firecrawl]" in config_text
     assert "[mcp_servers.chem-compute]" not in config_text
     assert "[mcp_servers.chem-compute.env]" not in config_text
     assert "[mcp_servers.chem-gaussian]" in config_text
     assert "[mcp_servers.chem-vasp]" in config_text
     assert "[mcp_servers.chem-remote-cluster]" in config_text
-    assert "chem_mcp_server.py" in config_text
-    assert "startup_timeout_sec = 120" in config_text
 
 
 def write_minimal_design_kb_db(tmp_path: Path) -> Path:
@@ -483,6 +542,7 @@ def test_second_wave_mcp_servers_list_expected_tools() -> None:
             "remote_gaussian_cleanup_scratch",
             "remote_gaussian_module_probe",
             "remote_gaussian_scratch_check",
+            "remote_rehome_own_pending_gaussian_job",
         },
         "remote-transfer": {
             "remote_transfer_profile",
@@ -591,6 +651,7 @@ def test_third_wave_mcp_servers_list_expected_tools() -> None:
             "prepare_vasp_restart",
             "generate_potcar_default",
             "submit_canonical_vasp_task",
+            "remote_submit_canonical_vasp_task",
             "vasp_remote_version_smoke",
         },
     }
@@ -693,6 +754,12 @@ def test_fifth_wave_mcp_servers_list_expected_tools() -> None:
             "gaussian_parse_log_summary",
             "gaussian_remote_version_smoke",
             "gaussian_remote_slurm_smoke",
+            "remote_validate_compute_authorization",
+            "remote_submit_gaussian_batch_from_manifest",
+            "gaussian_submit_ready_task",
+            "gaussian_submit_ready_batch",
+            "gaussian_prepare_and_submit_missing_tasks",
+            "gaussian_index_workfiles",
             "gaussian_render_input",
             "gaussian_render_link1",
             "gaussian_render_sp",
@@ -812,6 +879,603 @@ def test_fifth_wave_mcp_servers_list_expected_tools() -> None:
             assert expected_tools.issubset(tool_names)
         finally:
             process.kill()
+
+
+def test_gaussian_tools_report_modredundant_scan_and_spin_diagnostics(tmp_path: Path) -> None:
+    gjf = tmp_path / "bad_scan.gjf"
+    gjf.write_text(
+        "%nprocshared=52\n"
+        "%mem=120GB\n"
+        "#p ub3lyp/6-31g(d) opt=modredundant\n\n"
+        "scan\n\n"
+        "0 2\n"
+        "H 0 0 0\n"
+        "H 0 0 1\n\n"
+        "B 1 2 S 30 -0.100000\n",
+        encoding="utf-8",
+    )
+    log_text = "\n".join(
+        [
+            " Entering Link 101",
+            " B 1 2 S 30 -0.100000",
+            " Wanted a floating point number as input.",
+            " Found an integer as input.",
+            " Error termination via Lnk1e in l101.exe",
+            " S**2 before annihilation     1.0050,   after     0.7520",
+        ]
+    )
+    log = tmp_path / "bad_scan.log"
+    log.write_text(log_text, encoding="utf-8")
+
+    process = start_mcp_server("gaussian")
+    try:
+        initialize_mcp(process)
+        audit = call_mcp_tool(
+            process,
+            "gaussian_audit_modredundant",
+            {"path": str(gjf), "max_nprocshared": 52, "max_memory_gb": 120},
+            1,
+        )
+        assert audit["status"] == "BLOCK"
+        assert "modredundant_scan_initial_value_missing" in audit["blockers"]
+        assert audit["modredundant_findings"][0]["line_number"] == 10
+        assert "B 1 2 S 30 -0.100000" in audit["modredundant_findings"][0]["line"]
+
+        parsed = call_mcp_tool(process, "gaussian_parse_scan", {"path": str(log)}, 2)
+        parsed_payload = parsed["parsed"]
+        assert parsed_payload["failure_stage"] == "input_parsing"
+        assert parsed_payload["failure_link"] == "l101.exe"
+        assert parsed_payload["offending_token"] == "30"
+        assert "modredundant" in parsed_payload["suggested_fix"].lower()
+
+        gated = call_mcp_tool(process, "gaussian_gate_scan", {"path": str(log)}, 3)
+        assert gated["status"] == "BLOCK"
+        assert "scan_input_parse_error" in gated["blockers"]
+
+        summary = call_mcp_tool(process, "gaussian_parse_log_summary", {"path": str(log)}, 4)
+        spin = summary["parsed"]["spin_diagnostics"]
+        assert spin["s2_before"] == 1.005
+        assert spin["s2_after"] == 0.752
+        assert spin["spin_contamination"] > 0.2
+        assert summary["parsed"]["error_link"] == "l101.exe"
+
+        text_summary = call_mcp_tool(
+            process,
+            "gaussian_parse_log_summary",
+            {"log_text": log_text},
+            5,
+        )
+        assert text_summary["status"] == "ok"
+        assert text_summary["parsed"]["spin_diagnostics"]["s2_before"] == 1.005
+        assert text_summary["parsed"]["failure_stage"] == "input_parsing"
+    finally:
+        process.kill()
+
+
+def test_gaussian_route_check_accepts_guess_read_with_geom_allcheck() -> None:
+    process = start_mcp_server("gaussian")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "gaussian_route_check",
+            {
+                "route": "#p uwB97XD/def2SVP Stable=Opt Guess=Read Geom=AllCheck SCRF=(SMD,Solvent=Ethanol) SCF=(XQC,NoVarAcc) NoSymm"
+            },
+            1,
+        )
+    finally:
+        process.kill()
+
+    assert payload["status"] == "PASS"
+    assert "guess_read_without_geom_check" not in payload["warnings"]
+
+
+def test_gaussian_gate_ignores_nonterminal_link9999_when_normal_termination(
+    tmp_path: Path,
+) -> None:
+    log = tmp_path / "normal_with_history.log"
+    log.write_text(
+        "\n".join(
+            [
+                " Entering Link 9999 -- final archive step",
+                " SCF Done:  E(UB3LYP) =  -100.123456 A.U. after 8 cycles",
+                " Frequencies --   45.0  120.0  315.0",
+                " S**2 before annihilation     2.0586,   after     2.0015",
+                " Normal termination of Gaussian 16 at Thu Jul  2 08:58:19 2026.",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    process = start_mcp_server("gaussian")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "gaussian_gate_open_shell",
+            {"path": str(log), "max_bytes": 50000000},
+            1,
+        )
+    finally:
+        process.kill()
+
+    assert payload["status"] == "PASS"
+    assert "failure_marker:link9999" not in payload["warnings"]
+    assert payload["parsed"]["normal_termination"] is True
+    assert payload["parsed"]["error_termination"] is False
+    assert payload["parsed"]["failure_class"] == "none"
+
+
+def test_gaussian_check_chk_reports_fchk_geometry_consistency(tmp_path: Path) -> None:
+    chk = tmp_path / "job.chk"
+    fchk = tmp_path / "job.fchk"
+    log = tmp_path / "job.log"
+    chk.write_bytes(b"checkpoint bytes")
+    fchk.write_text(
+        "Number of atoms                            I                2\n"
+        "Current cartesian coordinates              R   N=           6\n"
+        " 0.00000000E+00 0.00000000E+00 0.00000000E+00\n"
+        " 0.00000000E+00 0.00000000E+00 7.40000000E-01\n",
+        encoding="utf-8",
+    )
+    log.write_text("Normal termination of Gaussian 16\n", encoding="utf-8")
+
+    process = start_mcp_server("gaussian")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "gaussian_check_chk",
+            {"chk_path": str(chk), "fchk_path": str(fchk), "log_path": str(log)},
+            1,
+        )
+    finally:
+        process.kill()
+
+    assert payload["status"] == "ok"
+    assert payload["chk"]["exists"] is True
+    assert payload["fchk"]["exists"] is True
+    assert payload["consistency"]["normal_termination"] is True
+    assert payload["final_geometry"]["atom_count"] == 2
+
+
+def test_gaussian_high_level_tools_expose_authorization_manifest_and_workfiles(
+    tmp_path: Path,
+) -> None:
+    ticket = tmp_path / "auth.yaml"
+    ticket.write_text(
+        "\n".join(
+            [
+                "authorization_id: gaussian-test",
+                "purpose: gaussian test",
+                "operator: codex",
+                "target: yzw-cluster",
+                "resource_budget: small",
+                "walltime_budget: 00:30:00",
+                "allowed_commands:",
+                "  - sinfo",
+                "  - squeue",
+                "  - sbatch",
+                "  - scontrol show job",
+                "  - sacct",
+                "  - mkdir",
+                "  - scp",
+                "  - rsync",
+                "expected_artifacts:",
+                "  - log",
+                "stop_condition: stop",
+                "created_at: 2026-07-01T00:00:00Z",
+                "expires_at: 2099-01-01T00:00:00Z",
+                "",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    task_dir = tmp_path / "task_1"
+    task_dir.mkdir()
+    (task_dir / "input.gjf").write_text("#p hf/sto-3g sp\n\n", encoding="utf-8")
+    review = tmp_path / "review.json"
+    review.write_text('{"status":"ok"}', encoding="utf-8")
+    manifest = tmp_path / "manifest.json"
+    manifest.write_text(
+        json.dumps(
+            {
+                "tasks": [
+                    {
+                        "id": "task-1",
+                        "name": "gaussian_task_1",
+                        "local_dir": str(task_dir),
+                        "remote_dir": "/home/gengzi/yzw/gaussian/task_1",
+                        "node": "cn8",
+                        "partition": "64cores",
+                        "cpus": 64,
+                        "mem": "160GB",
+                        "parent": "parent_1",
+                        "pre_submit_review": str(review),
+                    }
+                ]
+            },
+            indent=2,
+        ),
+        encoding="utf-8",
+    )
+    work_root = tmp_path / "workfiles"
+    indexed_task = work_root / "campaign" / "task_1"
+    indexed_task.mkdir(parents=True)
+    (indexed_task / "input.gjf").write_text("#p hf/sto-3g sp\n\n", encoding="utf-8")
+
+    process = start_mcp_server("gaussian")
+    try:
+        initialize_mcp(process)
+        auth = call_mcp_tool(
+            process,
+            "remote_validate_compute_authorization",
+            {
+                "target": "yzw-cluster",
+                "authorization_ticket_path": str(ticket),
+                "intended_actions": ["sinfo", "squeue", "sbatch", "rsync"],
+                "intended_nodes": ["cn8"],
+                "intended_task_prefix": "gaussian_task_",
+            },
+            1,
+        )
+        assert auth["status"] == "ok"
+        assert auth["authorized"] is True
+        assert "sbatch" in auth["allowed_commands"]
+        assert auth["blockers"] == []
+        expired_ticket = tmp_path / "expired_auth.yaml"
+        expired_ticket.write_text(
+            ticket.read_text(encoding="utf-8").replace(
+                "expires_at: 2099-01-01T00:00:00Z",
+                "expires_at: 2000-01-01T00:00:00Z",
+            ),
+            encoding="utf-8",
+        )
+        expired_auth = call_mcp_tool(
+            process,
+            "remote_validate_compute_authorization",
+            {
+                "target": "yzw-cluster",
+                "authorization_ticket_path": str(expired_ticket),
+                "intended_actions": ["sbatch"],
+                "intended_nodes": ["cn8"],
+            },
+            11,
+        )
+        assert expired_auth["status"] == "BLOCK"
+        assert "authorization_expired" in expired_auth["blockers"]
+
+        batch = call_mcp_tool(
+            process,
+            "remote_submit_gaussian_batch_from_manifest",
+            {
+                "target": "yzw-cluster",
+                "manifest_path": str(manifest),
+                "authorization_ticket_path": str(ticket),
+                "dry_run": True,
+                "max_submissions": 1,
+            },
+            2,
+        )
+        assert batch["status"] == "ok"
+        assert batch["dry_run"] is True
+        assert batch["submissions"][0]["name"] == "gaussian_task_1"
+        assert batch["submissions"][0]["status"] == "planned"
+        assert "#SBATCH --cpus-per-task=64" in batch["submissions"][0]["slurm_script"]
+        assert batch["submissions"][0]["resource_contract"]["exclusive"] is True
+
+        ready_task = call_mcp_tool(
+            process,
+            "gaussian_submit_ready_task",
+            {
+                "target": "yzw-cluster",
+                "manifest_path": str(manifest),
+                "authorization_ticket_path": str(ticket),
+                "dry_run": True,
+            },
+            21,
+        )
+        assert ready_task["status"] == "ok"
+        assert ready_task["submission"]["name"] == "gaussian_task_1"
+        assert ready_task["submission"]["status"] == "planned"
+
+        missing_batch = call_mcp_tool(
+            process,
+            "gaussian_prepare_and_submit_missing_tasks",
+            {
+                "target": "yzw-cluster",
+                "manifest_path": str(manifest),
+                "authorization_ticket_path": str(ticket),
+                "dry_run": True,
+            },
+            22,
+        )
+        assert missing_batch["status"] == "ok"
+        assert missing_batch["submissions"][0]["name"] == "gaussian_task_1"
+
+        index = call_mcp_tool(
+            process,
+            "gaussian_index_workfiles",
+            {
+                "work_root": str(work_root),
+                "campaign_id": "campaign",
+                "remote_root": "/home/gengzi/yzw/gaussian/campaign",
+            },
+            3,
+        )
+        assert index["status"] == "ok"
+        assert index["tasks"][0]["task_name"] == "task_1"
+        assert index["tasks"][0]["latest_state"] == "STAGED"
+        assert index["tasks"][0]["submitted_job_ids"] == []
+        assert index["tasks"][0]["ready_to_submit"] is False
+        assert "missing_review" in index["tasks"][0]["blockers"]
+        assert index["tasks"][0]["remote_dir"].endswith("/campaign/task_1")
+    finally:
+        process.kill()
+
+
+def test_remote_validate_compute_authorization_accepts_allowed_actions(
+    tmp_path: Path,
+) -> None:
+    ticket = tmp_path / "auth_actions.yaml"
+    ticket.write_text(
+        "\n".join(
+            [
+                "authorization_id: gaussian-actions",
+                "target: yzw-cluster",
+                "allowed_actions:",
+                "  - submit_gaussian",
+                "allowed_nodes:",
+                "  - cn7",
+                "expires_at: 2099-01-01T00:00:00Z",
+                "",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    process = start_mcp_server("gaussian")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "remote_validate_compute_authorization",
+            {
+                "target": "yzw-cluster",
+                "authorization_ticket_path": str(ticket),
+                "intended_actions": ["submit_gaussian"],
+                "intended_nodes": ["cn7"],
+                "intended_task_prefix": "ni_zn_",
+            },
+            1,
+        )
+    finally:
+        process.kill()
+
+    assert payload["status"] == "ok"
+    assert payload["authorized"] is True
+    assert payload["missing_actions"] == []
+    assert payload["blockers"] == []
+    assert "submit_gaussian" in payload["allowed_actions"]
+
+    alias_ticket = tmp_path / "auth_action_alias.yaml"
+    alias_ticket.write_text(
+        ticket.read_text(encoding="utf-8").replace(
+            "  - submit_gaussian",
+            "  - submit_gaussian_slurm\n  - submit_canonical_gaussian_task",
+        ),
+        encoding="utf-8",
+    )
+    process = start_mcp_server("gaussian")
+    try:
+        initialize_mcp(process)
+        alias_payload = call_mcp_tool(
+            process,
+            "remote_validate_compute_authorization",
+            {
+                "target": "yzw-cluster",
+                "authorization_ticket_path": str(alias_ticket),
+                "intended_actions": ["submit_gaussian"],
+                "intended_nodes": ["cn7"],
+            },
+            1,
+        )
+    finally:
+        process.kill()
+
+    assert alias_payload["status"] == "ok"
+    assert alias_payload["missing_actions"] == []
+
+
+def test_remote_validate_compute_authorization_accepts_target_alias_default(
+    tmp_path: Path,
+) -> None:
+    ticket = tmp_path / "auth_alias.yaml"
+    ticket.write_text(
+        "\n".join(
+            [
+                "authorization_id: gaussian-target-alias",
+                "target: yzw-cluster",
+                "allowed_actions:",
+                "  - submit_gaussian_slurm",
+                "allowed_nodes:",
+                "  - cn2",
+                "expires_at: 2099-01-01T00:00:00Z",
+                "",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    process = start_mcp_server("gaussian")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "remote_validate_compute_authorization",
+            {
+                "target": "default",
+                "authorization_ticket_path": str(ticket),
+                "intended_actions": ["submit_gaussian_slurm"],
+                "intended_nodes": ["cn2"],
+                "intended_task_prefix": "ni_zn_",
+            },
+            1,
+        )
+    finally:
+        process.kill()
+
+    assert payload["status"] == "ok"
+    assert payload["authorized"] is True
+    assert payload["target"] == "default"
+    assert payload["resolved_target"] == "yzw-cluster"
+    assert payload["blockers"] == []
+
+
+def test_gaussian_rewrite_link0_resources_updates_all_link1_sections(
+    tmp_path: Path,
+) -> None:
+    source = tmp_path / "source.gjf"
+    output = tmp_path / "fixed.gjf"
+    source.write_text(
+        "%chk=a.chk\n%nprocshared=104\n%mem=240GB\n#p wb97xd/def2tzvp opt\n\n"
+        "title\n\n0 1\nH 0 0 0\n\n--Link1--\n"
+        "%chk=a.chk\n%nprocshared=104\n%mem=240GB\n#p wb97xd/def2tzvp freq geom=check guess=read\n\n",
+        encoding="utf-8",
+    )
+    process = start_mcp_server("gaussian")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "gaussian_rewrite_link0_resources",
+            {
+                "input_path": str(source),
+                "output_path": str(output),
+                "nprocshared": 64,
+                "mem": "240GB",
+                "apply_to_all_link1_sections": True,
+                "validate_after_write": True,
+            },
+            1,
+        )
+    finally:
+        process.kill()
+
+    assert payload["status"] == "ok"
+    assert payload["section_count"] == 2
+    assert [change["old"]["nprocshared"] for change in payload["changes"]] == ["104", "104"]
+    assert [change["new"]["nprocshared"] for change in payload["changes"]] == ["64", "64"]
+    assert output.read_text(encoding="utf-8").count("%nprocshared=64") == 2
+    assert "#p wb97xd/def2tzvp freq geom=check guess=read" in output.read_text(encoding="utf-8")
+
+
+def test_remote_gaussian_progress_summarizes_scheduler_and_log_text() -> None:
+    process = start_mcp_server("gaussian")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "remote_gaussian_progress",
+            {
+                "target": "fixture",
+                "job_ids": ["40870"],
+                "include_scheduler": True,
+                "include_log_stage": True,
+                "fixture_squeue_stdout": (
+                    "40870|104cores|ni_zn_conf2|gengzi|RUNNING|10:00|1|cn10|"
+                    "/home/gengzi/yzw/gaussian/task\n"
+                ),
+                "fixture_log_text_by_job_id": {
+                    "40870": " Entering Link 1 = l502.exe\n Cycle 12  E= -123.4\n"
+                    " Step number 4 out of a maximum of 50\n",
+                },
+                "fixture_stderr_by_job_id": {"40870": ""},
+            },
+            1,
+        )
+    finally:
+        process.kill()
+
+    assert payload["status"] == "ok"
+    assert payload["jobs"][0]["job_id"] == "40870"
+    assert payload["jobs"][0]["scheduler_state"] == "RUNNING"
+    assert payload["jobs"][0]["log_stage"]["current_link"] == "l502.exe"
+    assert payload["jobs"][0]["log_stage"]["scf_cycle"] == 12
+    assert payload["jobs"][0]["log_stage"]["opt_step"] == 4
+    assert payload["jobs"][0]["stderr_empty"] is True
+
+
+def test_remote_gaussian_progress_discovers_log_from_scheduler_workdir(tmp_path: Path) -> None:
+    workdir = tmp_path / "remote_gaussian_task"
+    workdir.mkdir()
+    (workdir / "task.log").write_text(
+        " Entering Link 1 = l401.exe\n"
+        " Cycle 11 Pass 1 IDiag 1\n"
+        " SCF Done:  E(UB3LYP) = -123.456 A.U. after 11 cycles\n",
+        encoding="utf-8",
+    )
+    (workdir / "gaussian.40944.err").write_text("", encoding="utf-8")
+    process = start_mcp_server("gaussian")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "remote_gaussian_progress",
+            {
+                "target": "fixture",
+                "job_ids": ["40944"],
+                "include_scheduler": True,
+                "include_log_stage": True,
+                "fixture_squeue_stdout": (
+                    f"40944|52cores2|ni_zn_task|gengzi|RUNNING|10:00|1|cn2|{workdir}\n"
+                ),
+            },
+            1,
+        )
+    finally:
+        process.kill()
+
+    job = payload["jobs"][0]
+    assert job["workdir"] == str(workdir)
+    assert job["log_path"].endswith("task.log")
+    assert job["log_stage"]["current_link"] == "l401.exe"
+    assert job["log_stage"]["scf_cycle"] == 11
+    assert job["stderr_empty"] is True
+
+
+def test_gaussian_index_workfiles_merges_scheduler_state(tmp_path: Path) -> None:
+    task = tmp_path / "ni_zn_phenethyl_reduced_cbr_relaxed_scan"
+    task.mkdir()
+    (task / "ni_zn_phenethyl_reduced_cbr_relaxed_scan.gjf").write_text(
+        "#p wb97xd/def2svp sp\n\nscan\n\n0 1\nH 0 0 0\n\n",
+        encoding="utf-8",
+    )
+    remote_root = "/home/gengzi/yzw/gaussian/project"
+    remote_dir = f"{remote_root}/ni_zn_phenethyl_reduced_cbr_relaxed_scan"
+    process = start_mcp_server("gaussian")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "gaussian_index_workfiles",
+            {
+                "work_root": str(tmp_path),
+                "remote_root": remote_root,
+                "include_scheduler_state": True,
+                "fixture_squeue_stdout": (
+                    "40913|52cores2|ni_zn_phenethyl_reduced_cbr_relaxed_scan|gengzi|"
+                    f"RUNNING|1:00|1|cn2|{remote_dir}\n"
+                ),
+            },
+            1,
+        )
+    finally:
+        process.kill()
+
+    indexed = payload["tasks"][0]
+    assert indexed["latest_state"] == "RUNNING"
+    assert indexed["submitted_job_ids"] == ["40913"]
+    assert indexed["ready_to_submit"] is False
+    assert "missing_review" not in indexed["blockers"]
 
 
 def test_sixth_wave_mcp_servers_list_expected_tools() -> None:
@@ -1016,6 +1680,98 @@ def test_gaussian_checkpoint_tools_block_when_required_files_or_commands_missing
         process.kill()
 
 
+def test_gaussian_input_audit_accepts_checkpoint_only_inputs() -> None:
+    process = start_mcp_server("gaussian")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "gaussian_audit_input",
+            {
+                "text": "%chk=parent.chk\n#p wb97xd/def2tzvp geom=allcheck guess=read stable=opt\n\nTitle\n\n"
+            },
+            1,
+        )
+        assert payload["status"] == "ok"
+        assert payload["blockers"] == []
+        assert payload["checkpoint_geometry"] is True
+        assert payload["checkpoint_charge_multiplicity"] is True
+    finally:
+        process.kill()
+
+
+def test_gaussian_modredundant_scan_accepts_explicit_scan_line_without_initial_value_block() -> (
+    None
+):
+    process = start_mcp_server("gaussian")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "gaussian_audit_modredundant",
+            {"text": "B 1 18 5.859779 S 15 -0.100000"},
+            1,
+        )
+        assert payload["status"] == "ok"
+        assert payload["blockers"] == []
+        assert payload["modredundant_findings"] == []
+    finally:
+        process.kill()
+
+
+def test_gaussian_log_summary_reports_wavefunction_stability() -> None:
+    process = start_mcp_server("gaussian")
+    text = "The wavefunction is stable under the perturbations considered.\nNormal termination of Gaussian 16\n"
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "gaussian_parse_log_summary",
+            {"log_text": text},
+            1,
+        )
+        assert payload["status"] == "ok"
+        assert payload["parsed"]["normal_termination"] is True
+        assert payload["parsed"]["wavefunction_stability"]["checked"] is True
+        assert payload["parsed"]["wavefunction_stability"]["stable"] is True
+    finally:
+        process.kill()
+
+
+def test_remote_node_status_marks_fixture_idle_all_cpus_free_as_full_node_eligible() -> None:
+    process = start_mcp_server("remote-cluster")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "remote_node_status",
+            {
+                "fixture_stdout": (
+                    "cn2|idle|52|0/52/0/52|none\n"
+                    "cn7|idle|52|0/52/0/52|none\n"
+                    "cn8|idle|64|0/64/0/64|none\n"
+                    "cn9|idle|64|0/64/0/64|none\n"
+                    "cn10|idle|104|0/104/0/104|none\n"
+                    "master|idle|52|0/52/0/52|none\n"
+                ),
+                "dedupe": True,
+                "full_node_only": True,
+            },
+            1,
+        )
+        assert [node["node"] for node in payload["nodes"]] == [
+            "cn2",
+            "cn7",
+            "cn8",
+            "cn9",
+            "cn10",
+            "master",
+        ]
+        assert all(node["eligible_for_full_node_submit"] is True for node in payload["nodes"])
+    finally:
+        process.kill()
+
+
 def test_gaussian_remote_slurm_smoke_requires_authorization_ticket() -> None:
     process = start_mcp_server("gaussian")
     try:
@@ -1061,6 +1817,110 @@ def test_remote_gaussian_submit_requires_authorization_ticket(tmp_path: Path) ->
         assert payload["can_promote_to_success"] is False
     finally:
         process.kill()
+
+
+def test_remote_gaussian_submit_slurm_consumes_resource_contract(tmp_path: Path) -> None:
+    bundle = tmp_path / "bundle"
+    bundle.mkdir()
+    ticket = tmp_path / "authorization.yaml"
+    ticket.write_text("purpose: gaussian fixture submit\n", encoding="utf-8")
+    (bundle / "job.gjf").write_text(
+        "%nprocshared=52\n%mem=120GB\n# sp hf/sto-3g\n\nh2\n\n0 1\nH 0 0 0\nH 0 0 0.74\n\n",
+        encoding="utf-8",
+    )
+    process = start_mcp_server("remote-cluster")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "remote_submit_gaussian_slurm",
+            {
+                "backend": "local",
+                "workdir": str(bundle),
+                "input_file": "job.gjf",
+                "job_name": "gaussian-test",
+                "authorization_ticket_path": str(ticket),
+                "resources": {
+                    "nodes": 1,
+                    "ntasks": 1,
+                    "cpus_per_task": 52,
+                    "mem": "120GB",
+                    "exclusive": True,
+                    "partition": "52cores2",
+                },
+                "dry_run": True,
+                "render_only": True,
+            },
+            1,
+        )
+    finally:
+        process.kill()
+
+    script = payload["submission"]["script_text"]
+    assert payload["status"] == "dry_run"
+    assert not (bundle / "gaussian.sbatch").exists()
+    assert payload["resource_contract"]["consumed_fields"] == [
+        "cpus_per_task",
+        "exclusive",
+        "mem",
+        "nodes",
+        "ntasks",
+        "partition",
+    ]
+    assert "#SBATCH --partition=52cores2" in script
+    assert "#SBATCH --nodes=1" in script
+    assert "#SBATCH --ntasks=1" in script
+    assert "#SBATCH --cpus-per-task=52" in script
+    assert "#SBATCH --mem=120GB" in script
+    assert "#SBATCH --exclusive" in script
+    assert "--cpus-per-task=52" in payload["submission"]["command_preview"]
+    assert "--mem=120GB" in payload["submission"]["command_preview"]
+    assert "--exclusive" in payload["submission"]["command_preview"]
+
+
+def test_remote_gaussian_submit_slurm_accepts_resource_nodelist(tmp_path: Path) -> None:
+    bundle = tmp_path / "bundle"
+    bundle.mkdir()
+    ticket = tmp_path / "authorization.yaml"
+    ticket.write_text("purpose: gaussian fixture submit\n", encoding="utf-8")
+    (bundle / "job.gjf").write_text(
+        "%nprocshared=52\n%mem=120GB\n# sp hf/sto-3g\n\nh2\n\n0 1\nH 0 0 0\nH 0 0 0.74\n\n",
+        encoding="utf-8",
+    )
+    process = start_mcp_server("remote-cluster")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "remote_submit_gaussian_slurm",
+            {
+                "backend": "local",
+                "workdir": str(bundle),
+                "input_file": "job.gjf",
+                "job_name": "gaussian-test-cn2",
+                "authorization_ticket_path": str(ticket),
+                "resources": {
+                    "nodes": 1,
+                    "ntasks": 1,
+                    "cpus_per_task": 52,
+                    "mem": "120GB",
+                    "partition": "52cores2",
+                    "nodelist": "cn2",
+                    "exclusive": True,
+                },
+                "dry_run": True,
+                "render_only": True,
+            },
+            1,
+        )
+    finally:
+        process.kill()
+
+    assert payload["status"] == "dry_run"
+    assert "nodelist" in payload["resource_contract"]["consumed_fields"]
+    assert payload["resource_contract"]["resources"]["nodelist"] == "cn2"
+    assert "#SBATCH --nodelist=cn2" in payload["submission"]["script_text"]
+    assert "--nodelist=cn2" in payload["submission"]["command_preview"]
 
 
 def test_remote_canonical_gaussian_submit_selects_authorized_node_and_writes_provenance(
@@ -1373,6 +2233,216 @@ def test_remote_canonical_gaussian_submit_blocks_link0_nproc_mismatch(
         process.kill()
 
 
+def test_remote_canonical_gaussian_submit_allows_authorized_pending_queue_with_split_resources(
+    tmp_path: Path,
+) -> None:
+    workdir = "/home/gengzi/yzw/gaussian/test/h2_sp"
+    ledger = tmp_path / "recovery_lineage.json"
+    process = start_mcp_server("remote-cluster")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "remote_submit_canonical_gaussian_task",
+            {
+                "backend": "remote",
+                "target": "yzw-cluster",
+                "workdir": workdir,
+                "input_file": "h2.gjf",
+                "logical_task_id": "h2_sp",
+                "authorization_ticket": "TEST-GAUSSIAN-SUBMIT",
+                "authorized_nodes": ["cn10"],
+                "partition_candidates": ["104cores"],
+                "queue_allowed": True,
+                "resources": {
+                    "nodes": 1,
+                    "ntasks": 1,
+                    "slurm_allocated_cpus": 104,
+                    "gaussian_nprocshared": 64,
+                    "mem": "240GB",
+                    "partition": "104cores",
+                    "exclusive": True,
+                    "account": "yimin",
+                },
+                "supersedes_job_ids": ["40857"],
+                "recovery_reason": "Gaussian rejected nprocshared=104; fixed Link0 to nprocshared=64",
+                "local_or_remote_ledger_path": str(ledger),
+                "fixture_sinfo_stdout": "cn10|alloc|104|104/0/0/104|\n",
+                "fixture_squeue_stdout": "40655|104cores|vasp|gengzi|RUNNING|1:00|1|cn10|/other\n",
+                "fixture_preflight_stdout": f"__WORKDIR__|{workdir}\nh2.gjf\n",
+                "fixture_link0_text": "%nprocshared=64\n%mem=240GB\n#p hf/sto-3g sp\n",
+                "fixture_sbatch_stdout": "Submitted batch job 40870\n",
+                "fixture_scontrol_stdout": (
+                    f"JobId=40870 JobName=h2_sp JobState=PENDING Partition=104cores "
+                    f"NodeList=(null) ReqNodeList=cn10 NumNodes=1-1 NumCPUs=104 NumTasks=1 "
+                    f"MinCPUsNode=104 OverSubscribe=NO Command={workdir}/chem_compute_gaussian_submit.sbatch "
+                    f"WorkDir={workdir}\n"
+                ),
+            },
+            1,
+        )
+    finally:
+        process.kill()
+
+    assert payload["status"] == "submitted"
+    assert payload["node_strategy"]["queue_allowed"] is True
+    assert payload["runtime"]["cpus_per_task"] == 104
+    assert payload["runtime"]["nprocshared"] == 64
+    assert payload["link0_check"]["status"] == "PASS"
+    assert "--cpus-per-task=104" in payload["submission"]["command_preview"]
+    assert payload["post_submit_verification"]["status"] == "PASS"
+    assert ledger.exists()
+    lineage = json.loads(ledger.read_text(encoding="utf-8"))
+    assert lineage["entries"][0]["supersedes_job_ids"] == ["40857"]
+    assert lineage["entries"][0]["replacement_job_id"] == "40870"
+
+
+def test_remote_canonical_gaussian_submit_accepts_equivalent_memory_aliases() -> None:
+    workdir = "/home/gengzi/yzw/gaussian/test/h2_alias"
+    process = start_mcp_server("remote-cluster")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "remote_submit_canonical_gaussian_task",
+            {
+                "backend": "remote",
+                "target": "yzw-cluster",
+                "workdir": workdir,
+                "input_file": "h2.gjf",
+                "logical_task_id": "h2_alias",
+                "authorization_ticket": "TEST-GAUSSIAN-SUBMIT",
+                "authorized_nodes": ["cn7"],
+                "partition_candidates": ["52cores2"],
+                "resources": {
+                    "nodes": 1,
+                    "ntasks": 1,
+                    "cpus_per_task": 52,
+                    "slurm_allocated_cpus": 52,
+                    "gaussian_nprocshared": 52,
+                    "mem": "120G",
+                    "memory": "120GB",
+                    "walltime": "1-00:00:00",
+                    "partition": "52cores2",
+                    "exclusive": True,
+                },
+                "fixture_sinfo_stdout": "cn7|idle|52|0/52/0/52|52cores2\n",
+                "fixture_preflight_stdout": f"__WORKDIR__|{workdir}\nh2.gjf\n",
+                "fixture_link0_text": "%nprocshared=52\n%mem=120GB\n#p hf/sto-3g sp\n",
+                "fixture_sbatch_stdout": "Submitted batch job 40871\n",
+                "fixture_scontrol_stdout": (
+                    f"JobId=40871 JobName=h2_alias JobState=RUNNING Partition=52cores2 "
+                    f"NodeList=cn7 NumNodes=1 NumCPUs=52 NumTasks=1 MinCPUsNode=52 "
+                    f"OverSubscribe=NO Command={workdir}/chem_compute_gaussian_submit.sbatch "
+                    f"WorkDir={workdir}\n"
+                ),
+            },
+            1,
+        )
+    finally:
+        process.kill()
+
+    assert payload["status"] == "submitted"
+    assert "conflicting_memory_aliases" not in payload["resource_contract"]["blockers"]
+    assert payload["runtime"]["memory"] == "120GB"
+
+
+def test_remote_canonical_gaussian_submit_suggests_site_module_on_load_failure() -> None:
+    workdir = "/home/gengzi/yzw/gaussian/test/h2_module"
+    process = start_mcp_server("remote-cluster")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "remote_submit_canonical_gaussian_task",
+            {
+                "backend": "remote",
+                "target": "yzw-cluster",
+                "workdir": workdir,
+                "input_file": "h2.gjf",
+                "logical_task_id": "h2_module",
+                "authorization_ticket": "TEST-GAUSSIAN-SUBMIT",
+                "authorized_nodes": ["cn7"],
+                "partition_candidates": ["52cores2"],
+                "module": "g16",
+                "executable": "g16",
+                "resources": {
+                    "nodes": 1,
+                    "ntasks": 1,
+                    "cpus_per_task": 52,
+                    "gaussian_nprocshared": 52,
+                    "mem": "120GB",
+                    "partition": "52cores2",
+                    "exclusive": True,
+                },
+                "fixture_sinfo_stdout": "cn7|idle|52|0/52/0/52|52cores2\n",
+                "fixture_preflight_stdout": f"__WORKDIR__|{workdir}\nh2.gjf\n",
+                "fixture_link0_text": "%nprocshared=52\n%mem=120GB\n#p hf/sto-3g sp\n",
+                "fixture_module_probe_exit_code": 1,
+                "fixture_module_probe_stderr": 'The following module(s) are unknown: "g16"\n',
+            },
+            1,
+        )
+    finally:
+        process.kill()
+
+    assert payload["status"] == "BLOCK"
+    assert "module_preflight_failed" in payload["blockers"]
+    assert "Gaussian/16.A03" in payload["module_preflight"]["suggested_modules"]
+
+
+def test_remote_canonical_gaussian_submit_defaults_to_compact_payload() -> None:
+    workdir = "/home/gengzi/yzw/gaussian/test/h2_compact"
+    process = start_mcp_server("remote-cluster")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "remote_submit_canonical_gaussian_task",
+            {
+                "backend": "remote",
+                "target": "yzw-cluster",
+                "workdir": workdir,
+                "input_file": "h2.gjf",
+                "logical_task_id": "h2_compact",
+                "authorization_ticket": "TEST-GAUSSIAN-SUBMIT",
+                "authorized_nodes": ["cn7"],
+                "partition_candidates": ["52cores2"],
+                "resources": {
+                    "nodes": 1,
+                    "ntasks": 1,
+                    "cpus_per_task": 52,
+                    "gaussian_nprocshared": 52,
+                    "mem": "120GB",
+                    "partition": "52cores2",
+                    "exclusive": True,
+                },
+                "fixture_sinfo_stdout": "cn7|idle|52|0/52/0/52|52cores2\n",
+                "fixture_preflight_stdout": f"__WORKDIR__|{workdir}\nh2.gjf\n",
+                "fixture_link0_text": "%nprocshared=52\n%mem=120GB\n#p hf/sto-3g sp\n",
+                "fixture_sbatch_stdout": "Submitted batch job 40872\n",
+                "fixture_scontrol_stdout": (
+                    f"JobId=40872 JobName=h2_compact JobState=RUNNING Partition=52cores2 "
+                    f"NodeList=cn7 NumNodes=1 NumCPUs=52 NumTasks=1 MinCPUsNode=52 "
+                    f"OverSubscribe=NO Command={workdir}/chem_compute_gaussian_submit.sbatch "
+                    f"WorkDir={workdir}\n"
+                ),
+            },
+            1,
+        )
+    finally:
+        process.kill()
+
+    assert payload["status"] == "submitted"
+    assert payload["payload_mode"] == "compact"
+    assert payload["provenance_path"].endswith("chem_compute_gaussian_provenance.json")
+    assert "logical_task_id" not in payload["provenance"]
+    assert "runtime" not in payload["provenance"]
+    assert "command_preview" in payload["submission"]
+    assert "execution" not in payload["submission"]
+    assert "cat >" not in payload["submission"]["command_preview"]
+
+
 def test_remote_canonical_gaussian_submit_blocks_active_workdir_conflict(
     tmp_path: Path,
 ) -> None:
@@ -1515,6 +2585,185 @@ def test_remote_canonical_gaussian_submit_passes_post_submit_resource_verificati
         assert "--exclusive" in command_preview
         assert "--account=chem" in command_preview
         assert "--qos=normal" in command_preview
+    finally:
+        process.kill()
+
+
+def test_remote_canonical_gaussian_submit_blocks_invalid_module_before_sbatch() -> None:
+    workdir = "/home/gengzi/yzw/gaussian/test/h2_sp"
+    process = start_mcp_server("remote-cluster")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "remote_submit_canonical_gaussian_task",
+            {
+                "backend": "remote",
+                "target": "yzw-cluster",
+                "workdir": workdir,
+                "input_file": "h2.gjf",
+                "logical_task_id": "h2_sp",
+                "authorization_ticket": "TEST-GAUSSIAN-SUBMIT",
+                "authorized_nodes": ["cn7"],
+                "resources": {
+                    "cpus_per_task": 52,
+                    "mem": "120GB",
+                    "exclusive": True,
+                    "nprocshared": 52,
+                },
+                "module": "gaussian",
+                "fixture_sinfo_stdout": "cn7|idle|52|0/0/52/52|\n",
+                "fixture_preflight_stdout": f"__WORKDIR__|{workdir}\nh2.gjf\n",
+                "fixture_link0_text": "%nprocshared=52\n%mem=100GB\n#p hf/sto-3g sp\n",
+                "fixture_module_probe_exit_code": 1,
+                "fixture_module_probe_stderr": "Lmod has detected the following error: module not found\n",
+                "fixture_sbatch_stdout": "Submitted batch job 40801\n",
+            },
+            2,
+        )
+
+        assert payload["status"] == "BLOCK"
+        assert "module_preflight_failed" in payload["blockers"]
+        assert payload["module_preflight"]["status"] == "BLOCK"
+        assert payload["job_id"] is None
+        assert "submission" not in payload
+    finally:
+        process.kill()
+
+
+def test_remote_canonical_gaussian_submit_expands_default_scratch_root(
+    tmp_path: Path,
+) -> None:
+    workdir = tmp_path / "campaign" / "h2_sp"
+    workdir.mkdir(parents=True)
+    (workdir / "h2.gjf").write_text(
+        "%nprocshared=52\n%mem=100GB\n#p hf/sto-3g sp\n\nh2\n\n0 1\nH 0 0 0\nH 0 0 0.74\n\n",
+        encoding="utf-8",
+    )
+    process = start_mcp_server("remote-cluster")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "remote_submit_canonical_gaussian_task",
+            {
+                "backend": "local",
+                "workdir": str(workdir),
+                "input_file": "h2.gjf",
+                "logical_task_id": "h2_sp",
+                "authorization_ticket": "TEST-GAUSSIAN-SUBMIT",
+                "authorized_nodes": ["cn7"],
+                "resources": {
+                    "cpus_per_task": 52,
+                    "mem": "120GB",
+                    "exclusive": True,
+                    "nprocshared": 52,
+                },
+                "fixture_sinfo_stdout": "cn7|idle|52|0/0/52/52|\n",
+                "fixture_sbatch_stdout": "Submitted batch job 40801\n",
+            },
+            1,
+        )
+        script_text = (workdir / "chem_compute_gaussian_submit.sbatch").read_text(encoding="utf-8")
+
+        assert payload["status"] == "submitted"
+        assert "GAUSS_SCRDIR='$HOME/gaussian_scratch'" not in script_text
+        assert 'export GAUSS_SCRDIR="$HOME/gaussian_scratch"/$USER/$SLURM_JOB_ID' in script_text
+    finally:
+        process.kill()
+
+
+def test_remote_canonical_gaussian_submit_accepts_pending_job_requested_node() -> None:
+    workdir = "/home/gengzi/yzw/gaussian/test/h2_sp"
+    process = start_mcp_server("remote-cluster")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "remote_submit_canonical_gaussian_task",
+            {
+                "backend": "remote",
+                "target": "yzw-cluster",
+                "workdir": workdir,
+                "input_file": "h2.gjf",
+                "logical_task_id": "h2_sp",
+                "authorization_ticket": "TEST-GAUSSIAN-SUBMIT",
+                "authorized_nodes": ["cn7"],
+                "resources": {
+                    "nodes": 1,
+                    "ntasks": 1,
+                    "cpus_per_task": 52,
+                    "mem": "120GB",
+                    "exclusive": True,
+                    "nprocshared": 52,
+                },
+                "fixture_sinfo_stdout": "cn7|idle|52|0/0/52/52|\n",
+                "fixture_preflight_stdout": f"__WORKDIR__|{workdir}\nh2.gjf\n",
+                "fixture_link0_text": "%nprocshared=52\n%mem=100GB\n#p hf/sto-3g sp\n",
+                "fixture_sbatch_stdout": "Submitted batch job 40801\n",
+                "fixture_scontrol_stdout": (
+                    "JobId=40801 JobName=h2_sp JobState=PENDING Partition=52cores2 "
+                    "NodeList=(null) ReqNodeList=cn7 NumNodes=1 NumCPUs=52 NumTasks=1 "
+                    "MinCPUsNode=52 OverSubscribe=NO "
+                    f"Command={workdir}/chem_compute_gaussian_submit.sbatch "
+                    f"WorkDir={workdir}\n"
+                ),
+            },
+            2,
+        )
+
+        assert payload["status"] == "submitted"
+        post_submit = payload["post_submit_verification"]
+        assert post_submit["status"] == "PASS"
+        assert post_submit["actual"]["JobState"] == "PENDING"
+        assert "post_submit_node_mismatch" not in post_submit["blockers"]
+    finally:
+        process.kill()
+
+
+def test_remote_canonical_gaussian_submit_accepts_pending_num_nodes_range() -> None:
+    workdir = "/home/gengzi/yzw/gaussian/test/h2_sp"
+    process = start_mcp_server("remote-cluster")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "remote_submit_canonical_gaussian_task",
+            {
+                "backend": "remote",
+                "target": "yzw-cluster",
+                "workdir": workdir,
+                "input_file": "h2.gjf",
+                "logical_task_id": "h2_sp",
+                "authorization_ticket": "TEST-GAUSSIAN-SUBMIT",
+                "authorized_nodes": ["cn7"],
+                "resources": {
+                    "nodes": 1,
+                    "ntasks": 1,
+                    "cpus_per_task": 52,
+                    "mem": "120GB",
+                    "exclusive": True,
+                    "nprocshared": 52,
+                },
+                "fixture_sinfo_stdout": "cn7|idle|52|0/0/52/52|\n",
+                "fixture_preflight_stdout": f"__WORKDIR__|{workdir}\nh2.gjf\n",
+                "fixture_link0_text": "%nprocshared=52\n%mem=100GB\n#p hf/sto-3g sp\n",
+                "fixture_sbatch_stdout": "Submitted batch job 40801\n",
+                "fixture_scontrol_stdout": (
+                    "JobId=40801 JobName=h2_sp JobState=PENDING Partition=52cores2 "
+                    "NodeList=(null) ReqNodeList=cn7 NumNodes=1-1 NumCPUs=52 NumTasks=1 "
+                    "MinCPUsNode=52 OverSubscribe=NO "
+                    f"Command={workdir}/chem_compute_gaussian_submit.sbatch "
+                    f"WorkDir={workdir}\n"
+                ),
+            },
+            2,
+        )
+
+        assert payload["status"] == "submitted"
+        post_submit = payload["post_submit_verification"]
+        assert post_submit["status"] == "PASS"
+        assert "post_submit_num_nodes_mismatch" not in post_submit["blockers"]
     finally:
         process.kill()
 
@@ -2639,10 +3888,117 @@ def test_vasp_compute_task_audit_running_relax_without_accuracy_is_monitor_state
         )
 
         assert payload["vasp"]["status"] == "running"
+        assert payload["sections"]["vasp"]["status"] == "RUNNING"
+        assert (
+            payload["vasp"]["task_readiness_audit"]["sections"]["relax_acceptance"]["status"]
+            != "PASS"
+        )
         assert payload["risk_level"] in {"RUNNING", "REVIEW", "WARN", "PENDING"}
         assert payload["recommended_actions"] == ["monitor"]
         assert "relax.outcar_not_completed" not in payload["vasp"]["blockers"]
         assert "relax.required_accuracy_missing" not in payload["vasp"]["blockers"]
+    finally:
+        process.kill()
+
+
+def test_vasp_compute_task_audit_remote_stage_relax_running_evidence_is_monitor_state(
+    tmp_path: Path,
+) -> None:
+    remote_task = tmp_path / "remote_campaign" / "parent_dual_relax"
+    write_minimal_vasp_input_set(remote_task)
+    (remote_task / "INCAR").write_text(
+        "ENCUT=400\nEDIFF=1E-5\nNSW=60\nIBRION=2\n", encoding="utf-8"
+    )
+    (remote_task / "OSZICAR").write_text(
+        " 1 F= -.10000000E+01 E0= -.10000000E+01 d E =-.100000E-05\n",
+        encoding="utf-8",
+    )
+    (remote_task / "OUTCAR").write_text(
+        "header\n"
+        + ("large progress line\n" * 500)
+        + "free  energy   TOTEN  =       -1.00000000 eV\n",
+        encoding="utf-8",
+    )
+    (remote_task / "CONTCAR").write_text("", encoding="utf-8")
+    (remote_task / "vasp.err").write_text("", encoding="utf-8")
+    process = start_mcp_server("vasp")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "vasp_compute_task_audit",
+            {
+                "backend": "remote",
+                "target": "yzw-cluster",
+                "workdir": str(remote_task),
+                "task_family": "relax",
+                "stage": "relax",
+                "remote_fixture_mode": "local_snapshot",
+                "remote_max_file_bytes": 1024,
+                "scheduler_state": "RUNNING",
+            },
+            1,
+        )
+
+        assert payload["backend"] == "remote"
+        assert payload["stage"] == "relax"
+        assert payload["status"] in {"RUNNING", "REVIEW", "WARN", "PENDING"}
+        assert payload["risk_level"] in {"RUNNING", "REVIEW", "WARN", "PENDING"}
+        assert payload["vasp"]["status"] == "running"
+        assert payload["sections"]["vasp"]["status"] == "RUNNING"
+        assert (
+            payload["vasp"]["task_readiness_audit"]["sections"]["relax_acceptance"]["status"]
+            != "PASS"
+        )
+        assert payload["recommended_actions"] == ["monitor"]
+        assert "task_readiness_audit_blocked" not in payload["vasp"]["blockers"]
+        assert "relax.outcar_not_completed" not in payload["vasp"]["blockers"]
+        assert "relax.required_accuracy_missing" not in payload["vasp"]["blockers"]
+    finally:
+        process.kill()
+
+
+def test_vasp_compute_task_audit_parent_interface_missing_adsorbate_indices_is_review(
+    tmp_path: Path,
+) -> None:
+    workdir = tmp_path / "remote_campaign" / "parent_dual_relax"
+    write_minimal_vasp_input_set(workdir)
+    (workdir / "INCAR").write_text("ENCUT=400\nEDIFF=1E-5\nNSW=60\nIBRION=2\n", encoding="utf-8")
+    (workdir / "OUTCAR").write_text("running without final accuracy yet\n", encoding="utf-8")
+    (workdir / "OSZICAR").write_text(" 1 F= -1.0 E0= -1.0 d E =-.1\n", encoding="utf-8")
+    (workdir / "CONTCAR").write_text(
+        (workdir / "POSCAR").read_text(encoding="utf-8"), encoding="utf-8"
+    )
+    process = start_mcp_server("vasp")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "vasp_compute_task_audit",
+            {
+                "backend": "remote",
+                "target": "default",
+                "workdir": str(workdir),
+                "task_family": "relax",
+                "stage": "relax",
+                "model_type": "interface_parent",
+                "structure_preflight": True,
+                "remote_fixture_mode": "local_snapshot",
+                "scheduler_state": "RUNNING",
+            },
+            1,
+        )
+
+        assert payload["status"] in {"RUNNING", "REVIEW", "WARN", "PENDING"}
+        assert payload["sections"]["structure_preflight"]["status"] == "REVIEW"
+        assert payload["structure"]["preflight"]["status"] == "review"
+        assert payload["structure"]["preflight"]["adsorption_rules_applied"] is False
+        assert (
+            "adsorbate_indices_required"
+            not in payload["sections"]["structure_preflight"]["problems"]
+        )
+        check_ids = {finding["check_id"] for finding in payload["findings"]}
+        assert "structure_preflight.adsorbate_indices_required" not in check_ids
     finally:
         process.kill()
 
@@ -3117,6 +4473,110 @@ def test_diagnose_vasp_stage_failure_returns_recovery_strategy(tmp_path: Path) -
         process.kill()
 
 
+def test_diagnose_vasp_stage_failure_flags_numeric_divergence(
+    tmp_path: Path,
+) -> None:
+    workdir = tmp_path / "campaign" / "diverging_relax"
+    write_minimal_vasp_input_set(workdir)
+    (workdir / "INCAR").write_text("ENCUT=400\nEDIFF=1E-5\nNSW=400\nIBRION=2\n", encoding="utf-8")
+    (workdir / "OSZICAR").write_text(
+        " 352 F= -.70935632E+03 E0= -.70935632E+03 d E =-.1\n"
+        " 353 F= -.80997706E+03 E0= -.80997706E+03 d E =-.1\n"
+        " 354 F= -.30870323E+03 E0= -.30870323E+03 d E = .4\n",
+        encoding="utf-8",
+    )
+    (workdir / "OUTCAR").write_text(
+        "FORCES max atom 254.611229\nFORCES max atom 606.522857\n",
+        encoding="utf-8",
+    )
+    (workdir / "vasp.err").write_text("", encoding="utf-8")
+    process = start_mcp_server("vasp")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "diagnose_vasp_stage_failure",
+            {"workdir": str(workdir), "task_family": "relax"},
+        )
+
+        assert payload["status"] == "ok"
+        assert payload["failure_family"] == "numeric_divergence"
+        assert payload["severity"] in {"REVIEW", "WARN", "BLOCK"}
+        assert payload["recommended_action"] == "monitor_or_review_structure_electronic_stability"
+        assert payload["numeric_anomalies"]["max_force_ev_per_ang"] == 606.522857
+        assert payload["numeric_anomalies"]["max_energy_jump_ev"] > 400
+        assert "large_oszicar_energy_jump" in payload["numeric_anomalies"]["warnings"]
+        assert "large_force_spike" in payload["numeric_anomalies"]["warnings"]
+    finally:
+        process.kill()
+
+
+def test_vasp_parse_max_force_uses_total_force_force_columns_only() -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    from servers import vasp, vasp_audit_utils
+
+    outcar_text = "\n".join(
+        [
+            "unrelated numeric row 1.0 2.0 3.0 900.0 900.0 900.0",
+            " TOTAL-FORCE (eV/Angst)",
+            " -------------------------------------------------------------------",
+            "   154.479000  10.000000  20.000000   0.300000  0.400000  0.500000",
+            "",
+            " POSITION                                       TOTAL-FORCE (eV/Angst)",
+            " -------------------------------------------------------------------",
+            "    13.965700   0.000000   0.000000   0.100000  0.200000  0.300000",
+            "",
+        ]
+    )
+
+    expected = 0.7071067811865476
+    assert vasp.parse_max_force(outcar_text) == expected
+    assert vasp_audit_utils.parse_max_force(outcar_text) == expected
+
+
+def test_diagnose_vasp_stage_failure_running_without_fatal_marker_monitors(
+    tmp_path: Path,
+) -> None:
+    workdir = tmp_path / "campaign" / "running_relax"
+    write_minimal_vasp_input_set(workdir)
+    (workdir / "INCAR").write_text("ENCUT=400\nEDIFF=1E-5\nNELM=120\nNSW=400\nIBRION=2\n", encoding="utf-8")
+    (workdir / "OSZICAR").write_text(
+        " 352 F= -.70935632E+03 E0= -.70935632E+03 d E =-.1\n"
+        " 353 F= -.70968542E+03 E0= -.70968542E+03 d E =-.1\n",
+        encoding="utf-8",
+    )
+    (workdir / "OUTCAR").write_text(
+        " NELM = 120 maximum number of electronic SC steps\n"
+        " running on MPI ranks without any abort or crash marker\n"
+        " TOTAL-FORCE (eV/Angst)\n"
+        " -------------------------------------------------------------------\n"
+        "     4.000000  5.000000  6.000000    0.300000  0.400000  0.500000\n",
+        encoding="utf-8",
+    )
+    (workdir / "vasp.err").write_text("", encoding="utf-8")
+    process = start_mcp_server("vasp")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "diagnose_vasp_stage_failure",
+            {
+                "workdir": str(workdir),
+                "task_family": "relax",
+                "scheduler_state": "RUNNING",
+            },
+        )
+
+        assert payload["status"] == "ok"
+        assert payload["failure_family"] == "running"
+        assert payload["severity"] == "RUNNING"
+        assert payload["recommended_action"] == "monitor_running_job"
+        assert payload["numeric_anomalies"]["has_numeric_anomaly"] is False
+        assert payload["numeric_anomalies"]["max_force_ev_per_ang"] == 0.7071067811865476
+    finally:
+        process.kill()
+
+
 def test_monitor_vasp_campaign_readonly_merges_queue_nodes_dag_and_failures(
     tmp_path: Path,
 ) -> None:
@@ -3207,6 +4667,138 @@ def test_monitor_vasp_campaign_readonly_defaults_to_manifest_only_without_stage_
         process.kill()
 
 
+def test_classify_vasp_campaign_scheduler_state_overrides_finished_outputs(
+    tmp_path: Path,
+) -> None:
+    root = tmp_path / "campaign"
+    finished_parent = root / "ads_a_relax"
+    running_static = finished_parent / "static"
+    write_completed_vasp_task(finished_parent, task_family="relax", logical_task_id="ads_a_relax")
+    write_completed_vasp_task(running_static, task_family="static", logical_task_id="ads_a_static")
+    manifest = root / "manifest.tsv"
+    manifest.write_text(f"task_id\tworkdir\nads_a\t{finished_parent}\n", encoding="utf-8")
+    process = start_mcp_server("vasp")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "classify_vasp_campaign",
+            {
+                "backend": "remote",
+                "target": "default",
+                "project_root": str(root),
+                "manifest_path": str(manifest),
+                "remote_fixture_mode": "local_snapshot",
+                "include_scheduler_state": True,
+                "fixture_squeue_stdout": (
+                    f"40758|64cores|zzh.vasp|gengzi|RUNNING|0:10|1|cn8|{running_static}\n"
+                ),
+            },
+            1,
+        )
+
+        assert payload["status"] == "ok"
+        assert payload["summary"]["running"] == 1
+        running = [task for task in payload["tasks"] if task["state"] == "running"]
+        assert len(running) == 1
+        assert running[0]["workdir"].endswith("/static") or running[0]["workdir"].endswith(
+            "\\static"
+        )
+        assert running[0]["scheduler_job_id"] == "40758"
+    finally:
+        process.kill()
+
+
+def test_classify_vasp_campaign_remote_relative_task_dirs_use_project_root(
+    tmp_path: Path,
+) -> None:
+    root = tmp_path / "campaign"
+    parent = root / "parent_dual_relax"
+    large = root / "co111_large_benzaldehyde_cc_relax"
+    write_completed_vasp_task(parent, task_family="relax", logical_task_id="parent_dual_relax")
+    write_completed_vasp_task(
+        large, task_family="relax", logical_task_id="co111_large_benzaldehyde_cc_relax"
+    )
+    process = start_mcp_server("vasp")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "classify_vasp_campaign",
+            {
+                "backend": "remote",
+                "target": "default",
+                "project_root": str(root),
+                "task_dirs": ["parent_dual_relax", "co111_large_benzaldehyde_cc_relax"],
+                "remote_fixture_mode": "local_snapshot",
+                "include_scheduler_state": True,
+                "fixture_squeue_stdout": (
+                    f"40655|104cores|parent_dual_relax|gengzi|RUNNING|4-08:35|1|cn11|{parent}\n"
+                    f"40692|64cores|co111_large_benz_cc_relax|gengzi|RUNNING|3-03:20|1|cn5|{large}\n"
+                ),
+            },
+            1,
+        )
+
+        assert payload["status"] == "ok"
+        assert payload["summary"]["running"] == 2
+        assert payload["summary"]["not_started"] == 0
+        assert {task["workdir"] for task in payload["tasks"]} == {str(parent), str(large)}
+        assert all(task["scheduler_state"] == "RUNNING" for task in payload["tasks"])
+        assert all(task["files"]["INCAR"]["exists"] is True for task in payload["tasks"])
+        assert all(task["files"]["OUTCAR"]["exists"] is True for task in payload["tasks"])
+    finally:
+        process.kill()
+
+
+def test_monitor_vasp_campaign_readonly_relative_task_dirs_do_not_contradict_queue(
+    tmp_path: Path,
+) -> None:
+    root = tmp_path / "campaign"
+    parent = root / "parent_dual_relax"
+    large = root / "co111_large_benzaldehyde_cc_relax"
+    write_completed_vasp_task(parent, task_family="relax", logical_task_id="parent_dual_relax")
+    write_completed_vasp_task(
+        large, task_family="relax", logical_task_id="co111_large_benzaldehyde_cc_relax"
+    )
+    process = start_mcp_server("vasp")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "monitor_vasp_campaign_readonly",
+            {
+                "backend": "remote",
+                "target": "default",
+                "project_root": str(root),
+                "task_dirs": ["parent_dual_relax", "co111_large_benzaldehyde_cc_relax"],
+                "remote_fixture_mode": "local_snapshot",
+                "include_scheduler_state": True,
+                "fixture_squeue_stdout": (
+                    f"40655|104cores|parent_dual_relax|gengzi|RUNNING|4-08:35|1|cn11|{parent}\n"
+                    f"40692|64cores|co111_large_benz_cc_relax|gengzi|RUNNING|3-03:20|1|cn5|{large}\n"
+                ),
+                "fixture_sinfo_stdout": (
+                    "cn5|alloc|64|64/0/0/64|64cores\n"
+                    "cn11|alloc|104|104/0/0/104|104cores\n"
+                    "cn8|idle|64|0/64/0/64|64cores\n"
+                ),
+            },
+            1,
+        )
+
+        assert len(payload["queue"]["jobs"]) == 2
+        assert payload["campaign_classification"]["summary"]["running"] == 2
+        assert payload["campaign_classification"]["summary"]["not_started"] == 0
+        assert all(
+            task["stages"][0]["scheduler_state"] == "RUNNING"
+            for task in payload["stage_dag"]["tasks"]
+        )
+        assert "cn8" in payload["idle_nodes"]
+    finally:
+        process.kill()
+
+
 def test_preflight_vasp_submission_strategy_unifies_checks_and_node_policy(
     tmp_path: Path,
 ) -> None:
@@ -3244,6 +4836,124 @@ def test_preflight_vasp_submission_strategy_unifies_checks_and_node_policy(
             "write_provenance",
         ]
         assert payload["validation_evidence"]["family_check"]["mode"] == "preflight"
+    finally:
+        process.kill()
+
+
+def test_preflight_vasp_submission_strategy_blocks_existing_active_same_workdir(
+    tmp_path: Path,
+) -> None:
+    workdir = tmp_path / "campaign" / "parent_dual_relax"
+    write_minimal_vasp_input_set(workdir)
+    (workdir / "INCAR").write_text("ENCUT=400\nEDIFF=1E-5\nNSW=400\nIBRION=2\n", encoding="utf-8")
+    process = start_mcp_server("vasp")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "preflight_vasp_submission_strategy",
+            {
+                "backend": "local",
+                "workdir": str(workdir),
+                "campaign_root": str(workdir.parent),
+                "logical_task_id": "parent_dual_relax",
+                "task_family": "relax",
+                "naming_policy": "preserve",
+                "authorized_nodes": ["cn10", "cn11"],
+                "partition_candidates": ["104cores", "64cores"],
+                "resources": {"nodes": 1},
+                "fixture_sinfo_stdout": "cn10|idle|104|0/104/0/104|\ncn11|alloc|104|104/0/0/104|\n",
+                "fixture_squeue_stdout": (
+                    f"40655|104cores|parent_dual_relax|gengzi|RUNNING|4-12:31|1|cn11|{workdir}\n"
+                ),
+            },
+            1,
+        )
+    finally:
+        process.kill()
+
+    assert payload["status"] == "ok"
+    assert payload["can_submit"] is False
+    assert "existing_active_job_same_workdir" in payload["blocking_reasons"]
+    assert payload["active_job_conflict"]["jobs"][0]["job_id"] == "40655"
+
+
+def test_preflight_vasp_submission_strategy_accepts_static_subdir_canonical_layout(
+    tmp_path: Path,
+) -> None:
+    parent = tmp_path / "campaign" / "g-NH2O"
+    static_task = parent / "static"
+    write_completed_vasp_task(parent, task_family="relax", logical_task_id="g-NH2O")
+    write_minimal_vasp_input_set(static_task)
+    (static_task / "INCAR").write_text("ENCUT=400\nEDIFF=1E-5\nNSW=0\n", encoding="utf-8")
+    process = start_mcp_server("vasp")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "preflight_vasp_submission_strategy",
+            {
+                "backend": "local",
+                "workdir": str(static_task),
+                "campaign_root": str(parent.parent),
+                "logical_task_id": "g-NH2O-static",
+                "task_family": "static",
+                "parent_workdir": str(parent),
+                "parent_accepted": True,
+                "authorized_nodes": ["cn8", "cn10"],
+                "fixture_sinfo_stdout": "cn8|idle|64|0/0/64/64|\ncn10|idle|104|0/0/104/104|\n",
+            },
+            1,
+        )
+
+        assert payload["status"] == "ok"
+        assert payload["can_submit"] is True
+        assert "canonical_directory_invalid" not in payload["blocking_reasons"]
+        canonical = payload["validation_evidence"]["canonical_directory"]
+        assert canonical["is_canonical"] is True
+        assert canonical["canonical_workdir"].endswith("/g-NH2O/static") or canonical[
+            "canonical_workdir"
+        ].endswith("\\g-NH2O\\static")
+    finally:
+        process.kill()
+
+
+def test_preflight_vasp_submission_strategy_supports_continuation_family(
+    tmp_path: Path,
+) -> None:
+    workdir = tmp_path / "campaign" / "relax_continuable"
+    write_minimal_vasp_input_set(workdir)
+    (workdir / "INCAR").write_text("ENCUT=400\nEDIFF=1E-5\nNSW=60\nIBRION=2\n", encoding="utf-8")
+    (workdir / "OUTCAR").write_text("partial VASP output\n", encoding="utf-8")
+    (workdir / "OSZICAR").write_text(
+        " 1 F= -.10000000E+01 E0= -.10000000E+01 d E =-.100000E-05\n",
+        encoding="utf-8",
+    )
+    (workdir / "CONTCAR").write_text(
+        (workdir / "POSCAR").read_text(encoding="utf-8"), encoding="utf-8"
+    )
+    process = start_mcp_server("vasp")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "preflight_vasp_submission_strategy",
+            {
+                "backend": "local",
+                "workdir": str(workdir),
+                "campaign_root": str(workdir.parent),
+                "logical_task_id": "relax_continuable",
+                "task_family": "continuation",
+                "authorized_nodes": ["cn8", "cn10"],
+                "fixture_sinfo_stdout": "cn8|idle|64|0/0/64/64|\ncn10|idle|104|0/0/104/104|\n",
+            },
+            1,
+        )
+
+        assert payload["status"] == "ok"
+        assert payload["task_family"] == "restart"
+        assert payload["can_submit"] is True
+        assert "family_preflight_failed" not in payload["blocking_reasons"]
     finally:
         process.kill()
 
@@ -4249,6 +5959,43 @@ def test_vasp_remote_snapshot_marks_oversized_files_present(
     assert potcar["fetched"] is False
 
 
+def test_vasp_remote_snapshot_manifest_tracks_sub_vasp_submit_script(
+    tmp_path: Path, monkeypatch: Any
+) -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    from servers import vasp_remote_audit
+
+    stdout = "\n".join(
+        [
+            "__CHEM_FILE__|sub.vasp|14",
+            base64.b64encode(b"#!/bin/bash\n").decode("ascii"),
+            "__CHEM_ENDFILE__",
+        ]
+    )
+
+    def fake_remote_snapshot_process(**_kwargs: Any) -> dict[str, Any]:
+        return {"status": "completed", "stdout": stdout, "duration_seconds": 0.01}
+
+    monkeypatch.setattr(
+        vasp_remote_audit, "run_remote_snapshot_process", fake_remote_snapshot_process
+    )
+
+    result = vasp_remote_audit.fetch_remote_vasp_files(
+        source_workdir="/remote/task",
+        target="default",
+        destination=tmp_path / "snapshot",
+        max_file_bytes=100,
+    )
+    manifest = vasp_remote_audit.snapshot_file_manifest(
+        tmp_path / "snapshot", result["file_metadata"]
+    )
+    sub_vasp = next(row for row in manifest if row["name"] == "sub.vasp")
+
+    assert sub_vasp["exists"] is True
+    assert sub_vasp["fetched"] is True
+    assert (tmp_path / "snapshot" / "sub.vasp").exists()
+
+
 def test_vasp_readiness_detects_generic_vasp_submit_script(tmp_path: Path) -> None:
     write_minimal_vasp_input_set(tmp_path)
     (tmp_path / "project.vasp").write_text(
@@ -5109,6 +6856,40 @@ def test_vasp_required_task_family_tools_run_on_fixture(tmp_path: Path) -> None:
         process.kill()
 
 
+def test_vasp_restart_plan_remote_backend_preserves_source_path(
+    tmp_path: Path,
+) -> None:
+    workdir = tmp_path / "remote_campaign" / "parent_dual_relax"
+    write_completed_vasp_task(workdir, task_family="relax", logical_task_id="parent_dual_relax")
+    (workdir / "WAVECAR").write_text("wavefunction\n", encoding="utf-8")
+    process = start_mcp_server("vasp")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "vasp_restart_plan",
+            {
+                "backend": "remote",
+                "target": "default",
+                "workdir": str(workdir),
+                "task_family": "relax",
+                "remote_fixture_mode": "local_snapshot",
+            },
+            1,
+        )
+
+        assert payload["backend"] == "remote"
+        assert payload["workdir"] == str(workdir)
+        assert payload["source_workdir"] == str(workdir)
+        assert payload["snapshot_workdir"] != payload["source_workdir"]
+        assert payload["status"] == "ok"
+        assert "CONTCAR" in payload["copy_files"]
+        assert "WAVECAR" in payload["copy_files"]
+        assert "D:\\home" not in payload["workdir"]
+    finally:
+        process.kill()
+
+
 def test_wsl_runtime_mcp_lists_audited_commands_without_running_them() -> None:
     process = start_mcp_server("wsl-runtime")
     try:
@@ -5504,6 +7285,59 @@ def test_structure_remote_adsorption_batch_preflight_parent_model_does_not_apply
         process.kill()
 
 
+def test_structure_remote_adsorption_batch_preflight_interface_parent_skips_adsorption_rules(
+    tmp_path: Path,
+) -> None:
+    remote_root = tmp_path / "remote_structures"
+    parent = remote_root / "parent_dual_relax"
+    write_minimal_vasp_input_set(parent)
+    (parent / "CONTCAR").write_text(
+        "\n".join(
+            [
+                "compact interface parent",
+                "1.0",
+                "10 0 0",
+                "0 10 0",
+                "0 0 36",
+                "Co C N",
+                "1 1 1",
+                "Cartesian",
+                "0 0 0",
+                "1 1 18",
+                "2 2 35.3",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    process = start_mcp_server("structure")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "structure_remote_adsorption_batch_preflight",
+            {
+                "target": "yzw-cluster",
+                "workdirs": [str(parent)],
+                "structure_filename": "CONTCAR",
+                "remote_fixture_mode": "local_snapshot",
+                "model_type": "interface_parent",
+                "task_family": "relax",
+                "min_vacuum_thickness": 12.0,
+            },
+            1,
+        )
+
+        assert payload["status"] == "ok"
+        result = payload["results"][0]
+        assert result["status"] == "review"
+        assert result["model_type"] == "parent"
+        assert result["adsorption_rules_applied"] is False
+        assert result["problems"] == []
+        assert "slab_vacuum_too_thin" not in result["problems"]
+    finally:
+        process.kill()
+
+
 def test_structure_required_high_level_builders_run_on_fixtures(tmp_path: Path) -> None:
     base = tmp_path / "POSCAR.base"
     base.write_text(
@@ -5701,6 +7535,48 @@ def test_remote_cluster_mcp_accepts_client_prefixed_profile_tool_name() -> None:
         process.kill()
 
 
+def test_remote_cluster_exposes_vasp_safety_chain_proxy_tools(tmp_path: Path) -> None:
+    write_minimal_vasp_input_set(tmp_path)
+    process = start_mcp_server("remote-cluster")
+    try:
+        initialize_mcp(process)
+        listed = mcp_request(
+            process,
+            {"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}},
+        )
+        names = {tool["name"] for tool in listed["result"]["tools"]}
+        expected = {
+            "classify_vasp_campaign",
+            "classify_vasp_campaign_dag",
+            "monitor_vasp_campaign_readonly",
+            "preflight_vasp_submission_strategy",
+            "submit_canonical_vasp_task",
+            "remote_submit_canonical_vasp_task",
+            "vasp_compute_task_audit",
+            "vasp_task_family_check",
+            "vasp_task_readiness_audit",
+            "vasp_validate_input_set",
+        }
+        assert expected.issubset(names)
+
+        payload = call_mcp_tool(
+            process,
+            "vasp_task_readiness_audit",
+            {
+                "backend": "local",
+                "workdir": str(tmp_path),
+                "task_family": "static",
+                "stage": "preflight",
+            },
+            2,
+        )
+
+        assert payload["coverage"]["section_count"] == 26
+        assert payload["workdir"] == str(tmp_path)
+    finally:
+        process.kill()
+
+
 def test_remote_cluster_job_detail_splits_multiple_job_commands() -> None:
     sys.path.insert(0, str(ROOT / "tools" / "mcp"))
     from servers import remote_cluster
@@ -5763,6 +7639,51 @@ def test_remote_run_shell_maps_default_target(monkeypatch: Any) -> None:
 
     assert calls[0]["command"][1] == "yzw-cluster"
     assert payload["command_preview"][1] == "yzw-cluster"
+
+
+def test_remote_run_shell_escalates_scheduler_write_side_effect(monkeypatch: Any) -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    import chem_mcp_server
+
+    calls: list[dict[str, Any]] = []
+
+    def fake_run_process(**kwargs: Any) -> dict[str, Any]:
+        calls.append(kwargs)
+        return {
+            "status": "completed",
+            "env_id": "remote:yzw-cluster",
+            "command_preview": kwargs["command"],
+            "stdout": "Submitted batch job 40870\n",
+            "stderr": "",
+            "exit_code": 0,
+            "side_effect_level": kwargs["side_effect_level"],
+        }
+
+    monkeypatch.setattr(chem_mcp_server, "run_process", fake_run_process)
+
+    payload = chem_mcp_server.remote_run_shell(
+        {
+            "target": "yzw-cluster",
+            "command": "sbatch --chdir=/tmp --nodelist=cn10 submit.sbatch",
+            "timeout_seconds": 5,
+        }
+    )
+
+    assert calls[0]["side_effect_level"] == "P5_remote_scheduler_write"
+    assert payload["side_effect_level"] == "P5_remote_scheduler_write"
+
+
+def test_remote_tail_file_rejects_paths_with_structured_error() -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    import chem_mcp_server
+
+    payload = chem_mcp_server.remote_tail_file(
+        {"target": "yzw-cluster", "paths": ["/tmp/a.err", "/tmp/b.err"], "lines": 10}
+    )
+
+    assert payload["status"] == "BLOCK"
+    assert payload["failure_class"] == "schema_error"
+    assert payload["blockers"] == ["remote_tail_file_requires_path_not_paths"]
 
 
 def test_remote_cluster_stable_interfaces_parse_fixture_outputs(tmp_path: Path) -> None:
@@ -5855,6 +7776,216 @@ def test_remote_cluster_stable_interfaces_parse_fixture_outputs(tmp_path: Path) 
         assert progress["tasks"][1]["error"]["failure_class"] == "workdir_missing"
     finally:
         process.kill()
+
+
+def test_remote_cluster_queue_filters_gaussian_campaign_and_nodes_are_deduped() -> None:
+    process = start_mcp_server("remote-cluster")
+    try:
+        initialize_mcp(process)
+        queue = call_mcp_tool(
+            process,
+            "remote_slurm_queue",
+            {
+                "fixture_stdout": (
+                    "40752|52cores2|ni_zn_alpha|gengzi|RUNNING|00:02|1|cn7|"
+                    "/home/gengzi/yzw/gaussian/projects/ni_zn/alpha/attempt_0001/run\n"
+                    "40753|64cores|vasp-job|gengzi|RUNNING|00:02|1|cn8|"
+                    "/home/gengzi/zzh/3-AgCu/site/static\n"
+                    "40754|52cores2|other|gengzi|PENDING|00:00|1|(Priority)|"
+                    "/home/gengzi/yzw/gaussian/projects/other\n"
+                ),
+                "engine": "gaussian",
+                "project_filter": "/home/gengzi/yzw/gaussian/projects/ni_zn",
+                "job_name_prefix": "ni_zn",
+                "user": "gengzi",
+            },
+            1,
+        )
+
+        assert [job["job_id"] for job in queue["jobs"]] == ["40752"]
+        assert queue["filters"]["engine"] == "gaussian"
+        assert queue["filters"]["job_name_prefix"] == "ni_zn"
+
+        nodes = call_mcp_tool(
+            process,
+            "remote_node_status",
+            {
+                "fixture_stdout": (
+                    "cn7|idle|52|0/0/52/52|52cores2\n"
+                    "cn7|idle|52|0/0/52/52|debug\n"
+                    "master|mix|104|1/0/103/104|login\n"
+                    "cn10|idle|104|0/0/104/104|104cores\n"
+                ),
+                "dedupe": True,
+                "full_node_only": True,
+            },
+            2,
+        )
+
+        assert [node["node"] for node in nodes["nodes"]] == ["cn7", "cn10"]
+        assert nodes["nodes"][0]["partitions"] == ["52cores2", "debug"]
+        assert nodes["nodes"][0]["eligible_for_full_node_submit"] is True
+        assert nodes["groups"]["52"][0]["node"] == "cn7"
+        assert nodes["groups"]["104"][0]["node"] == "cn10"
+    finally:
+        process.kill()
+
+
+def test_remote_node_status_marks_slurm_idle_all_cpus_free_as_full_node_eligible() -> None:
+    process = start_mcp_server("remote-cluster")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "remote_node_status",
+            {
+                "fixture_stdout": (
+                    "cn2|idle|52|0/52/0/52|none\n"
+                    "cn7|idle|52|0/52/0/52|none\n"
+                    "cn8|idle|64|0/64/0/64|none\n"
+                    "cn9|idle|64|0/64/0/64|none\n"
+                    "cn10|idle|104|0/104/0/104|none\n"
+                    "cn11|alloc|104|104/0/0/104|104cores\n"
+                ),
+                "nodes": ["cn2", "cn7", "cn8", "cn9", "cn10", "cn11"],
+                "dedupe": True,
+                "full_node_only": True,
+            },
+            1,
+        )
+
+        assert [node["node"] for node in payload["nodes"]] == [
+            "cn2",
+            "cn7",
+            "cn8",
+            "cn9",
+            "cn10",
+        ]
+        assert all(node["eligible_for_full_node_submit"] is True for node in payload["nodes"])
+        assert all(node["eligible_reason"] == "idle_all_cpus_free" for node in payload["nodes"])
+        assert payload["nodes"][0]["node_class"] == 52
+        assert payload["nodes"][0]["eligible_partitions"]
+        assert payload["nodes"][0]["eligible_partitions"] != ["none"]
+        assert payload["nodes"][-1]["node_class"] == 104
+        assert payload["nodes"][-1]["eligible_partitions"] == ["104cores"]
+        assert "52" in payload["groups"]
+        assert "64" in payload["groups"]
+        assert "104" in payload["groups"]
+    finally:
+        process.kill()
+
+
+def test_remote_node_status_expands_compressed_sinfo_nodelists_before_filtering() -> None:
+    process = start_mcp_server("remote-cluster")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "remote_node_status",
+            {
+                "fixture_stdout": "cn[5-6,8-11]|idle|64|0/64/0/64|64cores\n",
+                "nodes": ["cn5", "cn6", "cn8", "cn9", "cn10", "cn11"],
+                "dedupe": True,
+                "full_node_only": True,
+            },
+            1,
+        )
+
+        assert [node["node"] for node in payload["nodes"]] == [
+            "cn5",
+            "cn6",
+            "cn8",
+            "cn9",
+            "cn10",
+            "cn11",
+        ]
+        assert all(node["eligible_for_full_node_submit"] is True for node in payload["nodes"])
+    finally:
+        process.kill()
+
+
+def test_remote_node_status_uses_partition_topology_for_eligible_partitions() -> None:
+    process = start_mcp_server("remote-cluster")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "remote_node_status",
+            {
+                "fixture_stdout": (
+                    "master|idle|52|0/52/0/52|none\n"
+                    "cn2|idle|52|0/52/0/52|none\n"
+                    "cn7|idle|52|0/52/0/52|none\n"
+                ),
+                "fixture_partition_stdout": (
+                    "PartitionName=52cores1 Nodes=master,cn1 State=UP\n"
+                    "PartitionName=52cores2 Nodes=cn[2,7] State=UP\n"
+                ),
+                "nodes": ["master", "cn2", "cn7"],
+                "dedupe": True,
+            },
+            1,
+        )
+
+        by_name = {node["node"]: node for node in payload["nodes"]}
+        assert by_name["master"]["eligible_partitions"] == ["52cores1"]
+        assert by_name["cn2"]["eligible_partitions"] == ["52cores2"]
+        assert by_name["cn7"]["eligible_partitions"] == ["52cores2"]
+    finally:
+        process.kill()
+
+
+def test_remote_job_detail_falls_back_to_sacct_and_allows_partial_success() -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    from servers import remote_cluster
+
+    commands: list[str] = []
+
+    def fake_remote_text_or_fixture(
+        arguments: dict[str, Any],
+        remote_command: str,
+        *,
+        tool_id: str,
+        side_effect_level: str,
+        preserve_stdout: bool = False,
+    ) -> tuple[str, dict[str, Any]]:
+        del arguments, side_effect_level, preserve_stdout
+        commands.append(remote_command)
+        if "scontrol" in remote_command and "40761" in remote_command:
+            return ("", {"status": "failed", "tool_id": tool_id, "stderr": "Invalid job id"})
+        if "scontrol" in remote_command:
+            return (
+                "JobId=40764 JobName=ni_zn JobState=RUNNING WorkDir=/remote/run "
+                "StdOut=/remote/run/slurm.out StdErr=/remote/run/slurm.err\n",
+                {"status": "completed", "tool_id": tool_id},
+            )
+        if "sacct" in remote_command:
+            return (
+                "JobID|JobName|State|ExitCode|NodeList|WorkDir\n"
+                "40761|ni_zn_done|COMPLETED|0:0|cn7|/remote/done\n",
+                {"status": "completed", "tool_id": tool_id},
+            )
+        raise AssertionError(remote_command)
+
+    original = remote_cluster.remote_text_or_fixture
+    remote_cluster.remote_text_or_fixture = fake_remote_text_or_fixture
+    try:
+        payload = remote_cluster.remote_job_detail(
+            {"target": "default", "job_ids": ["40761", "40764"], "include_sacct": True}
+        )
+    finally:
+        remote_cluster.remote_text_or_fixture = original
+
+    assert payload["status"] == "partial_ok"
+    assert any("sacct" in command for command in commands)
+    assert not any("SubmitLine" in command for command in commands)
+    assert {job["JobId"] for job in payload["jobs"]} == {"40761", "40764"}
+    completed = next(job for job in payload["jobs"] if job["JobId"] == "40761")
+    assert completed["JobState"] == "COMPLETED"
+    assert completed["WorkDir"] == "/remote/done"
+    running = next(job for job in payload["jobs"] if job["JobId"] == "40764")
+    assert running["stdout_path"] == "/remote/run/slurm.out"
+    assert running["stderr_path"] == "/remote/run/slurm.err"
 
 
 def test_remote_vasp_progress_parser_treats_tail_as_opaque_text() -> None:
@@ -6012,6 +8143,197 @@ def test_remote_cluster_and_transfer_required_tools_run_locally(tmp_path: Path) 
         assert all(len(item["sha256"]) == 64 for item in hashed["artifacts"])
     finally:
         process.kill()
+
+
+def test_remote_transfer_gaussian_collects_nested_attempt_outputs_and_stages_prepared_inputs(
+    tmp_path: Path,
+) -> None:
+    campaign = tmp_path / "gaussian_campaign" / "ni_zn_task"
+    nested = campaign / "attempt_0001" / "node_resume_20260630" / "input"
+    nested.mkdir(parents=True)
+    for name, text in {
+        "ni_zn_task.log": "Normal termination of Gaussian 16\n",
+        "ni_zn_task.out": "stdout\n",
+        "ni_zn_task.err": "",
+        "ni_zn_task.chk": "checkpoint bytes\n",
+    }.items():
+        (nested / name).write_text(text, encoding="utf-8")
+    local_dir = tmp_path / "collected" / "deep" / "outputs"
+
+    bundle = tmp_path / "bundle"
+    prepared = bundle / "prepared_inputs"
+    prepared.mkdir(parents=True)
+    (prepared / "ni_zn_task.gjf").write_text(
+        "#p b3lyp/6-31g(d) sp\n\nni zn\n\n0 1\nH 0 0 0\n\n",
+        encoding="utf-8",
+    )
+    (bundle / "review.json").write_text("{}", encoding="utf-8")
+    staged_dir = tmp_path / "staged" / "attempt_0001" / "run"
+
+    process = start_mcp_server("remote-transfer")
+    try:
+        initialize_mcp(process)
+        collected = call_mcp_tool(
+            process,
+            "remote_collect_gaussian_outputs",
+            {
+                "backend": "local",
+                "remote_workdir": str(campaign),
+                "local_dir": str(local_dir),
+                "recursive": True,
+            },
+            1,
+        )
+        assert collected["status"] == "ok"
+        assert local_dir.exists()
+        assert {item["role"] for item in collected["artifacts"]} >= {
+            "log",
+            "stdout",
+            "stderr",
+            "checkpoint",
+        }
+        assert any(
+            item["relative_source"].endswith("input/ni_zn_task.log")
+            for item in collected["artifacts"]
+        )
+        manifest = json.loads(Path(collected["manifest_path"]).read_text(encoding="utf-8"))
+        assert all(len(item["sha256"]) == 64 for item in manifest["artifacts"] if item["exists"])
+
+        staged = call_mcp_tool(
+            process,
+            "remote_stage_gaussian_bundle",
+            {
+                "backend": "local",
+                "local_bundle_dir": str(bundle),
+                "remote_workdir": str(staged_dir),
+                "manifest_path": str(tmp_path / "gaussian_stage_manifest.json"),
+                "recursive": True,
+            },
+            2,
+        )
+        assert staged["status"] == "ok"
+        assert (staged_dir / "prepared_inputs" / "ni_zn_task.gjf").exists()
+        assert any(
+            file["relative_path"] == "prepared_inputs/ni_zn_task.gjf" for file in staged["files"]
+        )
+    finally:
+        process.kill()
+
+
+def test_remote_collect_gaussian_outputs_expands_default_remote_globs(
+    monkeypatch: Any, tmp_path: Path
+) -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    import tarfile
+
+    import chem_mcp_server
+
+    remote_workdir = "/home/gengzi/yzw/gaussian/task"
+    remote_artifacts = tmp_path / "remote_artifacts"
+    remote_artifacts.mkdir()
+    for name, text in {
+        "job.log": "Normal termination of Gaussian 16\n",
+        "job.chk": "checkpoint\n",
+        "gaussian.40900.out": "",
+        "gaussian.40900.err": "",
+    }.items():
+        (remote_artifacts / name).write_text(text, encoding="utf-8")
+    list_commands: list[str] = []
+
+    def fake_resolve_remote_shell_path(
+        target: str | None, path: str, *, timeout_seconds: int
+    ) -> dict[str, Any]:
+        return {"status": "completed", "path": remote_workdir}
+
+    def fake_run_remote_process(**kwargs: Any) -> dict[str, Any]:
+        command = str(kwargs["remote_command"])
+        list_commands.append(command)
+        if "for p in " in command and "$pattern" not in command:
+            stdout = ""
+        else:
+            stdout = "job.log\njob.chk\ngaussian.40900.out\ngaussian.40900.err\n"
+        return {
+            "status": "completed",
+            "stdout": stdout,
+            "stderr": "",
+            "exit_code": 0,
+            "tool_id": kwargs["tool_id"],
+            "command_preview": kwargs["remote_command"],
+        }
+
+    def fake_remote_pack(arguments: dict[str, Any]) -> dict[str, Any]:
+        return {"status": "ok", "paths": arguments["paths"]}
+
+    def fake_remote_transfer_get(arguments: dict[str, Any]) -> dict[str, Any]:
+        archive = Path(str(arguments["local_path"]))
+        archive.parent.mkdir(parents=True, exist_ok=True)
+        with tarfile.open(archive, "w:gz") as handle:
+            for path in sorted(remote_artifacts.iterdir()):
+                handle.add(path, arcname=path.name)
+        return {"status": "completed", "local_path": str(archive)}
+
+    monkeypatch.setattr(
+        chem_mcp_server, "resolve_remote_shell_path", fake_resolve_remote_shell_path
+    )
+    monkeypatch.setattr(chem_mcp_server, "run_remote_process", fake_run_remote_process)
+    monkeypatch.setattr(chem_mcp_server, "remote_pack", fake_remote_pack)
+    monkeypatch.setattr(chem_mcp_server, "remote_transfer_get", fake_remote_transfer_get)
+
+    payload = chem_mcp_server.remote_collect_gaussian_outputs(
+        {
+            "target": "default",
+            "remote_workdir": remote_workdir,
+            "local_dir": str(tmp_path / "collected"),
+            "recursive": False,
+        }
+    )
+
+    assert payload["status"] == "ok"
+    assert {artifact["name"] for artifact in payload["artifacts"]} >= {
+        "job.log",
+        "job.chk",
+        "gaussian.40900.out",
+        "gaussian.40900.err",
+    }
+    assert "for p in '*.log'" not in list_commands[0]
+
+
+def test_remote_transfer_get_can_create_local_parent_directory(
+    monkeypatch: Any, tmp_path: Path
+) -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    import chem_mcp_server
+
+    calls: list[dict[str, Any]] = []
+
+    def fake_run_process(**kwargs: Any) -> dict[str, Any]:
+        calls.append(kwargs)
+        local_path = Path(kwargs["command"][-1])
+        local_path.parent.mkdir(parents=True, exist_ok=True)
+        local_path.write_text("downloaded\n", encoding="utf-8")
+        return {
+            "status": "completed",
+            "stdout": "",
+            "stderr": "",
+            "exit_code": 0,
+            "command_preview": kwargs["command"],
+        }
+
+    monkeypatch.setattr(chem_mcp_server, "run_process", fake_run_process)
+    target = tmp_path / "missing" / "parents" / "artifact.log"
+
+    payload = chem_mcp_server.remote_transfer_get(
+        {
+            "target": "default",
+            "remote_path": "/remote/artifact.log",
+            "local_path": str(target),
+            "create_parents": True,
+        }
+    )
+
+    assert payload["status"] == "completed"
+    assert target.exists()
+    assert calls[0]["command"][-1] == str(target)
 
 
 def test_vaspkit_vtst_mcp_returns_profile_without_running_tools() -> None:

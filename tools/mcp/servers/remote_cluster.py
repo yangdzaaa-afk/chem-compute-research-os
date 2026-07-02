@@ -19,6 +19,9 @@ from chem_mcp_shared import (
 
 def remote_slurm_queue(arguments: JsonDict) -> JsonDict:
     project_filter = optional_string(arguments.get("project_filter"))
+    engine = optional_string(arguments.get("engine"))
+    job_name_prefix = optional_string(arguments.get("job_name_prefix"))
+    workdir_prefix = optional_string(arguments.get("workdir_prefix"))
     user = optional_string(arguments.get("user"))
     states = {str(state).upper() for state in arguments.get("states") or []}
     command = "squeue -h -o '%i|%P|%j|%u|%T|%M|%D|%R|%Z'"
@@ -31,6 +34,20 @@ def remote_slurm_queue(arguments: JsonDict) -> JsonDict:
     jobs = parse_squeue_rows(stdout)
     if user:
         jobs = [job for job in jobs if str(job.get("user")) == user]
+    if engine:
+        jobs = [job for job in jobs if queue_job_matches_engine(job, engine)]
+    if job_name_prefix:
+        jobs = [
+            job
+            for job in jobs
+            if str(job.get("name", "")).lower().startswith(job_name_prefix.lower())
+        ]
+    if workdir_prefix:
+        jobs = [
+            job
+            for job in jobs
+            if str(job.get("workdir", "")).lower().startswith(workdir_prefix.lower())
+        ]
     if project_filter:
         needle = project_filter.lower()
         jobs = [
@@ -44,7 +61,14 @@ def remote_slurm_queue(arguments: JsonDict) -> JsonDict:
     return {
         "status": "ok" if execution.get("status") in {"fixture", "completed"} else "failed",
         "target": optional_string(arguments.get("target")) or REMOTE_DEFAULT_TARGET,
-        "filters": {"project_filter": project_filter, "user": user, "states": sorted(states)},
+        "filters": {
+            "project_filter": project_filter,
+            "engine": engine,
+            "job_name_prefix": job_name_prefix,
+            "workdir_prefix": workdir_prefix,
+            "user": user,
+            "states": sorted(states),
+        },
         "jobs": jobs,
         "execution": execution,
         "boundary": "parsed Slurm queue snapshot only",
@@ -54,6 +78,8 @@ def remote_slurm_queue(arguments: JsonDict) -> JsonDict:
 
 def remote_node_status(arguments: JsonDict) -> JsonDict:
     requested_nodes = [str(node) for node in arguments.get("nodes") or []]
+    dedupe = bool(arguments.get("dedupe"))
+    full_node_only = bool(arguments.get("full_node_only"))
     command = "sinfo -h -N -o '%N|%t|%c|%C|%E'"
     stdout, execution = remote_text_or_fixture(
         arguments,
@@ -62,25 +88,99 @@ def remote_node_status(arguments: JsonDict) -> JsonDict:
         side_effect_level="P3_remote_probe",
     )
     nodes = parse_sinfo_rows(stdout)
+    partition_topology = load_partition_topology(arguments)
     if requested_nodes:
         wanted = set(requested_nodes)
         nodes = [node for node in nodes if str(node.get("node")) in wanted]
+    if dedupe:
+        nodes = dedupe_sinfo_nodes(nodes)
+    apply_partition_topology(nodes, partition_topology)
+    if full_node_only:
+        nodes = [node for node in nodes if node_is_full_node_eligible(node)]
     return {
         "status": "ok" if execution.get("status") in {"fixture", "completed"} else "failed",
         "target": optional_string(arguments.get("target")) or REMOTE_DEFAULT_TARGET,
         "nodes": nodes,
+        "groups": group_nodes_by_cpu_count(nodes),
         "execution": execution,
         "boundary": "parsed Slurm node snapshot only",
         "can_promote_to_success": False,
     }
 
 
+def load_partition_topology(arguments: JsonDict) -> dict[str, list[str]]:
+    if arguments.get("fixture_partition_stdout") is not None:
+        return parse_partition_topology(str(arguments.get("fixture_partition_stdout") or ""))
+    if arguments.get("fixture_stdout") is not None:
+        return {}
+    result = run_remote_process(
+        target=normalize_remote_target(optional_string(arguments.get("target"))),
+        remote_command="scontrol show partition -o",
+        timeout_seconds=int(arguments.get("timeout_seconds") or 60),
+        tool_id="scontrol-partitions",
+        side_effect_level="P3_remote_probe",
+    )
+    if result.get("status") != "completed":
+        return {}
+    return parse_partition_topology(str(result.get("stdout") or ""))
+
+
+def parse_partition_topology(stdout: str) -> dict[str, list[str]]:
+    by_node: dict[str, list[str]] = {}
+    for line in stdout.splitlines():
+        partition_match = re.search(r"\bPartitionName=([^\s]+)", line)
+        nodes_match = re.search(r"\bNodes=([^\s]+)", line)
+        if not partition_match or not nodes_match:
+            continue
+        partition = partition_match.group(1)
+        for chunk in split_slurm_nodelist(nodes_match.group(1)):
+            for node in expand_sinfo_nodelist(chunk):
+                by_node.setdefault(node, [])
+                if partition not in by_node[node]:
+                    by_node[node].append(partition)
+    return by_node
+
+
+def split_slurm_nodelist(value: str) -> list[str]:
+    chunks: list[str] = []
+    current: list[str] = []
+    bracket_depth = 0
+    for char in value:
+        if char == "[":
+            bracket_depth += 1
+        elif char == "]" and bracket_depth:
+            bracket_depth -= 1
+        if char == "," and bracket_depth == 0:
+            chunk = "".join(current).strip()
+            if chunk:
+                chunks.append(chunk)
+            current = []
+            continue
+        current.append(char)
+    chunk = "".join(current).strip()
+    if chunk:
+        chunks.append(chunk)
+    return chunks
+
+
+def apply_partition_topology(nodes: list[JsonDict], topology: dict[str, list[str]]) -> None:
+    if not topology:
+        return
+    for node in nodes:
+        name = str(node.get("node") or "")
+        partitions = topology.get(name)
+        if partitions:
+            node["partitions"] = partitions
+            node["eligible_partitions"] = partitions
+
+
 def remote_job_detail(arguments: JsonDict) -> JsonDict:
     job_ids = [str(job_id) for job_id in arguments.get("job_ids") or []]
     if not job_ids:
         raise ValueError("job_ids cannot be empty")
-    stdout_parts: list[str] = []
     executions: list[JsonDict] = []
+    jobs: list[JsonDict] = []
+    fallback_used = False
     for job_id in job_ids:
         command = quote_linux_args(["scontrol", "show", "job", job_id, "-o"])
         stdout, execution = remote_text_or_fixture(
@@ -89,12 +189,45 @@ def remote_job_detail(arguments: JsonDict) -> JsonDict:
             tool_id="scontrol",
             side_effect_level="P3_remote_probe",
         )
-        stdout_parts.append(stdout)
         executions.append(execution)
-    jobs = parse_scontrol_jobs("\n".join(stdout_parts))
+        parsed_jobs = parse_scontrol_jobs(stdout)
+        if execution.get("status") in {"fixture", "completed"} and parsed_jobs:
+            jobs.extend(enrich_job_detail_paths(parsed_jobs))
+            continue
+        if bool(arguments.get("include_sacct")):
+            sacct_command = quote_linux_args(
+                [
+                    "sacct",
+                    "-j",
+                    job_id,
+                    "--format=JobID,JobName,State,ExitCode,NodeList,WorkDir",
+                    "-P",
+                    "-n",
+                ]
+            )
+            sacct_stdout, sacct_execution = remote_text_or_fixture(
+                arguments,
+                sacct_command,
+                tool_id="sacct",
+                side_effect_level="P3_remote_probe",
+            )
+            executions.append(sacct_execution)
+            sacct_jobs = parse_sacct_jobs(sacct_stdout)
+            if sacct_jobs:
+                fallback_used = True
+                jobs.extend(enrich_job_detail_paths(sacct_jobs))
     ok = all(execution.get("status") in {"fixture", "completed"} for execution in executions)
+    all_requested_found = {str(job.get("JobId") or job.get("JobID")) for job in jobs} >= set(
+        job_ids
+    )
+    if ok and all_requested_found and not fallback_used:
+        status = "ok"
+    elif jobs and (fallback_used or not ok or not all_requested_found):
+        status = "partial_ok"
+    else:
+        status = "failed"
     return {
-        "status": "ok" if ok else "failed",
+        "status": status,
         "target": normalize_remote_target(optional_string(arguments.get("target"))),
         "job_ids": job_ids,
         "jobs": jobs,
@@ -253,6 +386,16 @@ def parse_squeue_rows(stdout: str) -> list[JsonDict]:
     return jobs
 
 
+def queue_job_matches_engine(job: JsonDict, engine: str) -> bool:
+    normalized = engine.strip().lower().replace("-", "_")
+    haystack = " ".join(str(job.get(key, "")) for key in ["name", "partition", "workdir"]).lower()
+    if normalized in {"gaussian", "g16", "gauss"}:
+        return any(token in haystack for token in ["gaussian", "g16", ".gjf", ".com"])
+    if normalized == "vasp":
+        return any(token in haystack for token in ["vasp", "potcar", "incar"])
+    return normalized in haystack
+
+
 def parse_sinfo_rows(stdout: str) -> list[JsonDict]:
     nodes: list[JsonDict] = []
     keys = ["node", "state", "cpus", "cpu_state", "reason"]
@@ -262,12 +405,133 @@ def parse_sinfo_rows(stdout: str) -> list[JsonDict]:
         parts = line.split("|")
         if len(parts) < 4:
             continue
+        node_names = expand_sinfo_nodelist(parts[0].strip())
+        if not node_names:
+            node_names = [parts[0].strip()]
         row = {
             key: parts[index].strip() if index < len(parts) else ""
             for index, key in enumerate(keys)
         }
-        nodes.append(row)
+        for node_name in node_names:
+            expanded = dict(row)
+            expanded["node"] = node_name
+            nodes.append(expanded)
     return nodes
+
+
+def dedupe_sinfo_nodes(nodes: list[JsonDict]) -> list[JsonDict]:
+    merged: dict[str, JsonDict] = {}
+    order: list[str] = []
+    for node in nodes:
+        name = str(node.get("node") or "")
+        if not name:
+            continue
+        partition = str(node.get("reason") or "")
+        if name not in merged:
+            merged[name] = dict(node)
+            merged[name]["partitions"] = [partition] if partition else []
+            order.append(name)
+            continue
+        current = merged[name]
+        if partition and partition not in current.setdefault("partitions", []):
+            current["partitions"].append(partition)
+        if "idle" in str(node.get("state") or "").lower():
+            current["state"] = node.get("state")
+            current["cpu_state"] = node.get("cpu_state")
+        if positive_int(node.get("cpus"), default=0) > positive_int(current.get("cpus"), default=0):
+            current["cpus"] = node.get("cpus")
+        if not current.get("reason") and node.get("reason"):
+            current["reason"] = node.get("reason")
+    for name in order:
+        eligible, reason = node_full_node_eligibility(merged[name])
+        node_class = positive_int(merged[name].get("cpus"), default=0)
+        merged[name]["node_class"] = node_class if node_class else None
+        merged[name]["eligible_partitions"] = eligible_partitions_for_node(merged[name])
+        merged[name]["eligible_for_full_node_submit"] = eligible
+        merged[name]["eligible_reason"] = reason
+        if not eligible:
+            merged[name]["why_not_eligible"] = reason
+    return [merged[name] for name in order]
+
+
+def eligible_partitions_for_node(node: JsonDict) -> list[str]:
+    partitions = [
+        str(partition)
+        for partition in node.get("partitions") or []
+        if str(partition).strip() and str(partition).strip().lower() not in {"none", "(null)"}
+    ]
+    if partitions:
+        return partitions
+    cpus = positive_int(node.get("cpus"), default=0)
+    if cpus == 104:
+        return ["104cores"]
+    if cpus == 64:
+        return ["64cores"]
+    if cpus == 52:
+        return ["52cores1", "52cores2"]
+    if cpus == 48:
+        return ["48cores"]
+    return []
+
+
+def node_is_full_node_eligible(node: JsonDict) -> bool:
+    eligible, _reason = node_full_node_eligibility(node)
+    return eligible
+
+
+def node_full_node_eligibility(node: JsonDict) -> tuple[bool, str]:
+    state = str(node.get("state") or "").lower()
+    if "idle" not in state:
+        return False, "node_not_idle"
+    cpu_state = str(node.get("cpu_state") or "")
+    cpus = positive_int(node.get("cpus"), default=0)
+    if cpus <= 0:
+        return False, "cpu_count_missing"
+    parts = [positive_int(part, default=-1) for part in cpu_state.split("/")]
+    if len(parts) >= 4:
+        allocated, idle, other, total = parts[:4]
+        if allocated == 0 and total == cpus and idle + other == total:
+            return True, "idle_all_cpus_free"
+        return False, "cpu_state_not_fully_free"
+    return True, "idle_all_cpus_free"
+
+
+def expand_sinfo_nodelist(raw: str) -> list[str]:
+    value = raw.strip()
+    if not value:
+        return []
+    match = re.fullmatch(r"([A-Za-z_-]*?)(\[(.+)\])", value)
+    if not match:
+        return [value]
+    prefix = match.group(1)
+    body = match.group(3)
+    expanded: list[str] = []
+    for chunk in body.split(","):
+        chunk = chunk.strip()
+        if not chunk:
+            continue
+        range_match = re.fullmatch(r"(\d+)-(\d+)", chunk)
+        if range_match:
+            start = int(range_match.group(1))
+            end = int(range_match.group(2))
+            width = (
+                max(len(range_match.group(1)), len(range_match.group(2)))
+                if range_match.group(1).startswith("0") or range_match.group(2).startswith("0")
+                else 0
+            )
+            expanded.extend([f"{prefix}{index:0{width}d}" for index in range(start, end + 1)])
+            continue
+        expanded.append(f"{prefix}{chunk}")
+    return expanded or [value]
+
+
+def group_nodes_by_cpu_count(nodes: list[JsonDict]) -> JsonDict:
+    groups: dict[str, list[JsonDict]] = {}
+    for node in nodes:
+        cpus = str(node.get("cpus") or "")
+        if cpus:
+            groups.setdefault(cpus, []).append(node)
+    return groups
 
 
 def parse_scontrol_jobs(stdout: str) -> list[JsonDict]:
@@ -290,6 +554,64 @@ def parse_scontrol_jobs(stdout: str) -> list[JsonDict]:
         if fields:
             jobs.append(fields)
     return jobs
+
+
+def parse_sacct_jobs(stdout: str) -> list[JsonDict]:
+    lines = [line.strip() for line in stdout.splitlines() if line.strip()]
+    if not lines:
+        return []
+    header = [part.strip() for part in lines[0].split("|")]
+    data_lines = lines[1:] if any(name.lower() == "jobid" for name in header) else lines
+    if not any(name.lower() == "jobid" for name in header):
+        header = ["JobID", "JobName", "State", "ExitCode", "NodeList", "WorkDir"]
+    jobs: list[JsonDict] = []
+    for line in data_lines:
+        parts = line.split("|")
+        if len(parts) < 2:
+            continue
+        raw = {
+            header[index]: parts[index].strip() if index < len(parts) else ""
+            for index in range(len(header))
+        }
+        job_id = raw.get("JobID") or raw.get("JobId") or ""
+        if "." in job_id:
+            continue
+        jobs.append(
+            {
+                "JobId": job_id,
+                "JobName": raw.get("JobName", ""),
+                "JobState": raw.get("State", ""),
+                "ExitCode": raw.get("ExitCode", ""),
+                "NodeList": raw.get("NodeList", ""),
+                "WorkDir": raw.get("WorkDir", ""),
+                "SubmitLine": raw.get("SubmitLine", ""),
+                "detail_source": "sacct",
+            }
+        )
+    return jobs
+
+
+def enrich_job_detail_paths(jobs: list[JsonDict]) -> list[JsonDict]:
+    enriched = []
+    for job in jobs:
+        item = dict(job)
+        if item.get("JobID") and not item.get("JobId"):
+            item["JobId"] = item["JobID"]
+        if item.get("StdOut"):
+            item["stdout_path"] = item["StdOut"]
+        if item.get("StdErr"):
+            item["stderr_path"] = item["StdErr"]
+        enriched.append(item)
+    return enriched
+
+
+def positive_int(value: object, *, default: int = 0) -> int:
+    try:
+        text = str(value).strip()
+        match = re.match(r"(\d+)", text)
+        return int(match.group(1)) if match else default
+    except (TypeError, ValueError):
+        return default
 
 
 def local_project_tree(root: Path, *, max_depth: int, max_entries: int) -> list[JsonDict]:

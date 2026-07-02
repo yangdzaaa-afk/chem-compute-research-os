@@ -861,6 +861,8 @@ def normalize_structure_model_type(arguments: JsonDict, structure_path: Path) ->
     aliases = {
         "relax": "parent",
         "parent_relax": "parent",
+        "interface_parent": "parent",
+        "parent_interface": "parent",
         "bulk_relax": "bulk",
         "heterostructure": "interface",
         "ads": "adsorption",

@@ -1,0 +1,23 @@
+authorization_id: mcp_vasp_audit_validation_20260702
+purpose: Read-only validation of VASP MCP audit/diagnose behavior for running relax tasks.
+operator: codex
+target: yzw-cluster
+code_version: working tree 2026-07-02 MCP repair slice
+runner_profile: chem-compute MCP router/source handlers
+resource_budget:
+  scheduler_queries: allowed
+  remote_file_reads: bounded to user-provided VASP workdirs
+walltime_budget: 00:20:00
+allowed_commands:
+  - squeue
+  - scontrol show job
+  - find
+  - ls
+  - sed
+  - tail
+  - grep
+  - awk
+expected_artifacts:
+  - local MCP JSON responses recorded in execution jsonl
+rollback_stop_condition: Stop immediately on any remote write, job submission, cancellation, cleanup, or command outside the two user-provided VASP workdirs and scheduler read-only queries.
+expires_at: '2026-07-02T23:59:59Z'

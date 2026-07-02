@@ -4,7 +4,7 @@ param(
     [string]$ConfigPath = (Join-Path -Path $env:USERPROFILE -ChildPath ".codex\config.toml"),
     [string]$ProtocolPython = "",
     [ValidateSet("full", "router", "hybrid")]
-    [string]$ConfigProfile = "full",
+    [string]$ConfigProfile = "router",
     [switch]$UpdateConfig
 )
 
