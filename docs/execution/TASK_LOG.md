@@ -942,3 +942,12 @@
 - Scope boundary: tools provide deterministic planning/normalization primitives for agents and campaign code; they do not submit jobs, mutate remote files, or implement project-specific scientific decisions.
 - Validation: new P1/P2 selector passed with 3 tests; adjacent router/campaign regression selector passed with 34 tests; compileall passed; router installer synced runtime/config; installed-runtime smoke confirmed new tools are visible.
 - Process delta: slow point: full campaign orchestration spans multiple future capability slices; repeated work: router smoke continues to be the lowest-cost proof for MCP discoverability; reusable automation: no new process automation needed beyond focused tests; proposed rule/script change: none; apply now: no.
+
+## TASK-0067 campaign candidate manifest and text-input hygiene
+
+- Status: completed
+- Operator: assistant
+- Summary: Added the generic `chem_compute_campaign_plan_candidate_structures` router tool for engine-neutral candidate manifests and added a core-owned `chem_compute_core.text_hygiene` layer for computational text input scanning/normalization. The hygiene layer covers known current-workdir text inputs and scheduler scripts, detects CRLF/UTF-8 BOM/UTF-8 decode issues, skips known binary/result files, treats POTCAR as text only when explicitly safe, and records per-file provenance for normalize actions.
+- Scope boundary: no project path, Ni/Zn rule, or single-engine special case was hardcoded. The MCP hygiene tool is local/current-workdir scoped; it does not scan other user directories and does not submit, cancel, or mutate remote jobs.
+- Validation: core text hygiene tests passed with 4 tests; focused MCP/router and submit-script tests passed with 6 tests; broader adjacent selector passed with 19 tests; campaign/router selector passed with 16 tests; full project MCP suite passed with 187 tests; Ruff, compileall, repo contracts, diff check, router cold-start test, final pre-commit, and local MCP installer sync passed.
+- Process delta: slow point: repeated CRLF/BOM fixes previously lived in submit-script-specific code; repeated work: VASP/Gaussian/MCP generated scripts and manifests all need the same LF guarantee; reusable automation: `write_text_lf` and `chem_compute_text_input_hygiene` now centralize this; proposed rule/script change: use core text hygiene for new computational text input writers; apply now: yes.

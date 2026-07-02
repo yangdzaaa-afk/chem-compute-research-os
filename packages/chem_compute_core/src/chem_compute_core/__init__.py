@@ -70,6 +70,15 @@ from chem_compute_core.state_center import (
     build_state_explanation,
     record_state_transition,
 )
+from chem_compute_core.text_hygiene import (
+    TextHygieneFinding,
+    TextHygienePolicy,
+    TextHygieneProvenance,
+    TextHygieneResult,
+    normalize_text_inputs_in_workdir,
+    scan_text_inputs_in_workdir,
+    write_text_lf,
+)
 
 __all__ = [
     "ApprovalDecisionCreate",
@@ -112,6 +121,10 @@ __all__ = [
     "TaskGraphState",
     "TaskNodeCreateRequest",
     "TaskNodeModel",
+    "TextHygieneFinding",
+    "TextHygienePolicy",
+    "TextHygieneProvenance",
+    "TextHygieneResult",
     "__version__",
     "build_approval_request",
     "build_artifact_receipt",
@@ -126,8 +139,11 @@ __all__ = [
     "build_task_node",
     "execute_authorized_no_op_run",
     "issue_authorization_ticket_from_decision",
+    "normalize_text_inputs_in_workdir",
     "record_approval_decision",
     "record_state_transition",
+    "scan_text_inputs_in_workdir",
     "validate_side_effect_level",
+    "write_text_lf",
 ]
 __version__ = "0.1.0"

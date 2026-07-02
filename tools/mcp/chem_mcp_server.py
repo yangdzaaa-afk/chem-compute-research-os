@@ -21,6 +21,12 @@ from typing import Any
 
 import anyio
 import yaml
+from chem_compute_core.text_hygiene import (
+    TextHygienePolicy,
+    normalize_text_inputs_in_workdir,
+    scan_text_inputs_in_workdir,
+    write_text_lf,
+)
 from mcp.server import InitializationOptions, NotificationOptions, Server
 from mcp.server.stdio import stdio_server
 
@@ -347,7 +353,10 @@ def compute_router_tools() -> list[ToolSpec]:
             name="chem_compute_campaign_evaluate_triggers",
             description="Evaluate generic metric triggers for conditional campaign expansion or closure.",
             input_schema=object_schema(
-                {"metrics": {"type": "object"}, "triggers": {"type": "array", "items": {"type": "object"}}}
+                {
+                    "metrics": {"type": "object"},
+                    "triggers": {"type": "array", "items": {"type": "object"}},
+                }
             ),
             handler=chem_compute_campaign_evaluate_triggers,
         ),
@@ -368,6 +377,41 @@ def compute_router_tools() -> list[ToolSpec]:
                 required=["paths"],
             ),
             handler=chem_compute_campaign_hash_manifest,
+        ),
+        ToolSpec(
+            name="chem_compute_campaign_plan_candidate_structures",
+            description=(
+                "Build an engine-neutral candidate-structure manifest from slab/site, "
+                "adsorption, fragment, or scan seeds without writing files or running compute."
+            ),
+            input_schema=object_schema(
+                {
+                    "campaign_id": {"type": "string"},
+                    "remote_root": {"type": "string"},
+                    "seeds": {"type": "array", "items": {"type": "object"}},
+                },
+                required=["seeds"],
+            ),
+            handler=chem_compute_campaign_plan_candidate_structures,
+        ),
+        ToolSpec(
+            name="chem_compute_text_input_hygiene",
+            description=(
+                "Scan or normalize current-workdir computational text inputs for LF, UTF-8 BOM, "
+                "and binary-safe role handling across schedulers, VASP, Gaussian, ORCA, CP2K, "
+                "QE, LAMMPS, GROMACS, xTB/CREST, and manifests."
+            ),
+            input_schema=object_schema(
+                {
+                    "workdir": {"type": "string"},
+                    "mode": {"type": "string"},
+                    "preflight_issue_status": {"type": "string"},
+                    "treat_potcar_as_text_input": {"type": "boolean"},
+                    "max_file_bytes": {"type": "integer"},
+                },
+                required=["workdir"],
+            ),
+            handler=chem_compute_text_input_hygiene,
         ),
         ToolSpec(
             name="chem_compute_side_effect_policy",
@@ -547,9 +591,7 @@ def chem_compute_campaign_validate_ledger(arguments: JsonDict) -> JsonDict:
         if state not in terminal_states | active_states and not missing_fields:
             ready_task_ids.append(task_id)
     return {
-        "status": "ok"
-        if not any(item["severity"] == "BLOCK" for item in findings)
-        else "BLOCK",
+        "status": "ok" if not any(item["severity"] == "BLOCK" for item in findings) else "BLOCK",
         "campaign_id": ledger.get("campaign_id"),
         "task_count": len(tasks),
         "ready_task_ids": ready_task_ids,
@@ -601,9 +643,10 @@ def chem_compute_campaign_evaluate_resource_policy(arguments: JsonDict) -> JsonD
             reasons.append("node_class_not_allowed")
         if policy.get("only_idle_nodes") and "idle" not in str(node.get("state") or "").lower():
             reasons.append("node_not_idle")
-        if policy.get("require_full_node_eligible", True) and node.get(
-            "eligible_for_full_node_submit"
-        ) is False:
+        if (
+            policy.get("require_full_node_eligible", True)
+            and node.get("eligible_for_full_node_submit") is False
+        ):
             reasons.append("not_full_node_eligible")
         if policy.get("avoid_nodes_with_running_jobs") and node_name in avoided_nodes:
             reasons.append("node_has_avoided_running_job")
@@ -912,6 +955,168 @@ def chem_compute_campaign_hash_manifest(arguments: JsonDict) -> JsonDict:
     }
 
 
+def chem_compute_campaign_plan_candidate_structures(arguments: JsonDict) -> JsonDict:
+    campaign_id = optional_string(arguments.get("campaign_id"))
+    remote_root = optional_string(arguments.get("remote_root")).rstrip("/")
+    seeds = [dict(seed) for seed in arguments.get("seeds") or []]
+    candidates: list[JsonDict] = []
+    for seed in seeds:
+        candidates.extend(build_candidate_structure_rows(seed, remote_root=remote_root))
+    return {
+        "status": "ok",
+        "campaign_id": campaign_id or None,
+        "candidate_count": len(candidates),
+        "candidate_manifest": candidates,
+        "schema": {
+            "required_candidate_fields": [
+                "task_id",
+                "engine",
+                "task_family",
+                "workdir",
+                "source_seed_id",
+            ],
+            "optional_candidate_fields": [
+                "parent_task_id",
+                "structure_source",
+                "adsorbate",
+                "site",
+                "fragment",
+                "scan",
+                "selection_rationale",
+            ],
+        },
+        "can_promote_to_success": False,
+    }
+
+
+def build_candidate_structure_rows(seed: JsonDict, *, remote_root: str) -> list[JsonDict]:
+    seed_id = normalize_candidate_token(optional_string(seed.get("seed_id")) or "seed")
+    engine = optional_string(seed.get("engine")) or "generic"
+    task_family = optional_string(seed.get("task_family")) or "candidate"
+    rationale = normalize_string_list(seed.get("selection_rationale"))
+    base = {
+        "engine": engine,
+        "task_family": task_family,
+        "source_seed_id": seed.get("seed_id") or seed_id,
+        "parent_task_id": seed.get("parent_task_id"),
+        "structure_source": seed.get("structure_source"),
+        "selection_rationale": rationale,
+    }
+    family = task_family.lower()
+    rows: list[JsonDict] = []
+    if family in {"adsorption", "slab_adsorption"}:
+        adsorbates = normalize_string_list(seed.get("adsorbates")) or ["adsorbate"]
+        sites = normalize_string_list(seed.get("sites")) or ["site"]
+        for adsorbate in adsorbates:
+            for site in sites:
+                task_id = "__".join(
+                    [
+                        seed_id,
+                        normalize_candidate_token(adsorbate),
+                        normalize_candidate_token(site),
+                    ]
+                )
+                rows.append(
+                    {
+                        **base,
+                        "task_id": task_id,
+                        "adsorbate": adsorbate,
+                        "site": site,
+                        "workdir": candidate_workdir(remote_root, task_id),
+                    }
+                )
+        return rows
+    if family in {"fragment", "fragments"}:
+        fragments = normalize_string_list(seed.get("fragments")) or ["fragment"]
+        for fragment in fragments:
+            task_id = "__".join([seed_id, normalize_candidate_token(fragment)])
+            rows.append(
+                {
+                    **base,
+                    "task_id": task_id,
+                    "fragment": fragment,
+                    "workdir": candidate_workdir(remote_root, task_id),
+                }
+            )
+        return rows
+    if family in {"scan", "relaxed_scan", "modredundant_scan"}:
+        scan_values = seed.get("scan_values") or seed.get("values") or []
+        if not scan_values:
+            scan_values = [None]
+        for index, value in enumerate(scan_values, start=1):
+            task_id = "__".join([seed_id, f"scan_{index:03d}"])
+            rows.append(
+                {
+                    **base,
+                    "task_id": task_id,
+                    "scan": {
+                        "coordinate": seed.get("scan_coordinate") or seed.get("coordinate"),
+                        "atoms": seed.get("atoms") or [],
+                        "value": value,
+                    },
+                    "workdir": candidate_workdir(remote_root, task_id),
+                }
+            )
+        return rows
+    task_id = seed_id
+    return [
+        {
+            **base,
+            "task_id": task_id,
+            "workdir": candidate_workdir(remote_root, task_id),
+        }
+    ]
+
+
+def candidate_workdir(remote_root: str, task_id: str) -> str | None:
+    if not remote_root:
+        return None
+    return f"{remote_root}/{task_id}"
+
+
+def normalize_candidate_token(value: object) -> str:
+    text = str(value or "").strip()
+    text = re.sub(r"[^A-Za-z0-9_.-]+", "_", text)
+    text = text.strip("_")
+    return text or "candidate"
+
+
+def normalize_string_list(value: object) -> list[str]:
+    if value is None:
+        return []
+    if isinstance(value, str):
+        return [value] if value else []
+    if isinstance(value, Iterable):
+        return [str(item) for item in value if str(item)]
+    return [str(value)]
+
+
+def chem_compute_text_input_hygiene(arguments: JsonDict) -> JsonDict:
+    mode = optional_string(arguments.get("mode")) or "preflight"
+    if mode not in {"preflight", "submit"}:
+        return {
+            "status": "failed",
+            "failure_class": "invalid_mode",
+            "mode": mode,
+            "allowed_modes": ["preflight", "submit"],
+            "can_promote_to_success": False,
+        }
+    policy = TextHygienePolicy(
+        max_file_bytes=int(arguments.get("max_file_bytes") or 16 * 1024 * 1024),
+        preflight_issue_status=optional_string(arguments.get("preflight_issue_status")) or "BLOCK",
+        treat_potcar_as_text_input=bool(arguments.get("treat_potcar_as_text_input")),
+    )
+    workdir = Path(str(arguments["workdir"]))
+    result = (
+        scan_text_inputs_in_workdir(workdir, policy=policy)
+        if mode == "preflight"
+        else normalize_text_inputs_in_workdir(workdir, mode="submit", policy=policy)
+    )
+    payload = result.to_dict()
+    payload["can_promote_to_success"] = False
+    return payload
+
+
 def relative_path_or_name(path: Path, root: Path) -> str:
     try:
         return path.relative_to(root).as_posix()
@@ -932,9 +1137,17 @@ def chem_compute_side_effect_policy(_arguments: JsonDict) -> JsonDict:
         "status": "ok",
         "levels": {
             "P0_readonly": {"writes": False, "remote": False, "requires_authorization": False},
-            "P2_local_file_write": {"writes": True, "remote": False, "requires_authorization": False},
+            "P2_local_file_write": {
+                "writes": True,
+                "remote": False,
+                "requires_authorization": False,
+            },
             "P3_remote_read": {"writes": False, "remote": True, "requires_authorization": False},
-            "P4_remote_file_write": {"writes": True, "remote": True, "requires_authorization": True},
+            "P4_remote_file_write": {
+                "writes": True,
+                "remote": True,
+                "requires_authorization": True,
+            },
             "P5_remote_scheduler_write": {
                 "writes": True,
                 "remote": True,
@@ -2799,7 +3012,7 @@ def remote_stage_vasp_input_bundle(arguments: JsonDict) -> JsonDict:
             "remote_workdir": str(destination),
             "files": staged,
         }
-        manifest_path.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+        write_text_lf(manifest_path, json.dumps(manifest, indent=2))
         return {
             "status": "ok",
             "backend": backend,
@@ -2855,7 +3068,7 @@ def remote_stage_vasp_input_bundle(arguments: JsonDict) -> JsonDict:
         "put_status": put_result.get("status"),
         "unpack_status": unpack_result.get("status"),
     }
-    manifest_path.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+    write_text_lf(manifest_path, json.dumps(manifest, indent=2))
     return {
         "status": "ok"
         if mkdir_result.get("status") == "completed"
@@ -3005,7 +3218,7 @@ def remote_task_materialize_dirs(arguments: JsonDict) -> JsonDict:
         for path in plan["directories"].values():
             Path(str(path)).mkdir(parents=True, exist_ok=True)
         manifest_path = Path(str(plan["directories"]["provenance"])) / "layout_policy.json"
-        manifest_path.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+        write_text_lf(manifest_path, json.dumps(manifest, indent=2))
         execution = {"status": "completed", "mode": "local"}
     else:
         target = normalize_remote_target(optional_string(arguments.get("target")))
@@ -3329,9 +3542,7 @@ def remote_submit_gaussian_job(arguments: JsonDict, *, scheduler: str) -> JsonDi
     )
     normalized_resources = dict(resource_contract.get("resources") or {})
     partition = str(
-        normalized_resources.get("partition")
-        or arguments.get("partition")
-        or "compute"
+        normalized_resources.get("partition") or arguments.get("partition") or "compute"
     )
     node = str(
         arguments.get("node")
@@ -3393,7 +3604,7 @@ def remote_submit_gaussian_job(arguments: JsonDict, *, scheduler: str) -> JsonDi
                 side_effect_level="P0_readonly",
             )
         script = work / script_path
-        script.write_text(script_text, encoding="utf-8")
+        write_text_lf(script, script_text)
         result = run_process(
             command=[
                 "powershell",
@@ -3673,13 +3884,13 @@ def remote_submit_canonical_gaussian_task(arguments: JsonDict) -> JsonDict:
         workdir = Path(raw_workdir).resolve()
         script_path = workdir / script_name
         provenance_path = workdir / provenance_name
-        script_path.write_text(script_text, encoding="utf-8")
+        write_text_lf(script_path, script_text)
         stdout = str(
             arguments.get("fixture_sbatch_stdout") or "Submitted batch job LOCAL-G16-SMOKE"
         )
         job_id = parse_scheduler_submit_job_id(stdout) or "LOCAL-G16-SMOKE"
         provenance["job_id"] = job_id
-        provenance_path.write_text(json.dumps(provenance, indent=2), encoding="utf-8")
+        write_text_lf(provenance_path, json.dumps(provenance, indent=2))
         lineage_execution = write_gaussian_recovery_lineage(
             arguments,
             backend=backend,
@@ -3977,7 +4188,7 @@ def remote_gaussian_adapt_node_resume_package(arguments: JsonDict) -> JsonDict:
             source_path=package_path,
         )
         variant_package_path = variant_dir / package_path.name
-        variant_package_path.write_text(json.dumps(adapted_package, indent=2), encoding="utf-8")
+        write_text_lf(variant_package_path, json.dumps(adapted_package, indent=2))
         adapted_manifests = []
         for manifest_path in manifest_paths:
             relative = manifest_path.relative_to(source_root)
@@ -4002,7 +4213,7 @@ def remote_gaussian_adapt_node_resume_package(arguments: JsonDict) -> JsonDict:
                 resources=resources,
                 source_path=manifest_path,
             )
-            target_path.write_text(json.dumps(adapted_manifest, indent=2), encoding="utf-8")
+            write_text_lf(target_path, json.dumps(adapted_manifest, indent=2))
             adapted_manifests.append(
                 {"source": str(manifest_path), "path": str(target_path), "status": "adapted"}
             )
@@ -4022,7 +4233,7 @@ def remote_gaussian_adapt_node_resume_package(arguments: JsonDict) -> JsonDict:
             "publication_ready": False,
             "can_promote_to_success": False,
         }
-        provenance_path.write_text(json.dumps(provenance, indent=2), encoding="utf-8")
+        write_text_lf(provenance_path, json.dumps(provenance, indent=2))
         outputs.append(
             {
                 "node_class": node_class,
@@ -4271,7 +4482,7 @@ def remote_rehome_own_pending_gaussian_job(arguments: JsonDict) -> JsonDict:
     if arguments.get("fixture_job_detail_stdout") is not None:
         jobs = parse_rehome_scontrol_jobs(str(arguments.get("fixture_job_detail_stdout") or ""))
     else:
-        detail = remote_job_detail(
+        detail = get_remote_cluster_handlers().remote_job_detail(
             {
                 "target": arguments.get("target"),
                 "job_ids": [job_id],
@@ -4279,7 +4490,9 @@ def remote_rehome_own_pending_gaussian_job(arguments: JsonDict) -> JsonDict:
             }
         )
         jobs = list(detail.get("jobs") or [])
-    job = next((item for item in jobs if str(item.get("job_id") or item.get("JobId")) == job_id), {})
+    job = next(
+        (item for item in jobs if str(item.get("job_id") or item.get("JobId")) == job_id), {}
+    )
     state = str(job.get("state") or job.get("JobState") or "").upper()
     blockers: list[str] = []
     if not job:
@@ -5474,7 +5687,7 @@ def write_gaussian_recovery_lineage(
             path.parent.mkdir(parents=True, exist_ok=True)
             payload = {"entries": []}
         payload.setdefault("entries", []).append(entry)
-        path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+        write_text_lf(path, json.dumps(payload, indent=2))
         return {"status": "ok", "backend": "local", "ledger_path": str(path), "entry": entry}
     script = "\n".join(
         [
@@ -6328,7 +6541,7 @@ def transfer_collect_task_artifacts_with_hash(arguments: JsonDict) -> JsonDict:
         "artifacts": artifacts,
     }
     manifest_path.parent.mkdir(parents=True, exist_ok=True)
-    manifest_path.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+    write_text_lf(manifest_path, json.dumps(manifest, indent=2))
     return {
         "status": "ok",
         "manifest_path": str(manifest_path),
@@ -6383,7 +6596,7 @@ def remote_stage_gaussian_bundle(arguments: JsonDict) -> JsonDict:
             "files": files,
         }
         manifest_path.parent.mkdir(parents=True, exist_ok=True)
-        manifest_path.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+        write_text_lf(manifest_path, json.dumps(manifest, indent=2))
         return gaussian_remote_boundary(
             {**manifest, "manifest_path": str(manifest_path), "output_refs": [str(manifest_path)]},
             status="ok",
@@ -6457,7 +6670,7 @@ def remote_stage_gaussian_bundle(arguments: JsonDict) -> JsonDict:
         "unpack_status": unpack_result.get("status"),
     }
     manifest_path.parent.mkdir(parents=True, exist_ok=True)
-    manifest_path.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+    write_text_lf(manifest_path, json.dumps(manifest, indent=2))
     ok = (
         mkdir_result.get("status") == "completed"
         and put_result.get("status") == "completed"
@@ -6619,7 +6832,7 @@ def collect_named_or_glob_artifacts(
             "artifacts": artifacts,
         }
         manifest_path = local_dir / manifest_name
-        manifest_path.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+        write_text_lf(manifest_path, json.dumps(manifest, indent=2))
         return gaussian_remote_boundary(
             {**manifest, "manifest_path": str(manifest_path), "output_refs": [str(manifest_path)]},
             status="ok",
@@ -6723,7 +6936,7 @@ def collect_named_or_glob_artifacts(
         "get_result": get_result,
     }
     manifest_path = local_dir / manifest_name
-    manifest_path.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+    write_text_lf(manifest_path, json.dumps(manifest, indent=2))
     return gaussian_remote_boundary(
         {**manifest, "manifest_path": str(manifest_path), "output_refs": [str(manifest_path)]},
         status="ok" if get_result.get("status") == "completed" else "BLOCK",
@@ -6848,7 +7061,7 @@ def vaspkit_generate_kpoints(arguments: JsonDict) -> JsonDict:
     path = workdir / "KPOINTS"
     if bool(arguments.get("write")):
         workdir.mkdir(parents=True, exist_ok=True)
-        path.write_text(content, encoding="utf-8")
+        write_text_lf(path, content)
     return {
         "status": "ok",
         "workdir": str(workdir),

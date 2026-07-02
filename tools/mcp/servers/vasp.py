@@ -9,6 +9,7 @@ from itertools import pairwise
 from pathlib import Path
 from types import ModuleType
 
+from chem_compute_core.text_hygiene import write_text_lf
 from chem_mcp_shared import (
     DEFAULT_AUDIT_ROOT,
     JsonDict,
@@ -983,7 +984,7 @@ def vasp_input_bundle_compile(arguments: JsonDict) -> JsonDict:
     if write:
         workdir.mkdir(parents=True, exist_ok=True)
         for name, content in files.items():
-            (workdir / name).write_text(content, encoding="utf-8")
+            write_text_lf(workdir / name, content)
         for source_path, name in [(poscar_path, "POSCAR"), (potcar_path, "POTCAR")]:
             if source_path.exists():
                 target_path = workdir / name
@@ -3775,9 +3776,9 @@ def choose_restart_action(
 def apply_vasp_restart_ops(ops: list[JsonDict]) -> None:
     for op in ops:
         if op.get("op") == "copy":
-            Path(str(op["destination"])).write_text(
+            write_text_lf(
+                Path(str(op["destination"])),
                 Path(str(op["source"])).read_text(encoding="utf-8", errors="replace"),
-                encoding="utf-8",
             )
         elif op.get("op") == "remove":
             path = Path(str(op["path"]))
@@ -3788,7 +3789,7 @@ def apply_vasp_restart_ops(ops: list[JsonDict]) -> None:
 def update_incar_settings(path: Path, updates: dict[str, str]) -> None:
     existing = parse_incar(path)
     existing.update(updates)
-    path.write_text(render_incar(existing), encoding="utf-8")
+    write_text_lf(path, render_incar(existing))
 
 
 def generate_potcar_default(arguments: JsonDict) -> JsonDict:
@@ -3811,7 +3812,7 @@ def generate_potcar_default(arguments: JsonDict) -> JsonDict:
     content = "".join(path.read_text(encoding="utf-8", errors="replace") for path in entries)
     output_path = workdir / "POTCAR"
     if arguments.get("write"):
-        output_path.write_text(content, encoding="utf-8")
+        write_text_lf(output_path, content)
         status = "written"
     else:
         status = "ready"
@@ -4003,11 +4004,11 @@ def submit_canonical_vasp_task(arguments: JsonDict) -> JsonDict:
     assert workdir is not None
     script_path = workdir / script_name
     provenance_path = workdir / provenance_name
-    script_path.write_text(script_text, encoding="utf-8")
+    write_text_lf(script_path, script_text)
     stdout = str(arguments.get("fixture_sbatch_stdout") or "Submitted batch job LOCAL-VASP-SMOKE")
     job_id = parse_sbatch_job_id(stdout) or "LOCAL-VASP-SMOKE"
     provenance["job_id"] = job_id
-    provenance_path.write_text(json.dumps(provenance, indent=2), encoding="utf-8")
+    write_text_lf(provenance_path, json.dumps(provenance, indent=2))
     execution = {
         "status": "completed",
         "tool_id": "local-vasp-slurm-submit-fixture",
@@ -5870,7 +5871,7 @@ def parse_neb_result(workdir: Path) -> JsonDict:
             reasons.append("missing_outcar")
         if not oszicar or oszicar.get("last_free_energy") is None:
             reasons.append("missing_energy")
-        if max_force is None:
+        if max_force is None and not (image_dir / "OUTCAR").exists():
             reasons.append("missing_max_force")
         if reasons:
             broken_images.append(image_dir.name)

@@ -8,15 +8,16 @@ import time
 from datetime import UTC, datetime
 from pathlib import Path
 
+from chem_compute_core.text_hygiene import write_text_lf
 from chem_mcp_shared import (
     JsonDict,
     ToolSpec,
     local_command_path,
+    normalize_remote_target,
     object_schema,
     optional_string,
     quote_linux,
     read_audit_text,
-    normalize_remote_target,
     run_process,
     run_remote_process,
 )
@@ -899,9 +900,15 @@ def remote_validate_compute_authorization(arguments: JsonDict) -> JsonDict:
     intended_actions = [str(item) for item in arguments.get("intended_actions") or []]
     intended_nodes = [str(item) for item in arguments.get("intended_nodes") or []]
     allowed_nodes = [str(item) for item in (ticket_data.get("allowed_nodes") or intended_nodes)]
-    requested_target = optional_string(arguments.get("target")) or str(ticket_data.get("target") or "")
+    requested_target = optional_string(arguments.get("target")) or str(
+        ticket_data.get("target") or ""
+    )
     target = normalize_remote_target(requested_target) if requested_target else ""
-    ticket_target = normalize_remote_target(str(ticket_data.get("target") or "")) if ticket_data.get("target") else ""
+    ticket_target = (
+        normalize_remote_target(str(ticket_data.get("target") or ""))
+        if ticket_data.get("target")
+        else ""
+    )
     blockers: list[str] = []
     if target and ticket_target not in {target, "any", "*"}:
         blockers.append("target_not_allowed")
@@ -1035,7 +1042,7 @@ def gaussian_rewrite_link0_resources(arguments: JsonDict) -> JsonDict:
         apply_to_all=bool(arguments.get("apply_to_all_link1_sections", True)),
     )
     output.parent.mkdir(parents=True, exist_ok=True)
-    output.write_text(rewritten, encoding="utf-8")
+    write_text_lf(output, rewritten)
     validation = None
     if arguments.get("validate_after_write"):
         validation = toolkit.audit_input_text({"text": rewritten})
@@ -1482,7 +1489,9 @@ def remote_rehome_own_pending_gaussian_job(arguments: JsonDict) -> JsonDict:
     from servers import remote_cluster
 
     if arguments.get("fixture_job_detail_stdout") is not None:
-        jobs = remote_cluster.parse_scontrol_jobs(str(arguments.get("fixture_job_detail_stdout") or ""))
+        jobs = remote_cluster.parse_scontrol_jobs(
+            str(arguments.get("fixture_job_detail_stdout") or "")
+        )
     else:
         detail = remote_cluster.remote_job_detail(
             {
@@ -1492,7 +1501,9 @@ def remote_rehome_own_pending_gaussian_job(arguments: JsonDict) -> JsonDict:
             }
         )
         jobs = list(detail.get("jobs") or [])
-    job = next((item for item in jobs if str(item.get("job_id") or item.get("JobId")) == job_id), {})
+    job = next(
+        (item for item in jobs if str(item.get("job_id") or item.get("JobId")) == job_id), {}
+    )
     state = str(job.get("state") or job.get("JobState") or "").upper()
     blockers: list[str] = []
     if state and state != "PENDING":
@@ -1568,9 +1579,7 @@ def gaussian_index_workfiles(arguments: JsonDict) -> JsonDict:
         outs = sorted(task_dir.glob("*.out"))
         errs = sorted(task_dir.glob("*.err"))
         remote_dir = (
-            f"{remote_root.rstrip('/')}/{rel_task}"
-            if remote_root and rel_task
-            else remote_root
+            f"{remote_root.rstrip('/')}/{rel_task}" if remote_root and rel_task else remote_root
         )
         scheduler_jobs_for_task = scheduler_by_workdir.get(str(remote_dir or "").rstrip("/"), [])
         submitted_job_ids = sorted(
@@ -1742,7 +1751,7 @@ def stage_and_submit_gaussian_manifest_task(
         return {"status": "failed", "failure_class": "missing_remote_dir", "job_id": None}
     with tempfile.TemporaryDirectory(prefix="chem_compute_gaussian_submit_") as temp_dir:
         script_path = Path(temp_dir) / "chem_compute_gaussian_submit.sbatch"
-        script_path.write_text(script_text, encoding="utf-8")
+        write_text_lf(script_path, script_text)
         mkdir_result = run_remote_process(
             target=target,
             remote_command=f"mkdir -p {quote_linux(remote_dir)}",

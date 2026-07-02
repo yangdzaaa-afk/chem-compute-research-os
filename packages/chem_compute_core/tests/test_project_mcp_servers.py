@@ -171,6 +171,8 @@ def test_compute_router_exposes_generic_campaign_tools() -> None:
     assert "chem_compute_campaign_evaluate_triggers" in names
     assert "chem_compute_campaign_evidence_matrix" in names
     assert "chem_compute_campaign_hash_manifest" in names
+    assert "chem_compute_campaign_plan_candidate_structures" in names
+    assert "chem_compute_text_input_hygiene" in names
     assert "chem_compute_side_effect_policy" in names
 
 
@@ -261,7 +263,12 @@ def test_compute_campaign_resource_policy_evaluator_explains_rejections() -> Non
                     },
                 ],
                 "active_jobs": [
-                    {"job_id": "40655", "name": "parent_dual_relax", "state": "RUNNING", "reason": "cn10"}
+                    {
+                        "job_id": "40655",
+                        "name": "parent_dual_relax",
+                        "state": "RUNNING",
+                        "reason": "cn10",
+                    }
                 ],
                 "policy": {
                     "allowed_node_classes": [52, 104],
@@ -421,7 +428,12 @@ def test_compute_campaign_dag_triggers_and_side_effect_policy() -> None:
                 "metrics": {"barrier_ev": 0.82, "model_conflict": True},
                 "triggers": [
                     {"name": "high_barrier", "metric": "barrier_ev", "op": ">=", "threshold": 0.8},
-                    {"name": "model_conflict", "metric": "model_conflict", "op": "==", "value": True},
+                    {
+                        "name": "model_conflict",
+                        "metric": "model_conflict",
+                        "op": "==",
+                        "value": True,
+                    },
                 ],
             },
             2,
@@ -438,6 +450,105 @@ def test_compute_campaign_dag_triggers_and_side_effect_policy() -> None:
     }
     assert policy["levels"]["P0_readonly"]["writes"] is False
     assert policy["levels"]["P5_remote_scheduler_write"]["requires_authorization"] is True
+
+
+def test_compute_campaign_plan_candidate_structures_builds_engine_neutral_manifest() -> None:
+    process = start_mcp_server("compute")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "chem_compute_campaign_plan_candidate_structures",
+            {
+                "campaign_id": "generic-candidates",
+                "remote_root": "/remote/campaign",
+                "seeds": [
+                    {
+                        "seed_id": "slab-a",
+                        "engine": "vasp",
+                        "task_family": "adsorption",
+                        "parent_task_id": "clean-slab",
+                        "structure_source": "clean_slab.vasp",
+                        "adsorbates": ["CO", "benzaldehyde"],
+                        "sites": ["top", "bridge"],
+                        "selection_rationale": "cover symmetry-distinct sites",
+                    },
+                    {
+                        "seed_id": "frag-a",
+                        "engine": "gaussian",
+                        "task_family": "fragment",
+                        "fragments": ["radical_pair", "closed_shell_product"],
+                    },
+                    {
+                        "seed_id": "scan-a",
+                        "engine": "gaussian",
+                        "task_family": "scan",
+                        "scan_coordinate": "B",
+                        "atoms": [1, 18],
+                        "scan_values": [5.8, 5.7],
+                    },
+                ],
+            },
+            1,
+        )
+    finally:
+        process.kill()
+
+    assert payload["status"] == "ok"
+    assert payload["campaign_id"] == "generic-candidates"
+    assert payload["candidate_count"] == 8
+    assert payload["candidate_manifest"][0]["task_id"] == "slab-a__CO__top"
+    assert payload["candidate_manifest"][0]["engine"] == "vasp"
+    assert payload["candidate_manifest"][0]["workdir"] == "/remote/campaign/slab-a__CO__top"
+    assert payload["candidate_manifest"][0]["selection_rationale"] == [
+        "cover symmetry-distinct sites"
+    ]
+    scan_candidates = [
+        item for item in payload["candidate_manifest"] if item["task_family"] == "scan"
+    ]
+    assert scan_candidates[0]["scan"]["coordinate"] == "B"
+    assert scan_candidates[0]["scan"]["value"] == 5.8
+    assert payload["can_promote_to_success"] is False
+
+
+def test_compute_text_input_hygiene_scans_and_normalizes_current_workdir(
+    tmp_path: Path,
+) -> None:
+    workdir = tmp_path / "task"
+    workdir.mkdir()
+    (workdir / "INCAR").write_bytes(b"ENCUT=450\r\n")
+    (workdir / "input.gjf").write_bytes(b"\xef\xbb\xbf#p wb97xd/def2svp\r\n")
+    (workdir / "submit.sbatch").write_bytes(b"#!/bin/bash\r\n#SBATCH --nodes=1\r\n")
+    (workdir / "WAVECAR").write_bytes(b"\x00binary\r\n")
+
+    process = start_mcp_server("compute")
+    try:
+        initialize_mcp(process)
+        audit = call_mcp_tool(
+            process,
+            "chem_compute_text_input_hygiene",
+            {"workdir": str(workdir), "mode": "preflight"},
+            1,
+        )
+        fixed = call_mcp_tool(
+            process,
+            "chem_compute_text_input_hygiene",
+            {"workdir": str(workdir), "mode": "submit"},
+            2,
+        )
+    finally:
+        process.kill()
+
+    assert audit["status"] == "BLOCK"
+    assert {finding["issue"] for finding in audit["findings"]} == {"crlf", "utf8_bom"}
+    assert fixed["status"] == "ok"
+    assert {record["action"] for record in fixed["provenance"]} == {
+        "normalized_lf",
+        "removed_utf8_bom",
+    }
+    assert b"\r\n" not in (workdir / "INCAR").read_bytes()
+    assert not (workdir / "input.gjf").read_bytes().startswith(b"\xef\xbb\xbf")
+    assert (workdir / "WAVECAR").read_bytes() == b"\x00binary\r\n"
 
 
 def test_local_codex_mcp_installer_router_profile_preserves_all_wrappers(
@@ -2304,6 +2415,8 @@ def test_remote_canonical_gaussian_submit_selects_authorized_node_and_writes_pro
         assert "#SBATCH --exclusive" in script_text
         assert "module load 'Gaussian/16.A03'" in script_text
         assert "'g16' < 'h2.gjf' > 'h2.log'" in script_text
+        assert b"\r\n" not in script.read_bytes()
+        assert b"\r\n" not in provenance.read_bytes()
         provenance_payload = json.loads(provenance.read_text(encoding="utf-8"))
         assert provenance_payload["engine"] == "gaussian"
         assert provenance_payload["logical_task_id"] == "h2_sp"
@@ -2970,6 +3083,7 @@ def test_remote_canonical_gaussian_submit_expands_default_scratch_root(
         script_text = (workdir / "chem_compute_gaussian_submit.sbatch").read_text(encoding="utf-8")
 
         assert payload["status"] == "submitted"
+        assert b"\r\n" not in (workdir / "chem_compute_gaussian_submit.sbatch").read_bytes()
         assert "GAUSS_SCRDIR='$HOME/gaussian_scratch'" not in script_text
         assert 'export GAUSS_SCRDIR="$HOME/gaussian_scratch"/$USER/$SLURM_JOB_ID' in script_text
     finally:
@@ -4423,6 +4537,8 @@ def test_submit_canonical_vasp_task_writes_chdir_submission_and_provenance(
         assert f"#SBATCH --chdir={static}" in script_text
         assert f"cd '{static}'" in script_text
         assert "test -s INCAR" in script_text
+        assert b"\r\n" not in script.read_bytes()
+        assert b"\r\n" not in provenance.read_bytes()
         provenance_payload = json.loads(provenance.read_text(encoding="utf-8"))
         assert provenance_payload["stage_id"] == "static-001"
         assert provenance_payload["logical_task_id"] == "ads_static"
@@ -4842,7 +4958,9 @@ def test_diagnose_vasp_stage_failure_running_without_fatal_marker_monitors(
 ) -> None:
     workdir = tmp_path / "campaign" / "running_relax"
     write_minimal_vasp_input_set(workdir)
-    (workdir / "INCAR").write_text("ENCUT=400\nEDIFF=1E-5\nNELM=120\nNSW=400\nIBRION=2\n", encoding="utf-8")
+    (workdir / "INCAR").write_text(
+        "ENCUT=400\nEDIFF=1E-5\nNELM=120\nNSW=400\nIBRION=2\n", encoding="utf-8"
+    )
     (workdir / "OSZICAR").write_text(
         " 352 F= -.70935632E+03 E0= -.70935632E+03 d E =-.1\n"
         " 353 F= -.70968542E+03 E0= -.70968542E+03 d E =-.1\n",
