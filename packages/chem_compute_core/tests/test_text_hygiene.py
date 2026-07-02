@@ -35,7 +35,10 @@ def test_text_hygiene_detects_and_fixes_crlf_vasp_gaussian_and_slurm(
     assert not gjf.read_bytes().startswith(b"\xef\xbb\xbf")
     assert script.read_bytes().startswith(b"#!/bin/bash\n")
     assert b"/bin/bash\r" not in script.read_bytes()
-    assert {record.action for record in normalized.provenance} == {"normalized_lf", "removed_utf8_bom"}
+    assert {record.action for record in normalized.provenance} == {
+        "normalized_lf",
+        "removed_utf8_bom",
+    }
     assert {record.file_name for record in normalized.provenance} >= {
         "INCAR",
         "input.gjf",
@@ -60,6 +63,22 @@ def test_text_hygiene_keeps_lf_files_and_binary_files_unchanged(tmp_path: Path) 
     assert audit.findings == []
     assert normalized.provenance == []
     assert binary.read_bytes() == binary_payload
+
+
+def test_text_hygiene_submit_blocks_unrepairable_encoding_errors(tmp_path: Path) -> None:
+    workdir = tmp_path / "task"
+    workdir.mkdir()
+    gjf = workdir / "input.gjf"
+    gjf.write_bytes(b"#p wb97xd/def2svp\ncomment with latin1 byte \xff\n")
+
+    audit = scan_text_inputs_in_workdir(workdir)
+    normalized = normalize_text_inputs_in_workdir(workdir, mode="submit")
+
+    assert audit.status == "BLOCK"
+    assert audit.findings[0].issue == "utf8_decode_error"
+    assert normalized.status == "BLOCK"
+    assert normalized.provenance == []
+    assert gjf.read_bytes().endswith(b"\xff\n")
 
 
 def test_text_hygiene_handles_potcar_only_when_declared_safe_text(tmp_path: Path) -> None:
@@ -87,6 +106,40 @@ def test_text_hygiene_handles_potcar_only_when_declared_safe_text(tmp_path: Path
     assert safe_audit.findings[0].file_name == "POTCAR"
     assert safe_normalized.provenance[0].file_name == "POTCAR"
     assert b"\r\n" not in potcar.read_bytes()
+
+
+def test_text_hygiene_covers_xtb_crest_control_input_and_lammps_data(
+    tmp_path: Path,
+) -> None:
+    workdir = tmp_path / "task"
+    workdir.mkdir()
+    control = workdir / "control"
+    crest_input = workdir / "input"
+    lammps_data = workdir / "structure.data"
+    control.write_bytes(b"$chrg 0\r\n")
+    crest_input.write_bytes(b"coord=geom.xyz\r\n")
+    lammps_data.write_bytes(b"LAMMPS data file\r\n")
+
+    audit = scan_text_inputs_in_workdir(
+        workdir,
+        policy=TextHygienePolicy(preflight_issue_status="WARN"),
+    )
+    normalized = normalize_text_inputs_in_workdir(workdir, mode="submit")
+
+    assert audit.status == "WARN"
+    assert {(finding.file_name, finding.role) for finding in audit.findings} == {
+        ("control", "xtb_crest:text_input"),
+        ("input", "xtb_crest:text_input"),
+        ("structure.data", "lammps:data"),
+    }
+    assert {record.file_name for record in normalized.provenance} == {
+        "control",
+        "input",
+        "structure.data",
+    }
+    assert b"\r\n" not in control.read_bytes()
+    assert b"\r\n" not in crest_input.read_bytes()
+    assert b"\r\n" not in lammps_data.read_bytes()
 
 
 def test_write_text_lf_uses_lf_without_platform_default_newlines(tmp_path: Path) -> None:

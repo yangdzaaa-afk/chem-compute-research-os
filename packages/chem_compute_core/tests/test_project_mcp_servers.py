@@ -551,6 +551,69 @@ def test_compute_text_input_hygiene_scans_and_normalizes_current_workdir(
     assert (workdir / "WAVECAR").read_bytes() == b"\x00binary\r\n"
 
 
+def test_compute_text_input_hygiene_covers_generic_engine_text_roles(
+    tmp_path: Path,
+) -> None:
+    workdir = tmp_path / "task"
+    workdir.mkdir()
+    (workdir / "control").write_bytes(b"$chrg 0\r\n")
+    (workdir / "input").write_bytes(b"coord=geom.xyz\r\n")
+    (workdir / "structure.data").write_bytes(b"LAMMPS data file\r\n")
+
+    process = start_mcp_server("compute")
+    try:
+        initialize_mcp(process)
+        fixed = call_mcp_tool(
+            process,
+            "chem_compute_text_input_hygiene",
+            {
+                "workdir": str(workdir),
+                "mode": "submit",
+                "preflight_issue_status": "WARN",
+            },
+            1,
+        )
+    finally:
+        process.kill()
+
+    assert fixed["status"] == "ok"
+    assert {(record["file_name"], record["role"]) for record in fixed["provenance"]} == {
+        ("control", "xtb_crest:text_input"),
+        ("input", "xtb_crest:text_input"),
+        ("structure.data", "lammps:data"),
+    }
+    assert b"\r\n" not in (workdir / "control").read_bytes()
+    assert b"\r\n" not in (workdir / "input").read_bytes()
+    assert b"\r\n" not in (workdir / "structure.data").read_bytes()
+
+
+def test_compute_text_input_hygiene_remote_dry_run_is_current_workdir_scoped() -> None:
+    process = start_mcp_server("compute")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "chem_compute_text_input_hygiene",
+            {
+                "backend": "remote",
+                "target": "default",
+                "workdir": "/home/example/current-task",
+                "mode": "submit",
+                "dry_run": True,
+            },
+            1,
+        )
+    finally:
+        process.kill()
+
+    assert payload["status"] == "dry_run"
+    assert payload["target"] == "yzw-cluster"
+    assert payload["side_effect_level"] == "P4_remote_file_write"
+    assert payload["command_preview"][2].count("/home/example/current-task") == 1
+    assert "os.listdir(workdir)" in payload["command_preview"][2]
+    assert "os.walk" not in payload["command_preview"][2]
+
+
 def test_local_codex_mcp_installer_router_profile_preserves_all_wrappers(
     tmp_path: Path,
 ) -> None:

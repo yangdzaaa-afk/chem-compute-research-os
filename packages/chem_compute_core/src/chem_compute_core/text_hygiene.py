@@ -12,6 +12,8 @@ TEXT_INPUT_NAMES = {
     "KPOINTS",
     "POSCAR",
     "POTCAR",
+    "control",
+    "input",
 }
 TEXT_INPUT_SUFFIXES = {
     ".gjf",
@@ -31,6 +33,7 @@ TEXT_INPUT_SUFFIXES = {
     ".sh",
     ".sbatch",
     ".pbs",
+    ".data",
 }
 RESULT_OR_BINARY_NAMES = {
     "WAVECAR",
@@ -154,7 +157,8 @@ def normalize_text_inputs_in_workdir(
             path.write_bytes(rewritten)
             provenance.extend(records)
     if mode == "submit":
-        status = "ok"
+        unrepaired_findings = [finding for finding in findings if finding.action == "manual_review"]
+        status = active_policy.preflight_issue_status if unrepaired_findings else "ok"
     else:
         status = active_policy.preflight_issue_status if findings else "ok"
     return TextHygieneResult(
@@ -209,6 +213,10 @@ def classify_text_input_role(
         return "qe_or_lammps:input"
     if suffix in {".sh", ".sbatch", ".pbs"}:
         return "scheduler:script"
+    if name in {"control", "input"}:
+        return "xtb_crest:text_input"
+    if suffix == ".data":
+        return "lammps:data"
     if suffix in {".mdp", ".ndx", ".top", ".itp"}:
         return "gromacs:text_input"
     if suffix in {".json", ".yaml", ".yml", ".csv", ".md", ".txt"}:

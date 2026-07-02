@@ -951,3 +951,12 @@
 - Scope boundary: no project path, Ni/Zn rule, or single-engine special case was hardcoded. The MCP hygiene tool is local/current-workdir scoped; it does not scan other user directories and does not submit, cancel, or mutate remote jobs.
 - Validation: core text hygiene tests passed with 4 tests; focused MCP/router and submit-script tests passed with 6 tests; broader adjacent selector passed with 19 tests; campaign/router selector passed with 16 tests; full project MCP suite passed with 187 tests; Ruff, compileall, repo contracts, diff check, router cold-start test, final pre-commit, and local MCP installer sync passed.
 - Process delta: slow point: repeated CRLF/BOM fixes previously lived in submit-script-specific code; repeated work: VASP/Gaussian/MCP generated scripts and manifests all need the same LF guarantee; reusable automation: `write_text_lf` and `chem_compute_text_input_hygiene` now centralize this; proposed rule/script change: use core text hygiene for new computational text input writers; apply now: yes.
+
+## TASK-0067 text-input hygiene role and remote-scope hardening
+
+- Status: completed
+- Operator: assistant
+- Summary: Closed residual text hygiene gaps by adding xTB/CREST no-suffix `control`/`input` roles, LAMMPS `.data` role handling, submit-mode BLOCK/WARN preservation for unrepairable UTF-8 decode errors, and `backend=remote` support for `chem_compute_text_input_hygiene`. Remote mode is current-workdir and one-directory-level scoped, supports `dry_run`, and uses existing target alias/SSH execution paths with `P3_remote_read` for preflight and `P4_remote_file_write` for submit normalize.
+- Scope boundary: no real remote normalize was executed in this task; remote submit-mode hygiene is a callable capability for authorized workflows and only touches the exact requested workdir's recognized text inputs.
+- Validation: core text hygiene tests passed with 6 tests; focused MCP hygiene tests passed with 3 tests; full project MCP suite passed with 189 tests; Ruff, compileall, pre-commit, diff check, repo contracts, and local MCP installer sync passed.
+- Process delta: slow point: text role coverage was easier to miss when only VASP/Gaussian fixtures existed; repeated work: current-workdir-only scoping must be asserted for any remote write helper; reusable automation: remote hygiene dry-run test now guards against recursive `os.walk` behavior; proposed rule/script change: include suffixless engine text inputs in future hygiene fixtures; apply now: yes.
