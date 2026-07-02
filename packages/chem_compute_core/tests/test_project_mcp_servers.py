@@ -1007,6 +1007,7 @@ def test_second_wave_mcp_servers_list_expected_tools() -> None:
             "remote_task_materialize_dirs",
             "remote_tail_file",
             "remote_stage_vasp_input_bundle",
+            "remote_collect_vasp_artifacts",
             "remote_submit_short_smoke_job",
             "remote_tail_scheduler_logs",
             "remote_submit_gaussian_slurm",
@@ -6555,6 +6556,59 @@ def test_vasp_acceptance_check_accepts_complete_clean_fixture(tmp_path: Path) ->
         process.kill()
 
 
+def test_vasp_acceptance_check_remote_snapshot_uses_remote_backend(
+    tmp_path: Path,
+) -> None:
+    write_minimal_vasp_input_set(tmp_path)
+    (tmp_path / "INCAR").write_text(
+        "ENCUT=400\nEDIFF=1E-5\nNSW=0\nISMEAR=0\nSIGMA=0.05\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "OSZICAR").write_text(
+        " 1 F= -.10000000E+01 E0= -.10000000E+01 d E =-.100000E-05\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "OUTCAR").write_text(
+        "\n".join(
+            [
+                "vasp.6.2.1",
+                "reached required accuracy - stopping structural energy minimisation",
+                "General timing and accounting informations for this job:",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    (tmp_path / "CONTCAR").write_text(
+        (tmp_path / "POSCAR").read_text(encoding="utf-8"),
+        encoding="utf-8",
+    )
+    (tmp_path / "runbook.md").write_text("method_profile: static\n", encoding="utf-8")
+    (tmp_path / "vasp.err").write_text("", encoding="utf-8")
+    process = start_mcp_server("vasp")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "vasp_acceptance_check",
+            {
+                "backend": "remote",
+                "target": "default",
+                "workdir": str(tmp_path),
+                "task_type": "static",
+                "remote_fixture_mode": "local_snapshot",
+            },
+        )
+        assert payload["status"] == "accepted"
+        assert payload["backend"] == "remote"
+        assert payload["source_workdir"] == str(tmp_path)
+        assert payload["workdir"] == str(tmp_path)
+        assert payload["failure_class"] == "converged"
+        assert payload["missing_outputs"] == []
+        assert "D:\\home" not in payload["snapshot_workdir"]
+    finally:
+        process.kill()
+
+
 def test_vasp_acceptance_check_rejects_stderr_and_nelm(tmp_path: Path) -> None:
     write_minimal_vasp_input_set(tmp_path)
     (tmp_path / "OSZICAR").write_text(" RMM: 1 -1.0E+00\n", encoding="utf-8")
@@ -6583,6 +6637,29 @@ def test_vasp_acceptance_check_rejects_stderr_and_nelm(tmp_path: Path) -> None:
         assert payload["failure_class"] == "stderr_runtime_error"
         assert "stderr_clean" in payload["blockers"]
         assert "no_nelm_reached" in payload["blockers"]
+    finally:
+        process.kill()
+
+
+def test_vasp_task_family_check_accepts_adsorption_relax_alias(tmp_path: Path) -> None:
+    write_minimal_vasp_input_set(tmp_path)
+    (tmp_path / "INCAR").write_text("ENCUT=400\nNSW=80\nLDIPOL=.TRUE.\n", encoding="utf-8")
+    process = start_mcp_server("vasp")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "vasp_task_family_check",
+            {
+                "workdir": str(tmp_path),
+                "task_family": "adsorption_relax",
+                "mode": "preflight",
+            },
+        )
+        assert payload["status"] == "ok"
+        assert payload["task_family"] == "adsorption"
+        assert payload["profile"] == "adsorption"
+        assert payload["blockers"] == []
     finally:
         process.kill()
 

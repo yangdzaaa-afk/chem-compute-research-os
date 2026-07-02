@@ -2650,6 +2650,25 @@ def remote_cluster_tools() -> list[ToolSpec]:
             ),
             handler=remote_rehome_own_pending_gaussian_job,
         ),
+        ToolSpec(
+            name="remote_collect_vasp_artifacts",
+            description=(
+                "Compatibility entry exposed by chem-remote-cluster for VASP artifact "
+                "collection; delegates to the shared remote-transfer collector."
+            ),
+            input_schema=object_schema(
+                {
+                    "backend": {"type": "string"},
+                    "target": {"type": "string"},
+                    "remote_workdir": {"type": "string"},
+                    "local_dir": {"type": "string"},
+                    "artifact_names": {"type": "array", "items": {"type": "string"}},
+                    "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 7200},
+                },
+                required=["remote_workdir", "local_dir"],
+            ),
+            handler=remote_collect_vasp_artifacts,
+        ),
         *vasp_remote_cluster_proxy_tools(),
     ]
 

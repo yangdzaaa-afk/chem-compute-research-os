@@ -960,3 +960,12 @@
 - Scope boundary: no real remote normalize was executed in this task; remote submit-mode hygiene is a callable capability for authorized workflows and only touches the exact requested workdir's recognized text inputs.
 - Validation: core text hygiene tests passed with 6 tests; focused MCP hygiene tests passed with 3 tests; full project MCP suite passed with 189 tests; Ruff, compileall, pre-commit, diff check, repo contracts, and local MCP installer sync passed.
 - Process delta: slow point: text role coverage was easier to miss when only VASP/Gaussian fixtures existed; repeated work: current-workdir-only scoping must be asserted for any remote write helper; reusable automation: remote hygiene dry-run test now guards against recursive `os.walk` behavior; proposed rule/script change: include suffixless engine text inputs in future hygiene fixtures; apply now: yes.
+
+## TASK-0067 VASP smoke residual MCP exposure and remote acceptance repair
+
+- Status: completed
+- Operator: assistant
+- Summary: Exposed `remote_collect_vasp_artifacts` through the `remote-cluster` router compatibility surface, added remote snapshot support to `vasp_acceptance_check`, and normalized `adsorption_relax`/adsorbate relax aliases to the adsorption family instead of throwing unsupported-family errors.
+- Scope boundary: no real remote artifact collection, SSH mutation, Slurm submit/cancel, or artifact promotion was performed. Validation used local fixtures and router visibility checks only.
+- Validation: focused three-test RED/GREEN matrix passed; adjacent MCP selector passed with 12 tests; Ruff and compileall passed.
+- Process delta: slow point: smoke-only tool discovery found router exposure gaps that unit lists did not previously assert; repeated work: VASP remote compatibility entries should be tested in both domain and remote-cluster surfaces; reusable automation: second-wave expected tool test now includes the VASP collector under remote-cluster; proposed rule/script change: add compatibility aliases to router visibility tests whenever a tool is intended for agent safety-chain use; apply now: yes.

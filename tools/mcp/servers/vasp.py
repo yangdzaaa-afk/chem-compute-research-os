@@ -127,11 +127,15 @@ def tools() -> list[ToolSpec]:
             description="Run an end-to-end VASP task acceptance check over inputs, outputs, stderr, CONTCAR, and optional runbook text.",
             input_schema=object_schema(
                 {
+                    "backend": {"type": "string"},
+                    "target": {"type": "string"},
                     "workdir": {"type": "string"},
                     "task_type": {"type": "string"},
                     "runbook": {"type": "string"},
                     "require_contcar": {"type": "boolean"},
                     "max_err_bytes": {"type": "integer"},
+                    "remote_fixture_mode": {"type": "string"},
+                    "remote_max_file_bytes": {"type": "integer"},
                 },
                 required=["workdir"],
             ),
@@ -5221,6 +5225,47 @@ def vasp_diagnose_convergence(arguments: JsonDict) -> JsonDict:
 
 
 def vasp_acceptance_check(arguments: JsonDict) -> JsonDict:
+    if is_remote_backend(arguments.get("backend")):
+        target = normalize_remote_target(optional_string(arguments.get("target")))
+        source_workdir = str(arguments["workdir"])
+        snapshot = snapshot_remote_single_vasp_workdir(
+            source_workdir=source_workdir,
+            target=target,
+            fixture_mode=optional_string(arguments.get("remote_fixture_mode")),
+            max_file_bytes=int(arguments.get("remote_max_file_bytes") or 2_000_000),
+            prefix="chem_compute_vasp_acceptance_",
+        )
+        if snapshot.get("status") != "ok" or not snapshot.get("local_workdir"):
+            return {
+                "status": "rejected",
+                "backend": "remote",
+                "target": target,
+                "workdir": source_workdir,
+                "source_workdir": source_workdir,
+                "blockers": ["remote_snapshot_failed"],
+                "missing_outputs": [],
+                "failure_class": "remote_snapshot_failed",
+                "remote": {
+                    "status": snapshot.get("status"),
+                    "files": snapshot.get("files", []),
+                    "execution": snapshot.get("execution", {}),
+                },
+            }
+        local_arguments = dict(arguments)
+        local_arguments["backend"] = "local"
+        local_arguments["workdir"] = str(snapshot["local_workdir"])
+        result = vasp_acceptance_check(local_arguments)
+        result["backend"] = "remote"
+        result["target"] = target
+        result["source_workdir"] = source_workdir
+        result["snapshot_workdir"] = str(snapshot["local_workdir"])
+        result["remote"] = {
+            "status": snapshot.get("status"),
+            "files": snapshot.get("files", []),
+            "execution": snapshot.get("execution", {}),
+        }
+        result["workdir"] = source_workdir
+        return result
     workdir = Path(str(arguments["workdir"])).resolve()
     require_contcar = bool(arguments.get("require_contcar", True))
     task_type = optional_string(arguments.get("task_type"))
@@ -5424,6 +5469,9 @@ def normalize_task_family(family: str) -> str:
         "hse": "hybrid",
         "gw": "hybrid",
         "rpa": "hybrid",
+        "adsorption_relax": "adsorption",
+        "adsorbate_relax": "adsorption",
+        "surface_adsorption_relax": "adsorption",
     }
     return aliases.get(family, family)
 
