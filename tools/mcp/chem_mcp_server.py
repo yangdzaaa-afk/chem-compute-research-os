@@ -2663,6 +2663,8 @@ def remote_cluster_tools() -> list[ToolSpec]:
                     "remote_workdir": {"type": "string"},
                     "local_dir": {"type": "string"},
                     "artifact_names": {"type": "array", "items": {"type": "string"}},
+                    "dry_run": {"type": "boolean"},
+                    "remote_temp_dir": {"type": "string"},
                     "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 7200},
                 },
                 required=["remote_workdir", "local_dir"],
@@ -2801,6 +2803,8 @@ def remote_transfer_tools() -> list[ToolSpec]:
                     "remote_workdir": {"type": "string"},
                     "local_dir": {"type": "string"},
                     "artifact_names": {"type": "array", "items": {"type": "string"}},
+                    "dry_run": {"type": "boolean"},
+                    "remote_temp_dir": {"type": "string"},
                     "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 7200},
                 },
                 required=["remote_workdir", "local_dir"],
@@ -6743,6 +6747,36 @@ def remote_collect_vasp_artifacts(arguments: JsonDict) -> JsonDict:
             "artifacts": artifacts,
         }
     archive = local_dir / "remote_vasp_artifacts.tgz"
+    remote_temp_dir = str(arguments.get("remote_temp_dir") or "/tmp")
+    archive_template = remote_temp_dir.rstrip("/") + "/chem_compute_vasp_artifacts.XXXXXX"
+    if bool(arguments.get("dry_run")):
+        requested_artifacts = [name for name in artifact_names]
+        remote_paths_preview = " ".join(quote_linux(name) for name in requested_artifacts)
+        pack_command_preview = "\n".join(
+            [
+                "set -e",
+                f"archive=$(mktemp {quote_linux(archive_template)})",
+                f"cd {quote_linux(remote_workdir)}",
+                f'tar -czf "$archive" {remote_paths_preview}',
+                'printf "%s\\n" "$archive"',
+            ]
+        )
+        return {
+            "status": "dry_run",
+            "backend": backend,
+            "remote_workdir": remote_workdir,
+            "local_dir": str(local_dir),
+            "artifacts": [
+                {"name": name, "source": f"{remote_workdir.rstrip('/')}/{name}"}
+                for name in requested_artifacts
+            ],
+            "remote_archive_strategy": "mktemp_cleanup",
+            "remote_archive_template": archive_template,
+            "would_cleanup_remote_archive": True,
+            "would_write_workdir_archive": False,
+            "list_command_preview": None,
+            "pack_command_preview": "bash -lc " + quote_linux(pack_command_preview),
+        }
     list_command = "\n".join(
         [
             "set -e",
@@ -6773,23 +6807,49 @@ def remote_collect_vasp_artifacts(arguments: JsonDict) -> JsonDict:
             "list_result": list_result,
         }
     remote_paths = " ".join(quote_linux(name) for name in existing_remote_artifacts)
-    pack_result = remote_pack(
-        {
-            "target": arguments.get("target"),
-            "archive_path": f"{remote_workdir.rstrip('/')}/chem_compute_artifacts.tgz",
-            "paths": existing_remote_artifacts,
-            "workdir": remote_workdir,
-            "timeout_seconds": arguments.get("timeout_seconds") or 600,
-        }
+    pack_command = "\n".join(
+        [
+            "set -e",
+            f"archive=$(mktemp {quote_linux(archive_template)})",
+            f"cd {quote_linux(remote_workdir)}",
+            f'tar -czf "$archive" {remote_paths}',
+            'printf "%s\\n" "$archive"',
+        ]
     )
-    get_result = remote_transfer_get(
-        {
-            "target": arguments.get("target"),
-            "remote_path": f"{remote_workdir.rstrip('/')}/chem_compute_artifacts.tgz",
-            "local_path": str(archive),
-            "method": "scp",
-            "timeout_seconds": arguments.get("timeout_seconds") or 600,
-        }
+    pack_result = run_remote_process(
+        target=optional_string(arguments.get("target")),
+        remote_command="bash -lc " + quote_linux(pack_command),
+        timeout_seconds=int(arguments.get("timeout_seconds") or 600),
+        expected_outputs=[],
+        tool_id="remote-pack-vasp-artifacts",
+        side_effect_level="P4_remote_file_write",
+    )
+    remote_archive_path = str(pack_result.get("stdout") or "").strip().splitlines()[-1:]
+    remote_archive = remote_archive_path[0] if remote_archive_path else ""
+    get_result = (
+        remote_transfer_get(
+            {
+                "target": arguments.get("target"),
+                "remote_path": remote_archive,
+                "local_path": str(archive),
+                "method": "scp",
+                "timeout_seconds": arguments.get("timeout_seconds") or 600,
+            }
+        )
+        if remote_archive
+        else {"status": "failed", "failure_class": "remote_archive_missing"}
+    )
+    cleanup_result = (
+        run_remote_process(
+            target=optional_string(arguments.get("target")),
+            remote_command="bash -lc " + quote_linux(f"rm -f {quote_linux(remote_archive)}"),
+            timeout_seconds=int(arguments.get("timeout_seconds") or 120),
+            expected_outputs=[],
+            tool_id="remote-cleanup-vasp-artifact-archive",
+            side_effect_level="P4_remote_file_write",
+        )
+        if remote_archive
+        else {"status": "skipped", "reason": "remote_archive_missing"}
     )
     artifacts = []
     if archive.exists():
@@ -6811,7 +6871,10 @@ def remote_collect_vasp_artifacts(arguments: JsonDict) -> JsonDict:
         "list_result": list_result,
         "pack_result": pack_result,
         "get_result": get_result,
+        "cleanup_result": cleanup_result,
         "remote_paths": remote_paths,
+        "remote_archive_path": remote_archive,
+        "remote_archive_strategy": "mktemp_cleanup",
         "archive_path": str(archive),
         "artifacts": artifacts,
     }

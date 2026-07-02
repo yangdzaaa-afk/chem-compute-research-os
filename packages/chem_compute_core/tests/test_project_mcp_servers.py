@@ -6609,6 +6609,35 @@ def test_vasp_acceptance_check_remote_snapshot_uses_remote_backend(
         process.kill()
 
 
+def test_vasp_acceptance_check_auto_remote_for_posix_workdir(
+    monkeypatch: Any,
+) -> None:
+    tools_mcp = str(ROOT / "tools" / "mcp")
+    if tools_mcp not in sys.path:
+        sys.path.insert(0, tools_mcp)
+    vasp_module = importlib.import_module("servers.vasp")
+    calls: list[dict[str, Any]] = []
+
+    def fake_snapshot_remote_single_vasp_workdir(**kwargs: Any) -> dict[str, Any]:
+        calls.append(dict(kwargs))
+        return {"status": "failed", "files": [], "execution": {"status": "fixture"}}
+
+    monkeypatch.setattr(
+        vasp_module,
+        "snapshot_remote_single_vasp_workdir",
+        fake_snapshot_remote_single_vasp_workdir,
+    )
+
+    payload = vasp_module.vasp_acceptance_check({"workdir": "/home/gengzi/yzw/vasp/projects/task"})
+
+    assert calls
+    assert calls[0]["source_workdir"] == "/home/gengzi/yzw/vasp/projects/task"
+    assert calls[0]["target"] == "yzw-cluster"
+    assert payload["backend"] == "remote"
+    assert payload["workdir"] == "/home/gengzi/yzw/vasp/projects/task"
+    assert payload["failure_class"] == "remote_snapshot_failed"
+
+
 def test_vasp_acceptance_check_rejects_stderr_and_nelm(tmp_path: Path) -> None:
     write_minimal_vasp_input_set(tmp_path)
     (tmp_path / "OSZICAR").write_text(" RMM: 1 -1.0E+00\n", encoding="utf-8")
@@ -8702,6 +8731,35 @@ def test_remote_cluster_and_transfer_required_tools_run_locally(tmp_path: Path) 
         )
         assert tailed["status"] == "ok"
         assert tailed["lines"] == ["job done"]
+    finally:
+        process.kill()
+
+    process = start_mcp_server("remote-cluster")
+    try:
+        initialize_mcp(process)
+        dry_run = call_mcp_tool(
+            process,
+            "remote_collect_vasp_artifacts",
+            {
+                "backend": "remote",
+                "target": "default",
+                "remote_workdir": "/home/gengzi/yzw/vasp/projects/task",
+                "local_dir": str(collect_dir),
+                "artifact_names": ["OUTCAR", "OSZICAR"],
+                "dry_run": True,
+            },
+            1,
+        )
+        assert dry_run["status"] == "dry_run"
+        assert dry_run["remote_archive_strategy"] == "mktemp_cleanup"
+        assert dry_run["would_cleanup_remote_archive"] is True
+        assert dry_run["would_write_workdir_archive"] is False
+        assert dry_run["remote_archive_template"].startswith("/tmp/")
+        assert (
+            "/home/gengzi/yzw/vasp/projects/task/chem_compute_artifacts.tgz"
+            not in dry_run["pack_command_preview"]
+        )
+        assert "list_result" not in dry_run
     finally:
         process.kill()
 

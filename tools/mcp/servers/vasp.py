@@ -5225,7 +5225,7 @@ def vasp_diagnose_convergence(arguments: JsonDict) -> JsonDict:
 
 
 def vasp_acceptance_check(arguments: JsonDict) -> JsonDict:
-    if is_remote_backend(arguments.get("backend")):
+    if is_remote_backend(resolve_vasp_backend(arguments)):
         target = normalize_remote_target(optional_string(arguments.get("target")))
         source_workdir = str(arguments["workdir"])
         snapshot = snapshot_remote_single_vasp_workdir(

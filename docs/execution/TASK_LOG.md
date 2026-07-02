@@ -969,3 +969,12 @@
 - Scope boundary: no real remote artifact collection, SSH mutation, Slurm submit/cancel, or artifact promotion was performed. Validation used local fixtures and router visibility checks only.
 - Validation: focused three-test RED/GREEN matrix passed; adjacent MCP selector passed with 12 tests; Ruff and compileall passed.
 - Process delta: slow point: smoke-only tool discovery found router exposure gaps that unit lists did not previously assert; repeated work: VASP remote compatibility entries should be tested in both domain and remote-cluster surfaces; reusable automation: second-wave expected tool test now includes the VASP collector under remote-cluster; proposed rule/script change: add compatibility aliases to router visibility tests whenever a tool is intended for agent safety-chain use; apply now: yes.
+
+## TASK-0067 VASP remote acceptance auto-detect and artifact cleanup hardening
+
+- Status: completed
+- Operator: assistant
+- Summary: Hardened the residual VASP remote path and artifact collection gaps by making `vasp_acceptance_check` reuse shared backend resolution, so POSIX `/home/...` workdirs auto-enter the remote snapshot path even when `backend` is omitted, and by changing `remote_collect_vasp_artifacts` to create a remote `mktemp` archive outside the calculation workdir and clean it after transfer.
+- Scope boundary: no real remote artifact collection, SSH mutation, scheduler submit/cancel, artifact promotion, StateCenter write, or scientific acceptance was performed. Validation used local MCP fixtures, dry-run command construction, and router process tests.
+- Validation: focused auto-remote acceptance and VASP collect dry-run tests passed with 2 tests; adjacent VASP/router selector passed with 13 tests; Ruff, compileall, and diff whitespace check passed.
+- Process delta: slow point: prior smoke tested explicit `backend=remote` but not POSIX-path inference; repeated work: remote artifact helpers need dry-run assertions for where temporary files are written; reusable automation: VASP collector dry-run now asserts no fixed `chem_compute_artifacts.tgz` path under workdir; proposed rule/script change: every remote collector that archives files should expose a dry-run archive-location contract; apply now: yes.
