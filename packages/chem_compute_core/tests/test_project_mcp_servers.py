@@ -164,6 +164,14 @@ def test_compute_router_exposes_generic_campaign_tools() -> None:
     assert "chem_compute_campaign_validate_ledger" in names
     assert "chem_compute_campaign_evaluate_resource_policy" in names
     assert "chem_compute_campaign_idempotency_check" in names
+    assert "chem_compute_campaign_discover_artifacts" in names
+    assert "chem_compute_campaign_plan_followups" in names
+    assert "chem_compute_campaign_record_recovery_lineage" in names
+    assert "chem_compute_campaign_plan_dag" in names
+    assert "chem_compute_campaign_evaluate_triggers" in names
+    assert "chem_compute_campaign_evidence_matrix" in names
+    assert "chem_compute_campaign_hash_manifest" in names
+    assert "chem_compute_side_effect_policy" in names
 
 
 def test_compute_campaign_validate_ledger_finds_ready_and_blocked_tasks() -> None:
@@ -306,6 +314,130 @@ def test_compute_campaign_idempotency_check_detects_existing_active_job() -> Non
     assert payload["status"] == "existing_active_job"
     assert payload["can_submit"] is False
     assert payload["existing_job"]["job_id"] == "41002"
+
+
+def test_compute_campaign_artifact_followup_recovery_and_evidence_tools(
+    tmp_path: Path,
+) -> None:
+    workdir = tmp_path / "task"
+    workdir.mkdir()
+    log = workdir / "task.log"
+    chk = workdir / "task.chk"
+    log.write_text(
+        "Step number 1\n Error termination via Lnk1e in l9999.exe\n"
+        "Normal termination of Gaussian 16\n",
+        encoding="utf-8",
+    )
+    chk.write_bytes(b"chk")
+    process = start_mcp_server("compute")
+    try:
+        initialize_mcp(process)
+        artifacts = call_mcp_tool(
+            process,
+            "chem_compute_campaign_discover_artifacts",
+            {"workdir": str(workdir), "engine": "gaussian"},
+            1,
+        )
+        followups = call_mcp_tool(
+            process,
+            "chem_compute_campaign_plan_followups",
+            {
+                "task": {
+                    "task_id": "ts1",
+                    "task_family": "ts",
+                    "engine": "gaussian",
+                    "gate": {"status": "PASS"},
+                }
+            },
+            2,
+        )
+        lineage = call_mcp_tool(
+            process,
+            "chem_compute_campaign_record_recovery_lineage",
+            {
+                "parent_task": {"task_id": "irc1", "route": "# irc"},
+                "recovery_task": {"task_id": "irc1_recovery", "route": "# irc"},
+                "failure_class": "irc_stepsize",
+                "changed_parameters": {"StepSize": 5},
+            },
+            3,
+        )
+        evidence = call_mcp_tool(
+            process,
+            "chem_compute_campaign_evidence_matrix",
+            {
+                "tasks": [
+                    {
+                        "task_id": "ts1",
+                        "claim": "TS validated",
+                        "gate": {"status": "PASS_WITH_CAVEAT", "warnings": ["irc_required"]},
+                        "evidence": [{"kind": "log", "path": str(log)}],
+                    }
+                ]
+            },
+            4,
+        )
+        hashes = call_mcp_tool(
+            process,
+            "chem_compute_campaign_hash_manifest",
+            {"paths": [str(log), str(chk)], "source_root": str(workdir)},
+            5,
+        )
+    finally:
+        process.kill()
+
+    assert artifacts["status"] == "ok"
+    assert artifacts["artifacts"]["log"]["path"].endswith("task.log")
+    assert artifacts["artifacts"]["chk"]["confidence"] == "high"
+    assert followups["gate_status"] == "PASS_WITH_CAVEAT"
+    assert {item["type"] for item in followups["required_followups"]} == {"irc", "endpoint"}
+    assert lineage["status"] == "ok"
+    assert lineage["scientific_system_changed"] is False
+    assert evidence["rows"][0]["gate_status"] == "PASS_WITH_CAVEAT"
+    assert hashes["files"][0]["sha256"]
+    assert hashes["files"][0]["relative_path"] == "task.log"
+
+
+def test_compute_campaign_dag_triggers_and_side_effect_policy() -> None:
+    process = start_mcp_server("compute")
+    try:
+        initialize_mcp(process)
+        dag = call_mcp_tool(
+            process,
+            "chem_compute_campaign_plan_dag",
+            {
+                "tasks": [
+                    {"task_id": "scan", "state": "COMPLETED", "gate": {"status": "PASS"}},
+                    {"task_id": "ts", "deps": ["scan"], "state": "STAGED"},
+                    {"task_id": "irc", "deps": ["ts"], "state": "STAGED"},
+                ]
+            },
+            1,
+        )
+        triggers = call_mcp_tool(
+            process,
+            "chem_compute_campaign_evaluate_triggers",
+            {
+                "metrics": {"barrier_ev": 0.82, "model_conflict": True},
+                "triggers": [
+                    {"name": "high_barrier", "metric": "barrier_ev", "op": ">=", "threshold": 0.8},
+                    {"name": "model_conflict", "metric": "model_conflict", "op": "==", "value": True},
+                ],
+            },
+            2,
+        )
+        policy = call_mcp_tool(process, "chem_compute_side_effect_policy", {}, 3)
+    finally:
+        process.kill()
+
+    assert dag["ready_task_ids"] == ["ts"]
+    assert dag["blocked_task_ids"] == ["irc"]
+    assert {trigger["name"] for trigger in triggers["triggered"]} == {
+        "high_barrier",
+        "model_conflict",
+    }
+    assert policy["levels"]["P0_readonly"]["writes"] is False
+    assert policy["levels"]["P5_remote_scheduler_write"]["requires_authorization"] is True
 
 
 def test_local_codex_mcp_installer_router_profile_preserves_all_wrappers(

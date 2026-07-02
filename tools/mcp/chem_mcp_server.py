@@ -308,6 +308,73 @@ def compute_router_tools() -> list[ToolSpec]:
             ),
             handler=chem_compute_campaign_idempotency_check,
         ),
+        ToolSpec(
+            name="chem_compute_campaign_discover_artifacts",
+            description="Discover common local campaign artifacts from a task workdir with confidence labels.",
+            input_schema=object_schema(
+                {"workdir": {"type": "string"}, "engine": {"type": "string"}},
+                required=["workdir"],
+            ),
+            handler=chem_compute_campaign_discover_artifacts,
+        ),
+        ToolSpec(
+            name="chem_compute_campaign_plan_followups",
+            description="Normalize gate status and produce task-family-aware required follow-up actions.",
+            input_schema=object_schema({"task": {"type": "object"}}, required=["task"]),
+            handler=chem_compute_campaign_plan_followups,
+        ),
+        ToolSpec(
+            name="chem_compute_campaign_record_recovery_lineage",
+            description="Record a generic recovery lineage entry and whether the scientific system changed.",
+            input_schema=object_schema(
+                {
+                    "parent_task": {"type": "object"},
+                    "recovery_task": {"type": "object"},
+                    "failure_class": {"type": "string"},
+                    "changed_parameters": {"type": "object"},
+                },
+                required=["parent_task", "recovery_task"],
+            ),
+            handler=chem_compute_campaign_record_recovery_lineage,
+        ),
+        ToolSpec(
+            name="chem_compute_campaign_plan_dag",
+            description="Classify ready, blocked, active, and closed tasks from an engine-neutral DAG.",
+            input_schema=object_schema({"tasks": {"type": "array", "items": {"type": "object"}}}),
+            handler=chem_compute_campaign_plan_dag,
+        ),
+        ToolSpec(
+            name="chem_compute_campaign_evaluate_triggers",
+            description="Evaluate generic metric triggers for conditional campaign expansion or closure.",
+            input_schema=object_schema(
+                {"metrics": {"type": "object"}, "triggers": {"type": "array", "items": {"type": "object"}}}
+            ),
+            handler=chem_compute_campaign_evaluate_triggers,
+        ),
+        ToolSpec(
+            name="chem_compute_campaign_evidence_matrix",
+            description="Build a conclusion/evidence matrix from task gates and evidence records.",
+            input_schema=object_schema({"tasks": {"type": "array", "items": {"type": "object"}}}),
+            handler=chem_compute_campaign_evidence_matrix,
+        ),
+        ToolSpec(
+            name="chem_compute_campaign_hash_manifest",
+            description="Write-free SHA-256 transfer/hash manifest for local campaign artifact paths.",
+            input_schema=object_schema(
+                {
+                    "paths": {"type": "array", "items": {"type": "string"}},
+                    "source_root": {"type": "string"},
+                },
+                required=["paths"],
+            ),
+            handler=chem_compute_campaign_hash_manifest,
+        ),
+        ToolSpec(
+            name="chem_compute_side_effect_policy",
+            description="Return the shared side-effect level contract used by Chem Compute MCP tools.",
+            input_schema=object_schema({}),
+            handler=chem_compute_side_effect_policy,
+        ),
     ]
 
 
@@ -617,6 +684,266 @@ def campaign_job_matches_task(job: JsonDict, task: JsonDict) -> bool:
             return True
     job_name = optional_string(task.get("job_name")) or optional_string(task.get("task_id"))
     return bool(job_name and optional_string(job.get("name")) == job_name)
+
+
+def chem_compute_campaign_discover_artifacts(arguments: JsonDict) -> JsonDict:
+    workdir = Path(str(arguments["workdir"])).resolve()
+    engine = str(arguments.get("engine") or "").lower()
+    artifact_patterns = {
+        "log": ["*.log", "*.out"],
+        "stderr": ["*.err"],
+        "chk": ["*.chk"],
+        "fchk": ["*.fchk"],
+        "input": ["*.gjf", "*.com", "INCAR", "POSCAR"],
+        "outcar": ["OUTCAR"],
+        "oszicar": ["OSZICAR"],
+        "contcar": ["CONTCAR"],
+    }
+    artifacts: JsonDict = {}
+    for role, patterns in artifact_patterns.items():
+        candidates: list[Path] = []
+        for pattern in patterns:
+            candidates.extend(path for path in workdir.glob(pattern) if path.is_file())
+        if not candidates:
+            continue
+        chosen = max(candidates, key=lambda path: path.stat().st_mtime)
+        artifacts[role] = {
+            "path": str(chosen),
+            "size": chosen.stat().st_size,
+            "confidence": artifact_confidence(role=role, engine=engine, path=chosen),
+            "candidates": [str(path) for path in sorted(candidates)],
+        }
+    return {
+        "status": "ok" if workdir.exists() else "BLOCK",
+        "workdir": str(workdir),
+        "engine": engine or None,
+        "artifacts": artifacts,
+        "missing_core_roles": missing_core_artifact_roles(engine, artifacts),
+        "can_promote_to_success": False,
+    }
+
+
+def artifact_confidence(*, role: str, engine: str, path: Path) -> str:
+    if role in {"chk", "outcar", "oszicar", "contcar"}:
+        return "high"
+    if engine == "gaussian" and path.suffix.lower() in {".log", ".chk", ".gjf", ".com"}:
+        return "high"
+    if engine == "vasp" and path.name in {"OUTCAR", "OSZICAR", "CONTCAR", "INCAR", "POSCAR"}:
+        return "high"
+    return "medium"
+
+
+def missing_core_artifact_roles(engine: str, artifacts: JsonDict) -> list[str]:
+    if engine == "gaussian":
+        required = ["log"]
+    elif engine == "vasp":
+        required = ["outcar", "oszicar"]
+    else:
+        required = []
+    return [role for role in required if role not in artifacts]
+
+
+def chem_compute_campaign_plan_followups(arguments: JsonDict) -> JsonDict:
+    task = dict(arguments.get("task") or {})
+    family = str(task.get("task_family") or task.get("family") or "").lower()
+    gate = dict(task.get("gate") or {})
+    status = str(gate.get("status") or task.get("gate_status") or "PENDING").upper()
+    followups: list[JsonDict] = []
+    caveats: list[str] = []
+    if status == "PASS" and family in {"ts", "transition_state"}:
+        status = "PASS_WITH_CAVEAT"
+        caveats.append("ts_requires_irc_and_endpoint_followup")
+        followups.extend(
+            [
+                {"type": "irc", "reason": "confirm_transition_state_connectivity"},
+                {"type": "endpoint", "reason": "verify_irc_endpoints"},
+            ]
+        )
+    if status == "PASS" and family in {"open_shell", "radical", "bs_singlet"}:
+        status = "PASS_WITH_CAVEAT"
+        caveats.append("open_shell_requires_stability_followup")
+        followups.append({"type": "stability", "reason": "verify_wavefunction_stability"})
+    if status == "PASS" and family == "scan":
+        caveats.append("scan_requires_point_gate_review")
+    return {
+        "status": "ok",
+        "task_id": task.get("task_id"),
+        "gate_status": status,
+        "required_followups": followups,
+        "caveats": caveats,
+        "can_promote_to_success": False,
+    }
+
+
+def chem_compute_campaign_record_recovery_lineage(arguments: JsonDict) -> JsonDict:
+    parent = dict(arguments.get("parent_task") or {})
+    recovery = dict(arguments.get("recovery_task") or {})
+    changed = dict(arguments.get("changed_parameters") or {})
+    chemistry_keys = {"charge", "multiplicity", "geometry", "coordinates", "functional", "basis"}
+    scientific_changed = any(key.lower() in chemistry_keys for key in changed)
+    return {
+        "status": "ok",
+        "parent_task_id": parent.get("task_id"),
+        "recovery_task_id": recovery.get("task_id"),
+        "failure_class": optional_string(arguments.get("failure_class")),
+        "changed_parameters": changed,
+        "scientific_system_changed": scientific_changed,
+        "lineage": {
+            "supersedes": parent.get("task_id"),
+            "recovery": recovery.get("task_id"),
+            "same_workdir": parent.get("workdir") == recovery.get("workdir"),
+        },
+        "can_promote_to_success": False,
+    }
+
+
+def chem_compute_campaign_plan_dag(arguments: JsonDict) -> JsonDict:
+    tasks = [dict(task) for task in arguments.get("tasks") or []]
+    task_by_id = {str(task.get("task_id")): task for task in tasks if task.get("task_id")}
+    terminal = {"COMPLETED", "DONE", "CLOSED"}
+    active = {"RUNNING", "PENDING", "SUBMITTED", "CONFIGURING"}
+    ready: list[str] = []
+    blocked: list[str] = []
+    active_ids: list[str] = []
+    closed: list[str] = []
+    for task in tasks:
+        task_id = str(task.get("task_id") or "")
+        state = str(task.get("state") or "").upper()
+        deps = [str(dep) for dep in task.get("deps") or []]
+        deps_satisfied = all(
+            dep in task_by_id and str(task_by_id[dep].get("state") or "").upper() in terminal
+            for dep in deps
+        )
+        if state in terminal:
+            closed.append(task_id)
+        elif state in active:
+            active_ids.append(task_id)
+        elif deps_satisfied:
+            ready.append(task_id)
+        else:
+            blocked.append(task_id)
+    return {
+        "status": "ok",
+        "ready_task_ids": ready,
+        "blocked_task_ids": blocked,
+        "active_task_ids": active_ids,
+        "closed_task_ids": closed,
+        "can_promote_to_success": False,
+    }
+
+
+def chem_compute_campaign_evaluate_triggers(arguments: JsonDict) -> JsonDict:
+    metrics = dict(arguments.get("metrics") or {})
+    triggers = [dict(trigger) for trigger in arguments.get("triggers") or []]
+    triggered: list[JsonDict] = []
+    not_triggered: list[JsonDict] = []
+    for trigger in triggers:
+        metric = str(trigger.get("metric") or "")
+        actual = metrics.get(metric)
+        ok = compare_trigger(actual, trigger)
+        row = {**trigger, "actual": actual}
+        if ok:
+            triggered.append(row)
+        else:
+            not_triggered.append(row)
+    return {
+        "status": "ok",
+        "triggered": triggered,
+        "not_triggered": not_triggered,
+        "can_promote_to_success": False,
+    }
+
+
+def compare_trigger(actual: Any, trigger: JsonDict) -> bool:
+    op = str(trigger.get("op") or "==")
+    expected = trigger.get("value", trigger.get("threshold"))
+    try:
+        if op == ">=":
+            return float(actual) >= float(expected)
+        if op == ">":
+            return float(actual) > float(expected)
+        if op == "<=":
+            return float(actual) <= float(expected)
+        if op == "<":
+            return float(actual) < float(expected)
+    except (TypeError, ValueError):
+        return False
+    return actual == expected
+
+
+def chem_compute_campaign_evidence_matrix(arguments: JsonDict) -> JsonDict:
+    rows: list[JsonDict] = []
+    for task in [dict(item) for item in arguments.get("tasks") or []]:
+        gate = dict(task.get("gate") or {})
+        rows.append(
+            {
+                "task_id": task.get("task_id"),
+                "claim": task.get("claim") or task.get("conclusion"),
+                "gate_status": gate.get("status") or task.get("gate_status"),
+                "warnings": gate.get("warnings") or [],
+                "evidence": task.get("evidence") or [],
+            }
+        )
+    return {"status": "ok", "rows": rows, "can_promote_to_success": False}
+
+
+def chem_compute_campaign_hash_manifest(arguments: JsonDict) -> JsonDict:
+    source_root = Path(str(arguments.get("source_root") or ".")).resolve()
+    files: list[JsonDict] = []
+    for raw_path in arguments.get("paths") or []:
+        path = Path(str(raw_path)).resolve()
+        if not path.is_file():
+            files.append({"path": str(path), "status": "missing"})
+            continue
+        files.append(
+            {
+                "path": str(path),
+                "relative_path": relative_path_or_name(path, source_root),
+                "size": path.stat().st_size,
+                "sha256": sha256_file(path),
+                "status": "ok",
+            }
+        )
+    return {
+        "status": "ok" if all(item["status"] == "ok" for item in files) else "partial_ok",
+        "source_root": str(source_root),
+        "files": files,
+        "can_promote_to_success": False,
+    }
+
+
+def relative_path_or_name(path: Path, root: Path) -> str:
+    try:
+        return path.relative_to(root).as_posix()
+    except ValueError:
+        return path.name
+
+
+def sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def chem_compute_side_effect_policy(_arguments: JsonDict) -> JsonDict:
+    return {
+        "status": "ok",
+        "levels": {
+            "P0_readonly": {"writes": False, "remote": False, "requires_authorization": False},
+            "P2_local_file_write": {"writes": True, "remote": False, "requires_authorization": False},
+            "P3_remote_read": {"writes": False, "remote": True, "requires_authorization": False},
+            "P4_remote_file_write": {"writes": True, "remote": True, "requires_authorization": True},
+            "P5_remote_scheduler_write": {
+                "writes": True,
+                "remote": True,
+                "requires_authorization": True,
+            },
+            "P6_destructive": {"writes": True, "remote": True, "requires_authorization": True},
+        },
+        "can_promote_to_success": False,
+    }
 
 
 def load_server_module_tools(server: str) -> list[ToolSpec]:

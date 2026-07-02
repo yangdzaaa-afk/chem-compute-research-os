@@ -933,3 +933,12 @@
 - Scope boundary: this is generic MCP infrastructure only; no Ni/Zn, A/B/C, or project-specific rule was hardcoded. P1/P2 DAG, follow-up generation, and evidence-matrix automation remain larger follow-up capability slices.
 - Validation: P0 focused selector passed with 7 tests; adjacent regression selector passed with 32 tests; compileall passed; router installer synced config; installed-runtime smoke exposed the new campaign tools and resolved `server="remote"` to `remote-cluster`.
 - Process delta: slow point: broad campaign requests mix P0 safety contracts with larger DAG/recovery/evidence orchestration; repeated work: each MCP foundation repair needs router cold-start smoke; reusable automation: keep expanding focused router smoke only when new router APIs are added; proposed rule/script change: no separate process change required; apply now: no.
+
+## TASK-0067 generic campaign P1/P2 orchestration helpers
+
+- Status: completed
+- Operator: assistant
+- Summary: Added generic router-level helpers for artifact discovery, task-family-aware follow-up planning, recovery lineage records, DAG ready/blocked classification, conditional trigger evaluation, evidence matrix construction, write-free SHA-256 hash manifests, and shared side-effect policy. These are engine-neutral and operate on ledger/task/evidence structures rather than project names.
+- Scope boundary: tools provide deterministic planning/normalization primitives for agents and campaign code; they do not submit jobs, mutate remote files, or implement project-specific scientific decisions.
+- Validation: new P1/P2 selector passed with 3 tests; adjacent router/campaign regression selector passed with 34 tests; compileall passed; router installer synced runtime/config; installed-runtime smoke confirmed new tools are visible.
+- Process delta: slow point: full campaign orchestration spans multiple future capability slices; repeated work: router smoke continues to be the lowest-cost proof for MCP discoverability; reusable automation: no new process automation needed beyond focused tests; proposed rule/script change: none; apply now: no.
