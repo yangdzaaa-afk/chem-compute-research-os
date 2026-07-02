@@ -95,11 +95,11 @@ def test_compute_router_mcp_lists_and_calls_all_domain_servers() -> None:
             {"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}},
         )
         names = {tool["name"] for tool in listed["result"]["tools"]}
-        assert names == {
+        assert {
             "chem_compute_list_servers",
             "chem_compute_list_tools",
             "chem_compute_call_tool",
-        }
+        }.issubset(names)
 
         servers = call_mcp_tool(process, "chem_compute_list_servers", {}, 2)
         assert "remote-cluster" in servers["servers"]
@@ -114,14 +114,24 @@ def test_compute_router_mcp_lists_and_calls_all_domain_servers() -> None:
             3,
         )
         assert "remote_slurm_queue" in {tool["name"] for tool in remote_tools["tools"]}
+        remote_alias_tools = call_mcp_tool(
+            process,
+            "chem_compute_list_tools",
+            {"server": "remote"},
+            31,
+        )
+        assert remote_alias_tools["server"] == "remote-cluster"
+        assert remote_alias_tools["server_alias_used"] == "remote"
 
         remote_targets = call_mcp_tool(
             process,
             "chem_compute_call_tool",
-            {"server": "remote-cluster", "tool": "remote_targets", "arguments": {}},
+            {"server": "remote", "tool": "remote_targets", "arguments": {}},
             4,
         )
         assert remote_targets["status"] == "ok"
+        assert remote_targets["server"] == "remote-cluster"
+        assert remote_targets["server_alias_used"] == "remote"
         assert remote_targets["result"]["default_target"] == "yzw-cluster"
 
         vasp_profile = call_mcp_tool(
@@ -135,6 +145,167 @@ def test_compute_router_mcp_lists_and_calls_all_domain_servers() -> None:
         assert vasp_profile["result"]["remote"]["target"] == "yzw-cluster"
     finally:
         process.kill()
+
+
+def test_compute_router_exposes_generic_campaign_tools() -> None:
+    process = start_mcp_server("compute")
+    try:
+        initialize_mcp(process)
+        names = {
+            tool["name"]
+            for tool in mcp_request(
+                process,
+                {"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}},
+            )["result"]["tools"]
+        }
+    finally:
+        process.kill()
+
+    assert "chem_compute_campaign_validate_ledger" in names
+    assert "chem_compute_campaign_evaluate_resource_policy" in names
+    assert "chem_compute_campaign_idempotency_check" in names
+
+
+def test_compute_campaign_validate_ledger_finds_ready_and_blocked_tasks() -> None:
+    process = start_mcp_server("compute")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "chem_compute_campaign_validate_ledger",
+            {
+                "ledger": {
+                    "campaign_id": "generic-campaign",
+                    "tasks": [
+                        {
+                            "task_id": "parent",
+                            "engine": "gaussian",
+                            "workdir": "/remote/parent",
+                            "job_id": "41001",
+                            "state": "COMPLETED",
+                            "gate": {"status": "PASS"},
+                            "evidence": [{"kind": "log", "path": "/remote/parent/a.log"}],
+                        },
+                        {
+                            "task_id": "child",
+                            "engine": "vasp",
+                            "deps": ["parent"],
+                            "workdir": "/remote/child",
+                            "state": "STAGED",
+                            "gate": {"status": "PENDING"},
+                        },
+                        {
+                            "task_id": "blocked",
+                            "engine": "gaussian",
+                            "deps": ["missing"],
+                            "workdir": "/remote/blocked",
+                            "state": "STAGED",
+                        },
+                    ],
+                }
+            },
+            1,
+        )
+    finally:
+        process.kill()
+
+    assert payload["status"] == "ok"
+    assert payload["ready_task_ids"] == ["child"]
+    assert payload["blocked_tasks"][0]["task_id"] == "blocked"
+    assert payload["blocked_tasks"][0]["missing_deps"] == ["missing"]
+    assert payload["schema"]["required_task_fields"] == [
+        "task_id",
+        "engine",
+        "workdir",
+        "state",
+    ]
+
+
+def test_compute_campaign_resource_policy_evaluator_explains_rejections() -> None:
+    process = start_mcp_server("compute")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "chem_compute_campaign_evaluate_resource_policy",
+            {
+                "nodes": [
+                    {
+                        "node": "cn2",
+                        "state": "idle",
+                        "node_class": 52,
+                        "eligible_partitions": ["52cores2"],
+                        "eligible_for_full_node_submit": True,
+                    },
+                    {
+                        "node": "cn5",
+                        "state": "alloc",
+                        "node_class": 64,
+                        "eligible_partitions": ["64cores"],
+                        "eligible_for_full_node_submit": False,
+                    },
+                    {
+                        "node": "cn10",
+                        "state": "idle",
+                        "node_class": 104,
+                        "eligible_partitions": ["104cores"],
+                        "eligible_for_full_node_submit": True,
+                    },
+                ],
+                "active_jobs": [
+                    {"job_id": "40655", "name": "parent_dual_relax", "state": "RUNNING", "reason": "cn10"}
+                ],
+                "policy": {
+                    "allowed_node_classes": [52, 104],
+                    "only_idle_nodes": True,
+                    "avoid_nodes_with_running_jobs": True,
+                    "avoid_job_name_regex": "vasp|relax",
+                },
+            },
+            1,
+        )
+    finally:
+        process.kill()
+
+    assert payload["status"] == "ok"
+    assert [node["node"] for node in payload["eligible_nodes"]] == ["cn2"]
+    rejected = {node["node"]: node["reasons"] for node in payload["rejected_nodes"]}
+    assert "node_has_avoided_running_job" in rejected["cn10"]
+    assert "node_class_not_allowed" in rejected["cn5"]
+
+
+def test_compute_campaign_idempotency_check_detects_existing_active_job() -> None:
+    process = start_mcp_server("compute")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "chem_compute_campaign_idempotency_check",
+            {
+                "task": {
+                    "task_id": "task-a",
+                    "workdir": "/remote/task-a",
+                    "input_hash": "abc123",
+                    "job_name": "task-a",
+                },
+                "active_jobs": [
+                    {
+                        "job_id": "41002",
+                        "name": "task-a",
+                        "state": "RUNNING",
+                        "workdir": "/remote/task-a",
+                        "input_hash": "abc123",
+                    }
+                ],
+            },
+            1,
+        )
+    finally:
+        process.kill()
+
+    assert payload["status"] == "existing_active_job"
+    assert payload["can_submit"] is False
+    assert payload["existing_job"]["job_id"] == "41002"
 
 
 def test_local_codex_mcp_installer_router_profile_preserves_all_wrappers(
@@ -7977,6 +8148,10 @@ def test_remote_job_detail_falls_back_to_sacct_and_allows_partial_success() -> N
         remote_cluster.remote_text_or_fixture = original
 
     assert payload["status"] == "partial_ok"
+    assert payload["found_job_ids"] == ["40761", "40764"]
+    assert payload["missing_job_ids"] == []
+    assert payload["failed_by_job"]["40761"]["primary"]["status"] == "failed"
+    assert payload["failed_by_job"]["40761"]["fallback"]["status"] == "completed"
     assert any("sacct" in command for command in commands)
     assert not any("SubmitLine" in command for command in commands)
     assert {job["JobId"] for job in payload["jobs"]} == {"40761", "40764"}
@@ -7986,6 +8161,38 @@ def test_remote_job_detail_falls_back_to_sacct_and_allows_partial_success() -> N
     running = next(job for job in payload["jobs"] if job["JobId"] == "40764")
     assert running["stdout_path"] == "/remote/run/slurm.out"
     assert running["stderr_path"] == "/remote/run/slurm.err"
+
+
+def test_remote_job_detail_reports_missing_jobs_without_batch_failure() -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    from servers import remote_cluster
+
+    def fake_remote_text_or_fixture(
+        arguments: dict[str, Any],
+        remote_command: str,
+        *,
+        tool_id: str,
+        side_effect_level: str,
+        preserve_stdout: bool = False,
+    ) -> tuple[str, dict[str, Any]]:
+        del arguments, remote_command, side_effect_level, preserve_stdout
+        return ("", {"status": "failed", "tool_id": tool_id, "stderr": "Invalid job id"})
+
+    original = remote_cluster.remote_text_or_fixture
+    remote_cluster.remote_text_or_fixture = fake_remote_text_or_fixture
+    try:
+        payload = remote_cluster.remote_job_detail(
+            {"target": "default", "job_ids": ["40948", "40955"], "include_sacct": False}
+        )
+    finally:
+        remote_cluster.remote_text_or_fixture = original
+
+    assert payload["status"] == "partial_ok"
+    assert payload["jobs"] == []
+    assert payload["found_job_ids"] == []
+    assert payload["missing_job_ids"] == ["40948", "40955"]
+    assert set(payload["failed_by_job"]) == {"40948", "40955"}
+    assert payload["execution"]["status"] == "partial_ok"
 
 
 def test_remote_vasp_progress_parser_treats_tail_as_opaque_text() -> None:

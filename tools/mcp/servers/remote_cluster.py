@@ -180,6 +180,7 @@ def remote_job_detail(arguments: JsonDict) -> JsonDict:
         raise ValueError("job_ids cannot be empty")
     executions: list[JsonDict] = []
     jobs: list[JsonDict] = []
+    failed_by_job: dict[str, JsonDict] = {}
     fallback_used = False
     for job_id in job_ids:
         command = quote_linux_args(["scontrol", "show", "job", job_id, "-o"])
@@ -190,6 +191,7 @@ def remote_job_detail(arguments: JsonDict) -> JsonDict:
             side_effect_level="P3_remote_probe",
         )
         executions.append(execution)
+        failed_by_job.setdefault(job_id, {})["primary"] = execution
         parsed_jobs = parse_scontrol_jobs(stdout)
         if execution.get("status") in {"fixture", "completed"} and parsed_jobs:
             jobs.extend(enrich_job_detail_paths(parsed_jobs))
@@ -212,17 +214,18 @@ def remote_job_detail(arguments: JsonDict) -> JsonDict:
                 side_effect_level="P3_remote_probe",
             )
             executions.append(sacct_execution)
+            failed_by_job.setdefault(job_id, {})["fallback"] = sacct_execution
             sacct_jobs = parse_sacct_jobs(sacct_stdout)
             if sacct_jobs:
                 fallback_used = True
                 jobs.extend(enrich_job_detail_paths(sacct_jobs))
     ok = all(execution.get("status") in {"fixture", "completed"} for execution in executions)
-    all_requested_found = {str(job.get("JobId") or job.get("JobID")) for job in jobs} >= set(
-        job_ids
-    )
+    found_job_ids = sorted({str(job.get("JobId") or job.get("JobID")) for job in jobs})
+    missing_job_ids = [job_id for job_id in job_ids if job_id not in set(found_job_ids)]
+    all_requested_found = not missing_job_ids
     if ok and all_requested_found and not fallback_used:
         status = "ok"
-    elif jobs and (fallback_used or not ok or not all_requested_found):
+    elif jobs or missing_job_ids:
         status = "partial_ok"
     else:
         status = "failed"
@@ -230,8 +233,11 @@ def remote_job_detail(arguments: JsonDict) -> JsonDict:
         "status": status,
         "target": normalize_remote_target(optional_string(arguments.get("target"))),
         "job_ids": job_ids,
+        "found_job_ids": found_job_ids,
+        "missing_job_ids": missing_job_ids,
+        "failed_by_job": failed_by_job,
         "jobs": jobs,
-        "execution": merge_job_detail_executions(executions),
+        "execution": merge_job_detail_executions(executions, status_override=status),
         "boundary": "parsed scheduler job detail snapshot only",
         "can_promote_to_success": False,
     }
@@ -349,11 +355,16 @@ def remote_targets(_arguments: JsonDict) -> JsonDict:
     }
 
 
-def merge_job_detail_executions(executions: list[JsonDict]) -> JsonDict:
+def merge_job_detail_executions(
+    executions: list[JsonDict], *, status_override: str | None = None
+) -> JsonDict:
     return {
-        "status": "completed"
-        if all(execution.get("status") in {"fixture", "completed"} for execution in executions)
-        else "failed",
+        "status": status_override
+        or (
+            "completed"
+            if all(execution.get("status") in {"fixture", "completed"} for execution in executions)
+            else "failed"
+        ),
         "commands": [execution.get("command_preview") for execution in executions],
         "results": executions,
     }

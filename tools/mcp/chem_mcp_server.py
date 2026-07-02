@@ -276,6 +276,38 @@ def compute_router_tools() -> list[ToolSpec]:
             ),
             handler=chem_compute_call_tool,
         ),
+        ToolSpec(
+            name="chem_compute_campaign_validate_ledger",
+            description="Validate an engine-neutral campaign task ledger and classify ready/blocked tasks.",
+            input_schema=object_schema({"ledger": {"type": "object"}}, required=["ledger"]),
+            handler=chem_compute_campaign_validate_ledger,
+        ),
+        ToolSpec(
+            name="chem_compute_campaign_evaluate_resource_policy",
+            description="Evaluate generic node/resource policy constraints against normalized node and job snapshots.",
+            input_schema=object_schema(
+                {
+                    "nodes": {"type": "array", "items": {"type": "object"}},
+                    "active_jobs": {"type": "array", "items": {"type": "object"}},
+                    "policy": {"type": "object"},
+                },
+                required=["nodes", "policy"],
+            ),
+            handler=chem_compute_campaign_evaluate_resource_policy,
+        ),
+        ToolSpec(
+            name="chem_compute_campaign_idempotency_check",
+            description="Check whether a campaign task already has an active equivalent job before submit/rehome.",
+            input_schema=object_schema(
+                {
+                    "task": {"type": "object"},
+                    "active_jobs": {"type": "array", "items": {"type": "object"}},
+                    "ledger_tasks": {"type": "array", "items": {"type": "object"}},
+                },
+                required=["task"],
+            ),
+            handler=chem_compute_campaign_idempotency_check,
+        ),
     ]
 
 
@@ -290,7 +322,38 @@ def normalize_compute_server_name(value: Any) -> str:
     if text.endswith("-mcp"):
         text = text[: -len("-mcp")]
     text = text.replace("_", "-")
-    return text
+    aliases = {
+        "remote": "remote-cluster",
+        "remote-cluster": "remote-cluster",
+        "cluster": "remote-cluster",
+        "slurm": "remote-cluster",
+        "transfer": "remote-transfer",
+        "remote-transfer": "remote-transfer",
+        "compute": "compute",
+    }
+    return aliases.get(text, text)
+
+
+def raw_compute_server_name(value: Any) -> str:
+    text = str(value or "").strip()
+    if text.startswith("chem-"):
+        text = text[len("chem-") :]
+    if text.endswith("-mcp"):
+        text = text[: -len("-mcp")]
+    return text.replace("_", "-")
+
+
+def suggest_compute_server(server: str) -> str | None:
+    if server in {"remote", "cluster", "slurm"}:
+        return "remote-cluster"
+    if server in {"gauss", "g16"}:
+        return "gaussian"
+    if server in {"xfer", "transfer"}:
+        return "remote-transfer"
+    for available in compute_domain_servers():
+        if server and (server in available or available in server):
+            return available
+    return None
 
 
 def chem_compute_list_servers(arguments: JsonDict) -> JsonDict:
@@ -310,12 +373,15 @@ def chem_compute_list_servers(arguments: JsonDict) -> JsonDict:
 
 
 def chem_compute_list_tools(arguments: JsonDict) -> JsonDict:
+    raw_server = raw_compute_server_name(arguments.get("server"))
     server = normalize_compute_server_name(arguments.get("server"))
     if server not in compute_domain_servers():
         return {
             "status": "failed",
             "failure_class": "unknown_server",
             "server": server,
+            "requested_server": raw_server,
+            "suggested_server": suggest_compute_server(raw_server),
             "available_servers": compute_domain_servers(),
         }
     include_schema = bool(arguments.get("include_schema"))
@@ -328,6 +394,7 @@ def chem_compute_list_tools(arguments: JsonDict) -> JsonDict:
     return {
         "status": "ok",
         "server": server,
+        "server_alias_used": raw_server if raw_server and raw_server != server else None,
         "tool_count": len(tools),
         "tools": tools,
         "can_promote_to_success": False,
@@ -335,6 +402,7 @@ def chem_compute_list_tools(arguments: JsonDict) -> JsonDict:
 
 
 def chem_compute_call_tool(arguments: JsonDict) -> JsonDict:
+    raw_server = raw_compute_server_name(arguments.get("server"))
     server = normalize_compute_server_name(arguments.get("server"))
     raw_tool = str(arguments.get("tool") or "").strip()
     if server not in compute_domain_servers():
@@ -342,6 +410,8 @@ def chem_compute_call_tool(arguments: JsonDict) -> JsonDict:
             "status": "failed",
             "failure_class": "unknown_server",
             "server": server,
+            "requested_server": raw_server,
+            "suggested_server": suggest_compute_server(raw_server),
             "available_servers": compute_domain_servers(),
         }
     tools = build_tools(server)
@@ -360,10 +430,193 @@ def chem_compute_call_tool(arguments: JsonDict) -> JsonDict:
     return {
         "status": "ok",
         "server": server,
+        "server_alias_used": raw_server if raw_server and raw_server != server else None,
         "tool": tool_name,
         "result": payload,
         "can_promote_to_success": False,
     }
+
+
+def chem_compute_campaign_validate_ledger(arguments: JsonDict) -> JsonDict:
+    ledger = dict(arguments.get("ledger") or {})
+    tasks = [dict(task) for task in ledger.get("tasks") or []]
+    required = ["task_id", "engine", "workdir", "state"]
+    task_by_id = {str(task.get("task_id")): task for task in tasks if task.get("task_id")}
+    findings: list[JsonDict] = []
+    ready_task_ids: list[str] = []
+    blocked_tasks: list[JsonDict] = []
+    terminal_states = {"COMPLETED", "DONE", "CLOSED"}
+    active_states = {"RUNNING", "PENDING", "SUBMITTED", "CONFIGURING"}
+    for index, task in enumerate(tasks):
+        task_id = str(task.get("task_id") or f"row-{index}")
+        missing_fields = [field for field in required if not optional_string(task.get(field))]
+        if missing_fields:
+            findings.append(
+                {
+                    "task_id": task_id,
+                    "severity": "BLOCK",
+                    "code": "missing_required_fields",
+                    "fields": missing_fields,
+                }
+            )
+        deps = [str(dep) for dep in task.get("deps") or []]
+        missing_deps = [dep for dep in deps if dep not in task_by_id]
+        incomplete_deps = [
+            dep
+            for dep in deps
+            if dep in task_by_id
+            and str(task_by_id[dep].get("state") or "").upper() not in terminal_states
+        ]
+        if missing_deps or incomplete_deps:
+            blocked_tasks.append(
+                {
+                    "task_id": task_id,
+                    "missing_deps": missing_deps,
+                    "incomplete_deps": incomplete_deps,
+                }
+            )
+            continue
+        state = str(task.get("state") or "").upper()
+        if state not in terminal_states | active_states and not missing_fields:
+            ready_task_ids.append(task_id)
+    return {
+        "status": "ok"
+        if not any(item["severity"] == "BLOCK" for item in findings)
+        else "BLOCK",
+        "campaign_id": ledger.get("campaign_id"),
+        "task_count": len(tasks),
+        "ready_task_ids": ready_task_ids,
+        "blocked_tasks": blocked_tasks,
+        "findings": findings,
+        "schema": {
+            "required_task_fields": required,
+            "optional_task_fields": [
+                "deps",
+                "job_id",
+                "job_name",
+                "input_hash",
+                "gate",
+                "evidence",
+                "artifacts",
+                "recovery",
+            ],
+            "gate_statuses": [
+                "PASS",
+                "PASS_WITH_CAVEAT",
+                "REWORKABLE_FAIL",
+                "SCIENTIFIC_BLOCK",
+                "PENDING",
+            ],
+        },
+        "can_promote_to_success": False,
+    }
+
+
+def chem_compute_campaign_evaluate_resource_policy(arguments: JsonDict) -> JsonDict:
+    nodes = [dict(node) for node in arguments.get("nodes") or []]
+    active_jobs = [dict(job) for job in arguments.get("active_jobs") or []]
+    policy = dict(arguments.get("policy") or {})
+    allowed_classes = {
+        int(value)
+        for value in policy.get("allowed_node_classes") or []
+        if str(value).strip().isdigit()
+    }
+    avoid_regex = optional_string(policy.get("avoid_job_name_regex"))
+    avoid_pattern = re.compile(avoid_regex, flags=re.I) if avoid_regex else None
+    avoided_nodes = nodes_with_matching_jobs(active_jobs, avoid_pattern)
+    eligible: list[JsonDict] = []
+    rejected: list[JsonDict] = []
+    for node in nodes:
+        reasons: list[str] = []
+        node_name = str(node.get("node") or "")
+        node_class = int(node.get("node_class") or node.get("cpus") or 0)
+        if allowed_classes and node_class not in allowed_classes:
+            reasons.append("node_class_not_allowed")
+        if policy.get("only_idle_nodes") and "idle" not in str(node.get("state") or "").lower():
+            reasons.append("node_not_idle")
+        if policy.get("require_full_node_eligible", True) and node.get(
+            "eligible_for_full_node_submit"
+        ) is False:
+            reasons.append("not_full_node_eligible")
+        if policy.get("avoid_nodes_with_running_jobs") and node_name in avoided_nodes:
+            reasons.append("node_has_avoided_running_job")
+        row = {
+            "node": node_name,
+            "node_class": node_class or None,
+            "eligible_partitions": node.get("eligible_partitions") or node.get("partitions") or [],
+            "evidence": {
+                "source_node": node,
+                "matching_jobs": avoided_nodes.get(node_name, []),
+            },
+        }
+        if reasons:
+            rejected.append({**row, "reasons": reasons})
+        else:
+            eligible.append(row)
+    return {
+        "status": "ok",
+        "eligible_nodes": eligible,
+        "rejected_nodes": rejected,
+        "policy": policy,
+        "can_promote_to_success": False,
+    }
+
+
+def nodes_with_matching_jobs(
+    jobs: list[JsonDict], pattern: re.Pattern[str] | None
+) -> dict[str, list[JsonDict]]:
+    matched: dict[str, list[JsonDict]] = {}
+    for job in jobs:
+        if str(job.get("state") or "").upper() not in {"RUNNING", "CONFIGURING"}:
+            continue
+        if pattern is not None and not pattern.search(str(job.get("name") or "")):
+            continue
+        for node in re.findall(r"[A-Za-z]+[0-9]+|master", str(job.get("reason") or "")):
+            matched.setdefault(node, []).append(job)
+    return matched
+
+
+def chem_compute_campaign_idempotency_check(arguments: JsonDict) -> JsonDict:
+    task = dict(arguments.get("task") or {})
+    active_jobs = [dict(job) for job in arguments.get("active_jobs") or []]
+    ledger_tasks = [dict(item) for item in arguments.get("ledger_tasks") or []]
+    existing = next(
+        (
+            job
+            for job in [*active_jobs, *ledger_tasks]
+            if campaign_job_matches_task(job, task)
+            and str(job.get("state") or "").upper()
+            in {"RUNNING", "PENDING", "SUBMITTED", "CONFIGURING"}
+        ),
+        None,
+    )
+    if existing:
+        return {
+            "status": "existing_active_job",
+            "can_submit": False,
+            "existing_job": existing,
+            "blocking_reasons": ["existing_active_job_same_task"],
+            "safe_replacement_required": True,
+            "can_promote_to_success": False,
+        }
+    return {
+        "status": "clear",
+        "can_submit": True,
+        "existing_job": None,
+        "blocking_reasons": [],
+        "safe_replacement_required": False,
+        "can_promote_to_success": False,
+    }
+
+
+def campaign_job_matches_task(job: JsonDict, task: JsonDict) -> bool:
+    for key in ["task_id", "workdir", "input_hash"]:
+        if optional_string(task.get(key)) and optional_string(job.get(key)) == optional_string(
+            task.get(key)
+        ):
+            return True
+    job_name = optional_string(task.get("job_name")) or optional_string(task.get("task_id"))
+    return bool(job_name and optional_string(job.get("name")) == job_name)
 
 
 def load_server_module_tools(server: str) -> list[ToolSpec]:

@@ -924,3 +924,12 @@
 - Router finding: installed/cold-start Chem Compute router lists and calls correctly, but current live Codex `tool_search` still returns no Chem Compute tools in this thread. That symptom is a stale/unloaded Codex session tool registry, not absence of router tools in the installed runtime; fresh Codex sessions or MCP reload are required for `mcp__chem_compute__chem_compute_call_tool` to reappear.
 - Validation: focused regression selector passed with 13 tests; compileall passed for touched MCP modules; installer synced 29 wrappers; installed-runtime JSON-RPC smoke exposed router tools and 40 remote-cluster tools. No real Slurm submit/cancel/rehome action was performed.
 - Process delta: slow point: live tool discovery failures are hard to distinguish from source router failures; repeated work: installed runtime smoke is now needed after MCP repairs; reusable automation: add a dedicated router reload/health-check helper if the issue repeats; proposed rule/script change: defer because Codex live tool registry is outside repo control; apply now: no.
+
+## TASK-0067 generic campaign P0 foundation
+
+- Status: completed
+- Operator: assistant
+- Summary: Added generic Chem Compute campaign foundation APIs to the compute router: stable `remote` server aliasing to `remote-cluster`, engine-neutral campaign ledger validation, resource policy evaluation with explicit node rejection reasons, and idempotency checks that return existing active jobs instead of allowing duplicate submit. Strengthened `remote_job_detail` partial semantics with `found_job_ids`, `missing_job_ids`, `failed_by_job`, and non-contradictory `execution.status=partial_ok`.
+- Scope boundary: this is generic MCP infrastructure only; no Ni/Zn, A/B/C, or project-specific rule was hardcoded. P1/P2 DAG, follow-up generation, and evidence-matrix automation remain larger follow-up capability slices.
+- Validation: P0 focused selector passed with 7 tests; adjacent regression selector passed with 32 tests; compileall passed; router installer synced config; installed-runtime smoke exposed the new campaign tools and resolved `server="remote"` to `remote-cluster`.
+- Process delta: slow point: broad campaign requests mix P0 safety contracts with larger DAG/recovery/evidence orchestration; repeated work: each MCP foundation repair needs router cold-start smoke; reusable automation: keep expanding focused router smoke only when new router APIs are added; proposed rule/script change: no separate process change required; apply now: no.
