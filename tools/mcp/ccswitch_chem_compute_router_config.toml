@@ -1,0 +1,8 @@
+[mcp_servers.chem-compute]
+type = "stdio"
+command = 'D:\SYSTEM\Desktop\chem_compute_codex_workspace\.venv\Scripts\python.exe'
+args = ['C:\Users\yangz\.codex\mcp\chem-compute-project-mcp\chem_mcp_server.py', '--server', 'compute']
+startup_timeout_sec = 120
+
+[mcp_servers.chem-compute.env]
+CHEM_COMPUTE_REPO_ROOT = 'D:\SYSTEM\Desktop\chem_compute_codex_workspace'
