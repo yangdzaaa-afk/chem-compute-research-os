@@ -303,6 +303,30 @@ def tools() -> list[ToolSpec]:
             handler=vasp_task_family_matrix,
         ),
         ToolSpec(
+            name="vasp_recommend_task_settings",
+            description="Return read-only, research-backed VASP task setting recommendations with evidence, assumptions, and review boundaries.",
+            input_schema=object_schema(
+                {
+                    "workdir": {"type": "string"},
+                    "backend": {"type": "string"},
+                    "target": {"type": "string"},
+                    "task_family": {"type": "string"},
+                    "system_type": {"type": "string"},
+                    "structure_path": {"type": "string"},
+                    "method_profile": {"type": "string"},
+                    "surface_axis": {"type": "string"},
+                    "adsorbate_indices": {"type": "array", "items": {"type": "integer"}},
+                    "slab_indices": {"type": "array", "items": {"type": "integer"}},
+                    "fixed_layer_count": {"type": "integer", "minimum": 1},
+                    "evidence_mode": {"type": "string"},
+                    "remote_fixture_mode": {"type": "string"},
+                    "remote_max_file_bytes": {"type": "integer"},
+                },
+                required=["workdir"],
+            ),
+            handler=vasp_recommend_task_settings,
+        ),
+        ToolSpec(
             name="vasp_input_bundle_compile",
             description="Compile or preview a VASP input bundle for a task family: INCAR, KPOINTS, POSCAR, POTCAR, runbook, and checks.",
             input_schema=object_schema(
@@ -938,6 +962,357 @@ def vasp_task_family_matrix(arguments: JsonDict) -> JsonDict:
         "family_count": len(families),
         "families": families,
     }
+
+
+def vasp_recommend_task_settings(arguments: JsonDict) -> JsonDict:
+    backend = resolve_vasp_backend(arguments)
+    source_workdir = str(arguments["workdir"])
+    if is_remote_backend(backend):
+        target = normalize_remote_target(optional_string(arguments.get("target")))
+        snapshot = snapshot_remote_single_vasp_workdir(
+            source_workdir=source_workdir,
+            target=target,
+            fixture_mode=optional_string(arguments.get("remote_fixture_mode")),
+            max_file_bytes=int(arguments.get("remote_max_file_bytes") or 2_000_000),
+            prefix="chem_compute_vasp_recommend_",
+        )
+        if snapshot.get("status") != "ok" or not snapshot.get("local_workdir"):
+            return {
+                "status": "BLOCK",
+                "tool": "vasp_recommend_task_settings",
+                "backend": "remote",
+                "target": target,
+                "workdir": source_workdir,
+                "source_workdir": source_workdir,
+                "blockers": ["remote_snapshot_failed"],
+                "warnings": [],
+                "side_effect_level": "P0_readonly",
+                "can_apply_automatically": False,
+                "can_promote_to_success": False,
+                "remote": {
+                    "status": snapshot.get("status"),
+                    "files": snapshot.get("files", []),
+                    "execution": snapshot.get("execution", {}),
+                },
+            }
+        local_arguments = dict(arguments)
+        local_arguments["backend"] = "local"
+        local_arguments["workdir"] = str(snapshot["local_workdir"])
+        local_arguments.pop("structure_path", None)
+        result = vasp_recommend_task_settings(local_arguments)
+        result["backend"] = "remote"
+        result["target"] = target
+        result["workdir"] = source_workdir
+        result["source_workdir"] = source_workdir
+        result["snapshot_workdir"] = str(snapshot["local_workdir"])
+        result["remote"] = {
+            "status": snapshot.get("status"),
+            "files": snapshot.get("files", []),
+            "execution": snapshot.get("execution", {}),
+        }
+        return result
+
+    workdir = Path(source_workdir).resolve()
+    family = normalize_task_family(str(arguments.get("task_family") or "relax"))
+    if family not in VASP_TASK_FAMILY_MATRIX:
+        return {
+            "status": "BLOCK",
+            "tool": "vasp_recommend_task_settings",
+            "backend": "local",
+            "workdir": str(workdir),
+            "blockers": [f"unsupported_task_family:{family}"],
+            "warnings": [],
+            "side_effect_level": "P0_readonly",
+            "can_apply_automatically": False,
+            "can_promote_to_success": False,
+        }
+    structure_path = Path(str(arguments.get("structure_path") or workdir / "POSCAR")).resolve()
+    poscar = parse_vasp_audit_poscar(structure_path)
+    blockers: list[str] = []
+    warnings: list[str] = []
+    assumptions = ["recommendation_is_review_only_not_input_generation"]
+    if not poscar.get("parseable"):
+        blockers.append("structure_not_parseable")
+    surface_axis = (optional_string(arguments.get("surface_axis")) or "z").lower()
+    if surface_axis not in {"x", "y", "z"}:
+        warnings.append(f"unsupported_surface_axis:{surface_axis}")
+        surface_axis = "z"
+    assumptions.append("structure_axis_inferred_from_poscar")
+    system_type = optional_string(arguments.get("system_type")) or infer_vasp_recommend_system_type(
+        family
+    )
+    method_profile = optional_string(arguments.get("method_profile")) or normalize_profile(family)
+    structure_summary = vasp_recommend_structure_summary(poscar, surface_axis)
+    selective = vasp_recommend_selective_dynamics(
+        poscar,
+        family=family,
+        system_type=system_type,
+        surface_axis=surface_axis,
+        adsorbate_indices=[int(value) for value in arguments.get("adsorbate_indices") or []],
+        slab_indices=[int(value) for value in arguments.get("slab_indices") or []],
+        fixed_layer_count=int(arguments.get("fixed_layer_count") or 1),
+    )
+    warnings.extend(selective["warnings"])
+    assumptions.extend(selective["assumptions"])
+    recommendation = {
+        "selective_dynamics": selective["recommendation"],
+        "incar": vasp_recommend_incar_settings(family, method_profile, system_type),
+        "kpoints": vasp_recommend_kpoints_settings(family, system_type),
+    }
+    status = "BLOCK" if blockers else "REVIEW"
+    return {
+        "status": status,
+        "tool": "vasp_recommend_task_settings",
+        "backend": "local",
+        "workdir": str(workdir),
+        "task_family": family,
+        "system_type": system_type,
+        "method_profile": method_profile,
+        "structure_path": str(structure_path),
+        "structure_summary": structure_summary,
+        "recommendation": recommendation,
+        "evidence_mode": optional_string(arguments.get("evidence_mode"))
+        or "official_docs_and_internal_profiles",
+        "evidence_refs": vasp_recommendation_evidence_refs(family, system_type),
+        "assumptions": sorted(set(assumptions)),
+        "warnings": sorted(set(warnings)),
+        "blockers": blockers,
+        "application_plan": {
+            "writes_files": False,
+            "apply_tool": "future_vasp_apply_recommended_settings",
+            "requires_explicit_user_confirmation": True,
+            "provenance_required": True,
+        },
+        "side_effect_level": "P0_readonly",
+        "requires_user_review": True,
+        "can_apply_automatically": False,
+        "can_promote_to_success": False,
+    }
+
+
+def infer_vasp_recommend_system_type(family: str) -> str:
+    if family in {"slab", "adsorption"}:
+        return "slab_adsorbate" if family == "adsorption" else "slab"
+    return "bulk_or_molecule"
+
+
+def vasp_recommend_structure_summary(poscar: JsonDict, surface_axis: str) -> JsonDict:
+    coordinates = poscar.get("cartesian") if isinstance(poscar.get("cartesian"), list) else []
+    axis_index = {"x": 0, "y": 1, "z": 2}[surface_axis]
+    axis_values = [
+        float(coord[axis_index])
+        for coord in coordinates
+        if isinstance(coord, list) and len(coord) >= 3
+    ]
+    return {
+        "parseable": bool(poscar.get("parseable")),
+        "atom_count": poscar.get("atom_count"),
+        "symbols": poscar.get("symbols") or [],
+        "counts": poscar.get("counts") or [],
+        "coordinate_mode": poscar.get("coordinate_mode"),
+        "selective_dynamics_present": bool(poscar.get("selective_dynamics")),
+        "surface_axis": surface_axis,
+        "axis_min": min(axis_values) if axis_values else None,
+        "axis_max": max(axis_values) if axis_values else None,
+        "axis_span": (max(axis_values) - min(axis_values)) if axis_values else None,
+        "vacuum_thickness": poscar.get("vacuum_thickness"),
+    }
+
+
+def vasp_recommend_selective_dynamics(
+    poscar: JsonDict,
+    *,
+    family: str,
+    system_type: str,
+    surface_axis: str,
+    adsorbate_indices: list[int],
+    slab_indices: list[int],
+    fixed_layer_count: int,
+) -> JsonDict:
+    warnings: list[str] = []
+    assumptions: list[str] = []
+    atom_count = int(poscar.get("atom_count") or 0)
+    all_indices = list(range(1, atom_count + 1))
+    coordinates = poscar.get("cartesian") if isinstance(poscar.get("cartesian"), list) else []
+    axis_index = {"x": 0, "y": 1, "z": 2}[surface_axis]
+    if family not in {"relax", "slab", "adsorption"}:
+        return {
+            "recommendation": {
+                "strategy": "not_applicable",
+                "fixed_atom_indices": [],
+                "mobile_atom_indices": all_indices,
+                "requires_user_review": True,
+                "confidence": "low",
+                "reason": f"Selective dynamics generation is not recommended for {family}.",
+            },
+            "warnings": [f"selective_dynamics_not_recommended_for:{family}"],
+            "assumptions": [],
+        }
+    if not atom_count or not coordinates:
+        return {
+            "recommendation": {
+                "strategy": "review_required",
+                "fixed_atom_indices": [],
+                "mobile_atom_indices": [],
+                "requires_user_review": True,
+                "confidence": "low",
+                "reason": "POSCAR coordinates are not parseable.",
+            },
+            "warnings": ["cannot_recommend_selective_dynamics_without_parseable_structure"],
+            "assumptions": [],
+        }
+    valid_adsorbate = sorted({idx for idx in adsorbate_indices if 1 <= idx <= atom_count})
+    if adsorbate_indices and len(valid_adsorbate) != len(set(adsorbate_indices)):
+        warnings.append("adsorbate_indices_out_of_range_ignored")
+    if not valid_adsorbate and system_type == "slab_adsorbate":
+        warnings.append("adsorbate_indices_missing_selective_dynamics_requires_review")
+        assumptions.append("adsorbate_identity_not_inferred")
+    slab_candidates = sorted(
+        {
+            idx
+            for idx in (slab_indices or all_indices)
+            if 1 <= idx <= atom_count and idx not in set(valid_adsorbate)
+        }
+    )
+    axis_rows = []
+    for idx in slab_candidates:
+        coord = coordinates[idx - 1]
+        if isinstance(coord, list) and len(coord) >= 3:
+            axis_rows.append((idx, float(coord[axis_index])))
+    axis_rows.sort(key=lambda item: item[1])
+    unique_levels: list[float] = []
+    for _idx, value in axis_rows:
+        if not unique_levels or abs(value - unique_levels[-1]) > 0.35:
+            unique_levels.append(value)
+        if len(unique_levels) >= fixed_layer_count:
+            break
+    if not unique_levels and axis_rows:
+        unique_levels = [axis_rows[0][1]]
+    fixed = [
+        idx
+        for idx, value in axis_rows
+        if any(abs(value - level) <= 0.35 for level in unique_levels)
+    ]
+    if not fixed and slab_candidates:
+        fixed = [slab_candidates[0]]
+        warnings.append("fixed_layer_fallback_used")
+    mobile = [idx for idx in all_indices if idx not in set(fixed)]
+    assumptions.extend(
+        [
+            "bottom_slab_layer_selected_by_lowest_surface_axis_coordinate",
+            "selective_dynamics_indices_are_one_based",
+        ]
+    )
+    confidence = "medium" if fixed and valid_adsorbate else "low"
+    return {
+        "recommendation": {
+            "strategy": "fix_bottom_slab_layers",
+            "surface_axis": surface_axis,
+            "fixed_layer_count": fixed_layer_count,
+            "fixed_atom_indices": fixed,
+            "mobile_atom_indices": mobile,
+            "adsorbate_indices": valid_adsorbate,
+            "slab_indices_considered": slab_candidates,
+            "selective_flags_preview": {
+                str(idx): ("F F F" if idx in set(fixed) else "T T T") for idx in all_indices
+            },
+            "requires_user_review": True,
+            "confidence": confidence,
+            "reason": "For slab/adsorbate relaxations, keep the bottom slab layer fixed and relax adsorbate plus exposed slab atoms.",
+        },
+        "warnings": warnings,
+        "assumptions": assumptions,
+    }
+
+
+def vasp_recommend_incar_settings(family: str, method_profile: str, system_type: str) -> JsonDict:
+    profile = "relax" if "relax" in method_profile.lower() else normalize_profile(family)
+    defaults = dict(INCAR_PROFILE_DEFAULTS.get(profile, INCAR_PROFILE_DEFAULTS["relax"]))
+    if family in {"slab", "adsorption"} or system_type.startswith("slab"):
+        defaults.setdefault("LDIPOL", ".TRUE.")
+        defaults.setdefault("IDIPOL", "3")
+        defaults.setdefault("ISIF", "2")
+    ordered_keys = [
+        "ENCUT",
+        "EDIFF",
+        "EDIFFG",
+        "IBRION",
+        "NSW",
+        "ISIF",
+        "ISMEAR",
+        "SIGMA",
+        "LDIPOL",
+        "IDIPOL",
+    ]
+    return {
+        key: {
+            "recommended": defaults[key],
+            "source": "method_profile_defaults",
+            "requires_review": True,
+        }
+        for key in ordered_keys
+        if key in defaults
+    }
+
+
+def vasp_recommend_kpoints_settings(family: str, system_type: str) -> JsonDict:
+    matrix = VASP_TASK_FAMILY_MATRIX.get(family, {})
+    mesh = list(matrix.get("default_kpoints") or [1, 1, 1])
+    strategy = str(matrix.get("kpoints_strategy") or "gamma")
+    if family in {"slab", "adsorption"} or system_type.startswith("slab"):
+        strategy = "slab-2d"
+        if len(mesh) >= 3:
+            mesh[2] = 1
+    return {
+        "strategy": strategy,
+        "mesh": mesh,
+        "reason": "Use one k-point along the slab/vacuum direction for 2D slab models.",
+        "requires_review": True,
+    }
+
+
+def vasp_recommendation_evidence_refs(family: str, system_type: str) -> list[JsonDict]:
+    refs: list[JsonDict] = [
+        {
+            "id": "vasp-wiki-poscar-selective-dynamics",
+            "source_type": "official_documentation",
+            "title": "VASP Wiki POSCAR",
+            "url": "https://www.vasp.at/wiki/index.php/POSCAR",
+            "supports": ["selective_dynamics_flags", "coordinate_interpretation"],
+        },
+        {
+            "id": "vasp-wiki-structure-optimization",
+            "source_type": "official_documentation",
+            "title": "VASP Wiki structure optimization / INCAR relaxation tags",
+            "url": "https://www.vasp.at/wiki/index.php/Structure_optimization",
+            "supports": ["NSW", "IBRION", "EDIFFG", "ISIF"],
+        },
+        {
+            "id": "vasp-wiki-kpoints",
+            "source_type": "official_documentation",
+            "title": "VASP Wiki KPOINTS",
+            "url": "https://www.vasp.at/wiki/index.php/KPOINTS",
+            "supports": ["kpoint_mesh_strategy"],
+        },
+        {
+            "id": "chem-compute-internal-vasp-task-family-matrix",
+            "source_type": "internal_method_profile",
+            "title": "Chem Compute VASP task-family matrix and INCAR defaults",
+            "url": "repo://tools/mcp/servers/vasp.py",
+            "supports": [family, system_type],
+        },
+    ]
+    if system_type.startswith("slab"):
+        refs.append(
+            {
+                "id": "vasp-wiki-low-dimensional-systems",
+                "source_type": "official_documentation",
+                "title": "VASP Wiki low-dimensional systems and slab/vacuum modeling",
+                "url": "https://www.vasp.at/wiki/index.php/Category:Low-dimensional_systems",
+                "supports": ["slab_vacuum_axis", "two_dimensional_kpoints"],
+            }
+        )
+    return refs
 
 
 def vasp_input_bundle_compile(arguments: JsonDict) -> JsonDict:

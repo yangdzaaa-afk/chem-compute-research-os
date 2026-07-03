@@ -6693,6 +6693,77 @@ def test_vasp_task_family_check_accepts_adsorption_relax_alias(tmp_path: Path) -
         process.kill()
 
 
+def test_vasp_recommend_task_settings_returns_evidence_backed_selective_dynamics(
+    tmp_path: Path,
+) -> None:
+    write_adsorption_vasp_input_set(tmp_path)
+    process = start_mcp_server("vasp")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "vasp_recommend_task_settings",
+            {
+                "workdir": str(tmp_path),
+                "task_family": "adsorption_relax",
+                "system_type": "slab_adsorbate",
+                "structure_path": str(tmp_path / "POSCAR"),
+                "surface_axis": "z",
+                "adsorbate_indices": [3],
+                "method_profile": "pbe_d3_relax",
+            },
+        )
+
+        assert payload["status"] == "REVIEW"
+        assert payload["tool"] == "vasp_recommend_task_settings"
+        assert payload["side_effect_level"] == "P0_readonly"
+        assert payload["can_apply_automatically"] is False
+        selective = payload["recommendation"]["selective_dynamics"]
+        assert selective["strategy"] == "fix_bottom_slab_layers"
+        assert selective["fixed_atom_indices"] == [1, 2]
+        assert selective["mobile_atom_indices"] == [3]
+        assert selective["requires_user_review"] is True
+        assert payload["recommendation"]["incar"]["NSW"]["recommended"] == "80"
+        assert payload["recommendation"]["kpoints"]["mesh"][2] == 1
+        assert any(
+            ref["source_type"] == "official_documentation" for ref in payload["evidence_refs"]
+        )
+        assert "structure_axis_inferred_from_poscar" in payload["assumptions"]
+        assert payload["application_plan"]["writes_files"] is False
+    finally:
+        process.kill()
+
+
+def test_compute_router_exposes_vasp_recommend_task_settings(tmp_path: Path) -> None:
+    write_adsorption_vasp_input_set(tmp_path)
+    process = start_mcp_server("compute")
+    try:
+        initialize_mcp(process)
+        tools_payload = call_mcp_tool(process, "chem_compute_list_tools", {"server": "vasp"}, 1)
+        assert "vasp_recommend_task_settings" in {tool["name"] for tool in tools_payload["tools"]}
+
+        routed = call_mcp_tool(
+            process,
+            "chem_compute_call_tool",
+            {
+                "server": "vasp",
+                "tool": "vasp_recommend_task_settings",
+                "arguments": {
+                    "workdir": str(tmp_path),
+                    "task_family": "adsorption_relax",
+                    "system_type": "slab_adsorbate",
+                    "adsorbate_indices": [3],
+                },
+            },
+            2,
+        )
+        assert routed["status"] == "ok"
+        assert routed["result"]["tool"] == "vasp_recommend_task_settings"
+        assert routed["result"]["recommendation"]["selective_dynamics"]["strategy"]
+    finally:
+        process.kill()
+
+
 def test_vasp_task_family_check_neb_detects_ready_fixture(tmp_path: Path) -> None:
     write_minimal_vasp_input_set(tmp_path)
     (tmp_path / "INCAR").write_text(
