@@ -151,6 +151,7 @@ Capability maturity and downstream usability are tracked in `docs/execution/CAPA
 | TASK-0066 | Repair MCP safe-submit, Gaussian resource rewrite, progress, and audit gaps | assistant | completed | P1 | developer-tooling, mcp-integration, remote-ops, gaussian, vasp-tooling | fixture/router smoke only; no real submit/cancel/remote write | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, OSS_REUSE_LEDGER, COMPONENT_REGISTRY, INTERFACE_REGISTRY | Completed in `INIT-0099`; VASP preflight now blocks same-workdir active jobs, numeric anomaly warnings use stable names, Gaussian canonical submit supports authorized pending queue with split Slurm/Gaussian CPU resources and recovery lineage, Link0 resources can be structurally rewritten, remote Gaussian progress is aggregated, remote shell side-effect audit escalates scheduler writes, and router/tool discovery smoke covers the exposed tools. |
 | TASK-0067 | Repair residual Gaussian remote MCP regressions with real validation | assistant | completed | P1 | developer-tooling, mcp-integration, gaussian, remote-ops | authorized yzw-cluster Gaussian validation job and artifact collection only; no production artifact promotion or scientific acceptance | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, OSS_REUSE_LEDGER, COMPONENT_REGISTRY, INTERFACE_REGISTRY, COMPUTE_RUN_REGISTRY | Completed in `INIT-0100`; Gaussian/remote MCP now expands default output globs, accepts `allowed_actions` authorization tickets, avoids Link9999 false errors on normal terminations, accepts `Guess=Read Geom=AllCheck`, normalizes equivalent memory aliases, suggests the site Gaussian module, returns compact submit payloads by default, and exposes node class/eligible partitions for resource policy. Real validation submitted job `40936`, collected `.log/.chk/.out/.err`, and parsed `normal_termination=true` without promoting scientific success. |
 | TASK-0068 | Add research-backed VASP settings recommendation MCP | assistant | completed | P1 | developer-tooling, mcp-integration, vasp-tooling, method-advice | no real compute; local fixture/MCP smoke only | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, OSS_REUSE_LEDGER, COMPONENT_REGISTRY, INTERFACE_REGISTRY | Completed in `INIT-0106`; `chem-vasp` now exposes read-only `vasp_recommend_task_settings`, which combines POSCAR structure parsing, task family, system type, method-profile defaults, and official-documentation evidence refs into review-required Selective Dynamics, INCAR, and KPOINTS recommendations. It does not write input files, submit jobs, bypass C2 MethodDecision, certify scientific correctness, or promote final VASP inputs. |
+| TASK-0069 | Add unified research-backed engine recommendation router | assistant | completed | P1 | developer-tooling, mcp-integration, method-advice, literature-source | no real compute; local fixture/MCP smoke only | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, OSS_REUSE_LEDGER, COMPONENT_REGISTRY, INTERFACE_REGISTRY | Completed in `INIT-0107`; `chem-compute` now exposes read-only `chem_compute_recommend_engine_settings`, which emits Codex/web/Firecrawl/scholarly-provider search plans, accepts caller-supplied external evidence, reuses `chem_compute_lit` source-quality gates, delegates implemented VASP recommendations, and blocks unsupported engine recommendations without fabricating settings. It does not invoke host web search, write files, submit jobs, bypass C2 MethodDecision, or promote final inputs. |
 | TASK-C2-001 | Implement ResearchQuestion intake gate | assistant | completed | C2 | research-decision, campaign, workflow-planning | no | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, EXTERNAL_DEPENDENCY_REGISTRY | Completed in `INIT-0068`; campaign now exposes `ResearchQuestionModel` and `build_research_question_from_mission`, with fixture coverage for adsorption, diffusion, thermochemistry, defect stability, ML screening, and ambiguity blocking before any executable TaskGraph or final domain input. |
 | TASK-LIT-001 | Add fixture-level source route and quality gate | assistant | completed | C2 | literature, source-governance, evidence-boundary | no live provider | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER | Completed in `INIT-0069`; lit now exposes `SourceRoutePackage`, `SourceQualityGate`, `build_source_route_package`, and `evaluate_source_quality_gate` so background-only sources are rejected as parameter evidence before C2 context packaging. |
 | TASK-C2-002 | Implement ResearchContextPackage source/tool evidence gate | assistant | completed | C2 | research-decision, literature, legacy-reuse, tool-audit | no live provider by default; live metadata smoke only when task authorizes it | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER | Completed in `INIT-0070`; campaign now exposes `SourceNeedSet`, `ResearchContextPackageModel`, `infer_source_needs_for_research_question`, and `build_research_context_package`, separating background/method/parameter evidence and blocking method/parameter gaps before candidate workflows. |
@@ -2849,3 +2850,45 @@ Verification:
 Risk gate:
 
 - Stop if the slice requires real compute, SSH, SLURM, live provider calls, plugin renderer calls, runner submission, database/object-store/vector-store writes, queue consumers, accepted/external scientific claim eligibility, a duplicated schema/workflow engine, direct engine imports in CLI, production imports from legacy/tools/tests/examples, or hard-coded secrets/hosts/accounts.
+
+### TASK-0069 Add unified research-backed engine recommendation router
+
+- `AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/03_CODEX_EXECUTION_PROTOCOL.md`
+- `docs/04_PACKAGE_BOUNDARIES.md`
+- `docs/10_KNOWLEDGE_OS_CONTRACT.md`
+- `docs/11_SCIENTIFIC_WORKFLOW_CONTRACT.md`
+- `docs/12_VALIDATION_AND_GATE_CONTRACT.md`
+- `docs/19_EXTERNAL_REFERENCE_SOURCES.md`
+- `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+- `docs/execution/CAPABILITY_REGISTRY.md`
+- `docs/execution/COMPONENT_REGISTRY.md`
+- `docs/execution/INTERFACE_REGISTRY.md`
+- `docs/execution/OSS_REUSE_LEDGER.md`
+- `packages/chem_compute_core/AGENTS.md`
+- `packages/chem_compute_lit/AGENTS.md`
+
+Completion standard:
+
+- `chem-compute` exposes `chem_compute_recommend_engine_settings` as a stable read-only router tool.
+- The tool returns a structured `evidence_search_plan` for Codex web search, Firecrawl page extraction, Crossref, OpenAlex, Semantic Scholar, official documentation, and OA access routes.
+- The tool accepts `external_evidence_results`, normalizes source refs/types/roles, reuses `chem_compute_lit` source quality gates when available, and rejects background-only source types when offered as parameter evidence.
+- VASP requests delegate to the existing `vasp_recommend_task_settings` result without copying VASP recommendation logic into the router.
+- Unsupported engines such as ORCA return `BLOCK` with a search plan and clear blocker instead of fabricated settings.
+- Output explicitly states that MCP does not invoke host web search, write inputs, submit jobs, create ResearchDecisionPackage/MethodDecision/ParameterDecisionSet, certify scientific acceptance, promote final inputs, or release claims.
+- Current Chem Compute contracts, ARS source-access policy, official/scholarly metadata routes, existing `chem_compute_lit` gates, and existing VASP recommender reuse are compared and recorded.
+
+Verification:
+
+- RED/GREEN router tests assert tool discovery, VASP delegation, search-plan providers, external evidence gating, and unsupported-engine blocking.
+- Adjacent MCP selector asserts existing router discovery and VASP recommender behavior remains green.
+- `uv run ruff check tools\mcp\chem_mcp_server.py packages\chem_compute_core\tests\test_project_mcp_servers.py`
+- `uv run python -m compileall tools\mcp\chem_mcp_server.py`
+- `uv run python tools\verify_repo_contracts.py`
+- `uv run pre-commit run --all-files`
+- Local Codex MCP installer sync and installed-wrapper JSON-RPC smoke for `chem_compute_recommend_engine_settings`.
+
+Risk gate:
+
+- Stop if the slice requires live provider calls from inside MCP, credentials, web-search execution by the MCP process, real compute, SSH/SLURM mutation, input writes, product StateCenter/TaskCenter writes, artifact promotion, accepted/external scientific claims, final method/parameter decisions, final input compilation, engine-specific recommendation logic outside the owning engine/tool, or production imports from tools/tests/examples/legacy code.
