@@ -153,6 +153,7 @@ Capability maturity and downstream usability are tracked in `docs/execution/CAPA
 | TASK-0068 | Add research-backed VASP settings recommendation MCP | assistant | completed | P1 | developer-tooling, mcp-integration, vasp-tooling, method-advice | no real compute; local fixture/MCP smoke only | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, OSS_REUSE_LEDGER, COMPONENT_REGISTRY, INTERFACE_REGISTRY | Completed in `INIT-0106`; `chem-vasp` now exposes read-only `vasp_recommend_task_settings`, which combines POSCAR structure parsing, task family, system type, method-profile defaults, and official-documentation evidence refs into review-required Selective Dynamics, INCAR, and KPOINTS recommendations. It does not write input files, submit jobs, bypass C2 MethodDecision, certify scientific correctness, or promote final VASP inputs. |
 | TASK-0069 | Add unified research-backed engine recommendation router | assistant | completed | P1 | developer-tooling, mcp-integration, method-advice, literature-source | no real compute; local fixture/MCP smoke only | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, OSS_REUSE_LEDGER, COMPONENT_REGISTRY, INTERFACE_REGISTRY | Completed in `INIT-0107`; `chem-compute` now exposes read-only `chem_compute_recommend_engine_settings`, which emits Codex/web/Firecrawl/scholarly-provider search plans, accepts caller-supplied external evidence, reuses `chem_compute_lit` source-quality gates, delegates implemented VASP recommendations, and blocks unsupported engine recommendations without fabricating settings. It does not invoke host web search, write files, submit jobs, bypass C2 MethodDecision, or promote final inputs. |
 | TASK-0070 | Add MLIP MCP runtime wrapper and public-weight routing | assistant | completed | P1 | developer-tooling, mcp-integration, mlip, remote-ops | authorized yzw-cluster CPU runtime install/probe only; no Slurm, GPU, model training, product artifact promotion, or scientific acceptance | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, OSS_REUSE_LEDGER, COMPONENT_REGISTRY, INTERFACE_REGISTRY, COMPUTE_RUN_REGISTRY | Completed in `INIT-0108`; `chem-mlip` now exposes CPU MLIP prescreen model selection, scoring, short relaxation, batch manifest/run/status/collect, and agreement-summary tools for CHGNet, SevenNet, and MatterSim, backed by public installed checkpoints under `/home/gengzi/yzw/mlip_runtime` and authorization-gated remote operations. |
+| TASK-0071 | Repoint Chem Compute MCP wrapper protocol Python to managed B-drive env | assistant | completed | P1 | developer-tooling, mcp-integration, local-runtime | local MCP installer/config/pre-commit smoke only; no scientific compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY | Completed in `INIT-0109`; local Chem Compute MCP installer now embeds the selected `-ProtocolPython` into generated `chem-*.ps1` wrappers, and local pre-commit hooks route `uv run` through the managed B-drive Python environment while preserving C-drive `.codex\mcp` and project `tools\mcp` locations. |
 | TASK-C2-001 | Implement ResearchQuestion intake gate | assistant | completed | C2 | research-decision, campaign, workflow-planning | no | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, EXTERNAL_DEPENDENCY_REGISTRY | Completed in `INIT-0068`; campaign now exposes `ResearchQuestionModel` and `build_research_question_from_mission`, with fixture coverage for adsorption, diffusion, thermochemistry, defect stability, ML screening, and ambiguity blocking before any executable TaskGraph or final domain input. |
 | TASK-LIT-001 | Add fixture-level source route and quality gate | assistant | completed | C2 | literature, source-governance, evidence-boundary | no live provider | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER | Completed in `INIT-0069`; lit now exposes `SourceRoutePackage`, `SourceQualityGate`, `build_source_route_package`, and `evaluate_source_quality_gate` so background-only sources are rejected as parameter evidence before C2 context packaging. |
 | TASK-C2-002 | Implement ResearchContextPackage source/tool evidence gate | assistant | completed | C2 | research-decision, literature, legacy-reuse, tool-audit | no live provider by default; live metadata smoke only when task authorizes it | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER | Completed in `INIT-0070`; campaign now exposes `SourceNeedSet`, `ResearchContextPackageModel`, `infer_source_needs_for_research_question`, and `build_research_context_package`, separating background/method/parameter evidence and blocking method/parameter gaps before candidate workflows. |
@@ -2929,3 +2930,31 @@ Verification:
 Risk gate:
 
 - Stop if the slice requires Slurm/GPU allocation, model training, writes outside `/home/gengzi/yzw/mlip_runtime`, credentials, non-public model assets, product runner/artifact/provenance promotion, StateCenter/TaskCenter writes, DFT acceptance, scientific claim release, final method/parameter authority, or production imports from tools/tests/examples/legacy code.
+
+### TASK-0071 Repoint Chem Compute MCP wrapper protocol Python to managed B-drive env
+
+- `AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/03_CODEX_EXECUTION_PROTOCOL.md`
+- `tools/mcp/README.md`
+
+Completion standard:
+
+- `tools/mcp/install_local_codex_mcp.ps1` keeps Codex MCP files under `C:\Users\<you>\.codex\mcp` and project MCP source under `tools\mcp`, but embeds an explicit `-ProtocolPython` into generated `chem-*.ps1` wrappers.
+- Generated wrappers prefer `CHEM_COMPUTE_PROTOCOL_PYTHON`, then the installed protocol Python, then the project `.venv` fallback for compatibility.
+- Local pre-commit hooks use a repository wrapper that sets `UV_PROJECT_ENVIRONMENT` to the managed B-drive environment when present and clears unrelated `PYTHONPATH` contamination.
+- Codex `config.toml` update behavior remains scoped to managed Chem Compute MCP entries and preserves unrelated MCP entries.
+- No real compute, SSH, SLURM, remote mutation, product artifact promotion, or scientific acceptance is performed.
+
+Verification:
+
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m pytest packages\chem_compute_core\tests\test_project_mcp_servers.py::test_local_codex_mcp_installer_embeds_protocol_python_in_wrappers -q`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m pytest packages\chem_compute_core\tests\test_project_mcp_servers.py -q -k "local_codex_mcp_installer"`
+- PowerShell parser check for `tools\mcp\install_local_codex_mcp.ps1`
+- `tools\mcp\install_local_codex_mcp.ps1 -RepoRoot D:\SYSTEM\Desktop\chem_compute_codex_workspace -ProtocolPython B:\Chem_Compute\.venv-main\Scripts\python.exe -UpdateConfig -ConfigProfile router`
+- Installed-wrapper content check for embedded B-drive protocol Python.
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m pre_commit run --all-files`
+
+Risk gate:
+
+- Stop if the slice requires moving `.codex\mcp`, moving project `tools\mcp`, replacing unrelated MCP entries, deleting language environments, remote compute actions, credentials, or changes to scientific/tool business handlers.

@@ -63,7 +63,12 @@ function Get-ChemMcpServerArgument {
 }
 
 function New-ChemMcpWrapperContent {
-    param([string]$ServerArgument)
+    param(
+        [string]$ServerArgument,
+        [string]$ProtocolPythonExe = ""
+    )
+
+    $configuredProtocolPython = $ProtocolPythonExe.Replace("'", "''")
 
     return @"
 `$ErrorActionPreference = "Stop"
@@ -86,8 +91,17 @@ if (-not `$RepoRoot) {
 `$env:CHEM_COMPUTE_REPO_ROOT = `$RepoRoot
 
 `$Server = Join-Path -Path `$RuntimeRoot -ChildPath "chem_mcp_server.py"
-`$PythonExe = Join-Path -Path `$RepoRoot -ChildPath ".venv\Scripts\python.exe"
-if (Test-Path -LiteralPath `$PythonExe) {
+`$ConfiguredProtocolPython = '$configuredProtocolPython'
+`$PythonCandidates = @()
+if (`$env:CHEM_COMPUTE_PROTOCOL_PYTHON) {
+    `$PythonCandidates += `$env:CHEM_COMPUTE_PROTOCOL_PYTHON
+}
+if (`$ConfiguredProtocolPython) {
+    `$PythonCandidates += `$ConfiguredProtocolPython
+}
+`$PythonCandidates += (Join-Path -Path `$RepoRoot -ChildPath ".venv\Scripts\python.exe")
+`$PythonExe = `$PythonCandidates | Where-Object { `$_ -and (Test-Path -LiteralPath `$_) } | Select-Object -First 1
+if (`$PythonExe) {
     & `$PythonExe `$Server --server $ServerArgument
 } else {
     & uv run --project `$RepoRoot python `$Server --server $ServerArgument
@@ -139,9 +153,17 @@ if (Test-Path -LiteralPath $ServerDestination) {
 }
 Copy-Item -LiteralPath $ServerSource -Destination $RuntimeRoot -Recurse -Force
 
+$WrapperProtocolPythonExe = ""
+if ($ProtocolPython) {
+    if (-not (Test-Path -LiteralPath $ProtocolPython)) {
+        throw "MCP protocol Python not found: $ProtocolPython. Run uv sync first or pass a valid -ProtocolPython."
+    }
+    $WrapperProtocolPythonExe = [System.IO.Path]::GetFullPath($ProtocolPython)
+}
+
 foreach ($Server in $AllServers) {
     $serverArgument = Get-ChemMcpServerArgument -ServerName $Server.Name -ExplicitArgument $Server.Argument
-    $wrapperContent = New-ChemMcpWrapperContent -ServerArgument $serverArgument
+    $wrapperContent = New-ChemMcpWrapperContent -ServerArgument $serverArgument -ProtocolPythonExe $WrapperProtocolPythonExe
     Set-Content -LiteralPath (Join-Path -Path $CodexMcpRoot -ChildPath $Server.Script) -Value $wrapperContent -Encoding UTF8
     Set-Content -LiteralPath (Join-Path -Path $RuntimeWrappers -ChildPath $Server.Script) -Value $wrapperContent -Encoding UTF8
 }
@@ -149,7 +171,7 @@ foreach ($Server in $AllServers) {
 Set-Content -LiteralPath (Join-Path -Path $RuntimeRoot -ChildPath "repo-root.txt") -Value $RepoRoot -Encoding UTF8
 
 if ($UpdateConfig) {
-    $ProtocolPythonExe = $ProtocolPython
+    $ProtocolPythonExe = $WrapperProtocolPythonExe
     if (-not $ProtocolPythonExe) {
         $ProtocolPythonExe = Join-Path -Path $RepoRoot -ChildPath ".venv\Scripts\python.exe"
     }
@@ -196,6 +218,7 @@ CHEM_COMPUTE_REPO_ROOT = '$RepoRoot'
     repo_root = $RepoRoot
     config_path = $ConfigPath
     protocol_python = $(if ($UpdateConfig) { $ProtocolPythonExe } else { $null })
+    wrapper_protocol_python = $(if ($WrapperProtocolPythonExe) { $WrapperProtocolPythonExe } else { $null })
     server_count = $Servers.Count
     installed_wrapper_count = $AllServers.Count
     config_profile = $ConfigProfile
