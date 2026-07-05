@@ -4553,7 +4553,7 @@ def validate_vasp_submit_authorization(arguments: JsonDict) -> JsonDict:
     token = optional_string(arguments.get("authorization_ticket"))
     ticket_path = optional_string(arguments.get("authorization_ticket_path"))
     if token:
-        return {"status": "authorized", "mode": "inline", "ticket": token}
+        return {"status": "authorized", "mode": "inline", "ticket_ref": "inline:redacted"}
     if ticket_path:
         path = Path(ticket_path).resolve()
         if path.exists():

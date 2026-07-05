@@ -1,0 +1,40 @@
+authorization_id: mlip_max_public_weights_install_20260703
+operator: assistant
+purpose: Install and verify publicly available CHGNet, SevenNet, and MatterSim pretrained MLIP weights on yzw-cluster for future Chem Compute MLIP screening, including all SevenNet package/public registry weights that are installable without credentials.
+code_version: current working tree on 2026-07-03
+runner_profile: yzw-cluster.mlip-runtime-install
+resource_budget:
+  nodes: 0
+  scheduler_jobs: 0
+  cpu_only: true
+  max_walltime: 30m
+  max_storage_writes: 5GB
+walltime_budget: 30m
+allowed_environment:
+  target: yzw-cluster
+  runtime_root: /home/gengzi/yzw/mlip_runtime
+allowed_commands:
+  - bounded official documentation and release checks
+  - ssh yzw-cluster mkdir/cp/mv/rm only under /home/gengzi/yzw/mlip_runtime
+  - ssh yzw-cluster python/pip/sevenn probes inside /home/gengzi/yzw/mlip_runtime/envs
+  - ssh yzw-cluster wget/curl/git-lfs or package-provided model download commands for public model checkpoints
+  - sha256sum/stat/find/sed/cat for installed model verification
+expected_artifacts:
+  - /home/gengzi/yzw/mlip_runtime/models/chgnet/r2scan/chgnet_r2scan_transfer_learning_e15f36s161m23.pth.tar
+  - /home/gengzi/yzw/mlip_runtime/models/sevennet/7net-0/checkpoint_sevennet_0.pth
+  - /home/gengzi/yzw/mlip_runtime/models/sevennet/7net-0_22may2024/checkpoint_sevennet_0.pth
+  - /home/gengzi/yzw/mlip_runtime/models/sevennet/7net-l3i5/checkpoint_l3i5.pth
+  - /home/gengzi/yzw/mlip_runtime/models/sevennet/7net-mf-0/checkpoint_sevennet_mf_0.pth
+  - /home/gengzi/yzw/mlip_runtime/models/sevennet/7net-mf-ompa/checkpoint_sevennet_mf_ompa.pth
+  - /home/gengzi/yzw/mlip_runtime/models/sevennet/7net-omat/checkpoint_sevennet_omat.pth
+  - /home/gengzi/yzw/mlip_runtime/models/sevennet/7net-omni/checkpoint_sevennet_omni.pth
+  - /home/gengzi/yzw/mlip_runtime/models/sevennet/7net-omni-i8/checkpoint_sevennet_omni_i8.pth
+  - /home/gengzi/yzw/mlip_runtime/models/sevennet/7net-omni-i12/checkpoint_sevennet_omni_i12.pth
+  - /home/gengzi/yzw/mlip_runtime/models/mattersim/mattersim-v1.0.0-5M/mattersim-v1.0.0-5M.pth
+  - updated /home/gengzi/yzw/mlip_runtime/mlip_runtime_manifest.json
+rollback_stop_condition:
+  - stop if a command would write outside /home/gengzi/yzw/mlip_runtime
+  - stop if downloading requires credentials, paid Azure access, or non-public model terms
+  - stop if Slurm submission, GPU allocation, or long model inference is required
+  - rollback only temporary files created by this authorization under /home/gengzi/yzw/mlip_runtime/tmp
+qualification_boundary: Installation/probe evidence only; MLIP weights are prescreen models and never final DFT/scientific-success evidence.

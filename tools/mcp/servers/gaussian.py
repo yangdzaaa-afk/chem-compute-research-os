@@ -1795,7 +1795,7 @@ def stage_and_submit_gaussian_manifest_task(
 def validate_gaussian_smoke_authorization(arguments: JsonDict) -> JsonDict:
     token = optional_string(arguments.get("authorization_ticket"))
     if token:
-        return {"status": "authorized", "mode": "inline", "ticket": token}
+        return {"status": "authorized", "mode": "inline", "ticket_ref": "inline:redacted"}
     ticket_path = optional_string(arguments.get("authorization_ticket_path"))
     if ticket_path and Path(ticket_path).resolve().exists():
         return {

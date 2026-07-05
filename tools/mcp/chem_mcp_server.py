@@ -69,6 +69,7 @@ SERVER_CHOICES = [
     "md-engine",
     "md-analysis",
     "ml-data",
+    "mlip",
     "literature-source",
     "codex-ops",
     "ml-train",
@@ -92,6 +93,7 @@ SERVER_MODULES = {
     "md-engine": "md_engine",
     "md-analysis": "md_analysis",
     "ml-data": "ml_data",
+    "mlip": "mlip",
     "literature-source": "literature_source",
     "codex-ops": "codex_ops",
     "ml-train": "ml_train",
@@ -158,7 +160,7 @@ async def run_sdk_mcp_server(server: str) -> None:
             mcp_types.Tool(
                 name=tool.name,
                 description=tool.description,
-                inputSchema=tool.input_schema,
+                inputSchema=mcp_dispatch_schema(tool.input_schema),
             )
             for tool in tools.values()
         ]
@@ -168,7 +170,16 @@ async def run_sdk_mcp_server(server: str) -> None:
         name = normalize_tool_call_name(server, name, tools)
         if name not in tools:
             raise ValueError(f"unknown tool: {name}")
-        payload = await anyio.to_thread.run_sync(tools[name].handler, arguments or {})
+        tool = tools[name]
+        schema_errors = validate_mcp_arguments(tool.input_schema, arguments or {})
+        if schema_errors:
+            return {
+                "status": "BLOCK",
+                "failure_class": "schema_validation_failed",
+                "schema_errors": schema_errors,
+                "tool": name,
+            }
+        payload = await anyio.to_thread.run_sync(tool.handler, arguments or {})
         if isinstance(payload, dict):
             return payload
         return {"status": "ok", "result": payload}
@@ -209,6 +220,70 @@ def normalize_tool_call_name(server: str, name: str, tools: dict[str, ToolSpec])
             if candidate in tools:
                 return candidate
     return name
+
+
+def mcp_dispatch_schema(schema: JsonDict) -> JsonDict:
+    return {
+        "type": "object",
+        "additionalProperties": True,
+        "x-chem-compute-inputSchema": schema,
+    }
+
+
+def validate_mcp_arguments(schema: JsonDict, value: Any, *, path: str = "arguments") -> list[str]:
+    errors: list[str] = []
+    expected_types = schema.get("type")
+    if isinstance(expected_types, str):
+        expected_types = [expected_types]
+    if expected_types and not any(
+        mcp_value_matches_type(value, expected) for expected in expected_types
+    ):
+        errors.append(f"{path} must be {', '.join(str(item) for item in expected_types)}")
+        return errors
+    if "enum" in schema and value not in schema["enum"]:
+        errors.append(f"{path} must be one of {schema['enum']}")
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        if "minimum" in schema and value < schema["minimum"]:
+            errors.append(f"{path} must be >= {schema['minimum']}")
+        if "maximum" in schema and value > schema["maximum"]:
+            errors.append(f"{path} must be <= {schema['maximum']}")
+    if isinstance(value, dict):
+        properties = schema.get("properties") or {}
+        for key in schema.get("required") or []:
+            if key not in value:
+                errors.append(f"{path}.{key} is required")
+        if schema.get("additionalProperties") is False:
+            extra = sorted(set(value) - set(properties))
+            for key in extra:
+                errors.append(f"{path}.{key} is not allowed")
+        for key, child_schema in properties.items():
+            if key in value and isinstance(child_schema, dict):
+                errors.extend(
+                    validate_mcp_arguments(child_schema, value[key], path=f"{path}.{key}")
+                )
+    if isinstance(value, list) and isinstance(schema.get("items"), dict):
+        item_schema = schema["items"]
+        for index, item in enumerate(value):
+            errors.extend(validate_mcp_arguments(item_schema, item, path=f"{path}[{index}]"))
+    return errors
+
+
+def mcp_value_matches_type(value: Any, expected: str) -> bool:
+    if expected == "object":
+        return isinstance(value, dict)
+    if expected == "array":
+        return isinstance(value, list)
+    if expected == "string":
+        return isinstance(value, str)
+    if expected == "integer":
+        return isinstance(value, int) and not isinstance(value, bool)
+    if expected == "number":
+        return isinstance(value, (int, float)) and not isinstance(value, bool)
+    if expected == "boolean":
+        return isinstance(value, bool)
+    if expected == "null":
+        return value is None
+    return True
 
 
 def build_tools(server: str) -> dict[str, ToolSpec]:
@@ -2657,6 +2732,8 @@ def remote_cluster_tools() -> list[ToolSpec]:
                     "command": {"type": "string"},
                     "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 7200},
                     "expected_outputs": {"type": "array", "items": {"type": "string"}},
+                    "authorization_ticket": {"type": "string"},
+                    "authorization_ticket_path": {"type": "string"},
                 },
                 required=["command"],
             ),
@@ -2688,6 +2765,8 @@ def remote_cluster_tools() -> list[ToolSpec]:
                     "scheduler_command": {"type": "string"},
                     "args": {"type": "array", "items": {"type": "string"}},
                     "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 7200},
+                    "authorization_ticket": {"type": "string"},
+                    "authorization_ticket_path": {"type": "string"},
                 },
                 required=["scheduler_command"],
             ),
@@ -3730,6 +3809,13 @@ def remote_run_command(arguments: JsonDict) -> JsonDict:
 
 def remote_run_shell(arguments: JsonDict) -> JsonDict:
     side_effect_level = classify_remote_shell_side_effect(str(arguments["command"]))
+    block = remote_authorization_block(
+        arguments,
+        action="remote_run_shell",
+        side_effect_level=side_effect_level,
+    )
+    if block:
+        return block
     return run_remote_process(
         target=optional_string(arguments.get("target")),
         remote_command=str(arguments["command"]),
@@ -5130,6 +5216,8 @@ def remote_cancel_own_gaussian_job(arguments: JsonDict) -> JsonDict:
             "scheduler_command": command,
             "args": [str(arguments["job_id"])],
             "timeout_seconds": arguments.get("timeout_seconds") or 120,
+            "authorization_ticket": arguments.get("authorization_ticket"),
+            "authorization_ticket_path": arguments.get("authorization_ticket_path"),
         }
     )
     return gaussian_remote_boundary(
@@ -6761,7 +6849,12 @@ def validate_gaussian_authorization(arguments: JsonDict, *, action: str) -> Json
     token = optional_string(arguments.get("authorization_ticket"))
     ticket_path = optional_string(arguments.get("authorization_ticket_path"))
     if token:
-        return {"status": "authorized", "mode": "inline", "action": action, "ticket": token}
+        return {
+            "status": "authorized",
+            "mode": "inline",
+            "action": action,
+            "ticket_ref": "inline:redacted",
+        }
     if ticket_path:
         path = Path(ticket_path).resolve()
         if path.exists():
@@ -6772,6 +6865,47 @@ def validate_gaussian_authorization(arguments: JsonDict, *, action: str) -> Json
                 "ticket_path": str(path),
             }
     return {"status": "missing", "action": action}
+
+
+def validate_remote_authorization(arguments: JsonDict, *, action: str) -> JsonDict:
+    token = optional_string(arguments.get("authorization_ticket"))
+    ticket_path = optional_string(arguments.get("authorization_ticket_path"))
+    if token:
+        return {
+            "status": "authorized",
+            "mode": "inline",
+            "action": action,
+            "ticket_ref": "inline:redacted",
+        }
+    if ticket_path:
+        path = Path(ticket_path).resolve()
+        if path.exists():
+            return {
+                "status": "authorized",
+                "mode": "file",
+                "action": action,
+                "ticket_path": str(path),
+            }
+    return {"status": "missing", "action": action}
+
+
+def remote_authorization_block(
+    arguments: JsonDict, *, action: str, side_effect_level: str
+) -> JsonDict | None:
+    if not side_effect_level.startswith(("P4", "P5")):
+        return None
+    authorization = validate_remote_authorization(arguments, action=action)
+    if authorization.get("status") == "authorized":
+        return None
+    return {
+        "status": "BLOCK",
+        "failure_class": "authorization_required",
+        "blockers": ["authorization_ticket_required"],
+        "authorization": authorization,
+        "action": action,
+        "side_effect_level": side_effect_level,
+        "can_promote_to_success": False,
+    }
 
 
 def gaussian_remote_boundary(
@@ -6839,15 +6973,23 @@ def remote_scheduler(arguments: JsonDict) -> JsonDict:
         raise ValueError(f"unsupported scheduler command: {scheduler_command}")
     args = [str(arg) for arg in arguments.get("args") or []]
     mutation_commands = {"sbatch", "scancel", "qsub", "qdel"}
+    side_effect_level = (
+        "P4_scheduler_mutation" if scheduler_command in mutation_commands else "P3_remote_probe"
+    )
+    block = remote_authorization_block(
+        arguments,
+        action=f"remote_scheduler:{scheduler_command}",
+        side_effect_level=side_effect_level,
+    )
+    if block:
+        return block
     return run_remote_process(
         target=optional_string(arguments.get("target")),
         remote_command=quote_linux_args([scheduler_command, *args]),
         timeout_seconds=int(arguments.get("timeout_seconds") or 120),
         expected_outputs=[],
         tool_id=scheduler_command,
-        side_effect_level="P4_scheduler_mutation"
-        if scheduler_command in mutation_commands
-        else "P3_remote_probe",
+        side_effect_level=side_effect_level,
     )
 
 

@@ -1,0 +1,805 @@
+from __future__ import annotations
+
+import json
+import os
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+from chem_mcp_shared import (
+    JsonDict,
+    ToolSpec,
+    object_schema,
+    optional_string,
+    quote_linux,
+    quote_linux_args,
+    run_remote_process,
+)
+
+REMOTE_RUNTIME_ROOT = os.environ.get("CHEM_MLIP_RUNTIME_ROOT", "/home/gengzi/yzw/mlip_runtime")
+EVIDENCE_BOUNDARY = (
+    "MLIP prescreen/developer-tool evidence only; never final DFT, product artifact "
+    "promotion, accepted scientific result, or claim-release evidence."
+)
+MODEL_DEFAULTS = {
+    "chgnet": "chgnet-r2scan",
+    "sevennet": "7net-omni-i12",
+    "mattersim": "mattersim-v1.0.0-5M",
+}
+MODEL_PYTHONS = {
+    "chgnet": f"{REMOTE_RUNTIME_ROOT}/envs/chgnet-0.4.2/bin/python",
+    "sevennet": f"{REMOTE_RUNTIME_ROOT}/envs/sevennet-0.12.1/bin/python",
+    "mattersim": f"{REMOTE_RUNTIME_ROOT}/envs/mattersim-1.2.3/bin/python",
+}
+
+
+WEIGHTS: dict[str, dict[str, JsonDict]] = {
+    "chgnet": {
+        "chgnet-0.2.0": {
+            "status": "ready",
+            "loader_ref": "0.2.0",
+            "source": "CHGNet package pretrained registry",
+            "notes": "Earlier MPtrj-pretrained CHGNet checkpoint.",
+        },
+        "chgnet-0.3.0": {
+            "status": "ready",
+            "loader_ref": "0.3.0",
+            "source": "CHGNet package pretrained registry",
+            "notes": "Default MPtrj-pretrained CHGNet checkpoint in CHGNet 0.4.2.",
+        },
+        "chgnet-r2scan": {
+            "status": "ready",
+            "loader_ref": "r2scan",
+            "source": "CHGNet package pretrained registry",
+            "notes": "R2SCAN transfer-learning checkpoint; default CHGNet selection.",
+        },
+    },
+    "sevennet": {
+        "7net-0": {
+            "status": "ready",
+            "path": f"{REMOTE_RUNTIME_ROOT}/models/sevennet/7net-0/checkpoint_sevennet_0.pth",
+            "source": "SevenNet public pretrained registry",
+        },
+        "7net-0_22may2024": {
+            "status": "ready",
+            "path": (
+                f"{REMOTE_RUNTIME_ROOT}/models/sevennet/7net-0_22may2024/checkpoint_sevennet_0.pth"
+            ),
+            "source": "SevenNet public pretrained registry",
+        },
+        "7net-l3i5": {
+            "status": "ready",
+            "path": f"{REMOTE_RUNTIME_ROOT}/models/sevennet/7net-l3i5/checkpoint_l3i5.pth",
+            "source": "SevenNet public pretrained registry",
+        },
+        "7net-mf-0": {
+            "status": "ready",
+            "path": f"{REMOTE_RUNTIME_ROOT}/models/sevennet/7net-mf-0/checkpoint_sevennet_mf_0.pth",
+            "source": "SevenNet public pretrained registry",
+        },
+        "7net-mf-ompa": {
+            "status": "ready",
+            "path": (
+                f"{REMOTE_RUNTIME_ROOT}/models/sevennet/7net-mf-ompa/"
+                "checkpoint_sevennet_mf_ompa.pth"
+            ),
+            "source": "SevenNet public pretrained registry",
+        },
+        "7net-omat": {
+            "status": "ready",
+            "path": f"{REMOTE_RUNTIME_ROOT}/models/sevennet/7net-omat/checkpoint_sevennet_omat.pth",
+            "source": "SevenNet public pretrained registry",
+        },
+        "7net-omni": {
+            "status": "ready",
+            "path": f"{REMOTE_RUNTIME_ROOT}/models/sevennet/7net-omni/checkpoint_sevennet_omni.pth",
+            "modal_default": "omat24",
+            "source": "SevenNet public pretrained registry",
+        },
+        "7net-omni-i8": {
+            "status": "ready",
+            "path": (
+                f"{REMOTE_RUNTIME_ROOT}/models/sevennet/7net-omni-i8/"
+                "checkpoint_sevennet_omni_i8.pth"
+            ),
+            "modal_default": "mpa",
+            "source": "SevenNet public pretrained registry",
+        },
+        "7net-omni-i12": {
+            "status": "ready",
+            "path": (
+                f"{REMOTE_RUNTIME_ROOT}/models/sevennet/7net-omni-i12/"
+                "checkpoint_sevennet_omni_i12.pth"
+            ),
+            "modal_default": "mpa",
+            "source": "SevenNet public pretrained registry",
+            "notes": "Largest installed public SevenNet-Omni checkpoint.",
+        },
+    },
+    "mattersim": {
+        "mattersim-v1.0.0-1M": {
+            "status": "ready",
+            "path": (
+                f"{REMOTE_RUNTIME_ROOT}/models/mattersim/mattersim-v1.0.0-1M/"
+                "mattersim-v1.0.0-1M.pth"
+            ),
+            "source": "MatterSim public checkpoint registry",
+            "notes": "Lightweight public checkpoint.",
+        },
+        "mattersim-v1.0.0-5M": {
+            "status": "ready",
+            "path": (
+                f"{REMOTE_RUNTIME_ROOT}/models/mattersim/mattersim-v1.0.0-5M/"
+                "mattersim-v1.0.0-5M.pth"
+            ),
+            "source": "MatterSim public checkpoint registry",
+            "notes": "Largest public MatterSim runtime checkpoint currently installed.",
+        },
+        "mattersim-v1.0.0-35M": {
+            "status": "not_public_or_not_supported",
+            "source": "MatterSim paper/training-scale reference",
+            "notes": "Do not schedule; this is not an installed public runtime checkpoint.",
+        },
+    },
+}
+
+
+def tools() -> list[ToolSpec]:
+    return [
+        ToolSpec(
+            name="mlip_runtime_profile",
+            description="Report the yzw-cluster MLIP runtime profile, model registry, and optional live probe.",
+            input_schema=object_schema(
+                {
+                    "target": {"type": "string"},
+                    "live_probe": {"type": "boolean"},
+                    "load_models": {"type": "boolean"},
+                    "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 600},
+                    "dry_run": {"type": "boolean"},
+                    "authorization_ticket": {"type": "string"},
+                    "authorization_ticket_path": {"type": "string"},
+                }
+            ),
+            handler=mlip_runtime_profile,
+        ),
+        ToolSpec(
+            name="mlip_select_model_weight",
+            description=(
+                "Select a CHGNet, SevenNet, or MatterSim model/weight for a generic MLIP task. "
+                "Explicit model and weight_ref override automatic task-hint selection."
+            ),
+            input_schema=object_schema(
+                {
+                    "task": {"type": "string"},
+                    "model": {"type": "string"},
+                    "weight_ref": {"type": "string"},
+                    "preference": {
+                        "type": "string",
+                        "enum": ["best", "fast", "compatibility", "cross_model"],
+                    },
+                }
+            ),
+            handler=mlip_select_model_weight,
+        ),
+        ToolSpec(
+            name="mlip_score_structure",
+            description="Run a CPU-only single-structure MLIP score on yzw-cluster.",
+            input_schema=object_schema(
+                {
+                    "structure": {"type": "string"},
+                    "target": {"type": "string"},
+                    "model": {"type": "string"},
+                    "weight_ref": {"type": "string"},
+                    "task": {"type": "string"},
+                    "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 1200},
+                    "dry_run": {"type": "boolean"},
+                    "authorization_ticket": {"type": "string"},
+                    "authorization_ticket_path": {"type": "string"},
+                },
+                required=["structure"],
+            ),
+            handler=mlip_score_structure,
+        ),
+        ToolSpec(
+            name="mlip_relax_short",
+            description="Run a bounded CPU-only short MLIP relaxation on yzw-cluster.",
+            input_schema=object_schema(
+                {
+                    "structure": {"type": "string"},
+                    "output": {"type": "string"},
+                    "target": {"type": "string"},
+                    "model": {"type": "string"},
+                    "weight_ref": {"type": "string"},
+                    "task": {"type": "string"},
+                    "steps": {"type": "integer", "minimum": 0, "maximum": 50},
+                    "fmax": {"type": "number", "minimum": 0.001, "maximum": 1.0},
+                    "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 1800},
+                    "dry_run": {"type": "boolean"},
+                    "authorization_ticket": {"type": "string"},
+                    "authorization_ticket_path": {"type": "string"},
+                },
+                required=["structure"],
+            ),
+            handler=mlip_relax_short,
+        ),
+        ToolSpec(
+            name="mlip_prepare_batch_manifest",
+            description="Create a remote batch manifest for CPU-only MLIP scoring/short relaxation.",
+            input_schema=object_schema(
+                {
+                    "structures": {"type": "array", "items": {"type": "string"}},
+                    "manifest_path": {"type": "string"},
+                    "target": {"type": "string"},
+                    "operation": {"type": "string", "enum": ["score", "relax_short"]},
+                    "model": {"type": "string"},
+                    "weight_ref": {"type": "string"},
+                    "task": {"type": "string"},
+                    "steps": {"type": "integer", "minimum": 0, "maximum": 50},
+                    "fmax": {"type": "number", "minimum": 0.001, "maximum": 1.0},
+                    "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 300},
+                    "dry_run": {"type": "boolean"},
+                    "authorization_ticket": {"type": "string"},
+                    "authorization_ticket_path": {"type": "string"},
+                },
+                required=["structures", "manifest_path"],
+            ),
+            handler=mlip_prepare_batch_manifest,
+        ),
+        ToolSpec(
+            name="mlip_submit_batch",
+            description="Execute a prepared MLIP batch manifest on yzw-cluster without Slurm.",
+            input_schema=object_schema(
+                {
+                    "manifest_path": {"type": "string"},
+                    "target": {"type": "string"},
+                    "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 7200},
+                    "dry_run": {"type": "boolean"},
+                    "authorization_ticket": {"type": "string"},
+                    "authorization_ticket_path": {"type": "string"},
+                },
+                required=["manifest_path"],
+            ),
+            handler=mlip_submit_batch,
+        ),
+        ToolSpec(
+            name="mlip_batch_status",
+            description="Read MLIP batch manifest/result status from yzw-cluster.",
+            input_schema=object_schema(
+                {
+                    "manifest_path": {"type": "string"},
+                    "target": {"type": "string"},
+                    "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 300},
+                    "dry_run": {"type": "boolean"},
+                    "authorization_ticket": {"type": "string"},
+                    "authorization_ticket_path": {"type": "string"},
+                },
+                required=["manifest_path"],
+            ),
+            handler=mlip_batch_status,
+        ),
+        ToolSpec(
+            name="mlip_collect_batch_results",
+            description="Collect MLIP batch JSONL results from yzw-cluster as a structured summary.",
+            input_schema=object_schema(
+                {
+                    "manifest_path": {"type": "string"},
+                    "target": {"type": "string"},
+                    "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 300},
+                    "dry_run": {"type": "boolean"},
+                    "authorization_ticket": {"type": "string"},
+                    "authorization_ticket_path": {"type": "string"},
+                },
+                required=["manifest_path"],
+            ),
+            handler=mlip_collect_batch_results,
+        ),
+        ToolSpec(
+            name="mlip_compare_model_agreement",
+            description="Compare model agreement from collected MLIP result rows.",
+            input_schema=object_schema(
+                {"result_rows": {"type": "array", "items": {"type": "object"}}},
+                required=["result_rows"],
+            ),
+            handler=mlip_compare_model_agreement,
+        ),
+    ]
+
+
+def mlip_runtime_profile(arguments: JsonDict) -> JsonDict:
+    profile = {
+        "status": "ok",
+        "target": optional_string(arguments.get("target")) or "yzw-cluster",
+        "runtime_root": REMOTE_RUNTIME_ROOT,
+        "defaults": MODEL_DEFAULTS,
+        "weights": WEIGHTS,
+        "batch_mode": "remote CPU process, no Slurm submission",
+        "evidence_boundary": EVIDENCE_BOUNDARY,
+        "can_promote_to_success": False,
+    }
+    if not arguments.get("live_probe"):
+        return profile
+    remote_command = "bash -lc " + quote_linux(
+        f"MLIP_RUNTIME_ROOT={quote_linux(REMOTE_RUNTIME_ROOT)} "
+        f"{quote_linux(REMOTE_RUNTIME_ROOT + '/scripts/mlip_probe.py')}"
+        + (" --load-models" if arguments.get("load_models") else "")
+    )
+    live = _run_mlip_remote_command(
+        arguments=arguments,
+        remote_command=remote_command,
+        timeout_seconds=_bounded_int(
+            arguments.get("timeout_seconds"), default=240, minimum=1, maximum=600
+        ),
+        tool_id="mlip_probe",
+        side_effect_level="P3_remote_read",
+        selection=None,
+    )
+    if live["status"] != "ok":
+        live["profile"] = profile
+        return live
+    profile["live_probe"] = live["result"]
+    profile["remote_execution"] = live["remote_execution"]
+    return profile
+
+
+def mlip_select_model_weight(arguments: JsonDict) -> JsonDict:
+    model = optional_string(arguments.get("model"))
+    weight_ref = optional_string(arguments.get("weight_ref"))
+    task = (optional_string(arguments.get("task")) or "").lower()
+    preference = optional_string(arguments.get("preference")) or "best"
+    model = _normalize_model(model) if model else _select_model_from_task(task, preference)
+    if not weight_ref:
+        weight_ref = _select_weight(model, task, preference)
+    return _selection_payload(model, weight_ref, task, preference)
+
+
+def mlip_score_structure(arguments: JsonDict) -> JsonDict:
+    selection = mlip_select_model_weight(arguments)
+    if selection["status"] != "ok":
+        return selection
+    script = f"{REMOTE_RUNTIME_ROOT}/scripts/mlip_score.py"
+    remote_args = [
+        MODEL_PYTHONS[selection["model"]],
+        script,
+        str(arguments["structure"]),
+        "--model",
+        selection["model"],
+        "--model-ref",
+        selection["weight_ref"],
+    ]
+    return _run_mlip_remote_tool(
+        arguments=arguments,
+        command_args=remote_args,
+        timeout_seconds=_bounded_int(
+            arguments.get("timeout_seconds"), default=600, minimum=1, maximum=1200
+        ),
+        tool_id="mlip_score_structure",
+        side_effect_level="P3_remote_read",
+        selection=selection,
+    )
+
+
+def mlip_relax_short(arguments: JsonDict) -> JsonDict:
+    selection = mlip_select_model_weight(arguments)
+    if selection["status"] != "ok":
+        return selection
+    script = f"{REMOTE_RUNTIME_ROOT}/scripts/mlip_relax_short.py"
+    steps = _bounded_int(arguments.get("steps"), default=20, minimum=0, maximum=50)
+    fmax = _bounded_float(arguments.get("fmax"), default=0.08, minimum=0.001, maximum=1.0)
+    remote_args = [
+        MODEL_PYTHONS[selection["model"]],
+        script,
+        str(arguments["structure"]),
+        "--model",
+        selection["model"],
+        "--model-ref",
+        selection["weight_ref"],
+        "--steps",
+        str(steps),
+        "--fmax",
+        str(fmax),
+    ]
+    if optional_string(arguments.get("output")):
+        remote_args.extend(["--output", str(arguments["output"])])
+    return _run_mlip_remote_tool(
+        arguments=arguments,
+        command_args=remote_args,
+        timeout_seconds=_bounded_int(
+            arguments.get("timeout_seconds"), default=900, minimum=1, maximum=1800
+        ),
+        tool_id="mlip_relax_short",
+        side_effect_level="P4_remote_file_write",
+        selection=selection,
+    )
+
+
+def mlip_prepare_batch_manifest(arguments: JsonDict) -> JsonDict:
+    selection = mlip_select_model_weight(arguments)
+    if selection["status"] != "ok":
+        return selection
+    structures = [str(item) for item in arguments.get("structures") or []]
+    manifest_path = str(arguments["manifest_path"])
+    manifest = {
+        "schema_version": "chem_mlip_batch_manifest.v1",
+        "created_at": datetime.now(UTC).isoformat().replace("+00:00", "Z"),
+        "operation": str(arguments.get("operation") or "score"),
+        "model": selection["model"],
+        "weight_ref": selection["weight_ref"],
+        "task": optional_string(arguments.get("task")),
+        "structures": structures,
+        "steps": _bounded_int(arguments.get("steps"), default=20, minimum=0, maximum=50),
+        "fmax": _bounded_float(arguments.get("fmax"), default=0.08, minimum=0.001, maximum=1.0),
+        "results_path": manifest_path + ".results.jsonl",
+        "summary_path": manifest_path + ".summary.json",
+        "evidence_boundary": EVIDENCE_BOUNDARY,
+    }
+    script = "\n".join(
+        [
+            "set -euo pipefail",
+            f"mkdir -p {quote_linux(str(Path(manifest_path).parent))}",
+            "python3 - <<'PY'",
+            "import json, pathlib",
+            f"path = pathlib.Path({manifest_path!r})",
+            f"payload = json.loads({json.dumps(json.dumps(manifest, ensure_ascii=False))!r})",
+            "path.write_text(json.dumps(payload, indent=2, sort_keys=True), encoding='utf-8')",
+            "print(json.dumps({'status':'ok','manifest_path':str(path),'task_count':len(payload['structures']),'summary_path':payload['summary_path'],'results_path':payload['results_path']}))",
+            "PY",
+        ]
+    )
+    return _run_mlip_remote_shell_script(
+        arguments=arguments,
+        script=script,
+        timeout_seconds=_bounded_int(
+            arguments.get("timeout_seconds"), default=120, minimum=1, maximum=300
+        ),
+        tool_id="mlip_prepare_batch_manifest",
+        side_effect_level="P4_remote_file_write",
+        selection=selection,
+    )
+
+
+def mlip_submit_batch(arguments: JsonDict) -> JsonDict:
+    manifest_path = str(arguments["manifest_path"])
+    script = "\n".join(
+        [
+            "set -euo pipefail",
+            "model=$(python3 - <<'PY'",
+            "import json",
+            f"payload=json.load(open({manifest_path!r}, encoding='utf-8'))",
+            "print(payload.get('model',''))",
+            "PY",
+            ")",
+            'case "$model" in',
+            f"  chgnet) py={quote_linux(MODEL_PYTHONS['chgnet'])} ;;",
+            f"  sevennet) py={quote_linux(MODEL_PYTHONS['sevennet'])} ;;",
+            f"  mattersim) py={quote_linux(MODEL_PYTHONS['mattersim'])} ;;",
+            '  *) echo "{\\"status\\":\\"failed\\",\\"failure_class\\":\\"unknown_model_in_manifest\\"}"; exit 2 ;;',
+            "esac",
+            f'"$py" {quote_linux(REMOTE_RUNTIME_ROOT + "/scripts/mlip_batch.py")} run {quote_linux(manifest_path)}',
+        ]
+    )
+    return _run_mlip_remote_shell_script(
+        arguments=arguments,
+        script=script,
+        timeout_seconds=_bounded_int(
+            arguments.get("timeout_seconds"), default=3600, minimum=1, maximum=7200
+        ),
+        tool_id="mlip_submit_batch",
+        side_effect_level="P4_remote_file_write",
+        selection=None,
+    )
+
+
+def mlip_batch_status(arguments: JsonDict) -> JsonDict:
+    remote_args = [
+        f"{REMOTE_RUNTIME_ROOT}/scripts/mlip_batch.py",
+        "status",
+        str(arguments["manifest_path"]),
+    ]
+    return _run_mlip_remote_tool(
+        arguments=arguments,
+        command_args=remote_args,
+        timeout_seconds=_bounded_int(
+            arguments.get("timeout_seconds"), default=120, minimum=1, maximum=300
+        ),
+        tool_id="mlip_batch_status",
+        side_effect_level="P3_remote_read",
+        selection=None,
+    )
+
+
+def mlip_collect_batch_results(arguments: JsonDict) -> JsonDict:
+    remote_args = [
+        f"{REMOTE_RUNTIME_ROOT}/scripts/mlip_batch.py",
+        "collect",
+        str(arguments["manifest_path"]),
+    ]
+    return _run_mlip_remote_tool(
+        arguments=arguments,
+        command_args=remote_args,
+        timeout_seconds=_bounded_int(
+            arguments.get("timeout_seconds"), default=120, minimum=1, maximum=300
+        ),
+        tool_id="mlip_collect_batch_results",
+        side_effect_level="P3_remote_read",
+        selection=None,
+    )
+
+
+def mlip_compare_model_agreement(arguments: JsonDict) -> JsonDict:
+    rows = [dict(row) for row in arguments.get("result_rows") or []]
+    grouped: dict[str, list[JsonDict]] = {}
+    for row in rows:
+        key = str(row.get("structure") or row.get("input_structure_hash") or "unknown")
+        if row.get("status") in {"executed", "ok"} and isinstance(
+            row.get("energy_ev"), int | float
+        ):
+            grouped.setdefault(key, []).append(row)
+    comparisons = []
+    for key, items in grouped.items():
+        energies = [float(item["energy_ev"]) for item in items]
+        comparisons.append(
+            {
+                "structure_key": key,
+                "model_count": len(items),
+                "energy_min_ev": min(energies),
+                "energy_max_ev": max(energies),
+                "energy_spread_ev": max(energies) - min(energies),
+                "models": [
+                    {
+                        "model": item.get("model"),
+                        "weight_ref": item.get("model_ref") or item.get("weight_ref"),
+                    }
+                    for item in items
+                ],
+            }
+        )
+    return {
+        "status": "ok",
+        "comparison_count": len(comparisons),
+        "comparisons": comparisons,
+        "evidence_boundary": EVIDENCE_BOUNDARY,
+        "can_promote_to_success": False,
+    }
+
+
+def _normalize_model(model: str) -> str:
+    key = model.strip().lower().replace("_", "-")
+    aliases = {
+        "chg": "chgnet",
+        "sevenn": "sevennet",
+        "seven-net": "sevennet",
+        "matter-sim": "mattersim",
+    }
+    return aliases.get(key, key)
+
+
+def _select_model_from_task(task: str, preference: str) -> str:
+    if "r2scan" in task or "chg" in task or "charge" in task:
+        return "chgnet"
+    if "fast" in task or "light" in task or preference == "fast":
+        return "mattersim"
+    if "cross" in task or "agreement" in task or preference == "cross_model":
+        return "sevennet"
+    if "omni" in task or "many element" in task or "universal" in task:
+        return "sevennet"
+    return "sevennet"
+
+
+def _select_weight(model: str, task: str, preference: str) -> str:
+    if model == "mattersim" and preference == "fast":
+        return "mattersim-v1.0.0-1M"
+    if model == "sevennet" and preference == "compatibility":
+        return "7net-omni"
+    if model == "chgnet" and preference == "compatibility":
+        return "chgnet-0.3.0"
+    return MODEL_DEFAULTS[model]
+
+
+def _selection_payload(model: str, weight_ref: str, task: str, preference: str) -> JsonDict:
+    if model not in WEIGHTS:
+        return {
+            "status": "failed",
+            "failure_class": "unknown_model",
+            "model": model,
+            "available_models": sorted(WEIGHTS),
+            "can_promote_to_success": False,
+        }
+    record = WEIGHTS[model].get(weight_ref)
+    if record is None:
+        return {
+            "status": "failed",
+            "failure_class": "unknown_weight_ref",
+            "model": model,
+            "weight_ref": weight_ref,
+            "available_weight_refs": sorted(WEIGHTS[model]),
+            "can_promote_to_success": False,
+        }
+    if record["status"] not in {"ready"}:
+        return {
+            "status": "blocked",
+            "failure_class": "weight_not_ready",
+            "model": model,
+            "weight_ref": weight_ref,
+            "weight_status": record["status"],
+            "weight_record": record,
+            "can_promote_to_success": False,
+        }
+    return {
+        "status": "ok",
+        "model": model,
+        "weight_ref": weight_ref,
+        "task": task or None,
+        "preference": preference,
+        "weight_record": record,
+        "evidence_boundary": EVIDENCE_BOUNDARY,
+        "can_promote_to_success": False,
+    }
+
+
+def _bounded_int(value: Any, *, default: int, minimum: int, maximum: int) -> int:
+    if value is None or isinstance(value, bool):
+        return default
+    try:
+        parsed = int(value)
+    except (TypeError, ValueError):
+        return default
+    return max(minimum, min(maximum, parsed))
+
+
+def _bounded_float(value: Any, *, default: float, minimum: float, maximum: float) -> float:
+    if value is None or isinstance(value, bool):
+        return default
+    try:
+        parsed = float(value)
+    except (TypeError, ValueError):
+        return default
+    return max(minimum, min(maximum, parsed))
+
+
+def _validate_mlip_authorization(arguments: JsonDict, *, action: str) -> JsonDict:
+    token = optional_string(arguments.get("authorization_ticket"))
+    ticket_path = optional_string(arguments.get("authorization_ticket_path"))
+    if token:
+        return {
+            "status": "authorized",
+            "mode": "inline",
+            "action": action,
+            "ticket_ref": "inline:redacted",
+        }
+    if ticket_path:
+        path = Path(ticket_path).resolve()
+        if path.exists():
+            return {
+                "status": "authorized",
+                "mode": "file",
+                "action": action,
+                "ticket_path": str(path),
+            }
+    return {"status": "missing", "action": action}
+
+
+def _mlip_authorization_block(
+    arguments: JsonDict, *, action: str, side_effect_level: str
+) -> JsonDict | None:
+    authorization = _validate_mlip_authorization(arguments, action=action)
+    if authorization.get("status") == "authorized":
+        return None
+    return {
+        "status": "BLOCK",
+        "failure_class": "authorization_required",
+        "blockers": ["authorization_ticket_required"],
+        "authorization": authorization,
+        "tool_id": action,
+        "side_effect_level": side_effect_level,
+        "evidence_boundary": EVIDENCE_BOUNDARY,
+        "can_promote_to_success": False,
+    }
+
+
+def _run_mlip_remote_tool(
+    *,
+    arguments: JsonDict,
+    command_args: list[str],
+    timeout_seconds: int,
+    tool_id: str,
+    side_effect_level: str,
+    selection: JsonDict | None,
+) -> JsonDict:
+    remote_command = "bash -lc " + quote_linux(
+        "set -euo pipefail; " + quote_linux_args(command_args)
+    )
+    return _run_mlip_remote_command(
+        arguments=arguments,
+        remote_command=remote_command,
+        timeout_seconds=timeout_seconds,
+        tool_id=tool_id,
+        side_effect_level=side_effect_level,
+        selection=selection,
+    )
+
+
+def _run_mlip_remote_shell_script(
+    *,
+    arguments: JsonDict,
+    script: str,
+    timeout_seconds: int,
+    tool_id: str,
+    side_effect_level: str,
+    selection: JsonDict | None,
+) -> JsonDict:
+    remote_command = "bash -lc " + quote_linux(script)
+    return _run_mlip_remote_command(
+        arguments=arguments,
+        remote_command=remote_command,
+        timeout_seconds=timeout_seconds,
+        tool_id=tool_id,
+        side_effect_level=side_effect_level,
+        selection=selection,
+    )
+
+
+def _run_mlip_remote_command(
+    *,
+    arguments: JsonDict,
+    remote_command: str,
+    timeout_seconds: int,
+    tool_id: str,
+    side_effect_level: str,
+    selection: JsonDict | None,
+) -> JsonDict:
+    if arguments.get("dry_run"):
+        return {
+            "status": "dry_run",
+            "tool_id": tool_id,
+            "target": optional_string(arguments.get("target")) or "yzw-cluster",
+            "command_preview": remote_command,
+            "timeout_seconds": timeout_seconds,
+            "side_effect_level": side_effect_level,
+            "remote_execution": None,
+            "selection": selection,
+            "evidence_boundary": EVIDENCE_BOUNDARY,
+            "can_promote_to_success": False,
+        }
+    block = _mlip_authorization_block(
+        arguments, action=tool_id, side_effect_level=side_effect_level
+    )
+    if block:
+        block["command_preview"] = remote_command
+        block["target"] = optional_string(arguments.get("target")) or "yzw-cluster"
+        block["selection"] = selection
+        return block
+    result = run_remote_process(
+        target=optional_string(arguments.get("target")),
+        remote_command=remote_command,
+        timeout_seconds=timeout_seconds,
+        tool_id=tool_id,
+        side_effect_level=side_effect_level,
+    )
+    return _wrap_remote_result(result, selection)
+
+
+def _wrap_remote_result(result: JsonDict, selection: JsonDict | None) -> JsonDict:
+    parsed = _parse_remote_json_result(result)
+    return {
+        "status": "ok" if result.get("status") == "completed" else "failed",
+        "remote_execution": result,
+        "selection": selection,
+        "result": parsed,
+        "evidence_boundary": EVIDENCE_BOUNDARY,
+        "can_promote_to_success": False,
+    }
+
+
+def _parse_remote_json_result(result: JsonDict) -> Any:
+    stdout = str(result.get("stdout") or "").strip()
+    if not stdout:
+        return None
+    for line in reversed(stdout.splitlines()):
+        text = line.strip()
+        if not text:
+            continue
+        try:
+            return json.loads(text)
+        except json.JSONDecodeError:
+            continue
+    return {"raw_stdout_tail": stdout[-4000:]}

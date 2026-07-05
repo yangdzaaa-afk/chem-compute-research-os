@@ -1,5 +1,15 @@
 # Task Log
 
+## TASK-0070 MLIP MCP runtime wrapper and public-weight routing
+
+- Status: completed
+- Operator: assistant
+- Readiness note: dependency gate passed using the existing project MCP dispatcher/router, SSH profile, and explicit compute authorization for writes only under `/home/gengzi/yzw/mlip_runtime`; closure gate is developer-tool integration with authorized CPU smoke only; mock/dry-run debt remains because MLIP prescreen predictions are not product runner/artifact/evidence promotion and cannot replace ResearchDecisionPackage, DFT, or scientific acceptance; allowed action mode was integration_allowed for MCP plus authorized runtime script repair.
+- Summary: Added `chem-mlip` MCP with CHGNet/SevenNet/MatterSim model-weight registry, explicit and automatic selection, remote score/short-relax, batch manifest/run/status/collect, and agreement comparison tools. Installed all 9 SevenNet public registry checkpoints under the yzw MLIP runtime, and updated runtime scripts so CHGNet `0.2.0`/`0.3.0`/`r2scan`, SevenNet public refs, and MatterSim `1M`/`5M` route to the correct CPU environments/checkpoints.
+- Scope boundary: MCP tools execute bounded CPU MLIP prescreen work only; they do not submit Slurm jobs, train models, write outside `/home/gengzi/yzw/mlip_runtime`, create final engine inputs, promote artifacts, certify scientific success, or release claims.
+- Validation: focused MLIP/router MCP tests passed; Ruff passed for touched MCP files; compileall passed for `tools/mcp`; repo contracts passed; authorized remote CHGNet r2scan and SevenNet `7net-0` H2 single-point smokes returned `yzw_mlip_score.v2`.
+- Process delta: slow point: remote script overwrite verification was easy to miss when stdout showed a valid old schema; repeated work: every runtime script upload needs a post-copy grep/hash plus one behavior smoke; reusable automation: consider a small runtime sync verifier if MLIP remote scripts change again; proposed rule/script change: defer until a second runtime upload task repeats this; apply now: no.
+
 ## TASK-0000 Initialize Codex workspace skeleton
 
 - Status: completed

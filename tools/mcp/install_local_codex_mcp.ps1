@@ -37,6 +37,7 @@ $Servers = @(
     @{ Name = "chem-md-engine"; Script = "chem-md-engine-mcp.ps1" },
     @{ Name = "chem-md-analysis"; Script = "chem-md-analysis-mcp.ps1" },
     @{ Name = "chem-ml-data"; Script = "chem-ml-data-mcp.ps1" },
+    @{ Name = "chem-mlip"; Script = "chem-mlip-mcp.ps1" },
     @{ Name = "chem-literature-source"; Script = "chem-literature-source-mcp.ps1" },
     @{ Name = "chem-codex-ops"; Script = "chem-codex-ops-mcp.ps1" },
     @{ Name = "chem-ml-train"; Script = "chem-ml-train-mcp.ps1" },

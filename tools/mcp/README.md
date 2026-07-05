@@ -21,6 +21,7 @@ Implemented servers:
 - `chem-electronic-post-mcp`: bader, critic2, lobster, Multiwfn, phonopy, sumo, ifermi, and BoltzTraP2 entrypoints.
 - `chem-visualization-mcp`: ASE/matplotlib static rendering plus VESTA entrypoint discovery.
 - `chem-gaussian-mcp`: Gaussian input rendering, route/input audit, cclib/text-backed log/fchk parsing, scientific gates, failure diagnosis/recovery, checkpoint/formchk/unfchk/newzmat/cubegen wrappers, and explicit boundary fields.
+- `chem-mlip-mcp`: yzw-cluster CPU MLIP prescreen tools for CHGNet, SevenNet, and MatterSim model/weight selection, single-structure score, short relax, batch manifest/run/status/collect, and model-agreement summaries. It does not promote MLIP predictions to final scientific evidence.
 - `chem-qc-workflow-mcp`: development QC workbench manifest, next-batch, and lineage helpers; it is not product TaskCenter.
 - `chem-reaction-profile-mcp`: reaction-profile energy table, missing-node, and plot-data helpers built from Gaussian gate/energy records.
 - `chem-spectroscopy-mcp`: Gaussian frequency parsing, IR broadening, XY export, and experimental peak comparison helpers.
@@ -77,6 +78,7 @@ The installer rewrites only the Chem Compute MCP entries it manages in `C:\Users
 - `chem-md-engine`
 - `chem-md-analysis`
 - `chem-ml-data`
+- `chem-mlip`
 - `chem-literature-source`
 - `chem-codex-ops`
 - `chem-ml-train`
