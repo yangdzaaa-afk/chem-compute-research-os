@@ -1,5 +1,16 @@
 # Task Log
 
+## TASK-0089 VASP input materialization readiness gate
+
+- Status: completed after final closeout validation recorded in `TEST-0475`
+- Operator: assistant
+- Readiness note: startup context at HEAD `47e0ac7` selected a mainline VASP capability slice because preview bundles were inspectable, but the next final-input materialization blockers were not yet available as a VASP-owned machine-readable gate.
+- Summary: Added `VaspInputMaterializationReadiness` and `evaluate_vasp_input_materialization_readiness`, exported them from `chem_compute_vasp`, and covered them with RED/GREEN tests proving an existing no-write `MaterializedInputBundle` preview reports `materialization_permitted=false`, preserves an uncreated workdir, lists final-approval/POTCAR/filesystem-authorization blockers, and rejects write-capable manifests.
+- Selected reuse path: reused current Chem Compute `VaspInputPreviewReceipt`, `MaterializedInputFile`, `MaterializedInputBundle`, preview-bundle helper, package export patterns, and adsorption fixture; treated official VASP POTCAR/input-file docs plus pymatgen/ASE VASP input writers as references/future dependency candidates; rejected new dependencies, final VASP input generation, filesystem materialization, and POTCAR rendering for this no-write readiness slice.
+- Scope boundary: no real compute, remote command, filesystem input write, run-directory creation, final input approval, POTCAR selection/content rendering, runner dispatch, artifact/provenance store write, evidence-ledger write, accepted claim, scientific conclusion, final success, or capability promotion.
+- Validation: RED first failed for missing `VaspInputMaterializationReadiness`; focused input-preview tests passed with 12 tests, VASP package tests passed with 21 tests, affected campaign dry-run/CLI tests passed with 12 tests, touched-file Ruff passed via `uvx --from ruff`, and final closeout commands are recorded in `TEST-0475`.
+- Process delta: slow point: final-input-adjacent work requires very explicit "not materialized" assertions; repeated work: VASP preview slices now repeatedly assert no POTCAR content and no writes; reusable automation: existing fixture tests and fast-start OSS gate are still sufficient; proposed rule/script change: defer until another final-input gate repeats this pattern; apply now: no.
+
 ## TASK-0088 Campaign dry-run VASP preview bundle observability
 
 - Status: completed after final closeout validation

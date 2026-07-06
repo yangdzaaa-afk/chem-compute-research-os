@@ -37,6 +37,16 @@ _PREVIEW_LIMITATION = (
     "Preview only: no final VASP input approval, file write, or execution approval "
     "is implied."
 )
+_MATERIALIZATION_BLOCKERS = [
+    "final_input_approval_required_before_materialization",
+    "potcar_policy_selection_required_before_materialization",
+    "filesystem_materialization_requires_explicit_authorization",
+]
+_MATERIALIZATION_NEXT_ACTIONS = [
+    "resolve_potcar_policy_and_license_boundary",
+    "route_to_authorized_final_input_compiler_after_approval",
+    "materialize_inputs_only_inside_authorized_workdir",
+]
 
 
 class VaspInputPreviewRequest(BaseModel):
@@ -114,6 +124,109 @@ class VaspInputTextPreview(BaseModel):
                     "VASP text previews must stay in dry_run_preview mode"
                 )
             _require_non_empty(self.preview_text, "preview_text")
+        return self
+
+
+class VaspInputMaterializationReadiness(BaseModel):
+    readiness_id: str
+    task_id: str
+    workdir: Path
+    required_inputs: list[str]
+    file_manifest: list[MaterializedInputFile]
+    blockers: list[str] = Field(default_factory=lambda: list(_MATERIALIZATION_BLOCKERS))
+    next_actions: list[str] = Field(
+        default_factory=lambda: list(_MATERIALIZATION_NEXT_ACTIONS)
+    )
+    materialization_permitted: bool = False
+    filesystem_materialized: bool = False
+    writes_files: bool = False
+    creates_run_directory: bool = False
+    final_input_approved: bool = False
+    potcar_content_rendered: bool = False
+    runner_dispatch_permitted: bool = False
+    qualification_ceiling: str = "fixture_validated_only"
+    side_effect_level: str = "P0"
+    evidence_level: str = "dry_run"
+    forbidden_outputs: list[str] = Field(default_factory=lambda: sorted(_FORBIDDEN_OUTPUTS))
+    forbidden_side_effects: list[str] = Field(
+        default_factory=lambda: sorted(_FORBIDDEN_SIDE_EFFECTS)
+    )
+
+    @model_validator(mode="after")
+    def enforce_materialization_readiness_boundary(
+        self,
+    ) -> VaspInputMaterializationReadiness:
+        _require_non_empty(self.readiness_id, "readiness_id")
+        _require_non_empty(self.task_id, "task_id")
+        if self.required_inputs != ["INCAR", "KPOINTS", "POSCAR", "POTCAR"]:
+            raise QualificationBoundaryError(
+                "VASP materialization readiness must cover INCAR/KPOINTS/POSCAR/POTCAR"
+            )
+        if [item.relative_path for item in self.file_manifest] != self.required_inputs:
+            raise QualificationBoundaryError(
+                "VASP materialization readiness manifest must match required inputs"
+            )
+        if any(item.would_write for item in self.file_manifest):
+            raise ForbiddenSideEffectError(
+                "VASP materialization readiness manifest must not write"
+            )
+        potcar = next(item for item in self.file_manifest if item.relative_path == "POTCAR")
+        if potcar.write_mode != "selection_required":
+            raise QualificationBoundaryError(
+                "POTCAR must remain selection_required before materialization"
+            )
+        if set(self.blockers) != set(_MATERIALIZATION_BLOCKERS):
+            raise QualificationBoundaryError(
+                "VASP materialization readiness blockers boundary changed"
+            )
+        if set(self.next_actions) != set(_MATERIALIZATION_NEXT_ACTIONS):
+            raise QualificationBoundaryError(
+                "VASP materialization readiness next actions boundary changed"
+            )
+        if self.materialization_permitted:
+            raise QualificationBoundaryError(
+                "VASP materialization readiness cannot permit materialization"
+            )
+        if self.filesystem_materialized:
+            raise ForbiddenSideEffectError(
+                "VASP materialization readiness must not materialize files"
+            )
+        if self.writes_files:
+            raise ForbiddenSideEffectError(
+                "VASP materialization readiness must not write files"
+            )
+        if self.creates_run_directory:
+            raise ForbiddenSideEffectError(
+                "VASP materialization readiness must not create a run directory"
+            )
+        if self.final_input_approved:
+            raise QualificationBoundaryError(
+                "VASP materialization readiness cannot approve final inputs"
+            )
+        if self.potcar_content_rendered:
+            raise QualificationBoundaryError(
+                "VASP materialization readiness cannot render POTCAR content"
+            )
+        if self.runner_dispatch_permitted:
+            raise ForbiddenSideEffectError(
+                "VASP materialization readiness cannot permit runner dispatch"
+            )
+        if self.qualification_ceiling != "fixture_validated_only":
+            raise QualificationBoundaryError(
+                "VASP materialization readiness cannot exceed fixture_validated_only"
+            )
+        if self.side_effect_level != "P0":
+            raise ForbiddenSideEffectError(
+                "VASP materialization readiness must stay at P0"
+            )
+        if self.evidence_level != "dry_run":
+            raise QualificationBoundaryError(
+                "VASP materialization readiness must remain dry_run"
+            )
+        if set(self.forbidden_outputs) != _FORBIDDEN_OUTPUTS:
+            raise ForbiddenSideEffectError("forbidden_outputs boundary changed")
+        if set(self.forbidden_side_effects) != _FORBIDDEN_SIDE_EFFECTS:
+            raise ForbiddenSideEffectError("forbidden_side_effects boundary changed")
         return self
 
 
@@ -263,6 +376,18 @@ def build_vasp_preview_materialized_input_bundle(
             input_role.model_copy(deep=True)
             for input_role in receipt.input_role_previews
         ],
+    )
+
+
+def evaluate_vasp_input_materialization_readiness(
+    bundle: MaterializedInputBundle,
+) -> VaspInputMaterializationReadiness:
+    return VaspInputMaterializationReadiness(
+        readiness_id=f"vasp-input-materialization-readiness.{bundle.task_id}",
+        task_id=bundle.task_id,
+        workdir=Path(bundle.workdir),
+        required_inputs=["INCAR", "KPOINTS", "POSCAR", "POTCAR"],
+        file_manifest=[file.model_copy(deep=True) for file in bundle.file_manifest],
     )
 
 

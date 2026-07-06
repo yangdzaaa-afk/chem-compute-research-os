@@ -8,10 +8,12 @@ from pydantic import ValidationError
 
 from chem_compute_vasp import (
     ForbiddenSideEffectError,
+    VaspInputMaterializationReadiness,
     VaspInputPreviewReceipt,
     VaspInputPreviewRequest,
     build_vasp_preview_materialized_input_bundle,
     compile_vasp_input_preview,
+    evaluate_vasp_input_materialization_readiness,
 )
 
 FIXTURE_PATH = (
@@ -169,6 +171,71 @@ def test_vasp_input_preview_builds_no_write_materialized_bundle(tmp_path) -> Non
     assert "run_directory" not in dumped
     assert "final_input_approved" not in dumped
     _assert_forbidden_keys_absent(dumped)
+
+
+def test_vasp_preview_bundle_reports_materialization_not_ready(tmp_path) -> None:
+    request = VaspInputPreviewRequest.model_validate(_fixture_payload())
+    receipt = compile_vasp_input_preview(request)
+    bundle = build_vasp_preview_materialized_input_bundle(
+        receipt,
+        tmp_path / "vasp-preview-bundle",
+    )
+
+    readiness = evaluate_vasp_input_materialization_readiness(bundle)
+    dumped = readiness.model_dump(mode="json")
+
+    assert isinstance(readiness, VaspInputMaterializationReadiness)
+    assert readiness.readiness_id == (
+        "vasp-input-materialization-readiness.vasp-input-preview.adsorption.fixture"
+    )
+    assert readiness.task_id == "vasp-input-preview.adsorption.fixture"
+    assert readiness.workdir == tmp_path / "vasp-preview-bundle"
+    assert readiness.required_inputs == ["INCAR", "KPOINTS", "POSCAR", "POTCAR"]
+    assert readiness.materialization_permitted is False
+    assert readiness.filesystem_materialized is False
+    assert readiness.writes_files is False
+    assert readiness.creates_run_directory is False
+    assert readiness.final_input_approved is False
+    assert readiness.potcar_content_rendered is False
+    assert readiness.runner_dispatch_permitted is False
+    assert readiness.qualification_ceiling == "fixture_validated_only"
+    assert readiness.side_effect_level == "P0"
+    assert readiness.evidence_level == "dry_run"
+    assert readiness.blockers == [
+        "final_input_approval_required_before_materialization",
+        "potcar_policy_selection_required_before_materialization",
+        "filesystem_materialization_requires_explicit_authorization",
+    ]
+    assert readiness.next_actions == [
+        "resolve_potcar_policy_and_license_boundary",
+        "route_to_authorized_final_input_compiler_after_approval",
+        "materialize_inputs_only_inside_authorized_workdir",
+    ]
+    assert [item.relative_path for item in readiness.file_manifest] == [
+        "INCAR",
+        "KPOINTS",
+        "POSCAR",
+        "POTCAR",
+    ]
+    assert readiness.file_manifest[3].write_mode == "selection_required"
+    assert all(item.would_write is False for item in readiness.file_manifest)
+    assert (tmp_path / "vasp-preview-bundle").exists() is False
+    assert "preview_text" not in json.dumps(dumped)
+    assert "run_directory" not in dumped
+    _assert_forbidden_keys_absent(dumped)
+
+
+def test_vasp_materialization_readiness_rejects_write_manifest(tmp_path) -> None:
+    request = VaspInputPreviewRequest.model_validate(_fixture_payload())
+    receipt = compile_vasp_input_preview(request)
+    bundle = build_vasp_preview_materialized_input_bundle(
+        receipt,
+        tmp_path / "vasp-preview-bundle",
+    )
+    bundle.file_manifest[0].would_write = True
+
+    with pytest.raises(ForbiddenSideEffectError, match="must not write"):
+        evaluate_vasp_input_materialization_readiness(bundle)
 
 
 @pytest.mark.parametrize(
