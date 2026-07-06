@@ -244,6 +244,10 @@ def build_campaign_dry_run_cli_payload(
         payload["vasp_input_preview"] = _vasp_input_preview_payload(
             receipt.vasp_input_preview
         )
+    if receipt.vasp_input_bundle_preview is not None:
+        payload["vasp_input_bundle_preview"] = dict(
+            receipt.evidence_record.metadata["vasp_input_bundle_preview"]
+        )
     return payload
 
 
@@ -445,7 +449,7 @@ def _compute_run_registry_entry_payload(entry: ComputeRunRegistryEntry) -> dict[
 
 
 def _local_evidence_package_payload(packet: Any) -> dict[str, object]:
-    return {
+    payload = {
         "packet_id": packet.packet_id,
         "evidence_ref": _domain_ref_payload(packet.evidence_record.ref()),
         "artifact_refs": [
@@ -459,6 +463,13 @@ def _local_evidence_package_payload(packet: Any) -> dict[str, object]:
         "boundary_flags": dict(packet.context_metadata.get("boundary_flags", {})),
         "limitations": list(packet.evidence_record.limitations),
     }
+    if "vasp_input_bundle_preview" in packet.context_metadata:
+        payload["context_metadata"] = {
+            "vasp_input_bundle_preview": packet.context_metadata[
+                "vasp_input_bundle_preview"
+            ]
+        }
+    return payload
 
 
 def _runner_admission_preview_payload(preview: Any) -> dict[str, object]:

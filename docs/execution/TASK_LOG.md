@@ -1,5 +1,16 @@
 # Task Log
 
+## TASK-0088 Campaign dry-run VASP preview bundle observability
+
+- Status: completed after final closeout validation
+- Operator: assistant
+- Readiness note: startup context at HEAD `6fca130` selected a mainline capability slice because `TASK-0087` supplied a VASP-owned no-write `MaterializedInputBundle` preview helper but campaign dry-run receipts/evidence/CLI payloads still exposed only the upstream `vasp_input_preview` receipt.
+- Summary: Added optional `CampaignDryRunReceipt.vasp_input_bundle_preview`, derived it from an existing or readiness-gated `VaspInputPreviewReceipt` through `build_vasp_preview_materialized_input_bundle`, and surfaced a bounded summary in evidence metadata, local evidence package context metadata, and CLI payloads while preserving the runner-owned `input_bundle`.
+- Selected reuse path: reused existing campaign dry-run receipt/evidence/local-evidence/CLI serializers, core `MaterializedInputBundle`, VASP preview helper, no-op runner authorization path, and adsorption fixture; treated official VASP input-file docs plus pymatgen/ASE VASP I/O as references/future dependency candidates; rejected new dependencies, final input rendering, POTCAR rendering/selection, filesystem materialization, and runner authorization changes.
+- Scope boundary: no real compute, remote command, filesystem input write, run-directory creation, final input approval, POTCAR selection/content rendering, runner dispatch, runner authorization widening, artifact/provenance store write, evidence-ledger write, accepted claim, scientific conclusion, final success, or capability promotion.
+- Validation: RED first failed for missing `CampaignDryRunReceipt.vasp_input_bundle_preview` and missing CLI `vasp_input_bundle_preview`; focused tests then passed, affected dry-run/CLI files passed with 12 tests after narrowing local evidence `context_metadata` exposure, campaign package tests passed with 55 tests, VASP package tests passed with 19 tests, touched-file Ruff passed via `uvx --from ruff`, repository contracts verified, `git diff --check` exited zero with line-ending normalization warnings only, and final fast-start closeout is recorded in `TEST_EVIDENCE.md`.
+- Process delta: slow point: adding one observability field still touches multiple payload registries because preview/final-input ambiguity is high risk; repeated work: VASP preview slices need explicit assertions that runner input authority is unchanged; reusable automation: existing fast-start OSS gate and narrow pytest selectors were sufficient; proposed rule/script change: defer until another campaign/VASP preview bridge repeats this exact ledger burden; apply now: no.
+
 ## TASK-0087 VASP preview receipt to no-write materialized input bundle preview
 
 - Status: completed after final closeout validation

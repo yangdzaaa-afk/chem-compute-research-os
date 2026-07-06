@@ -316,6 +316,24 @@ def test_campaign_dry_run_binds_vasp_input_preview_metadata(tmp_path) -> None:
     )
 
     assert receipt.vasp_input_preview == preview
+    assert receipt.input_bundle.task_id == task.task_id
+    assert receipt.input_bundle.command_preview == ["noop:campaign-dry-run"]
+    assert receipt.vasp_input_bundle_preview is not None
+    assert receipt.vasp_input_bundle_preview.task_id == preview.request_id
+    assert receipt.vasp_input_bundle_preview.workdir == (
+        tmp_path / "vasp_input_preview_bundle"
+    )
+    assert receipt.vasp_input_bundle_preview.command_preview[0] == (
+        "preview-only: build VASP MaterializedInputBundle from receipt "
+        "vasp-input-preview.adsorption.fixture.receipt"
+    )
+    assert [
+        file.relative_path for file in receipt.vasp_input_bundle_preview.file_manifest
+    ] == ["INCAR", "KPOINTS", "POSCAR", "POTCAR"]
+    assert all(
+        not file.would_write
+        for file in receipt.vasp_input_bundle_preview.file_manifest
+    )
     assert receipt.evidence_record.metadata["vasp_input_preview"] == {
         "preview_receipt_id": "vasp-input-preview.adsorption.fixture.receipt",
         "request_id": "vasp-input-preview.adsorption.fixture",
@@ -373,6 +391,27 @@ def test_campaign_dry_run_binds_vasp_input_preview_metadata(tmp_path) -> None:
         "side_effect_level": "P0",
         "evidence_level": "dry_run",
     }
+    bundle_metadata = receipt.evidence_record.metadata["vasp_input_bundle_preview"]
+    assert bundle_metadata["task_id"] == "vasp-input-preview.adsorption.fixture"
+    assert bundle_metadata["workdir"] == str(tmp_path / "vasp_input_preview_bundle")
+    assert bundle_metadata["artifact_count"] == 0
+    assert bundle_metadata["file_manifest"][3]["relative_path"] == "POTCAR"
+    assert bundle_metadata["file_manifest"][3]["write_mode"] == "selection_required"
+    assert bundle_metadata["boundary_flags"] == {
+        "writes_files": False,
+        "creates_run_directory": False,
+        "filesystem_materialized": False,
+        "final_input_status": "not_approved",
+        "potcar_content_rendered": False,
+        "runner_dispatch_permitted": False,
+    }
+    assert "preview_text" not in bundle_metadata
+    assert "run_directory" not in bundle_metadata
+    assert "final_input_approved" not in bundle_metadata
+    assert (
+        receipt.local_evidence_package.context_metadata["vasp_input_bundle_preview"]
+        == bundle_metadata
+    )
     assert "run_handle" not in receipt.evidence_record.metadata["vasp_input_preview"]
     assert "run_directory" not in receipt.evidence_record.metadata["vasp_input_preview"]
     assert "workdir" not in receipt.evidence_record.metadata["vasp_input_preview"]

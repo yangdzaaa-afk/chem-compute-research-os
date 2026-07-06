@@ -36,6 +36,7 @@ from chem_compute_core.noop_runner import (
 )
 from chem_compute_core.plugin import PluginRegistry
 from chem_compute_vasp.fixture_replay import replay_oszicar_fixture
+from chem_compute_vasp.input_compile import build_vasp_preview_materialized_input_bundle
 
 from chem_compute_campaign.vasp_preview_bridge import (
     VaspPreviewReadinessGateRequest,
@@ -75,6 +76,7 @@ class CampaignDryRunReceipt:
     draft_claim: Claim
     task_center_readiness: Any | None = None
     vasp_input_preview: Any | None = None
+    vasp_input_bundle_preview: MaterializedInputBundle | None = None
 
 
 def orchestrate_campaign_dry_run(
@@ -96,6 +98,10 @@ def orchestrate_campaign_dry_run(
         raise ValueError(f"campaign dry-run validation blocked: {validation_gate.message}")
 
     task_center_readiness, vasp_input_preview = _resolve_vasp_preview_binding(spec)
+    vasp_input_bundle_preview = _build_vasp_input_bundle_preview(
+        vasp_input_preview,
+        workdir,
+    )
     input_bundle = engine.render_inputs(spec.task, workdir)
     run_receipt = execute_authorized_no_op_run(
         bundle=input_bundle,
@@ -112,6 +118,7 @@ def orchestrate_campaign_dry_run(
         parser_replay=parser_replay,
         task_center_readiness=task_center_readiness,
         vasp_input_preview=vasp_input_preview,
+        vasp_input_bundle_preview=vasp_input_bundle_preview,
     )
     local_evidence_package = _build_local_evidence_package(
         spec,
@@ -119,6 +126,7 @@ def orchestrate_campaign_dry_run(
         parser_replay=parser_replay,
         task_center_readiness=task_center_readiness,
         vasp_input_preview=vasp_input_preview,
+        vasp_input_bundle_preview=vasp_input_bundle_preview,
     )
     claim_release_policy = _build_claim_release_policy()
     draft_claim = _build_draft_claim(spec, evidence_record, claim_release_policy)
@@ -137,6 +145,7 @@ def orchestrate_campaign_dry_run(
         draft_claim=draft_claim,
         task_center_readiness=task_center_readiness,
         vasp_input_preview=vasp_input_preview,
+        vasp_input_bundle_preview=vasp_input_bundle_preview,
     )
 
 
@@ -147,6 +156,7 @@ def _build_local_evidence_package(
     parser_replay=None,
     task_center_readiness: Any | None = None,
     vasp_input_preview: Any | None = None,
+    vasp_input_bundle_preview: MaterializedInputBundle | None = None,
 ) -> DryRunEvidencePacket:
     context_refs = [
         DomainRef(
@@ -192,6 +202,18 @@ def _build_local_evidence_package(
                 DomainRef(ref_id=str(preview_ref), ref_type="vasp_input_preview")
             )
         context_metadata["vasp_input_preview"] = preview_metadata
+
+    if vasp_input_bundle_preview is not None:
+        bundle_metadata = _vasp_input_bundle_preview_metadata(
+            vasp_input_bundle_preview
+        )
+        context_refs.append(
+            DomainRef(
+                ref_id=vasp_input_bundle_preview.task_id,
+                ref_type="vasp_input_bundle_preview",
+            )
+        )
+        context_metadata["vasp_input_bundle_preview"] = bundle_metadata
 
     if parser_replay is not None:
         context_refs.append(
@@ -275,6 +297,7 @@ def _build_evidence_record(
     parser_replay=None,
     task_center_readiness: Any | None = None,
     vasp_input_preview: Any | None = None,
+    vasp_input_bundle_preview: MaterializedInputBundle | None = None,
 ) -> EvidenceRecord:
     gate_refs = [
         DomainRef(ref_id=validation_gate.gate_id, ref_type="gate_result"),
@@ -305,6 +328,10 @@ def _build_evidence_record(
     if vasp_input_preview is not None:
         metadata["vasp_input_preview"] = _vasp_input_preview_metadata(
             vasp_input_preview
+        )
+    if vasp_input_bundle_preview is not None:
+        metadata["vasp_input_bundle_preview"] = (
+            _vasp_input_bundle_preview_metadata(vasp_input_bundle_preview)
         )
     if parser_replay is not None:
         gate_refs.append(
@@ -364,6 +391,18 @@ def _resolve_vasp_preview_binding(spec: CampaignDryRunSpec) -> tuple[Any | None,
     return (
         gate_request.task_center_readiness,
         compile_vasp_preview_from_task_center_readiness(gate_request),
+    )
+
+
+def _build_vasp_input_bundle_preview(
+    vasp_input_preview: Any | None,
+    workdir: Path,
+) -> MaterializedInputBundle | None:
+    if vasp_input_preview is None:
+        return None
+    return build_vasp_preview_materialized_input_bundle(
+        vasp_input_preview,
+        workdir / "vasp_input_preview_bundle",
     )
 
 
@@ -480,6 +519,28 @@ def _vasp_input_role_metadata(input_role: Any) -> dict[str, object]:
         key: raw_payload[key]
         for key in _VASP_INPUT_ROLE_METADATA_KEYS
         if key in raw_payload
+    }
+
+
+def _vasp_input_bundle_preview_metadata(
+    bundle: MaterializedInputBundle,
+) -> dict[str, object]:
+    return {
+        "task_id": bundle.task_id,
+        "workdir": str(bundle.workdir),
+        "command_preview": list(bundle.command_preview),
+        "file_manifest": [
+            file.model_dump(mode="json") for file in bundle.file_manifest
+        ],
+        "artifact_count": len(bundle.artifact_refs),
+        "boundary_flags": {
+            "writes_files": any(file.would_write for file in bundle.file_manifest),
+            "creates_run_directory": False,
+            "filesystem_materialized": False,
+            "final_input_status": "not_approved",
+            "potcar_content_rendered": False,
+            "runner_dispatch_permitted": False,
+        },
     }
 
 

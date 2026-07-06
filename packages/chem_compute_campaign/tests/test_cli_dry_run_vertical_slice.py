@@ -914,6 +914,34 @@ def test_campaign_cli_payload_serializes_supplied_vasp_input_preview(tmp_path) -
     assert payload["vasp_input_preview"]["creates_run_directory"] is False
     assert payload["vasp_input_preview"]["final_input_approved"] is False
     assert payload["vasp_input_preview"]["rejected_remote_execution"] is True
+    assert payload["input_bundle"]["task_id"] == "task.helper.vasp.preview"
+    assert payload["vasp_input_bundle_preview"]["task_id"] == (
+        "vasp-input-preview.adsorption.fixture"
+    )
+    assert payload["vasp_input_bundle_preview"]["workdir"] == str(
+        tmp_path / "vasp_input_preview_bundle"
+    )
+    assert payload["vasp_input_bundle_preview"]["artifact_count"] == 0
+    assert payload["vasp_input_bundle_preview"]["file_manifest"][0][
+        "relative_path"
+    ] == "INCAR"
+    assert payload["vasp_input_bundle_preview"]["file_manifest"][0][
+        "would_write"
+    ] is False
+    assert payload["vasp_input_bundle_preview"]["file_manifest"][3][
+        "write_mode"
+    ] == "selection_required"
+    assert payload["vasp_input_bundle_preview"]["boundary_flags"] == {
+        "writes_files": False,
+        "creates_run_directory": False,
+        "filesystem_materialized": False,
+        "final_input_status": "not_approved",
+        "potcar_content_rendered": False,
+        "runner_dispatch_permitted": False,
+    }
+    assert "preview_text" not in payload["vasp_input_bundle_preview"]
+    assert "run_directory" not in payload["vasp_input_bundle_preview"]
+    assert "final_input_approved" not in payload["vasp_input_bundle_preview"]
     assert payload["evidence"]["metadata"]["vasp_input_preview"] == {
         "preview_receipt_id": "vasp-input-preview.adsorption.fixture.receipt",
         "request_id": "vasp-input-preview.adsorption.fixture",
@@ -971,6 +999,12 @@ def test_campaign_cli_payload_serializes_supplied_vasp_input_preview(tmp_path) -
         "side_effect_level": "P0",
         "evidence_level": "dry_run",
     }
+    assert payload["evidence"]["metadata"]["vasp_input_bundle_preview"] == payload[
+        "vasp_input_bundle_preview"
+    ]
+    assert payload["local_evidence_package"]["context_metadata"][
+        "vasp_input_bundle_preview"
+    ] == payload["vasp_input_bundle_preview"]
     assert "run_handle" not in payload["evidence"]["metadata"]["vasp_input_preview"]
     assert "run_directory" not in payload["evidence"]["metadata"]["vasp_input_preview"]
     assert "workdir" not in payload["evidence"]["metadata"]["vasp_input_preview"]
