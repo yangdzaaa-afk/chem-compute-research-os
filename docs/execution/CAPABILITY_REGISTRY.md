@@ -751,32 +751,33 @@ Promotion is stricter than task completion.
 - title: TaskCenter admission DTO gate
 - owner_package: `chem_compute_ops`
 - capability_type: taskcenter_admission
-- status: `experimental`
+- status: `fixture_validated`
 - promotion_level: `candidate`
-- validation_level: `unit`
-- provides: fixture-level `TaskCenterAdmissionRequest`, `TaskCenterAdmissionRecordModel`, `TaskCenterAdmissionState`, pure admission builder for local admitted/blocked TaskGraph readiness records, and a local bridge into core `StateExplanationModel`
+- validation_level: `fixture_replay`
+- closure_level: `L3 fixture_replay_validated`
+- provides: fixture-level `TaskCenterAdmissionRequest`, `TaskCenterAdmissionRecordModel`, `TaskCenterAdmissionState`, pure admission builder for local admitted/blocked TaskGraph readiness records, a local bridge into core `StateExplanationModel`, and `LocalExecutionReadinessPackageModel` aggregation for the ResearchDecisionPackage-gated TaskGraph readiness chain
 - requires: `capability.research.decision_package_to_taskgraph`, `capability.core.authoritative_state_models`, `capability.core.authorization_ticket`, and `capability.core.artifact_provenance_receipt` for fixture-level refs only
-- consumes: ResearchDecisionPackage refs, CampaignSpec refs, TaskGraph refs, task-node refs, domain-node payloads with method/modeling/parameter decision refs, authorization ticket refs, artifact expectation refs, provenance expectation refs, evidence expectation refs, requested side-effect level, qualification ceiling, and operator ref
-- downstream_consumers: future persistent TaskCenter state center, authorization enforcement, runner admission, artifact/provenance/evidence binding, repair reentry, and API/Web/CLI state explanations
-- contracts: `TaskCenterAdmissionRequest`, `TaskCenterAdmissionRecordModel`, `TaskCenterAdmissionState`, `admit_task_graph_to_task_center`, `explain_task_center_admission_state`
+- consumes: ResearchDecisionPackage refs, CampaignSpec refs, TaskGraph refs, task-node refs, domain-node payloads with method/modeling/parameter decision refs, TaskCenter admission records, StateExplanation records, authorization ticket refs, artifact expectation refs, provenance expectation refs, evidence expectation refs, requested side-effect level, qualification ceiling, and operator ref
+- downstream_consumers: `TASK-0051` VASP dry-run input renderer fixture, future persistent TaskCenter state center, authorization enforcement, runner admission, artifact/provenance/evidence binding, repair reentry, and API/Web/CLI state explanations
+- contracts: `TaskCenterAdmissionRequest`, `TaskCenterAdmissionRecordModel`, `TaskCenterAdmissionState`, `LocalExecutionReadinessPackageModel`, `admit_task_graph_to_task_center`, `explain_task_center_admission_state`, `build_local_execution_readiness_package`
 - fixtures: `fixtures/ops/task_center_admission_minimal.json`
-- evidence_refs: task rows `TASK-OPS-002`, `TASK-OPS-003`
+- evidence_refs: task rows `TASK-OPS-002`, `TASK-OPS-003`, `TASK-0076`
 - mock_dependencies:
   - none
 - dry_run_dependencies:
-  - fixture-only local admission record construction and local state-explanation mapping
+  - fixture-only local admission record construction, local state-explanation mapping, and local execution-readiness package aggregation
 - real_dependencies:
   - persistent state center, TaskCenter service, authorization enforcement, runner command matching, artifact/provenance persistence, evidence ledger, event publication, and dispatch integration remain missing
 - known_limitations:
-  - records are local TaskCenter-admission DTOs only and do not create persistent state, queue entries, runner handles, remote submit receipts, final domain inputs, accepted claims, scientific conclusions, final success, or capability promotion
+  - records are local TaskCenter-admission/readiness DTOs only and do not create persistent state, queue entries, runner handles, remote submit receipts, final domain inputs, artifact/provenance store writes, evidence-ledger writes, accepted claims, scientific conclusions, final success, or capability promotion
   - admission state explanations are local DTOs and must not be treated as persistent state truth, execution authorization, dispatch readiness, final-input readiness, or downstream usability without later validation and promotion evidence
-  - admitted readiness is restricted to P0 fixture-local admission and must not be treated as execution authorization or downstream usability without later validation and promotion evidence
+  - admitted readiness is restricted to P0 fixture-local execution-readiness packaging and must not be treated as execution authorization, runner dispatch approval, final-input readiness, or downstream usability without later validation and promotion evidence
 - promotion_policy:
   - usable as a fixture-level upstream for persistent TaskCenter, authorization/runner admission, artifact/provenance/evidence, and repair-reentry scaffolding only
   - blocked from internal or production promotion until persistent state ownership, authorization enforcement, artifact/provenance/evidence binding, runner admission, event publication, and integration validation exist
 - rollback_policy:
   - remove `chem_compute_ops.task_center`, exports, fixture, tests, readiness reports, and registry rows
-- last_verified: `2026-06-25`
+- last_verified: `2026-07-06`
 
 ### capability.task_admission.dependency_gate
 
@@ -858,3 +859,12 @@ Promotion is stricter than task completion.
 - selected_next_mainline: `TASK-0076 Add ResearchDecisionPackage-gated local execution readiness package`
 - deferred_candidate: `TASK-0051` remains candidate until `TASK-0076` supplies the immediate readiness path; no VASP renderer, final input, runner dispatch, real compute, persistent store, claim release, or capability promotion is approved by this resequencing
 - downstream_usability: no capability maturity or promotion level changed; this snapshot is governance sequencing evidence only
+
+### TASK-0076 local readiness package snapshot
+
+- completed_at: `2026-07-06`
+- evidence_base: current HEAD before edits `08ef59368ef2b42423c5b923373d47525f970cf4`, `TASK_REGISTRY.md`, `CAPABILITY_REGISTRY.md`, design-KB lexical query results, `tools/start_task_context.py --task-id TASK-0076 --include-git-status --json`, code-review-graph impact radius, Serena symbol navigation, and focused RED/GREEN tests
+- dependency_gate_result: pass for fixture-local aggregation across `ResearchDecisionPackageModel`, `CampaignSpecModel`, core `WorkflowGraph`, `TaskCenterAdmissionRecordModel`, `StateExplanationModel`, authorization refs, artifact/provenance expectation refs, and evidence expectation refs
+- closure_gate_result: `capability.ops.taskcenter_admission_gate` moves from fragmented L1/L2 unit/contract seeds to L3 fixture-level local integration for the readiness package only
+- selected_next_mainline: `TASK-0051 Add VASP dry-run input renderer file manifest fixture`
+- downstream_usability: usable only as a fixture-level upstream for the next no-real-compute VASP renderer slice; not execution approval, not runner dispatch, not final-input readiness, not persistent TaskCenter/StateCenter truth, not artifact/evidence store authority, and not capability promotion

@@ -72,6 +72,36 @@ class TaskCenterAdmissionRecordModel(BaseModel):
     forbidden_outputs: list[str] = Field(default_factory=lambda: sorted(_FORBIDDEN_OUTPUT_FIELDS))
 
 
+class LocalExecutionReadinessPackageModel(BaseModel):
+    readiness_package_id: str
+    closure_level: str = "L3_fixture_local_execution_readiness"
+    admission_state: TaskCenterAdmissionState
+    dispatch_approval_state: str = "not_dispatch_approved"
+    research_decision_package_ref: str
+    campaign_ref: str
+    task_graph_ref: str
+    task_node_refs: list[str]
+    task_center_admission_ref: str
+    task_center_state_ref: str
+    state_explanation_ref: str
+    state_explanation_current_state: str
+    node_readiness: dict[str, str]
+    blockers: list[str] = Field(default_factory=list)
+    warnings: list[str] = Field(default_factory=list)
+    next_actions: list[str]
+    authorization_ticket_refs: list[str] = Field(default_factory=list)
+    artifact_expectation_refs: list[str] = Field(default_factory=list)
+    provenance_expectation_refs: list[str] = Field(default_factory=list)
+    evidence_expectation_refs: list[str] = Field(default_factory=list)
+    requested_side_effect_level: SideEffectLevel
+    qualification_ceiling: str
+    operator: str
+    entered_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+    forbidden_outputs: list[str] = Field(
+        default_factory=lambda: sorted(_READINESS_FORBIDDEN_OUTPUT_FIELDS)
+    )
+
+
 _FORBIDDEN_OUTPUT_FIELDS = {
     "accepted_claim",
     "capability_promoted",
@@ -80,6 +110,15 @@ _FORBIDDEN_OUTPUT_FIELDS = {
     "remote_submit_receipt",
     "run_handle",
     "scientific_conclusion",
+}
+
+_READINESS_FORBIDDEN_OUTPUT_FIELDS = _FORBIDDEN_OUTPUT_FIELDS | {
+    "artifact_store_write",
+    "capability_promotion",
+    "claim_release",
+    "evidence_ledger_write",
+    "provenance_store_write",
+    "runner_handle",
 }
 
 
@@ -169,6 +208,70 @@ def explain_task_center_admission_state(
     return build_state_explanation(transition)
 
 
+def build_local_execution_readiness_package(
+    *,
+    research_decision_package: Any,
+    campaign_spec: Any,
+    task_graph: Any,
+    admission: TaskCenterAdmissionRecordModel,
+    state_explanation: StateExplanationModel,
+) -> LocalExecutionReadinessPackageModel:
+    research_decision_package_ref = _object_field(
+        research_decision_package,
+        "research_decision_package_id",
+    )
+    campaign_ref = _object_field(campaign_spec, "campaign_id")
+    task_graph_ref = _object_field(task_graph, "graph_id")
+    task_graph_node_refs = [
+        _object_field(node, "node_id") for node in _object_field(task_graph, "nodes")
+    ]
+    mismatches: list[str] = []
+    if research_decision_package_ref != admission.research_decision_package_ref:
+        mismatches.append("research_decision_package_ref")
+    if campaign_ref != admission.campaign_ref:
+        mismatches.append("campaign_ref")
+    if task_graph_ref != admission.task_graph_ref:
+        mismatches.append("task_graph_ref")
+    if task_graph_node_refs != admission.task_node_refs:
+        mismatches.append("task_node_refs")
+    if state_explanation.authoritative_ref != admission.task_graph_ref:
+        mismatches.append("state_explanation.authoritative_ref")
+    if state_explanation.metadata.get("admission_id") != admission.admission_id:
+        mismatches.append("state_explanation.metadata.admission_id")
+    if state_explanation.blockers != admission.blockers:
+        mismatches.append("state_explanation.blockers")
+    if state_explanation.next_actions != admission.next_actions:
+        mismatches.append("state_explanation.next_actions")
+    if mismatches:
+        raise ValueError(
+            "local execution readiness inputs do not share refs: " + ", ".join(mismatches)
+        )
+
+    return LocalExecutionReadinessPackageModel(
+        readiness_package_id=f"local.execution_readiness.{admission.admission_id}",
+        admission_state=admission.admission_state,
+        research_decision_package_ref=admission.research_decision_package_ref,
+        campaign_ref=admission.campaign_ref,
+        task_graph_ref=admission.task_graph_ref,
+        task_node_refs=admission.task_node_refs,
+        task_center_admission_ref=admission.admission_id,
+        task_center_state_ref=admission.task_center_state_ref,
+        state_explanation_ref=f"state.explanation.{admission.admission_id}",
+        state_explanation_current_state=state_explanation.current_state,
+        node_readiness=admission.node_readiness,
+        blockers=admission.blockers,
+        warnings=list(dict.fromkeys([*admission.warnings, *state_explanation.warnings])),
+        next_actions=admission.next_actions,
+        authorization_ticket_refs=admission.authorization_ticket_refs,
+        artifact_expectation_refs=admission.artifact_expectation_refs,
+        provenance_expectation_refs=admission.provenance_expectation_refs,
+        evidence_expectation_refs=admission.evidence_expectation_refs,
+        requested_side_effect_level=admission.requested_side_effect_level,
+        qualification_ceiling=admission.qualification_ceiling,
+        operator=admission.operator,
+    )
+
+
 def _admission_blockers(request: TaskCenterAdmissionRequest) -> list[str]:
     blockers: list[str] = []
     if request.requested_side_effect_level != SideEffectLevel.P0:
@@ -213,3 +316,13 @@ def _non_empty_str(value: object) -> bool:
 
 def _non_empty_list(value: object) -> bool:
     return isinstance(value, list) and bool(value)
+
+
+def _object_field(source: object, field_name: str) -> Any:
+    if isinstance(source, dict):
+        value = source.get(field_name)
+    else:
+        value = getattr(source, field_name, None)
+    if value is None:
+        raise ValueError(f"{field_name} is required for local execution readiness")
+    return value
