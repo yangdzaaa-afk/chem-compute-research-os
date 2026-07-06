@@ -46,6 +46,7 @@ def build_campaign_dry_run_cli_payload(
     requested_properties: list[str] | None = None,
     workdir: Path,
     task_center_readiness: Any | None = None,
+    vasp_input_preview: Any | None = None,
 ) -> dict[str, Any]:
     literature = CrossrefDryRunAdapter().search_works(query=literature_query, rows=literature_rows)
     task_requested_properties = (
@@ -72,6 +73,7 @@ def build_campaign_dry_run_cli_payload(
             engine_id=engine.engine_id,
             claim_text=claim_text,
             task_center_readiness=task_center_readiness,
+            vasp_input_preview=vasp_input_preview,
         ),
         plugin_registry=registry,
         runner=runner,
@@ -229,6 +231,10 @@ def build_campaign_dry_run_cli_payload(
     if receipt.task_center_readiness is not None:
         payload["task_center_readiness"] = _task_center_readiness_payload(
             receipt.task_center_readiness
+        )
+    if receipt.vasp_input_preview is not None:
+        payload["vasp_input_preview"] = _vasp_input_preview_payload(
+            receipt.vasp_input_preview
         )
     return payload
 
@@ -436,6 +442,14 @@ def _task_center_readiness_payload(readiness: Any) -> dict[str, object]:
     if isinstance(readiness, Mapping):
         return dict(readiness)
     return dict(getattr(readiness, "__dict__", {}))
+
+
+def _vasp_input_preview_payload(preview: Any) -> dict[str, object]:
+    if hasattr(preview, "model_dump"):
+        return preview.model_dump(mode="json")
+    if isinstance(preview, Mapping):
+        return dict(preview)
+    return dict(getattr(preview, "__dict__", {}))
 
 
 def _claim_release_policy_payload(policy: ClaimReleasePolicy) -> dict[str, object]:

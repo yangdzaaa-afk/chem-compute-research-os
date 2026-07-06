@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -32,7 +33,19 @@ from chem_compute_ops.task_center import (
 )
 
 from chem_compute_campaign import CampaignDryRunSpec, orchestrate_campaign_dry_run
-from chem_compute_vasp import VASP_DRY_RUN_METHOD_PROFILE, create_vasp_engine
+from chem_compute_vasp import (
+    VASP_DRY_RUN_METHOD_PROFILE,
+    VaspInputPreviewRequest,
+    compile_vasp_input_preview,
+    create_vasp_engine,
+)
+
+VASP_INPUT_PREVIEW_FIXTURE_PATH = (
+    Path(__file__).resolve().parents[3]
+    / "fixtures"
+    / "vasp"
+    / "adsorption_minimal_request.json"
+)
 
 
 class RecordingEngine:
@@ -131,6 +144,12 @@ def _task_center_readiness(campaign_id: str) -> LocalExecutionReadinessPackageMo
         qualification_ceiling="engineering_validation_only",
         operator="assistant.fixture",
     )
+
+
+def _vasp_input_preview():
+    payload = json.loads(VASP_INPUT_PREVIEW_FIXTURE_PATH.read_text(encoding="utf-8"))
+    request = VaspInputPreviewRequest.model_validate(payload)
+    return compile_vasp_input_preview(request)
 
 
 def test_campaign_dry_run_orchestrates_engine_noop_run_and_draft_claim(tmp_path) -> None:
@@ -263,6 +282,100 @@ def test_campaign_dry_run_binds_task_center_readiness_metadata(tmp_path) -> None
         "operator": "assistant.fixture",
     }
     assert "run_handle" not in receipt.evidence_record.metadata["task_center_readiness"]
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_campaign_dry_run_binds_vasp_input_preview_metadata(tmp_path) -> None:
+    engine = RecordingEngine()
+    registry = PluginRegistry()
+    registry.register(engine)
+    runner = NoOpRunner(profile_id="local.noop", plugin_id="campaign.fake")
+    task = CalculationTask(
+        task_id="task.campaign.vasp.preview.fake",
+        engine_family=EngineFamily.OTHER,
+        method_profile_id="fake.method.v1",
+        campaign_id="campaign.vasp.preview.alpha",
+        requested_properties=["energy"],
+    )
+    preview = _vasp_input_preview()
+
+    receipt = orchestrate_campaign_dry_run(
+        CampaignDryRunSpec(
+            campaign_id="campaign.vasp.preview.alpha",
+            hypothesis_id="hypothesis.vasp.preview.alpha",
+            hypothesis_text="VASP input preview should be visible in dry-run evidence.",
+            task=task,
+            engine_id="campaign.fake",
+            claim_text="Preview metadata is inspectable before final input compilation.",
+            vasp_input_preview=preview,
+        ),
+        plugin_registry=registry,
+        runner=runner,
+        authorization=_authorization(),
+        workdir=tmp_path,
+    )
+
+    assert receipt.vasp_input_preview == preview
+    assert receipt.evidence_record.metadata["vasp_input_preview"] == {
+        "preview_receipt_id": "vasp-input-preview.adsorption.fixture.receipt",
+        "request_id": "vasp-input-preview.adsorption.fixture",
+        "task_family": "adsorption",
+        "task_family_decision_ref": "vasp-task-family.adsorption.fixture.decision",
+        "research_decision_package_ref": "rdp.adsorption.fixture",
+        "task_graph_ref": "task-graph.adsorption.fixture",
+        "method_decision_ref": "method-decision.vasp.adsorption.fixture",
+        "modeling_decision_ref": "modeling-decision.slab-adsorbate.fixture",
+        "parameter_decision_set_refs": [
+            "parameter-decision-set.vasp.adsorption.fixture"
+        ],
+        "authorization_ticket_ref": "authorization-ticket.preview-p0.fixture",
+        "periodic_structure_ref": "structure.pt111-co.fixture",
+        "method_profile_ref": "vasp.method.adsorption.fixture",
+        "input_roles": [
+            {
+                "relative_path": "INCAR",
+                "role": "parameter_input",
+                "write_mode": "dry_run_preview",
+                "would_write": False,
+            },
+            {
+                "relative_path": "KPOINTS",
+                "role": "kpoint_input",
+                "write_mode": "dry_run_preview",
+                "would_write": False,
+            },
+            {
+                "relative_path": "POSCAR",
+                "role": "structure_input",
+                "write_mode": "dry_run_preview",
+                "would_write": False,
+            },
+            {
+                "relative_path": "POTCAR",
+                "role": "pseudopotential_input",
+                "write_mode": "selection_required",
+                "would_write": False,
+            },
+        ],
+        "blockers": [
+            "potcar_selection_required_before_final_input",
+            "final_input_compilation_not_approved_by_preview",
+        ],
+        "next_actions": [
+            "review_preview_against_method_modeling_parameter_decisions",
+            "route_to_final_input_compile_only_after_authorized_method_gate",
+        ],
+        "writes_files": False,
+        "creates_run_directory": False,
+        "final_input_approved": False,
+        "rejected_remote_execution": True,
+        "qualification_ceiling": "fixture_validated_only",
+        "side_effect_level": "P0",
+        "evidence_level": "dry_run",
+    }
+    assert "run_handle" not in receipt.evidence_record.metadata["vasp_input_preview"]
+    assert "run_directory" not in receipt.evidence_record.metadata["vasp_input_preview"]
+    assert "workdir" not in receipt.evidence_record.metadata["vasp_input_preview"]
     assert list(tmp_path.iterdir()) == []
 
 

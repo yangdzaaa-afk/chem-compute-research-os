@@ -46,6 +46,7 @@ class CampaignDryRunSpec:
     engine_id: str
     claim_text: str
     task_center_readiness: Any | None = None
+    vasp_input_preview: Any | None = None
 
 
 @dataclass(frozen=True)
@@ -62,6 +63,7 @@ class CampaignDryRunReceipt:
     claim_release_policy: ClaimReleasePolicy
     draft_claim: Claim
     task_center_readiness: Any | None = None
+    vasp_input_preview: Any | None = None
 
 
 def orchestrate_campaign_dry_run(
@@ -97,6 +99,7 @@ def orchestrate_campaign_dry_run(
         validation_gate,
         parser_replay=parser_replay,
         task_center_readiness=spec.task_center_readiness,
+        vasp_input_preview=spec.vasp_input_preview,
     )
     claim_release_policy = _build_claim_release_policy()
     draft_claim = _build_draft_claim(spec, evidence_record, claim_release_policy)
@@ -113,6 +116,7 @@ def orchestrate_campaign_dry_run(
         claim_release_policy=claim_release_policy,
         draft_claim=draft_claim,
         task_center_readiness=spec.task_center_readiness,
+        vasp_input_preview=spec.vasp_input_preview,
     )
 
 
@@ -171,6 +175,7 @@ def _build_evidence_record(
     *,
     parser_replay=None,
     task_center_readiness: Any | None = None,
+    vasp_input_preview: Any | None = None,
 ) -> EvidenceRecord:
     gate_refs = [
         DomainRef(ref_id=validation_gate.gate_id, ref_type="gate_result"),
@@ -197,6 +202,10 @@ def _build_evidence_record(
     if task_center_readiness is not None:
         metadata["task_center_readiness"] = _task_center_readiness_metadata(
             task_center_readiness
+        )
+    if vasp_input_preview is not None:
+        metadata["vasp_input_preview"] = _vasp_input_preview_metadata(
+            vasp_input_preview
         )
     if parser_replay is not None:
         gate_refs.append(
@@ -263,6 +272,37 @@ _TASK_CENTER_READINESS_METADATA_KEYS = (
     "operator",
 )
 
+_VASP_INPUT_PREVIEW_METADATA_KEYS = (
+    "preview_receipt_id",
+    "request_id",
+    "task_family",
+    "task_family_decision_ref",
+    "research_decision_package_ref",
+    "task_graph_ref",
+    "method_decision_ref",
+    "modeling_decision_ref",
+    "parameter_decision_set_refs",
+    "authorization_ticket_ref",
+    "periodic_structure_ref",
+    "method_profile_ref",
+    "blockers",
+    "next_actions",
+    "writes_files",
+    "creates_run_directory",
+    "final_input_approved",
+    "rejected_remote_execution",
+    "qualification_ceiling",
+    "side_effect_level",
+    "evidence_level",
+)
+
+_VASP_INPUT_ROLE_METADATA_KEYS = (
+    "relative_path",
+    "role",
+    "write_mode",
+    "would_write",
+)
+
 
 def _task_center_readiness_metadata(readiness: Any) -> dict[str, object]:
     if hasattr(readiness, "model_dump"):
@@ -278,6 +318,47 @@ def _task_center_readiness_metadata(readiness: Any) -> dict[str, object]:
     return {
         key: raw_payload[key]
         for key in _TASK_CENTER_READINESS_METADATA_KEYS
+        if key in raw_payload
+    }
+
+
+def _vasp_input_preview_metadata(preview: Any) -> dict[str, object]:
+    if hasattr(preview, "model_dump"):
+        raw_payload = preview.model_dump(mode="json")
+    elif isinstance(preview, dict):
+        raw_payload = dict(preview)
+    else:
+        raw_payload = {
+            key: getattr(preview, key)
+            for key in _VASP_INPUT_PREVIEW_METADATA_KEYS
+            if hasattr(preview, key)
+        }
+    metadata = {
+        key: raw_payload[key]
+        for key in _VASP_INPUT_PREVIEW_METADATA_KEYS
+        if key in raw_payload
+    }
+    metadata["input_roles"] = [
+        _vasp_input_role_metadata(input_role)
+        for input_role in raw_payload.get("input_role_previews", [])
+    ]
+    return metadata
+
+
+def _vasp_input_role_metadata(input_role: Any) -> dict[str, object]:
+    if hasattr(input_role, "model_dump"):
+        raw_payload = input_role.model_dump(mode="json")
+    elif isinstance(input_role, dict):
+        raw_payload = dict(input_role)
+    else:
+        raw_payload = {
+            key: getattr(input_role, key)
+            for key in _VASP_INPUT_ROLE_METADATA_KEYS
+            if hasattr(input_role, key)
+        }
+    return {
+        key: raw_payload[key]
+        for key in _VASP_INPUT_ROLE_METADATA_KEYS
         if key in raw_payload
     }
 
