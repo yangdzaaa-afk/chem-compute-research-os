@@ -848,3 +848,13 @@ Promotion is stricter than task completion.
   - older dry-run vertical-slice capabilities (`capability.source.crossref_dry_run_search`, `capability.artifact.materialized_input_bundle`, `capability.runner.local_noop_authorized_run`, `capability.campaign.dry_run_orchestration`, `capability.cli.campaign_dry_run_receipt`): integration-validated candidate evidence only and cannot bypass the C2 ResearchDecisionPackage gate
   - parser/developer-tool capabilities (`capability.vasp.oszicar_fixture_replay` and MCP/recommendation/remote-tool tasks): fixture/developer-tool evidence only and not product StateCenter truth, final input readiness, artifact promotion, or scientific acceptance
 - next_queue_effect: `TASK-0056` is ready and must resequence by dependency gate, closure gate, mock/dry-run debt, and closed-loop distance before `TASK-0051` or any downstream VASP preview implementation starts
+
+### TASK-0056 queue resequencing snapshot
+
+- sequenced_at: `2026-07-06`
+- evidence_base: current HEAD `c96312db73924e5f66c2816b6ec23a4b85a7fe7f`, `TASK_REGISTRY.md`, `CAPABILITY_REGISTRY.md`, design-KB lexical query results, `tools/start_task_context.py --task-id TASK-0056 --include-git-status --json`, code-review-graph stats, and Serena project memory
+- dependency_gate_result: pass for selecting the next mainline task only; fail for starting downstream VASP input rendering before the ResearchDecisionPackage-gated TaskGraph has a local execution-readiness package through TaskCenter/StateCenter, authorization refs, artifact/provenance expectations, and evidence expectations
+- closure_gate_result: resequence to `TASK-0076`; closure before is fragmented L1/L2 unit/contract fixture seeds across C2, core state, authorization, artifact/provenance, knowledge evidence, and ops TaskCenter DTOs; expected after for the next slice is L3 fixture-level local integration for an execution-readiness package only
+- selected_next_mainline: `TASK-0076 Add ResearchDecisionPackage-gated local execution readiness package`
+- deferred_candidate: `TASK-0051` remains candidate until `TASK-0076` supplies the immediate readiness path; no VASP renderer, final input, runner dispatch, real compute, persistent store, claim release, or capability promotion is approved by this resequencing
+- downstream_usability: no capability maturity or promotion level changed; this snapshot is governance sequencing evidence only
