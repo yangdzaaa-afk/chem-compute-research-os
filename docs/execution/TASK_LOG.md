@@ -1028,3 +1028,12 @@
 - Scope boundary: no product runtime dependency on the design tree or code graph, no scientific default change, no real compute, no remote mutation, no artifact promotion, and no claim eligibility change.
 - Validation: B-drive fast-start script returned design index, queue, code graph, targets, and focused tests; design KB refresh/verify/query passed; installer selector passed with 4 tests; touched-file Ruff, compileall, diff check, and repository contract verification passed.
 - Process delta: slow point: task startup previously mixed design lookup, project source discovery, and environment checks by hand; repeated work: D-drive Python defaults and broad design-tree refresh rules caused avoidable startup and maintenance overhead; reusable automation: `tools/start_task_context.py` gives one compact start gate; proposed rule/script change: use B-drive language environments and tiered design-tree synchronization by default; apply now: yes.
+
+## TASK-0073 fast-start code navigation index auto-refresh
+
+- Status: completed
+- Operator: assistant
+- Readiness note: dependency gate passed as developer-tooling work using existing `code-review-graph`, Serena CLI/cache, and the fast-start script; closure gate improves task startup freshness only and does not change product capability maturity.
+- Summary: Updated `tools/start_task_context.py` so task startup runs code-review-graph incremental update by default, treats zero-indexed-file updates as a non-full-rebuild path, exposes optional watcher startup, and refreshes Serena target-file indexes for the current design task while keeping full Serena project indexing explicit.
+- Scope boundary: no product runtime dependency, no scientific default change, no real compute, no remote mutation, no artifact promotion, and no pre-commit full-index hook was added.
+- Validation: focused fast-start tests passed with 7 tests; Ruff passed for the touched script/test; compileall passed; real fast-start smoke returned `code_graph_update=updated_no_indexed_changes` and `serena=fresh`.

@@ -14,6 +14,12 @@ ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_DESIGN_ROOT = Path(r"D:\SYSTEM\Desktop\ChemCompute_终态设计文档树")
 TASK_REGISTRY = ROOT / "docs" / "execution" / "TASK_REGISTRY.md"
 CODE_GRAPH_DB = ROOT / ".code-review-graph" / "graph.db"
+GIT_TIMEOUT_SECONDS = 10
+CODE_GRAPH_ALIAS = "chem_compute_codex_workspace"
+CODE_GRAPH_UPDATE_TIMEOUT_SECONDS = 120
+SERENA_CACHE_DIR = ROOT / ".serena" / "cache" / "python"
+SERENA_INDEX_TIMEOUT_SECONDS = 120
+SERENA_CODE_SUFFIXES = {".py", ".pyi"}
 
 
 def load_yaml(path: Path) -> Any:
@@ -32,7 +38,7 @@ def run_git(args: list[str]) -> tuple[int, str]:
             capture_output=True,
             text=True,
             check=False,
-            timeout=2,
+            timeout=GIT_TIMEOUT_SECONDS,
         )
     except FileNotFoundError:
         return 127, "git executable not found"
@@ -80,6 +86,59 @@ def git_summary(*, include_status: bool = False) -> dict[str, Any]:
 def sqlite_metadata(path: Path) -> dict[str, str]:
     with sqlite3.connect(path) as conn:
         return dict(conn.execute("select key, value from metadata").fetchall())
+
+
+def compact_output(text: str, *, limit: int = 12) -> list[str]:
+    lines = [line for line in text.splitlines() if line.strip()]
+    if len(lines) <= limit:
+        return lines
+    return [*lines[:limit], f"... {len(lines) - limit} more lines"]
+
+
+def code_review_graph_command() -> str | None:
+    return shutil.which("code-review-graph") or shutil.which("code-review-graph.exe")
+
+
+def serena_command() -> str | None:
+    return shutil.which("serena") or shutil.which("serena.exe")
+
+
+def run_external(command: list[str], *, timeout: int) -> dict[str, Any]:
+    try:
+        result = subprocess.run(
+            command,
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=timeout,
+        )
+    except FileNotFoundError as exc:
+        return {
+            "command": command,
+            "returncode": 127,
+            "stdout_lines": [],
+            "stderr_lines": [str(exc)],
+        }
+    except subprocess.TimeoutExpired as exc:
+        stdout = exc.stdout if isinstance(exc.stdout, str) else ""
+        stderr = exc.stderr if isinstance(exc.stderr, str) else ""
+        return {
+            "command": command,
+            "returncode": 124,
+            "stdout_lines": compact_output(stdout),
+            "stderr_lines": [*compact_output(stderr), f"timed out after {timeout}s"],
+        }
+    return {
+        "command": command,
+        "returncode": result.returncode,
+        "stdout_lines": compact_output(result.stdout),
+        "stderr_lines": compact_output(result.stderr),
+    }
+
+
+def command_output_text(result: dict[str, Any]) -> str:
+    return "\n".join([*(result.get("stdout_lines") or []), *(result.get("stderr_lines") or [])])
 
 
 def design_index_summary(design_root: Path) -> dict[str, Any]:
@@ -136,6 +195,190 @@ def code_graph_summary() -> dict[str, Any]:
     return summary
 
 
+def serena_cache_summary() -> dict[str, Any]:
+    project_config = ROOT / ".serena" / "project.yml"
+    cache_files = sorted(SERENA_CACHE_DIR.glob("*.pkl")) if SERENA_CACHE_DIR.exists() else []
+    latest_cache_mtime = max((path.stat().st_mtime for path in cache_files), default=None)
+    return {
+        "project_config_exists": project_config.exists(),
+        "cache_dir_exists": SERENA_CACHE_DIR.exists(),
+        "cache_files": [path.name for path in cache_files],
+        "latest_cache_mtime": latest_cache_mtime,
+    }
+
+
+def target_code_files(design_task: dict[str, Any] | None) -> dict[str, Any]:
+    target_files = (design_task or {}).get("target_files") or []
+    existing: list[str] = []
+    missing: list[str] = []
+    skipped: list[str] = []
+    for raw_path in target_files:
+        path = ROOT / raw_path
+        if path.suffix not in SERENA_CODE_SUFFIXES:
+            skipped.append(raw_path)
+        elif path.exists():
+            existing.append(raw_path)
+        else:
+            missing.append(raw_path)
+    return {"existing": existing, "missing": missing, "skipped": skipped}
+
+
+def refresh_serena_if_needed(
+    design_task: dict[str, Any] | None,
+    *,
+    skip_refresh: bool,
+    full_index: bool,
+    timeout: int,
+) -> dict[str, Any]:
+    before = serena_cache_summary()
+    targets = target_code_files(design_task)
+    result: dict[str, Any] = {
+        "status": "skipped" if skip_refresh else "not_needed",
+        "cache": before,
+        "target_files": targets,
+    }
+    if skip_refresh:
+        return result
+
+    tool = serena_command()
+    if tool is None:
+        result["status"] = "tool_missing"
+        result["recommendation"] = "Install or expose serena on PATH."
+        return result
+
+    if full_index or not before["cache_dir_exists"] or not before["cache_files"]:
+        index_result = run_external(
+            [tool, "project", "index", str(ROOT), "--log-level", "WARNING"],
+            timeout=timeout,
+        )
+        result.update(
+            {
+                "status": "project_indexed"
+                if index_result["returncode"] == 0
+                else "project_index_failed",
+                "mode": "project_index",
+                "commands": [index_result],
+                "cache_after": serena_cache_summary(),
+            }
+        )
+        return result
+
+    latest_cache_mtime = before["latest_cache_mtime"]
+    stale_targets = [
+        relative_path
+        for relative_path in targets["existing"]
+        if latest_cache_mtime is None or (ROOT / relative_path).stat().st_mtime > latest_cache_mtime
+    ]
+    if not stale_targets:
+        result["status"] = "fresh"
+        return result
+
+    commands = [
+        run_external(
+            [tool, "project", "index-file", relative_path, str(ROOT)],
+            timeout=timeout,
+        )
+        for relative_path in stale_targets
+    ]
+    failures = [command for command in commands if command["returncode"] != 0]
+    result.update(
+        {
+            "status": "target_index_failed" if failures else "target_indexed",
+            "mode": "target_index",
+            "stale_targets": stale_targets,
+            "commands": commands,
+            "cache_after": serena_cache_summary(),
+        }
+    )
+    return result
+
+
+def start_code_graph_watcher(*, timeout: int) -> dict[str, Any]:
+    tool = code_review_graph_command()
+    if tool is None:
+        return {"status": "tool_missing"}
+    add_result = run_external(
+        [tool, "daemon", "add", str(ROOT), "--alias", CODE_GRAPH_ALIAS],
+        timeout=timeout,
+    )
+    start_result = run_external([tool, "daemon", "start"], timeout=timeout)
+    return {
+        "status": "started" if start_result["returncode"] == 0 else "start_failed",
+        "add": add_result,
+        "start": start_result,
+    }
+
+
+def update_code_graph_if_needed(
+    *,
+    skip_update: bool,
+    start_watcher: bool,
+    timeout: int,
+) -> dict[str, Any]:
+    before = code_graph_summary()
+    result: dict[str, Any] = {
+        "status": "skipped" if skip_update else "not_needed",
+        "before_matches_git_head": before.get("matches_git_head"),
+    }
+
+    if not skip_update:
+        if not before.get("db_exists"):
+            result["status"] = "graph_missing"
+            result["recommendation"] = (
+                f"Run code-review-graph build --repo {ROOT} only when a graph does not exist."
+            )
+        elif before.get("db_error"):
+            result["status"] = "graph_unreadable"
+            result["db_error"] = before["db_error"]
+            result["recommendation"] = (
+                f"Run code-review-graph build --repo {ROOT} after inspecting the DB error."
+            )
+        elif before.get("matches_git_head") is True:
+            result["status"] = "fresh"
+        else:
+            tool = code_review_graph_command()
+            if tool is None:
+                result["status"] = "tool_missing"
+                result["recommendation"] = "Install or expose code-review-graph on PATH."
+            else:
+                command = [tool, "update", "--repo", str(ROOT), "--brief"]
+                base = before.get("metadata", {}).get("git_head_sha")
+                if base:
+                    command.extend(["--base", base])
+                    result["base"] = base
+                update_result = run_external(command, timeout=timeout)
+                after = code_graph_summary()
+                result.update(
+                    {
+                        "command": update_result["command"],
+                        "returncode": update_result["returncode"],
+                        "stdout_lines": update_result["stdout_lines"],
+                        "stderr_lines": update_result["stderr_lines"],
+                        "after_matches_git_head": after.get("matches_git_head"),
+                    }
+                )
+                if update_result["returncode"] != 0:
+                    result["status"] = "update_failed"
+                elif after.get("matches_git_head") is True:
+                    result["status"] = "updated"
+                elif "Incremental: 0 files updated" in command_output_text(update_result):
+                    result["status"] = "updated_no_indexed_changes"
+                    result["recommendation"] = (
+                        "Incremental update found no indexed-file changes; avoid full build unless "
+                        "code graph results are missing changed code."
+                    )
+                else:
+                    result["status"] = "update_attempted_still_stale"
+                    result["recommendation"] = (
+                        "Use the optional watcher for ongoing work; run full build only if "
+                        "code graph results are missing changed code or the graph DB is corrupt."
+                    )
+
+    if start_watcher:
+        result["watcher"] = start_code_graph_watcher(timeout=timeout)
+    return result
+
+
 def find_registry_row(task_id: str | None) -> str | None:
     if not task_id or not TASK_REGISTRY.exists():
         return None
@@ -187,7 +430,11 @@ def compact_design_task(task: dict[str, Any] | None) -> dict[str, Any] | None:
     return {key: task.get(key) for key in keys if key in task}
 
 
-def next_actions(design_task: dict[str, Any] | None) -> list[str]:
+def next_actions(
+    design_task: dict[str, Any] | None,
+    code_graph_update: dict[str, Any],
+    serena_refresh: dict[str, Any],
+) -> list[str]:
     actions = [
         "Use design KB for semantic design retrieval; read original files returned by query/gate.",
         "Use code-review-graph for architecture overview, impact radius, and changed-file review context.",
@@ -203,6 +450,23 @@ def next_actions(design_task: dict[str, Any] | None) -> list[str]:
             )
         if tests:
             actions.append("Start validation with the listed focused tests before broader checks.")
+    status = code_graph_update.get("status")
+    if status in {"graph_missing", "graph_unreadable"}:
+        actions.append("Build the code graph once before code navigation; avoid repeated full rebuilds.")
+    elif status in {"update_attempted_still_stale", "updated_no_indexed_changes"}:
+        actions.append(
+            "Code graph incremental update ran; use full build only if graph results miss changed code."
+        )
+    serena_status = serena_refresh.get("status")
+    if serena_status in {"project_index_failed", "target_index_failed", "tool_missing"}:
+        actions.append("Refresh Serena before symbol-level edits, or fall back to direct source reads.")
+    elif serena_status == "project_indexed":
+        actions.append("Serena project index was rebuilt because the cache was missing or explicit full indexing was requested.")
+    elif serena_status == "target_indexed":
+        actions.append("Serena target-file index was refreshed for the current design task.")
+    actions.append(
+        f"Optional long-lived watcher: code-review-graph daemon add {ROOT} --alias {CODE_GRAPH_ALIAS}; code-review-graph daemon start."
+    )
     return actions
 
 
@@ -212,19 +476,32 @@ def build_report(args: argparse.Namespace) -> dict[str, Any]:
         task_id=args.design_task_id,
         capability_id=args.capability_id,
     )
+    code_graph_update = update_code_graph_if_needed(
+        skip_update=args.skip_code_graph_update,
+        start_watcher=args.start_code_graph_watcher,
+        timeout=args.code_graph_update_timeout,
+    )
+    serena_refresh = refresh_serena_if_needed(
+        design_task,
+        skip_refresh=args.skip_serena_refresh,
+        full_index=args.full_serena_index,
+        timeout=args.serena_index_timeout,
+    )
     return {
         "repo": git_summary(include_status=args.include_git_status),
         "project_task_registry_row": find_registry_row(args.task_id),
         "design_task": compact_design_task(design_task),
         "design_index": design_index_summary(args.design_root),
         "code_graph": code_graph_summary(),
+        "code_graph_update": code_graph_update,
+        "serena": serena_refresh,
         "sync_policy": {
             "ordinary_slice": "update code/tests, focused ledgers, and the matching IMPLEMENTATION_QUEUE task status only when state changes",
             "contract_or_path_change": "also update affected acceptance matrix, model field spec, slice card, anchor map, or OSS manifest",
             "document_add_delete_rename_or_index_metadata_change": "refresh DOC_INDEX.yaml and rebuild the design KB",
             "stage_closeout": "update overview/audit summaries and rebuild the design KB once",
         },
-        "next_actions": next_actions(design_task),
+        "next_actions": next_actions(design_task, code_graph_update, serena_refresh),
     }
 
 
@@ -261,6 +538,35 @@ def print_text(report: dict[str, Any]) -> None:
         f"embeddings={code_graph.get('embeddings')} "
         f"matches_git_head={code_graph.get('matches_git_head')}"
     )
+    code_graph_update = report["code_graph_update"]
+    print(
+        "code_graph_update: "
+        f"status={code_graph_update.get('status')} "
+        f"returncode={code_graph_update.get('returncode')} "
+        f"base={code_graph_update.get('base')}"
+    )
+    for line in code_graph_update.get("stdout_lines") or []:
+        print(f"  stdout: {line}")
+    for line in code_graph_update.get("stderr_lines") or []:
+        print(f"  stderr: {line}")
+    watcher = code_graph_update.get("watcher")
+    if watcher:
+        print(f"code_graph_watcher: status={watcher.get('status')}")
+
+    serena = report["serena"]
+    print(
+        "serena: "
+        f"status={serena.get('status')} "
+        f"mode={serena.get('mode')} "
+        f"targets={len((serena.get('target_files') or {}).get('existing') or [])}"
+    )
+    for command in serena.get("commands") or []:
+        command_line = " ".join(str(part) for part in command.get("command") or [])
+        print(f"  command: {command_line} -> {command.get('returncode')}")
+        for line in command.get("stdout_lines") or []:
+            print(f"  stdout: {line}")
+        for line in command.get("stderr_lines") or []:
+            print(f"  stderr: {line}")
 
     if report["design_task"]:
         print("design_task:")
@@ -283,6 +589,38 @@ def main() -> int:
     parser.add_argument("--capability-id", help="Design-tree capability ID.")
     parser.add_argument("--design-root", type=Path, default=DEFAULT_DESIGN_ROOT)
     parser.add_argument("--include-git-status", action="store_true")
+    parser.add_argument(
+        "--skip-code-graph-update",
+        action="store_true",
+        help="Do not run the default incremental code-review-graph update.",
+    )
+    parser.add_argument(
+        "--start-code-graph-watcher",
+        action="store_true",
+        help="Add this repo to the code-review-graph daemon and start the watcher.",
+    )
+    parser.add_argument(
+        "--code-graph-update-timeout",
+        type=int,
+        default=CODE_GRAPH_UPDATE_TIMEOUT_SECONDS,
+        help="Seconds to wait for code-review-graph update or watcher commands.",
+    )
+    parser.add_argument(
+        "--skip-serena-refresh",
+        action="store_true",
+        help="Do not run the default targeted Serena index refresh.",
+    )
+    parser.add_argument(
+        "--full-serena-index",
+        action="store_true",
+        help="Run full Serena project indexing; default is target-file indexing only.",
+    )
+    parser.add_argument(
+        "--serena-index-timeout",
+        type=int,
+        default=SERENA_INDEX_TIMEOUT_SECONDS,
+        help="Seconds to wait for Serena indexing commands.",
+    )
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args()
 
