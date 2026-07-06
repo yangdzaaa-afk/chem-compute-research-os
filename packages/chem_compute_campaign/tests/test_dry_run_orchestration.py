@@ -26,6 +26,10 @@ from chem_compute_core.contracts import (
 )
 from chem_compute_core.noop_runner import NoOpRunner
 from chem_compute_core.plugin import PluginRegistry
+from chem_compute_ops.task_center import (
+    LocalExecutionReadinessPackageModel,
+    TaskCenterAdmissionState,
+)
 
 from chem_compute_campaign import CampaignDryRunSpec, orchestrate_campaign_dry_run
 from chem_compute_vasp import VASP_DRY_RUN_METHOD_PROFILE, create_vasp_engine
@@ -99,6 +103,36 @@ def _authorization() -> ComputeAuthorization:
     )
 
 
+def _task_center_readiness(campaign_id: str) -> LocalExecutionReadinessPackageModel:
+    return LocalExecutionReadinessPackageModel(
+        readiness_package_id="local.execution_readiness.taskcenter.admission.adsorption.001",
+        admission_state=TaskCenterAdmissionState.ADMITTED,
+        research_decision_package_ref="research-decision.rq.mission.adsorption.co2.ni111",
+        campaign_ref=campaign_id,
+        task_graph_ref="task-graph.research-decision.rq.mission.adsorption.co2.ni111",
+        task_node_refs=["domain_task_plan"],
+        task_center_admission_ref="taskcenter.admission.adsorption.001",
+        task_center_state_ref="taskcenter.state.taskcenter.admission.adsorption.001",
+        state_explanation_ref="state.explanation.taskcenter.admission.adsorption.001",
+        state_explanation_current_state="ready_to_dispatch",
+        node_readiness={"domain_task_plan": "admitted"},
+        next_actions=["await_taskcenter_persistence_slice"],
+        authorization_ticket_refs=["authorization.ticket.vasp-preview.001"],
+        artifact_expectation_refs=[
+            "artifact.expectation.research-decision.rq.mission.adsorption.co2.ni111"
+        ],
+        provenance_expectation_refs=[
+            "provenance.expectation.research-decision.rq.mission.adsorption.co2.ni111"
+        ],
+        evidence_expectation_refs=[
+            "evidence.expectation.research-decision.rq.mission.adsorption.co2.ni111"
+        ],
+        requested_side_effect_level="P0",
+        qualification_ceiling="engineering_validation_only",
+        operator="assistant.fixture",
+    )
+
+
 def test_campaign_dry_run_orchestrates_engine_noop_run_and_draft_claim(tmp_path) -> None:
     engine = RecordingEngine()
     registry = PluginRegistry()
@@ -164,6 +198,71 @@ def test_campaign_dry_run_orchestrates_engine_noop_run_and_draft_claim(tmp_path)
     assert receipt.draft_claim.state == ClaimReleaseState.DRAFT
     assert receipt.draft_claim.evidence_refs == [receipt.evidence_record.ref()]
     assert receipt.draft_claim.release_policy_ref.ref_type == "claim_release_policy"
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_campaign_dry_run_binds_task_center_readiness_metadata(tmp_path) -> None:
+    engine = RecordingEngine()
+    registry = PluginRegistry()
+    registry.register(engine)
+    runner = NoOpRunner(profile_id="local.noop", plugin_id="campaign.fake")
+    task = CalculationTask(
+        task_id="task.campaign.ready.fake",
+        engine_family=EngineFamily.OTHER,
+        method_profile_id="fake.method.v1",
+        campaign_id="campaign.ready.alpha",
+        requested_properties=["energy"],
+    )
+    readiness = _task_center_readiness("campaign.ready.alpha")
+
+    receipt = orchestrate_campaign_dry_run(
+        CampaignDryRunSpec(
+            campaign_id="campaign.ready.alpha",
+            hypothesis_id="hypothesis.ready.alpha",
+            hypothesis_text="TaskCenter readiness should be visible in dry-run evidence.",
+            task=task,
+            engine_id="campaign.fake",
+            claim_text="Readiness metadata is inspectable before dispatch approval.",
+            task_center_readiness=readiness,
+        ),
+        plugin_registry=registry,
+        runner=runner,
+        authorization=_authorization(),
+        workdir=tmp_path,
+    )
+
+    assert receipt.task_center_readiness == readiness
+    assert receipt.evidence_record.metadata["task_center_readiness"] == {
+        "readiness_package_id": "local.execution_readiness.taskcenter.admission.adsorption.001",
+        "closure_level": "L3_fixture_local_execution_readiness",
+        "admission_state": "admitted",
+        "dispatch_approval_state": "not_dispatch_approved",
+        "research_decision_package_ref": "research-decision.rq.mission.adsorption.co2.ni111",
+        "campaign_ref": "campaign.ready.alpha",
+        "task_graph_ref": "task-graph.research-decision.rq.mission.adsorption.co2.ni111",
+        "task_center_admission_ref": "taskcenter.admission.adsorption.001",
+        "task_center_state_ref": "taskcenter.state.taskcenter.admission.adsorption.001",
+        "state_explanation_ref": "state.explanation.taskcenter.admission.adsorption.001",
+        "state_explanation_current_state": "ready_to_dispatch",
+        "node_readiness": {"domain_task_plan": "admitted"},
+        "blockers": [],
+        "warnings": [],
+        "next_actions": ["await_taskcenter_persistence_slice"],
+        "authorization_ticket_refs": ["authorization.ticket.vasp-preview.001"],
+        "artifact_expectation_refs": [
+            "artifact.expectation.research-decision.rq.mission.adsorption.co2.ni111"
+        ],
+        "provenance_expectation_refs": [
+            "provenance.expectation.research-decision.rq.mission.adsorption.co2.ni111"
+        ],
+        "evidence_expectation_refs": [
+            "evidence.expectation.research-decision.rq.mission.adsorption.co2.ni111"
+        ],
+        "requested_side_effect_level": "P0",
+        "qualification_ceiling": "engineering_validation_only",
+        "operator": "assistant.fixture",
+    }
+    assert "run_handle" not in receipt.evidence_record.metadata["task_center_readiness"]
     assert list(tmp_path.iterdir()) == []
 
 

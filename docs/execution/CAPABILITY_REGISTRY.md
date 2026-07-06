@@ -479,34 +479,37 @@ Promotion is stricter than task completion.
 - status: `integration_validated`
 - promotion_level: `candidate`
 - validation_level: `integration`
-- provides: workflow graph preview, engine resolution, dry-run evidence binding, draft claim, parser replay linkage
+- provides: workflow graph preview, engine resolution, dry-run evidence binding, optional TaskCenter readiness evidence metadata binding, draft claim, parser replay linkage
 - requires:
   - `capability.source.crossref_dry_run_search`
   - `capability.artifact.materialized_input_bundle`
   - `capability.runner.local_noop_authorized_run`
   - `capability.vasp.oszicar_fixture_replay`
-- consumes: campaign spec, plugin registry, no-op runner, dry-run knowledge projection
+  - `capability.ops.taskcenter_admission_gate` for optional fixture-local readiness package metadata only
+- consumes: campaign spec, plugin registry, no-op runner, dry-run knowledge projection, and optional `LocalExecutionReadinessPackageModel`-compatible readiness payloads
 - downstream_consumers: `capability.cli.campaign_dry_run_receipt`
-- contracts: `CampaignDryRunReceipt`, `WorkflowGraph`, `EvidenceRecord`, `Claim`, `ClaimReleasePolicy`
+- contracts: `CampaignDryRunSpec.task_center_readiness`, `CampaignDryRunReceipt.task_center_readiness`, `WorkflowGraph`, `EvidenceRecord`, `Claim`, `ClaimReleasePolicy`
 - fixtures: dry-run campaign spec and no-op orchestration path
-- evidence_refs: task rows `TASK-0016`, `TASK-0053`
+- evidence_refs: task rows `TASK-0016`, `TASK-0053`, `TASK-0077`
 - mock_dependencies:
   - none
 - dry_run_dependencies:
   - Crossref request preview
   - no-op runner
   - parser replay
+  - optional fixture-local TaskCenter readiness metadata package
 - real_dependencies:
-  - real provider retrieval, real runner, collected artifacts, durable stores, and scientific claim review remain missing
+  - real provider retrieval, real runner, persistent TaskCenter/StateCenter truth, collected artifacts, durable stores, evidence-ledger persistence, and scientific claim review remain missing
 - known_limitations:
   - closure level is engineering dry-run integration only
   - downstream consumers must not treat this as real scientific closure
+  - TaskCenter readiness metadata is inspectable evidence context only and must not be treated as dispatch approval, final input readiness, persistent state truth, runner authority, or capability promotion
 - promotion_policy:
   - usable as dry-run engineering integration
   - blocked from internal or production promotion until weaker edges are retired
 - rollback_policy:
   - revert to pre-parser-replay dry-run evidence path
-- last_verified: `2026-06-20`
+- last_verified: `2026-07-06`
 
 ### capability.knowledge.dry_run_claim_projection
 
@@ -545,28 +548,31 @@ Promotion is stricter than task completion.
 - status: `integration_validated`
 - promotion_level: `candidate`
 - validation_level: `integration`
-- provides: machine-readable dry-run receipt with workflow, evidence, runner, parser replay, and claim payloads
+- provides: machine-readable dry-run receipt with workflow, evidence, runner, parser replay, optional TaskCenter readiness, and claim payloads
 - requires:
   - `capability.campaign.dry_run_orchestration`
   - `capability.knowledge.dry_run_claim_projection`
-- consumes: argument-mode or spec-mode campaign input
+  - `capability.ops.taskcenter_admission_gate` when an external readiness object is supplied
+- consumes: argument-mode or spec-mode campaign input and optional TaskCenter readiness payload supplied by the caller
 - downstream_consumers: none yet
-- contracts: `chem-compute campaign dry-run`
+- contracts: `chem-compute campaign dry-run`, `build_campaign_dry_run_cli_payload(..., task_center_readiness=...)`
 - fixtures: CLI tests for argument-mode, spec-file, and inline-spec
-- evidence_refs: task rows `TASK-0018`, `TASK-0021`, `TASK-0024`, `TASK-0053`
+- evidence_refs: task rows `TASK-0018`, `TASK-0021`, `TASK-0024`, `TASK-0053`, `TASK-0077`
 - mock_dependencies:
   - none
 - dry_run_dependencies:
   - entire upstream path is still dry-run oriented
+  - optional readiness payload remains fixture-local and externally supplied
 - real_dependencies:
   - real provider, render, collect, execute, and claim-review closures remain missing
 - known_limitations:
   - command output is easy to mistake for promoted capability if the registry is ignored
+  - `task_center_readiness` output is observability metadata only and is not dispatch approval, final input readiness, state-center truth, or scientific acceptance
 - promotion_policy:
   - public CLI is valid for engineering dry-run inspection only
 - rollback_policy:
   - revert to prior payload serializer
-- last_verified: `2026-06-20`
+- last_verified: `2026-07-06`
 
 ### capability.core.authoritative_state_models
 
@@ -766,10 +772,10 @@ Promotion is stricter than task completion.
 - provides: fixture-level `TaskCenterAdmissionRequest`, `TaskCenterAdmissionRecordModel`, `TaskCenterAdmissionState`, pure admission builder for local admitted/blocked TaskGraph readiness records, a local bridge into core `StateExplanationModel`, and `LocalExecutionReadinessPackageModel` aggregation for the ResearchDecisionPackage-gated TaskGraph readiness chain
 - requires: `capability.research.decision_package_to_taskgraph`, `capability.core.authoritative_state_models`, `capability.core.authorization_ticket`, and `capability.core.artifact_provenance_receipt` for fixture-level refs only
 - consumes: ResearchDecisionPackage refs, CampaignSpec refs, TaskGraph refs, task-node refs, domain-node payloads with method/modeling/parameter decision refs, TaskCenter admission records, StateExplanation records, authorization ticket refs, artifact expectation refs, provenance expectation refs, evidence expectation refs, requested side-effect level, qualification ceiling, and operator ref
-- downstream_consumers: `TASK-0051` VASP dry-run input renderer fixture, future persistent TaskCenter state center, authorization enforcement, runner admission, artifact/provenance/evidence binding, repair reentry, and API/Web/CLI state explanations
+- downstream_consumers: `capability.campaign.dry_run_orchestration`, `capability.cli.campaign_dry_run_receipt`, `TASK-0051` VASP dry-run input renderer fixture, future persistent TaskCenter state center, authorization enforcement, runner admission, artifact/provenance/evidence binding, repair reentry, and API/Web/CLI state explanations
 - contracts: `TaskCenterAdmissionRequest`, `TaskCenterAdmissionRecordModel`, `TaskCenterAdmissionState`, `LocalExecutionReadinessPackageModel`, `admit_task_graph_to_task_center`, `explain_task_center_admission_state`, `build_local_execution_readiness_package`
 - fixtures: `fixtures/ops/task_center_admission_minimal.json`
-- evidence_refs: task rows `TASK-OPS-002`, `TASK-OPS-003`, `TASK-0076`
+- evidence_refs: task rows `TASK-OPS-002`, `TASK-OPS-003`, `TASK-0076`, `TASK-0077`
 - mock_dependencies:
   - none
 - dry_run_dependencies:
@@ -876,3 +882,11 @@ Promotion is stricter than task completion.
 - closure_gate_result: `capability.ops.taskcenter_admission_gate` moves from fragmented L1/L2 unit/contract seeds to L3 fixture-level local integration for the readiness package only
 - selected_next_mainline: `TASK-0051 Add VASP dry-run input renderer file manifest fixture`
 - downstream_usability: usable only as a fixture-level upstream for the next no-real-compute VASP renderer slice; not execution approval, not runner dispatch, not final-input readiness, not persistent TaskCenter/StateCenter truth, not artifact/evidence store authority, and not capability promotion
+
+### TASK-0077 TaskCenter readiness dry-run binding snapshot
+
+- completed_at: `2026-07-06`
+- evidence_base: current HEAD before edits `7f15b0d8ee254a1070d16f8db58a0553594da752`, `TASK_REGISTRY.md`, `CAPABILITY_REGISTRY.md`, design-KB lexical query results, `tools/start_task_context.py --task-id TASK-0077 --include-git-status --json`, code-review-graph content freshness, Serena freshness, OSS metadata checks for Pydantic/jobflow/AiiDA/FireWorks, and focused RED/GREEN tests
+- dependency_gate_result: pass for fixture-local consumption of an externally supplied ops `LocalExecutionReadinessPackageModel` by campaign dry-run receipt/evidence/CLI payloads; no campaign-side TaskCenter admission logic was copied
+- closure_gate_result: `capability.campaign.dry_run_orchestration` and `capability.cli.campaign_dry_run_receipt` now expose the existing ResearchDecisionPackage-gated TaskGraph readiness package on the dry-run observable path, but only as engineering metadata
+- downstream_usability: usable for no-real-compute inspection of readiness refs and blockers in campaign dry-run output; not persistent StateCenter/TaskCenter truth, not dispatch approval, not runner submission, not final-input readiness, not artifact/evidence store authority, not claim release, and not capability promotion

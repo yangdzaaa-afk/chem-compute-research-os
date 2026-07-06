@@ -5,6 +5,10 @@ from pathlib import Path
 
 from chem_compute_campaign.cli_dry_run import _gate_result_payload
 from chem_compute_core.contracts import GateResult, GateStatus, Quantity, QuantityKind
+from chem_compute_ops.task_center import (
+    LocalExecutionReadinessPackageModel,
+    TaskCenterAdmissionState,
+)
 
 from chem_compute_campaign import (
     build_campaign_dry_run_cli_payload,
@@ -145,6 +149,36 @@ def _knowledge_edge(
         "evidence_ref": evidence_ref,
         "metadata": metadata or {},
     }
+
+
+def _task_center_readiness(campaign_id: str) -> LocalExecutionReadinessPackageModel:
+    return LocalExecutionReadinessPackageModel(
+        readiness_package_id="local.execution_readiness.taskcenter.admission.adsorption.001",
+        admission_state=TaskCenterAdmissionState.ADMITTED,
+        research_decision_package_ref="research-decision.rq.mission.adsorption.co2.ni111",
+        campaign_ref=campaign_id,
+        task_graph_ref="task-graph.research-decision.rq.mission.adsorption.co2.ni111",
+        task_node_refs=["domain_task_plan"],
+        task_center_admission_ref="taskcenter.admission.adsorption.001",
+        task_center_state_ref="taskcenter.state.taskcenter.admission.adsorption.001",
+        state_explanation_ref="state.explanation.taskcenter.admission.adsorption.001",
+        state_explanation_current_state="ready_to_dispatch",
+        node_readiness={"domain_task_plan": "admitted"},
+        next_actions=["await_taskcenter_persistence_slice"],
+        authorization_ticket_refs=["authorization.ticket.vasp-preview.001"],
+        artifact_expectation_refs=[
+            "artifact.expectation.research-decision.rq.mission.adsorption.co2.ni111"
+        ],
+        provenance_expectation_refs=[
+            "provenance.expectation.research-decision.rq.mission.adsorption.co2.ni111"
+        ],
+        evidence_expectation_refs=[
+            "evidence.expectation.research-decision.rq.mission.adsorption.co2.ni111"
+        ],
+        requested_side_effect_level="P0",
+        qualification_ceiling="engineering_validation_only",
+        operator="assistant.fixture",
+    )
 
 
 def _knowledge_projection_nodes(
@@ -719,6 +753,71 @@ def test_campaign_cli_payload_wires_lit_run_evidence_claim_and_projection(tmp_pa
     assert payload["safety"]["network_provider_call"] is False
     assert payload["safety"]["persistent_writes"] is False
     assert payload["safety"]["claim_release"] == "draft_only"
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_campaign_cli_payload_serializes_supplied_task_center_readiness(tmp_path) -> None:
+    readiness = _task_center_readiness("campaign.helper.readiness")
+
+    payload = build_campaign_dry_run_cli_payload(
+        campaign_id="campaign.helper.readiness",
+        hypothesis_id="hypothesis.helper.readiness",
+        hypothesis_text="TaskCenter readiness should be inspectable in CLI dry-run output.",
+        claim_text="Readiness metadata is bound to engineering evidence.",
+        literature_query="dry run oxide catalysis",
+        task_id="task.helper.vasp.readiness",
+        workdir=tmp_path,
+        task_center_readiness=readiness,
+    )
+
+    assert payload["task_center_readiness"]["readiness_package_id"] == (
+        "local.execution_readiness.taskcenter.admission.adsorption.001"
+    )
+    assert payload["task_center_readiness"]["admission_state"] == "admitted"
+    assert payload["task_center_readiness"]["dispatch_approval_state"] == (
+        "not_dispatch_approved"
+    )
+    assert payload["task_center_readiness"]["research_decision_package_ref"] == (
+        "research-decision.rq.mission.adsorption.co2.ni111"
+    )
+    assert payload["task_center_readiness"]["task_graph_ref"] == (
+        "task-graph.research-decision.rq.mission.adsorption.co2.ni111"
+    )
+    assert payload["task_center_readiness"]["node_readiness"] == {
+        "domain_task_plan": "admitted"
+    }
+    assert payload["task_center_readiness"]["next_actions"] == [
+        "await_taskcenter_persistence_slice"
+    ]
+    assert payload["evidence"]["metadata"]["task_center_readiness"] == {
+        key: payload["task_center_readiness"][key]
+        for key in (
+            "readiness_package_id",
+            "closure_level",
+            "admission_state",
+            "dispatch_approval_state",
+            "research_decision_package_ref",
+            "campaign_ref",
+            "task_graph_ref",
+            "task_center_admission_ref",
+            "task_center_state_ref",
+            "state_explanation_ref",
+            "state_explanation_current_state",
+            "node_readiness",
+            "blockers",
+            "warnings",
+            "next_actions",
+            "authorization_ticket_refs",
+            "artifact_expectation_refs",
+            "provenance_expectation_refs",
+            "evidence_expectation_refs",
+            "requested_side_effect_level",
+            "qualification_ceiling",
+            "operator",
+        )
+    }
+    assert "run_handle" not in payload["task_center_readiness"]
+    assert payload["safety"]["external_compute"] is False
     assert list(tmp_path.iterdir()) == []
 
 

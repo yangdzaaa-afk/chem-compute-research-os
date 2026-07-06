@@ -45,6 +45,7 @@ def build_campaign_dry_run_cli_payload(
     task_id: str,
     requested_properties: list[str] | None = None,
     workdir: Path,
+    task_center_readiness: Any | None = None,
 ) -> dict[str, Any]:
     literature = CrossrefDryRunAdapter().search_works(query=literature_query, rows=literature_rows)
     task_requested_properties = (
@@ -70,6 +71,7 @@ def build_campaign_dry_run_cli_payload(
             task=task,
             engine_id=engine.engine_id,
             claim_text=claim_text,
+            task_center_readiness=task_center_readiness,
         ),
         plugin_registry=registry,
         runner=runner,
@@ -85,7 +87,7 @@ def build_campaign_dry_run_cli_payload(
         claim=receipt.draft_claim,
         policy=receipt.claim_release_policy,
     )
-    return {
+    payload = {
         "schema_version": "chem_compute.cli.campaign_dry_run.v1",
         "campaign_id": receipt.campaign_id,
         "hypothesis": {
@@ -224,6 +226,11 @@ def build_campaign_dry_run_cli_payload(
             "claim_release": "draft_only",
         },
     }
+    if receipt.task_center_readiness is not None:
+        payload["task_center_readiness"] = _task_center_readiness_payload(
+            receipt.task_center_readiness
+        )
+    return payload
 
 
 def build_campaign_dry_run_cli_payload_from_spec(
@@ -421,6 +428,14 @@ def _compute_run_registry_entry_payload(entry: ComputeRunRegistryEntry) -> dict[
         "notes": entry.notes,
         "markdown_row": entry.to_markdown_row(),
     }
+
+
+def _task_center_readiness_payload(readiness: Any) -> dict[str, object]:
+    if hasattr(readiness, "model_dump"):
+        return readiness.model_dump(mode="json")
+    if isinstance(readiness, Mapping):
+        return dict(readiness)
+    return dict(getattr(readiness, "__dict__", {}))
 
 
 def _claim_release_policy_payload(policy: ClaimReleasePolicy) -> dict[str, object]:

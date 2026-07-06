@@ -174,6 +174,7 @@ Capability maturity and downstream usability are tracked in `docs/execution/CAPA
 | TASK-0074 | Harden OSS reuse gate in fast-start and repo contracts | assistant | completed | P1 | developer-tooling, execution-system, reuse-governance | no scientific compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, OSS_REUSE_LEDGER | Completed in `INIT-0112`; `tools/start_task_context.py` now emits an OSS reuse gate with required search scope, ledger path, and task closeout blocker, and `tools/verify_repo_contracts.py` verifies that OSS reuse policy, PR template, ledger structure, and fast-start hook remain wired. |
 | TASK-0075 | Harden fast-start freshness and audit-task routing | assistant | completed | P1 | developer-tooling, execution-system, capability-governance | no scientific compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, OSS_REUSE_LEDGER | Completed in `INIT-0113`; `tools/start_task_context.py` now separates code-graph metadata head matching from graph-content freshness, avoids default full rebuilds after zero-change incremental checks, and treats no-product-code audit tasks as process-only for OSS gate routing. |
 | TASK-0076 | Add ResearchDecisionPackage-gated local execution readiness package | assistant | completed | C2-core-ops | campaign, ops, core-contracts, taskcenter, state-explanation, artifact-provenance, evidence-boundary | no real compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0116`; ops now exposes `LocalExecutionReadinessPackageModel` and `build_local_execution_readiness_package`, aggregating ResearchDecisionPackage/CampaignSpec/TaskGraph refs, TaskCenter admission, StateExplanation, authorization refs, artifact/provenance/evidence expectation refs, qualification ceilings, blockers, and next actions into one L3 fixture-local readiness object. It emits no runner dispatch, final input, persistent store write, real compute, claim release, final success, scientific conclusion, or capability promotion. |
+| TASK-0077 | Bind TaskCenter readiness into campaign dry-run receipt | assistant | completed | C2-campaign-ops | campaign, ops, taskcenter, evidence-boundary, CLI-observability | no real compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0118`; campaign dry-run receipts now carry optional externally supplied ops readiness objects, mirror a whitelisted readiness metadata subset into evidence, and serialize supplied readiness in the CLI helper while preserving no runner dispatch, no final input approval, no store write, no claim release, no real compute, and no capability promotion. |
 | TASK-C2-001 | Implement ResearchQuestion intake gate | assistant | completed | C2 | research-decision, campaign, workflow-planning | no | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, EXTERNAL_DEPENDENCY_REGISTRY | Completed in `INIT-0068`; campaign now exposes `ResearchQuestionModel` and `build_research_question_from_mission`, with fixture coverage for adsorption, diffusion, thermochemistry, defect stability, ML screening, and ambiguity blocking before any executable TaskGraph or final domain input. |
 | TASK-LIT-001 | Add fixture-level source route and quality gate | assistant | completed | C2 | literature, source-governance, evidence-boundary | no live provider | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER | Completed in `INIT-0069`; lit now exposes `SourceRoutePackage`, `SourceQualityGate`, `build_source_route_package`, and `evaluate_source_quality_gate` so background-only sources are rejected as parameter evidence before C2 context packaging. |
 | TASK-C2-002 | Implement ResearchContextPackage source/tool evidence gate | assistant | completed | C2 | research-decision, literature, legacy-reuse, tool-audit | no live provider by default; live metadata smoke only when task authorizes it | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER | Completed in `INIT-0070`; campaign now exposes `SourceNeedSet`, `ResearchContextPackageModel`, `infer_source_needs_for_research_question`, and `build_research_context_package`, separating background/method/parameter evidence and blocking method/parameter gaps before candidate workflows. |
@@ -2910,6 +2911,55 @@ Verification:
 Risk gate:
 
 - Stop if the slice needs real compute, SSH/SLURM mutation, runner submission, persistent StateCenter/TaskCenter service, event stream, queue consumer, database/object-store/vector-store writes, artifact/provenance store writes, evidence ledger writes, final domain input rendering, claim release, accepted/external scientific claims, capability promotion, direct engine imports in CLI, production imports from tools/tests/examples/legacy code, or a new workflow/orchestration framework.
+
+### TASK-0077 Bind TaskCenter readiness into campaign dry-run receipt
+
+- `AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/03_CODEX_EXECUTION_PROTOCOL.md`
+- `docs/04_PACKAGE_BOUNDARIES.md`
+- `docs/07_WORKFLOW_DAG_CONTRACT.md`
+- `docs/12_VALIDATION_AND_GATE_CONTRACT.md`
+- `docs/15_TEST_AND_EVIDENCE_CONTRACT.md`
+- `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+- `docs/execution/CAPABILITY_REGISTRY.md`
+- `docs/execution/COMPONENT_REGISTRY.md`
+- `docs/execution/INTERFACE_REGISTRY.md`
+- `docs/execution/OSS_REUSE_LEDGER.md`
+- `packages/chem_compute_campaign/AGENTS.md`
+- `packages/chem_compute_ops/AGENTS.md`
+
+Task readiness note:
+
+- task_execution_status: `integration_ready`
+- dependency_gate: pass for fixture-local use of existing `ResearchDecisionPackageModel`, `CampaignSpecModel`, core `WorkflowGraph`, and ops `LocalExecutionReadinessPackageModel`; fail for any persistent TaskCenter/StateCenter service, runner dispatch, final input compilation, artifact/provenance store authority, evidence-ledger authority, or claim release.
+- closure_gate: before = `L3_fixture_local_execution_readiness` exists only in ops tests; after = the same readiness package can be carried by campaign dry-run receipts, evidence metadata, and CLI payloads as inspectable engineering evidence. This does not become closed-loop execution or real compute.
+- mock_debt_gate: dry-run/no-op runner/parser-replay debt remains declared; this task exposes readiness refs and forbidden outputs only, and cannot retire final input, runner, store, or claim debt.
+- mainline_eligibility: eligible because it connects the ResearchDecisionPackage-gated TaskGraph readiness package from `TASK-0076` into the current campaign dry-run observable path, reducing closed-loop distance more than another isolated receipt-field update.
+- allowed_action_mode: `integration_allowed`
+- capability_promotion_target: no promotion; update downstream usability of campaign dry-run receipt and local execution readiness only.
+
+Completion standard:
+
+- `CampaignDryRunSpec` / `CampaignDryRunReceipt` can carry a package-owned TaskCenter readiness object supplied by ops without duplicating TaskCenter admission logic in campaign.
+- Dry-run evidence metadata records the readiness package id, admission state, TaskCenter admission/state refs, StateExplanation ref/current state, ResearchDecisionPackage ref, TaskGraph ref, node readiness, blockers, next actions, expectation refs, and qualification ceiling.
+- Campaign CLI dry-run payload serializes the readiness package when supplied and omits it when absent; existing default dry-run behavior remains compatible.
+- No persistent state store, queue consumer, runner dispatch beyond local no-op, remote submit receipt, final VASP/Gaussian/MD/ML input, filesystem input write, artifact/provenance store write, evidence ledger write, claim release, accepted/external scientific claim, real compute, or capability promotion is added.
+- Current Chem Compute abstractions and mature official/OSS alternatives for workflow/readiness/state DTOs are checked before implementation; reuse decisions are recorded without adding dependencies unless the selected path needs one.
+
+Verification:
+
+- RED/GREEN campaign orchestration test asserts an ops readiness package is preserved on `CampaignDryRunReceipt` and mirrored into evidence metadata without forbidden execution outputs.
+- RED/GREEN CLI payload test asserts supplied readiness metadata is serialized and default dry-run payloads remain no-real-compute.
+- `uv run --no-sync --with pytest python -m pytest packages\chem_compute_campaign\tests\test_dry_run_orchestration.py packages\chem_compute_campaign\tests\test_cli_dry_run_vertical_slice.py -q`
+- `uv run --no-sync --with pytest python -m pytest packages\chem_compute_campaign -q`
+- `uv run --no-sync --with pytest python -m pytest packages\chem_compute_ops\tests\test_task_center_admission.py -q`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\verify_repo_contracts.py`
+- `git diff --check`
+
+Risk gate:
+
+- Stop if the slice creates a persistent TaskCenter/StateCenter service, imports developer tools/design tree into production packages, duplicates ops TaskCenter logic in campaign, changes scientific defaults, adds a workflow engine, requires live providers, executes real compute, writes final inputs, mutates remote/cluster state, bypasses ResearchDecisionPackage refs, or presents readiness metadata as dispatch approval or scientific acceptance.
 
 ### TASK-0057 Adopt production-first execution defaults
 

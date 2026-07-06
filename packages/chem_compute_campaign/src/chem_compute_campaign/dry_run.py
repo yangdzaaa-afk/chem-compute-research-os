@@ -3,6 +3,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from chem_compute_core.contracts import (
     ArtifactReceipt,
@@ -44,6 +45,7 @@ class CampaignDryRunSpec:
     task: CalculationTask
     engine_id: str
     claim_text: str
+    task_center_readiness: Any | None = None
 
 
 @dataclass(frozen=True)
@@ -59,6 +61,7 @@ class CampaignDryRunReceipt:
     evidence_record: EvidenceRecord
     claim_release_policy: ClaimReleasePolicy
     draft_claim: Claim
+    task_center_readiness: Any | None = None
 
 
 def orchestrate_campaign_dry_run(
@@ -93,6 +96,7 @@ def orchestrate_campaign_dry_run(
         run_receipt,
         validation_gate,
         parser_replay=parser_replay,
+        task_center_readiness=spec.task_center_readiness,
     )
     claim_release_policy = _build_claim_release_policy()
     draft_claim = _build_draft_claim(spec, evidence_record, claim_release_policy)
@@ -108,6 +112,7 @@ def orchestrate_campaign_dry_run(
         evidence_record=evidence_record,
         claim_release_policy=claim_release_policy,
         draft_claim=draft_claim,
+        task_center_readiness=spec.task_center_readiness,
     )
 
 
@@ -165,6 +170,7 @@ def _build_evidence_record(
     validation_gate: GateResult,
     *,
     parser_replay=None,
+    task_center_readiness: Any | None = None,
 ) -> EvidenceRecord:
     gate_refs = [
         DomainRef(ref_id=validation_gate.gate_id, ref_type="gate_result"),
@@ -188,6 +194,10 @@ def _build_evidence_record(
         "engine_id": spec.engine_id,
         "run_id": run_receipt.handle.run_id,
     }
+    if task_center_readiness is not None:
+        metadata["task_center_readiness"] = _task_center_readiness_metadata(
+            task_center_readiness
+        )
     if parser_replay is not None:
         gate_refs.append(
             DomainRef(ref_id=parser_replay.gate_result.gate_id, ref_type="gate_result")
@@ -226,6 +236,50 @@ def _build_evidence_record(
         ],
         metadata=metadata,
     )
+
+
+_TASK_CENTER_READINESS_METADATA_KEYS = (
+    "readiness_package_id",
+    "closure_level",
+    "admission_state",
+    "dispatch_approval_state",
+    "research_decision_package_ref",
+    "campaign_ref",
+    "task_graph_ref",
+    "task_center_admission_ref",
+    "task_center_state_ref",
+    "state_explanation_ref",
+    "state_explanation_current_state",
+    "node_readiness",
+    "blockers",
+    "warnings",
+    "next_actions",
+    "authorization_ticket_refs",
+    "artifact_expectation_refs",
+    "provenance_expectation_refs",
+    "evidence_expectation_refs",
+    "requested_side_effect_level",
+    "qualification_ceiling",
+    "operator",
+)
+
+
+def _task_center_readiness_metadata(readiness: Any) -> dict[str, object]:
+    if hasattr(readiness, "model_dump"):
+        raw_payload = readiness.model_dump(mode="json")
+    elif isinstance(readiness, dict):
+        raw_payload = dict(readiness)
+    else:
+        raw_payload = {
+            key: getattr(readiness, key)
+            for key in _TASK_CENTER_READINESS_METADATA_KEYS
+            if hasattr(readiness, key)
+        }
+    return {
+        key: raw_payload[key]
+        for key in _TASK_CENTER_READINESS_METADATA_KEYS
+        if key in raw_payload
+    }
 
 
 def _build_claim_release_policy() -> ClaimReleasePolicy:
