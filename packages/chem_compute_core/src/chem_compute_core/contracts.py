@@ -574,11 +574,22 @@ class ProbeResult(BaseModel):
     capabilities: list[str] = Field(default_factory=list)
 
 
+class MaterializedInputFile(BaseModel):
+    relative_path: str
+    role: str
+    description: str
+    write_mode: str
+    would_write: bool = False
+    evidence_level: EvidenceLevel = EvidenceLevel.DRY_RUN
+    limitations: list[str] = Field(default_factory=list)
+
+
 class MaterializedInputBundle(BaseModel):
     task_id: str
     workdir: Path
     artifact_refs: list[str] = Field(default_factory=list)
     command_preview: list[str] = Field(default_factory=list)
+    file_manifest: list[MaterializedInputFile] = Field(default_factory=list)
 
 
 class ComputeAuthorization(BaseModel):

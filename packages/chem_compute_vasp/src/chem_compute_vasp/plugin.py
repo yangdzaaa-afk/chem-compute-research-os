@@ -15,6 +15,7 @@ from chem_compute_core.contracts import (
     GateResult,
     GateStatus,
     MaterializedInputBundle,
+    MaterializedInputFile,
     MethodProfile,
     ParsedResult,
     ProbeResult,
@@ -56,6 +57,10 @@ VASP_DRY_RUN_METHOD_PROFILE: Final = MethodProfile(
 DEFAULT_METHOD_PROFILES: Final = {
     VASP_DRY_RUN_METHOD_PROFILE.profile_id: VASP_DRY_RUN_METHOD_PROFILE
 }
+
+_DRY_RUN_INPUT_LIMITATION: Final = (
+    "Preview metadata only; no final VASP input approval or filesystem write is performed."
+)
 
 
 class VaspEngine:
@@ -143,6 +148,7 @@ class VaspEngine:
                 *[f"required-input: {name}" for name in required_inputs],
                 "no-real-compute: VASP execution is delegated to an authorized Runner",
             ],
+            file_manifest=_build_dry_run_input_manifest(),
         )
 
     def submit(
@@ -182,3 +188,45 @@ class VaspEngine:
 
 def create_vasp_engine() -> VaspEngine:
     return VaspEngine()
+
+
+def _build_dry_run_input_manifest() -> list[MaterializedInputFile]:
+    return [
+        MaterializedInputFile(
+            relative_path="POSCAR",
+            role="structure_input",
+            description=(
+                "VASP structure input placeholder; no coordinates are rendered in this fixture."
+            ),
+            write_mode="dry_run_preview",
+            would_write=False,
+            limitations=[_DRY_RUN_INPUT_LIMITATION],
+        ),
+        MaterializedInputFile(
+            relative_path="INCAR",
+            role="parameter_input",
+            description="VASP parameter input placeholder; no INCAR tags are rendered.",
+            write_mode="dry_run_preview",
+            would_write=False,
+            limitations=[_DRY_RUN_INPUT_LIMITATION],
+        ),
+        MaterializedInputFile(
+            relative_path="KPOINTS",
+            role="kpoint_input",
+            description="VASP k-point input placeholder; no mesh or path is rendered.",
+            write_mode="dry_run_preview",
+            would_write=False,
+            limitations=[_DRY_RUN_INPUT_LIMITATION],
+        ),
+        MaterializedInputFile(
+            relative_path="POTCAR",
+            role="pseudopotential_input",
+            description="VASP pseudopotential input placeholder; no POTCAR is selected.",
+            write_mode="selection_required",
+            would_write=False,
+            limitations=[
+                "POTCAR is listed as a required VASP input role, but no pseudopotential "
+                "is selected or rendered in this dry-run fixture."
+            ],
+        ),
+    ]

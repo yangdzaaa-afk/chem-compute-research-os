@@ -1,5 +1,16 @@
 # Task Log
 
+## TASK-0051 VASP dry-run input renderer file manifest fixture
+
+- Status: completed
+- Operator: assistant
+- Readiness note: dependency gate passed for a no-real-compute renderer slice because `TASK-0076` supplied a fixture-local ResearchDecisionPackage-gated readiness path and the work reused existing `MaterializedInputBundle`/`VaspEngine.render_inputs`; closure remains dry-run/fixture only with no final input approval or promotion.
+- Summary: Added a core `MaterializedInputFile` contract and populated VASP dry-run bundles with a no-write manifest for `POSCAR`, `INCAR`, `KPOINTS`, and `POTCAR`; campaign CLI dry-run payloads now serialize the manifest for inspection.
+- Selected reuse path: reused current Chem Compute core bundle and VASP renderer skeleton; treated official VASP input-file pages and `pymatgen`/ASE/atomate2/custodian/jobflow as references/future candidates; rejected legacy manifest/state-store architecture and new dependencies for this fixture-only manifest.
+- Scope boundary: no real compute, no filesystem input writes, no POTCAR selection, no runner dispatch, no artifact/provenance store write, no evidence-ledger write, no final input approval, no claim release, and no capability promotion.
+- Validation recorded so far: RED/GREEN VASP renderer test, RED/GREEN CLI payload test, VASP package tests, campaign orchestration test, and core contract/no-op runner tests passed; final closeout commands are recorded in `TEST_EVIDENCE.md`.
+- Process delta: slow point: legacy manifest discovery can wander into old generated folders; repeated work: legacy comparisons need bounded path lists; reusable automation: a legacy search helper that excludes caches/out/node_modules would help; proposed rule/script change: defer until this repeats in another legacy-inspection task; apply now: no.
+
 ## TASK-0070 MLIP MCP runtime wrapper and public-weight routing
 
 - Status: completed

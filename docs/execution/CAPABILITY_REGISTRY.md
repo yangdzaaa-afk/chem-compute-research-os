@@ -379,26 +379,34 @@ Promotion is stricter than task completion.
 - status: `integration_validated`
 - promotion_level: `candidate`
 - validation_level: `integration`
-- provides: task-linked input-bundle preview and artifact count observability
+- provides: task-linked input-bundle preview, dry-run file-manifest observability, and artifact count observability
 - requires: `CalculationEngine.render_inputs`, artifact contracts
 - consumes: dry-run task, method profile, workdir preview
 - downstream_consumers: `capability.campaign.dry_run_orchestration`, `capability.cli.campaign_dry_run_receipt`
-- contracts: `MaterializedInputBundle`
-- fixtures: no-write dry-run bundle preview
-- evidence_refs: task rows `TASK-0014`, `TASK-0035`
+- contracts: `MaterializedInputBundle`, `MaterializedInputFile`
+- fixtures: no-write dry-run bundle preview and VASP file manifest for `POSCAR`, `INCAR`, `KPOINTS`, and `POTCAR`
+- evidence_refs: task rows `TASK-0014`, `TASK-0035`, `TASK-0051`
 - mock_dependencies:
   - `contract_mock` for file materialization side effects
 - dry_run_dependencies:
   - no-write bundle preview only
 - real_dependencies:
-  - real bundle materialization and artifact storage remain missing
+  - real bundle materialization, final-input approval, POTCAR selection, and artifact storage remain missing
 - known_limitations:
-  - bundle observability does not prove executable renderer closure
+  - bundle observability and file-manifest metadata do not prove executable renderer closure, final input readiness, artifact promotion, or real VASP execution
 - promotion_policy:
   - usable for dry-run integration, not for production rendering closure
 - rollback_policy:
   - revert to engine-local preview shape
-- last_verified: `2026-06-20`
+- last_verified: `2026-07-06`
+
+### TASK-0051 VASP dry-run input manifest snapshot
+
+- completed_at: `2026-07-06`
+- evidence_base: current HEAD before edits `ba76f24ebf2e70f35bdaa834ad3f726e64ad8d3a`, `TASK_REGISTRY.md`, `CAPABILITY_REGISTRY.md`, design-KB lexical query results, `tools/start_task_context.py --task-id TASK-0051 --include-git-status`, official VASP input-file pages, PyPI metadata for `pymatgen`/`ase`/`atomate2`/`custodian`/`jobflow`, legacy manifest path inspection, and focused RED/GREEN tests
+- dependency_gate_result: pass for fixture-local use of the ResearchDecisionPackage-gated readiness package from `TASK-0076`, existing core `MaterializedInputBundle`, and existing VASP dry-run renderer skeleton
+- closure_gate_result: `capability.artifact.materialized_input_bundle` adds a no-write VASP file manifest observable through the renderer and campaign CLI dry-run payload, but remains fixture/dry-run only
+- downstream_usability: usable only for no-real-compute input-manifest inspection; not final-input approval, not runner dispatch, not POTCAR selection, not artifact/provenance store authority, not evidence-ledger authority, not claim release, and not capability promotion
 
 ### capability.runner.local_noop_authorized_run
 

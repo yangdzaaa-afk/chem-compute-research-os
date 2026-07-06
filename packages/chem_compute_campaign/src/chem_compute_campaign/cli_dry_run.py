@@ -144,6 +144,9 @@ def build_campaign_dry_run_cli_payload(
             "task_id": receipt.input_bundle.task_id,
             "workdir": str(receipt.input_bundle.workdir),
             "command_preview": list(receipt.input_bundle.command_preview),
+            "file_manifest": [
+                file.model_dump(mode="json") for file in receipt.input_bundle.file_manifest
+            ],
             "artifact_count": len(receipt.input_bundle.artifact_refs),
         },
         "validation_gate": _gate_result_payload(receipt.validation_gate),

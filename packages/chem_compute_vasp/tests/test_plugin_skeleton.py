@@ -46,6 +46,40 @@ def test_vasp_engine_validates_supported_profile_and_renders_dry_run_bundle(tmp_
         "required-input: KPOINTS",
         "no-real-compute: VASP execution is delegated to an authorized Runner",
     ]
+    assert [entry.relative_path for entry in bundle.file_manifest] == [
+        "POSCAR",
+        "INCAR",
+        "KPOINTS",
+        "POTCAR",
+    ]
+    assert [entry.role for entry in bundle.file_manifest] == [
+        "structure_input",
+        "parameter_input",
+        "kpoint_input",
+        "pseudopotential_input",
+    ]
+    assert [entry.write_mode for entry in bundle.file_manifest] == [
+        "dry_run_preview",
+        "dry_run_preview",
+        "dry_run_preview",
+        "selection_required",
+    ]
+    assert all(entry.would_write is False for entry in bundle.file_manifest)
+    assert all(entry.evidence_level == "dry_run" for entry in bundle.file_manifest)
+    assert bundle.file_manifest[-1].limitations == [
+        "POTCAR is listed as a required VASP input role, but no pseudopotential is selected or rendered in this dry-run fixture."
+    ]
+    assert bundle.model_dump(mode="json")["file_manifest"][0] == {
+        "relative_path": "POSCAR",
+        "role": "structure_input",
+        "description": "VASP structure input placeholder; no coordinates are rendered in this fixture.",
+        "write_mode": "dry_run_preview",
+        "would_write": False,
+        "evidence_level": "dry_run",
+        "limitations": [
+            "Preview metadata only; no final VASP input approval or filesystem write is performed."
+        ],
+    }
     assert list(tmp_path.iterdir()) == []
 
 

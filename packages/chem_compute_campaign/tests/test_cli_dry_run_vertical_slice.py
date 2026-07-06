@@ -501,6 +501,55 @@ def test_campaign_cli_payload_wires_lit_run_evidence_claim_and_projection(tmp_pa
             "required-input: KPOINTS",
             "no-real-compute: VASP execution is delegated to an authorized Runner",
         ],
+        "file_manifest": [
+            {
+                "relative_path": "POSCAR",
+                "role": "structure_input",
+                "description": (
+                    "VASP structure input placeholder; no coordinates are rendered in this fixture."
+                ),
+                "write_mode": "dry_run_preview",
+                "would_write": False,
+                "evidence_level": "dry_run",
+                "limitations": [
+                    "Preview metadata only; no final VASP input approval or filesystem write is performed."
+                ],
+            },
+            {
+                "relative_path": "INCAR",
+                "role": "parameter_input",
+                "description": "VASP parameter input placeholder; no INCAR tags are rendered.",
+                "write_mode": "dry_run_preview",
+                "would_write": False,
+                "evidence_level": "dry_run",
+                "limitations": [
+                    "Preview metadata only; no final VASP input approval or filesystem write is performed."
+                ],
+            },
+            {
+                "relative_path": "KPOINTS",
+                "role": "kpoint_input",
+                "description": "VASP k-point input placeholder; no mesh or path is rendered.",
+                "write_mode": "dry_run_preview",
+                "would_write": False,
+                "evidence_level": "dry_run",
+                "limitations": [
+                    "Preview metadata only; no final VASP input approval or filesystem write is performed."
+                ],
+            },
+            {
+                "relative_path": "POTCAR",
+                "role": "pseudopotential_input",
+                "description": "VASP pseudopotential input placeholder; no POTCAR is selected.",
+                "write_mode": "selection_required",
+                "would_write": False,
+                "evidence_level": "dry_run",
+                "limitations": [
+                    "POTCAR is listed as a required VASP input role, but no pseudopotential "
+                    "is selected or rendered in this dry-run fixture."
+                ],
+            },
+        ],
         "artifact_count": 0,
     }
     assert payload["validation_gate"] == _empty_metrics_gate(
