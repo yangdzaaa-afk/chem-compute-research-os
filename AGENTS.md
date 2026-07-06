@@ -26,6 +26,14 @@ Always include these conditional documents when applicable:
 - `docs/23_OPEN_SOURCE_REUSE_POLICY.md` before implementing any non-trivial feature.
 - `docs/14_REAL_COMPUTE_AUTHORIZATION.md` before real compute, SSH, SLURM, queue consumers, object-store writes, or database migrations.
 
+## Local language environment and indexes
+
+- The project working tree may live on `D:`, but Python, `uv`, Git wrappers, and scientific Python environments default to `B:\Chem_Compute`.
+- Do not use the project `.venv` or old `D:\ProgramData\PyCharm` Python paths as automatic fallbacks.
+- Use `tools/start_task_context.py` once at task start to check the design-tree index, implementation queue entry, and code graph freshness.
+- Use the design-tree vector index for semantic design retrieval, `code-review-graph` for project structure and impact analysis, and Serena for symbol-level navigation and edits.
+- Do not rebuild the design-tree vector index or refresh broad design docs for ordinary code-only progress updates.
+
 ## Non-negotiable architecture rules
 
 1. `chem_compute_core` owns shared runtime abstractions, domain models, workflow primitives, artifact/provenance contracts, validation gates, policy, compute authorization, remote execution ports, and plugin registration.

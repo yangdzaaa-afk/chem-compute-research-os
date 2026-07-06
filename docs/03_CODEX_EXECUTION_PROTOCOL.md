@@ -35,17 +35,20 @@ For every `L2_capability_slice` or `L3_real_compute_or_infra` task, Codex must:
 
 1. Read `AGENTS.md`.
 2. Read `docs/ARCHITECTURE_MAP.md`.
-3. Query the development-only design KB through `chem-design-kb` MCP or `tools/design_kb.py` before broad manual reading; use returned document pointers to minimize token use and avoid missing current design constraints.
-4. Find or create the task row in `docs/execution/TASK_REGISTRY.md`.
-5. Read the task row and its required reading pack.
-6. Read relevant package-level `AGENTS.md`.
-7. Read relevant ADRs and registries named by the task row or route.
-8. Search existing internal abstractions before adding new ones.
-9. Determine whether legacy code, open-source reuse, provider/source governance, or real compute rules apply.
-10. Identify required ledger updates before editing.
-11. If the task can generate a TaskGraph executable node, final VASP/Gaussian/MD/ML input, real execution path, or scientific route/parameter decision, verify that the path goes through `ResearchDecisionPackage`; if not, stop and do the C2 research-decision task first.
+3. Run `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\start_task_context.py` with the task ID or capability ID when available; use the output to confirm design-index health, implementation-queue entry, code graph freshness, target files, and focused tests.
+4. Query the development-only design KB through `chem-design-kb` MCP or `tools/design_kb.py` before broad manual reading; use returned document pointers to minimize token use and avoid missing current design constraints.
+5. Find or create the task row in `docs/execution/TASK_REGISTRY.md`.
+6. Read the task row and its required reading pack.
+7. Read relevant package-level `AGENTS.md`.
+8. Read relevant ADRs and registries named by the task row or route.
+9. Use `code-review-graph` for architecture overview, changed-file impact, review context, and hotspot checks before broad source reading.
+10. Use Serena for symbol overview, declarations, references, and precise symbol edits.
+11. Search existing internal abstractions before adding new ones.
+12. Determine whether legacy code, open-source reuse, provider/source governance, or real compute rules apply.
+13. Identify required ledger updates before editing.
+14. If the task can generate a TaskGraph executable node, final VASP/Gaussian/MD/ML input, real execution path, or scientific route/parameter decision, verify that the path goes through `ResearchDecisionPackage`; if not, stop and do the C2 research-decision task first.
 
-Do not default to reading every architecture document. The design KB retrieval result plus the task registry's required reading pack are the primary context budget controls. Developer-local design KB and MCP results are navigation aids; after they point to relevant documents, read the original source documents before changing product behavior.
+Do not default to reading every architecture document. The fast-start context, design KB retrieval result, code graph context, and the task registry's required reading pack are the primary context budget controls. Developer-local design KB, code graph, Serena, and MCP results are navigation aids; after they point to relevant documents or symbols, read the original source documents or symbol bodies before changing product behavior.
 
 ## Task Registration Rules
 
@@ -257,6 +260,13 @@ Ledger content should be concise:
 - `TEST_EVIDENCE`: command, result, and short note.
 - `OSS_REUSE_LEDGER` / `LEGACY_REUSE_LEDGER`: only when official/OSS or legacy alternatives were actually compared or reused.
 - Component, interface, source, dependency, and compute registries: only when public contracts, providers, dependencies, or compute records change.
+
+Design-tree synchronization should be tiered:
+
+- Ordinary implementation slice: update code/tests, required repository ledgers, and only the matching design-tree queue status when that state changes.
+- Contract, path, fixture, or acceptance change: update the directly affected design-tree spec file only.
+- Document add/delete/rename, capability mapping change, or index metadata change: refresh `DOC_INDEX.yaml` and rebuild the design KB.
+- Stage closeout: update overview/audit summaries once, then refresh the design KB once.
 
 ## Decision Levels
 

@@ -7,6 +7,7 @@ import tempfile
 from pathlib import Path
 
 from chem_mcp_shared import (
+    B_DRIVE_MAIN_PYTHON,
     JsonDict,
     ToolSpec,
     fetch_remote_file_snapshot,
@@ -16,7 +17,7 @@ from chem_mcp_shared import (
     run_process,
 )
 
-MAIN_PYTHON = r"D:\ProgramData\PyCharm\python\python3.12\python.exe"
+MAIN_PYTHON = str(B_DRIVE_MAIN_PYTHON)
 PYTHON_SNIPPET = """
 import importlib
 mods = {}

@@ -3,9 +3,9 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from chem_mcp_shared import JsonDict, ToolSpec, object_schema, run_process
+from chem_mcp_shared import B_DRIVE_MAIN_PYTHON, JsonDict, ToolSpec, object_schema, run_process
 
-MAIN_PYTHON = r"D:\ProgramData\PyCharm\python\python3.12\python.exe"
+MAIN_PYTHON = str(B_DRIVE_MAIN_PYTHON)
 
 
 def tools() -> list[ToolSpec]:

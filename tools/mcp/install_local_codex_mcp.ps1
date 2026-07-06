@@ -17,6 +17,7 @@ if (-not $RepoRoot) {
 $RuntimeRoot = Join-Path -Path $CodexMcpRoot -ChildPath "chem-compute-project-mcp"
 $RuntimeWrappers = Join-Path -Path $RuntimeRoot -ChildPath "wrappers"
 $PowerShellExe = "C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe"
+$DefaultProtocolPython = "B:\Chem_Compute\.venv-main\Scripts\python.exe"
 $RouterServer = @{ Name = "chem-compute"; Script = "chem-compute-mcp.ps1"; Argument = "compute" }
 $Servers = @(
     @{ Name = "chem-design-kb"; Script = "chem-design-kb-mcp.ps1" },
@@ -99,7 +100,7 @@ if (`$env:CHEM_COMPUTE_PROTOCOL_PYTHON) {
 if (`$ConfiguredProtocolPython) {
     `$PythonCandidates += `$ConfiguredProtocolPython
 }
-`$PythonCandidates += (Join-Path -Path `$RepoRoot -ChildPath ".venv\Scripts\python.exe")
+`$PythonCandidates += "B:\Chem_Compute\.venv-main\Scripts\python.exe"
 `$PythonExe = `$PythonCandidates | Where-Object { `$_ -and (Test-Path -LiteralPath `$_) } | Select-Object -First 1
 if (`$PythonExe) {
     & `$PythonExe `$Server --server $ServerArgument
@@ -173,7 +174,7 @@ Set-Content -LiteralPath (Join-Path -Path $RuntimeRoot -ChildPath "repo-root.txt
 if ($UpdateConfig) {
     $ProtocolPythonExe = $WrapperProtocolPythonExe
     if (-not $ProtocolPythonExe) {
-        $ProtocolPythonExe = Join-Path -Path $RepoRoot -ChildPath ".venv\Scripts\python.exe"
+        $ProtocolPythonExe = $DefaultProtocolPython
     }
     if (-not (Test-Path -LiteralPath $ProtocolPythonExe)) {
         throw "MCP protocol Python not found: $ProtocolPythonExe. Run uv sync first or pass -ProtocolPython."

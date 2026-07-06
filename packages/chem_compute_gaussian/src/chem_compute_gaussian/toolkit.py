@@ -9,7 +9,7 @@ from typing import Any
 
 JsonDict = dict[str, Any]
 
-DEFAULT_MAIN_PYTHON = r"D:\ProgramData\PyCharm\python\python3.12\python.exe"
+DEFAULT_MAIN_PYTHON = r"B:\Chem_Compute\.venv-main\Scripts\python.exe"
 
 RENDER_KIND_OPTIONS: dict[str, dict[str, Any]] = {
     "input": {},

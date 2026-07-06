@@ -29,18 +29,25 @@
 
 1. 在 Codex 中打开该目录作为项目。
 2. 第一个提示建议使用：`prompts/CODEX_START_HERE.md`。
-3. Codex 每次执行前必须阅读根 `AGENTS.md`、`docs/ARCHITECTURE_MAP.md`、`docs/execution/TASK_REGISTRY.md` 和 `docs/03_CODEX_EXECUTION_PROTOCOL.md`。
-4. 对具体任务，优先读取 `TASK_REGISTRY.md` 中该任务的 required reading pack，而不是全量读取所有架构文档。
-5. 所有架构判断以任务路由、相关契约文档、相关 package `AGENTS.md` 和 ADR 为准。
+3. 语言运行环境默认使用 `B:\Chem_Compute`，不要使用项目目录下的 `.venv` 或旧 D 盘 Python。
+4. 开工前先运行快速上下文门，例如：
+
+```powershell
+B:\Chem_Compute\.venv-main\Scripts\python.exe tools\start_task_context.py --capability-id capability.research.question_intake
+```
+
+5. Codex 每次执行前必须阅读根 `AGENTS.md`、`docs/ARCHITECTURE_MAP.md`、`docs/execution/TASK_REGISTRY.md` 和 `docs/03_CODEX_EXECUTION_PROTOCOL.md`。
+6. 对具体任务，优先读取 `TASK_REGISTRY.md` 中该任务的 required reading pack，而不是全量读取所有架构文档。
+7. 所有架构判断以任务路由、相关契约文档、相关 package `AGENTS.md` 和 ADR 为准。
 
 ## 本地验证
 
-```bash
-uv sync --all-packages --all-extras --dev
-uv run python tools/verify_repo_contracts.py
-uv run pytest
-uv run ruff check .
-uv run mypy packages
+```powershell
+B:\Chem_Compute\.tools\bin\uv.cmd sync --all-packages --all-extras --dev
+B:\Chem_Compute\.venv-main\Scripts\python.exe tools\verify_repo_contracts.py
+B:\Chem_Compute\.venv-main\Scripts\python.exe -m pytest
+B:\Chem_Compute\.venv-main\Scripts\ruff.exe check .
+B:\Chem_Compute\.venv-main\Scripts\mypy.exe packages
 ```
 
 如果没有安装 uv，可先使用：

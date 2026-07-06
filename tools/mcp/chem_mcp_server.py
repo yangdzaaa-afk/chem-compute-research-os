@@ -41,6 +41,31 @@ RUNTIME_ROOT = Path(__file__).resolve().parent
 PROJECT_ROOT = Path(
     os.environ.get("CHEM_COMPUTE_REPO_ROOT") or Path(__file__).resolve().parents[2]
 ).resolve()
+B_DRIVE_RUNTIME_ROOT = Path(os.environ.get("CHEM_COMPUTE_RUNTIME_ROOT", r"B:\Chem_Compute"))
+B_DRIVE_MAIN_PYTHON = Path(
+    os.environ.get(
+        "CHEM_COMPUTE_MAIN_PYTHON",
+        str(B_DRIVE_RUNTIME_ROOT / ".venv-main" / "Scripts" / "python.exe"),
+    )
+)
+B_DRIVE_DEFECTS_PYTHON = Path(
+    os.environ.get(
+        "CHEM_COMPUTE_DEFECTS_PYTHON",
+        str(B_DRIVE_RUNTIME_ROOT / ".venvs" / "defects" / "Scripts" / "python.exe"),
+    )
+)
+B_DRIVE_MD_POST_PYTHON = Path(
+    os.environ.get(
+        "CHEM_COMPUTE_MD_POST_PYTHON",
+        str(B_DRIVE_RUNTIME_ROOT / ".venvs" / "md-post" / "Scripts" / "python.exe"),
+    )
+)
+B_DRIVE_PYPROCAR_PYTHON = Path(
+    os.environ.get(
+        "CHEM_COMPUTE_PYPROCAR_PYTHON",
+        str(B_DRIVE_RUNTIME_ROOT / ".venvs" / "pyprocar" / "Scripts" / "python.exe"),
+    )
+)
 DEFAULT_DESIGN_ROOT = Path(r"D:\SYSTEM\Desktop\ChemCompute_终态设计文档树")
 DEFAULT_DESIGN_DB = DEFAULT_DESIGN_ROOT / ".kb" / "design_kb.sqlite"
 DEFAULT_LEGACY_ROOT = Path(r"D:\SYSTEM\Desktop\codex-main\chemistry_programs")
@@ -8159,19 +8184,19 @@ def python_env_registry() -> dict[str, JsonDict]:
             "description": "Current Chem Compute project Python interpreter",
         },
         "system-python-3.12": {
-            "python": r"D:\ProgramData\PyCharm\python\python3.12\python.exe",
-            "description": "Local Windows Python 3.12 environment",
+            "python": str(B_DRIVE_MAIN_PYTHON),
+            "description": "B-drive Chem Compute Python 3.12 environment",
         },
         "defects": {
-            "python": r"D:\ProgramData\PyCharm\python\envs\defects\Scripts\python.exe",
+            "python": str(B_DRIVE_DEFECTS_PYTHON),
             "description": "Defect workflow environment for pydefect/shakenbreak/vise wrappers",
         },
         "md-post": {
-            "python": r"D:\ProgramData\PyCharm\python\envs\md-post\Scripts\python.exe",
+            "python": str(B_DRIVE_MD_POST_PYTHON),
             "description": "MD post-processing Python environment",
         },
         "pyprocar": {
-            "python": r"D:\ProgramData\PyCharm\python\envs\pyprocar\Scripts\python.exe",
+            "python": str(B_DRIVE_PYPROCAR_PYTHON),
             "description": "Electronic post-processing environment for PyProcar/PyVista/VTK",
         },
     }

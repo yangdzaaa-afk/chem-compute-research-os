@@ -154,6 +154,7 @@ Capability maturity and downstream usability are tracked in `docs/execution/CAPA
 | TASK-0069 | Add unified research-backed engine recommendation router | assistant | completed | P1 | developer-tooling, mcp-integration, method-advice, literature-source | no real compute; local fixture/MCP smoke only | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, OSS_REUSE_LEDGER, COMPONENT_REGISTRY, INTERFACE_REGISTRY | Completed in `INIT-0107`; `chem-compute` now exposes read-only `chem_compute_recommend_engine_settings`, which emits Codex/web/Firecrawl/scholarly-provider search plans, accepts caller-supplied external evidence, reuses `chem_compute_lit` source-quality gates, delegates implemented VASP recommendations, and blocks unsupported engine recommendations without fabricating settings. It does not invoke host web search, write files, submit jobs, bypass C2 MethodDecision, or promote final inputs. |
 | TASK-0070 | Add MLIP MCP runtime wrapper and public-weight routing | assistant | completed | P1 | developer-tooling, mcp-integration, mlip, remote-ops | authorized yzw-cluster CPU runtime install/probe only; no Slurm, GPU, model training, product artifact promotion, or scientific acceptance | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, OSS_REUSE_LEDGER, COMPONENT_REGISTRY, INTERFACE_REGISTRY, COMPUTE_RUN_REGISTRY | Completed in `INIT-0108`; `chem-mlip` now exposes CPU MLIP prescreen model selection, scoring, short relaxation, batch manifest/run/status/collect, and agreement-summary tools for CHGNet, SevenNet, and MatterSim, backed by public installed checkpoints under `/home/gengzi/yzw/mlip_runtime` and authorization-gated remote operations. |
 | TASK-0071 | Repoint Chem Compute MCP wrapper protocol Python to managed B-drive env | assistant | completed | P1 | developer-tooling, mcp-integration, local-runtime | local MCP installer/config/pre-commit smoke only; no scientific compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY | Completed in `INIT-0109`; local Chem Compute MCP installer now embeds the selected `-ProtocolPython` into generated `chem-*.ps1` wrappers, and local pre-commit hooks route `uv run` through the managed B-drive Python environment while preserving C-drive `.codex\mcp` and project `tools\mcp` locations. |
+| TASK-0072 | Optimize fast-start context and B-drive runtime routing | assistant | completed | P1 | developer-tooling, execution-system, local-runtime | no scientific compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, COMPONENT_REGISTRY | Completed in `INIT-0110`; added `tools/start_task_context.py`, made the execution protocol use design KB + code graph + Serena as the default fast-start path, removed active D-drive Python defaults from MCP/tooling routes, and moved design-tree maintenance to tiered synchronization. |
 | TASK-C2-001 | Implement ResearchQuestion intake gate | assistant | completed | C2 | research-decision, campaign, workflow-planning | no | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, EXTERNAL_DEPENDENCY_REGISTRY | Completed in `INIT-0068`; campaign now exposes `ResearchQuestionModel` and `build_research_question_from_mission`, with fixture coverage for adsorption, diffusion, thermochemistry, defect stability, ML screening, and ambiguity blocking before any executable TaskGraph or final domain input. |
 | TASK-LIT-001 | Add fixture-level source route and quality gate | assistant | completed | C2 | literature, source-governance, evidence-boundary | no live provider | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER | Completed in `INIT-0069`; lit now exposes `SourceRoutePackage`, `SourceQualityGate`, `build_source_route_package`, and `evaluate_source_quality_gate` so background-only sources are rejected as parameter evidence before C2 context packaging. |
 | TASK-C2-002 | Implement ResearchContextPackage source/tool evidence gate | assistant | completed | C2 | research-decision, literature, legacy-reuse, tool-audit | no live provider by default; live metadata smoke only when task authorizes it | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER | Completed in `INIT-0070`; campaign now exposes `SourceNeedSet`, `ResearchContextPackageModel`, `infer_source_needs_for_research_question`, and `build_research_context_package`, separating background/method/parameter evidence and blocking method/parameter gaps before candidate workflows. |
@@ -2941,7 +2942,7 @@ Risk gate:
 Completion standard:
 
 - `tools/mcp/install_local_codex_mcp.ps1` keeps Codex MCP files under `C:\Users\<you>\.codex\mcp` and project MCP source under `tools\mcp`, but embeds an explicit `-ProtocolPython` into generated `chem-*.ps1` wrappers.
-- Generated wrappers prefer `CHEM_COMPUTE_PROTOCOL_PYTHON`, then the installed protocol Python, then the project `.venv` fallback for compatibility.
+- Generated wrappers prefer `CHEM_COMPUTE_PROTOCOL_PYTHON`, then the installed protocol Python, then the managed B-drive main environment fallback.
 - Local pre-commit hooks use a repository wrapper that sets `UV_PROJECT_ENVIRONMENT` to the managed B-drive environment when present and clears unrelated `PYTHONPATH` contamination.
 - Codex `config.toml` update behavior remains scoped to managed Chem Compute MCP entries and preserves unrelated MCP entries.
 - No real compute, SSH, SLURM, remote mutation, product artifact promotion, or scientific acceptance is performed.
@@ -2958,3 +2959,33 @@ Verification:
 Risk gate:
 
 - Stop if the slice requires moving `.codex\mcp`, moving project `tools\mcp`, replacing unrelated MCP entries, deleting language environments, remote compute actions, credentials, or changes to scientific/tool business handlers.
+
+### TASK-0072 Optimize fast-start context and B-drive runtime routing
+
+- `AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/03_CODEX_EXECUTION_PROTOCOL.md`
+- `tools/mcp/README.md`
+- `D:\SYSTEM\Desktop\ChemCompute_终态设计文档树\08_实施规格\README_实施规格层说明.md`
+- `D:\SYSTEM\Desktop\ChemCompute_终态设计文档树\08_实施规格\VERSION_DRIFT_MAINTENANCE.md`
+
+Completion standard:
+
+- `tools/start_task_context.py` prints the minimum task-start context: design index health, matching implementation-queue entry, code graph freshness, target files, focused tests, and index/tool next actions.
+- Root execution docs route future work through design-tree vector retrieval, code-review-graph structure/impact context, and Serena symbol navigation before broad manual reading.
+- Active MCP/tooling Python defaults use `B:\Chem_Compute` managed environments instead of project `.venv` or old D-drive Python paths.
+- Design-tree maintenance uses tiered synchronization: ordinary slices update only minimal status/evidence, while stage closeout refreshes overview/audit/index state.
+- No product runtime capability, scientific default, real compute path, remote mutation, or claim eligibility is changed.
+
+Verification:
+
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\start_task_context.py --capability-id capability.research.question_intake`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\design_kb.py verify --docs-root "D:\SYSTEM\Desktop\ChemCompute_终态设计文档树" --provider offline --json`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\design_kb.py query "快速开工 索引 code-review-graph Serena 分级同步" --provider offline --query-mode lexical --top-k 5 --json`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m pytest packages\chem_compute_core\tests\test_project_mcp_servers.py -q -k "local_codex_mcp_installer"`
+- `B:\Chem_Compute\.venv-main\Scripts\ruff.exe check` on touched Python files.
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\verify_repo_contracts.py`
+
+Risk gate:
+
+- Stop if the change reintroduces D-drive language environment defaults, makes design-tree indexes product runtime dependencies, refreshes broad design docs for ordinary implementation progress, or treats developer-tool output as capability promotion or scientific evidence.

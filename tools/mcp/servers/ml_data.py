@@ -5,9 +5,16 @@ import json
 from datetime import UTC, datetime
 from pathlib import Path
 
-from chem_mcp_shared import JsonDict, ToolSpec, local_command_path, object_schema, run_process
+from chem_mcp_shared import (
+    B_DRIVE_MAIN_PYTHON,
+    JsonDict,
+    ToolSpec,
+    local_command_path,
+    object_schema,
+    run_process,
+)
 
-MAIN_PYTHON = r"D:\ProgramData\PyCharm\python\python3.12\python.exe"
+MAIN_PYTHON = str(B_DRIVE_MAIN_PYTHON)
 
 
 def tools() -> list[ToolSpec]:

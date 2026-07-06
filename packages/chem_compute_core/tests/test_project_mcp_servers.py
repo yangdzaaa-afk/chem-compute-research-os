@@ -667,7 +667,7 @@ def test_local_codex_mcp_installer_router_profile_preserves_all_wrappers(
     assert payload["installed_wrapper_count"] == 30
     assert payload["configured_server_count"] == 1
     assert payload["config_profile"] == "router"
-    assert payload["protocol_python"].endswith(r".venv\Scripts\python.exe")
+    assert payload["protocol_python"] == r"B:\Chem_Compute\.venv-main\Scripts\python.exe"
     assert (codex_mcp_root / "chem-compute-mcp.ps1").exists()
     assert (codex_mcp_root / "chem-gaussian-mcp.ps1").exists()
     assert (codex_mcp_root / "chem-vasp-mcp.ps1").exists()
@@ -732,7 +732,7 @@ def test_local_codex_mcp_installer_defaults_to_router_profile(
     assert payload["installed_wrapper_count"] == 30
     assert payload["configured_server_count"] == 1
     assert payload["config_profile"] == "router"
-    assert payload["protocol_python"].endswith(r".venv\Scripts\python.exe")
+    assert payload["protocol_python"] == r"B:\Chem_Compute\.venv-main\Scripts\python.exe"
     assert (codex_mcp_root / "chem-compute-mcp.ps1").exists()
     assert (codex_mcp_root / "chem-gaussian-mcp.ps1").exists()
     assert (codex_mcp_root / "chem-vasp-mcp.ps1").exists()
@@ -787,7 +787,7 @@ def test_local_codex_mcp_installer_embeds_protocol_python_in_wrappers(
     assert payload["wrapper_protocol_python"] == str(protocol_python)
     assert f"$ConfiguredProtocolPython = '{protocol_python}'" in wrapper_text
     assert "$env:CHEM_COMPUTE_PROTOCOL_PYTHON" in wrapper_text
-    assert r".venv\Scripts\python.exe" in wrapper_text
+    assert r"B:\Chem_Compute\.venv-main\Scripts\python.exe" in wrapper_text
 
 
 def test_local_codex_mcp_installer_full_profile_requires_explicit_selection(

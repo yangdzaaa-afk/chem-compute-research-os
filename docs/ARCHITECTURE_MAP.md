@@ -22,11 +22,12 @@ This file is the repository navigation entry point. Use it to choose the smalles
 1. Read `AGENTS.md`.
 2. Read this file.
 3. Classify the work as `L0_trivial`, `L1_repair`, `L2_capability_slice`, or `L3_real_compute_or_infra` using `docs/03_CODEX_EXECUTION_PROTOCOL.md`.
-4. For `L2_capability_slice` and `L3_real_compute_or_infra`, query the development-only design KB first through `chem-design-kb` MCP or `tools/design_kb.py`; use returned pointers to select exact design-tree documents instead of loading the whole tree.
-5. Find the matching task route below.
-6. Read only the listed required documents, then add package-level `AGENTS.md`, relevant ADRs, and relevant registries.
-7. If the task has an entry in `docs/execution/TASK_REGISTRY.md`, follow that entry's required reading pack over any generic route here.
-8. If the task changes code, inspect internal abstractions before adding new ones.
+4. For `L2_capability_slice` and `L3_real_compute_or_infra`, run `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\start_task_context.py` with the task ID or capability ID when available.
+5. Query the development-only design KB through `chem-design-kb` MCP or `tools/design_kb.py`; use returned pointers to select exact design-tree documents instead of loading the whole tree.
+6. Find the matching task route below.
+7. Read only the listed required documents, then add package-level `AGENTS.md`, relevant ADRs, and relevant registries.
+8. If the task has an entry in `docs/execution/TASK_REGISTRY.md`, follow that entry's required reading pack over any generic route here.
+9. If the task changes code, use `code-review-graph` for structural context and Serena for symbol-level navigation before reading broad source files.
 
 ## System Map
 
