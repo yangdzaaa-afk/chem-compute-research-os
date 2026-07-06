@@ -120,6 +120,9 @@ def test_code_graph_zero_update_does_not_request_full_build(monkeypatch: Any) ->
     )
 
     assert result["status"] == "updated_no_indexed_changes"
+    assert result["graph_content_status"] == "checked_no_indexed_file_changes"
+    assert result["full_rebuild_required"] is False
+    assert result["metadata_matches_git_head"] is False
     assert "avoid full build" in result["recommendation"]
 
 
@@ -304,6 +307,24 @@ def test_oss_reuse_gate_does_not_force_process_only_task() -> None:
     result = module.infer_oss_reuse_gate(
         task_id="TASK-9999",
         project_task_row="| TASK-9999 | process-only documentation cleanup | assistant | ready | P1 |",
+        design_task=None,
+    )
+
+    assert result["decision"] == "not_required_process_only"
+    assert result["required"] is False
+    assert result["closeout_blocker"] is False
+
+
+def test_oss_reuse_gate_does_not_force_audit_with_no_product_code() -> None:
+    module = load_start_task_context()
+
+    result = module.infer_oss_reuse_gate(
+        task_id="TASK-0055",
+        project_task_row=(
+            "| TASK-0055 | Audit current completed tasks | assistant | ready | P1 | "
+            "repo-governance, execution-system | no | TASK_LOG | "
+            "Reclassify historical tasks; do not change product code. |"
+        ),
         design_task=None,
     )
 

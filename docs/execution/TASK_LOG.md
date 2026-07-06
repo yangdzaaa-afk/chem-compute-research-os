@@ -1046,3 +1046,12 @@
 - Summary: Added an `oss_reuse_gate` to `tools/start_task_context.py` so non-trivial implementation context reports required official/OSS/current-library research scope, ledger path, existing task ledger status, and closeout blockers. Extended `tools/verify_repo_contracts.py` so policy, PR template, OSS ledger shape, fast-start gate markers, and Chinese-first user-facing reporting rules are enforced.
 - Scope boundary: no product runtime dependency, no new external dependency, no web client inside product code, no scientific default change, no real compute, and no artifact promotion.
 - Validation: focused fast-start tests passed with 11 tests; Ruff passed for touched script/verifier/test; compileall passed; repository contracts verified; diff check passed with line-ending normalization warnings only.
+
+## TASK-0075 fast-start freshness and audit-task routing hardening
+
+- Status: completed
+- Operator: assistant
+- Readiness note: dependency gate passed as developer-tooling/process work using the existing fast-start script, code-review-graph CLI, Serena cache checks, task registry, and OSS reuse gate; closure gate improves task startup interpretation and audit sequencing only.
+- Summary: Updated `tools/start_task_context.py` so code graph metadata head matching is reported separately from graph-content freshness, zero-change incremental checks no longer imply a default full rebuild, and no-product-code audit tasks such as TASK-0055 are treated as process-only by the OSS reuse gate. Clarified TASK-0055 before TASK-0056 sequencing in `TASK_REGISTRY.md`.
+- Scope boundary: no product runtime dependency, no scientific default change, no real compute, no remote mutation, no artifact promotion, no new external dependency, and no capability promotion.
+- Validation: focused fast-start tests passed with 12 tests; real TASK-0055 fast-start smoke showed `content=checked_no_indexed_file_changes`, `full_rebuild_required=False`, and `closeout_blocker=False`; Ruff, compileall, repository contracts, and diff check passed.

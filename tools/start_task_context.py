@@ -330,26 +330,36 @@ def update_code_graph_if_needed(
     result: dict[str, Any] = {
         "status": "skipped" if skip_update else "not_needed",
         "before_matches_git_head": before.get("matches_git_head"),
+        "metadata_matches_git_head": before.get("matches_git_head"),
+        "graph_content_status": "not_checked" if skip_update else "unknown",
+        "full_rebuild_required": None,
     }
 
     if not skip_update:
         if not before.get("db_exists"):
             result["status"] = "graph_missing"
+            result["graph_content_status"] = "unavailable"
+            result["full_rebuild_required"] = True
             result["recommendation"] = (
                 f"Run code-review-graph build --repo {ROOT} only when a graph does not exist."
             )
         elif before.get("db_error"):
             result["status"] = "graph_unreadable"
+            result["graph_content_status"] = "unavailable"
+            result["full_rebuild_required"] = True
             result["db_error"] = before["db_error"]
             result["recommendation"] = (
                 f"Run code-review-graph build --repo {ROOT} after inspecting the DB error."
             )
         elif before.get("matches_git_head") is True:
             result["status"] = "fresh"
+            result["graph_content_status"] = "head_synced"
+            result["full_rebuild_required"] = False
         else:
             tool = code_review_graph_command()
             if tool is None:
                 result["status"] = "tool_missing"
+                result["graph_content_status"] = "unchecked_tool_missing"
                 result["recommendation"] = "Install or expose code-review-graph on PATH."
             else:
                 command = [tool, "update", "--repo", str(ROOT), "--brief"]
@@ -366,20 +376,29 @@ def update_code_graph_if_needed(
                         "stdout_lines": update_result["stdout_lines"],
                         "stderr_lines": update_result["stderr_lines"],
                         "after_matches_git_head": after.get("matches_git_head"),
+                        "metadata_matches_git_head": after.get("matches_git_head"),
                     }
                 )
                 if update_result["returncode"] != 0:
                     result["status"] = "update_failed"
+                    result["graph_content_status"] = "update_failed"
                 elif after.get("matches_git_head") is True:
                     result["status"] = "updated"
+                    result["graph_content_status"] = "head_synced"
+                    result["full_rebuild_required"] = False
                 elif "Incremental: 0 files updated" in command_output_text(update_result):
                     result["status"] = "updated_no_indexed_changes"
+                    result["graph_content_status"] = "checked_no_indexed_file_changes"
+                    result["full_rebuild_required"] = False
                     result["recommendation"] = (
-                        "Incremental update found no indexed-file changes; avoid full build unless "
-                        "code graph results are missing changed code."
+                        "Incremental update checked the graph and found no indexed-file changes. "
+                        "The metadata head may lag, but avoid full build unless code graph results "
+                        "are missing changed code."
                     )
                 else:
                     result["status"] = "update_attempted_still_stale"
+                    result["graph_content_status"] = "stale_after_update"
+                    result["full_rebuild_required"] = False
                     result["recommendation"] = (
                         "Use the optional watcher for ongoing work; run full build only if "
                         "code graph results are missing changed code or the graph DB is corrupt."
@@ -467,6 +486,8 @@ def infer_oss_reuse_gate(
         "ledger hygiene",
         "prompt-only",
         "no product behavior",
+        "no product code",
+        "do not change product code",
     ]
     likely_process_only = bool(row_text) and any(marker in row_lower for marker in process_only_markers)
 
@@ -541,7 +562,11 @@ def next_actions(
     status = code_graph_update.get("status")
     if status in {"graph_missing", "graph_unreadable"}:
         actions.append("Build the code graph once before code navigation; avoid repeated full rebuilds.")
-    elif status in {"update_attempted_still_stale", "updated_no_indexed_changes"}:
+    elif code_graph_update.get("graph_content_status") == "checked_no_indexed_file_changes":
+        actions.append(
+            "Code graph content was checked and no indexed-file changes were found; metadata may lag HEAD, so use full build only if graph results miss changed code."
+        )
+    elif status == "update_attempted_still_stale":
         actions.append(
             "Code graph incremental update ran; use full build only if graph results miss changed code."
         )
@@ -648,6 +673,9 @@ def print_text(report: dict[str, Any]) -> None:
     print(
         "code_graph_update: "
         f"status={code_graph_update.get('status')} "
+        f"content={code_graph_update.get('graph_content_status')} "
+        f"metadata_matches_head={code_graph_update.get('metadata_matches_git_head')} "
+        f"full_rebuild_required={code_graph_update.get('full_rebuild_required')} "
         f"returncode={code_graph_update.get('returncode')} "
         f"base={code_graph_update.get('base')}"
     )
