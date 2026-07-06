@@ -251,7 +251,13 @@ Execution loop:
 8. Add the observable dry-run/evidence/provenance/gate/CLI/API result.
 9. Update only required ledgers and registries.
 
-Full-suite validation is not the default inner-loop action. Run full `uv run pytest`, `uv run pre-commit run --all-files`, and other broad checks when preparing to commit, closing a batch, changing public contracts, crossing package boundaries, or when the task row explicitly requires them.
+Full-suite validation is not the default inner-loop action. Close out each change at the narrowest tier that still proves the claim:
+
+- Micro-slice/process-rule tier: documentation, prompt, ledger hygiene, or operator-process fixes with no product behavior, public contract, capability maturity, infrastructure, or scientific-default impact. Finish all edits first; run `git diff --check` and any directly relevant parser/contract check; commit without adding task rows or execution ledger churn unless the batch/PR requires it.
+- Focused implementation tier: code or fixture changes inside one bounded surface. Run touched tests, affected package tests, `tools/verify_repo_contracts.py` when package boundaries can be affected, and only the hooks relevant to touched file types.
+- Broad closeout tier: public contract changes, cross-package behavior, batch/PR/stage closeout, task-registry-required verification, installer/runtime routing changes, or real infrastructure. Run the task row's required commands plus full `uv run pre-commit run --all-files`, full `uv run pytest`, slow installer selectors, design KB refreshes, or integration checks only where relevant.
+
+Do not run a broad check, edit evidence or ledger text afterward, and then rerun the same broad check by habit. Order closeout as: finish implementation and required records, run the chosen verification once, stage, commit, then inspect `git status --short`. Repeat a slow check only when the post-check edit can affect that check's result.
 
 Ledger content should be concise:
 

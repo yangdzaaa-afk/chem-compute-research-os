@@ -123,9 +123,11 @@ For each capability task, keep the smallest verifiable loop:
 8. Expose one observable dry-run, evidence, provenance, gate, CLI, or API result.
 9. Update only required ledgers and registries.
 
-During implementation, default validation is narrow: touched tests, affected package tests, and `tools/verify_repo_contracts.py`. Before committing, still run the current task's required verification commands and `uv run pre-commit run --all-files`; run full `uv run pytest` when the task changes public contracts, crosses package boundaries, closes a batch, or the task registry requires it.
+During implementation, default validation is narrow: touched tests, affected package tests, and `tools/verify_repo_contracts.py`. Before committing, run the current task's required verification commands, but choose the smallest closeout tier that matches the change. For a small-slice commit, finish all code/docs/ledger edits first, then run focused validation once and commit. Do not validate, edit evidence, and rerun the same broad checks unless the final edit can affect those checks. Run `uv run pre-commit run --all-files`, full `uv run pytest`, slow installer selectors, design KB refreshes, or broad integration checks only when the task row requires them, the change crosses public/package boundaries, product contracts changed, a batch/PR/stage is closing, or the touched files make that broad check directly relevant.
 
 Ledger entries must stay concise. `TASK_LOG` should be a short summary with selected reuse path, validation, and remaining risk; `PR_LEDGER` should stay one row; `TEST_EVIDENCE` should record actual commands and results only. Update `OSS_REUSE_LEDGER`, `LEGACY_REUSE_LEDGER`, `COMPONENT_REGISTRY`, `INTERFACE_REGISTRY`, `SOURCE_REGISTRY`, and compute registries only when the task actually changes or compares those areas.
+
+For operator-directed process-rule or ledger hygiene fixes that do not change product behavior, capability maturity, public contracts, infrastructure, or scientific defaults, do not open standalone capability tasks or run capability validation. Update the governing rule in place, run document-level checks such as `git diff --check` plus any directly relevant parser/contract check, and commit. Keep the evidence in the commit message or final report unless a batch/PR closeout explicitly requires ledger rows.
 
 ### Authorized Production-First Execution
 
