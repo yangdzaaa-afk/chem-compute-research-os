@@ -226,6 +226,9 @@ def build_campaign_dry_run_cli_payload(
             "claim_support_gate": _gate_result_payload(projection.claim_support_gate),
             "limitations": list(projection.limitations),
         },
+        "local_evidence_package": _local_evidence_package_payload(
+            receipt.local_evidence_package
+        ),
         "safety": {
             "external_compute": False,
             "network_provider_call": False,
@@ -438,6 +441,23 @@ def _compute_run_registry_entry_payload(entry: ComputeRunRegistryEntry) -> dict[
         "artifact_ids": list(entry.artifact_ids),
         "notes": entry.notes,
         "markdown_row": entry.to_markdown_row(),
+    }
+
+
+def _local_evidence_package_payload(packet: Any) -> dict[str, object]:
+    return {
+        "packet_id": packet.packet_id,
+        "evidence_ref": _domain_ref_payload(packet.evidence_record.ref()),
+        "artifact_refs": [
+            _domain_ref_payload(ref) for ref in packet.evidence_record.artifact_refs
+        ],
+        "provenance_event_refs": [
+            _domain_ref_payload(ref)
+            for ref in packet.evidence_record.provenance_event_refs
+        ],
+        "context_refs": [_domain_ref_payload(ref) for ref in packet.context_refs],
+        "boundary_flags": dict(packet.context_metadata.get("boundary_flags", {})),
+        "limitations": list(packet.evidence_record.limitations),
     }
 
 

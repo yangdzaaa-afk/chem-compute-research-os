@@ -3,7 +3,9 @@
 from chem_compute_core.artifact_provenance import (
     ArtifactReceiptCreate,
     ArtifactReceiptModel,
+    DryRunEvidencePacket,
     build_artifact_receipt,
+    build_dry_run_evidence_packet,
 )
 from chem_compute_core.authorization import (
     ApprovalDecisionCreate,
@@ -95,6 +97,7 @@ __all__ = [
     "CampaignModel",
     "CampaignSeedRequest",
     "ComputeRunRegistryEntry",
+    "DryRunEvidencePacket",
     "ForbiddenSideEffectError",
     "MissionCreateRequest",
     "MissionModel",
@@ -132,6 +135,7 @@ __all__ = [
     "build_approval_request",
     "build_artifact_receipt",
     "build_campaign_seed",
+    "build_dry_run_evidence_packet",
     "build_mission_model_from_request",
     "build_provenance_event",
     "build_reentry_decision_record",

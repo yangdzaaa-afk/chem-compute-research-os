@@ -5,6 +5,10 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from chem_compute_core.artifact_provenance import (
+    DryRunEvidencePacket,
+    build_dry_run_evidence_packet,
+)
 from chem_compute_core.contracts import (
     ArtifactReceipt,
     ArtifactRole,
@@ -66,6 +70,7 @@ class CampaignDryRunReceipt:
     run_receipt: NoOpRunReceipt
     parsed_result: ParsedResult | None
     evidence_record: EvidenceRecord
+    local_evidence_package: DryRunEvidencePacket
     claim_release_policy: ClaimReleasePolicy
     draft_claim: Claim
     task_center_readiness: Any | None = None
@@ -108,6 +113,13 @@ def orchestrate_campaign_dry_run(
         task_center_readiness=task_center_readiness,
         vasp_input_preview=vasp_input_preview,
     )
+    local_evidence_package = _build_local_evidence_package(
+        spec,
+        run_receipt,
+        parser_replay=parser_replay,
+        task_center_readiness=task_center_readiness,
+        vasp_input_preview=vasp_input_preview,
+    )
     claim_release_policy = _build_claim_release_policy()
     draft_claim = _build_draft_claim(spec, evidence_record, claim_release_policy)
     return CampaignDryRunReceipt(
@@ -120,10 +132,90 @@ def orchestrate_campaign_dry_run(
         run_receipt=run_receipt,
         parsed_result=parser_replay.parsed_result if parser_replay is not None else None,
         evidence_record=evidence_record,
+        local_evidence_package=local_evidence_package,
         claim_release_policy=claim_release_policy,
         draft_claim=draft_claim,
         task_center_readiness=task_center_readiness,
         vasp_input_preview=vasp_input_preview,
+    )
+
+
+def _build_local_evidence_package(
+    spec: CampaignDryRunSpec,
+    run_receipt: NoOpRunReceipt,
+    *,
+    parser_replay=None,
+    task_center_readiness: Any | None = None,
+    vasp_input_preview: Any | None = None,
+) -> DryRunEvidencePacket:
+    context_refs = [
+        DomainRef(
+            ref_id=run_receipt.admission_preview.admission_id,
+            ref_type="runner_admission",
+        )
+    ]
+    context_metadata: dict[str, Any] = {
+        "runner_admission": {
+            "admission_id": run_receipt.admission_preview.admission_id,
+            "admission_state": run_receipt.admission_preview.admission_state,
+            "dispatch_permitted": run_receipt.admission_preview.dispatch_permitted,
+            "external_compute": run_receipt.admission_preview.external_compute,
+            "runner_submit_performed": run_receipt.admission_preview.runner_submit_performed,
+            "qualification_ceiling": run_receipt.admission_preview.qualification_ceiling,
+            "blockers": list(run_receipt.admission_preview.blockers),
+        },
+        "boundary_flags": {
+            "external_compute": False,
+            "persistent_writes": False,
+            "runner_submit_performed": run_receipt.admission_preview.runner_submit_performed,
+            "dispatch_permitted": run_receipt.admission_preview.dispatch_permitted,
+            "claim_release": "draft_only",
+            "evidence_level": EvidenceLevel.DRY_RUN.value,
+            "claim_eligibility": ClaimEligibility.ENGINEERING_VALIDATION.value,
+        },
+    }
+
+    if task_center_readiness is not None:
+        readiness_metadata = _task_center_readiness_metadata(task_center_readiness)
+        readiness_ref = readiness_metadata.get("readiness_package_id")
+        if readiness_ref is not None:
+            context_refs.append(
+                DomainRef(ref_id=str(readiness_ref), ref_type="task_center_readiness")
+            )
+        context_metadata["task_center_readiness"] = readiness_metadata
+
+    if vasp_input_preview is not None:
+        preview_metadata = _vasp_input_preview_metadata(vasp_input_preview)
+        preview_ref = preview_metadata.get("preview_receipt_id")
+        if preview_ref is not None:
+            context_refs.append(
+                DomainRef(ref_id=str(preview_ref), ref_type="vasp_input_preview")
+            )
+        context_metadata["vasp_input_preview"] = preview_metadata
+
+    if parser_replay is not None:
+        context_refs.append(
+            DomainRef(
+                ref_id=parser_replay.provenance_event.event_id,
+                ref_type="provenance_event",
+            )
+        )
+        context_metadata["parser_replay"] = {
+            "parser_id": parser_replay.parsed_result.parser_id,
+            "artifact_id": parser_replay.evidence_record.artifact_refs[0].ref_id,
+            "provenance_event_id": parser_replay.provenance_event.event_id,
+        }
+
+    return build_dry_run_evidence_packet(
+        packet_id=f"packet.{_slug(spec.campaign_id)}.{_slug(spec.task.task_id)}.local_execution",
+        artifact_receipts=list(run_receipt.artifact_receipts),
+        provenance_events=list(run_receipt.provenance_events),
+        summary=(
+            f"Local execution evidence package preview for campaign {spec.campaign_id} "
+            f"task {spec.task.task_id}."
+        ),
+        context_refs=context_refs,
+        context_metadata=context_metadata,
     )
 
 

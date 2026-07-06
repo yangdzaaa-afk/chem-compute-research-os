@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from pydantic import BaseModel, Field, field_validator
@@ -61,6 +61,8 @@ class DryRunEvidencePacket:
     artifact_bundle: ArtifactBundle
     provenance_events: list[ProvenanceEvent]
     evidence_record: EvidenceRecord
+    context_refs: list[DomainRef] = field(default_factory=list)
+    context_metadata: dict[str, Any] = field(default_factory=dict)
 
     def ref(self) -> DomainRef:
         return DomainRef(ref_id=self.packet_id, ref_type="dry_run_evidence_packet")
@@ -76,6 +78,8 @@ def build_dry_run_evidence_packet(
     artifact_receipts: list[ArtifactReceipt],
     provenance_events: list[ProvenanceEvent],
     summary: str,
+    context_refs: list[DomainRef] | None = None,
+    context_metadata: dict[str, Any] | None = None,
 ) -> DryRunEvidencePacket:
     if not artifact_receipts:
         raise ValueError("dry-run evidence packets require at least one artifact receipt")
@@ -114,6 +118,19 @@ def build_dry_run_evidence_packet(
     provenance_event_refs = [
         DomainRef(ref_id=event.event_id, ref_type="provenance_event") for event in provenance_events
     ]
+    packet_context_refs = list(context_refs or [])
+    packet_context_metadata = dict(context_metadata or {})
+    evidence_metadata = {
+        "packet_id": packet_id,
+        "dry_run": True,
+        "artifact_count": len(artifact_receipts),
+        "provenance_event_count": len(provenance_events),
+    }
+    evidence_metadata.update(packet_context_metadata)
+    if packet_context_refs:
+        evidence_metadata["context_refs"] = [
+            _domain_ref_metadata(ref) for ref in packet_context_refs
+        ]
     evidence = EvidenceRecord(
         evidence_id=f"{packet_id}.evidence",
         level=EvidenceLevel.DRY_RUN,
@@ -124,12 +141,7 @@ def build_dry_run_evidence_packet(
         extraction_method="dry-run.artifact-provenance-packet",
         summary=summary,
         limitations=DRY_RUN_EVIDENCE_LIMITATIONS,
-        metadata={
-            "packet_id": packet_id,
-            "dry_run": True,
-            "artifact_count": len(artifact_receipts),
-            "provenance_event_count": len(provenance_events),
-        },
+        metadata=evidence_metadata,
     )
 
     return DryRunEvidencePacket(
@@ -137,4 +149,13 @@ def build_dry_run_evidence_packet(
         artifact_bundle=ArtifactBundle(run_id=run_id, artifacts=artifact_receipts),
         provenance_events=provenance_events,
         evidence_record=evidence,
+        context_refs=packet_context_refs,
+        context_metadata=packet_context_metadata,
     )
+
+
+def _domain_ref_metadata(ref: DomainRef) -> dict[str, str]:
+    return {
+        "id": ref.ref_id,
+        "type": ref.ref_type,
+    }

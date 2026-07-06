@@ -773,6 +773,43 @@ def test_campaign_cli_payload_wires_lit_run_evidence_claim_and_projection(tmp_pa
         "evidence.campaign.helper.alpha.task.helper.vasp.alpha.dry_run",
         "claim.campaign.helper.alpha.hypothesis.helper.alpha.draft",
     )
+    assert payload["local_evidence_package"] == {
+        "packet_id": "packet.campaign.helper.alpha.task.helper.vasp.alpha.local_execution",
+        "evidence_ref": {
+            "id": "packet.campaign.helper.alpha.task.helper.vasp.alpha.local_execution.evidence",
+            "type": "evidence_record",
+        },
+        "artifact_refs": [
+            _ref("artifact.run.noop.task.helper.vasp.alpha.local.noop.noop_log", "artifact")
+        ],
+        "provenance_event_refs": [
+            _ref("prov.run.noop.task.helper.vasp.alpha.local.noop.authorized", "provenance_event"),
+            _ref("prov.run.noop.task.helper.vasp.alpha.local.noop.submitted", "provenance_event"),
+            _ref("prov.run.noop.task.helper.vasp.alpha.local.noop.observed", "provenance_event"),
+            _ref("prov.run.noop.task.helper.vasp.alpha.local.noop.completed", "provenance_event"),
+            _ref(
+                "prov.run.noop.task.helper.vasp.alpha.local.noop.artifact_registered",
+                "provenance_event",
+            ),
+        ],
+        "context_refs": [
+            _ref("runner.admission_preview.task.helper.vasp.alpha.local.noop", "runner_admission"),
+            _ref("prov.parser_replay.artifact.fixture.oszicar.minimal", "provenance_event"),
+        ],
+        "boundary_flags": {
+            "external_compute": False,
+            "persistent_writes": False,
+            "runner_submit_performed": False,
+            "dispatch_permitted": False,
+            "claim_release": "draft_only",
+            "evidence_level": "dry_run",
+            "claim_eligibility": "engineering_validation",
+        },
+        "limitations": [
+            "not accepted scientific-result evidence",
+            "No real compute, object-store write, database write, or claim release was executed.",
+        ],
+    }
     assert payload["safety"]["external_compute"] is False
     assert payload["safety"]["network_provider_call"] is False
     assert payload["safety"]["persistent_writes"] is False

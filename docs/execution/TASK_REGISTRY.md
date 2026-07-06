@@ -182,6 +182,7 @@ Capability maturity and downstream usability are tracked in `docs/execution/CAPA
 | TASK-0082 | Gate ResearchDecisionPackage VASP preview bridge with TaskCenter readiness | assistant | completed | VASP-mainline | campaign, ops, vasp, input-preview, taskcenter-readiness, evidence-boundary | no real compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0123`; campaign now exposes a readiness-gated bridge that validates an admitted local TaskCenter readiness object and matching ResearchDecisionPackage/CampaignSpec/TaskGraph/task-node/authorization refs before delegating to the existing VASP preview compiler, without importing ops production code, duplicating TaskCenter admission logic, final input rendering, POTCAR selection, file writes, runner dispatch, stores, claim release, real compute, or capability promotion. |
 | TASK-0083 | Bind readiness-gated VASP preview into campaign dry-run receipts | assistant | completed | VASP-mainline | campaign, vasp, input-preview, taskcenter-readiness, evidence-boundary, CLI-observability | no real compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0124`; campaign dry-run orchestration and the CLI payload helper can consume an already-built `VaspPreviewReadinessGateRequest`, compile the existing readiness-gated VASP preview receipt, and expose both readiness and preview metadata in the existing receipt/evidence/CLI path without creating TaskCenter admissions, importing ops production logic, rendering final inputs, writing files, dispatching runners, releasing claims, real compute, or capability promotion. |
 | TASK-0084 | Add no-op runner admission preview receipt | assistant | completed | C2-runner-admission | core, campaign, cli, runner, authorization, evidence-boundary | no real compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0125`; core now exposes `NoOpRunnerAdmissionPreview` and `preview_no_op_runner_admission`, `execute_authorized_no_op_run` records the preview and blocks before handle creation when admission gates fail, and campaign/CLI dry-run payloads expose a `runner_admission` object while preserving no dispatch approval, no external compute, no persistent writes, no final inputs, no claim release, and no capability promotion. |
+| TASK-0085 | Add local execution evidence package preview | assistant | completed | C2-evidence-package | core, campaign, cli, artifact-provenance, evidence-boundary, runner-admission, taskcenter-readiness | no real compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0126`; core dry-run evidence packets now carry local context refs/metadata, campaign dry-run receipts build a no-write `local_evidence_package` from no-op run artifact/provenance refs plus runner admission/parser replay/readiness/VASP preview context, and CLI payloads expose packet/evidence/artifact/provenance/context refs, boundary flags, and limitations without artifact/provenance/evidence store writes, runner dispatch, final inputs, claim release, real compute, scientific acceptance, or capability promotion. |
 | TASK-C2-001 | Implement ResearchQuestion intake gate | assistant | completed | C2 | research-decision, campaign, workflow-planning | no | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, EXTERNAL_DEPENDENCY_REGISTRY | Completed in `INIT-0068`; campaign now exposes `ResearchQuestionModel` and `build_research_question_from_mission`, with fixture coverage for adsorption, diffusion, thermochemistry, defect stability, ML screening, and ambiguity blocking before any executable TaskGraph or final domain input. |
 | TASK-LIT-001 | Add fixture-level source route and quality gate | assistant | completed | C2 | literature, source-governance, evidence-boundary | no live provider | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER | Completed in `INIT-0069`; lit now exposes `SourceRoutePackage`, `SourceQualityGate`, `build_source_route_package`, and `evaluate_source_quality_gate` so background-only sources are rejected as parameter evidence before C2 context packaging. |
 | TASK-C2-002 | Implement ResearchContextPackage source/tool evidence gate | assistant | completed | C2 | research-decision, literature, legacy-reuse, tool-audit | no live provider by default; live metadata smoke only when task authorizes it | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER | Completed in `INIT-0070`; campaign now exposes `SourceNeedSet`, `ResearchContextPackageModel`, `infer_source_needs_for_research_question`, and `build_research_context_package`, separating background/method/parameter evidence and blocking method/parameter gaps before candidate workflows. |
@@ -3438,6 +3439,74 @@ Verification:
 Risk gate:
 
 - Stop if the slice adds a dependency, treats admission preview as dispatch approval, adds real runner adapters, performs SSH/SLURM or external compute, writes final inputs, creates run directories, mutates persistent state/stores, writes artifact/provenance/evidence ledgers from production code, releases claims, creates scientific conclusions, or promotes capability/final success.
+
+### TASK-0085 Add local execution evidence package preview
+
+- `AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/03_CODEX_EXECUTION_PROTOCOL.md`
+- `docs/04_PACKAGE_BOUNDARIES.md`
+- `docs/08_ARTIFACT_PROVENANCE_CONTRACT.md`
+- `docs/12_VALIDATION_AND_GATE_CONTRACT.md`
+- `docs/14_REAL_COMPUTE_AUTHORIZATION.md`
+- `docs/15_TEST_AND_EVIDENCE_CONTRACT.md`
+- `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+- `docs/adr/ADR-0012-scientific-evidence-and-repair-governance.md`
+- `docs/execution/TASK_REGISTRY.md`
+- `docs/execution/CAPABILITY_REGISTRY.md`
+- `docs/execution/COMPONENT_REGISTRY.md`
+- `docs/execution/INTERFACE_REGISTRY.md`
+- `docs/execution/OSS_REUSE_LEDGER.md`
+- `packages/chem_compute_core/AGENTS.md`
+- `packages/chem_compute_campaign/AGENTS.md`
+- `packages/chem_compute_core/src/chem_compute_core/artifact_provenance.py`
+- `packages/chem_compute_campaign/src/chem_compute_campaign/dry_run.py`
+- `packages/chem_compute_campaign/src/chem_compute_campaign/cli_dry_run.py`
+
+Implementation Evidence Check:
+
+- capability_id: `capability.core.artifact_provenance_receipt`, `capability.knowledge.evidence_and_claim_basics`, `capability.ops.taskcenter_admission_gate`, `capability.vasp.input_preview_compile`, `capability.runner.local_noop_authorized_run`, `capability.campaign.dry_run_orchestration`, `capability.cli.campaign_dry_run_receipt`
+- repo_task_id: `TASK-0085`
+- evidence_base: current HEAD before edits `017817da4dccc2fdf6eceb9ce58a906c4e20ad0a`, clean startup context, `TASK_REGISTRY.md`, `CAPABILITY_REGISTRY.md`, design-KB lexical hits for ResearchDecisionPackage/TaskGraph/runner admission/artifact provenance/evidence package/VASP preview, code graph search for `DryRunEvidencePacket`, Serena references for `build_dry_run_evidence_packet` and `CampaignDryRunReceipt`, internal reuse search for existing `DryRunEvidencePacket`, campaign `EvidenceRecord`, run artifact/provenance payloads, and no-op admission preview, plus official/OSS reference checks for W3C PROV, AiiDA provenance concepts, and RO-Crate packageable research object concepts.
+- target_files_allowed: `packages/chem_compute_core/src/chem_compute_core/artifact_provenance.py`, `packages/chem_compute_core/src/chem_compute_core/__init__.py`, `packages/chem_compute_campaign/src/chem_compute_campaign/dry_run.py`, `packages/chem_compute_campaign/src/chem_compute_campaign/cli_dry_run.py`
+- test_files_allowed: `packages/chem_compute_core/tests/test_artifact_provenance_dry_run.py`, `packages/chem_compute_campaign/tests/test_cli_dry_run_vertical_slice.py`
+- dependency_change_allowed: false
+- capability_promotion_allowed: false
+- local_result_qualification_boundary: local dry-run execution evidence package preview only; no persistent artifact/provenance/evidence store, no dispatch approval, no final input readiness, no accepted claim, and no scientific conclusion.
+
+Task readiness note:
+
+- task_execution_status: `completed`
+- dependency_gate: pass for fixture-local reuse of existing `DryRunEvidencePacket`, `ArtifactReceipt`, `ProvenanceEvent`, `EvidenceRecord`, TaskCenter readiness metadata, VASP input-preview metadata, parser replay refs, and no-op runner admission preview; fail for persistent artifact/provenance/evidence stores, real runner adapters, SSH/SLURM dispatch, final input readiness, scientific acceptance, or capability promotion.
+- closure_gate: before = dry-run campaign evidence exposes run artifacts/provenance, readiness, VASP preview, parser replay, and runner admission as separate receipt fields; after = one local evidence package preview binds those refs and limitations into an inspectable no-write package on the dry-run path.
+- mock_debt_gate: fixture/local dry-run debt remains; this task cannot retire persistent StateCenter/TaskCenter truth, real authorization enforcement/store, artifact/provenance/evidence persistence, final input rendering, real runner admission/dispatch, or accepted-claim debt.
+- mainline_eligibility: eligible because it reduces the current ResearchDecisionPackage -> TaskGraph -> TaskCenter readiness -> VASP preview -> runner admission -> evidence package distance without adding a store or promoting dry-run evidence.
+- allowed_action_mode: `implementation_allowed`
+- capability_promotion_target: no promotion; update only fixture-local evidence-package observability limitations.
+
+Completion standard:
+
+- Core `DryRunEvidencePacket` can carry local context refs and metadata for readiness, preview, runner admission, parser replay, and boundary flags without changing existing callers.
+- Campaign dry-run receipts build a `local_evidence_package` from the existing no-op run artifact/provenance events and evidence record, preserving dry-run claim eligibility.
+- CLI dry-run payloads serialize `local_evidence_package` with packet/evidence/artifact/provenance refs, context refs, boundary flags, limitations, and no forbidden output fields.
+- The slice does not add dependencies, real runner adapters, SSH/SLURM actions, persistent store writes, final VASP inputs, artifact promotion, evidence-ledger writes, claim release, scientific conclusions, or capability promotion.
+
+Verification:
+
+- RED focused tests first fail because `build_dry_run_evidence_packet` does not accept context refs and campaign payloads do not expose `local_evidence_package`.
+- GREEN focused tests cover core local evidence package context metadata and campaign CLI payload serialization.
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m pytest packages\chem_compute_core\tests\test_artifact_provenance_dry_run.py packages\chem_compute_campaign\tests\test_cli_dry_run_vertical_slice.py::test_campaign_cli_payload_wires_lit_run_evidence_claim_and_projection -q` with local pytest fallback/PYTHONPATH if needed.
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m pytest packages\chem_compute_campaign\tests\test_cli_dry_run_vertical_slice.py packages\chem_compute_core\tests\test_artifact_provenance_dry_run.py -q` with the same local pytest fallback/PYTHONPATH if needed.
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m pytest packages\chem_compute_campaign -q` with the same local pytest fallback/PYTHONPATH if needed.
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m pytest packages\chem_compute_core\tests\test_artifact_provenance_dry_run.py packages\chem_compute_core\tests\test_artifact_provenance_receipt.py -q` with the same local pytest fallback/PYTHONPATH if needed.
+- `uvx --from ruff ruff check` on touched Python files.
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\verify_repo_contracts.py`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\start_task_context.py --task-id TASK-0085 --include-git-status --json`
+- `git diff --check`
+
+Risk gate:
+
+- Stop if the slice adds a dependency, treats local evidence package preview as persisted evidence-ledger truth, writes artifacts/provenance/evidence stores, treats runner admission as dispatch approval, adds real runner adapters, performs SSH/SLURM or external compute, writes final inputs, creates run directories, releases claims, creates scientific conclusions, or promotes capability/final success.
 
 ### TASK-0057 Adopt production-first execution defaults
 

@@ -580,26 +580,28 @@ Promotion is stricter than task completion.
 - status: `integration_validated`
 - promotion_level: `candidate`
 - validation_level: `integration`
-- provides: workflow graph preview, engine resolution, dry-run evidence binding, local no-op runner admission preview linkage, optional TaskCenter readiness evidence metadata binding, optional externally supplied or readiness-gated VASP input preview evidence metadata binding, draft claim, parser replay linkage
+- provides: workflow graph preview, engine resolution, dry-run evidence binding, local no-op runner admission preview linkage, local execution evidence package preview, optional TaskCenter readiness evidence metadata binding, optional externally supplied or readiness-gated VASP input preview evidence metadata binding, draft claim, parser replay linkage
 - requires:
   - `capability.source.crossref_dry_run_search`
   - `capability.artifact.materialized_input_bundle`
   - `capability.runner.local_noop_authorized_run`
+  - `capability.core.artifact_provenance_receipt`
   - `capability.vasp.oszicar_fixture_replay`
   - `capability.ops.taskcenter_admission_gate` for optional fixture-local readiness package metadata only
   - `capability.vasp.input_preview_compile` for optional externally supplied or readiness-gated VASP preview receipt metadata only
   - `capability.campaign.vasp_preview_bridge` for optional readiness-gated preview compilation only
-- consumes: campaign spec, plugin registry, no-op runner, dry-run knowledge projection, optional `LocalExecutionReadinessPackageModel`-compatible readiness payloads, optional `VaspInputPreviewReceipt`-compatible preview payloads, and optional `VaspPreviewReadinessGateRequest` payloads
+- consumes: campaign spec, plugin registry, no-op runner, dry-run knowledge projection, no-op run artifact/provenance receipts, optional `LocalExecutionReadinessPackageModel`-compatible readiness payloads, optional `VaspInputPreviewReceipt`-compatible preview payloads, and optional `VaspPreviewReadinessGateRequest` payloads
 - downstream_consumers: `capability.cli.campaign_dry_run_receipt`
-- contracts: `CampaignDryRunSpec.task_center_readiness`, `CampaignDryRunReceipt.task_center_readiness`, `CampaignDryRunSpec.vasp_input_preview`, `CampaignDryRunSpec.vasp_preview_readiness_gate`, `CampaignDryRunReceipt.vasp_input_preview`, `WorkflowGraph`, `EvidenceRecord`, `Claim`, `ClaimReleasePolicy`
+- contracts: `CampaignDryRunSpec.task_center_readiness`, `CampaignDryRunReceipt.task_center_readiness`, `CampaignDryRunSpec.vasp_input_preview`, `CampaignDryRunSpec.vasp_preview_readiness_gate`, `CampaignDryRunReceipt.vasp_input_preview`, `CampaignDryRunReceipt.local_evidence_package`, `DryRunEvidencePacket`, `WorkflowGraph`, `EvidenceRecord`, `Claim`, `ClaimReleasePolicy`
 - fixtures: dry-run campaign spec and no-op orchestration path
-- evidence_refs: task rows `TASK-0016`, `TASK-0053`, `TASK-0077`, `TASK-0080`, `TASK-0083`, `TASK-0084`
+- evidence_refs: task rows `TASK-0016`, `TASK-0053`, `TASK-0077`, `TASK-0080`, `TASK-0083`, `TASK-0084`, `TASK-0085`
 - mock_dependencies:
   - none
 - dry_run_dependencies:
   - Crossref request preview
   - no-op runner
   - parser replay
+  - local dry-run evidence packet builder
   - optional fixture-local TaskCenter readiness metadata package
   - optional fixture-local VASP input preview receipt metadata package
   - optional fixture-local readiness-gated VASP preview bridge request
@@ -611,6 +613,7 @@ Promotion is stricter than task completion.
   - TaskCenter readiness metadata is inspectable evidence context only and must not be treated as dispatch approval, final input readiness, persistent state truth, runner authority, or capability promotion
   - VASP input preview metadata is inspectable evidence context only and must not be treated as final input compilation, POTCAR selection, dispatch approval, persistent state truth, runner authority, or capability promotion
   - readiness-gated VASP preview binding validates in-memory refs only and must not be treated as persistent TaskCenter truth, final input readiness, runner authority, or scientific acceptance
+  - local evidence package previews are inspectable no-write bundles only and must not be treated as artifact/provenance store writes, evidence-ledger truth, dispatch approval, accepted claims, or scientific acceptance
 - promotion_policy:
   - usable as dry-run engineering integration
   - blocked from internal or production promotion until weaker edges are retired
@@ -655,7 +658,7 @@ Promotion is stricter than task completion.
 - status: `integration_validated`
 - promotion_level: `candidate`
 - validation_level: `integration`
-- provides: machine-readable dry-run receipt with workflow, evidence, runner gates, runner admission preview, parser replay, optional TaskCenter readiness, optional externally supplied or readiness-gated VASP input preview, and claim payloads
+- provides: machine-readable dry-run receipt with workflow, evidence, local evidence package preview, runner gates, runner admission preview, parser replay, optional TaskCenter readiness, optional externally supplied or readiness-gated VASP input preview, and claim payloads
 - requires:
   - `capability.campaign.dry_run_orchestration`
   - `capability.knowledge.dry_run_claim_projection`
@@ -664,9 +667,9 @@ Promotion is stricter than task completion.
   - `capability.campaign.vasp_preview_bridge` when a readiness-gated preview request is supplied
 - consumes: argument-mode or spec-mode campaign input plus optional TaskCenter readiness, VASP input preview, and readiness-gated VASP preview payloads supplied by the caller
 - downstream_consumers: none yet
-- contracts: `chem-compute campaign dry-run`, `build_campaign_dry_run_cli_payload(..., task_center_readiness=..., vasp_input_preview=..., vasp_preview_readiness_gate=...)`
+- contracts: `chem-compute campaign dry-run`, `build_campaign_dry_run_cli_payload(..., task_center_readiness=..., vasp_input_preview=..., vasp_preview_readiness_gate=...)`, `build_campaign_dry_run_cli_payload()["local_evidence_package"]`
 - fixtures: CLI tests for argument-mode, spec-file, and inline-spec
-- evidence_refs: task rows `TASK-0018`, `TASK-0021`, `TASK-0024`, `TASK-0053`, `TASK-0077`, `TASK-0080`, `TASK-0083`, `TASK-0084`
+- evidence_refs: task rows `TASK-0018`, `TASK-0021`, `TASK-0024`, `TASK-0053`, `TASK-0077`, `TASK-0080`, `TASK-0083`, `TASK-0084`, `TASK-0085`
 - mock_dependencies:
   - none
 - dry_run_dependencies:
@@ -674,6 +677,7 @@ Promotion is stricter than task completion.
   - optional readiness payload remains fixture-local and externally supplied
   - optional VASP input preview payload remains fixture-local and either externally supplied or compiled from an externally supplied readiness-gated bridge request
   - runner admission preview remains local no-op evidence only
+  - local evidence package payload remains a no-write dry-run preview only
 - real_dependencies:
   - real provider, render, collect, execute, and claim-review closures remain missing
 - known_limitations:
@@ -682,6 +686,7 @@ Promotion is stricter than task completion.
   - `vasp_input_preview` output is observability metadata only and is not final input compilation, POTCAR selection, dispatch approval, state-center truth, or scientific acceptance
   - readiness-gated preview output is still fixture-local dry-run observability and is not persistent TaskCenter truth, runner admission, final input readiness, or scientific acceptance
   - `runner_admission` output is a local no-op pre-submit preview and is not real dispatch approval, runner authority, scheduler evidence, or scientific acceptance
+  - `local_evidence_package` output is not a persistent artifact/provenance/evidence store, dispatch approval, final input readiness, accepted claim, or scientific acceptance
 - promotion_policy:
   - public CLI is valid for engineering dry-run inspection only
 - rollback_policy:
@@ -758,13 +763,13 @@ Promotion is stricter than task completion.
 - status: `experimental`
 - promotion_level: `candidate`
 - validation_level: `unit`
-- provides: fixture-level `ArtifactReceiptModel`, `ProvenanceEventModel`, create models, and pure builder functions for local artifact/provenance receipt construction
+- provides: fixture-level `ArtifactReceiptModel`, `ProvenanceEventModel`, create models, pure builder functions for local artifact/provenance receipt construction, and no-write `DryRunEvidencePacket` context binding for local execution evidence previews
 - requires: `capability.core.authoritative_state_models` for fixture-level state refs only
 - consumes: local artifact receipt and provenance event fixture data only
-- downstream_consumers: future knowledge evidence/claim basics, collection packages, TaskCenter/execution admission, repair reentry, engine parser/renderer evidence binding, API/Web projections
-- contracts: `ArtifactReceiptModel`, `ArtifactReceiptCreate`, `build_artifact_receipt`, `ProvenanceEventModel`, `ProvenanceEventCreate`, `build_provenance_event`
+- downstream_consumers: campaign dry-run local evidence package previews, future knowledge evidence/claim basics, collection packages, TaskCenter/execution admission, repair reentry, engine parser/renderer evidence binding, API/Web projections
+- contracts: `ArtifactReceiptModel`, `ArtifactReceiptCreate`, `build_artifact_receipt`, `ProvenanceEventModel`, `ProvenanceEventCreate`, `build_provenance_event`, `DryRunEvidencePacket`, `build_dry_run_evidence_packet`
 - fixtures: `fixtures/core/artifact_provenance_minimal.json`
-- evidence_refs: task row `TASK-CORE-003`
+- evidence_refs: task rows `TASK-CORE-003`, `TASK-0085`
 - mock_dependencies:
   - none
 - dry_run_dependencies:
@@ -774,12 +779,13 @@ Promotion is stricter than task completion.
 - known_limitations:
   - models are local artifact/provenance seeds only and do not create artifact storage, provenance persistence, event buses, executable TaskGraphs, runner handles, remote submit receipts, accepted claims, scientific conclusions, or capability promotion
   - local evidence ceilings are schema guards only and do not promote parser replay, remote receipt, or model prediction evidence
+  - local evidence package previews bind refs and metadata only; they are not durable artifact/provenance/evidence ledger truth
 - promotion_policy:
   - usable as a fixture-level upstream for knowledge evidence, collection, repair, and parser-evidence scaffolding only
   - blocked from internal or production promotion until artifact/provenance persistence, state-center integration, runner/collection integration, evidence binding, and integration validation exist
 - rollback_policy:
   - remove `ArtifactReceiptModel`/`ProvenanceEventModel` exports, fixture, tests, and registry rows
-- last_verified: `2026-06-25`
+- last_verified: `2026-07-07`
 
 ### capability.core.state_center
 
@@ -1060,3 +1066,11 @@ Promotion is stricter than task completion.
 - dependency_gate_result: pass for fixture-local reuse of existing `NoOpRunner.validate_authorization`, `NoOpRunner.validate_resource_budget`, `ComputeAuthorization`, and campaign CLI payload serialization; fail for real runner adapters, SSH/SLURM dispatch, persistent authorization/TaskCenter/StateCenter truth, artifact/provenance/evidence persistence, final input readiness, scientific acceptance, or capability promotion.
 - closure_gate_result: `capability.runner.local_noop_authorized_run` now exposes a distinct no-submit runner admission preview, records it on no-op run receipts, and blocks no-op handle creation when admission blockers exist; campaign/CLI payloads expose the preview under `runner_admission`.
 - downstream_usability: usable for no-real-compute inspection of local runner admission gates before a no-op receipt; not dispatch approval, not runner authority, not scheduler evidence, not final-input readiness, not artifact/evidence store authority, not claim release, and not capability promotion.
+
+### TASK-0085 local execution evidence package preview snapshot
+
+- completed_at: `2026-07-07`
+- evidence_base: current HEAD before edits `017817da4dccc2fdf6eceb9ce58a906c4e20ad0a`, clean startup context, `TASK_REGISTRY.md`, `CAPABILITY_REGISTRY.md`, design-KB lexical hits for ResearchDecisionPackage/TaskGraph/runner admission/artifact provenance/evidence package/VASP preview, code graph content freshness with metadata still lagging HEAD, Serena symbol/reference checks for `build_dry_run_evidence_packet`, internal reuse search for existing `DryRunEvidencePacket`, `EvidenceRecord`, run artifact/provenance receipts, parser replay refs, and no-op runner admission preview, plus W3C PROV, AiiDA provenance, and RO-Crate behavior references.
+- dependency_gate_result: pass for fixture-local reuse of existing artifact/provenance/evidence contracts, parser replay refs, optional TaskCenter readiness metadata, optional VASP preview metadata, and no-op runner admission preview; fail for persistent artifact stores, provenance stores, evidence ledgers, real runner adapters, SSH/SLURM dispatch, final input readiness, scientific acceptance, or capability promotion.
+- closure_gate_result: `capability.core.artifact_provenance_receipt`, `capability.campaign.dry_run_orchestration`, and `capability.cli.campaign_dry_run_receipt` now expose a no-write local evidence package preview that binds run artifact/provenance refs with readiness, VASP preview, parser replay, runner admission, boundary flags, and limitations on the dry-run path.
+- downstream_usability: usable for no-real-compute inspection of the current ResearchDecisionPackage -> TaskGraph -> TaskCenter readiness -> VASP preview -> runner admission -> evidence package chain; not persistent StateCenter/TaskCenter truth, not dispatch approval, not final-input readiness, not artifact/provenance/evidence store authority, not accepted claim support, not scientific acceptance, and not capability promotion.
