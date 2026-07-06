@@ -326,6 +326,7 @@ def check_provider_contract_registration() -> None:
 
 
 def check_execution_routing_contracts() -> None:
+    agents = (ROOT / "AGENTS.md").read_text(encoding="utf-8")
     architecture_map = (ROOT / "docs" / "ARCHITECTURE_MAP.md").read_text(encoding="utf-8")
     task_registry = (ROOT / "docs" / "execution" / "TASK_REGISTRY.md").read_text(encoding="utf-8")
     execution_protocol = (ROOT / "docs" / "03_CODEX_EXECUTION_PROTOCOL.md").read_text(
@@ -378,6 +379,24 @@ def check_execution_routing_contracts() -> None:
 
     if "ADR-0014" not in adr_index:
         fail("ADR-0014 missing from ADR_INDEX")
+
+    for marker in [
+        "用户可见汇报语言",
+        "必须中文优先",
+        "先写中文解释",
+    ]:
+        if marker not in agents:
+            fail(f"User-facing reporting language rule missing from AGENTS.md: {marker}")
+
+    for marker in [
+        "## 用户可见汇报语言",
+        "必须中文优先",
+        "先写中文解释",
+        "开源复用门禁",
+        "不要在聊天汇报里使用英文堆叠的工程缩写",
+    ]:
+        if marker not in execution_protocol:
+            fail(f"User-facing reporting language rule missing from execution protocol: {marker}")
 
 
 def check_capability_gated_task_admission_contracts() -> None:
@@ -488,6 +507,79 @@ def check_capability_gated_task_admission_contracts() -> None:
         fail("ADR-0015 missing from ADR_INDEX")
 
 
+def check_oss_reuse_governance_contracts() -> None:
+    agents = (ROOT / "AGENTS.md").read_text(encoding="utf-8")
+    execution_protocol = (ROOT / "docs" / "03_CODEX_EXECUTION_PROTOCOL.md").read_text(
+        encoding="utf-8"
+    )
+    oss_policy = (ROOT / "docs" / "23_OPEN_SOURCE_REUSE_POLICY.md").read_text(
+        encoding="utf-8"
+    )
+    oss_ledger = (ROOT / "docs" / "execution" / "OSS_REUSE_LEDGER.md").read_text(
+        encoding="utf-8"
+    )
+    pr_template = (ROOT / "docs" / "templates" / "CODEX_PR_REPORT.md").read_text(
+        encoding="utf-8"
+    )
+    start_context = (ROOT / "tools" / "start_task_context.py").read_text(encoding="utf-8")
+
+    for marker in [
+        "Before implementing any non-trivial feature, search for mature open-source implementations",
+        "Search for mature open-source implementations before building non-trivial functionality from scratch",
+        "Default to mature production libraries, official tools, current Chem Compute abstractions",
+    ]:
+        if marker not in agents:
+            fail(f"OSS reuse rule missing from AGENTS.md: {marker}")
+
+    for marker in [
+        "Reuse mature open-source implementations",
+        "Prefer dependency, optional dependency, adapter, or behavior-reference reuse",
+        "Do not hand-write commodity structure conversion",
+        "Record open-source reuse checks",
+    ]:
+        if marker not in execution_protocol:
+            fail(f"OSS reuse rule missing from execution protocol: {marker}")
+
+    for marker in [
+        "Before implementing any non-trivial feature",
+        "official documentation or official repositories",
+        "Search terms must be recorded",
+        "license evidence",
+        "Reason for from-scratch implementation",
+    ]:
+        if marker not in oss_policy:
+            fail(f"OSS reuse policy marker missing: {marker}")
+
+    for marker in [
+        "| Date | Task ID | Feature | Search terms | Projects considered | Selected option |",
+        "License evidence",
+        "Dependency impact",
+    ]:
+        if marker not in oss_ledger:
+            fail(f"OSS reuse ledger structure missing: {marker}")
+
+    for marker in [
+        "Open-source reuse check performed:",
+        "Search terms:",
+        "Projects considered:",
+        "License evidence:",
+        "OSS reuse ledger updated:",
+        "Reason for from-scratch implementation",
+    ]:
+        if marker not in pr_template:
+            fail(f"PR template OSS reuse field missing: {marker}")
+
+    for marker in [
+        "oss_reuse_gate",
+        "infer_oss_reuse_gate",
+        "closeout_blocker",
+        "official documentation or official repositories",
+        "docs/execution/OSS_REUSE_LEDGER.md",
+    ]:
+        if marker not in start_context:
+            fail(f"Fast-start OSS reuse gate marker missing: {marker}")
+
+
 def main() -> int:
     check_required_files()
     check_packages()
@@ -500,6 +592,7 @@ def main() -> int:
     check_provider_contract_registration()
     check_execution_routing_contracts()
     check_capability_gated_task_admission_contracts()
+    check_oss_reuse_governance_contracts()
     print("[OK] repository contracts verified")
     return 0
 

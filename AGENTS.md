@@ -26,6 +26,13 @@ Always include these conditional documents when applicable:
 - `docs/23_OPEN_SOURCE_REUSE_POLICY.md` before implementing any non-trivial feature.
 - `docs/14_REAL_COMPUTE_AUTHORIZATION.md` before real compute, SSH, SLURM, queue consumers, object-store writes, or database migrations.
 
+## 用户可见汇报语言（User-facing reporting language）
+
+- 聊天进度、计划、风险、任务总结和最终汇报必须中文优先。
+- 代码、命令、文件路径、包名、接口名（API names）、标识符（identifiers）和结构字段（schema fields）保持原始英文拼写。
+- 需要保留英文技术词以便追踪时，先写中文解释，再把英文放在括号里，例如 `开源复用门禁（OSS reuse gate）`。
+- 不要在面向用户的状态汇报里使用英文堆叠的工程缩写。
+
 ## Execution source of truth
 
 - Use `docs/execution/TASK_REGISTRY.md` for current task queue, priority lane, task status, required reading, completion standards, and verification commands.

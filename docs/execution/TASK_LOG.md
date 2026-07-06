@@ -1037,3 +1037,12 @@
 - Summary: Updated `tools/start_task_context.py` so task startup runs code-review-graph incremental update by default, treats zero-indexed-file updates as a non-full-rebuild path, exposes optional watcher startup, and refreshes Serena target-file indexes for the current design task while keeping full Serena project indexing explicit.
 - Scope boundary: no product runtime dependency, no scientific default change, no real compute, no remote mutation, no artifact promotion, and no pre-commit full-index hook was added.
 - Validation: focused fast-start tests passed with 7 tests; Ruff passed for the touched script/test; compileall passed; real fast-start smoke returned `code_graph_update=updated_no_indexed_changes` and `serena=fresh`.
+
+## TASK-0074 OSS reuse gate hardening
+
+- Status: completed
+- Operator: assistant
+- Readiness note: dependency gate passed using the existing open-source reuse policy, PR template, OSS reuse ledger, fast-start script, and repository contract verifier; closure gate is process hardening only and does not change product capability maturity.
+- Summary: Added an `oss_reuse_gate` to `tools/start_task_context.py` so non-trivial implementation context reports required official/OSS/current-library research scope, ledger path, existing task ledger status, and closeout blockers. Extended `tools/verify_repo_contracts.py` so policy, PR template, OSS ledger shape, fast-start gate markers, and Chinese-first user-facing reporting rules are enforced.
+- Scope boundary: no product runtime dependency, no new external dependency, no web client inside product code, no scientific default change, no real compute, and no artifact promotion.
+- Validation: focused fast-start tests passed with 11 tests; Ruff passed for touched script/verifier/test; compileall passed; repository contracts verified; diff check passed with line-ending normalization warnings only.

@@ -13,6 +13,7 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_DESIGN_ROOT = Path(r"D:\SYSTEM\Desktop\ChemCompute_终态设计文档树")
 TASK_REGISTRY = ROOT / "docs" / "execution" / "TASK_REGISTRY.md"
+OSS_REUSE_LEDGER = ROOT / "docs" / "execution" / "OSS_REUSE_LEDGER.md"
 CODE_GRAPH_DB = ROOT / ".code-review-graph" / "graph.db"
 GIT_TIMEOUT_SECONDS = 10
 CODE_GRAPH_ALIAS = "chem_compute_codex_workspace"
@@ -20,6 +21,16 @@ CODE_GRAPH_UPDATE_TIMEOUT_SECONDS = 120
 SERENA_CACHE_DIR = ROOT / ".serena" / "cache" / "python"
 SERENA_INDEX_TIMEOUT_SECONDS = 120
 SERENA_CODE_SUFFIXES = {".py", ".pyi"}
+IMPLEMENTATION_SUFFIXES = {
+    ".py",
+    ".pyi",
+    ".ps1",
+    ".sql",
+    ".toml",
+    ".yaml",
+    ".yml",
+    ".json",
+}
 
 
 def load_yaml(path: Path) -> Any:
@@ -430,10 +441,87 @@ def compact_design_task(task: dict[str, Any] | None) -> dict[str, Any] | None:
     return {key: task.get(key) for key in keys if key in task}
 
 
+def oss_ledger_has_task(task_id: str | None) -> bool | None:
+    if not task_id:
+        return None
+    if not OSS_REUSE_LEDGER.exists():
+        return False
+    return f"| {task_id} |" in OSS_REUSE_LEDGER.read_text(encoding="utf-8")
+
+
+def infer_oss_reuse_gate(
+    *,
+    task_id: str | None,
+    project_task_row: str | None,
+    design_task: dict[str, Any] | None,
+) -> dict[str, Any]:
+    target_files = (design_task or {}).get("target_files") or []
+    implementation_targets = [
+        path for path in target_files if Path(path).suffix in IMPLEMENTATION_SUFFIXES
+    ]
+    row_text = project_task_row or ""
+    row_lower = row_text.lower()
+    process_only_markers = [
+        "process-only",
+        "documentation",
+        "ledger hygiene",
+        "prompt-only",
+        "no product behavior",
+    ]
+    likely_process_only = bool(row_text) and any(marker in row_lower for marker in process_only_markers)
+
+    if implementation_targets:
+        decision = "required"
+        required = True
+        reason = "design task has implementation target files"
+    elif not design_task and not project_task_row:
+        decision = "unknown"
+        required = None
+        reason = "no task row or design task was provided"
+    elif likely_process_only:
+        decision = "not_required_process_only"
+        required = False
+        reason = "task row appears process-only or documentation-only"
+    else:
+        decision = "required_by_default_for_nontrivial_task"
+        required = True
+        reason = "non-trivial task context should prove reuse was considered"
+
+    ledger_entry_exists = oss_ledger_has_task(task_id)
+    closeout_blocker = bool(required) and task_id is not None and ledger_entry_exists is False
+    return {
+        "decision": decision,
+        "required": required,
+        "reason": reason,
+        "task_id": task_id,
+        "ledger_entry_exists": ledger_entry_exists,
+        "closeout_blocker": closeout_blocker,
+        "policy": "docs/23_OPEN_SOURCE_REUSE_POLICY.md",
+        "ledger": "docs/execution/OSS_REUSE_LEDGER.md",
+        "search_scope": [
+            "official documentation or official repositories",
+            "established scientific Python packages",
+            "maintained open-source projects in the same domain",
+            "package metadata, release status, and license evidence",
+            "existing internal legacy tools when relevant",
+        ],
+        "record_fields": [
+            "search terms",
+            "projects considered",
+            "selected option",
+            "reuse mode",
+            "license evidence",
+            "dependency impact",
+            "rejected options and reasons",
+        ],
+    }
+
+
 def next_actions(
     design_task: dict[str, Any] | None,
     code_graph_update: dict[str, Any],
     serena_refresh: dict[str, Any],
+    oss_reuse_gate: dict[str, Any],
 ) -> list[str]:
     actions = [
         "Use design KB for semantic design retrieval; read original files returned by query/gate.",
@@ -464,6 +552,12 @@ def next_actions(
         actions.append("Serena project index was rebuilt because the cache was missing or explicit full indexing was requested.")
     elif serena_status == "target_indexed":
         actions.append("Serena target-file index was refreshed for the current design task.")
+    if oss_reuse_gate.get("required") is True:
+        actions.append(
+            "Before coding, perform official/OSS/current-library reuse research and record the decision in OSS_REUSE_LEDGER."
+        )
+    if oss_reuse_gate.get("closeout_blocker") is True:
+        actions.append("Closeout blocker: OSS reuse ledger has no entry for this task ID.")
     actions.append(
         f"Optional long-lived watcher: code-review-graph daemon add {ROOT} --alias {CODE_GRAPH_ALIAS}; code-review-graph daemon start."
     )
@@ -476,6 +570,7 @@ def build_report(args: argparse.Namespace) -> dict[str, Any]:
         task_id=args.design_task_id,
         capability_id=args.capability_id,
     )
+    project_task_registry_row = find_registry_row(args.task_id)
     code_graph_update = update_code_graph_if_needed(
         skip_update=args.skip_code_graph_update,
         start_watcher=args.start_code_graph_watcher,
@@ -487,21 +582,32 @@ def build_report(args: argparse.Namespace) -> dict[str, Any]:
         full_index=args.full_serena_index,
         timeout=args.serena_index_timeout,
     )
+    oss_reuse_gate = infer_oss_reuse_gate(
+        task_id=args.task_id,
+        project_task_row=project_task_registry_row,
+        design_task=design_task,
+    )
     return {
         "repo": git_summary(include_status=args.include_git_status),
-        "project_task_registry_row": find_registry_row(args.task_id),
+        "project_task_registry_row": project_task_registry_row,
         "design_task": compact_design_task(design_task),
         "design_index": design_index_summary(args.design_root),
         "code_graph": code_graph_summary(),
         "code_graph_update": code_graph_update,
         "serena": serena_refresh,
+        "oss_reuse_gate": oss_reuse_gate,
         "sync_policy": {
             "ordinary_slice": "update code/tests, focused ledgers, and the matching IMPLEMENTATION_QUEUE task status only when state changes",
             "contract_or_path_change": "also update affected acceptance matrix, model field spec, slice card, anchor map, or OSS manifest",
             "document_add_delete_rename_or_index_metadata_change": "refresh DOC_INDEX.yaml and rebuild the design KB",
             "stage_closeout": "update overview/audit summaries and rebuild the design KB once",
         },
-        "next_actions": next_actions(design_task, code_graph_update, serena_refresh),
+        "next_actions": next_actions(
+            design_task,
+            code_graph_update,
+            serena_refresh,
+            oss_reuse_gate,
+        ),
     }
 
 
@@ -567,6 +673,18 @@ def print_text(report: dict[str, Any]) -> None:
             print(f"  stdout: {line}")
         for line in command.get("stderr_lines") or []:
             print(f"  stderr: {line}")
+
+    oss_reuse_gate = report["oss_reuse_gate"]
+    print(
+        "oss_reuse_gate: "
+        f"decision={oss_reuse_gate.get('decision')} "
+        f"required={oss_reuse_gate.get('required')} "
+        f"ledger_entry_exists={oss_reuse_gate.get('ledger_entry_exists')} "
+        f"closeout_blocker={oss_reuse_gate.get('closeout_blocker')}"
+    )
+    print(f"  reason: {oss_reuse_gate.get('reason')}")
+    print(f"  policy: {oss_reuse_gate.get('policy')}")
+    print(f"  ledger: {oss_reuse_gate.get('ledger')}")
 
     if report["design_task"]:
         print("design_task:")

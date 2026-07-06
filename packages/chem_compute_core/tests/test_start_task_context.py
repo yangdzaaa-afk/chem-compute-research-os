@@ -249,3 +249,64 @@ def test_serena_full_index_is_explicit(monkeypatch: Any, tmp_path: Path) -> None
 
     assert result["status"] == "project_indexed"
     assert calls == [["serena", "project", "index", str(tmp_path), "--log-level", "WARNING"]]
+
+
+def test_oss_reuse_gate_required_for_implementation_target() -> None:
+    module = load_start_task_context()
+
+    result = module.infer_oss_reuse_gate(
+        task_id=None,
+        project_task_row=None,
+        design_task={"target_files": ["packages/example/src/example.py"]},
+    )
+
+    assert result["decision"] == "required"
+    assert result["required"] is True
+    assert result["ledger_entry_exists"] is None
+    assert result["closeout_blocker"] is False
+    assert "official documentation or official repositories" in result["search_scope"]
+
+
+def test_oss_reuse_gate_blocks_closeout_when_task_id_has_no_ledger_entry(
+    monkeypatch: Any,
+) -> None:
+    module = load_start_task_context()
+    monkeypatch.setattr(module, "oss_ledger_has_task", lambda task_id: False)
+
+    result = module.infer_oss_reuse_gate(
+        task_id="TASK-9999",
+        project_task_row=None,
+        design_task={"target_files": ["packages/example/src/example.py"]},
+    )
+
+    assert result["ledger_entry_exists"] is False
+    assert result["closeout_blocker"] is True
+
+
+def test_oss_reuse_gate_detects_existing_ledger_entry(monkeypatch: Any) -> None:
+    module = load_start_task_context()
+    monkeypatch.setattr(module, "oss_ledger_has_task", lambda task_id: True)
+
+    result = module.infer_oss_reuse_gate(
+        task_id="TASK-9999",
+        project_task_row=None,
+        design_task={"target_files": ["packages/example/src/example.py"]},
+    )
+
+    assert result["required"] is True
+    assert result["ledger_entry_exists"] is True
+    assert result["closeout_blocker"] is False
+
+
+def test_oss_reuse_gate_does_not_force_process_only_task() -> None:
+    module = load_start_task_context()
+
+    result = module.infer_oss_reuse_gate(
+        task_id="TASK-9999",
+        project_task_row="| TASK-9999 | process-only documentation cleanup | assistant | ready | P1 |",
+        design_task=None,
+    )
+
+    assert result["decision"] == "not_required_process_only"
+    assert result["required"] is False
+    assert result["closeout_blocker"] is False
