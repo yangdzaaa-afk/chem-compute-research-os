@@ -4,7 +4,7 @@ import hashlib
 import re
 from datetime import UTC, datetime
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from chem_compute_core.contracts import (
     ArtifactReceipt,
@@ -48,7 +48,40 @@ class ComputeRunRegistryEntry(BaseModel):
         )
 
 
+class NoOpRunnerAdmissionPreview(BaseModel):
+    admission_id: str
+    task_id: str
+    authorization_id: str
+    runner_profile_id: str
+    plugin_id: str
+    command_preview: list[str]
+    authorization_gate: GateResult
+    resource_budget_gate: GateResult
+    admission_state: str
+    dispatch_permitted: bool = False
+    external_compute: bool = False
+    runner_submit_performed: bool = False
+    qualification_ceiling: str = "L3_fixture_local_runner_admission_preview"
+    blockers: list[str] = Field(default_factory=list)
+    next_actions: list[str] = Field(default_factory=list)
+    forbidden_outputs: list[str] = Field(
+        default_factory=lambda: [
+            "RunHandle",
+            "remote_submit_receipt",
+            "final_domain_input",
+            "persistent_state_write",
+            "artifact_store_write",
+            "evidence_ledger_write",
+            "accepted_claim",
+            "scientific_conclusion",
+            "capability_promoted",
+            "final_success",
+        ]
+    )
+
+
 class NoOpRunReceipt(BaseModel):
+    admission_preview: NoOpRunnerAdmissionPreview
     handle: RunHandle
     authorization_gate: GateResult
     resource_budget_gate: GateResult
@@ -169,17 +202,73 @@ class NoOpRunner(Runner):
         return RunObservation(run_id=handle.run_id, status=status, message=message)
 
 
+def preview_no_op_runner_admission(
+    *,
+    bundle: MaterializedInputBundle,
+    authorization: ComputeAuthorization,
+    runner: NoOpRunner,
+) -> NoOpRunnerAdmissionPreview:
+    authorization_gate = runner.validate_authorization(
+        bundle=bundle,
+        authorization=authorization,
+    )
+    resource_budget_gate = runner.validate_resource_budget(authorization)
+    blockers = list(
+        dict.fromkeys([*authorization_gate.blockers, *resource_budget_gate.blockers])
+    )
+    recommendations = list(
+        dict.fromkeys(
+            [
+                *authorization_gate.recommendations,
+                *resource_budget_gate.recommendations,
+            ]
+        )
+    )
+    next_actions = (
+        [
+            *recommendations,
+            "Resolve runner admission blockers before any no-op or real runner submission.",
+        ]
+        if blockers
+        else [
+            "Use this preview only as local runner-admission evidence; it is not dispatch approval.",
+            "Create a separate real runner admission and authorization record before external compute.",
+        ]
+    )
+    return NoOpRunnerAdmissionPreview(
+        admission_id=(
+            f"runner.admission_preview.{_slug(bundle.task_id)}.{_slug(runner.profile_id)}"
+        ),
+        task_id=bundle.task_id,
+        authorization_id=authorization.authorization_id,
+        runner_profile_id=runner.profile_id,
+        plugin_id=runner.plugin_id,
+        command_preview=list(bundle.command_preview),
+        authorization_gate=authorization_gate,
+        resource_budget_gate=resource_budget_gate,
+        admission_state=("admitted_for_noop_receipt_only" if not blockers else "blocked"),
+        blockers=blockers,
+        next_actions=next_actions,
+    )
+
+
 def execute_authorized_no_op_run(
     *,
     bundle: MaterializedInputBundle,
     authorization: ComputeAuthorization,
     runner: NoOpRunner,
 ) -> NoOpRunReceipt:
-    authorization_gate = runner.validate_authorization(
+    admission_preview = preview_no_op_runner_admission(
         bundle=bundle,
         authorization=authorization,
+        runner=runner,
     )
-    resource_budget_gate = runner.validate_resource_budget(authorization)
+    authorization_gate = admission_preview.authorization_gate
+    resource_budget_gate = admission_preview.resource_budget_gate
+    if admission_preview.blockers:
+        raise ValueError(
+            "no-op runner admission blocked: " + ", ".join(admission_preview.blockers)
+        )
     handle = runner.submit(bundle, authorization)
     submitted_observation = RunObservation(
         run_id=handle.run_id,
@@ -209,6 +298,7 @@ def execute_authorized_no_op_run(
         notes="No external compute; local no-op runner receipt only.",
     )
     return NoOpRunReceipt(
+        admission_preview=admission_preview,
         handle=handle,
         authorization_gate=authorization_gate,
         resource_budget_gate=resource_budget_gate,

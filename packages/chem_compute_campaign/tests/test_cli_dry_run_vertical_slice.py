@@ -622,6 +622,17 @@ def test_campaign_cli_payload_wires_lit_run_evidence_claim_and_projection(tmp_pa
             evidence_refs=["auth.cli.campaign.helper.alpha.dry_run"],
         ),
     }
+    assert payload["runner_admission"]["admission_id"] == (
+        "runner.admission_preview.task.helper.vasp.alpha.local.noop"
+    )
+    assert payload["runner_admission"]["admission_state"] == (
+        "admitted_for_noop_receipt_only"
+    )
+    assert payload["runner_admission"]["dispatch_permitted"] is False
+    assert payload["runner_admission"]["external_compute"] is False
+    assert payload["runner_admission"]["runner_submit_performed"] is False
+    assert payload["runner_admission"]["authorization_gate"]["status"] == "pass"
+    assert payload["runner_admission"]["resource_budget_gate"]["status"] == "pass"
     assert payload["workflow"]["nodes"] == [
         _workflow_node("hypothesis_refine", "hypothesis.helper.alpha", "hypothesis", []),
         _workflow_node(

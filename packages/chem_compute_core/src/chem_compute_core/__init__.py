@@ -39,8 +39,10 @@ from chem_compute_core.models_state import (
 from chem_compute_core.noop_runner import (
     ComputeRunRegistryEntry,
     NoOpRunner,
+    NoOpRunnerAdmissionPreview,
     NoOpRunReceipt,
     execute_authorized_no_op_run,
+    preview_no_op_runner_admission,
 )
 from chem_compute_core.provenance_events import (
     ProvenanceEventCreate,
@@ -99,6 +101,7 @@ __all__ = [
     "MissionState",
     "NoOpRunReceipt",
     "NoOpRunner",
+    "NoOpRunnerAdmissionPreview",
     "NodeExecutionState",
     "ParticipantStatus",
     "ProvenanceEventCreate",
@@ -140,6 +143,7 @@ __all__ = [
     "execute_authorized_no_op_run",
     "issue_authorization_ticket_from_decision",
     "normalize_text_inputs_in_workdir",
+    "preview_no_op_runner_admission",
     "record_approval_decision",
     "record_state_transition",
     "scan_text_inputs_in_workdir",

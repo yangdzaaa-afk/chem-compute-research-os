@@ -160,6 +160,9 @@ def build_campaign_dry_run_cli_payload(
             "authorization": _gate_result_payload(receipt.run_receipt.authorization_gate),
             "resource_budget": _gate_result_payload(receipt.run_receipt.resource_budget_gate),
         },
+        "runner_admission": _runner_admission_preview_payload(
+            receipt.run_receipt.admission_preview
+        ),
         "run": {
             "run_id": receipt.run_receipt.handle.run_id,
             "runner_profile": receipt.run_receipt.handle.runner_profile_id,
@@ -435,6 +438,27 @@ def _compute_run_registry_entry_payload(entry: ComputeRunRegistryEntry) -> dict[
         "artifact_ids": list(entry.artifact_ids),
         "notes": entry.notes,
         "markdown_row": entry.to_markdown_row(),
+    }
+
+
+def _runner_admission_preview_payload(preview: Any) -> dict[str, object]:
+    return {
+        "admission_id": preview.admission_id,
+        "task_id": preview.task_id,
+        "authorization_id": preview.authorization_id,
+        "runner_profile_id": preview.runner_profile_id,
+        "plugin_id": preview.plugin_id,
+        "command_preview": list(preview.command_preview),
+        "authorization_gate": _gate_result_payload(preview.authorization_gate),
+        "resource_budget_gate": _gate_result_payload(preview.resource_budget_gate),
+        "admission_state": preview.admission_state,
+        "dispatch_permitted": preview.dispatch_permitted,
+        "external_compute": preview.external_compute,
+        "runner_submit_performed": preview.runner_submit_performed,
+        "qualification_ceiling": preview.qualification_ceiling,
+        "blockers": list(preview.blockers),
+        "next_actions": list(preview.next_actions),
+        "forbidden_outputs": list(preview.forbidden_outputs),
     }
 
 

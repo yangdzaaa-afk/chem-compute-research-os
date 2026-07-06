@@ -181,6 +181,7 @@ Capability maturity and downstream usability are tracked in `docs/execution/CAPA
 | TASK-0081 | Bridge ResearchDecisionPackage TaskGraph objects to VASP input preview | assistant | completed | VASP-mainline | campaign, vasp, input-preview, research-decision-chain, evidence-boundary | no real compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0122`; campaign now exposes a bridge that validates real `ResearchDecisionPackageModel`, `CampaignSpecModel`, `WorkflowGraph`, method/modeling/parameter decision, and `VaspTaskFamilyDecision` objects before calling the existing VASP input-preview compiler, without final input rendering, POTCAR selection, file writes, runner dispatch, stores, claim release, real compute, or capability promotion. |
 | TASK-0082 | Gate ResearchDecisionPackage VASP preview bridge with TaskCenter readiness | assistant | completed | VASP-mainline | campaign, ops, vasp, input-preview, taskcenter-readiness, evidence-boundary | no real compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0123`; campaign now exposes a readiness-gated bridge that validates an admitted local TaskCenter readiness object and matching ResearchDecisionPackage/CampaignSpec/TaskGraph/task-node/authorization refs before delegating to the existing VASP preview compiler, without importing ops production code, duplicating TaskCenter admission logic, final input rendering, POTCAR selection, file writes, runner dispatch, stores, claim release, real compute, or capability promotion. |
 | TASK-0083 | Bind readiness-gated VASP preview into campaign dry-run receipts | assistant | completed | VASP-mainline | campaign, vasp, input-preview, taskcenter-readiness, evidence-boundary, CLI-observability | no real compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0124`; campaign dry-run orchestration and the CLI payload helper can consume an already-built `VaspPreviewReadinessGateRequest`, compile the existing readiness-gated VASP preview receipt, and expose both readiness and preview metadata in the existing receipt/evidence/CLI path without creating TaskCenter admissions, importing ops production logic, rendering final inputs, writing files, dispatching runners, releasing claims, real compute, or capability promotion. |
+| TASK-0084 | Add no-op runner admission preview receipt | assistant | completed | C2-runner-admission | core, campaign, cli, runner, authorization, evidence-boundary | no real compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0125`; core now exposes `NoOpRunnerAdmissionPreview` and `preview_no_op_runner_admission`, `execute_authorized_no_op_run` records the preview and blocks before handle creation when admission gates fail, and campaign/CLI dry-run payloads expose a `runner_admission` object while preserving no dispatch approval, no external compute, no persistent writes, no final inputs, no claim release, and no capability promotion. |
 | TASK-C2-001 | Implement ResearchQuestion intake gate | assistant | completed | C2 | research-decision, campaign, workflow-planning | no | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, EXTERNAL_DEPENDENCY_REGISTRY | Completed in `INIT-0068`; campaign now exposes `ResearchQuestionModel` and `build_research_question_from_mission`, with fixture coverage for adsorption, diffusion, thermochemistry, defect stability, ML screening, and ambiguity blocking before any executable TaskGraph or final domain input. |
 | TASK-LIT-001 | Add fixture-level source route and quality gate | assistant | completed | C2 | literature, source-governance, evidence-boundary | no live provider | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER | Completed in `INIT-0069`; lit now exposes `SourceRoutePackage`, `SourceQualityGate`, `build_source_route_package`, and `evaluate_source_quality_gate` so background-only sources are rejected as parameter evidence before C2 context packaging. |
 | TASK-C2-002 | Implement ResearchContextPackage source/tool evidence gate | assistant | completed | C2 | research-decision, literature, legacy-reuse, tool-audit | no live provider by default; live metadata smoke only when task authorizes it | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER | Completed in `INIT-0070`; campaign now exposes `SourceNeedSet`, `ResearchContextPackageModel`, `infer_source_needs_for_research_question`, and `build_research_context_package`, separating background/method/parameter evidence and blocking method/parameter gaps before candidate workflows. |
@@ -3372,6 +3373,71 @@ Verification:
 Risk gate:
 
 - Stop if the slice adds a dependency, imports ops production code into campaign, duplicates TaskCenter admission logic, creates TaskCenter admission records, renders final INCAR/KPOINTS/POSCAR/POTCAR text, writes files, creates run directories, selects POTCAR, mutates ledgers from production code, creates new TaskGraph nodes, dispatches a runner, performs real compute, releases a claim, creates scientific conclusions, or promotes capability/final success.
+
+### TASK-0084 Add no-op runner admission preview receipt
+
+- `AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/03_CODEX_EXECUTION_PROTOCOL.md`
+- `docs/04_PACKAGE_BOUNDARIES.md`
+- `docs/12_VALIDATION_AND_GATE_CONTRACT.md`
+- `docs/14_REAL_COMPUTE_AUTHORIZATION.md`
+- `docs/15_TEST_AND_EVIDENCE_CONTRACT.md`
+- `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+- `docs/execution/TASK_REGISTRY.md`
+- `docs/execution/CAPABILITY_REGISTRY.md`
+- `docs/execution/COMPONENT_REGISTRY.md`
+- `docs/execution/INTERFACE_REGISTRY.md`
+- `docs/execution/OSS_REUSE_LEDGER.md`
+- `packages/chem_compute_core/AGENTS.md`
+- `packages/chem_compute_core/src/chem_compute_core/noop_runner.py`
+- `packages/chem_compute_campaign/src/chem_compute_campaign/cli_dry_run.py`
+
+Implementation Evidence Check:
+
+- capability_id: `capability.runner.local_noop_authorized_run`, `capability.campaign.dry_run_orchestration`, `capability.cli.campaign_dry_run_receipt`
+- repo_task_id: `TASK-0084`
+- evidence_base: current HEAD before edits `f3eb22441ddf97225a69ae347e888b3fe1774975`, clean startup context, `TASK_REGISTRY.md`, `CAPABILITY_REGISTRY.md`, design-KB lexical hits for ResearchDecisionPackage/TaskGraph/TaskCenter/VASP preview/runner admission, code graph stats and explicit changed-file impact, Serena symbol overviews for no-op runner, TaskCenter readiness, and campaign CLI dry-run, internal reuse search for `NoOpRunner.validate_authorization`, `NoOpRunner.validate_resource_budget`, and existing `runner_gates`, plus official/OSS reference search for Python dataclasses, AiiDA dry-run/provenance, and jobflow workflow concepts.
+- target_files_allowed: `packages/chem_compute_core/src/chem_compute_core/noop_runner.py`, `packages/chem_compute_core/src/chem_compute_core/__init__.py`, `packages/chem_compute_campaign/src/chem_compute_campaign/cli_dry_run.py`
+- test_files_allowed: `packages/chem_compute_core/tests/test_noop_runner.py`, `packages/chem_compute_campaign/tests/test_cli_dry_run_vertical_slice.py`, `packages/chem_compute_cli/tests/test_campaign_dry_run_cli.py`
+- dependency_change_allowed: false
+- capability_promotion_allowed: false
+- local_result_qualification_boundary: fixture/local runner-admission preview only; no dispatch approval, no real compute, no final input readiness, no accepted claim, and no scientific conclusion.
+
+Task readiness note:
+
+- task_execution_status: `completed_after_fixture_validation`
+- dependency_gate: pass for reusing existing core no-op runner authorization/resource-budget gates and existing campaign/CLI dry-run payload wiring; fail for real runner adapters, SSH/SLURM dispatch, persistent authorization store, TaskCenter service mutation, artifact/provenance/evidence store authority, final input readiness, scientific acceptance, or capability promotion.
+- closure_gate: before = campaign dry-run exposed runner gates only after the no-op run path and had no distinct admission-preview object; after = core emits a pre-submit admission preview receipt, no-op execution records that preview, failed admission stops before handle creation, and the campaign/CLI observable path exposes `runner_admission`.
+- mock_debt_gate: no real runner admission, remote scheduler validation, persistent TaskCenter/StateCenter truth, artifact/provenance/evidence persistence, final input rendering, or accepted-claim debt is retired.
+- mainline_eligibility: eligible because it adds the next explicit runner-admission boundary after the current ResearchDecisionPackage -> TaskGraph -> TaskCenter readiness -> VASP preview -> dry-run observable path.
+- allowed_action_mode: `implementation_allowed`
+- capability_promotion_target: no promotion; update only fixture-local runner-admission observability limitations.
+
+Completion standard:
+
+- Core exposes `NoOpRunnerAdmissionPreview` and `preview_no_op_runner_admission`.
+- The preview aggregates existing no-op authorization and resource-budget gates, preserves command/runner/plugin/authorization refs, and explicitly reports `dispatch_permitted=false`, `external_compute=false`, and `runner_submit_performed=false`.
+- `execute_authorized_no_op_run` includes the preview in `NoOpRunReceipt` and refuses to create a handle when preview blockers exist.
+- Campaign/CLI dry-run payloads expose `runner_admission` without removing the existing `runner_gates` compatibility payload.
+- The slice does not add dependencies, real runner adapters, SSH/SLURM actions, persistent state/store writes, final VASP inputs, artifact promotion, evidence-ledger writes, claim release, scientific conclusions, or capability promotion.
+
+Verification:
+
+- RED focused tests first fail because `preview_no_op_runner_admission` is missing.
+- GREEN focused tests cover admission preview no-submit behavior, failed-admission no-handle behavior, and campaign CLI `runner_admission` payload serialization.
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m pytest packages\chem_compute_core\tests\test_noop_runner.py packages\chem_compute_campaign\tests\test_cli_dry_run_vertical_slice.py::test_campaign_cli_payload_wires_lit_run_evidence_claim_and_projection -q` with local pytest fallback/PYTHONPATH if needed.
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m pytest packages\chem_compute_core\tests\test_noop_runner.py packages\chem_compute_campaign\tests\test_cli_dry_run_vertical_slice.py packages\chem_compute_cli\tests\test_campaign_dry_run_cli.py -q` with the same local pytest fallback/PYTHONPATH if needed.
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m pytest packages\chem_compute_campaign -q` with the same local pytest fallback/PYTHONPATH if needed.
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m pytest packages\chem_compute_core\tests\test_contracts.py packages\chem_compute_core\tests\test_noop_runner.py -q` with the same local pytest fallback/PYTHONPATH if needed.
+- `uvx --from ruff ruff check` on touched Python files.
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\verify_repo_contracts.py`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\start_task_context.py --task-id TASK-0084 --include-git-status --json`
+- `git diff --check`
+
+Risk gate:
+
+- Stop if the slice adds a dependency, treats admission preview as dispatch approval, adds real runner adapters, performs SSH/SLURM or external compute, writes final inputs, creates run directories, mutates persistent state/stores, writes artifact/provenance/evidence ledgers from production code, releases claims, creates scientific conclusions, or promotes capability/final success.
 
 ### TASK-0057 Adopt production-first execution defaults
 

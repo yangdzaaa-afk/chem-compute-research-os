@@ -485,18 +485,23 @@ def test_campaign_dry_run_cli_emits_machine_readable_dry_run_receipt(tmp_path: P
         "auth.cli.campaign.cli.alpha.dry_run",
     )
     assert payload["task"]["method_profile_id"] == "vasp.dry_run.skeleton.v1"
-    assert payload["input_bundle"] == {
-        "task_id": "task.cli.vasp.alpha",
-        "workdir": str(tmp_path.resolve()),
-        "command_preview": [
-            "dry-run: render VASP input skeleton for profile vasp.dry_run.skeleton.v1",
-            "required-input: POSCAR",
-            "required-input: INCAR",
-            "required-input: KPOINTS",
-            "no-real-compute: VASP execution is delegated to an authorized Runner",
-        ],
-        "artifact_count": 0,
-    }
+    assert payload["input_bundle"]["task_id"] == "task.cli.vasp.alpha"
+    assert payload["input_bundle"]["workdir"] == str(tmp_path.resolve())
+    assert payload["input_bundle"]["command_preview"] == [
+        "dry-run: render VASP input skeleton for profile vasp.dry_run.skeleton.v1",
+        "required-input: POSCAR",
+        "required-input: INCAR",
+        "required-input: KPOINTS",
+        "no-real-compute: VASP execution is delegated to an authorized Runner",
+    ]
+    assert payload["input_bundle"]["artifact_count"] == 0
+    assert [
+        file["relative_path"] for file in payload["input_bundle"]["file_manifest"]
+    ] == ["POSCAR", "INCAR", "KPOINTS", "POTCAR"]
+    assert all(
+        file["would_write"] is False
+        for file in payload["input_bundle"]["file_manifest"]
+    )
     assert payload["validation_gate"] == _empty_metrics_gate(
         gate_id="vasp.default.validate",
         status="pass",
@@ -520,6 +525,15 @@ def test_campaign_dry_run_cli_emits_machine_readable_dry_run_receipt(tmp_path: P
             evidence_refs=["auth.cli.campaign.cli.alpha.dry_run"],
         ),
     }
+    assert payload["runner_admission"]["admission_id"] == (
+        "runner.admission_preview.task.cli.vasp.alpha.local.noop"
+    )
+    assert payload["runner_admission"]["admission_state"] == (
+        "admitted_for_noop_receipt_only"
+    )
+    assert payload["runner_admission"]["dispatch_permitted"] is False
+    assert payload["runner_admission"]["external_compute"] is False
+    assert payload["runner_admission"]["runner_submit_performed"] is False
     assert payload["evidence"]["level"] == "dry_run"
     assert payload["evidence"]["summary"] == (
         "Campaign campaign.cli.alpha dry-run orchestrated task task.cli.vasp.alpha "

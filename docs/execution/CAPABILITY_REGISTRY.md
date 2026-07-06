@@ -416,13 +416,13 @@ Promotion is stricter than task completion.
 - status: `integration_validated`
 - promotion_level: `candidate`
 - validation_level: `integration`
-- provides: authorization gate, budget gate, no-op run receipt, provenance events, compute-run row formatting
+- provides: runner admission preview, authorization gate, budget gate, no-op run receipt, provenance events, compute-run row formatting
 - requires: `ComputeAuthorization`, runner contracts, local dry-run command preview
 - consumes: engine render preview and campaign task refs
 - downstream_consumers: `capability.campaign.dry_run_orchestration`, `capability.cli.campaign_dry_run_receipt`
-- contracts: `Runner`, `NoOpRunner`, `ComputeRunRegistryEntry`, `RunObservation`, `ArtifactReceipt`, `ProvenanceEvent`
-- fixtures: authorized no-op run only
-- evidence_refs: task row `TASK-0015`
+- contracts: `Runner`, `NoOpRunner`, `NoOpRunnerAdmissionPreview`, `NoOpRunReceipt`, `ComputeRunRegistryEntry`, `RunObservation`, `ArtifactReceipt`, `ProvenanceEvent`
+- fixtures: no-submit runner admission preview and authorized no-op run only
+- evidence_refs: task rows `TASK-0015`, `TASK-0084`
 - mock_dependencies:
   - none
 - dry_run_dependencies:
@@ -431,6 +431,7 @@ Promotion is stricter than task completion.
   - real runner adapter, SSH, SLURM, or executable integration remain missing
 - known_limitations:
   - no-op receipts are engineering validation only
+  - runner admission previews are fixture-local and explicitly not dispatch approval or real runner authority
   - no external compute occurred
 - promotion_policy:
   - valid as a dry-run upstream dependency
@@ -579,7 +580,7 @@ Promotion is stricter than task completion.
 - status: `integration_validated`
 - promotion_level: `candidate`
 - validation_level: `integration`
-- provides: workflow graph preview, engine resolution, dry-run evidence binding, optional TaskCenter readiness evidence metadata binding, optional externally supplied or readiness-gated VASP input preview evidence metadata binding, draft claim, parser replay linkage
+- provides: workflow graph preview, engine resolution, dry-run evidence binding, local no-op runner admission preview linkage, optional TaskCenter readiness evidence metadata binding, optional externally supplied or readiness-gated VASP input preview evidence metadata binding, draft claim, parser replay linkage
 - requires:
   - `capability.source.crossref_dry_run_search`
   - `capability.artifact.materialized_input_bundle`
@@ -592,7 +593,7 @@ Promotion is stricter than task completion.
 - downstream_consumers: `capability.cli.campaign_dry_run_receipt`
 - contracts: `CampaignDryRunSpec.task_center_readiness`, `CampaignDryRunReceipt.task_center_readiness`, `CampaignDryRunSpec.vasp_input_preview`, `CampaignDryRunSpec.vasp_preview_readiness_gate`, `CampaignDryRunReceipt.vasp_input_preview`, `WorkflowGraph`, `EvidenceRecord`, `Claim`, `ClaimReleasePolicy`
 - fixtures: dry-run campaign spec and no-op orchestration path
-- evidence_refs: task rows `TASK-0016`, `TASK-0053`, `TASK-0077`, `TASK-0080`, `TASK-0083`
+- evidence_refs: task rows `TASK-0016`, `TASK-0053`, `TASK-0077`, `TASK-0080`, `TASK-0083`, `TASK-0084`
 - mock_dependencies:
   - none
 - dry_run_dependencies:
@@ -654,7 +655,7 @@ Promotion is stricter than task completion.
 - status: `integration_validated`
 - promotion_level: `candidate`
 - validation_level: `integration`
-- provides: machine-readable dry-run receipt with workflow, evidence, runner, parser replay, optional TaskCenter readiness, optional externally supplied or readiness-gated VASP input preview, and claim payloads
+- provides: machine-readable dry-run receipt with workflow, evidence, runner gates, runner admission preview, parser replay, optional TaskCenter readiness, optional externally supplied or readiness-gated VASP input preview, and claim payloads
 - requires:
   - `capability.campaign.dry_run_orchestration`
   - `capability.knowledge.dry_run_claim_projection`
@@ -665,13 +666,14 @@ Promotion is stricter than task completion.
 - downstream_consumers: none yet
 - contracts: `chem-compute campaign dry-run`, `build_campaign_dry_run_cli_payload(..., task_center_readiness=..., vasp_input_preview=..., vasp_preview_readiness_gate=...)`
 - fixtures: CLI tests for argument-mode, spec-file, and inline-spec
-- evidence_refs: task rows `TASK-0018`, `TASK-0021`, `TASK-0024`, `TASK-0053`, `TASK-0077`, `TASK-0080`, `TASK-0083`
+- evidence_refs: task rows `TASK-0018`, `TASK-0021`, `TASK-0024`, `TASK-0053`, `TASK-0077`, `TASK-0080`, `TASK-0083`, `TASK-0084`
 - mock_dependencies:
   - none
 - dry_run_dependencies:
   - entire upstream path is still dry-run oriented
   - optional readiness payload remains fixture-local and externally supplied
   - optional VASP input preview payload remains fixture-local and either externally supplied or compiled from an externally supplied readiness-gated bridge request
+  - runner admission preview remains local no-op evidence only
 - real_dependencies:
   - real provider, render, collect, execute, and claim-review closures remain missing
 - known_limitations:
@@ -679,6 +681,7 @@ Promotion is stricter than task completion.
   - `task_center_readiness` output is observability metadata only and is not dispatch approval, final input readiness, state-center truth, or scientific acceptance
   - `vasp_input_preview` output is observability metadata only and is not final input compilation, POTCAR selection, dispatch approval, state-center truth, or scientific acceptance
   - readiness-gated preview output is still fixture-local dry-run observability and is not persistent TaskCenter truth, runner admission, final input readiness, or scientific acceptance
+  - `runner_admission` output is a local no-op pre-submit preview and is not real dispatch approval, runner authority, scheduler evidence, or scientific acceptance
 - promotion_policy:
   - public CLI is valid for engineering dry-run inspection only
 - rollback_policy:
@@ -1049,3 +1052,11 @@ Promotion is stricter than task completion.
 - dependency_gate_result: pass for fixture-local consumption of an externally supplied `VaspPreviewReadinessGateRequest` by campaign dry-run orchestration and the CLI payload helper; fail for campaign-owned TaskCenter admission, persistent StateCenter/TaskCenter truth, authorization enforcement, dispatch approval, final input approval, POTCAR selection, artifact/evidence store authority, claim release, scientific acceptance, or capability promotion.
 - closure_gate_result: `capability.campaign.dry_run_orchestration` and `capability.cli.campaign_dry_run_receipt` can now resolve a readiness-gated VASP preview request through the existing bridge and expose readiness plus preview metadata together on the dry-run evidence/CLI observable path.
 - downstream_usability: usable for no-real-compute inspection of readiness-gated VASP preview refs in campaign dry-run receipts; not persistent StateCenter/TaskCenter truth, not dispatch approval, not runner submission, not final-input readiness, not POTCAR selection, not artifact/evidence store authority, not claim release, and not capability promotion.
+
+### TASK-0084 no-op runner admission preview snapshot
+
+- completed_at: `2026-07-07`
+- evidence_base: current HEAD before edits `f3eb22441ddf97225a69ae347e888b3fe1774975`, clean startup context, `TASK_REGISTRY.md`, `CAPABILITY_REGISTRY.md`, design-KB lexical hits for ResearchDecisionPackage/TaskGraph/TaskCenter/VASP preview/runner admission, code graph explicit changed-file impact, Serena symbol overviews for no-op runner, TaskCenter readiness, and campaign CLI dry-run APIs, internal reuse search for existing no-op authorization/resource-budget gates and `runner_gates`, plus Firecrawl official/OSS searches for Python dataclasses, AiiDA dry-run/provenance, and jobflow workflow concepts.
+- dependency_gate_result: pass for fixture-local reuse of existing `NoOpRunner.validate_authorization`, `NoOpRunner.validate_resource_budget`, `ComputeAuthorization`, and campaign CLI payload serialization; fail for real runner adapters, SSH/SLURM dispatch, persistent authorization/TaskCenter/StateCenter truth, artifact/provenance/evidence persistence, final input readiness, scientific acceptance, or capability promotion.
+- closure_gate_result: `capability.runner.local_noop_authorized_run` now exposes a distinct no-submit runner admission preview, records it on no-op run receipts, and blocks no-op handle creation when admission blockers exist; campaign/CLI payloads expose the preview under `runner_admission`.
+- downstream_usability: usable for no-real-compute inspection of local runner admission gates before a no-op receipt; not dispatch approval, not runner authority, not scheduler evidence, not final-input readiness, not artifact/evidence store authority, not claim release, and not capability promotion.

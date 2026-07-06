@@ -1,5 +1,6 @@
 from datetime import UTC, datetime, timedelta
 
+import pytest
 from chem_compute_core.contracts import (
     ArtifactRole,
     ComputeAuthorization,
@@ -8,7 +9,11 @@ from chem_compute_core.contracts import (
     ProvenanceEventKind,
     RunStatus,
 )
-from chem_compute_core.noop_runner import NoOpRunner, execute_authorized_no_op_run
+from chem_compute_core.noop_runner import (
+    NoOpRunner,
+    execute_authorized_no_op_run,
+    preview_no_op_runner_admission,
+)
 
 
 def _authorization(
@@ -51,6 +56,9 @@ def test_authorized_noop_runner_emits_auditable_receipt_without_side_effects(tmp
 
     assert receipt.authorization_gate.status == GateStatus.PASS
     assert receipt.resource_budget_gate.status == GateStatus.PASS
+    assert receipt.admission_preview.admission_state == "admitted_for_noop_receipt_only"
+    assert receipt.admission_preview.dispatch_permitted is False
+    assert receipt.admission_preview.runner_submit_performed is False
     assert receipt.handle.run_id == "run.noop.task.vasp.dry_run.local.noop"
     assert receipt.handle.runner_profile_id == "local.noop"
     assert receipt.submitted_observation.status == RunStatus.SUBMITTED
@@ -95,3 +103,44 @@ def test_noop_runner_rejects_unauthorized_profile_and_command(tmp_path) -> None:
     assert "runner_profile_not_authorized" in profile_gate.blockers
     assert command_gate.status == GateStatus.FAIL
     assert "command_not_authorized" in command_gate.blockers
+
+
+def test_noop_runner_admission_preview_does_not_submit(tmp_path) -> None:
+    runner = NoOpRunner(profile_id="local.noop", plugin_id="vasp.default")
+    preview = preview_no_op_runner_admission(
+        bundle=_bundle(tmp_path),
+        authorization=_authorization(),
+        runner=runner,
+    )
+
+    assert preview.admission_id == "runner.admission_preview.task.vasp.dry_run.local.noop"
+    assert preview.task_id == "task.vasp.dry_run"
+    assert preview.authorization_id == "auth.noop.task-0015"
+    assert preview.runner_profile_id == "local.noop"
+    assert preview.plugin_id == "vasp.default"
+    assert preview.command_preview == ["noop:render-and-complete"]
+    assert preview.authorization_gate.status == GateStatus.PASS
+    assert preview.resource_budget_gate.status == GateStatus.PASS
+    assert preview.admission_state == "admitted_for_noop_receipt_only"
+    assert preview.dispatch_permitted is False
+    assert preview.external_compute is False
+    assert preview.runner_submit_performed is False
+    assert preview.blockers == []
+    assert "RunHandle" in preview.forbidden_outputs
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_execute_authorized_noop_run_rejects_failed_admission_without_handle(
+    tmp_path,
+) -> None:
+    runner = NoOpRunner(profile_id="local.noop", plugin_id="vasp.default")
+
+    with pytest.raises(ValueError, match="no-op runner admission blocked"):
+        execute_authorized_no_op_run(
+            bundle=_bundle(tmp_path),
+            authorization=_authorization(allowed_runner_profiles=["local.other"]),
+            runner=runner,
+        )
+
+    assert runner._handles == {}
+    assert list(tmp_path.iterdir()) == []
