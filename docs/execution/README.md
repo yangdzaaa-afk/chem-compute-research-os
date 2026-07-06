@@ -29,6 +29,8 @@ These files are durable execution memory for Codex. They keep current task state
 | `LEGACY_REUSE_LEDGER.md` | Legacy inspection, reuse, rejection, and migration evidence | no | yes |
 | `COMPUTE_RUN_REGISTRY.md` | Real compute authorization and run outcomes | yes | yes |
 
+Status synchronization rule: when files disagree, use `TASK_REGISTRY.md` for task queue/status/priority, `CAPABILITY_REGISTRY.md` for maturity/downstream usability, `TEST_EVIDENCE.md` for validation facts, ADRs plus `DECISION_LOG.md` for durable decisions, and the stricter or blocking source until the stale source is corrected.
+
 ## Minimum PR Updates
 
 Every PR/change must update:

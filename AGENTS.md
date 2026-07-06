@@ -26,6 +26,14 @@ Always include these conditional documents when applicable:
 - `docs/23_OPEN_SOURCE_REUSE_POLICY.md` before implementing any non-trivial feature.
 - `docs/14_REAL_COMPUTE_AUTHORIZATION.md` before real compute, SSH, SLURM, queue consumers, object-store writes, or database migrations.
 
+## Execution source of truth
+
+- Use `docs/execution/TASK_REGISTRY.md` for current task queue, priority lane, task status, required reading, completion standards, and verification commands.
+- Use `docs/execution/CAPABILITY_REGISTRY.md` for capability maturity, promotion readiness, closure level, mock debt, and downstream usability.
+- Use `docs/execution/TEST_EVIDENCE.md` for validation facts; task logs and PR rows must not claim more than recorded command results.
+- Use ADRs and `docs/execution/DECISION_LOG.md` for durable architecture and process decisions.
+- If sources conflict, follow the stricter or blocking source and update the stale source in the same scoped change when practical.
+
 ## Local language environment and indexes
 
 - The project working tree may live on `D:`, but Python, `uv`, Git wrappers, and scientific Python environments default to `B:\Chem_Compute`.

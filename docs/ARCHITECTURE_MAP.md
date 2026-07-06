@@ -29,6 +29,8 @@ This file is the repository navigation entry point. Use it to choose the smalles
 8. If the task has an entry in `docs/execution/TASK_REGISTRY.md`, follow that entry's required reading pack over any generic route here.
 9. If the task changes code, use `code-review-graph` for structural context and Serena for symbol-level navigation before reading broad source files.
 
+Priority selection note: this map chooses the smallest reading pack; it does not choose the next task. Use the current priority lane and task rows in `docs/execution/TASK_REGISTRY.md` over generic routes here.
+
 ## System Map
 
 ```text

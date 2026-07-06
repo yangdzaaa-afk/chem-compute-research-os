@@ -239,6 +239,10 @@ Each capability task should include:
 - evidence, provenance, gate, CLI, or API observability;
 - narrow tests and minimal ledgers.
 
+Break implementation into 15-minute or independently verifiable units. Each unit must name one dominant risk, the before/after closure-path effect, and one check that can prove the result. If the unit touches multiple dominant risks or cannot be verified independently, split it before editing.
+
+Use an eval-first loop for implementation and repair: capture the baseline or failing signature when practical, add or identify the focused assertion, implement, then rerun the same focused check before broader closeout.
+
 Execution loop:
 
 1. Locate the task row and architecture route.

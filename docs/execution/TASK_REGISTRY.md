@@ -58,6 +58,21 @@ Historical task status is not enough to determine readiness. Each future ready o
 - Current status belongs here, not in chat logs or scattered documents.
 - After completion, summarize the outcome in `TASK_LOG.md` and keep this registry row concise.
 
+## Current Priority Lane
+
+Until a newer ready task row explicitly supersedes this lane, the default mainline is one narrow no-real-compute VASP preview golden slice: a `ResearchDecisionPackage`-gated VASP task preview that passes through TaskCenter/StateCenter, authorization checks, artifact/provenance receipts, evidence records, and one inspectable CLI/API/MCP surface only when that surface exposes or unblocks the slice.
+
+Do not start broad MCP completeness work, UI/API/report projection, engine expansion, design-tree maintenance, or ledger-only cleanup ahead of this lane unless the task row names it as the blocker. The next mainline task must state the closure level before and after, one dominant risk, one observable acceptance path, and the narrowest validation command.
+
+## Status Conflict Resolution
+
+- Task queue, current priority, task status, required reading, completion standard, and verification command conflicts resolve to this registry.
+- Capability maturity, promotion readiness, closure level, mock debt, and downstream usability conflicts resolve to `docs/execution/CAPABILITY_REGISTRY.md`.
+- Validation result conflicts resolve to `docs/execution/TEST_EVIDENCE.md`; summaries in `TASK_LOG.md` or `PR_LEDGER.md` cannot exceed the recorded command result.
+- Durable architecture or process decision conflicts resolve to ADRs and `docs/execution/DECISION_LOG.md`.
+- Design-tree queue and index files are development-time context; they do not override repository task status, capability maturity, product contracts, or validation evidence.
+- When sources disagree, the stricter or blocking source wins until the stale source is corrected in a scoped update.
+
 ## Capability-Slice Selection Rules
 
 - Prefer tasks that advance a real parser, renderer, validator, provider, runner, campaign, knowledge, CLI/API, fixture replay, dry-run evidence, or authorized compute capability.
