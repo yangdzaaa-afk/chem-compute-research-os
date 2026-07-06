@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from typing import Any
 
 from chem_compute_core.contracts import WorkflowGraph
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -48,6 +49,18 @@ class VaspPreviewBridgeRequest(BaseModel):
         return self
 
 
+class VaspPreviewReadinessGateRequest(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    bridge_request: VaspPreviewBridgeRequest
+    task_center_readiness: Any
+
+    @model_validator(mode="after")
+    def validate_readiness_gate(self) -> VaspPreviewReadinessGateRequest:
+        _validate_task_center_readiness(self)
+        return self
+
+
 def compile_vasp_preview_from_research_decision(
     request: VaspPreviewBridgeRequest,
 ) -> VaspInputPreviewReceipt:
@@ -78,6 +91,50 @@ def compile_vasp_preview_from_research_decision(
         operator_ref=request.operator_ref,
     )
     return compile_vasp_input_preview(preview_request)
+
+
+def compile_vasp_preview_from_task_center_readiness(
+    request: VaspPreviewReadinessGateRequest,
+) -> VaspInputPreviewReceipt:
+    return compile_vasp_preview_from_research_decision(request.bridge_request)
+
+
+def _validate_task_center_readiness(
+    request: VaspPreviewReadinessGateRequest,
+) -> None:
+    bridge_request = request.bridge_request
+    readiness = request.task_center_readiness
+    admission_state = _object_field(readiness, "admission_state")
+    if _field_value(admission_state) != "admitted":
+        raise ValueError("TaskCenter readiness must be admitted")
+    if _object_field(readiness, "blockers"):
+        raise ValueError("TaskCenter readiness must not carry blockers")
+    _require_equal(
+        "task_center_readiness.research_decision_package_ref",
+        _object_field(readiness, "research_decision_package_ref"),
+        bridge_request.research_decision_package.research_decision_package_id,
+    )
+    _require_equal(
+        "task_center_readiness.campaign_ref",
+        _object_field(readiness, "campaign_ref"),
+        bridge_request.campaign_spec.campaign_id,
+    )
+    _require_equal(
+        "task_center_readiness.task_graph_ref",
+        _object_field(readiness, "task_graph_ref"),
+        bridge_request.task_graph.graph_id,
+    )
+    task_node_ref = (
+        bridge_request.task_node_ref or _domain_task_graph_node_id(bridge_request)
+    )
+    task_node_refs = _object_list(readiness, "task_node_refs")
+    if task_node_ref not in task_node_refs:
+        raise ValueError("task_center_readiness.task_node_refs must include task node")
+    if _object_field(readiness, "dispatch_approval_state") != "not_dispatch_approved":
+        raise ValueError("TaskCenter readiness must not approve dispatch")
+    authorization_ticket_refs = _object_list(readiness, "authorization_ticket_refs")
+    if bridge_request.authorization_ticket_ref not in authorization_ticket_refs:
+        raise ValueError("authorization_ticket_ref must match TaskCenter readiness")
 
 
 def _validate_campaign_spec(request: VaspPreviewBridgeRequest) -> None:
@@ -190,6 +247,27 @@ def _mapping_str(mapping: Mapping[str, object], key: str) -> str:
 def _require_equal(field: str, actual: object, expected: object) -> None:
     if actual != expected:
         raise ValueError(f"{field} must match ResearchDecisionPackage")
+
+
+def _object_field(value: Any, field: str) -> Any:
+    field_value = (
+        value.get(field) if isinstance(value, Mapping) else getattr(value, field, None)
+    )
+    if field_value is None:
+        raise ValueError(f"{field} must be present")
+    return field_value
+
+
+def _object_list(value: Any, field: str) -> list[Any]:
+    field_value = _object_field(value, field)
+    if not isinstance(field_value, list) or not field_value:
+        raise ValueError(f"{field} must be a non-empty list")
+    return field_value
+
+
+def _field_value(value: Any) -> str:
+    enum_value = getattr(value, "value", value)
+    return str(enum_value)
 
 
 def _require_non_empty(value: str | None, field: str) -> None:

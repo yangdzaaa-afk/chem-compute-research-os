@@ -21,13 +21,21 @@ from chem_compute_campaign.research_decision import (
 )
 from chem_compute_campaign.vasp_preview_bridge import (
     VaspPreviewBridgeRequest,
+    VaspPreviewReadinessGateRequest,
     compile_vasp_preview_from_research_decision,
+    compile_vasp_preview_from_task_center_readiness,
 )
 
 from chem_compute_lit import (
     SourceQualityGateRequest,
     build_source_route_package,
     evaluate_source_quality_gate,
+)
+from chem_compute_ops import (
+    TaskCenterAdmissionRequest,
+    admit_task_graph_to_task_center,
+    build_local_execution_readiness_package,
+    explain_task_center_admission_state,
 )
 from chem_compute_vasp import (
     VaspInputPreviewReceipt,
@@ -178,6 +186,41 @@ def _bridge_request(**overrides: Any) -> VaspPreviewBridgeRequest:
     return VaspPreviewBridgeRequest(**payload)
 
 
+def _readiness_for_bridge_request(
+    request: VaspPreviewBridgeRequest,
+    *,
+    authorization_ticket_refs: list[str] | None = None,
+) -> Any:
+    admission_request = TaskCenterAdmissionRequest(
+        admission_id="taskcenter.admission.vasp-preview.bridge",
+        research_decision_package_ref=(
+            request.research_decision_package.research_decision_package_id
+        ),
+        campaign_ref=request.campaign_spec.campaign_id,
+        task_graph_ref=request.task_graph.graph_id,
+        task_node_refs=[node.node_id for node in request.task_graph.nodes],
+        node_payloads=request.campaign_spec.domain_nodes,
+        authorization_ticket_refs=(
+            authorization_ticket_refs
+            if authorization_ticket_refs is not None
+            else [request.authorization_ticket_ref]
+        ),
+        artifact_expectation_refs=["artifact.expectation.vasp-preview"],
+        provenance_expectation_refs=["provenance.expectation.vasp-preview"],
+        evidence_expectation_refs=["evidence.expectation.vasp-preview"],
+        operator=request.operator_ref or "operator.codex.fixture",
+    )
+    admission = admit_task_graph_to_task_center(admission_request)
+    explanation = explain_task_center_admission_state(admission)
+    return build_local_execution_readiness_package(
+        research_decision_package=request.research_decision_package,
+        campaign_spec=request.campaign_spec,
+        task_graph=request.task_graph,
+        admission=admission,
+        state_explanation=explanation,
+    )
+
+
 def _assert_forbidden_keys_absent(payload: Any) -> None:
     if isinstance(payload, dict):
         assert not (set(payload) & FORBIDDEN_OUTPUTS)
@@ -233,6 +276,56 @@ def test_vasp_preview_bridge_compiles_receipt_from_research_decision_objects() -
     assert "run_directory" not in dumped
     assert "workdir" not in dumped
     _assert_forbidden_keys_absent(dumped)
+
+
+def test_readiness_gated_vasp_preview_bridge_compiles_from_admitted_readiness() -> None:
+    request = _bridge_request()
+    readiness = _readiness_for_bridge_request(request)
+
+    receipt = compile_vasp_preview_from_task_center_readiness(
+        VaspPreviewReadinessGateRequest(
+            bridge_request=request,
+            task_center_readiness=readiness,
+        )
+    )
+
+    assert isinstance(receipt, VaspInputPreviewReceipt)
+    assert receipt.research_decision_package_ref == readiness.research_decision_package_ref
+    assert receipt.task_graph_ref == readiness.task_graph_ref
+    assert receipt.authorization_ticket_ref == request.authorization_ticket_ref
+    assert receipt.rejected_remote_execution is True
+    assert receipt.final_input_approved is False
+    assert receipt.writes_files is False
+    assert receipt.creates_run_directory is False
+
+
+def test_readiness_gated_vasp_preview_bridge_rejects_blocked_readiness() -> None:
+    request = _bridge_request()
+    readiness = _readiness_for_bridge_request(request, authorization_ticket_refs=[])
+
+    with pytest.raises(ValueError, match="TaskCenter readiness must be admitted"):
+        compile_vasp_preview_from_task_center_readiness(
+            VaspPreviewReadinessGateRequest(
+                bridge_request=request,
+                task_center_readiness=readiness,
+            )
+        )
+
+
+def test_readiness_gated_vasp_preview_bridge_rejects_authorization_mismatch() -> None:
+    request = _bridge_request()
+    readiness = _readiness_for_bridge_request(
+        request,
+        authorization_ticket_refs=["authorization.ticket.other"],
+    )
+
+    with pytest.raises(ValueError, match="authorization_ticket_ref"):
+        compile_vasp_preview_from_task_center_readiness(
+            VaspPreviewReadinessGateRequest(
+                bridge_request=request,
+                task_center_readiness=readiness,
+            )
+        )
 
 
 def test_vasp_preview_bridge_rejects_mismatched_task_graph_ref() -> None:

@@ -40,7 +40,9 @@ from chem_compute_campaign.research_decision import (
 )
 from chem_compute_campaign.vasp_preview_bridge import (
     VaspPreviewBridgeRequest,
+    VaspPreviewReadinessGateRequest,
     compile_vasp_preview_from_research_decision,
+    compile_vasp_preview_from_task_center_readiness,
 )
 
 __all__ = [
@@ -59,6 +61,7 @@ __all__ = [
     "SelectedWorkflowDecisionModel",
     "SourceNeedSet",
     "VaspPreviewBridgeRequest",
+    "VaspPreviewReadinessGateRequest",
     "WorkflowScoreMatrixModel",
     "__version__",
     "build_campaign_dry_run_cli_payload",
@@ -71,6 +74,7 @@ __all__ = [
     "compile_research_decision_package",
     "compile_task_graph_from_research_decision",
     "compile_vasp_preview_from_research_decision",
+    "compile_vasp_preview_from_task_center_readiness",
     "generate_candidate_workflows",
     "infer_source_needs_for_research_question",
     "orchestrate_campaign_dry_run",

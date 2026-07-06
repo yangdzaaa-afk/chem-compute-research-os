@@ -543,26 +543,27 @@ Promotion is stricter than task completion.
 - status: `fixture_validated`
 - promotion_level: `candidate`
 - validation_level: `unit`
-- closure_level: `L2 c2_object_bound_preview_bridge`
-- provides: fixture-level `VaspPreviewBridgeRequest` and `compile_vasp_preview_from_research_decision` that validate real `ResearchDecisionPackageModel`, `CampaignSpecModel`, core `WorkflowGraph`, `MethodModelingParameterDecisionModel`, and `VaspTaskFamilyDecision` objects before compiling an existing VASP input preview receipt
+- closure_level: `L3 fixture_readiness_gated_preview_bridge`
+- provides: fixture-level `VaspPreviewBridgeRequest`, `VaspPreviewReadinessGateRequest`, `compile_vasp_preview_from_research_decision`, and `compile_vasp_preview_from_task_center_readiness` that validate real `ResearchDecisionPackageModel`, `CampaignSpecModel`, core `WorkflowGraph`, `MethodModelingParameterDecisionModel`, `VaspTaskFamilyDecision`, and local TaskCenter readiness objects before compiling an existing VASP input preview receipt
 - requires:
   - `capability.research.decision_package_to_taskgraph`
+  - `capability.ops.taskcenter_admission_gate`
   - `capability.vasp.task_family_intake`
   - `capability.vasp.input_preview_compile`
-- consumes: C2 ResearchDecisionPackage/CampaignSpec/TaskGraph objects, method/modeling/parameter decision bundle, task-family decision, authorization ticket ref, periodic structure ref, optional source refs, and optional operator ref
+- consumes: C2 ResearchDecisionPackage/CampaignSpec/TaskGraph objects, local TaskCenter readiness refs, method/modeling/parameter decision bundle, task-family decision, authorization ticket ref, periodic structure ref, optional source refs, and optional operator ref
 - downstream_consumers: no-real-compute campaign observability, future final VASP input compiler gate, and future TaskCenter/StateCenter object-resolution slices
-- contracts: `VaspPreviewBridgeRequest`, `compile_vasp_preview_from_research_decision`, `VaspInputPreviewRequest`, `VaspInputPreviewReceipt`
-- fixtures: adsorption C2 decision chain compiled into a VASP preview receipt; mismatched task graph, unapproved package, and method-ref mismatch rejection
-- evidence_refs: task row `TASK-0081`, `TEST-0461`, `INIT-0122`
+- contracts: `VaspPreviewBridgeRequest`, `VaspPreviewReadinessGateRequest`, `compile_vasp_preview_from_research_decision`, `compile_vasp_preview_from_task_center_readiness`, `VaspInputPreviewRequest`, `VaspInputPreviewReceipt`
+- fixtures: adsorption C2 decision chain compiled into a VASP preview receipt; admitted readiness-gated preview compilation; blocked readiness, authorization mismatch, mismatched task graph, unapproved package, and method-ref mismatch rejection
+- evidence_refs: task rows `TASK-0081`, `TASK-0082`, `TEST-0461`, `TEST-0462`, `INIT-0122`, `INIT-0123`
 - mock_dependencies:
   - none
 - dry_run_dependencies:
-  - fixture-local C2 object chain and fixture-local VASP task-family/input-preview DTOs
+  - fixture-local C2 object chain, fixture-local TaskCenter readiness package, and fixture-local VASP task-family/input-preview DTOs
 - real_dependencies:
   - persistent StateCenter/TaskCenter truth, authorization enforcement, final VASP input rendering, POTCAR selection, filesystem materialization, runner dispatch, artifact/provenance/evidence persistence, accepted scientific validation, and real compute remain missing
 - known_limitations:
   - bridge receipts are local preview DTOs only and do not render INCAR/KPOINTS/POSCAR/POTCAR text, select POTCAR, create run directories, write files, submit jobs, mutate stores, release claims, produce scientific conclusions, or promote capability
-  - object refs are validated in memory but are not resolved against persistent StateCenter, TaskCenter, authorization, artifact, or evidence stores
+  - object and readiness refs are validated in memory but are not resolved against persistent StateCenter, TaskCenter, authorization, artifact, or evidence stores
 - promotion_policy:
   - usable as a fixture-level upstream for no-real-compute VASP preview inspection
   - blocked from internal or production promotion until persistent state, authorization, final-input, artifact/evidence, runner, and scientific validation edges exist
@@ -1027,3 +1028,11 @@ Promotion is stricter than task completion.
 - dependency_gate_result: pass for fixture-local object-bound consumption of `ResearchDecisionPackageModel`, `CampaignSpecModel`, `WorkflowGraph`, `MethodModelingParameterDecisionModel`, `VaspTaskFamilyDecision`, and `VaspInputPreviewRequest`/receipt APIs; fail for final input approval, POTCAR selection, dispatch approval, persistent state truth, artifact/evidence store authority, claim release, scientific acceptance, or capability promotion
 - closure_gate_result: `capability.campaign.vasp_preview_bridge` now replaces string-only/manual preview request construction with a validated in-memory C2 object bridge to the existing VASP preview compiler
 - downstream_usability: usable for no-real-compute inspection of VASP preview refs from real C2 objects; not persistent StateCenter/TaskCenter truth, not dispatch approval, not final-input readiness, not POTCAR selection, not artifact/evidence store authority, not claim release, and not capability promotion
+
+### TASK-0082 TaskCenter-readiness-gated VASP preview bridge snapshot
+
+- completed_at: `2026-07-07`
+- evidence_base: current HEAD before edits `20a19fd7d312925000375118452224c29a0dfcbd`, `TASK_REGISTRY.md`, `CAPABILITY_REGISTRY.md`, startup context for `TASK-0082`, design-KB lexical hits for ResearchDecisionPackage/TaskGraph/TaskCenter/authorization/artifact/provenance/evidence, code graph impact radius, Serena symbol overview for VASP bridge, TaskCenter readiness, and VASP preview APIs, official/OSS workflow reference search for Pydantic/jobflow/AiiDA/Temporal, and focused RED/GREEN tests
+- dependency_gate_result: pass for fixture-local consumption of `ResearchDecisionPackageModel`, `CampaignSpecModel`, `WorkflowGraph`, `LocalExecutionReadinessPackageModel`-compatible objects, `MethodModelingParameterDecisionModel`, `VaspTaskFamilyDecision`, and `VaspInputPreviewRequest`/receipt APIs; fail for persistent StateCenter/TaskCenter truth, dispatch approval, final input approval, POTCAR selection, artifact/evidence store authority, claim release, scientific acceptance, or capability promotion
+- closure_gate_result: `capability.campaign.vasp_preview_bridge` now validates that the object-bound VASP preview path also matches an admitted local TaskCenter readiness package and authorization refs before delegating to the existing VASP preview compiler
+- downstream_usability: usable for no-real-compute inspection of readiness-gated VASP preview refs from real C2 objects; not persistent StateCenter/TaskCenter truth, not dispatch approval, not final-input readiness, not POTCAR selection, not artifact/evidence store authority, not claim release, and not capability promotion
