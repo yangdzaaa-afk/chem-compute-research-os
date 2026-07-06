@@ -1,0 +1,11 @@
+{
+  "request_id": "vasp-task-family.adsorption.fixture",
+  "mission_ref": "mission.adsorption.fixture",
+  "goal_summary": "Use VASP to compare CO adsorption energy and candidate adsorption sites on a periodic Pt slab surface.",
+  "target_system": {
+    "system_class": "surface",
+    "periodic": true
+  },
+  "requested_properties": ["adsorption_energy", "adsorption_sites"],
+  "source_refs": ["fixture:vasp.task_family.adsorption_minimal"]
+}

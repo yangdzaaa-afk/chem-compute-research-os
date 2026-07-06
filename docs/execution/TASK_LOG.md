@@ -1,5 +1,16 @@
 # Task Log
 
+## TASK-0078 VASP task family intake decision slice
+
+- Status: completed after final closeout validation
+- Operator: assistant
+- Readiness note: startup context initially pointed toward `capability.vasp.input_preview_compile`, but the VASP-002 slice and prompt required the missing upstream `capability.vasp.task_family_intake`; this task implemented that upstream decision slice first.
+- Summary: Added `chem_compute_vasp.task_families` with `VaspTaskFamilyIntakeRequest`, `VaspTaskFamilyDecision`, `VaspTaskFamily`, `classify_vasp_task_family`, and boundary exceptions, plus a minimal adsorption fixture and RED/GREEN tests for supported, ambiguous, invalid enum, and empty-goal paths.
+- Selected reuse path: reused current Chem Compute Pydantic/DTO/package-export patterns and existing VASP dry-run package boundaries; treated official VASP input-file pages and `pymatgen`/ASE/custodian/atomate2 as references/future candidates; rejected new dependencies and legacy template/runtime coupling for this pure intake classifier.
+- Scope boundary: no VASP input compile, no POSCAR/INCAR/KPOINTS/POTCAR rendering, no POTCAR selection, no filesystem input write, no TaskGraph creation, no runner dispatch, no remote submit, no persistent store write, no claim release, no scientific conclusion, and no capability promotion.
+- Validation: focused task-family tests passed with 4 tests, VASP package tests passed with 9 tests, touched-file Ruff passed via `uvx --from ruff`, repository contracts verified, and `git diff --check` exited zero with CRLF/LF normalization warnings only; final fast-start closeout is recorded in `TEST_EVIDENCE.md`.
+- Process delta: slow point: VASP slice IDs in the queue can point downstream while their prompts reveal upstream gates; repeated work: VASP task selection must read both slice card and prompt before coding; reusable automation: existing fast-start OSS gate caught the missing ledger entry; proposed rule/script change: no new script until another slice-prompt dependency mismatch repeats; apply now: no.
+
 ## TASK-0051 VASP dry-run input renderer file manifest fixture
 
 - Status: completed

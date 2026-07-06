@@ -175,6 +175,7 @@ Capability maturity and downstream usability are tracked in `docs/execution/CAPA
 | TASK-0075 | Harden fast-start freshness and audit-task routing | assistant | completed | P1 | developer-tooling, execution-system, capability-governance | no scientific compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, OSS_REUSE_LEDGER | Completed in `INIT-0113`; `tools/start_task_context.py` now separates code-graph metadata head matching from graph-content freshness, avoids default full rebuilds after zero-change incremental checks, and treats no-product-code audit tasks as process-only for OSS gate routing. |
 | TASK-0076 | Add ResearchDecisionPackage-gated local execution readiness package | assistant | completed | C2-core-ops | campaign, ops, core-contracts, taskcenter, state-explanation, artifact-provenance, evidence-boundary | no real compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0116`; ops now exposes `LocalExecutionReadinessPackageModel` and `build_local_execution_readiness_package`, aggregating ResearchDecisionPackage/CampaignSpec/TaskGraph refs, TaskCenter admission, StateExplanation, authorization refs, artifact/provenance/evidence expectation refs, qualification ceilings, blockers, and next actions into one L3 fixture-local readiness object. It emits no runner dispatch, final input, persistent store write, real compute, claim release, final success, scientific conclusion, or capability promotion. |
 | TASK-0077 | Bind TaskCenter readiness into campaign dry-run receipt | assistant | completed | C2-campaign-ops | campaign, ops, taskcenter, evidence-boundary, CLI-observability | no real compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0118`; campaign dry-run receipts now carry optional externally supplied ops readiness objects, mirror a whitelisted readiness metadata subset into evidence, and serialize supplied readiness in the CLI helper while preserving no runner dispatch, no final input approval, no store write, no claim release, no real compute, and no capability promotion. |
+| TASK-0078 | Add VASP task family intake decision slice | assistant | completed | VASP-mainline | vasp, task-family, research-decision-chain, evidence-boundary | no real compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0119`; `chem_compute_vasp` now exposes a pure `VaspTaskFamilyIntakeRequest` -> `VaspTaskFamilyDecision` classifier with supported-family, review-required, unsupported, required-input-role, rejected-remote-execution, P0, fixture-only, and forbidden-output boundaries. It emits no VASP input compile, filesystem input write, TaskGraph creation, runner dispatch, remote submit, final input approval, claim release, scientific conclusion, or capability promotion. |
 | TASK-C2-001 | Implement ResearchQuestion intake gate | assistant | completed | C2 | research-decision, campaign, workflow-planning | no | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, EXTERNAL_DEPENDENCY_REGISTRY | Completed in `INIT-0068`; campaign now exposes `ResearchQuestionModel` and `build_research_question_from_mission`, with fixture coverage for adsorption, diffusion, thermochemistry, defect stability, ML screening, and ambiguity blocking before any executable TaskGraph or final domain input. |
 | TASK-LIT-001 | Add fixture-level source route and quality gate | assistant | completed | C2 | literature, source-governance, evidence-boundary | no live provider | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER | Completed in `INIT-0069`; lit now exposes `SourceRoutePackage`, `SourceQualityGate`, `build_source_route_package`, and `evaluate_source_quality_gate` so background-only sources are rejected as parameter evidence before C2 context packaging. |
 | TASK-C2-002 | Implement ResearchContextPackage source/tool evidence gate | assistant | completed | C2 | research-decision, literature, legacy-reuse, tool-audit | no live provider by default; live metadata smoke only when task authorizes it | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER | Completed in `INIT-0070`; campaign now exposes `SourceNeedSet`, `ResearchContextPackageModel`, `infer_source_needs_for_research_question`, and `build_research_context_package`, separating background/method/parameter evidence and blocking method/parameter gaps before candidate workflows. |
@@ -2960,6 +2961,72 @@ Verification:
 Risk gate:
 
 - Stop if the slice creates a persistent TaskCenter/StateCenter service, imports developer tools/design tree into production packages, duplicates ops TaskCenter logic in campaign, changes scientific defaults, adds a workflow engine, requires live providers, executes real compute, writes final inputs, mutates remote/cluster state, bypasses ResearchDecisionPackage refs, or presents readiness metadata as dispatch approval or scientific acceptance.
+
+### TASK-0078 Add VASP task family intake decision slice
+
+- `AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/03_CODEX_EXECUTION_PROTOCOL.md`
+- `docs/04_PACKAGE_BOUNDARIES.md`
+- `docs/11_SCIENTIFIC_WORKFLOW_CONTRACT.md`
+- `docs/12_VALIDATION_AND_GATE_CONTRACT.md`
+- `docs/15_TEST_AND_EVIDENCE_CONTRACT.md`
+- `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+- `docs/execution/CAPABILITY_REGISTRY.md`
+- `docs/execution/COMPONENT_REGISTRY.md`
+- `docs/execution/INTERFACE_REGISTRY.md`
+- `docs/execution/OSS_REUSE_LEDGER.md`
+- `docs/execution/LEGACY_REUSE_LEDGER.md`
+- `packages/chem_compute_vasp/AGENTS.md`
+
+Implementation Evidence Check:
+
+- capability_id: `capability.vasp.task_family_intake`
+- slice_id: `SLICE-VASP-001`
+- slice_card: `08_实施规格/04_SLICE_CARDS/SLICE-VASP-001-task-family-intake.md`
+- acceptance_matrix_entry_found: true; required command is `uv run pytest packages/chem_compute_vasp/tests/test_task_family_intake.py -q`
+- slice_card_function_signature_found: true for `classify_vasp_task_family(request: VaspTaskFamilyIntakeRequest) -> VaspTaskFamilyDecision`
+- model_field_spec_refs_checked: checked `02B_MODEL_FIELD_SPEC.yaml` for global no-upgrade and VASP final-input gates; no dedicated `VaspTaskFamilyDecision` row is present, so this slice is constrained by the slice card and acceptance matrix only.
+- legacy_anchor_ids_checked: `legacy.vasp.task_family_intake.templates` is present in the design anchor map; local `D:\SYSTEM\Desktop\vasp_calculDFT` was not present during this round, so no legacy code was copied.
+- oss_reference_ids_checked: `oss.pymatgen`, `oss.ase`, and `oss.atomate2.semantic_reference` checked; no dependency is added because this slice is a pure text/DTO classifier.
+- target_files_allowed: `packages/chem_compute_vasp/src/chem_compute_vasp/task_families.py`
+- test_files_allowed: `packages/chem_compute_vasp/tests/test_task_family_intake.py`
+- fixture_files_allowed: `fixtures/vasp/task_family_intake_minimal.json`
+- capability_promotion_allowed: false
+- local_result_qualification_boundary: fixture/local-preview only; no final success, no accepted claim, no scientific conclusion.
+
+Task readiness note:
+
+- task_execution_status: `implementation_ready`
+- dependency_gate: pass for fixture-local mission/goal text intake through existing core `MissionModel` and campaign research-decision mission dict patterns; fail for any claim that a standalone MissionService, persistent StateCenter truth, executable TaskGraph, VASP input compile, runner dispatch, or real compute path exists.
+- closure_gate: before = VASP input preview compile is blocked by missing task-family intake; after = `chem_compute_vasp` can produce a bounded task-family decision with required input roles and a rejected remote execution flag, unblocking later preview compile planning only.
+- mock_debt_gate: fixture-only/local-preview debt remains; the classifier cannot retire VASP input compilation, final input approval, POTCAR selection, runner, remote, parser, artifact-store, evidence-ledger, or claim debt.
+- mainline_eligibility: eligible because it supplies the missing upstream gate for `capability.vasp.input_preview_compile` and shortens the ResearchDecisionPackage -> TaskGraph -> VASP preview path without adding another receipt-only field.
+- allowed_action_mode: `implementation_allowed`
+- capability_promotion_target: no promotion beyond fixture-local evidence; do not mark final input readiness or scientific usability.
+
+Completion standard:
+
+- `chem_compute_vasp.task_families` exposes `VaspTaskFamilyIntakeRequest`, `VaspTaskFamilyDecision`, `VaspTaskFamily`, `classify_vasp_task_family`, `QualificationBoundaryError`, and `ForbiddenSideEffectError`.
+- The classifier returns a decision object with `task_family`, `candidate_families`, `required_inputs`, `unsupported_reasons`, `rejected_remote_execution`, `qualification_ceiling`, and forbidden-output boundaries.
+- Supported fixture text selects adsorption, defect, NEB, AIMD, relaxation, or static-style families without compiling inputs, writing files, submitting jobs, or creating claims.
+- Ambiguous or unsupported text returns a blocked/local decision instead of raising final-input, runner, remote-submit, claim, or capability-promotion semantics.
+- Current Chem Compute abstractions and official/OSS/legacy references are checked before implementation; reuse decisions are recorded without adding dependencies.
+
+Verification:
+
+- RED/GREEN VASP task-family test asserts adsorption fixture classification, required inputs, rejected remote execution, qualification ceiling, and absence of forbidden outputs.
+- RED/GREEN test asserts ambiguous multi-family text remains local/review-required and does not compile or submit.
+- RED/GREEN test asserts declared enum fields reject unknown values.
+- `uv run pytest packages/chem_compute_vasp/tests/test_task_family_intake.py -q`
+- `uv run pytest packages/chem_compute_vasp -q`
+- `B:\Chem_Compute\.venv-main\Scripts\ruff.exe check packages\chem_compute_vasp\src\chem_compute_vasp\task_families.py packages\chem_compute_vasp\tests\test_task_family_intake.py`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\verify_repo_contracts.py`
+- `git diff --check`
+
+Risk gate:
+
+- Stop if the slice imports forbidden network/remote/runner libraries, adds a dependency, writes files outside the declared fixture, compiles INCAR/KPOINTS/POSCAR/POTCAR, selects POTCAR, mutates ledgers from production code, creates a TaskGraph, dispatches a runner, performs real compute, releases a claim, creates scientific conclusions, or promotes capability/final success.
 
 ### TASK-0057 Adopt production-first execution defaults
 

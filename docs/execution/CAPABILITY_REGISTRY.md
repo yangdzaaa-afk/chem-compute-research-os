@@ -471,6 +471,38 @@ Promotion is stricter than task completion.
   - revert to earlier replay parser contract
 - last_verified: `2026-06-20`
 
+### capability.vasp.task_family_intake
+
+- title: VASP task family intake decision slice
+- owner_package: `chem_compute_vasp`
+- capability_type: vasp_task_family_decision
+- status: `fixture_validated`
+- promotion_level: `candidate`
+- validation_level: `fixture_replay`
+- closure_level: `L2 fixture_decision_validated`
+- provides: fixture-level `VaspTaskFamilyIntakeRequest`, `VaspTaskFamilyDecision`, `VaspTaskFamily`, and a pure `classify_vasp_task_family` function that maps mission/goal text to a bounded VASP task family decision
+- requires: current Chem Compute mission/research-decision context for fixture-level refs only; no persistent MissionService, TaskGraph compiler, input compiler, runner, remote tool, or state store is required by this package slice
+- consumes: local request ID, mission ref, goal summary, target-system metadata, requested properties, and source refs
+- downstream_consumers: future `capability.vasp.input_preview_compile`, future ResearchDecisionPackage-to-VASP preview bridge, and no-real-compute campaign observability slices
+- contracts: `VaspTaskFamilyIntakeRequest`, `VaspTaskFamilyDecision`, `VaspTaskFamily`, `classify_vasp_task_family`, `QualificationBoundaryError`, `ForbiddenSideEffectError`
+- fixtures: `fixtures/vasp/task_family_intake_minimal.json`
+- evidence_refs: task row `TASK-0078`
+- mock_dependencies:
+  - none
+- dry_run_dependencies:
+  - fixture-only mission/goal text classification and local DTO validation
+- real_dependencies:
+  - ResearchDecisionPackage integration, TaskGraph node binding, VASP input preview compile, POTCAR policy, final input approval, runner admission, artifact/provenance/evidence persistence, and accepted scientific validation remain missing
+- known_limitations:
+  - decisions are local intake records only and do not compile POSCAR/INCAR/KPOINTS/POTCAR, select POTCAR, write files, create TaskGraphs, submit jobs, mutate remote state, create accepted claims, produce scientific conclusions, or promote capability
+  - ambiguous or unsupported requests return `review_required` or `unsupported` and must be routed back to research-decision scope rather than coerced into executable input previews
+- promotion_policy:
+  - usable as a fixture-level upstream for later VASP input-preview compile planning only
+  - blocked from internal or production promotion until ResearchDecisionPackage/TaskGraph binding, input preview compilation, authorization/artifact/evidence integration, and stronger validation exist
+- rollback_policy:
+  - remove `chem_compute_vasp.task_families`, package exports, fixture, tests, and registry rows
+- last_verified: `2026-07-06`
+
 ### capability.campaign.dry_run_orchestration
 
 - title: Campaign dry-run orchestration and evidence binding
@@ -890,3 +922,11 @@ Promotion is stricter than task completion.
 - dependency_gate_result: pass for fixture-local consumption of an externally supplied ops `LocalExecutionReadinessPackageModel` by campaign dry-run receipt/evidence/CLI payloads; no campaign-side TaskCenter admission logic was copied
 - closure_gate_result: `capability.campaign.dry_run_orchestration` and `capability.cli.campaign_dry_run_receipt` now expose the existing ResearchDecisionPackage-gated TaskGraph readiness package on the dry-run observable path, but only as engineering metadata
 - downstream_usability: usable for no-real-compute inspection of readiness refs and blockers in campaign dry-run output; not persistent StateCenter/TaskCenter truth, not dispatch approval, not runner submission, not final-input readiness, not artifact/evidence store authority, not claim release, and not capability promotion
+
+### TASK-0078 VASP task family intake snapshot
+
+- completed_at: `2026-07-06`
+- evidence_base: current HEAD before edits `3aa37a08c6324f25da0a13ad59d25b9145985020`, `TASK_REGISTRY.md`, `CAPABILITY_REGISTRY.md`, design slice card `SLICE-VASP-001`, prompt `PROMPT-SLICE-VASP-001`, acceptance matrix entry, model field spec boundary check, legacy anchor map, OSS reference manifest, startup context, code-graph content freshness, Serena freshness, official VASP Wiki page checks, PyPI metadata checks for `pymatgen`/`ase`/`custodian`/`atomate2`, and focused RED/GREEN tests
+- dependency_gate_result: pass for fixture-local VASP task-family decision records from mission/goal text; fail for treating the decision as a MissionService, ResearchDecisionPackage compiler, TaskGraph node, VASP input compiler, final input approval, runner dispatch, or real compute evidence
+- closure_gate_result: `capability.vasp.task_family_intake` now supplies the missing upstream decision slice for later `capability.vasp.input_preview_compile`; the downstream input-preview compile path remains unimplemented in this task
+- downstream_usability: usable only for no-real-compute VASP intake classification and required-input-role planning; not persistent StateCenter/TaskCenter truth, not dispatch approval, not final-input readiness, not POTCAR selection, not artifact/evidence store authority, not claim release, and not capability promotion
