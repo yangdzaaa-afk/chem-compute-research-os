@@ -515,16 +515,16 @@ Promotion is stricter than task completion.
 - provides: fixture-level `VaspInputPreviewRequest`, `VaspInputPreviewReceipt`, and a pure `compile_vasp_input_preview` function that emits planned INCAR/KPOINTS/POSCAR/POTCAR role previews using existing `MaterializedInputFile` metadata
 - requires: supported `VaspTaskFamilyDecision`, ResearchDecisionPackage ref, TaskGraph ref, MethodDecision ref, ModelingDecision ref, ParameterDecisionSet refs, authorization ticket ref, periodic structure ref, and method profile ref
 - consumes: local preview request IDs, upstream decision refs, package-owned task-family decision records, source refs, and operator refs
-- downstream_consumers: campaign dry-run observability for externally supplied preview receipts, future ResearchDecisionPackage-to-VASP preview bridge, future final VASP input compiler, and no-real-compute review tooling
+- downstream_consumers: `capability.campaign.vasp_preview_bridge`, campaign dry-run observability for externally supplied preview receipts, future final VASP input compiler, and no-real-compute review tooling
 - contracts: `VaspInputPreviewRequest`, `VaspInputPreviewReceipt`, `compile_vasp_input_preview`, `MaterializedInputFile`, `QualificationBoundaryError`, `ForbiddenSideEffectError`
 - fixtures: `fixtures/vasp/adsorption_minimal_request.json`
-- evidence_refs: task rows `TASK-0079`, `TASK-0080`, `TEST-0459`, `TEST-0460`, `INIT-0120`, `INIT-0121`
+- evidence_refs: task rows `TASK-0079`, `TASK-0080`, `TASK-0081`, `TEST-0459`, `TEST-0460`, `TEST-0461`, `INIT-0120`, `INIT-0121`, `INIT-0122`
 - mock_dependencies:
   - none
 - dry_run_dependencies:
-  - fixture-local task-family decision record and string refs for ResearchDecisionPackage, TaskGraph, MethodDecision, ModelingDecision, ParameterDecisionSet, authorization, structure, and method profile
+  - fixture-local task-family decision record and either string refs or the campaign-owned object-bound bridge for ResearchDecisionPackage, CampaignSpec, TaskGraph, MethodDecision, ModelingDecision, ParameterDecisionSet, authorization, structure, and method profile
 - real_dependencies:
-  - real ResearchDecisionPackage/TaskGraph object binding, final VASP input rendering, POTCAR policy, filesystem materialization, runner admission, artifact/provenance/evidence persistence, accepted scientific validation, and real compute remain missing
+  - persistent StateCenter/TaskCenter-backed object resolution, final VASP input rendering, POTCAR policy, filesystem materialization, runner admission, artifact/provenance/evidence persistence, accepted scientific validation, and real compute remain missing
 - known_limitations:
   - preview receipts are local DTOs only and do not render INCAR/KPOINTS/POSCAR/POTCAR text, select POTCAR, create run directories, write files, create TaskGraph nodes, submit jobs, mutate remote state, release claims, produce scientific conclusions, or promote capability
   - upstream refs are validated for presence but are not resolved against persistent StateCenter, TaskCenter, authorization, artifact, or evidence stores in this slice
@@ -533,6 +533,41 @@ Promotion is stricter than task completion.
   - blocked from internal or production promotion until real object binding, final input compilation, POTCAR selection policy, authorization/artifact/evidence integration, and stronger validation exist
 - rollback_policy:
   - remove `chem_compute_vasp.input_compile`, package exports, fixture, tests, and registry rows
+- last_verified: `2026-07-07`
+
+### capability.campaign.vasp_preview_bridge
+
+- title: ResearchDecisionPackage object-bound VASP preview bridge
+- owner_package: `chem_compute_campaign`
+- capability_type: campaign_vasp_preview_bridge
+- status: `fixture_validated`
+- promotion_level: `candidate`
+- validation_level: `unit`
+- closure_level: `L2 c2_object_bound_preview_bridge`
+- provides: fixture-level `VaspPreviewBridgeRequest` and `compile_vasp_preview_from_research_decision` that validate real `ResearchDecisionPackageModel`, `CampaignSpecModel`, core `WorkflowGraph`, `MethodModelingParameterDecisionModel`, and `VaspTaskFamilyDecision` objects before compiling an existing VASP input preview receipt
+- requires:
+  - `capability.research.decision_package_to_taskgraph`
+  - `capability.vasp.task_family_intake`
+  - `capability.vasp.input_preview_compile`
+- consumes: C2 ResearchDecisionPackage/CampaignSpec/TaskGraph objects, method/modeling/parameter decision bundle, task-family decision, authorization ticket ref, periodic structure ref, optional source refs, and optional operator ref
+- downstream_consumers: no-real-compute campaign observability, future final VASP input compiler gate, and future TaskCenter/StateCenter object-resolution slices
+- contracts: `VaspPreviewBridgeRequest`, `compile_vasp_preview_from_research_decision`, `VaspInputPreviewRequest`, `VaspInputPreviewReceipt`
+- fixtures: adsorption C2 decision chain compiled into a VASP preview receipt; mismatched task graph, unapproved package, and method-ref mismatch rejection
+- evidence_refs: task row `TASK-0081`, `TEST-0461`, `INIT-0122`
+- mock_dependencies:
+  - none
+- dry_run_dependencies:
+  - fixture-local C2 object chain and fixture-local VASP task-family/input-preview DTOs
+- real_dependencies:
+  - persistent StateCenter/TaskCenter truth, authorization enforcement, final VASP input rendering, POTCAR selection, filesystem materialization, runner dispatch, artifact/provenance/evidence persistence, accepted scientific validation, and real compute remain missing
+- known_limitations:
+  - bridge receipts are local preview DTOs only and do not render INCAR/KPOINTS/POSCAR/POTCAR text, select POTCAR, create run directories, write files, submit jobs, mutate stores, release claims, produce scientific conclusions, or promote capability
+  - object refs are validated in memory but are not resolved against persistent StateCenter, TaskCenter, authorization, artifact, or evidence stores
+- promotion_policy:
+  - usable as a fixture-level upstream for no-real-compute VASP preview inspection
+  - blocked from internal or production promotion until persistent state, authorization, final-input, artifact/evidence, runner, and scientific validation edges exist
+- rollback_policy:
+  - remove `chem_compute_campaign.vasp_preview_bridge`, package exports, tests, and registry rows
 - last_verified: `2026-07-07`
 
 ### capability.campaign.dry_run_orchestration
@@ -984,3 +1019,11 @@ Promotion is stricter than task completion.
 - dependency_gate_result: pass for fixture-local consumption of externally supplied `VaspInputPreviewReceipt`-compatible objects by campaign dry-run receipt/evidence/CLI payloads; fail for treating the preview as campaign-owned input compilation, final input approval, POTCAR selection, dispatch approval, persistent state truth, artifact/evidence store authority, claim release, scientific acceptance, or capability promotion
 - closure_gate_result: `capability.campaign.dry_run_orchestration` and `capability.cli.campaign_dry_run_receipt` now expose the existing VASP input-preview receipt on the dry-run observable path, but only as externally supplied engineering metadata
 - downstream_usability: usable for no-real-compute inspection of VASP preview refs, planned input roles, blockers, next actions, and boundary flags in campaign dry-run output; not persistent StateCenter/TaskCenter truth, not dispatch approval, not final-input readiness, not POTCAR selection, not artifact/evidence store authority, not claim release, and not capability promotion
+
+### TASK-0081 ResearchDecisionPackage VASP preview bridge snapshot
+
+- completed_at: `2026-07-07`
+- evidence_base: current HEAD before edits `a753f5cf3a8c4665b3d016a5945ce1ec9736c4bc`, startup context, `TASK_REGISTRY.md`, `CAPABILITY_REGISTRY.md`, design-KB lexical hits for ResearchDecisionPackage/TaskGraph/VASP preview gates, code graph communities, Serena symbol overview for C2 and VASP preview APIs, official VASP Wiki input-file docs, pymatgen official VASP I/O docs/MIT license evidence, atomate2 official VASP workflow docs as non-adopted reference, and focused RED/GREEN tests
+- dependency_gate_result: pass for fixture-local object-bound consumption of `ResearchDecisionPackageModel`, `CampaignSpecModel`, `WorkflowGraph`, `MethodModelingParameterDecisionModel`, `VaspTaskFamilyDecision`, and `VaspInputPreviewRequest`/receipt APIs; fail for final input approval, POTCAR selection, dispatch approval, persistent state truth, artifact/evidence store authority, claim release, scientific acceptance, or capability promotion
+- closure_gate_result: `capability.campaign.vasp_preview_bridge` now replaces string-only/manual preview request construction with a validated in-memory C2 object bridge to the existing VASP preview compiler
+- downstream_usability: usable for no-real-compute inspection of VASP preview refs from real C2 objects; not persistent StateCenter/TaskCenter truth, not dispatch approval, not final-input readiness, not POTCAR selection, not artifact/evidence store authority, not claim release, and not capability promotion

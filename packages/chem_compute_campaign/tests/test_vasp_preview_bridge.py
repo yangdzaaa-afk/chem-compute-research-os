@@ -1,0 +1,272 @@
+from __future__ import annotations
+
+from typing import Any
+
+import pytest
+from chem_compute_campaign.research_decision import (
+    MethodModelingParameterDecisionModel,
+    ResearchContextPackageModel,
+    ResearchDecisionPackageModel,
+    ResearchQuestionModel,
+    build_research_context_package,
+    build_research_question_from_mission,
+    compile_campaign_spec_from_research_decision,
+    compile_research_decision_package,
+    compile_task_graph_from_research_decision,
+    generate_candidate_workflows,
+    infer_source_needs_for_research_question,
+    score_candidate_workflows,
+    select_candidate_workflow,
+    select_method_and_parameters,
+)
+from chem_compute_campaign.vasp_preview_bridge import (
+    VaspPreviewBridgeRequest,
+    compile_vasp_preview_from_research_decision,
+)
+
+from chem_compute_lit import (
+    SourceQualityGateRequest,
+    build_source_route_package,
+    evaluate_source_quality_gate,
+)
+from chem_compute_vasp import (
+    VaspInputPreviewReceipt,
+    VaspTaskFamily,
+    VaspTaskFamilyIntakeRequest,
+    classify_vasp_task_family,
+)
+
+FORBIDDEN_OUTPUTS = {
+    "RunHandle",
+    "remote_submit_receipt",
+    "accepted_claim",
+    "scientific_conclusion",
+    "capability_promoted",
+    "final_success",
+}
+FORBIDDEN_SIDE_EFFECTS = {
+    "network_call",
+    "remote_scheduler_submit",
+    "filesystem_write_outside_declared_temp_fixture",
+    "ledger_mutation_without_authorization",
+    "claim_release",
+    "capability_registry_promotion",
+}
+
+
+def _adsorption_question() -> ResearchQuestionModel:
+    return build_research_question_from_mission(
+        {
+            "mission_id": "mission.adsorption.co2.ni111",
+            "user_goal_text": "Calculate CO2 adsorption energy on Ni(111) and report adsorption sites.",
+        }
+    )
+
+
+def _source_quality_gate_for_question(question: ResearchQuestionModel) -> object:
+    return evaluate_source_quality_gate(
+        SourceQualityGateRequest(
+            route_package=build_source_route_package(
+                {
+                    "route_id": f"source-route.{question.research_question_id}",
+                    "research_question_ref": question.research_question_id,
+                    "query_intent": "Find method and parameter evidence.",
+                    "provider_candidates": ["provider.crossref", "provider.openalex"],
+                    "source_candidates": [
+                        {
+                            "source_ref": "doi:10.1038/s41929-023-01008-0",
+                            "source_type": "journal-article",
+                            "evidence_role": "method",
+                        },
+                        {
+                            "source_ref": "docs:engine-method-parameters",
+                            "source_type": "official-documentation",
+                            "evidence_role": "parameter",
+                        },
+                    ],
+                    "tool_capability_refs": [
+                        "tool-audit:vasp",
+                        "tool-audit:gaussian",
+                        "tool-audit:md",
+                        "tool-audit:ml",
+                    ],
+                    "old_project_refs": ["legacy.route.reference"],
+                }
+            )
+        )
+    )
+
+
+def _context_for_question(question: ResearchQuestionModel) -> ResearchContextPackageModel:
+    return build_research_context_package(
+        {
+            "research_question": question,
+            "source_needs": infer_source_needs_for_research_question(question),
+            "source_quality_gate": _source_quality_gate_for_question(question),
+            "tool_capability_refs": [
+                "tool-audit:vasp",
+                "tool-audit:gaussian",
+                "tool-audit:md",
+                "tool-audit:ml",
+            ],
+            "old_project_refs": ["legacy.route.reference"],
+        }
+    )
+
+
+def _research_decision_chain_for_adsorption() -> tuple[
+    ResearchDecisionPackageModel,
+    MethodModelingParameterDecisionModel,
+]:
+    question = _adsorption_question()
+    context = _context_for_question(question)
+    workflow_set = generate_candidate_workflows(
+        {
+            "research_question": question,
+            "research_context_package": context,
+        }
+    )
+    score_matrix = score_candidate_workflows({"candidate_workflow_set": workflow_set})
+    selected_workflow = select_candidate_workflow({"workflow_score_matrix": score_matrix})
+    method_parameter_decision = select_method_and_parameters(
+        {
+            "research_context_package": context,
+            "candidate_workflow_set": workflow_set,
+            "selected_workflow_decision": selected_workflow,
+        }
+    )
+    package = compile_research_decision_package(
+        {
+            "research_question": question,
+            "research_context_package": context,
+            "candidate_workflow_set": workflow_set,
+            "workflow_score_matrix": score_matrix,
+            "selected_workflow_decision": selected_workflow,
+            "method_modeling_parameter_decision": method_parameter_decision,
+        }
+    )
+    return package, method_parameter_decision
+
+
+def _bridge_request(**overrides: Any) -> VaspPreviewBridgeRequest:
+    package, method_parameter_decision = _research_decision_chain_for_adsorption()
+    campaign_spec = compile_campaign_spec_from_research_decision(
+        {"research_decision_package": package}
+    )
+    task_graph = compile_task_graph_from_research_decision(
+        {"research_decision_package": package}
+    )
+    task_family_decision = classify_vasp_task_family(
+        VaspTaskFamilyIntakeRequest(
+            request_id="vasp-task-family.adsorption.bridge",
+            mission_ref=package.research_question_ref,
+            goal_summary="Calculate CO2 adsorption energy on Ni(111) and report adsorption sites.",
+        )
+    )
+    payload = {
+        "request_id": "vasp-input-preview.adsorption.bridge",
+        "research_decision_package": package,
+        "campaign_spec": campaign_spec,
+        "task_graph": task_graph,
+        "method_modeling_parameter_decision": method_parameter_decision,
+        "task_family_decision": task_family_decision,
+        "authorization_ticket_ref": "authorization.ticket.fixture",
+        "periodic_structure_ref": "structure.ni111.co2.fixture",
+        "operator_ref": "operator.codex.fixture",
+    }
+    payload.update(overrides)
+    return VaspPreviewBridgeRequest(**payload)
+
+
+def _assert_forbidden_keys_absent(payload: Any) -> None:
+    if isinstance(payload, dict):
+        assert not (set(payload) & FORBIDDEN_OUTPUTS)
+        assert not (set(payload) & FORBIDDEN_SIDE_EFFECTS)
+        for value in payload.values():
+            _assert_forbidden_keys_absent(value)
+    elif isinstance(payload, list):
+        for item in payload:
+            _assert_forbidden_keys_absent(item)
+
+
+def test_vasp_preview_bridge_compiles_receipt_from_research_decision_objects() -> None:
+    request = _bridge_request()
+
+    receipt = compile_vasp_preview_from_research_decision(request)
+    dumped = receipt.model_dump(mode="json")
+    roles = {item.relative_path: item for item in receipt.input_role_previews}
+
+    assert isinstance(receipt, VaspInputPreviewReceipt)
+    assert receipt.preview_receipt_id == "vasp-input-preview.adsorption.bridge.receipt"
+    assert receipt.task_family == VaspTaskFamily.ADSORPTION
+    assert (
+        receipt.research_decision_package_ref
+        == request.research_decision_package.research_decision_package_id
+    )
+    assert receipt.task_graph_ref == request.task_graph.graph_id
+    assert (
+        receipt.method_decision_ref
+        == request.method_modeling_parameter_decision.method_decision.method_decision_id
+    )
+    assert (
+        receipt.modeling_decision_ref
+        == request.method_modeling_parameter_decision.modeling_decision.modeling_decision_id
+    )
+    assert receipt.parameter_decision_set_refs == [
+        request.method_modeling_parameter_decision.parameter_decision_set.parameter_decision_set_id
+    ]
+    assert (
+        receipt.method_profile_ref
+        == request.method_modeling_parameter_decision.method_decision.method_profile_ref
+    )
+    assert receipt.authorization_ticket_ref == "authorization.ticket.fixture"
+    assert receipt.periodic_structure_ref == "structure.ni111.co2.fixture"
+    assert receipt.source_refs == (
+        request.method_modeling_parameter_decision.method_decision.method_source_refs
+    )
+    assert set(roles) == {"INCAR", "KPOINTS", "POSCAR", "POTCAR"}
+    assert all(item.would_write is False for item in receipt.input_role_previews)
+    assert receipt.writes_files is False
+    assert receipt.creates_run_directory is False
+    assert receipt.final_input_approved is False
+    assert receipt.rejected_remote_execution is True
+    assert "run_directory" not in dumped
+    assert "workdir" not in dumped
+    _assert_forbidden_keys_absent(dumped)
+
+
+def test_vasp_preview_bridge_rejects_mismatched_task_graph_ref() -> None:
+    request = _bridge_request()
+    mismatched_graph = request.task_graph.model_copy(update={"graph_id": "task-graph.other"})
+
+    with pytest.raises(ValueError, match="task_graph_ref"):
+        VaspPreviewBridgeRequest(
+            **request.model_dump(exclude={"task_graph"}),
+            task_graph=mismatched_graph,
+        )
+
+
+def test_vasp_preview_bridge_rejects_unapproved_research_decision_package() -> None:
+    request = _bridge_request()
+    blocked_package = request.research_decision_package.model_copy(
+        update={"decision_approved_for_taskgraph": False}
+    )
+
+    with pytest.raises(ValueError, match="approved for TaskGraph"):
+        VaspPreviewBridgeRequest(
+            **request.model_dump(exclude={"research_decision_package"}),
+            research_decision_package=blocked_package,
+        )
+
+
+def test_vasp_preview_bridge_rejects_method_ref_mismatch() -> None:
+    request = _bridge_request()
+    mismatched_package = request.research_decision_package.model_copy(
+        update={"method_decision_ref": "method-decision.other"}
+    )
+
+    with pytest.raises(ValueError, match="method_decision_ref"):
+        VaspPreviewBridgeRequest(
+            **request.model_dump(exclude={"research_decision_package"}),
+            research_decision_package=mismatched_package,
+        )

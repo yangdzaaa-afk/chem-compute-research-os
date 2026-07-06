@@ -178,6 +178,7 @@ Capability maturity and downstream usability are tracked in `docs/execution/CAPA
 | TASK-0078 | Add VASP task family intake decision slice | assistant | completed | VASP-mainline | vasp, task-family, research-decision-chain, evidence-boundary | no real compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0119`; `chem_compute_vasp` now exposes a pure `VaspTaskFamilyIntakeRequest` -> `VaspTaskFamilyDecision` classifier with supported-family, review-required, unsupported, required-input-role, rejected-remote-execution, P0, fixture-only, and forbidden-output boundaries. It emits no VASP input compile, filesystem input write, TaskGraph creation, runner dispatch, remote submit, final input approval, claim release, scientific conclusion, or capability promotion. |
 | TASK-0079 | Add VASP input preview compile receipt | assistant | completed | VASP-mainline | vasp, input-preview, research-decision-chain, evidence-boundary | no real compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0120`; `chem_compute_vasp` now exposes a pure `VaspInputPreviewRequest` -> `VaspInputPreviewReceipt` compiler that emits planned INCAR/KPOINTS/POSCAR/POTCAR role previews with no run directory, no file writes, no runner dispatch, no final input approval, no claim release, no scientific conclusion, and no capability promotion. |
 | TASK-0080 | Bind VASP input preview receipt into campaign dry-run observability | assistant | completed | VASP-mainline | campaign, vasp, input-preview, evidence-boundary, CLI-observability | no real compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0121`; campaign dry-run receipts now carry optional externally supplied VASP input preview receipts, mirror a whitelisted preview metadata subset into evidence, and serialize supplied preview receipts in the CLI helper while preserving no campaign-side VASP compilation, no final input approval, no file writes, no runner dispatch, no real compute, no claim release, and no capability promotion. |
+| TASK-0081 | Bridge ResearchDecisionPackage TaskGraph objects to VASP input preview | assistant | completed | VASP-mainline | campaign, vasp, input-preview, research-decision-chain, evidence-boundary | no real compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0122`; campaign now exposes a bridge that validates real `ResearchDecisionPackageModel`, `CampaignSpecModel`, `WorkflowGraph`, method/modeling/parameter decision, and `VaspTaskFamilyDecision` objects before calling the existing VASP input-preview compiler, without final input rendering, POTCAR selection, file writes, runner dispatch, stores, claim release, real compute, or capability promotion. |
 | TASK-C2-001 | Implement ResearchQuestion intake gate | assistant | completed | C2 | research-decision, campaign, workflow-planning | no | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, EXTERNAL_DEPENDENCY_REGISTRY | Completed in `INIT-0068`; campaign now exposes `ResearchQuestionModel` and `build_research_question_from_mission`, with fixture coverage for adsorption, diffusion, thermochemistry, defect stability, ML screening, and ambiguity blocking before any executable TaskGraph or final domain input. |
 | TASK-LIT-001 | Add fixture-level source route and quality gate | assistant | completed | C2 | literature, source-governance, evidence-boundary | no live provider | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER | Completed in `INIT-0069`; lit now exposes `SourceRoutePackage`, `SourceQualityGate`, `build_source_route_package`, and `evaluate_source_quality_gate` so background-only sources are rejected as parameter evidence before C2 context packaging. |
 | TASK-C2-002 | Implement ResearchContextPackage source/tool evidence gate | assistant | completed | C2 | research-decision, literature, legacy-reuse, tool-audit | no live provider by default; live metadata smoke only when task authorizes it | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER | Completed in `INIT-0070`; campaign now exposes `SourceNeedSet`, `ResearchContextPackageModel`, `infer_source_needs_for_research_question`, and `build_research_context_package`, separating background/method/parameter evidence and blocking method/parameter gaps before candidate workflows. |
@@ -3172,6 +3173,72 @@ Verification:
 Risk gate:
 
 - Stop if the slice adds a dependency, lets campaign compile VASP inputs, renders final INCAR/KPOINTS/POSCAR/POTCAR text, writes files, creates run directories, selects POTCAR, mutates ledgers from production code, creates TaskGraph nodes, dispatches a runner, performs real compute, releases a claim, creates scientific conclusions, or promotes capability/final success.
+
+### TASK-0081 Bridge ResearchDecisionPackage TaskGraph objects to VASP input preview
+
+- `AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/03_CODEX_EXECUTION_PROTOCOL.md`
+- `docs/04_PACKAGE_BOUNDARIES.md`
+- `docs/07_WORKFLOW_DAG_CONTRACT.md`
+- `docs/11_SCIENTIFIC_WORKFLOW_CONTRACT.md`
+- `docs/12_VALIDATION_AND_GATE_CONTRACT.md`
+- `docs/15_TEST_AND_EVIDENCE_CONTRACT.md`
+- `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+- `docs/execution/TASK_REGISTRY.md`
+- `docs/execution/CAPABILITY_REGISTRY.md`
+- `docs/execution/COMPONENT_REGISTRY.md`
+- `docs/execution/INTERFACE_REGISTRY.md`
+- `docs/execution/OSS_REUSE_LEDGER.md`
+- `packages/chem_compute_campaign/AGENTS.md`
+- `packages/chem_compute_campaign/src/chem_compute_campaign/research_decision.py`
+- `packages/chem_compute_campaign/src/chem_compute_campaign/vasp_preview_bridge.py`
+- `packages/chem_compute_vasp/src/chem_compute_vasp/input_compile.py`
+- `packages/chem_compute_vasp/src/chem_compute_vasp/task_families.py`
+
+Implementation Evidence Check:
+
+- capability_id: `capability.campaign.vasp_preview_bridge`, `capability.vasp.input_preview_compile`, `capability.research.decision_package_to_taskgraph`
+- repo_task_id: `TASK-0081`
+- evidence_base: current HEAD before edits `a753f5cf3a8c4665b3d016a5945ce1ec9736c4bc`, startup context with current registries/design KB/code graph/Serena, design-KB lexical hits for ResearchDecisionPackage/TaskGraph/VASP preview gates, code graph campaign/VASP communities, Serena symbol overview for research decision, VASP input preview, and VASP task-family APIs, official VASP Wiki input-file pages, pymatgen official VASP I/O docs and MIT license evidence, atomate2 VASP workflow docs as non-adopted future workflow reference, and focused RED/GREEN tests.
+- target_files_allowed: `packages/chem_compute_campaign/src/chem_compute_campaign/vasp_preview_bridge.py`, `packages/chem_compute_campaign/src/chem_compute_campaign/__init__.py`
+- test_files_allowed: `packages/chem_compute_campaign/tests/test_vasp_preview_bridge.py`
+- dependency_change_allowed: false
+- capability_promotion_allowed: false
+- local_result_qualification_boundary: fixture/local-preview bridge only; no final success, no accepted claim, no scientific conclusion.
+
+Task readiness note:
+
+- task_execution_status: `completed_after_fixture_validation`
+- dependency_gate: pass for fixture-local use of `capability.research.decision_package_to_taskgraph`, `capability.vasp.task_family_intake`, and `capability.vasp.input_preview_compile`; fail for treating the bridge as final input approval, POTCAR selection, dispatch approval, persistent state truth, artifact/evidence store authority, claim release, scientific acceptance, or capability promotion.
+- closure_gate: before = VASP preview compilation required string refs or externally supplied receipts, leaving the C2 `ResearchDecisionPackageModel`/`CampaignSpecModel`/`WorkflowGraph` object chain outside preview request construction; after = campaign can validate those real in-memory objects and compile a VASP preview receipt through the existing VASP compiler while preserving P0 fixture-only boundaries.
+- mock_debt_gate: fixture/local-preview debt remains; this task cannot retire persistent StateCenter/TaskCenter resolution, final VASP input rendering, POTCAR selection, VASP executable validation, runner dispatch, artifact-store, evidence-ledger, accepted-claim, or scientific validation debt.
+- mainline_eligibility: eligible because it replaces string-only/manual preview request construction with object-bound C2-to-VASP preview request validation on the current ResearchDecisionPackage -> TaskGraph -> VASP preview path.
+- allowed_action_mode: `implementation_allowed`
+- capability_promotion_target: no promotion; update only fixture-local bridge maturity and do not mark downstream final input readiness or scientific usability.
+
+Completion standard:
+
+- `chem_compute_campaign.vasp_preview_bridge` exposes `VaspPreviewBridgeRequest` and `compile_vasp_preview_from_research_decision`.
+- The bridge consumes `ResearchDecisionPackageModel`, `CampaignSpecModel`, core `WorkflowGraph`, `MethodModelingParameterDecisionModel`, and `VaspTaskFamilyDecision` objects and validates matching package/spec/graph/method/modeling/parameter/domain-node refs.
+- The bridge builds the existing `VaspInputPreviewRequest` and calls `compile_vasp_input_preview` without rendering final VASP input text, selecting POTCAR, writing files, creating run directories, dispatching runners, mutating stores, releasing claims, or promoting capability.
+- Tests assert successful object-bound receipt compilation plus rejection of task-graph mismatch, unapproved ResearchDecisionPackage, and method-ref mismatch.
+
+Verification:
+
+- RED test first failed with `ModuleNotFoundError: No module named 'chem_compute_campaign.vasp_preview_bridge'`.
+- GREEN tests assert C2 object-bound preview receipt compilation and boundary rejection cases.
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m pytest packages\chem_compute_campaign\tests\test_vasp_preview_bridge.py -q` with `PYTHONPATH` including `work\pytest-target` and package `src` dirs
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m pytest packages\chem_compute_campaign -q` with the same local pytest fallback
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m pytest packages\chem_compute_vasp\tests\test_input_preview_compile.py packages\chem_compute_vasp\tests\test_task_family_intake.py -q` with the same local pytest fallback
+- `uvx --from ruff ruff check packages\chem_compute_campaign\src\chem_compute_campaign\vasp_preview_bridge.py packages\chem_compute_campaign\src\chem_compute_campaign\__init__.py packages\chem_compute_campaign\tests\test_vasp_preview_bridge.py`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\verify_repo_contracts.py`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\start_task_context.py --task-id TASK-0081 --include-git-status --json`
+- `git diff --check`
+
+Risk gate:
+
+- Stop if the slice adds a dependency, renders final INCAR/KPOINTS/POSCAR/POTCAR text, writes files, creates run directories, selects POTCAR, mutates ledgers from production code, creates new TaskGraph nodes, dispatches a runner, performs real compute, releases a claim, creates scientific conclusions, or promotes capability/final success.
 
 ### TASK-0057 Adopt production-first execution defaults
 
