@@ -152,8 +152,8 @@ Capability maturity and downstream usability are tracked in `docs/execution/CAPA
 | TASK-0052 | Add fixture-backed Crossref record normalization summary | assistant | completed | P7 | literature, provider, evidence-governance | no external compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, SOURCE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER, COMPONENT_REGISTRY, INTERFACE_REGISTRY, RISK_REGISTER | Completed in `INIT-0058`; dry-run literature receipts now expose fixture-backed normalized Crossref records, record summaries, and quality notes without live provider calls. |
 | TASK-0053 | Bind VASP parser replay evidence into campaign dry-run | assistant | completed | P7 | campaign, vasp, evidence-governance | no external compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER, COMPONENT_REGISTRY, INTERFACE_REGISTRY, RISK_REGISTER | Completed in `INIT-0059`; campaign dry-run receipts now bind fixture-backed VASP parser replay metadata, gate refs/statuses, and provenance refs into dry-run evidence without live compute. |
 | TASK-0054 | Add dependency- and closure-gated Codex task admission | assistant | completed | P1 | repo-governance, execution-system | no | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, DECISION_LOG, RISK_REGISTER, ADR_INDEX | Completed in `INIT-0060` and closed out in `INIT-0083`; capability-gated admission protocol, capability registry, readiness and promotion templates, verifier checks, and ledger rules are in place so completed tasks cannot masquerade as promoted upstream capability. |
-| TASK-0055 | Audit current completed tasks for dependency, closure, and promotion readiness | assistant | ready | P1 | repo-governance, execution-system, capability-governance | no | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, RISK_REGISTER | Reclassify historically completed tasks by actual dependency readiness, closure level, evidence ceiling, and downstream usability; do not change product code. Start before broad implementation or TASK-0056 queue resequencing. |
-| TASK-0056 | Re-sequence near-term queue by closed-loop distance reduction | assistant | candidate | P1 | repo-governance, execution-system, capability-governance | no | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, RISK_REGISTER | Replace phase-only next-step selection with capability-cluster sequencing that prefers upstream closure, debt retirement, and promotion work over downstream receipt/detail increments. Do after TASK-0055 produces audit evidence. |
+| TASK-0055 | Audit current completed tasks for dependency, closure, and promotion readiness | assistant | completed | P1 | repo-governance, execution-system, capability-governance | no | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, RISK_REGISTER | Process-only audit completed in `INIT-0114`; current C2/core/ops/knowledge/lit mainline capabilities remain candidate, mostly unit/fixture-level upstreams, older dry-run integrations cannot bypass ResearchDecisionPackage gates, and no product code or capability promotion changed. |
+| TASK-0056 | Re-sequence near-term queue by closed-loop distance reduction | assistant | ready | P1 | repo-governance, execution-system, capability-governance | no | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, RISK_REGISTER | Process-only resequencing task ready after `TASK-0055`; use the capability audit snapshot to choose the next queue order before starting `TASK-0051` or any downstream VASP preview implementation. |
 | TASK-0057 | Adopt production-first execution defaults | assistant | completed | P1 | repo-governance, execution-system | authorized real validation allowed when isolated and logged | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, DECISION_LOG, RISK_REGISTER | Process-only update: Codex must prefer production libraries, official tools/docs, web-researched scientific semantics, and authorized idle-resource validation over hand-written substitutes; no product code changed. |
 | TASK-0058 | Author end-state Research OS design documentation tree from current repo, legacy systems, and OSS references | assistant | in_progress | P1 | repo-governance, system-design, legacy-reuse, oss-reuse | no | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, DECISION_LOG, RISK_REGISTER | Design-only task: synthesize current Chem Compute contracts, legacy execution lessons, and official OSS architecture references into a desktop-hosted Chinese design-document tree that acts as the future implementation mother set. |
 | TASK-0059 | Add local design KB vector indexer and slice retrieval gate | assistant | completed | P1 | developer-tooling, knowledge-ops, execution-system | live embedding API call only; no scientific compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, OSS_REUSE_LEDGER, COMPONENT_REGISTRY, INTERFACE_REGISTRY, DECISION_LOG, RISK_REGISTER | Completed in `INIT-0062`; local SQLite/SiliconFlow design KB index and slice pre-development retrieval gate now return must-read originals, local tool audit hits, OSS/legacy context, and evidence-boundary reminders before implementation. |
@@ -2805,6 +2805,70 @@ Verification:
 Risk gate:
 
 - Stop if the slice requires live VASP execution, a generalized parser/evidence framework, new artifact/provenance storage, runner changes, schema engines, knowledge-store writes, queue consumers, accepted/external scientific claim eligibility, duplicated workflow/evidence infrastructure, direct engine imports in CLI outside approved plugin interfaces, or production imports from legacy/tools/tests/examples.
+
+### TASK-0055 Audit current completed tasks for dependency, closure, and promotion readiness
+
+- `AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/00_PROJECT_CHARTER.md`
+- `docs/02_ARCHITECTURE_INVARIANTS.md`
+- `docs/03_CODEX_EXECUTION_PROTOCOL.md`
+- `docs/execution/README.md`
+- `docs/execution/TASK_REGISTRY.md`
+- `docs/execution/CAPABILITY_REGISTRY.md`
+- `docs/execution/RISK_REGISTER.md`
+- `docs/execution/TASK_LOG.md`
+- `docs/execution/PR_LEDGER.md`
+- `docs/execution/TEST_EVIDENCE.md`
+
+Completion standard:
+
+- Historical completed-task status is reconciled against current capability maturity, validation level, evidence ceiling, and downstream usability.
+- `CAPABILITY_REGISTRY.md` records a concise audit snapshot showing which capabilities are usable only as fixture/unit/candidate upstreams and which older dry-run integrations cannot bypass the C2 ResearchDecisionPackage gate.
+- `TASK-0056` is made ready for queue resequencing after the audit, without promoting product capabilities or changing production code.
+- No new documentation file, product runtime dependency, package boundary, scientific default, real compute path, or capability promotion is added.
+
+Verification:
+
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\start_task_context.py --task-id TASK-0055 --include-git-status --json`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\verify_repo_contracts.py`
+- `git diff --check`
+
+Risk gate:
+
+- Stop if the audit weakens evidence ceilings, treats completed tasks as promoted capabilities, starts downstream implementation before resequencing, changes product code, or bypasses `ResearchDecisionPackage` for TaskGraph/final-input/real-compute paths.
+
+### TASK-0056 Re-sequence near-term queue by closed-loop distance reduction
+
+- `AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/00_PROJECT_CHARTER.md`
+- `docs/02_ARCHITECTURE_INVARIANTS.md`
+- `docs/03_CODEX_EXECUTION_PROTOCOL.md`
+- `docs/execution/README.md`
+- `docs/execution/TASK_REGISTRY.md`
+- `docs/execution/CAPABILITY_REGISTRY.md`
+- `docs/execution/RISK_REGISTER.md`
+- `docs/execution/TASK_LOG.md`
+- `docs/execution/PR_LEDGER.md`
+- `docs/execution/TEST_EVIDENCE.md`
+
+Completion standard:
+
+- Near-term task order is derived from the `TASK-0055` capability audit snapshot, current priority lane, dependency gates, closure gates, and mock/dry-run debt.
+- The next mainline task states closure level before/after, dominant risk, observable acceptance path, and narrow validation command before implementation begins.
+- Queue updates prefer upstream closure, debt retirement, and promotion readiness over downstream receipt-field, MCP-completeness, UI/API/report, or engine-expansion work.
+- No product code is changed unless the resequenced task explicitly authorizes a separate implementation slice.
+
+Verification:
+
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\start_task_context.py --task-id TASK-0056 --include-git-status --json`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\verify_repo_contracts.py`
+- `git diff --check`
+
+Risk gate:
+
+- Stop if resequencing promotes unit/fixture/dry-run capabilities by implication, starts `TASK-0051` before dependency/closure gates pass, selects ledger-only cleanup ahead of mainline closure work, or weakens real-compute/evidence/authorization boundaries.
 
 ### TASK-0057 Adopt production-first execution defaults
 

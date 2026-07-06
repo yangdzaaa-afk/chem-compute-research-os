@@ -783,49 +783,68 @@ Promotion is stricter than task completion.
 - title: Capability-gated dependency admission check
 - owner_package: repo governance
 - capability_type: control_plane
-- status: `draft`
-- promotion_level: `experimental`
+- status: `experimental`
+- promotion_level: `candidate`
 - validation_level: `contract`
 - provides: explicit upstream dependency analysis before implementation
-- requires: capability registry and task readiness report template
+- requires: capability registry, task readiness report template, and current capability audit snapshot
 - consumes: task request and required reading pack
 - downstream_consumers: every future non-trivial task
 - contracts: `docs/03_CODEX_EXECUTION_PROTOCOL.md`, `docs/templates/TASK_READINESS_REPORT.md`
 - fixtures: verifier smoke checks only
-- evidence_refs: task row `TASK-0054`
+- evidence_refs: task rows `TASK-0054`, `TASK-0055`
 - mock_dependencies: none
 - dry_run_dependencies: none
-- real_dependencies: human and agent use over time
+- real_dependencies: repeated human and agent use over future non-trivial tasks
 - known_limitations:
   - current enforcement is documentation and verifier based
+  - current audit coverage is governance-level and does not machine-prove every historical capability claim
 - promotion_policy:
-  - may become an internal upstream only after the task audit in `TASK-0055`
+  - usable as a candidate planning upstream for `TASK-0056` and future task readiness reports
+  - blocked from internal or production promotion until repeated successful audits and stronger automated checks prove enforcement across task selection and closeout
 - rollback_policy:
   - revert governance docs and verifier checks together
-- last_verified: `2026-06-20`
+- last_verified: `2026-07-06`
 
 ### capability.task_admission.closure_gate
 
 - title: Closure-level and debt admission check
 - owner_package: repo governance
 - capability_type: control_plane
-- status: `draft`
-- promotion_level: `experimental`
+- status: `experimental`
+- promotion_level: `candidate`
 - validation_level: `contract`
 - provides: closure-path classification, mock debt declaration, and mainline eligibility decision
-- requires: capability registry and task readiness report template
+- requires: capability registry, task readiness report template, and current capability audit snapshot
 - consumes: task request, closure path, and dependency analysis
 - downstream_consumers: every future non-trivial task
 - contracts: `docs/03_CODEX_EXECUTION_PROTOCOL.md`, `docs/templates/TASK_READINESS_REPORT.md`
 - fixtures: verifier smoke checks only
-- evidence_refs: task row `TASK-0054`
+- evidence_refs: task rows `TASK-0054`, `TASK-0055`
 - mock_dependencies: none
 - dry_run_dependencies: none
-- real_dependencies: future audit and repeated use
+- real_dependencies: repeated use in future queue resequencing, implementation admission, and closeout decisions
 - known_limitations:
   - current enforcement is lightweight and document-driven
+  - current ResearchDecisionPackage-to-TaskGraph path remains local unit/fixture validation only and is not closed-loop execution evidence
 - promotion_policy:
-  - may become an internal upstream only after repeated successful task audits
+  - usable as a candidate planning upstream for `TASK-0056` and future task readiness reports
+  - blocked from internal or production promotion until repeated successful audits retire stale queue drift and stronger automated checks enforce closure/debt gates
 - rollback_policy:
   - revert governance docs and verifier checks together
-- last_verified: `2026-06-20`
+- last_verified: `2026-07-06`
+
+## Audit Snapshots
+
+### TASK-0055 capability audit snapshot
+
+- audited_at: `2026-07-06`
+- evidence_base: current HEAD `9bbe5abdede6e1c3be3d51162bbd7bb502190411`, `TASK_REGISTRY.md`, `CAPABILITY_REGISTRY.md`, design-KB query results, code-review-graph stats, and Serena project memory
+- dependency_gate_result: pass for governance resequencing only; fail for treating unit/fixture/dry-run capabilities as promoted upstreams for final inputs, runner dispatch, real compute, accepted claims, or scientific conclusions
+- closure_gate_result: current mainline is not closed-loop verified; C2 ResearchDecisionPackage and TaskGraph compilation exist as local unit/fixture planning records, while persistent StateCenter/TaskCenter services, authorization enforcement, artifact/provenance/evidence persistence, runner admission, dispatch integration, and accepted-claim release remain missing
+- audited_capability_classes:
+  - C2 research-decision chain (`capability.research.question_intake` through `capability.research.decision_package_to_taskgraph`): `experimental` / `candidate`, unit validation, fixture-level upstream use only
+  - core/knowledge/ops seed chain (`capability.core.*`, `capability.knowledge.evidence_and_claim_basics`, `capability.ops.*`): `experimental` / `candidate`, unit validation, fixture-level upstream use only
+  - older dry-run vertical-slice capabilities (`capability.source.crossref_dry_run_search`, `capability.artifact.materialized_input_bundle`, `capability.runner.local_noop_authorized_run`, `capability.campaign.dry_run_orchestration`, `capability.cli.campaign_dry_run_receipt`): integration-validated candidate evidence only and cannot bypass the C2 ResearchDecisionPackage gate
+  - parser/developer-tool capabilities (`capability.vasp.oszicar_fixture_replay` and MCP/recommendation/remote-tool tasks): fixture/developer-tool evidence only and not product StateCenter truth, final input readiness, artifact promotion, or scientific acceptance
+- next_queue_effect: `TASK-0056` is ready and must resequence by dependency gate, closure gate, mock/dry-run debt, and closed-loop distance before `TASK-0051` or any downstream VASP preview implementation starts
