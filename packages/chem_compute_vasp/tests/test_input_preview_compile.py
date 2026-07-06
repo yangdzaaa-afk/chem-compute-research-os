@@ -1,0 +1,112 @@
+import json
+from pathlib import Path
+from typing import Any
+
+import pytest
+from pydantic import ValidationError
+
+from chem_compute_vasp import (
+    ForbiddenSideEffectError,
+    VaspInputPreviewReceipt,
+    VaspInputPreviewRequest,
+    compile_vasp_input_preview,
+)
+
+FIXTURE_PATH = (
+    Path(__file__).resolve().parents[3]
+    / "fixtures"
+    / "vasp"
+    / "adsorption_minimal_request.json"
+)
+FORBIDDEN_OUTPUTS = {
+    "RunHandle",
+    "remote_submit_receipt",
+    "accepted_claim",
+    "scientific_conclusion",
+    "capability_promoted",
+    "final_success",
+}
+FORBIDDEN_SIDE_EFFECTS = {
+    "network_call",
+    "remote_scheduler_submit",
+    "filesystem_write_outside_declared_temp_fixture",
+    "ledger_mutation_without_authorization",
+    "claim_release",
+    "capability_registry_promotion",
+}
+
+
+def _fixture_payload() -> dict[str, Any]:
+    return json.loads(FIXTURE_PATH.read_text(encoding="utf-8"))
+
+
+def _assert_forbidden_keys_absent(payload: Any) -> None:
+    if isinstance(payload, dict):
+        assert not (set(payload) & FORBIDDEN_OUTPUTS)
+        assert not (set(payload) & FORBIDDEN_SIDE_EFFECTS)
+        for value in payload.values():
+            _assert_forbidden_keys_absent(value)
+    elif isinstance(payload, list):
+        for item in payload:
+            _assert_forbidden_keys_absent(item)
+
+
+def test_compile_vasp_input_preview_returns_planned_roles_without_run_directory() -> None:
+    request = VaspInputPreviewRequest.model_validate(_fixture_payload())
+
+    receipt = compile_vasp_input_preview(request)
+    dumped = receipt.model_dump(mode="json")
+    roles = {item.relative_path: item for item in receipt.input_role_previews}
+
+    assert isinstance(receipt, VaspInputPreviewReceipt)
+    assert receipt.preview_receipt_id == "vasp-input-preview.adsorption.fixture.receipt"
+    assert receipt.request_id == "vasp-input-preview.adsorption.fixture"
+    assert receipt.task_family == "adsorption"
+    assert set(roles) == {"INCAR", "KPOINTS", "POSCAR", "POTCAR"}
+    assert roles["INCAR"].role == "parameter_input"
+    assert roles["KPOINTS"].role == "kpoint_input"
+    assert roles["POSCAR"].role == "structure_input"
+    assert roles["POTCAR"].role == "pseudopotential_input"
+    assert all(item.would_write is False for item in receipt.input_role_previews)
+    assert roles["POTCAR"].write_mode == "selection_required"
+    assert any("POTCAR" in item for item in roles["POTCAR"].limitations)
+    assert receipt.creates_run_directory is False
+    assert receipt.writes_files is False
+    assert receipt.final_input_approved is False
+    assert receipt.rejected_remote_execution is True
+    assert receipt.qualification_ceiling == "fixture_validated_only"
+    assert receipt.side_effect_level == "P0"
+    assert receipt.forbidden_outputs == sorted(FORBIDDEN_OUTPUTS)
+    assert receipt.forbidden_side_effects == sorted(FORBIDDEN_SIDE_EFFECTS)
+    assert "workdir" not in dumped
+    assert "run_directory" not in dumped
+    _assert_forbidden_keys_absent(dumped)
+
+
+@pytest.mark.parametrize(
+    "field,missing_value",
+    [
+        ("research_decision_package_ref", ""),
+        ("task_graph_ref", ""),
+        ("method_decision_ref", ""),
+        ("modeling_decision_ref", ""),
+        ("parameter_decision_set_refs", []),
+        ("authorization_ticket_ref", ""),
+    ],
+)
+def test_input_preview_request_requires_research_decision_gate_refs(
+    field: str, missing_value: object
+) -> None:
+    payload = _fixture_payload()
+    payload[field] = missing_value
+
+    with pytest.raises(ValidationError, match=field):
+        VaspInputPreviewRequest.model_validate(payload)
+
+
+def test_input_preview_request_rejects_remote_execution_boundary_change() -> None:
+    payload = _fixture_payload()
+    payload["task_family_decision"]["rejected_remote_execution"] = False
+
+    with pytest.raises(ForbiddenSideEffectError, match="remote execution"):
+        VaspInputPreviewRequest.model_validate(payload)

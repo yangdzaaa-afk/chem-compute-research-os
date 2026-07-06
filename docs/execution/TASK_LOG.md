@@ -1,5 +1,16 @@
 # Task Log
 
+## TASK-0079 VASP input preview compile receipt
+
+- Status: completed after final closeout validation
+- Operator: assistant
+- Readiness note: startup context selected a mainline VASP capability slice because `TASK-0078` supplied the missing fixture-level task-family intake decision and the next shortest ResearchDecisionPackage -> TaskGraph -> VASP path gap was a package-owned input preview receipt.
+- Summary: Added `chem_compute_vasp.input_compile` with `VaspInputPreviewRequest`, `VaspInputPreviewReceipt`, and `compile_vasp_input_preview`, exported the new API from `chem_compute_vasp`, and added an adsorption fixture plus RED/GREEN tests for planned INCAR/KPOINTS/POSCAR/POTCAR role previews, required ResearchDecisionPackage/TaskGraph/method/modeling/parameter/authorization refs, rejected remote execution, and forbidden-output boundaries.
+- Selected reuse path: reused current Chem Compute Pydantic/package-export patterns, `MaterializedInputFile`, and `VaspTaskFamilyDecision`; treated official VASP input-file docs plus pymatgen/ASE/custodian as references/future dependency candidates; used the legacy pymatgen input-set bridge only as behavior-boundary reference; rejected new dependencies, legacy bridge imports, final VASP input rendering, and filesystem writes for this preview-only slice.
+- Scope boundary: no real compute, remote command, network call, filesystem input write, run-directory creation, INCAR/KPOINTS/POSCAR/POTCAR text rendering, POTCAR selection, TaskGraph creation, runner dispatch, remote submit receipt, artifact/provenance store write, evidence-ledger write, accepted claim, scientific conclusion, final success, or capability promotion.
+- Validation: focused input-preview tests passed with 8 tests, VASP package tests passed with 17 tests, touched-file Ruff passed via `uvx --from ruff`, repository contracts verified, `git diff --check` exited zero with line-ending normalization warnings only, and final fast-start closeout is recorded in `TEST_EVIDENCE.md`.
+- Process delta: slow point: preview-only VASP work needs duplicated boundary wording across DTO validators, tests, OSS/legacy ledgers, capability/component/interface/risk rows, and the design implementation queue; repeated work: the fast-start OSS gate catches missing ledger rows only after a task ID is visible; reusable automation: current fast-start and repo-contract checks were sufficient; proposed rule/script change: no new script until another VASP preview/rendering slice repeats the same multi-ledger synchronization burden; apply now: no.
+
 ## TASK-0078 VASP task family intake decision slice
 
 - Status: completed after final closeout validation

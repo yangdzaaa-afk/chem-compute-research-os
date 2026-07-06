@@ -1,0 +1,266 @@
+from __future__ import annotations
+
+from chem_compute_core.contracts import MaterializedInputFile
+from pydantic import BaseModel, Field, model_validator
+
+from chem_compute_vasp.task_families import (
+    ForbiddenSideEffectError,
+    QualificationBoundaryError,
+    VaspTaskFamily,
+    VaspTaskFamilyDecision,
+)
+
+_FORBIDDEN_OUTPUTS = {
+    "RunHandle",
+    "remote_submit_receipt",
+    "accepted_claim",
+    "scientific_conclusion",
+    "capability_promoted",
+    "final_success",
+}
+_FORBIDDEN_SIDE_EFFECTS = {
+    "network_call",
+    "remote_scheduler_submit",
+    "filesystem_write_outside_declared_temp_fixture",
+    "ledger_mutation_without_authorization",
+    "claim_release",
+    "capability_registry_promotion",
+}
+_REQUIRED_TASK_FAMILY_INPUTS = {
+    "task_family",
+    "periodic_structure",
+    "method_profile",
+}
+_PREVIEW_LIMITATION = (
+    "Preview only: no VASP input text is rendered, no files are written, and no "
+    "execution approval is implied."
+)
+
+
+class VaspInputPreviewRequest(BaseModel):
+    request_id: str
+    research_decision_package_ref: str
+    campaign_spec_ref: str | None = None
+    task_graph_ref: str
+    task_node_ref: str | None = None
+    method_decision_ref: str
+    modeling_decision_ref: str
+    parameter_decision_set_refs: list[str] = Field(min_length=1)
+    authorization_ticket_ref: str
+    periodic_structure_ref: str
+    method_profile_ref: str
+    task_family_decision: VaspTaskFamilyDecision
+    source_refs: list[str] = Field(default_factory=list)
+    operator_ref: str | None = None
+
+    @model_validator(mode="after")
+    def validate_preview_request(self) -> VaspInputPreviewRequest:
+        _require_non_empty(self.request_id, "request_id")
+        _require_non_empty(
+            self.research_decision_package_ref, "research_decision_package_ref"
+        )
+        _require_non_empty(self.task_graph_ref, "task_graph_ref")
+        _require_non_empty(self.method_decision_ref, "method_decision_ref")
+        _require_non_empty(self.modeling_decision_ref, "modeling_decision_ref")
+        _require_non_empty(
+            self.authorization_ticket_ref, "authorization_ticket_ref"
+        )
+        _require_non_empty(self.periodic_structure_ref, "periodic_structure_ref")
+        _require_non_empty(self.method_profile_ref, "method_profile_ref")
+        _require_non_empty_list(
+            self.parameter_decision_set_refs, "parameter_decision_set_refs"
+        )
+        _enforce_task_family_boundary(self.task_family_decision)
+        return self
+
+
+class VaspInputPreviewReceipt(BaseModel):
+    preview_receipt_id: str
+    request_id: str
+    task_family: VaspTaskFamily
+    task_family_decision_ref: str
+    research_decision_package_ref: str
+    task_graph_ref: str
+    method_decision_ref: str
+    modeling_decision_ref: str
+    parameter_decision_set_refs: list[str]
+    authorization_ticket_ref: str
+    periodic_structure_ref: str
+    method_profile_ref: str
+    input_role_previews: list[MaterializedInputFile]
+    blockers: list[str] = Field(default_factory=list)
+    next_actions: list[str] = Field(default_factory=list)
+    writes_files: bool = False
+    creates_run_directory: bool = False
+    final_input_approved: bool = False
+    rejected_remote_execution: bool = True
+    qualification_ceiling: str = "fixture_validated_only"
+    side_effect_level: str = "P0"
+    evidence_level: str = "dry_run"
+    source_refs: list[str] = Field(default_factory=list)
+    forbidden_outputs: list[str] = Field(default_factory=lambda: sorted(_FORBIDDEN_OUTPUTS))
+    forbidden_side_effects: list[str] = Field(
+        default_factory=lambda: sorted(_FORBIDDEN_SIDE_EFFECTS)
+    )
+
+    @model_validator(mode="after")
+    def enforce_preview_boundary(self) -> VaspInputPreviewReceipt:
+        _require_non_empty(self.preview_receipt_id, "preview_receipt_id")
+        _require_non_empty(self.request_id, "request_id")
+        if self.qualification_ceiling != "fixture_validated_only":
+            raise QualificationBoundaryError(
+                "VASP input preview cannot exceed fixture_validated_only"
+            )
+        if self.side_effect_level != "P0":
+            raise ForbiddenSideEffectError("VASP input preview must stay at P0")
+        if self.writes_files:
+            raise ForbiddenSideEffectError("VASP input preview must not write files")
+        if self.creates_run_directory:
+            raise ForbiddenSideEffectError(
+                "VASP input preview must not create a run directory"
+            )
+        if self.final_input_approved:
+            raise QualificationBoundaryError(
+                "VASP input preview cannot approve final inputs"
+            )
+        if self.rejected_remote_execution is not True:
+            raise ForbiddenSideEffectError(
+                "VASP input preview must reject remote execution"
+            )
+        if set(self.forbidden_outputs) != _FORBIDDEN_OUTPUTS:
+            raise ForbiddenSideEffectError("forbidden_outputs boundary changed")
+        if set(self.forbidden_side_effects) != _FORBIDDEN_SIDE_EFFECTS:
+            raise ForbiddenSideEffectError("forbidden_side_effects boundary changed")
+        if {item.relative_path for item in self.input_role_previews} != {
+            "INCAR",
+            "KPOINTS",
+            "POSCAR",
+            "POTCAR",
+        }:
+            raise QualificationBoundaryError(
+                "VASP input preview must include INCAR/KPOINTS/POSCAR/POTCAR roles"
+            )
+        if any(item.would_write for item in self.input_role_previews):
+            raise ForbiddenSideEffectError("VASP input preview roles must not write")
+        return self
+
+
+def compile_vasp_input_preview(
+    request: VaspInputPreviewRequest,
+) -> VaspInputPreviewReceipt:
+    _enforce_task_family_boundary(request.task_family_decision)
+    return VaspInputPreviewReceipt(
+        preview_receipt_id=f"{request.request_id}.receipt",
+        request_id=request.request_id,
+        task_family=request.task_family_decision.task_family,
+        task_family_decision_ref=request.task_family_decision.decision_id,
+        research_decision_package_ref=request.research_decision_package_ref,
+        task_graph_ref=request.task_graph_ref,
+        method_decision_ref=request.method_decision_ref,
+        modeling_decision_ref=request.modeling_decision_ref,
+        parameter_decision_set_refs=list(request.parameter_decision_set_refs),
+        authorization_ticket_ref=request.authorization_ticket_ref,
+        periodic_structure_ref=request.periodic_structure_ref,
+        method_profile_ref=request.method_profile_ref,
+        input_role_previews=_build_preview_roles(),
+        blockers=[
+            "potcar_selection_required_before_final_input",
+            "final_input_compilation_not_approved_by_preview",
+        ],
+        next_actions=[
+            "review_preview_against_method_modeling_parameter_decisions",
+            "route_to_final_input_compile_only_after_authorized_method_gate",
+        ],
+        source_refs=list(request.source_refs),
+    )
+
+
+def _build_preview_roles() -> list[MaterializedInputFile]:
+    return [
+        MaterializedInputFile(
+            relative_path="INCAR",
+            role="parameter_input",
+            description=(
+                "Planned VASP parameter input role from MethodDecision and "
+                "ParameterDecisionSet refs; no INCAR tags are rendered."
+            ),
+            write_mode="dry_run_preview",
+            would_write=False,
+            limitations=[_PREVIEW_LIMITATION],
+        ),
+        MaterializedInputFile(
+            relative_path="KPOINTS",
+            role="kpoint_input",
+            description=(
+                "Planned VASP k-point input role from MethodDecision refs; no mesh "
+                "or path is rendered."
+            ),
+            write_mode="dry_run_preview",
+            would_write=False,
+            limitations=[_PREVIEW_LIMITATION],
+        ),
+        MaterializedInputFile(
+            relative_path="POSCAR",
+            role="structure_input",
+            description=(
+                "Planned VASP periodic-structure input role from the structure ref; "
+                "no coordinates are rendered."
+            ),
+            write_mode="dry_run_preview",
+            would_write=False,
+            limitations=[_PREVIEW_LIMITATION],
+        ),
+        MaterializedInputFile(
+            relative_path="POTCAR",
+            role="pseudopotential_input",
+            description=(
+                "Planned VASP pseudopotential input role; no POTCAR is selected or "
+                "rendered in this preview."
+            ),
+            write_mode="selection_required",
+            would_write=False,
+            limitations=[
+                "POTCAR role is required before final input compilation, but "
+                "pseudopotential selection is outside this preview slice."
+            ],
+        ),
+    ]
+
+
+def _enforce_task_family_boundary(decision: VaspTaskFamilyDecision) -> None:
+    if decision.review_required:
+        raise QualificationBoundaryError(
+            "VASP input preview requires a resolved task-family decision"
+        )
+    if decision.task_family in {
+        VaspTaskFamily.REVIEW_REQUIRED,
+        VaspTaskFamily.UNSUPPORTED,
+    }:
+        raise QualificationBoundaryError(
+            "VASP input preview requires a supported task family"
+        )
+    if not _REQUIRED_TASK_FAMILY_INPUTS.issubset(set(decision.required_inputs)):
+        raise QualificationBoundaryError(
+            "VASP input preview requires task_family, periodic_structure, and "
+            "method_profile inputs"
+        )
+    if decision.rejected_remote_execution is not True:
+        raise ForbiddenSideEffectError(
+            "VASP input preview requires task-family intake to reject remote execution"
+        )
+    if decision.side_effect_level != "P0":
+        raise ForbiddenSideEffectError("VASP input preview must stay at P0")
+    if decision.qualification_ceiling != "fixture_validated_only":
+        raise QualificationBoundaryError(
+            "VASP input preview cannot exceed fixture_validated_only"
+        )
+
+
+def _require_non_empty(value: str | None, field_name: str) -> None:
+    if value is None or not value.strip():
+        raise ValueError(f"{field_name} is required")
+
+
+def _require_non_empty_list(values: list[str], field_name: str) -> None:
+    if not values or any(not value.strip() for value in values):
+        raise ValueError(f"{field_name} must contain at least one non-empty ref")
