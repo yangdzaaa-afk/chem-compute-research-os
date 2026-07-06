@@ -83,6 +83,51 @@ def test_compile_vasp_input_preview_returns_planned_roles_without_run_directory(
     _assert_forbidden_keys_absent(dumped)
 
 
+def test_compile_vasp_input_preview_returns_no_write_text_previews() -> None:
+    request = VaspInputPreviewRequest.model_validate(_fixture_payload())
+
+    receipt = compile_vasp_input_preview(request)
+    previews = {item.relative_path: item for item in receipt.compiled_input_previews}
+
+    assert set(previews) == {"INCAR", "KPOINTS", "POSCAR", "POTCAR"}
+    assert previews["INCAR"].write_mode == "dry_run_preview"
+    assert previews["INCAR"].would_write is False
+    assert previews["INCAR"].preview_text is not None
+    assert "Chem Compute VASP INCAR preview" in previews["INCAR"].preview_text
+    assert "SYSTEM = structure.pt111-co.fixture" in previews["INCAR"].preview_text
+    assert (
+        "method_decision_ref = method-decision.vasp.adsorption.fixture"
+        in previews["INCAR"].preview_text
+    )
+    assert (
+        "parameter_decision_set_refs = parameter-decision-set.vasp.adsorption.fixture"
+        in previews["INCAR"].preview_text
+    )
+
+    assert previews["KPOINTS"].preview_text is not None
+    assert previews["KPOINTS"].preview_text.splitlines() == [
+        "Chem Compute VASP KPOINTS preview",
+        "0",
+        "Gamma",
+        "1 1 1",
+        "0 0 0",
+        "# preview_only = true",
+        "# method_profile_ref = vasp.method.adsorption.fixture",
+    ]
+
+    assert previews["POSCAR"].preview_text is not None
+    assert "Chem Compute VASP POSCAR preview" in previews["POSCAR"].preview_text
+    assert "structure_ref = structure.pt111-co.fixture" in previews["POSCAR"].preview_text
+    assert "coordinates_not_rendered = true" in previews["POSCAR"].preview_text
+
+    assert previews["POTCAR"].write_mode == "selection_required"
+    assert previews["POTCAR"].preview_text is None
+    assert any("POTCAR" in item for item in previews["POTCAR"].limitations)
+    assert all(item.would_write is False for item in receipt.compiled_input_previews)
+    assert receipt.final_input_approved is False
+    _assert_forbidden_keys_absent(receipt.model_dump(mode="json"))
+
+
 @pytest.mark.parametrize(
     "field,missing_value",
     [

@@ -1,5 +1,16 @@
 # Task Log
 
+## TASK-0086 VASP input text compile preview
+
+- Status: completed after final closeout validation
+- Operator: assistant
+- Readiness note: startup context at HEAD `6a649b3` selected a mainline VASP capability slice because `capability.vasp.input_preview_compile` still exposed only file-role metadata, leaving the current ResearchDecisionPackage -> TaskGraph -> VASP preview path without inspectable input text.
+- Summary: Added `VaspInputTextPreview`, exported it from `chem_compute_vasp`, and extended `compile_vasp_input_preview` so receipts include deterministic no-write INCAR/KPOINTS/POSCAR text previews plus a POTCAR `selection_required` blocker with no rendered POTCAR content.
+- Selected reuse path: reused current Chem Compute Pydantic DTO, `MaterializedInputFile`, task-family decision, and adsorption fixture patterns; treated official VASP input-file docs plus pymatgen/ASE as references/future dependency candidates; rejected new dependencies, final VASP input generation, filesystem materialization, and POTCAR rendering for this fixture-local slice.
+- Scope boundary: no real compute, remote command, network call, filesystem input write, run-directory creation, final input approval, POTCAR selection/content rendering, runner dispatch, artifact/provenance store write, evidence-ledger write, accepted claim, scientific conclusion, final success, or capability promotion.
+- Validation: RED first failed for missing `compiled_input_previews`; focused input-preview tests passed with 9 tests, VASP package tests passed with 18 tests, affected campaign dry-run/CLI/bridge tests passed with 23 tests, campaign package tests passed with 55 tests, touched-file Ruff passed via `uvx --from ruff`, repository contracts verified, `git diff --check` exited zero with line-ending normalization warnings only, and final fast-start closeout is recorded in `TEST_EVIDENCE.md`.
+- Process delta: slow point: a narrow VASP DTO field still requires several ledgers to prevent preview/final-input ambiguity; repeated work: VASP preview slices need explicit POTCAR non-rendering assertions; reusable automation: existing repo verifier and fast-start OSS gate are sufficient for now; proposed rule/script change: defer until another VASP preview text/rendering slice repeats this pattern; apply now: no.
+
 ## TASK-0079 VASP input preview compile receipt
 
 - Status: completed after final closeout validation

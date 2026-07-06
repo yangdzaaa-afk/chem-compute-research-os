@@ -32,8 +32,8 @@ _REQUIRED_TASK_FAMILY_INPUTS = {
     "method_profile",
 }
 _PREVIEW_LIMITATION = (
-    "Preview only: no VASP input text is rendered, no files are written, and no "
-    "execution approval is implied."
+    "Preview only: no final VASP input approval, file write, or execution approval "
+    "is implied."
 )
 
 
@@ -74,6 +74,47 @@ class VaspInputPreviewRequest(BaseModel):
         return self
 
 
+class VaspInputTextPreview(BaseModel):
+    relative_path: str
+    role: str
+    preview_text: str | None = None
+    write_mode: str
+    would_write: bool = False
+    evidence_level: str = "dry_run"
+    qualification_ceiling: str = "fixture_validated_only"
+    limitations: list[str] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def enforce_text_preview_boundary(self) -> VaspInputTextPreview:
+        _require_non_empty(self.relative_path, "relative_path")
+        _require_non_empty(self.role, "role")
+        _require_non_empty(self.write_mode, "write_mode")
+        if self.would_write:
+            raise ForbiddenSideEffectError("VASP text previews must not write")
+        if self.evidence_level != "dry_run":
+            raise QualificationBoundaryError("VASP text previews must remain dry_run")
+        if self.qualification_ceiling != "fixture_validated_only":
+            raise QualificationBoundaryError(
+                "VASP text previews cannot exceed fixture_validated_only"
+            )
+        if self.relative_path == "POTCAR":
+            if self.write_mode != "selection_required":
+                raise QualificationBoundaryError(
+                    "POTCAR preview must require selection before final input"
+                )
+            if self.preview_text is not None:
+                raise QualificationBoundaryError(
+                    "POTCAR content must not be rendered by input preview"
+                )
+        else:
+            if self.write_mode != "dry_run_preview":
+                raise ForbiddenSideEffectError(
+                    "VASP text previews must stay in dry_run_preview mode"
+                )
+            _require_non_empty(self.preview_text, "preview_text")
+        return self
+
+
 class VaspInputPreviewReceipt(BaseModel):
     preview_receipt_id: str
     request_id: str
@@ -88,6 +129,7 @@ class VaspInputPreviewReceipt(BaseModel):
     periodic_structure_ref: str
     method_profile_ref: str
     input_role_previews: list[MaterializedInputFile]
+    compiled_input_previews: list[VaspInputTextPreview]
     blockers: list[str] = Field(default_factory=list)
     next_actions: list[str] = Field(default_factory=list)
     writes_files: bool = False
@@ -142,6 +184,17 @@ class VaspInputPreviewReceipt(BaseModel):
             )
         if any(item.would_write for item in self.input_role_previews):
             raise ForbiddenSideEffectError("VASP input preview roles must not write")
+        if {item.relative_path for item in self.compiled_input_previews} != {
+            "INCAR",
+            "KPOINTS",
+            "POSCAR",
+            "POTCAR",
+        }:
+            raise QualificationBoundaryError(
+                "VASP input preview must include compiled INCAR/KPOINTS/POSCAR/POTCAR previews"
+            )
+        if any(item.would_write for item in self.compiled_input_previews):
+            raise ForbiddenSideEffectError("VASP input text previews must not write")
         return self
 
 
@@ -163,6 +216,7 @@ def compile_vasp_input_preview(
         periodic_structure_ref=request.periodic_structure_ref,
         method_profile_ref=request.method_profile_ref,
         input_role_previews=_build_preview_roles(),
+        compiled_input_previews=_build_compiled_input_previews(request),
         blockers=[
             "potcar_selection_required_before_final_input",
             "final_input_compilation_not_approved_by_preview",
@@ -222,6 +276,78 @@ def _build_preview_roles() -> list[MaterializedInputFile]:
             limitations=[
                 "POTCAR role is required before final input compilation, but "
                 "pseudopotential selection is outside this preview slice."
+            ],
+        ),
+    ]
+
+
+def _build_compiled_input_previews(
+    request: VaspInputPreviewRequest,
+) -> list[VaspInputTextPreview]:
+    parameter_refs = ", ".join(request.parameter_decision_set_refs)
+    return [
+        VaspInputTextPreview(
+            relative_path="INCAR",
+            role="parameter_input",
+            preview_text="\n".join(
+                [
+                    "# Chem Compute VASP INCAR preview",
+                    "# preview_only = true",
+                    f"SYSTEM = {request.periodic_structure_ref}",
+                    f"# method_decision_ref = {request.method_decision_ref}",
+                    f"# modeling_decision_ref = {request.modeling_decision_ref}",
+                    f"# parameter_decision_set_refs = {parameter_refs}",
+                    f"# method_profile_ref = {request.method_profile_ref}",
+                    "# final_input_approved = false",
+                ]
+            ),
+            write_mode="dry_run_preview",
+            limitations=[_PREVIEW_LIMITATION],
+        ),
+        VaspInputTextPreview(
+            relative_path="KPOINTS",
+            role="kpoint_input",
+            preview_text="\n".join(
+                [
+                    "Chem Compute VASP KPOINTS preview",
+                    "0",
+                    "Gamma",
+                    "1 1 1",
+                    "0 0 0",
+                    "# preview_only = true",
+                    f"# method_profile_ref = {request.method_profile_ref}",
+                ]
+            ),
+            write_mode="dry_run_preview",
+            limitations=[
+                _PREVIEW_LIMITATION,
+                "Gamma 1x1x1 is a deterministic fixture preview, not a k-point policy approval.",
+            ],
+        ),
+        VaspInputTextPreview(
+            relative_path="POSCAR",
+            role="structure_input",
+            preview_text="\n".join(
+                [
+                    "Chem Compute VASP POSCAR preview",
+                    f"# structure_ref = {request.periodic_structure_ref}",
+                    "# coordinates_not_rendered = true",
+                    "# preview_only = true",
+                ]
+            ),
+            write_mode="dry_run_preview",
+            limitations=[
+                _PREVIEW_LIMITATION,
+                "Structure coordinates and lattice vectors are not rendered by this preview slice.",
+            ],
+        ),
+        VaspInputTextPreview(
+            relative_path="POTCAR",
+            role="pseudopotential_input",
+            preview_text=None,
+            write_mode="selection_required",
+            limitations=[
+                "POTCAR selection and content rendering require a later authorized pseudopotential policy gate."
             ],
         ),
     ]

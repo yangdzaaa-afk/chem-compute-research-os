@@ -3,6 +3,7 @@
 from chem_compute_vasp.input_compile import (
     VaspInputPreviewReceipt,
     VaspInputPreviewRequest,
+    VaspInputTextPreview,
     compile_vasp_input_preview,
 )
 from chem_compute_vasp.plugin import VASP_DRY_RUN_METHOD_PROFILE, VaspEngine, create_vasp_engine
@@ -22,6 +23,7 @@ __all__ = [
     "VaspEngine",
     "VaspInputPreviewReceipt",
     "VaspInputPreviewRequest",
+    "VaspInputTextPreview",
     "VaspTaskFamily",
     "VaspTaskFamilyDecision",
     "VaspTaskFamilyIntakeRequest",

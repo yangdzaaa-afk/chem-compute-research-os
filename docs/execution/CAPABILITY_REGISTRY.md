@@ -513,13 +513,13 @@ Promotion is stricter than task completion.
 - promotion_level: `candidate`
 - validation_level: `fixture_replay`
 - closure_level: `L2 fixture_preview_contract_validated`
-- provides: fixture-level `VaspInputPreviewRequest`, `VaspInputPreviewReceipt`, and a pure `compile_vasp_input_preview` function that emits planned INCAR/KPOINTS/POSCAR/POTCAR role previews using existing `MaterializedInputFile` metadata
+- provides: fixture-level `VaspInputPreviewRequest`, `VaspInputTextPreview`, `VaspInputPreviewReceipt`, and a pure `compile_vasp_input_preview` function that emits planned INCAR/KPOINTS/POSCAR/POTCAR role previews plus no-write text previews for INCAR/KPOINTS/POSCAR while keeping POTCAR selection blocked
 - requires: supported `VaspTaskFamilyDecision`, ResearchDecisionPackage ref, TaskGraph ref, MethodDecision ref, ModelingDecision ref, ParameterDecisionSet refs, authorization ticket ref, periodic structure ref, and method profile ref
 - consumes: local preview request IDs, upstream decision refs, package-owned task-family decision records, source refs, and operator refs
 - downstream_consumers: `capability.campaign.vasp_preview_bridge`, campaign dry-run observability for externally supplied preview receipts, future final VASP input compiler, and no-real-compute review tooling
-- contracts: `VaspInputPreviewRequest`, `VaspInputPreviewReceipt`, `compile_vasp_input_preview`, `MaterializedInputFile`, `QualificationBoundaryError`, `ForbiddenSideEffectError`
+- contracts: `VaspInputPreviewRequest`, `VaspInputTextPreview`, `VaspInputPreviewReceipt`, `compile_vasp_input_preview`, `MaterializedInputFile`, `QualificationBoundaryError`, `ForbiddenSideEffectError`
 - fixtures: `fixtures/vasp/adsorption_minimal_request.json`
-- evidence_refs: task rows `TASK-0079`, `TASK-0080`, `TASK-0081`, `TEST-0459`, `TEST-0460`, `TEST-0461`, `INIT-0120`, `INIT-0121`, `INIT-0122`
+- evidence_refs: task rows `TASK-0079`, `TASK-0080`, `TASK-0081`, `TASK-0086`, `TEST-0459`, `TEST-0460`, `TEST-0461`, `TEST-0468`, `TEST-0469`, `INIT-0120`, `INIT-0121`, `INIT-0122`, `INIT-0127`
 - mock_dependencies:
   - none
 - dry_run_dependencies:
@@ -527,7 +527,7 @@ Promotion is stricter than task completion.
 - real_dependencies:
   - persistent StateCenter/TaskCenter-backed object resolution, final VASP input rendering, POTCAR policy, filesystem materialization, runner admission, artifact/provenance/evidence persistence, accepted scientific validation, and real compute remain missing
 - known_limitations:
-  - preview receipts are local DTOs only and do not render INCAR/KPOINTS/POSCAR/POTCAR text, select POTCAR, create run directories, write files, create TaskGraph nodes, submit jobs, mutate remote state, release claims, produce scientific conclusions, or promote capability
+  - preview receipts are local DTOs only; INCAR/KPOINTS/POSCAR text previews are fixture-local audit text and do not approve final VASP inputs, select or render POTCAR, create run directories, write files, create TaskGraph nodes, submit jobs, mutate remote state, release claims, produce scientific conclusions, or promote capability
   - upstream refs are validated for presence but are not resolved against persistent StateCenter, TaskCenter, authorization, artifact, or evidence stores in this slice
 - promotion_policy:
   - usable as a fixture-level upstream for campaign dry-run preview observability and final-input compiler design only
@@ -1074,3 +1074,11 @@ Promotion is stricter than task completion.
 - dependency_gate_result: pass for fixture-local reuse of existing artifact/provenance/evidence contracts, parser replay refs, optional TaskCenter readiness metadata, optional VASP preview metadata, and no-op runner admission preview; fail for persistent artifact stores, provenance stores, evidence ledgers, real runner adapters, SSH/SLURM dispatch, final input readiness, scientific acceptance, or capability promotion.
 - closure_gate_result: `capability.core.artifact_provenance_receipt`, `capability.campaign.dry_run_orchestration`, and `capability.cli.campaign_dry_run_receipt` now expose a no-write local evidence package preview that binds run artifact/provenance refs with readiness, VASP preview, parser replay, runner admission, boundary flags, and limitations on the dry-run path.
 - downstream_usability: usable for no-real-compute inspection of the current ResearchDecisionPackage -> TaskGraph -> TaskCenter readiness -> VASP preview -> runner admission -> evidence package chain; not persistent StateCenter/TaskCenter truth, not dispatch approval, not final-input readiness, not artifact/provenance/evidence store authority, not accepted claim support, not scientific acceptance, and not capability promotion.
+
+### TASK-0086 VASP input text compile preview snapshot
+
+- completed_at: `2026-07-07`
+- evidence_base: current HEAD before edits `6a649b3b1b62f112250fc3f597e0992915d59ba9`, clean startup context, `TASK_REGISTRY.md`, `CAPABILITY_REGISTRY.md`, design-KB lexical query for ResearchDecisionPackage/TaskGraph/VASP input preview text roles, code graph minimal context, Serena symbol checks for `VaspInputPreviewReceipt`, internal reuse search for existing `MaterializedInputFile` role previews and fixture payload, official VASP input-file documentation, pymatgen VASP I/O docs, and ASE VASP calculator docs.
+- dependency_gate_result: pass for fixture-local reuse of existing `VaspInputPreviewRequest`, `VaspInputPreviewReceipt`, `MaterializedInputFile`, task-family decision DTOs, and adsorption fixture; fail for adding pymatgen/ASE without full version/license evidence, selecting/rendering POTCAR, approving final inputs, filesystem materialization, runner dispatch, artifact/evidence persistence, accepted scientific validation, or real compute.
+- closure_gate_result: `capability.vasp.input_preview_compile` now emits no-write `VaspInputTextPreview` entries for INCAR/KPOINTS/POSCAR and a `selection_required` POTCAR blocker while preserving existing role-preview metadata and P0 fixture-only boundaries.
+- downstream_usability: usable for no-real-compute inspection of VASP preview text in the current ResearchDecisionPackage -> TaskGraph -> TaskCenter readiness -> VASP preview -> dry-run/evidence observable path; not persistent StateCenter/TaskCenter truth, not dispatch approval, not final-input readiness, not POTCAR policy, not artifact/evidence store authority, not claim release, and not capability promotion.
