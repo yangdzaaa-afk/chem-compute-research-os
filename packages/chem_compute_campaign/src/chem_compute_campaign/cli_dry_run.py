@@ -47,6 +47,7 @@ def build_campaign_dry_run_cli_payload(
     workdir: Path,
     task_center_readiness: Any | None = None,
     vasp_input_preview: Any | None = None,
+    vasp_preview_readiness_gate: Any | None = None,
 ) -> dict[str, Any]:
     literature = CrossrefDryRunAdapter().search_works(query=literature_query, rows=literature_rows)
     task_requested_properties = (
@@ -74,6 +75,7 @@ def build_campaign_dry_run_cli_payload(
             claim_text=claim_text,
             task_center_readiness=task_center_readiness,
             vasp_input_preview=vasp_input_preview,
+            vasp_preview_readiness_gate=vasp_preview_readiness_gate,
         ),
         plugin_registry=registry,
         runner=runner,

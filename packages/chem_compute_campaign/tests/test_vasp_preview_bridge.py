@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
@@ -25,7 +26,15 @@ from chem_compute_campaign.vasp_preview_bridge import (
     compile_vasp_preview_from_research_decision,
     compile_vasp_preview_from_task_center_readiness,
 )
+from chem_compute_core.contracts import CalculationTask, ComputeAuthorization, EngineFamily
+from chem_compute_core.noop_runner import NoOpRunner
+from chem_compute_core.plugin import PluginRegistry
 
+from chem_compute_campaign import (
+    CampaignDryRunSpec,
+    build_campaign_dry_run_cli_payload,
+    orchestrate_campaign_dry_run,
+)
 from chem_compute_lit import (
     SourceQualityGateRequest,
     build_source_route_package,
@@ -38,10 +47,12 @@ from chem_compute_ops import (
     explain_task_center_admission_state,
 )
 from chem_compute_vasp import (
+    VASP_DRY_RUN_METHOD_PROFILE,
     VaspInputPreviewReceipt,
     VaspTaskFamily,
     VaspTaskFamilyIntakeRequest,
     classify_vasp_task_family,
+    create_vasp_engine,
 )
 
 FORBIDDEN_OUTPUTS = {
@@ -221,6 +232,26 @@ def _readiness_for_bridge_request(
     )
 
 
+def _vasp_dry_run_authorization() -> ComputeAuthorization:
+    return ComputeAuthorization(
+        authorization_id="auth.campaign.vasp.preview.bridge",
+        operator="assistant",
+        purpose="Validate readiness-gated VASP preview dry-run binding without external compute.",
+        allowed_plugins=["vasp.default"],
+        allowed_runner_profiles=["local.noop"],
+        allowed_commands=[
+            "dry-run: render VASP input skeleton for profile vasp.dry_run.skeleton.v1",
+            "required-input: POSCAR",
+            "required-input: INCAR",
+            "required-input: KPOINTS",
+            "no-real-compute: VASP execution is delegated to an authorized Runner",
+        ],
+        max_walltime_minutes=5,
+        expires_at=datetime.now(UTC) + timedelta(days=1),
+        stop_conditions=["any external command requested"],
+    )
+
+
 def _assert_forbidden_keys_absent(payload: Any) -> None:
     if isinstance(payload, dict):
         assert not (set(payload) & FORBIDDEN_OUTPUTS)
@@ -297,6 +328,175 @@ def test_readiness_gated_vasp_preview_bridge_compiles_from_admitted_readiness() 
     assert receipt.final_input_approved is False
     assert receipt.writes_files is False
     assert receipt.creates_run_directory is False
+
+
+def test_campaign_dry_run_resolves_readiness_gated_vasp_preview(tmp_path) -> None:
+    request = _bridge_request()
+    readiness = _readiness_for_bridge_request(request)
+    engine = create_vasp_engine()
+    registry = PluginRegistry()
+    registry.register(engine)
+    runner = NoOpRunner(profile_id="local.noop", plugin_id=engine.engine_id)
+    task = CalculationTask(
+        task_id="task.campaign.vasp.preview.bridge",
+        engine_family=EngineFamily.VASP,
+        method_profile=VASP_DRY_RUN_METHOD_PROFILE.ref(),
+        campaign_id=request.campaign_spec.campaign_id,
+        requested_properties=["dry_run_input_wiring"],
+    )
+
+    receipt = orchestrate_campaign_dry_run(
+        CampaignDryRunSpec(
+            campaign_id=request.campaign_spec.campaign_id,
+            hypothesis_id="hypothesis.vasp.preview.bridge",
+            hypothesis_text="Readiness-gated VASP preview should enter dry-run evidence.",
+            task=task,
+            engine_id=engine.engine_id,
+            claim_text="Readiness-gated VASP preview metadata is inspectable.",
+            vasp_preview_readiness_gate=VaspPreviewReadinessGateRequest(
+                bridge_request=request,
+                task_center_readiness=readiness,
+            ),
+        ),
+        plugin_registry=registry,
+        runner=runner,
+        authorization=_vasp_dry_run_authorization(),
+        workdir=tmp_path,
+    )
+
+    assert receipt.task_center_readiness == readiness
+    assert isinstance(receipt.vasp_input_preview, VaspInputPreviewReceipt)
+    assert (
+        receipt.evidence_record.metadata["task_center_readiness"][
+            "readiness_package_id"
+        ]
+        == readiness.readiness_package_id
+    )
+    assert (
+        receipt.evidence_record.metadata["vasp_input_preview"][
+            "research_decision_package_ref"
+        ]
+        == request.research_decision_package.research_decision_package_id
+    )
+    assert (
+        receipt.evidence_record.metadata["vasp_input_preview"][
+            "authorization_ticket_ref"
+        ]
+        == request.authorization_ticket_ref
+    )
+    assert receipt.evidence_record.metadata["vasp_input_preview"]["writes_files"] is False
+    assert (
+        receipt.evidence_record.metadata["vasp_input_preview"][
+            "final_input_approved"
+        ]
+        is False
+    )
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_campaign_cli_payload_resolves_readiness_gated_vasp_preview(tmp_path) -> None:
+    request = _bridge_request()
+    readiness = _readiness_for_bridge_request(request)
+
+    payload = build_campaign_dry_run_cli_payload(
+        campaign_id=request.campaign_spec.campaign_id,
+        hypothesis_id="hypothesis.cli.vasp.preview.bridge",
+        hypothesis_text="Readiness-gated VASP preview should enter CLI dry-run output.",
+        claim_text="Readiness-gated VASP preview metadata is serialized.",
+        literature_query="dry run oxide catalysis",
+        task_id="task.cli.vasp.preview.bridge",
+        workdir=tmp_path,
+        vasp_preview_readiness_gate=VaspPreviewReadinessGateRequest(
+            bridge_request=request,
+            task_center_readiness=readiness,
+        ),
+    )
+
+    assert (
+        payload["task_center_readiness"]["readiness_package_id"]
+        == readiness.readiness_package_id
+    )
+    assert (
+        payload["vasp_input_preview"]["research_decision_package_ref"]
+        == request.research_decision_package.research_decision_package_id
+    )
+    assert (
+        payload["vasp_input_preview"]["authorization_ticket_ref"]
+        == request.authorization_ticket_ref
+    )
+    assert payload["vasp_input_preview"]["writes_files"] is False
+    assert payload["vasp_input_preview"]["final_input_approved"] is False
+    assert (
+        payload["evidence"]["metadata"]["vasp_input_preview"][
+            "authorization_ticket_ref"
+        ]
+        == request.authorization_ticket_ref
+    )
+    assert payload["safety"]["external_compute"] is False
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_campaign_dry_run_rejects_readiness_gate_campaign_mismatch(
+    tmp_path,
+) -> None:
+    request = _bridge_request()
+    readiness = _readiness_for_bridge_request(request)
+    engine = create_vasp_engine()
+    registry = PluginRegistry()
+    registry.register(engine)
+    runner = NoOpRunner(profile_id="local.noop", plugin_id=engine.engine_id)
+    task = CalculationTask(
+        task_id="task.campaign.vasp.preview.bridge",
+        engine_family=EngineFamily.VASP,
+        method_profile=VASP_DRY_RUN_METHOD_PROFILE.ref(),
+        campaign_id="campaign.other",
+        requested_properties=["dry_run_input_wiring"],
+    )
+
+    with pytest.raises(ValueError, match="campaign_id"):
+        orchestrate_campaign_dry_run(
+            CampaignDryRunSpec(
+                campaign_id="campaign.other",
+                hypothesis_id="hypothesis.vasp.preview.bridge",
+                hypothesis_text="Mismatched preview gate should be rejected.",
+                task=task,
+                engine_id=engine.engine_id,
+                claim_text="Mismatched readiness-gated preview must not bind.",
+                vasp_preview_readiness_gate=VaspPreviewReadinessGateRequest(
+                    bridge_request=request,
+                    task_center_readiness=readiness,
+                ),
+            ),
+            plugin_registry=registry,
+            runner=runner,
+            authorization=_vasp_dry_run_authorization(),
+            workdir=tmp_path,
+        )
+
+
+def test_campaign_cli_payload_rejects_ambiguous_supplied_preview_with_gate(
+    tmp_path,
+) -> None:
+    request = _bridge_request()
+    readiness = _readiness_for_bridge_request(request)
+    gate_request = VaspPreviewReadinessGateRequest(
+        bridge_request=request,
+        task_center_readiness=readiness,
+    )
+    preview = compile_vasp_preview_from_task_center_readiness(gate_request)
+
+    with pytest.raises(ValueError, match="vasp_input_preview"):
+        build_campaign_dry_run_cli_payload(
+            campaign_id=request.campaign_spec.campaign_id,
+            hypothesis_id="hypothesis.cli.vasp.preview.bridge",
+            hypothesis_text="Ambiguous VASP preview inputs should be rejected.",
+            claim_text="Ambiguous VASP preview metadata must not bind.",
+            literature_query="dry run oxide catalysis",
+            task_id="task.cli.vasp.preview.bridge",
+            workdir=tmp_path,
+            vasp_input_preview=preview,
+            vasp_preview_readiness_gate=gate_request,
+        )
 
 
 def test_readiness_gated_vasp_preview_bridge_rejects_blocked_readiness() -> None:

@@ -33,6 +33,11 @@ from chem_compute_core.noop_runner import (
 from chem_compute_core.plugin import PluginRegistry
 from chem_compute_vasp.fixture_replay import replay_oszicar_fixture
 
+from chem_compute_campaign.vasp_preview_bridge import (
+    VaspPreviewReadinessGateRequest,
+    compile_vasp_preview_from_task_center_readiness,
+)
+
 _DRAFT_CLAIM_POLICY_ID = "chem_compute.default_claim_release_policy"
 _DRAFT_CLAIM_POLICY_VERSION = "0.1"
 
@@ -47,6 +52,7 @@ class CampaignDryRunSpec:
     claim_text: str
     task_center_readiness: Any | None = None
     vasp_input_preview: Any | None = None
+    vasp_preview_readiness_gate: VaspPreviewReadinessGateRequest | None = None
 
 
 @dataclass(frozen=True)
@@ -84,6 +90,7 @@ def orchestrate_campaign_dry_run(
     if validation_gate.status != GateStatus.PASS:
         raise ValueError(f"campaign dry-run validation blocked: {validation_gate.message}")
 
+    task_center_readiness, vasp_input_preview = _resolve_vasp_preview_binding(spec)
     input_bundle = engine.render_inputs(spec.task, workdir)
     run_receipt = execute_authorized_no_op_run(
         bundle=input_bundle,
@@ -98,8 +105,8 @@ def orchestrate_campaign_dry_run(
         run_receipt,
         validation_gate,
         parser_replay=parser_replay,
-        task_center_readiness=spec.task_center_readiness,
-        vasp_input_preview=spec.vasp_input_preview,
+        task_center_readiness=task_center_readiness,
+        vasp_input_preview=vasp_input_preview,
     )
     claim_release_policy = _build_claim_release_policy()
     draft_claim = _build_draft_claim(spec, evidence_record, claim_release_policy)
@@ -115,8 +122,8 @@ def orchestrate_campaign_dry_run(
         evidence_record=evidence_record,
         claim_release_policy=claim_release_policy,
         draft_claim=draft_claim,
-        task_center_readiness=spec.task_center_readiness,
-        vasp_input_preview=spec.vasp_input_preview,
+        task_center_readiness=task_center_readiness,
+        vasp_input_preview=vasp_input_preview,
     )
 
 
@@ -244,6 +251,27 @@ def _build_evidence_record(
             "Dry-run evidence cannot support accepted or externally released scientific claims.",
         ],
         metadata=metadata,
+    )
+
+
+def _resolve_vasp_preview_binding(spec: CampaignDryRunSpec) -> tuple[Any | None, Any | None]:
+    task_center_readiness = spec.task_center_readiness
+    vasp_input_preview = spec.vasp_input_preview
+    if spec.vasp_preview_readiness_gate is None:
+        return task_center_readiness, vasp_input_preview
+
+    gate_request = spec.vasp_preview_readiness_gate
+    gate_campaign_id = gate_request.bridge_request.campaign_spec.campaign_id
+    if gate_campaign_id != spec.campaign_id:
+        raise ValueError("campaign_id must match VASP preview readiness gate")
+    if task_center_readiness is not None and task_center_readiness != gate_request.task_center_readiness:
+        raise ValueError("task_center_readiness must match VASP preview readiness gate")
+    if vasp_input_preview is not None:
+        raise ValueError("vasp_input_preview must not be supplied with VASP preview readiness gate")
+
+    return (
+        gate_request.task_center_readiness,
+        compile_vasp_preview_from_task_center_readiness(gate_request),
     )
 
 
