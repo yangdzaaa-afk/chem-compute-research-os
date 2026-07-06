@@ -1,5 +1,16 @@
 # Task Log
 
+## TASK-0087 VASP preview receipt to no-write materialized input bundle preview
+
+- Status: completed after final closeout validation
+- Operator: assistant
+- Readiness note: startup context at HEAD `0721a24` selected a mainline VASP capability slice because `capability.vasp.input_preview_compile` had no-write receipt/text previews but no pure bridge back to the core `MaterializedInputBundle` preview contract.
+- Summary: Added `build_vasp_preview_materialized_input_bundle`, exported it from `chem_compute_vasp`, and covered it with a RED/GREEN test proving an existing `VaspInputPreviewReceipt` can produce a no-write `MaterializedInputBundle` preview with mirrored INCAR/KPOINTS/POSCAR/POTCAR role manifest, receipt/ResearchDecisionPackage/TaskGraph/authorization command-preview refs, empty artifact refs, and no created preview workdir.
+- Selected reuse path: reused current Chem Compute `MaterializedInputBundle`, `MaterializedInputFile`, VASP preview receipt DTOs, package export patterns, and adsorption fixture; treated official VASP input-file docs plus pymatgen/ASE as references/future dependency candidates; rejected new dependencies, final VASP input generation, filesystem materialization, and POTCAR rendering for this fixture-local slice.
+- Scope boundary: no real compute, remote command, network call, filesystem input write, run-directory creation, final input approval, POTCAR selection/content rendering, runner dispatch, artifact/provenance store write, evidence-ledger write, accepted claim, scientific conclusion, final success, or capability promotion.
+- Validation: RED first failed for missing `build_vasp_preview_materialized_input_bundle`; focused helper test passed, VASP input-preview tests passed with 10 tests, VASP package tests passed with 19 tests, touched-file Ruff passed via `uvx --from ruff`, repository contracts verified, `git diff --check` exited zero with line-ending normalization warnings only, and final fast-start closeout is recorded in `TEST_EVIDENCE.md`.
+- Process delta: slow point: every VASP preview boundary extension still needs careful wording to avoid final-input ambiguity; repeated work: helper slices need the same no-write/no-POTCAR/no-runner assertions; reusable automation: current fast-start OSS gate, focused tests, and repo verifier were sufficient; proposed rule/script change: defer until a second preview-bundle bridge repeats this exact pattern; apply now: no.
+
 ## TASK-0086 VASP input text compile preview
 
 - Status: completed after final closeout validation

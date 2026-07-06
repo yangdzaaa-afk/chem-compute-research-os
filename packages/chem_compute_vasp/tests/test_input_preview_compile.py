@@ -3,12 +3,14 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from chem_compute_core.contracts import MaterializedInputBundle
 from pydantic import ValidationError
 
 from chem_compute_vasp import (
     ForbiddenSideEffectError,
     VaspInputPreviewReceipt,
     VaspInputPreviewRequest,
+    build_vasp_preview_materialized_input_bundle,
     compile_vasp_input_preview,
 )
 
@@ -126,6 +128,47 @@ def test_compile_vasp_input_preview_returns_no_write_text_previews() -> None:
     assert all(item.would_write is False for item in receipt.compiled_input_previews)
     assert receipt.final_input_approved is False
     _assert_forbidden_keys_absent(receipt.model_dump(mode="json"))
+
+
+def test_vasp_input_preview_builds_no_write_materialized_bundle(tmp_path) -> None:
+    request = VaspInputPreviewRequest.model_validate(_fixture_payload())
+    receipt = compile_vasp_input_preview(request)
+    preview_workdir = tmp_path / "vasp-preview-bundle"
+
+    bundle = build_vasp_preview_materialized_input_bundle(receipt, preview_workdir)
+    dumped = bundle.model_dump(mode="json")
+    manifest = {item.relative_path: item for item in bundle.file_manifest}
+
+    assert isinstance(bundle, MaterializedInputBundle)
+    assert bundle.task_id == receipt.request_id
+    assert bundle.workdir == preview_workdir
+    assert preview_workdir.exists() is False
+    assert bundle.artifact_refs == []
+    assert bundle.command_preview == [
+        "preview-only: build VASP MaterializedInputBundle from receipt "
+        "vasp-input-preview.adsorption.fixture.receipt",
+        "request: vasp-input-preview.adsorption.fixture",
+        "research-decision-package: rdp.adsorption.fixture",
+        "task-graph: task-graph.adsorption.fixture",
+        "authorization-ticket: authorization-ticket.preview-p0.fixture",
+        "no-write: manifest mirrors VaspInputPreviewReceipt.input_role_previews",
+        "blocked: final_input_approved=false; POTCAR selection_required; "
+        "runner dispatch not allowed",
+    ]
+    assert [item.relative_path for item in bundle.file_manifest] == [
+        item.relative_path for item in receipt.input_role_previews
+    ]
+    assert [item.model_dump(mode="json") for item in bundle.file_manifest] == [
+        item.model_dump(mode="json") for item in receipt.input_role_previews
+    ]
+    assert set(manifest) == {"INCAR", "KPOINTS", "POSCAR", "POTCAR"}
+    assert all(item.would_write is False for item in bundle.file_manifest)
+    assert manifest["POTCAR"].write_mode == "selection_required"
+    assert "compiled_input_previews" not in dumped
+    assert "preview_text" not in json.dumps(dumped)
+    assert "run_directory" not in dumped
+    assert "final_input_approved" not in dumped
+    _assert_forbidden_keys_absent(dumped)
 
 
 @pytest.mark.parametrize(

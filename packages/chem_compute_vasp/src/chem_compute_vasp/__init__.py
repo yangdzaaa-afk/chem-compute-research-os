@@ -4,6 +4,7 @@ from chem_compute_vasp.input_compile import (
     VaspInputPreviewReceipt,
     VaspInputPreviewRequest,
     VaspInputTextPreview,
+    build_vasp_preview_materialized_input_bundle,
     compile_vasp_input_preview,
 )
 from chem_compute_vasp.plugin import VASP_DRY_RUN_METHOD_PROFILE, VaspEngine, create_vasp_engine
@@ -28,6 +29,7 @@ __all__ = [
     "VaspTaskFamilyDecision",
     "VaspTaskFamilyIntakeRequest",
     "__version__",
+    "build_vasp_preview_materialized_input_bundle",
     "classify_vasp_task_family",
     "compile_vasp_input_preview",
     "create_vasp_engine",

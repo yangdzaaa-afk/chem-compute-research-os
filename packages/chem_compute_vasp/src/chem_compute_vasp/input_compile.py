@@ -1,6 +1,8 @@
 from __future__ import annotations
 
-from chem_compute_core.contracts import MaterializedInputFile
+from pathlib import Path
+
+from chem_compute_core.contracts import MaterializedInputBundle, MaterializedInputFile
 from pydantic import BaseModel, Field, model_validator
 
 from chem_compute_vasp.task_families import (
@@ -226,6 +228,41 @@ def compile_vasp_input_preview(
             "route_to_final_input_compile_only_after_authorized_method_gate",
         ],
         source_refs=list(request.source_refs),
+    )
+
+
+def build_vasp_preview_materialized_input_bundle(
+    receipt: VaspInputPreviewReceipt,
+    workdir: Path,
+) -> MaterializedInputBundle:
+    if receipt.writes_files:
+        raise ForbiddenSideEffectError("VASP preview bundle must not write files")
+    if receipt.creates_run_directory:
+        raise ForbiddenSideEffectError(
+            "VASP preview bundle must not create a run directory"
+        )
+    if receipt.final_input_approved:
+        raise QualificationBoundaryError(
+            "VASP preview bundle cannot approve final inputs"
+        )
+    return MaterializedInputBundle(
+        task_id=receipt.request_id,
+        workdir=Path(workdir),
+        command_preview=[
+            "preview-only: build VASP MaterializedInputBundle from receipt "
+            f"{receipt.preview_receipt_id}",
+            f"request: {receipt.request_id}",
+            f"research-decision-package: {receipt.research_decision_package_ref}",
+            f"task-graph: {receipt.task_graph_ref}",
+            f"authorization-ticket: {receipt.authorization_ticket_ref}",
+            "no-write: manifest mirrors VaspInputPreviewReceipt.input_role_previews",
+            "blocked: final_input_approved=false; POTCAR selection_required; "
+            "runner dispatch not allowed",
+        ],
+        file_manifest=[
+            input_role.model_copy(deep=True)
+            for input_role in receipt.input_role_previews
+        ],
     )
 
 
