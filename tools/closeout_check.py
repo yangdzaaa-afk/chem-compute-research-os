@@ -22,14 +22,11 @@ def compact_lines(text: str) -> list[str]:
 
 def classify_diff_check(*, returncode: int, stdout: str, stderr: str) -> dict[str, Any]:
     lines = [*compact_lines(stdout), *compact_lines(stderr)]
-    warning_lines = [line for line in lines if any(marker in line for marker in LINE_ENDING_MARKERS)]
+    warning_lines = [
+        line for line in lines if any(marker in line for marker in LINE_ENDING_MARKERS)
+    ]
     error_lines = [line for line in lines if line not in warning_lines]
-    if returncode == 0 and warning_lines:
-        status = "pass_with_line_ending_warnings"
-    elif returncode == 0:
-        status = "pass"
-    else:
-        status = "fail"
+    status = "pass" if returncode == 0 and not warning_lines else "fail"
     return {
         "status": status,
         "returncode": returncode,
@@ -58,7 +55,9 @@ def summarize_code_graph_update(update: Mapping[str, Any]) -> dict[str, Any]:
     return {
         "status": str(update.get("status") or "unknown"),
         "blocking": bool(blocking),
-        "message": str(update.get("recommendation") or update.get("graph_content_status") or "no summary"),
+        "message": str(
+            update.get("recommendation") or update.get("graph_content_status") or "no summary"
+        ),
     }
 
 
@@ -141,7 +140,7 @@ def closeout_passed(report: Mapping[str, Any]) -> bool:
     contracts_code = (report.get("repo_contracts") or {}).get("returncode")
     start_context = report.get("start_task_context")
     start_context_ok = start_context is None or start_context.get("returncode") == 0
-    return diff_status in {"pass", "pass_with_line_ending_warnings"} and contracts_code == 0 and start_context_ok
+    return diff_status == "pass" and contracts_code == 0 and start_context_ok
 
 
 def print_text(report: Mapping[str, Any]) -> None:

@@ -1,5 +1,17 @@
 # Task Log
 
+## PROCESS-20260707-TEXT-HYGIENE-GATE text hygiene gate hardening
+
+- Status: completed as process-only workflow hardening after final closeout validation recorded in `TEST-0496`
+- Operator: assistant
+- Readiness note: startup context at HEAD `f85c8bb` showed no current task row, healthy design index, code graph content checked with no indexed-file changes while metadata lagged HEAD, and fresh Serena state. Current dirty state was limited to execution tooling, so this round selected workflow hardening rather than a new VASP mainline capability slice.
+- Summary: Tightened text hygiene and closeout checks so changed non-Windows text files with CRLF line endings, documentation files containing accidental literal newline escape text, and `git diff --check` line-ending normalization warnings now fail the local gate instead of being summarized as pass-with-warning.
+- Selected reuse path: reused existing `tools\check_text_files.py`, `tools\closeout_check.py`, the focused pytest runner, repository contracts, code-review-graph change analysis, Serena project context, and official Git `diff --check` documentation; no new dependency, product runtime import, external code copy, remote command, or design document was added.
+- Scope boundary: process-only developer tooling; no product behavior, scientific default, public runtime contract, compute authorization, VASP final-input approval, filesystem materialization, run-directory creation, POTCAR rendering, runner dispatch, artifact/provenance/evidence store write, claim release, capability promotion, file deletion, or cleanup mutation.
+- Validation: focused execution-tooling tests passed with 7 tests, including a RED/GREEN repair for Markdown inline code spans that start with `n`; touched-file Ruff passed; changed-file and full-repository text hygiene passed after normalizing the remaining historical CRLF working-tree files to the repository LF policy; read-only closeout passed repository contracts and `git diff --check`; targeted `pre-commit --files` passed after Ruff formatting.
+- Cleanup status: no deletion performed; no run directory created; no remote or cluster task submitted; local `work\.uv-cache`, `work\tmp`, and `work\pytest-target` were reused/created as local validation support and no cleanup was required.
+- Process delta: slow point: line-ending warnings were repeatedly recorded as non-blocking during closeout; repeated work: accidental CRLF had to be re-explained in multiple validation records; reusable automation: stricter text and closeout checks now block new occurrences while preserving valid Markdown inline code; proposed rule/script change: no further rule change after full-repository text hygiene passed under the existing `.gitattributes` LF policy; apply now: no.
+
 ## TASK-0094 VASP final input materialization preflight campaign observability
 
 - Status: completed after final closeout validation recorded in `TEST-0492`

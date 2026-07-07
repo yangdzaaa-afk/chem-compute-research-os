@@ -45,13 +45,50 @@ def test_ledger_generator_builds_reviewable_fragments() -> None:
     assert "DRAFT - review before pasting" in fragments["task_log"]
     assert "## PROCESS-20260707 Add closeout tooling" in fragments["task_log"]
     assert "| INIT-0133 | PROCESS-20260707 | Add closeout tooling |" in fragments["pr_ledger"]
-    assert "| TEST-0481 | PROCESS-20260707 | `python tools/closeout_check.py --json` |" in fragments[
-        "test_evidence"
-    ]
+    assert (
+        "| TEST-0481 | PROCESS-20260707 | `python tools/closeout_check.py --json` |"
+        in fragments["test_evidence"]
+    )
     assert "capability promotion" in fragments["task_log"]
 
 
-def test_closeout_check_summarizes_crlf_warnings_without_failure() -> None:
+def test_check_text_files_blocks_literal_backtick_n_in_docs(tmp_path: Path) -> None:
+    checker = load_tool("check_text_files.py")
+    document = tmp_path / "README.md"
+    document.write_bytes(b"# Title`nBody\n")
+
+    failures = checker.check_file(document)
+
+    assert failures == [f"{document}: literal `n sequence in documentation text"]
+
+
+def test_check_text_files_allows_markdown_code_spans_starting_with_n(tmp_path: Path) -> None:
+    checker = load_tool("check_text_files.py")
+    document = tmp_path / "README.md"
+    document.write_bytes(
+        b"Payload includes `nodes`, `node_class`, and `normal_termination=true`.\n"
+    )
+
+    failures = checker.check_file(document)
+
+    assert failures == []
+
+
+def test_check_text_files_rejects_crlf_except_windows_scripts(tmp_path: Path) -> None:
+    checker = load_tool("check_text_files.py")
+    python_file = tmp_path / "module.py"
+    powershell_file = tmp_path / "build.ps1"
+    python_file.write_bytes(b"print('ok')\r\n")
+    powershell_file.write_bytes(b"Write-Host ok\r\n")
+
+    python_failures = checker.check_file(python_file)
+    powershell_failures = checker.check_file(powershell_file)
+
+    assert python_failures == [f"{python_file}: CRLF line endings are not allowed; use LF"]
+    assert powershell_failures == []
+
+
+def test_closeout_check_treats_crlf_warnings_as_failure() -> None:
     closeout = load_tool("closeout_check.py")
     output = (
         "warning: in the working copy of 'docs/execution/TASK_LOG.md', "
@@ -60,7 +97,7 @@ def test_closeout_check_summarizes_crlf_warnings_without_failure() -> None:
 
     summary = closeout.classify_diff_check(returncode=0, stdout="", stderr=output)
 
-    assert summary["status"] == "pass_with_line_ending_warnings"
+    assert summary["status"] == "fail"
     assert summary["line_ending_warning_count"] == 1
     assert summary["error_lines"] == []
 
