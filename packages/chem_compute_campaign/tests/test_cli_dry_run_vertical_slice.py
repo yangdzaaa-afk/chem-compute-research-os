@@ -5,6 +5,11 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from chem_compute_campaign.cli_dry_run import _gate_result_payload
+from chem_compute_core.authorization import (
+    AuthorizationTicketIssueRequest,
+    SideEffectLevel,
+    issue_authorization_ticket_from_decision,
+)
 from chem_compute_core.contracts import (
     ComputeAuthorization,
     GateResult,
@@ -132,6 +137,40 @@ def _crossref_quality_notes() -> list[str]:
         "Normalized 2 Crossref fixture records without a live provider call.",
         "1 fixture record is marked background-only because its source type is editorial.",
     ]
+
+
+def _runner_authorization_ticket():
+    return issue_authorization_ticket_from_decision(
+        AuthorizationTicketIssueRequest(
+            authorization_ticket_id="auth.ticket.cli.campaign-dry-run",
+            approval_decision_ref="approval.decision.cli.campaign-dry-run",
+            side_effect_level=SideEffectLevel.P4,
+            allowed_actions=["campaign_cli_dry_run_noop_admission"],
+            runner_profile_refs=["local.noop"],
+            allowed_commands=[
+                "dry-run: render VASP input skeleton for profile vasp.dry_run.skeleton.v1",
+                "required-input: POSCAR",
+                "required-input: INCAR",
+                "required-input: KPOINTS",
+                "no-real-compute: VASP execution is delegated to an authorized Runner",
+            ],
+            resource_limits={
+                "plugins": ["vasp.default"],
+                "max_walltime_minutes": 5,
+                "max_nodes": 0,
+                "max_cpus": 0,
+                "max_gpus": 0,
+                "max_storage_gb": 0,
+            },
+            target_environment="local",
+            stop_conditions=[
+                "any external command requested",
+                "any network provider call requested",
+                "any persistent store write requested",
+            ],
+            expires_at=datetime.now(UTC) + timedelta(hours=1),
+        )
+    )
 
 
 def _knowledge_node(
@@ -640,6 +679,7 @@ def test_campaign_cli_payload_wires_lit_run_evidence_claim_and_projection(tmp_pa
         ],
         "artifact_count": 0,
     }
+
     assert payload["validation_gate"] == _empty_metrics_gate(
         gate_id="vasp.default.validate",
         status="pass",
@@ -855,6 +895,30 @@ def test_campaign_cli_payload_wires_lit_run_evidence_claim_and_projection(tmp_pa
     assert payload["safety"]["network_provider_call"] is False
     assert payload["safety"]["persistent_writes"] is False
     assert payload["safety"]["claim_release"] == "draft_only"
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_campaign_cli_payload_can_use_runner_authorization_ticket(tmp_path) -> None:
+    payload = build_campaign_dry_run_cli_payload(
+        campaign_id="campaign.ticket.cli",
+        hypothesis_id="hypothesis.ticket.cli",
+        hypothesis_text="Issued ticket should drive CLI dry-run admission.",
+        claim_text="Ticket-backed CLI dry-run admission is inspectable.",
+        literature_query="dry run oxide catalysis",
+        task_id="task.ticket.cli.vasp",
+        runner_authorization_ticket=_runner_authorization_ticket(),
+        runner_authorization_operator="chem-compute-cli",
+        runner_authorization_purpose="Emit a CLI campaign dry-run receipt from an issued ticket.",
+        workdir=tmp_path,
+    )
+
+    assert payload["run"]["registry_entry"]["authorization_id"] == (
+        "auth.ticket.cli.campaign-dry-run"
+    )
+    assert payload["runner_admission"]["authorization_id"] == (
+        "auth.ticket.cli.campaign-dry-run"
+    )
+    assert payload["run"]["status"] == "succeeded"
     assert list(tmp_path.iterdir()) == []
 
 

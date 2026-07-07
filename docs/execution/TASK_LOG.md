@@ -1356,6 +1356,7 @@
 - Scope boundary: no real compute, remote command, authorization-store write, TaskCenter mutation, runner handle, remote submit receipt, filesystem input write, run-directory creation, final input approval, artifact/provenance store write, claim release, scientific conclusion, final success, or capability promotion.
 - Validation: RED first failed on missing `build_compute_authorization_from_ticket` import. The focused bridge test passed, affected core authorization/no-op runner tests passed with 10 tests, and touched-file Ruff passed.
 - Process delta: slow point: focused core test selectors had long startup/flush latency; repeated work: authorization boundary wording repeats across runner/preflight slices; reusable automation: current focused test wrapper is sufficient; proposed rule/script change: no; apply now: no.
+
 ## TASK-0099 authorization ticket backed no-op runner admission
 
 - Status: completed after focused validation
@@ -1365,6 +1366,7 @@
 - Scope boundary: no real compute, remote command, authorization-store write, TaskCenter mutation, remote submit receipt, filesystem input write, run-directory creation, final input approval, artifact/provenance store write, claim release, scientific conclusion, final success, or capability promotion.
 - Validation: RED first failed on missing ticket-backed no-op runner helper imports; RED export test then failed on missing package-level exports. The focused ticket-backed runner test passed, the package export test passed, affected core authorization/no-op runner tests passed with 12 tests, and touched-file Ruff passed.
 - Process delta: slow point: focused test wrapper startup/flush latency remained high on Windows; repeated work: parallel task ledger edits require careful selective staging; reusable automation: current focused test wrapper is sufficient, but patch-staging discipline matters when shared ledgers are dirty; proposed rule/script change: no; apply now: no.
+
 ## TASK-0100 campaign dry-run authorization ticket admission
 
 - Status: completed after focused validation
@@ -1374,3 +1376,36 @@
 - Scope boundary: no real compute, remote command, authorization-store write, TaskCenter mutation, remote submit receipt, filesystem input write, run-directory creation, final input approval, artifact/provenance store write, claim release, scientific conclusion, final success, or capability promotion.
 - Validation: RED first failed because `CampaignDryRunSpec` did not accept `runner_authorization_ticket`. The focused ticket-backed campaign dry-run test passed, the affected campaign dry-run test file passed with 11 tests, and touched-file Ruff passed.
 - Process delta: slow point: focused test wrapper startup/flush latency remained high on Windows; repeated work: shared ledgers still require selective staging around the parallel MCP slice; reusable automation: no new automation this round; proposed rule/script change: no; apply now: no.
+
+## TASK-0098 structure source provider catalog MCP dry-run
+
+- Status: completed after local MCP and fixture validation
+- Operator: assistant
+- Readiness note: startup context found unrelated authorization/no-op runner edits by other agents, so this slice avoided those files and scoped edits to `chem-structure` MCP, MCP tests, README, and execution ledgers. The selected L2 slice was the structure source front door because it reduces the path where source-free structures could be treated as engine-ready.
+- Summary: `chem-structure` now exposes a governed provider catalog and source-record dry-run/fixture replay for Materials Project, OPTIMADE index, COD, OQMD, JARVIS, NOMAD, AFLOW, C2DB, PubChem, and RCSB PDB. The tools return source metadata, license/auth notes, secret environment-variable names/existence only, missing-required-secret blockers, fixture `sha256:` hashes, source-quality ceilings, and conversion-readiness blockers.
+- Selected reuse path: official provider/API documentation and existing `SOURCE_REGISTRY.md` rows supply provider identity; legacy OPTIMADE-first fetchers were inspected as behavior reference only; no legacy imports, live provider calls, or new dependencies were added.
+- Scope boundary: no live provider retrieval, no source artifact persistence, no canonical structure creation, no conversion receipt persistence, no lineage gate, no engine preflight pass, no final input approval, no real compute, no remote mutation, no secret value exposure, no claim release, and no capability promotion.
+- Validation: RED first failed because `structure_provider_catalog` and `structure_resolve_source_record` did not exist. Direct behavior smoke passed for catalog coverage, missing Materials Project API-key blocking, COD fixture replay hash, and optional JARVIS contact-email redaction. A lightweight `chem-structure` MCP `tools/list` smoke found both new tools. Ruff, `compileall tools\mcp`, and repo contracts passed after implementation.
+- Process delta: slow point: the large MCP pytest file and fourth-wave selector can hang when multiple MCP/pytest subprocesses run concurrently on Windows; repeated work: source/front-door slices need the same source-ceiling and secret-redaction language; reusable automation: a small structure-only MCP smoke helper would avoid broad fourth-wave startup during focused MCP work; proposed rule/script change: defer until this repeats in another MCP slice; apply now: no.
+
+## TASK-0102 CLI campaign dry-run authorization ticket admission
+
+- Status: completed after focused validation
+- Operator: assistant
+- Readiness note: startup context found unrelated MCP/live-provider and split-test work in the worktree, including `TASK-0101`; those files and ledger rows were left unowned. The selected mainline slice was to remove the remaining caller-side `ComputeAuthorization` construction step from CLI dry-run payload construction.
+- Summary: `build_campaign_dry_run_cli_payload` now accepts a runner authorization ticket plus explicit operator and purpose, passes those values into `CampaignDryRunSpec`, and omits the default local `ComputeAuthorization` when a ticket is supplied so the existing campaign/core ticket-backed no-op path is used.
+- Selected reuse path: reused the existing campaign dry-run ticket path and core ticket-backed no-op runner helper. Mature authorization policy frameworks were checked but not adopted because this slice only wires an already-issued internal ticket into existing local dry-run gates.
+- Scope boundary: no real compute, remote command, authorization-store write, TaskCenter mutation, remote submit receipt, filesystem input write, run-directory creation, final input approval, artifact/provenance store write, claim release, scientific conclusion, final success, or capability promotion.
+- Validation: RED first failed because `build_campaign_dry_run_cli_payload` did not accept `runner_authorization_ticket`; a second focused run exposed that the run authorization already lives under `run.registry_entry.authorization_id`. The focused ticket-backed CLI dry-run test passed, the affected CLI dry-run vertical slice test file passed with 12 tests, and touched-file Ruff passed.
+- Process delta: slow point: shared ledgers now had a parallel `TASK-0101`, so task-number and selective-staging checks took extra time; repeated work: ticket-backed admission slices need the same no-store/no-dispatch/no-promotion boundary language; reusable automation: no new automation this round; proposed rule/script change: no; apply now: no.
+
+## TASK-0101 structure source provider live metadata adapters
+
+- Status: completed after live provider and MCP validation
+- Operator: assistant
+- Readiness note: the user clarified that final success requires live providers, not COD-only or dry-run success. The split MCP tests were already landed, so this slice promoted the `chem-structure` source-record path from fixture/dry-run metadata to bounded live provider metadata while keeping source artifact, canonicalization, conversion receipt, engine handoff, and claim boundaries blocked.
+- Summary: `structure_resolve_source_record` now supports `mode=live` for Materials Project, OPTIMADE index, COD, OQMD, JARVIS, NOMAD, AFLOW, C2DB, PubChem, and RCSB PDB. Live adapters use the managed Materials Project `mp-api` client when available, standard-library HTTPS with `certifi` fallback for public endpoints, optional NOMAD bearer authorization from environment variables, bounded response hashing, and a redacted `live_request` block.
+- Selected reuse path: official provider APIs/protocols were selected over legacy fetcher architecture. The old OPTIMADE-first fetchers remain behavior-boundary references only; no legacy import or copied implementation was added. No new dependency was added because `mp-api` and `certifi` are already available in the managed runtime and public providers can be reached with the standard library.
+- Scope boundary: live provider metadata and bounded hashes only; no raw provider payload preview, no source artifact persistence, no canonical structure creation, no conversion receipt persistence, no lineage gate, no engine preflight pass, no final input approval, no remote mutation, no real compute, no secret value exposure, no claim release, and no capability promotion.
+- Validation: focused split structure provider tests passed with 5 tests. A direct live-provider script loaded only presence-checked Materials Project and NOMAD secrets from environment variables, called all ten providers, and all returned `live_retrieved` with response status 200, raw hashes present, and no serialized secret leakage. Structure-only MCP JSON-RPC smoke initialized `--server structure`, listed 32 tools, called `structure_provider_catalog`, and called COD live source resolution through `tools/call` with `live_retrieved`. Ruff on `tools\mcp\servers\structure.py` and `compileall tools\mcp` passed. A broader MP live MCP smoke timed out at the stdio driver layer, but the direct live function call already validated MP via `materials_project_mp_api`.
+- Process delta: slow point: ad hoc live-provider smoke scripts are verbose and easy to repeat; repeated work: MCP source-provider slices now need the same secret-redaction and source-ceiling assertions; reusable automation: a small checked-in MCP/live-provider smoke helper would reduce future manual scripting; proposed rule/script change: defer until another live-provider slice repeats this; apply now: no.

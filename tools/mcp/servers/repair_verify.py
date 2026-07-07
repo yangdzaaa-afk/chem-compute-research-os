@@ -9,6 +9,22 @@ from chem_mcp_shared import (
     run_process,
 )
 
+MCP_TEST_TARGETS = [
+    "packages/chem_compute_core/tests/test_project_mcp_catalog.py",
+    "packages/chem_compute_core/tests/test_project_mcp_gaussian.py",
+    "packages/chem_compute_core/tests/test_project_mcp_installer.py",
+    "packages/chem_compute_core/tests/test_project_mcp_misc.py",
+    "packages/chem_compute_core/tests/test_project_mcp_mlip.py",
+    "packages/chem_compute_core/tests/test_project_mcp_postprocess.py",
+    "packages/chem_compute_core/tests/test_project_mcp_remote.py",
+    "packages/chem_compute_core/tests/test_project_mcp_router.py",
+    "packages/chem_compute_core/tests/test_project_mcp_structure.py",
+    "packages/chem_compute_core/tests/test_project_mcp_vasp_campaign.py",
+    "packages/chem_compute_core/tests/test_project_mcp_vasp_family.py",
+    "packages/chem_compute_core/tests/test_project_mcp_vasp_inputs.py",
+]
+MCP_TEST_COMMAND_TARGETS = " ".join(MCP_TEST_TARGETS)
+
 
 def tools() -> list[ToolSpec]:
     return [
@@ -91,7 +107,7 @@ def repair_verify_profile(_arguments: JsonDict) -> JsonDict:
             "repo_contracts": "uv run python tools/verify_repo_contracts.py",
         },
         "default_bundle": [
-            "uv run ruff check tools/mcp packages/chem_compute_core/tests/test_project_mcp_servers.py",
+            f"uv run ruff check tools/mcp {MCP_TEST_COMMAND_TARGETS}",
             "uv run python -m compileall tools/mcp",
             "uv run python tools/verify_repo_contracts.py",
         ],
@@ -104,11 +120,9 @@ def run_ruff(arguments: JsonDict) -> JsonDict:
 
 
 def run_pytest(arguments: JsonDict) -> JsonDict:
-    target = (
-        optional_string(arguments.get("target"))
-        or "packages/chem_compute_core/tests/test_project_mcp_servers.py"
-    )
-    command = ["uv", "run", "pytest", target]
+    target = optional_string(arguments.get("target"))
+    targets = [target] if target else MCP_TEST_TARGETS
+    command = ["uv", "run", "pytest", *targets]
     if arguments.get("quiet", True):
         command.append("-q")
     return enrich(run_command(command, arguments, "pytest"), "pytest")
@@ -145,10 +159,7 @@ def repair_verify_bundle(arguments: JsonDict) -> JsonDict:
     results = [
         run_ruff(
             {
-                "paths": [
-                    "tools/mcp",
-                    "packages/chem_compute_core/tests/test_project_mcp_servers.py",
-                ],
+                "paths": ["tools/mcp", *MCP_TEST_TARGETS],
                 "timeout_seconds": timeout,
             }
         ),
@@ -159,7 +170,6 @@ def repair_verify_bundle(arguments: JsonDict) -> JsonDict:
         results.append(
             run_pytest(
                 {
-                    "target": "packages/chem_compute_core/tests/test_project_mcp_servers.py",
                     "quiet": True,
                     "timeout_seconds": timeout,
                 }

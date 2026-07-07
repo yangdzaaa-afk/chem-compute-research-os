@@ -5,6 +5,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+from chem_compute_core.authorization import AuthorizationTicketModel
 from chem_compute_core.contracts import (
     ArtifactReceipt,
     CalculationTask,
@@ -50,6 +51,9 @@ def build_campaign_dry_run_cli_payload(
     vasp_materialization_authorization_preview: Any | None = None,
     vasp_materialization_authorization: ComputeAuthorization | None = None,
     vasp_preview_readiness_gate: Any | None = None,
+    runner_authorization_ticket: AuthorizationTicketModel | None = None,
+    runner_authorization_operator: str | None = None,
+    runner_authorization_purpose: str | None = None,
 ) -> dict[str, Any]:
     literature = CrossrefDryRunAdapter().search_works(query=literature_query, rows=literature_rows)
     task_requested_properties = (
@@ -82,12 +86,19 @@ def build_campaign_dry_run_cli_payload(
             ),
             vasp_materialization_authorization=vasp_materialization_authorization,
             vasp_preview_readiness_gate=vasp_preview_readiness_gate,
+            runner_authorization_ticket=runner_authorization_ticket,
+            runner_authorization_operator=runner_authorization_operator,
+            runner_authorization_purpose=runner_authorization_purpose,
         ),
         plugin_registry=registry,
         runner=runner,
-        authorization=_dry_run_authorization(
-            campaign_id=campaign_id,
-            engine_id=engine.engine_id,
+        authorization=(
+            None
+            if runner_authorization_ticket is not None
+            else _dry_run_authorization(
+                campaign_id=campaign_id,
+                engine_id=engine.engine_id,
+            )
         ),
         workdir=workdir,
     )

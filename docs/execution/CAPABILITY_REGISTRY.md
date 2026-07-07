@@ -371,6 +371,39 @@ Promotion is stricter than task completion.
   - revert to prior fixture-backed provider metadata path
 - last_verified: `2026-06-20`
 
+### capability.structure.source_provider_catalog_mcp
+
+- title: Structure source provider catalog MCP live metadata adapter
+- owner_package: `tools/mcp`
+- capability_type: structure_source_provider_catalog
+- status: `integration_validated`
+- promotion_level: `candidate`
+- validation_level: `integration`
+- provides: developer-tool provider catalog rows, source-record dry-run/fixture replay, and live provider metadata retrieval for Materials Project, OPTIMADE index, COD, OQMD, JARVIS, NOMAD, AFLOW, C2DB, PubChem, and RCSB PDB
+- requires: source registry provider candidates, `chem-structure` MCP runtime, fixture payloads for replay, environment-variable secret refs only, and bounded external provider metadata calls
+- consumes: provider ID, optional record ID, optional fixture payload, optional live mode, bounded timeout, and secret environment variables without emitting secret values
+- downstream_consumers: future structure canonicalization, conversion receipt, lineage, and engine preflight MCP slices
+- contracts: `structure_provider_catalog`, `structure_resolve_source_record`
+- fixtures: inline COD fixture replay in `packages/chem_compute_core/tests/test_project_mcp_structure.py`
+- evidence_refs: task rows `TASK-0098`, `TASK-0101`
+- mock_dependencies:
+  - `fixture_replay` because raw provider payload hashes are fixture-backed
+- dry_run_dependencies:
+  - dry-run source-record preview remains available for missing-secret or no-network inspection
+- real_dependencies:
+  - source artifact persistence, canonical structure models, conversion receipt persistence, lineage gates, structure quality gates, and engine handoff remain missing
+- known_limitations:
+  - provider responses have `source_metadata_only` evidence ceilings and cannot support accepted or external scientific claims
+  - missing required API keys block required-token providers; optional tokens or contact emails are reported only as environment-variable refs
+  - no API key, token, contact email value, POTCAR content, source artifact file, or remote state is emitted
+  - live metadata retrieval hashes bounded provider responses and records status, content type, content length, and adapter metadata only; raw provider payloads are not persisted or exposed
+- promotion_policy:
+  - usable as a developer-tool upstream for future source-chain and canonicalization slices only
+  - blocked from internal or production promotion until persisted source artifacts, canonicalization, conversion receipts, lineage, and structure quality gates exist
+- rollback_policy:
+  - remove `structure_provider_catalog`, `structure_resolve_source_record`, related tests, and registry rows
+- last_verified: `2026-07-08`
+
 ### capability.artifact.materialized_input_bundle
 
 - title: Materialized input bundle preview contract
@@ -666,22 +699,23 @@ Promotion is stricter than task completion.
 - status: `integration_validated`
 - promotion_level: `candidate`
 - validation_level: `integration`
-- provides: machine-readable dry-run receipt with workflow, evidence, local evidence package preview, runner gates, runner admission preview, parser replay, optional TaskCenter readiness, optional externally supplied or readiness-gated VASP input preview, optional no-write VASP input-bundle preview, optional externally supplied or campaign-derived VASP materialization authorization preview, optional derived VASP final-input/materialization preflight, and claim payloads
+- provides: machine-readable dry-run receipt with workflow, evidence, local evidence package preview, runner gates, runner admission preview, optional ticket-backed local runner admission, parser replay, optional TaskCenter readiness, optional externally supplied or readiness-gated VASP input preview, optional no-write VASP input-bundle preview, optional externally supplied or campaign-derived VASP materialization authorization preview, optional derived VASP final-input/materialization preflight, and claim payloads
 - requires:
   - `capability.campaign.dry_run_orchestration`
   - `capability.knowledge.dry_run_claim_projection`
   - `capability.ops.taskcenter_admission_gate` when an external readiness object is supplied
   - `capability.vasp.input_preview_compile` when an external preview receipt or readiness-gated preview request is supplied and converted to a no-write preview-bundle summary, when an external materialization authorization preview is supplied or derived from a supplied materialization `ComputeAuthorization` for observability, or when a no-write final-input/materialization preflight is derived for observability
   - `capability.campaign.vasp_preview_bridge` when a readiness-gated preview request is supplied
-- consumes: argument-mode or spec-mode campaign input plus optional TaskCenter readiness, VASP input preview, derived VASP input-bundle preview summaries, VASP materialization authorization preview payloads, optional VASP final-input/materialization preflight payloads, optional materialization `ComputeAuthorization` payloads used only for preview/preflight derivation, and readiness-gated VASP preview payloads supplied by the caller
+- consumes: argument-mode or spec-mode campaign input plus optional runner authorization ticket, optional TaskCenter readiness, VASP input preview, derived VASP input-bundle preview summaries, VASP materialization authorization preview payloads, optional VASP final-input/materialization preflight payloads, optional materialization `ComputeAuthorization` payloads used only for preview/preflight derivation, and readiness-gated VASP preview payloads supplied by the caller
 - downstream_consumers: none yet
-- contracts: `chem-compute campaign dry-run`, `build_campaign_dry_run_cli_payload(..., task_center_readiness=..., vasp_input_preview=..., vasp_materialization_authorization_preview=..., vasp_materialization_authorization=..., vasp_preview_readiness_gate=...)`, `build_campaign_dry_run_cli_payload()["vasp_input_bundle_preview"]`, `build_campaign_dry_run_cli_payload()["vasp_materialization_authorization_preview"]`, `build_campaign_dry_run_cli_payload()["vasp_final_input_materialization_preflight"]`, `build_campaign_dry_run_cli_payload()["local_evidence_package"]`
+- contracts: `chem-compute campaign dry-run`, `build_campaign_dry_run_cli_payload(..., task_center_readiness=..., vasp_input_preview=..., vasp_materialization_authorization_preview=..., vasp_materialization_authorization=..., vasp_preview_readiness_gate=..., runner_authorization_ticket=...)`, `build_campaign_dry_run_cli_payload()["runner_admission"]`, `build_campaign_dry_run_cli_payload()["run"]["registry_entry"]`, `build_campaign_dry_run_cli_payload()["vasp_input_bundle_preview"]`, `build_campaign_dry_run_cli_payload()["vasp_materialization_authorization_preview"]`, `build_campaign_dry_run_cli_payload()["vasp_final_input_materialization_preflight"]`, `build_campaign_dry_run_cli_payload()["local_evidence_package"]`
 - fixtures: CLI tests for argument-mode, spec-file, and inline-spec
-- evidence_refs: task rows `TASK-0018`, `TASK-0021`, `TASK-0024`, `TASK-0053`, `TASK-0077`, `TASK-0080`, `TASK-0083`, `TASK-0084`, `TASK-0085`, `TASK-0088`, `TASK-0091`, `TASK-0092`, `TASK-0094`, `TEST-0472`, `TEST-0473`, `TEST-0484`, `TEST-0487`, `TEST-0491`, `TEST-0492`, `INIT-0129`, `INIT-0134`, `INIT-0135`, `INIT-0137`
+- evidence_refs: task rows `TASK-0018`, `TASK-0021`, `TASK-0024`, `TASK-0053`, `TASK-0077`, `TASK-0080`, `TASK-0083`, `TASK-0084`, `TASK-0085`, `TASK-0088`, `TASK-0091`, `TASK-0092`, `TASK-0094`, `TASK-0102`, `TEST-0472`, `TEST-0473`, `TEST-0484`, `TEST-0487`, `TEST-0491`, `TEST-0492`, `TEST-0507`, `INIT-0129`, `INIT-0134`, `INIT-0135`, `INIT-0137`, `INIT-0146`
 - mock_dependencies:
   - none
 - dry_run_dependencies:
   - entire upstream path is still dry-run oriented
+  - optional runner authorization ticket remains local no-op admission evidence only
   - optional readiness payload remains fixture-local and externally supplied
   - optional VASP input preview payload remains fixture-local and either externally supplied or compiled from an externally supplied readiness-gated bridge request
   - runner admission preview remains local no-op evidence only

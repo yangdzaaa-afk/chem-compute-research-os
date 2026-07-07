@@ -195,8 +195,11 @@ Capability maturity and downstream usability are tracked in `docs/execution/CAPA
 | TASK-0095 | Gate VASP final input preflight against runner admission in campaign dry-run | assistant | completed | VASP-mainline | campaign, vasp, runner-admission, materialization-preflight, local-evidence, cli, evidence-boundary | no real compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0139`; campaign dry-run now emits an evidence-visible gate comparing the VASP final-input/materialization preflight task with the local no-op runner admission task, exposes it in evidence/local-evidence/CLI payloads, and blocks mismatches while preserving no final input approval, no file writes, no run directory creation, no runner dispatch, no store write, no real compute, no scientific acceptance, and no capability promotion. |
 | TASK-0096 | Align readiness-gated VASP preview task ref with TaskGraph node | assistant | completed | VASP-mainline | campaign, vasp, taskcenter-readiness, taskgraph, runner-admission, materialization-preflight, evidence-boundary | no real compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0140`; readiness-gated VASP preview compilation now uses the validated domain TaskGraph node ID as the preview/preflight task ref, so the campaign dry-run preflight-to-runner admission gate can pass for aligned TaskGraph tasks and still preserves no final input approval, no file writes, no run directory creation, no runner dispatch, no store write, no real compute, no scientific acceptance, and no capability promotion. |
 | TASK-0097 | Build ComputeAuthorization from authorization ticket | assistant | completed | core-authorization | core, authorization, runner-admission, taskcenter-readiness, execution-boundary | no real compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0141`; core authorization now exposes a pure bridge from an issued authorization ticket to `ComputeAuthorization`, preserving command scope, runner profiles, resource limits, expiry, and stop conditions so readiness/admission slices can reuse ticket objects before no-op execution previews without creating stores, runners, remote submission, real compute, claim release, or capability promotion. |
+| TASK-0098 | Add structure source provider catalog MCP dry-run | assistant | completed | MCP-structure-source | mcp-integration, structure, source-governance, evidence-boundary | no real compute; no live provider calls | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, SOURCE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER, COMPONENT_REGISTRY, INTERFACE_REGISTRY, RISK_REGISTER | Completed in `INIT-0142`; `chem-structure` now exposes source-provider catalog and source-record dry-run/fixture replay tools for Materials Project, OPTIMADE index, COD, OQMD, JARVIS, NOMAD, AFLOW, C2DB, PubChem, and RCSB PDB. Outputs expose source metadata, secret env var names/existence only, missing-required-secret blockers, source-quality ceiling, fixture hashes, and conversion-readiness blockers without live API calls, canonicalization, final inputs, real compute, secret value exposure, or capability promotion. |
 | TASK-0099 | Admit no-op runner directly from authorization ticket | assistant | completed | core-runner | core, authorization, runner-admission, execution-boundary | no real compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0143`; core no-op runner now exposes ticket-backed admission preview and local no-op execution helpers that reuse the existing ticket-to-`ComputeAuthorization` bridge before the existing runner gates, so issued tickets can enter local admission evidence without caller-side DTO construction and without stores, TaskCenter mutation, remote submission, real compute, claim release, or capability promotion. |
 | TASK-0100 | Admit campaign dry-run from authorization ticket | assistant | completed | campaign-mainline | campaign, core, authorization, runner-admission, execution-boundary | no real compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0144`; campaign dry-run specs can now carry an issued runner authorization ticket plus explicit operator/purpose, and orchestration routes that ticket through the core ticket-backed no-op runner helper when no hand-built `ComputeAuthorization` is supplied, preserving old authorization-object calls while avoiding caller-side DTO construction, stores, TaskCenter mutation, remote submission, real compute, claim release, or capability promotion. |
+| TASK-0101 | Add structure source provider live metadata adapters | assistant | completed | MCP-structure-source | mcp-integration, structure, source-governance, live-provider, evidence-boundary | live public/API metadata calls only; no real compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, SOURCE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER, COMPONENT_REGISTRY, INTERFACE_REGISTRY, RISK_REGISTER | Completed in `INIT-0145`; `chem-structure` source-record resolution now supports `mode=live` for Materials Project, OPTIMADE index, COD, OQMD, JARVIS, NOMAD, AFLOW, C2DB, PubChem, and RCSB PDB. Live adapters perform bounded metadata calls, hash provider responses, record status/content metadata, read Materials Project and NOMAD credentials only from environment variables, expose no secret values or raw content previews, and preserve no source artifact persistence, canonicalization, conversion receipts, engine preflight approval, final inputs, real compute, claim release, or capability promotion. |
+| TASK-0102 | Admit CLI campaign dry-run from authorization ticket | assistant | completed | cli-mainline | cli, campaign, authorization, runner-admission, execution-boundary | no real compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0146`; campaign CLI dry-run payload construction can now accept an issued runner authorization ticket plus explicit operator/purpose and pass it through the campaign ticket-backed dry-run path, so public dry-run receipts can show ticket-backed local runner admission evidence without caller-side `ComputeAuthorization` construction, stores, TaskCenter mutation, remote submission, real compute, claim release, or capability promotion. |
 | TASK-C2-001 | Implement ResearchQuestion intake gate | assistant | completed | C2 | research-decision, campaign, workflow-planning | no | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, EXTERNAL_DEPENDENCY_REGISTRY | Completed in `INIT-0068`; campaign now exposes `ResearchQuestionModel` and `build_research_question_from_mission`, with fixture coverage for adsorption, diffusion, thermochemistry, defect stability, ML screening, and ambiguity blocking before any executable TaskGraph or final domain input. |
 | TASK-LIT-001 | Add fixture-level source route and quality gate | assistant | completed | C2 | literature, source-governance, evidence-boundary | no live provider | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER | Completed in `INIT-0069`; lit now exposes `SourceRoutePackage`, `SourceQualityGate`, `build_source_route_package`, and `evaluate_source_quality_gate` so background-only sources are rejected as parameter evidence before C2 context packaging. |
 | TASK-C2-002 | Implement ResearchContextPackage source/tool evidence gate | assistant | completed | C2 | research-decision, literature, legacy-reuse, tool-audit | no live provider by default; live metadata smoke only when task authorizes it | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER | Completed in `INIT-0070`; campaign now exposes `SourceNeedSet`, `ResearchContextPackageModel`, `infer_source_needs_for_research_question`, and `build_research_context_package`, separating background/method/parameter evidence and blocking method/parameter gaps before candidate workflows. |
@@ -4315,6 +4318,7 @@ Verification:
 Risk gate:
 
 - Stop if the slice adds a dependency, broadens command scope beyond the ticket, fabricates plugin or runner authority, creates persistent authorization state, creates or mutates TaskCenter admission, dispatches runners, performs SSH/SLURM or external compute, mutates persistent state/stores, releases claims, creates scientific conclusions, or promotes capability/final success.
+
 ### TASK-0099 Admit no-op runner directly from authorization ticket
 
 - `AGENTS.md`
@@ -4373,6 +4377,7 @@ Verification:
 Risk gate:
 
 - Stop if the slice adds a dependency, broadens command scope beyond the ticket, fabricates plugin or runner authority, creates persistent authorization state, creates or mutates TaskCenter admission, dispatches runners beyond the existing local no-op receipt, performs SSH/SLURM or external compute, mutates persistent state/stores, releases claims, creates scientific conclusions, or promotes capability/final success.
+
 ### TASK-0100 Admit campaign dry-run from authorization ticket
 
 - `AGENTS.md`
@@ -4429,6 +4434,201 @@ Verification:
 Risk gate:
 
 - Stop if the slice adds a dependency, broadens command scope beyond the ticket, fabricates plugin or runner authority, creates persistent authorization state, creates or mutates TaskCenter admission, dispatches runners beyond the existing local no-op receipt, performs SSH/SLURM or external compute, mutates persistent state/stores, releases claims, creates scientific conclusions, or promotes capability/final success.
+
+### TASK-0098 Add structure source provider catalog MCP dry-run
+
+- `AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/03_CODEX_EXECUTION_PROTOCOL.md`
+- `docs/11_SCIENTIFIC_WORKFLOW_CONTRACT.md`
+- `docs/12_VALIDATION_AND_GATE_CONTRACT.md`
+- `docs/22_LEGACY_TOOL_REUSE_POLICY.md`
+- `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+- `docs/execution/SOURCE_REGISTRY.md`
+- `docs/execution/CAPABILITY_REGISTRY.md`
+- `docs/execution/EXTERNAL_DEPENDENCY_REGISTRY.md`
+- `tools/mcp/README.md`
+- `D:\SYSTEM\Desktop\ChemCompute_终态设计文档树\04_共性子程序\02_结构准备与结构转换子程序.md`
+- `D:\SYSTEM\Desktop\ChemCompute_终态设计文档树\04_共性子程序\06_结构对象_转换回执_拓扑审查字段规范.md`
+- `D:\SYSTEM\Desktop\ChemCompute_终态设计文档树\04_共性子程序\09_结构准备_结构转换完整任务链.md`
+- `D:\SYSTEM\Desktop\ChemCompute_终态设计文档树\05_领域子程序\VASP子程序\00_VASP子程序总设计.md`
+- `D:\SYSTEM\Desktop\ChemCompute_终态设计文档树\05_领域子程序\VASP子程序\01_VASP任务族与任务入口.md`
+- `D:\SYSTEM\Desktop\ChemCompute_终态设计文档树\05_领域子程序\VASP子程序\02_VASP结构准备_输入编译.md`
+- `D:\SYSTEM\Desktop\ChemCompute_终态设计文档树\05_领域子程序\VASP子程序\05_VASP完整任务链_节点输出与Owner映射.md`
+- `D:\SYSTEM\Desktop\ChemCompute_终态设计文档树\08_实施规格\IMPLEMENTATION_QUEUE.yaml`
+- `D:\SYSTEM\Desktop\ChemCompute_终态设计文档树\08_实施规格\02B_MODEL_FIELD_SPEC.yaml`
+- legacy references: `cas_md_automation/src/cas_md_automation/builders/fetchers/provider_index.py`, `cas_md_automation/src/cas_md_automation/builders/fetchers/providers.py`, `cas_md_automation/src/cas_md_automation/builders/fetchers/fetcher.py`
+- `tools/mcp/servers/structure.py`
+- `packages/chem_compute_core/tests/test_project_mcp_servers.py`
+
+Implementation Evidence Check:
+
+- capability_id: `capability.structure.source_provider_catalog_mcp`, `capability.lit.source_route_and_quality`
+- repo_task_id: `TASK-0098`
+- evidence_base: dirty startup context with unrelated no-op runner and authorization edits classified as not-owned, design-tree structure/VASP source-chain docs, source registry provider candidates, official provider/API documentation searches, legacy OPTIMADE-first fetcher files inspected as behavior reference only, and focused RED/GREEN MCP tests.
+- target_files_allowed: `tools/mcp/servers/structure.py`, `tools/mcp/README.md`
+- test_files_allowed: `packages/chem_compute_core/tests/test_project_mcp_servers.py`
+- ledger_files_allowed: `docs/execution/TASK_REGISTRY.md`, `TASK_LOG.md`, `PR_LEDGER.md`, `TEST_EVIDENCE.md`, `CAPABILITY_REGISTRY.md`, `SOURCE_REGISTRY.md`, `OSS_REUSE_LEDGER.md`, `LEGACY_REUSE_LEDGER.md`, `COMPONENT_REGISTRY.md`, `INTERFACE_REGISTRY.md`, `RISK_REGISTER.md`
+- dependency_change_allowed: false
+- capability_promotion_allowed: false
+- local_result_qualification_boundary: MCP source metadata and fixture replay only; no live provider retrieval, canonical structure object, conversion receipt, engine preflight pass, final input approval, real compute, accepted claim, or scientific conclusion.
+
+Task readiness note:
+
+- task_execution_status: `completed`
+- dependency_gate: pass for developer-tool use of existing source registry candidates, existing MCP protocol/server framework, and fixture-level source-quality boundary; fail for live provider retrieval, persistent source stores, canonical structure contracts, conversion receipt persistence, engine handoff, real compute, or claim evidence.
+- closure_gate: before = `chem-structure` exposed structure manipulation/preflight helpers but no governed provider catalog or source-record dry-run surface; after = MCP can return governed provider metadata and fixture-backed source records with hashes and source-quality ceilings, reducing the source-chain gap before canonicalization tasks.
+- mock_debt_gate: dry-run/fixture debt remains; this task declares no live API calls and cannot retire canonicalization, conversion receipt, lineage, structure quality gates, final engine input, or real provider ingestion debt.
+- mainline_eligibility: eligible as an MCP/front-door source-chain slice because it prevents source-free structures from being treated as engine-ready and exposes missing-secret or fixture-replay status in machine-readable form.
+- allowed_action_mode: `implementation_allowed`
+- capability_promotion_target: no promotion; add developer-tool source-provider catalog and source-record dry-run/replay only.
+
+Completion standard:
+
+- `chem-structure` exposes a provider catalog covering Materials Project, OPTIMADE index, COD, OQMD, JARVIS, NOMAD, AFLOW, C2DB, PubChem, and RCSB PDB.
+- Provider rows include provider ID, capabilities, official/source URL basis, license note, auth scheme, and secret environment variable names only.
+- Source-record resolution supports dry-run status, missing-required-secret blocking, and fixture replay with `sha256:` raw hash and canonical-candidate ref.
+- Outputs record source-quality/evidence ceiling and conversion-readiness blockers, and state that provider responses cannot replace `ResearchDecisionPackage`, `CanonicalStructure`, `ConversionReceipt`, structure gates, final inputs, or claim evidence.
+
+Verification:
+
+- RED focused tests first failed because `structure_provider_catalog` and `structure_resolve_source_record` did not exist.
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages\chem_compute_core\tests\test_project_mcp_servers.py::test_structure_provider_catalog_exposes_registered_source_boundaries packages\chem_compute_core\tests\test_project_mcp_servers.py::test_structure_source_record_blocks_missing_required_token packages\chem_compute_core\tests\test_project_mcp_servers.py::test_structure_source_record_fixture_replay_emits_hash_and_canonical_ref -q`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages\chem_compute_core\tests\test_project_mcp_servers.py::test_fourth_wave_mcp_servers_list_expected_tools -q`
+- Direct Python behavior/redaction script covering provider catalog, missing Materials Project API-key blocking, COD fixture replay hash, and JARVIS contact-email env-var redaction.
+- Lightweight structure-only MCP JSON-RPC `initialize` / `tools/list` smoke covering `structure_provider_catalog` and `structure_resolve_source_record`.
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m ruff check tools\mcp\servers\structure.py packages\chem_compute_core\tests\test_project_mcp_servers.py`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m compileall tools\mcp`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\verify_repo_contracts.py`
+
+Risk gate:
+
+- Stop if the slice reads or emits secret values, performs live provider network calls, adds dependencies, imports legacy code, writes source artifacts, creates canonical structures, writes conversion receipts as authoritative product records, approves engine handoff, changes scientific defaults, runs real compute, mutates remote state, installs Codex MCP runtime, releases claims, or promotes capability/final success.
+
+### TASK-0102 Admit CLI campaign dry-run from authorization ticket
+
+- `AGENTS.md`
+- `packages/chem_compute_campaign/AGENTS.md`
+- `docs/04_PACKAGE_BOUNDARIES.md`
+- `docs/12_VALIDATION_AND_GATE_CONTRACT.md`
+- `docs/14_REAL_COMPUTE_AUTHORIZATION.md`
+- `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+- `docs/execution/TASK_REGISTRY.md`
+- `docs/execution/CAPABILITY_REGISTRY.md`
+- `docs/execution/COMPONENT_REGISTRY.md`
+- `docs/execution/INTERFACE_REGISTRY.md`
+- `docs/execution/OSS_REUSE_LEDGER.md`
+- `packages/chem_compute_campaign/src/chem_compute_campaign/cli_dry_run.py`
+- `packages/chem_compute_campaign/tests/test_cli_dry_run_vertical_slice.py`
+
+Implementation Evidence Check:
+
+- capability_id: `capability.cli.campaign_dry_run_receipt`, `capability.campaign.dry_run_orchestration`, `capability.runner.local_noop_authorized_run`, `capability.core.authorization_ticket`
+- repo_task_id: `TASK-0102`
+- evidence_base: dirty startup context with parallel MCP/live-provider files left unowned, targeted CLI dry-run/authorization searches, code graph impact check for the CLI dry-run payload path, Serena project activation, internal reuse checks for `build_campaign_dry_run_cli_payload`, `CampaignDryRunSpec`, `AuthorizationTicketModel`, and `orchestrate_campaign_dry_run`, plus a narrow external authorization-framework search confirming no dependency adoption.
+- target_files_allowed: `packages/chem_compute_campaign/src/chem_compute_campaign/cli_dry_run.py`
+- test_files_allowed: `packages/chem_compute_campaign/tests/test_cli_dry_run_vertical_slice.py`
+- ledger_files_allowed: `docs/execution/TASK_REGISTRY.md`, `TASK_LOG.md`, `PR_LEDGER.md`, `TEST_EVIDENCE.md`, `CAPABILITY_REGISTRY.md`, `COMPONENT_REGISTRY.md`, `INTERFACE_REGISTRY.md`, `OSS_REUSE_LEDGER.md`, `RISK_REGISTER.md`
+- dependency_change_allowed: false
+- capability_promotion_allowed: false
+- local_result_qualification_boundary: public CLI payload construction and local campaign dry-run no-op admission only; no approval workflow, authorization store, TaskCenter mutation, remote submit, real compute, final input, accepted claim, or scientific conclusion.
+
+Task readiness note:
+
+- task_execution_status: `completed`
+- dependency_gate: pass for reusing the campaign dry-run ticket path and core ticket-backed local no-op runner helper; fail for policy engines, persistent authorization stores, TaskCenter services, real runner adapters, remote schedulers, artifact/provenance stores, real compute, or dependency adoption.
+- closure_gate: before = CLI dry-run payload construction still built a local `ComputeAuthorization` internally; after = callers can provide an issued runner authorization ticket directly into the CLI payload helper and see the ticket ID in runner admission and run registry evidence.
+- mock_debt_gate: fixture/local dry-run debt remains; this task cannot retire persistent approval ownership, authorization storage, TaskCenter state integration, production runner dispatch, artifact-store, evidence-ledger, accepted-claim, or scientific validation debt.
+- mainline_eligibility: eligible because it shortens the ResearchDecisionPackage -> TaskGraph -> authorization ticket -> campaign dry-run -> CLI payload/local runner admission evidence path.
+- allowed_action_mode: `implementation_allowed`
+- capability_promotion_target: no promotion; update only CLI dry-run ticket-backed admission wiring and tests.
+
+Completion standard:
+
+- `build_campaign_dry_run_cli_payload` accepts an issued runner authorization ticket plus explicit operator and purpose.
+- The CLI payload helper passes the ticket into `CampaignDryRunSpec` and does not also construct a local `ComputeAuthorization`.
+- The resulting payload exposes the ticket ID through existing runner admission and run registry evidence fields.
+- Existing CLI dry-run payload tests continue to pass.
+- The path does not create approval decisions, persist authorization state, mutate TaskCenter, submit remote work, write stores, release claims, or promote capability.
+
+Verification:
+
+- RED focused test first failed because `build_campaign_dry_run_cli_payload` did not accept `runner_authorization_ticket`; after implementation it failed once on an incorrect direct `run.authorization_id` assertion before being corrected to the existing `run.registry_entry.authorization_id` payload path.
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages\chem_compute_campaign\tests\test_cli_dry_run_vertical_slice.py::test_campaign_cli_payload_can_use_runner_authorization_ticket -q`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages\chem_compute_campaign\tests\test_cli_dry_run_vertical_slice.py -q`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m ruff check packages\chem_compute_campaign\src\chem_compute_campaign\cli_dry_run.py packages\chem_compute_campaign\tests\test_cli_dry_run_vertical_slice.py`
+
+Risk gate:
+
+- Stop if the slice adds a dependency, broadens command scope beyond the ticket, fabricates plugin or runner authority, creates persistent authorization state, creates or mutates TaskCenter admission, dispatches runners beyond the existing local no-op receipt, performs SSH/SLURM or external compute, mutates persistent state/stores, releases claims, creates scientific conclusions, or promotes capability/final success.
+
+### TASK-0101 Add structure source provider live metadata adapters
+
+- `AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/03_CODEX_EXECUTION_PROTOCOL.md`
+- `docs/10_KNOWLEDGE_OS_CONTRACT.md`
+- `docs/11_SCIENTIFIC_WORKFLOW_CONTRACT.md`
+- `docs/12_VALIDATION_AND_GATE_CONTRACT.md`
+- `docs/17_SECURITY_AND_SECRETS.md`
+- `docs/19_EXTERNAL_REFERENCE_SOURCES.md`
+- `docs/22_LEGACY_TOOL_REUSE_POLICY.md`
+- `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+- `docs/execution/SOURCE_REGISTRY.md`
+- `docs/execution/CAPABILITY_REGISTRY.md`
+- `docs/execution/EXTERNAL_DEPENDENCY_REGISTRY.md`
+- `docs/adr/ADR-0013-provider-secret-source-registry.md`
+- `tools/mcp/README.md`
+- `D:\SYSTEM\Desktop\ChemCompute_终态设计文档树\04_共性子程序\02_结构准备与结构转换子程序.md`
+- `D:\SYSTEM\Desktop\ChemCompute_终态设计文档树\04_共性子程序\06_结构对象_转换回执_拓扑审查字段规范.md`
+- `D:\SYSTEM\Desktop\ChemCompute_终态设计文档树\04_共性子程序\09_结构准备_结构转换完整任务链.md`
+- `D:\SYSTEM\Desktop\ChemCompute_终态设计文档树\05_领域子程序\VASP子程序\00_VASP子程序总设计.md`
+- `D:\SYSTEM\Desktop\ChemCompute_终态设计文档树\05_领域子程序\VASP子程序\01_VASP任务族与任务入口.md`
+- `D:\SYSTEM\Desktop\ChemCompute_终态设计文档树\05_领域子程序\VASP子程序\02_VASP结构准备_输入编译.md`
+- `tools/mcp/servers/structure.py`
+- `packages/chem_compute_core/tests/test_project_mcp_structure.py`
+
+Implementation Evidence Check:
+
+- capability_id: `capability.structure.source_provider_catalog_mcp`
+- repo_task_id: `TASK-0101`
+- evidence_base: resumed dirty tree with split MCP tests complete, task objective requiring live providers, user-supplied Materials Project and NOMAD secret values stored only in user/process environment variables, source registry provider candidates, official provider/API references, legacy OPTIMADE-first fetchers retained as behavior-boundary reference only, focused MCP structure tests, direct live provider script, and structure-only JSON-RPC smoke.
+- target_files_allowed: `tools/mcp/servers/structure.py`, `tools/mcp/README.md`
+- test_files_allowed: `packages/chem_compute_core/tests/test_project_mcp_structure.py`
+- ledger_files_allowed: `docs/execution/TASK_REGISTRY.md`, `TASK_LOG.md`, `PR_LEDGER.md`, `TEST_EVIDENCE.md`, `CAPABILITY_REGISTRY.md`, `SOURCE_REGISTRY.md`, `OSS_REUSE_LEDGER.md`, `LEGACY_REUSE_LEDGER.md`, `COMPONENT_REGISTRY.md`, `INTERFACE_REGISTRY.md`, `RISK_REGISTER.md`
+- dependency_change_allowed: false
+- capability_promotion_allowed: false
+- local_result_qualification_boundary: live provider metadata and bounded response hash only; no source artifact persistence, canonical structure object, conversion receipt, lineage gate, engine preflight pass, final input approval, real compute, accepted claim, or scientific conclusion.
+
+Task readiness note:
+
+- task_execution_status: `completed`
+- dependency_gate: pass for developer-tool live metadata calls through existing MCP framework, existing source registry candidates, official provider endpoints/`mp-api` already available in the managed runtime, and environment-variable secret refs; fail for persistent source stores, canonical structure contracts, conversion receipt persistence, engine handoff, real compute, or claim evidence.
+- closure_gate: before = provider catalog/source-record path was dry-run/fixture only; after = `chem-structure` can perform bounded live metadata retrieval for all ten registered structure/molecule providers, including required Materials Project key and optional NOMAD bearer token from environment variables only.
+- mock_debt_gate: dry-run and fixture replay remain supported, but live metadata debt for the provider front door is reduced; source artifact persistence, canonicalization, conversion receipt, lineage, structure quality gate, and engine-readiness debt remain.
+- mainline_eligibility: eligible as a live provider capability slice because it replaces a dry-run-only source-record edge with actual provider calls while preserving evidence ceilings and secret redaction.
+- allowed_action_mode: `implementation_allowed`
+- capability_promotion_target: no internal or production promotion; move `capability.structure.source_provider_catalog_mcp` from fixture-only evidence to integration-validated live metadata evidence.
+
+Completion standard:
+
+- `structure_resolve_source_record` supports `mode=live` for Materials Project, OPTIMADE index, COD, OQMD, JARVIS, NOMAD, AFLOW, C2DB, PubChem, and RCSB PDB.
+- Required and optional provider credentials are read only from environment variables, and serialized outputs expose no API key, token, contact-email value, raw source payload, POTCAR content, or remote state.
+- Live results record `live_request` metadata, response status, bounded bytes hashed, `sha256:` raw hash, adapter ID, and `source_metadata_only` qualification boundary.
+- MCP schema accepts live-mode timeout arguments, and dry-run/fixture replay behavior remains compatible with split structure MCP tests.
+- Documentation and registries record live metadata status without claiming source artifact persistence, canonicalization, conversion receipts, engine preflight approval, final input approval, real compute, claim release, or capability promotion.
+
+Verification:
+
+- Focused structure provider tests: `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages\chem_compute_core\tests\test_project_mcp_structure.py::test_structure_provider_catalog_exposes_registered_source_boundaries packages\chem_compute_core\tests\test_project_mcp_structure.py::test_structure_source_record_blocks_missing_required_token packages\chem_compute_core\tests\test_project_mcp_structure.py::test_structure_source_record_fixture_replay_emits_hash_and_canonical_ref packages\chem_compute_core\tests\test_project_mcp_structure.py::test_structure_source_record_live_mode_uses_registered_adapter_without_secret_leak packages\chem_compute_core\tests\test_project_mcp_structure.py::test_structure_provider_catalog_declares_live_provider_adapter_statuses`
+- Direct Python live-provider script loaded Materials Project and NOMAD values from user environment into process environment, called all ten providers with `mode=live`, and asserted no serialized secret value leakage.
+- Structure-only MCP JSON-RPC smoke initialized `--server structure`, listed tools, called `structure_provider_catalog`, and called COD live source resolution through `tools/call`.
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m ruff check tools\mcp\servers\structure.py`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m compileall tools\mcp`
+
+Risk gate:
+
+- Stop if the slice emits secret values or raw provider payloads, treats provider metadata as claim evidence, writes source artifacts, creates canonical structures, writes conversion receipts as authoritative product records, approves engine handoff, changes scientific defaults, runs real compute, mutates remote state, installs Codex MCP runtime, releases claims, or promotes capability/final success.
 ### TASK-0057 Adopt production-first execution defaults
 
 - `AGENTS.md`

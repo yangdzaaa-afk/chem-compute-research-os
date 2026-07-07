@@ -1,9 +1,14 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import math
+import os
 import re
+import ssl
 import tempfile
+import urllib.error
+import urllib.request
 from pathlib import Path
 
 from chem_mcp_shared import (
@@ -30,6 +35,145 @@ for name in ["ase", "pymatgen"]:
 print(__import__("json").dumps(mods, ensure_ascii=False))
 """
 
+SOURCE_METADATA_EVIDENCE_CEILING = "source_metadata_only"
+LIVE_SOURCE_MAX_BYTES = 2_000_000
+LIVE_SOURCE_USER_AGENT = "ChemCompute-MCP-live-provider/0.1"
+
+STRUCTURE_PROVIDER_CATALOG: list[JsonDict] = [
+    {
+        "provider_id": "provider.materials-project",
+        "name": "Materials Project",
+        "kind": "structure_database",
+        "capabilities": ["structure_search", "structure_retrieval"],
+        "official_reference": "https://docs.materialsproject.org/",
+        "auth_requirement": {
+            "scheme": "api_key",
+            "required": True,
+            "secret_env_vars": ["CHEM_COMPUTE_MATERIALS_PROJECT_API_KEY"],
+        },
+        "source_url_template": "https://materialsproject.org/materials/{record_id}/",
+        "live_url_template": "mp_api://materials/summary/{record_id}",
+        "license_note": "Check Materials Project API terms before production use.",
+        "adapter_status": "live_http_requires_secret",
+    },
+    {
+        "provider_id": "provider.optimade-index",
+        "name": "OPTIMADE Provider Index",
+        "kind": "provider_directory",
+        "capabilities": ["structure_provider_discovery"],
+        "official_reference": "https://www.optimade.org/",
+        "auth_requirement": {"scheme": "none", "required": False, "secret_env_vars": []},
+        "source_url_template": "https://providers.optimade.org/providers.json",
+        "live_url_template": "https://providers.optimade.org/v1/links",
+        "license_note": "Check OPTIMADE provider index terms and cache policy.",
+        "adapter_status": "live_http_available",
+    },
+    {
+        "provider_id": "provider.cod",
+        "name": "Crystallography Open Database",
+        "kind": "structure_database",
+        "capabilities": ["crystal_structure_search", "cif_retrieval"],
+        "official_reference": "https://www.crystallography.net/cod/",
+        "auth_requirement": {"scheme": "none", "required": False, "secret_env_vars": []},
+        "source_url_template": "https://www.crystallography.net/cod/{record_slug}.cif",
+        "live_url_template": "https://www.crystallography.net/cod/{record_slug}.cif",
+        "license_note": "Check COD license, citation, and redistribution terms.",
+        "adapter_status": "live_http_available",
+    },
+    {
+        "provider_id": "provider.oqmd",
+        "name": "Open Quantum Materials Database",
+        "kind": "structure_database",
+        "capabilities": ["structure_search", "phase_reference_metadata"],
+        "official_reference": "https://oqmd.org/",
+        "auth_requirement": {"scheme": "none", "required": False, "secret_env_vars": []},
+        "source_url_template": "https://oqmd.org/materials/entry/{record_id}",
+        "live_url_template": "https://oqmd.org/oqmdapi/formationenergy?limit=1",
+        "license_note": "Check OQMD terms and citation requirements.",
+        "adapter_status": "live_http_available",
+    },
+    {
+        "provider_id": "provider.jarvis",
+        "name": "JARVIS-DFT",
+        "kind": "structure_database",
+        "capabilities": ["structure_search", "property_reference_metadata"],
+        "official_reference": "https://jarvis.nist.gov/",
+        "auth_requirement": {
+            "scheme": "contact_email_optional",
+            "required": False,
+            "secret_env_vars": ["CHEM_COMPUTE_JARVIS_CONTACT_EMAIL"],
+        },
+        "source_url_template": "https://jarvis.nist.gov/jarvisdft/jid?jid={record_id}",
+        "live_url_template": "https://jarvis.nist.gov/optimade/jarvisdft/v1/structures?page_limit=1",
+        "license_note": "Check JARVIS/NIST terms and polite usage guidance.",
+        "adapter_status": "live_http_available",
+    },
+    {
+        "provider_id": "provider.nomad",
+        "name": "NOMAD",
+        "kind": "structure_database",
+        "capabilities": ["structure_search", "structure_retrieval"],
+        "official_reference": "https://nomad-lab.eu/prod/v1/docs/",
+        "auth_requirement": {
+            "scheme": "optional_bearer_token",
+            "required": False,
+            "secret_env_vars": ["CHEM_COMPUTE_NOMAD_ACCESS_TOKEN"],
+        },
+        "source_url_template": "https://nomad-lab.eu/prod/v1/gui/search/entries/entry/id/{record_id}",
+        "live_url_template": "https://nomad-lab.eu/prod/v1/optimade/v1/structures?page_limit=1",
+        "license_note": "Public entries may need no token; private access needs authorization.",
+        "adapter_status": "live_http_available",
+    },
+    {
+        "provider_id": "provider.aflow",
+        "name": "AFLOW",
+        "kind": "structure_database",
+        "capabilities": ["materials_search", "property_reference_metadata"],
+        "official_reference": "https://aflowlib.org/API/aflux/",
+        "auth_requirement": {"scheme": "none", "required": False, "secret_env_vars": []},
+        "source_url_template": "https://aflowlib.org/material/?id={record_id}",
+        "live_url_template": "https://aflow.org/API/aflux/?paging(1)",
+        "license_note": "Check AFLOW API, citation, and redistribution terms.",
+        "adapter_status": "live_http_available",
+    },
+    {
+        "provider_id": "provider.c2db",
+        "name": "Computational 2D Materials Database",
+        "kind": "structure_database",
+        "capabilities": ["two_dimensional_materials_search"],
+        "official_reference": "https://cmr.fysik.dtu.dk/c2db/c2db.html",
+        "auth_requirement": {"scheme": "none", "required": False, "secret_env_vars": []},
+        "source_url_template": "https://cmr.fysik.dtu.dk/c2db/row/{record_id}",
+        "live_url_template": "https://cmr.fysik.dtu.dk/c2db/c2db.html",
+        "license_note": "Check C2DB download terms before production ingestion.",
+        "adapter_status": "live_http_available",
+    },
+    {
+        "provider_id": "provider.pubchem",
+        "name": "PubChem",
+        "kind": "molecule_database",
+        "capabilities": ["molecule_search", "structure_retrieval"],
+        "official_reference": "https://pubchem.ncbi.nlm.nih.gov/docs/pug-rest",
+        "auth_requirement": {"scheme": "none", "required": False, "secret_env_vars": []},
+        "source_url_template": "https://pubchem.ncbi.nlm.nih.gov/compound/{record_id}",
+        "live_url_template": "https://pubchem.ncbi.nlm.nih.gov/rest/pug/compound/cid/{record_id}/record/JSON?record_type=3d",
+        "license_note": "Check NCBI/PubChem usage policy before production ingestion.",
+        "adapter_status": "live_http_available",
+    },
+    {
+        "provider_id": "provider.rcsb-pdb",
+        "name": "RCSB PDB",
+        "kind": "structure_database",
+        "capabilities": ["structure_search", "structure_retrieval"],
+        "official_reference": "https://data.rcsb.org/",
+        "auth_requirement": {"scheme": "none", "required": False, "secret_env_vars": []},
+        "source_url_template": "https://www.rcsb.org/structure/{record_id}",
+        "live_url_template": "https://data.rcsb.org/rest/v1/core/entry/{record_id}",
+        "license_note": "Check RCSB PDB usage and citation policy before production ingestion.",
+        "adapter_status": "live_http_available",
+    },
+]
+
 
 def tools() -> list[ToolSpec]:
     return [
@@ -46,6 +190,27 @@ def tools() -> list[ToolSpec]:
                 {"timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 300}}
             ),
             handler=structure_python_probe,
+        ),
+        ToolSpec(
+            name="structure_provider_catalog",
+            description="List governed structure and molecule source providers with auth refs and evidence ceilings.",
+            input_schema=object_schema({}),
+            handler=structure_provider_catalog,
+        ),
+        ToolSpec(
+            name="structure_resolve_source_record",
+            description="Resolve one provider/record request into a source record using dry-run, fixture replay, or live provider metadata retrieval.",
+            input_schema=object_schema(
+                {
+                    "provider_id": {"type": "string"},
+                    "record_id": {"type": "string"},
+                    "fixture": {"type": "object"},
+                    "mode": {"type": "string"},
+                    "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 120},
+                },
+                required=["provider_id"],
+            ),
+            handler=structure_resolve_source_record,
         ),
         ToolSpec(
             name="structure_convert_with_ase",
@@ -493,10 +658,485 @@ def structure_profile(_arguments: JsonDict) -> JsonDict:
             "ASE bulk fixture generation",
             "atomsk wrapper",
             "packmol wrapper",
+            "structure provider catalog dry-run",
+            "structure source record fixture replay",
             "adsorption preflight checks",
             "batch adsorption preflight checks",
         ],
     }
+
+
+def structure_provider_catalog(_arguments: JsonDict) -> JsonDict:
+    providers = [_provider_catalog_public_row(provider) for provider in STRUCTURE_PROVIDER_CATALOG]
+    return {
+        "status": "ok",
+        "provider_count": len(providers),
+        "providers": providers,
+        "evidence_ceiling": SOURCE_METADATA_EVIDENCE_CEILING,
+        "can_promote_to_claim_evidence": False,
+        "qualification_boundary": (
+            "provider metadata supports source resolution only; ResearchDecisionPackage, "
+            "canonical structure, conversion receipt, and domain gates remain required"
+        ),
+        "secret_values_exposed": False,
+    }
+
+
+def structure_resolve_source_record(arguments: JsonDict) -> JsonDict:
+    provider = _provider_for_id(str(arguments["provider_id"]))
+    fixture = arguments.get("fixture")
+    record_id = _coalesce_record_id(arguments.get("record_id"), fixture)
+    available, missing_required = _provider_secret_status(provider)
+    mode = str(arguments.get("mode") or "dry_run")
+    retrieval_status = "dry_run_no_network"
+    status = "review"
+    raw_hash = None
+    canonical_candidate_ref = None
+    live_request = _empty_live_request(provider)
+    if fixture:
+        retrieval_status = "fixture_replay"
+        status = "ok"
+        raw_hash = _fixture_hash(fixture)
+        if isinstance(fixture, dict):
+            canonical_candidate_ref = _optional_string(fixture.get("canonical_candidate_ref"))
+            record_id = _coalesce_record_id(record_id, fixture)
+    elif missing_required:
+        retrieval_status = "blocked_missing_secret"
+        status = "blocked"
+    elif mode == "live":
+        live_result = _resolve_live_source_record(
+            provider,
+            record_id,
+            timeout_seconds=_bounded_timeout(arguments.get("timeout_seconds")),
+        )
+        live_request = live_result["live_request"]
+        retrieval_status = str(live_result["retrieval_status"])
+        status = str(live_result["status"])
+        raw_hash = _optional_string(live_result.get("raw_hash"))
+        canonical_candidate_ref = _optional_string(live_result.get("canonical_candidate_ref"))
+    elif available:
+        retrieval_status = "dry_run_secret_available"
+    source_record = {
+        "provider_id": provider["provider_id"],
+        "record_id": record_id,
+        "source_url": _source_url(provider, record_id),
+        "license_note": provider["license_note"],
+        "auth_requirement": provider["auth_requirement"],
+        "retrieval_status": retrieval_status,
+        "raw_hash": raw_hash,
+        "canonical_candidate_ref": canonical_candidate_ref,
+        "content_preview": None,
+    }
+    return {
+        "status": status,
+        "provider_id": provider["provider_id"],
+        "mode": mode,
+        "retrieval_status": retrieval_status,
+        "source_record": source_record,
+        "live_request": live_request,
+        "required_secret_env_vars": _required_secret_env_vars(provider),
+        "available_secret_env_vars": available,
+        "missing_secret_env_vars": missing_required,
+        "secret_values_exposed": False,
+        "source_quality_boundary": _source_quality_boundary(),
+        "conversion_readiness": {
+            "source_artifact_ref_required": True,
+            "canonical_object_required": True,
+            "conversion_receipt_required": True,
+            "lineage_required_before_engine_handoff": True,
+            "domain_gate_required": True,
+        },
+        "qualification_boundary": (
+            "provider response is source metadata only; it cannot become claim evidence, "
+            "final input approval, or a ResearchDecisionPackage substitute"
+        ),
+        "can_promote_to_claim_evidence": False,
+    }
+
+
+def _provider_for_id(provider_id: str) -> JsonDict:
+    for provider in STRUCTURE_PROVIDER_CATALOG:
+        if provider["provider_id"] == provider_id:
+            return provider
+    supported = [provider["provider_id"] for provider in STRUCTURE_PROVIDER_CATALOG]
+    raise ValueError(f"unsupported structure provider {provider_id!r}; supported={supported}")
+
+
+def _provider_catalog_public_row(provider: JsonDict) -> JsonDict:
+    available, missing_required = _provider_secret_status(provider)
+    return {
+        "provider_id": provider["provider_id"],
+        "name": provider["name"],
+        "kind": provider["kind"],
+        "capabilities": list(provider["capabilities"]),
+        "official_reference": provider["official_reference"],
+        "auth_requirement": provider["auth_requirement"],
+        "available_secret_env_vars": available,
+        "missing_required_secret_env_vars": missing_required,
+        "license_note": provider["license_note"],
+        "adapter_status": provider["adapter_status"],
+        "evidence_ceiling": SOURCE_METADATA_EVIDENCE_CEILING,
+        "can_promote_to_claim_evidence": False,
+        "secret_values_exposed": False,
+    }
+
+
+def _provider_secret_status(provider: JsonDict) -> tuple[list[str], list[str]]:
+    auth = provider["auth_requirement"]
+    secret_env_vars = [str(name) for name in auth.get("secret_env_vars") or []]
+    available = [name for name in secret_env_vars if os.environ.get(name)]
+    if auth.get("required"):
+        missing_required = [name for name in secret_env_vars if name not in available]
+    else:
+        missing_required = []
+    return available, missing_required
+
+
+def _required_secret_env_vars(provider: JsonDict) -> list[str]:
+    auth = provider["auth_requirement"]
+    if not auth.get("required"):
+        return []
+    return [str(name) for name in auth.get("secret_env_vars") or []]
+
+
+def _source_quality_boundary() -> JsonDict:
+    return {
+        "evidence_ceiling": SOURCE_METADATA_EVIDENCE_CEILING,
+        "can_promote_to_claim_evidence": False,
+        "cannot_replace": [
+            "ResearchDecisionPackage",
+            "CanonicalStructure",
+            "ConversionReceipt",
+            "StructureQualityGate",
+            "engine_preflight",
+            "claim_release_evidence",
+        ],
+        "allowed_use": [
+            "source candidate routing",
+            "fixture replay validation",
+            "source artifact reference preparation",
+        ],
+    }
+
+
+def _resolve_live_source_record(
+    provider: JsonDict, record_id: str | None, *, timeout_seconds: int
+) -> JsonDict:
+    provider_id = str(provider["provider_id"])
+    if provider_id == "provider.materials-project":
+        return _resolve_materials_project_live(provider, record_id, timeout_seconds=timeout_seconds)
+    url = _live_url(provider, record_id)
+    if not url:
+        return {
+            "status": "blocked",
+            "retrieval_status": "blocked_no_live_adapter",
+            "raw_hash": None,
+            "canonical_candidate_ref": None,
+            "live_request": _empty_live_request(provider),
+        }
+    headers = _live_headers(provider)
+    fetch = (
+        _fetch_live_source(url, timeout_seconds, headers=headers)
+        if headers
+        else _fetch_live_source(url, timeout_seconds)
+    )
+    raw_hash = _live_fetch_hash(fetch)
+    response_status = int(fetch.get("status_code") or 0)
+    ok = 200 <= response_status < 300
+    return {
+        "status": "ok" if ok else "review",
+        "retrieval_status": "live_retrieved" if ok else "live_failed",
+        "raw_hash": raw_hash,
+        "canonical_candidate_ref": None,
+        "live_request": {
+            "network_call_performed": True,
+            "url": url,
+            "response_status_code": response_status,
+            "content_type": fetch.get("content_type"),
+            "content_length": fetch.get("content_length"),
+            "bytes_hashed": fetch.get("bytes_hashed"),
+            "adapter": fetch.get("adapter") or "http",
+            "error_type": fetch.get("error_type"),
+            "error_message": fetch.get("error_message"),
+            "secret_values_exposed": False,
+        },
+    }
+
+
+def _resolve_materials_project_live(
+    provider: JsonDict, record_id: str | None, *, timeout_seconds: int
+) -> JsonDict:
+    url = _live_url(provider, record_id)
+    api_key = os.environ.get("CHEM_COMPUTE_MATERIALS_PROJECT_API_KEY")
+    if not api_key:
+        return {
+            "status": "blocked",
+            "retrieval_status": "blocked_missing_secret",
+            "raw_hash": None,
+            "canonical_candidate_ref": None,
+            "live_request": _empty_live_request(provider) | {"url": url},
+        }
+    try:
+        from mp_api.client import MPRester
+    except Exception:
+        rest = _fetch_live_source(
+            _materials_project_rest_url(record_id),
+            timeout_seconds,
+            headers={"X-API-KEY": api_key},
+        )
+        return _live_result_from_fetch(rest, url=url, adapter="materials_project_rest")
+    try:
+        with MPRester(api_key=api_key) as mpr:
+            docs = mpr.materials.summary.search(
+                material_ids=[record_id or "mp-149"],
+                fields=["material_id", "formula_pretty", "structure"],
+            )
+        payload = [
+            {
+                "material_id": str(doc.material_id),
+                "formula_pretty": getattr(doc, "formula_pretty", None),
+                "structure": doc.structure.as_dict() if getattr(doc, "structure", None) else None,
+            }
+            for doc in docs
+        ]
+        raw = json.dumps(payload, sort_keys=True, ensure_ascii=False).encode("utf-8")
+        return {
+            "status": "ok" if payload else "review",
+            "retrieval_status": "live_retrieved" if payload else "live_empty",
+            "raw_hash": "sha256:" + hashlib.sha256(raw).hexdigest() if payload else None,
+            "canonical_candidate_ref": None,
+            "live_request": {
+                "network_call_performed": True,
+                "url": url,
+                "response_status_code": 200,
+                "content_type": "application/json",
+                "content_length": len(raw),
+                "bytes_hashed": len(raw),
+                "adapter": "materials_project_mp_api",
+                "error_type": None,
+                "error_message": None,
+                "secret_values_exposed": False,
+            },
+        }
+    except Exception as exc:
+        return {
+            "status": "review",
+            "retrieval_status": "live_failed",
+            "raw_hash": None,
+            "canonical_candidate_ref": None,
+            "live_request": {
+                "network_call_performed": True,
+                "url": url,
+                "response_status_code": None,
+                "content_type": None,
+                "content_length": None,
+                "bytes_hashed": None,
+                "adapter": "materials_project_mp_api",
+                "error_type": type(exc).__name__,
+                "error_message": str(exc)[:240],
+                "secret_values_exposed": False,
+            },
+        }
+
+
+def _live_result_from_fetch(fetch: JsonDict, *, url: str | None, adapter: str) -> JsonDict:
+    response_status = int(fetch.get("status_code") or 0)
+    ok = 200 <= response_status < 300
+    return {
+        "status": "ok" if ok else "review",
+        "retrieval_status": "live_retrieved" if ok else "live_failed",
+        "raw_hash": _live_fetch_hash(fetch),
+        "canonical_candidate_ref": None,
+        "live_request": {
+            "network_call_performed": True,
+            "url": url,
+            "response_status_code": response_status,
+            "content_type": fetch.get("content_type"),
+            "content_length": fetch.get("content_length"),
+            "bytes_hashed": fetch.get("bytes_hashed"),
+            "adapter": adapter,
+            "error_type": fetch.get("error_type"),
+            "error_message": fetch.get("error_message"),
+            "secret_values_exposed": False,
+        },
+    }
+
+
+def _live_fetch_hash(fetch: JsonDict) -> str | None:
+    raw_hash = _optional_string(fetch.get("raw_hash"))
+    if raw_hash:
+        return raw_hash
+    if "content" not in fetch:
+        return None
+    content = fetch.get("content")
+    raw = content if isinstance(content, bytes) else str(content or "").encode("utf-8")
+    return "sha256:" + hashlib.sha256(raw).hexdigest()
+
+
+def _fetch_live_source(
+    url: str, timeout_seconds: int, headers: dict[str, str] | None = None
+) -> JsonDict:
+    request_headers = {"User-Agent": LIVE_SOURCE_USER_AGENT}
+    request_headers.update(headers or {})
+    request = urllib.request.Request(url, headers=request_headers)
+    try:
+        with urllib.request.urlopen(
+            request, timeout=timeout_seconds, context=_ssl_context()
+        ) as response:
+            content = response.read(LIVE_SOURCE_MAX_BYTES + 1)
+            truncated = len(content) > LIVE_SOURCE_MAX_BYTES
+            if truncated:
+                content = content[:LIVE_SOURCE_MAX_BYTES]
+            return {
+                "status_code": response.status,
+                "content_type": response.headers.get("Content-Type"),
+                "content_length": int(response.headers.get("Content-Length") or len(content)),
+                "bytes_hashed": len(content),
+                "raw_hash": "sha256:" + hashlib.sha256(content).hexdigest(),
+                "adapter": "http",
+                "truncated": truncated,
+                "error_type": None,
+                "error_message": None,
+            }
+    except urllib.error.HTTPError as exc:
+        body = exc.read(512) if exc.fp else b""
+        return {
+            "status_code": exc.code,
+            "content_type": exc.headers.get("Content-Type") if exc.headers else None,
+            "content_length": len(body),
+            "bytes_hashed": len(body),
+            "raw_hash": "sha256:" + hashlib.sha256(body).hexdigest() if body else None,
+            "adapter": "http",
+            "truncated": False,
+            "error_type": type(exc).__name__,
+            "error_message": str(exc)[:240],
+        }
+    except Exception as exc:
+        return {
+            "status_code": None,
+            "content_type": None,
+            "content_length": None,
+            "bytes_hashed": None,
+            "raw_hash": None,
+            "adapter": "http",
+            "truncated": False,
+            "error_type": type(exc).__name__,
+            "error_message": str(exc)[:240],
+        }
+
+
+def _ssl_context() -> ssl.SSLContext:
+    try:
+        import certifi
+
+        return ssl.create_default_context(cafile=certifi.where())
+    except Exception:
+        return ssl.create_default_context()
+
+
+def _live_headers(provider: JsonDict) -> dict[str, str]:
+    provider_id = str(provider["provider_id"])
+    if provider_id == "provider.nomad":
+        token = os.environ.get("CHEM_COMPUTE_NOMAD_ACCESS_TOKEN")
+        if token:
+            return {"Authorization": f"Bearer {token}"}
+    return {}
+
+
+def _live_url(provider: JsonDict, record_id: str | None) -> str | None:
+    template = str(provider.get("live_url_template") or "")
+    if not template:
+        return None
+    if "{record_slug}" in template:
+        return template.format(record_slug=_record_slug(record_id))
+    if "{record_id}" in template:
+        return template.format(record_id=record_id or _default_record_id(provider))
+    return template
+
+
+def _materials_project_rest_url(record_id: str | None) -> str:
+    material_id = record_id or "mp-149"
+    return (
+        "https://api.materialsproject.org/materials/summary/"
+        f"?material_ids={material_id}&fields=material_id,formula_pretty,structure"
+    )
+
+
+def _default_record_id(provider: JsonDict) -> str:
+    defaults = {
+        "provider.materials-project": "mp-149",
+        "provider.cod": "9008467",
+        "provider.pubchem": "2244",
+        "provider.rcsb-pdb": "1CRN",
+    }
+    return defaults.get(str(provider["provider_id"]), "")
+
+
+def _bounded_timeout(value: object) -> int:
+    try:
+        timeout = int(value)
+    except (TypeError, ValueError):
+        timeout = 30
+    return max(1, min(timeout, 120))
+
+
+def _empty_live_request(provider: JsonDict) -> JsonDict:
+    return {
+        "network_call_performed": False,
+        "url": _live_url(provider, None),
+        "response_status_code": None,
+        "content_type": None,
+        "content_length": None,
+        "bytes_hashed": None,
+        "adapter": None,
+        "error_type": None,
+        "error_message": None,
+        "secret_values_exposed": False,
+    }
+
+
+def _source_url(provider: JsonDict, record_id: str | None) -> str | None:
+    template = str(provider.get("source_url_template") or "")
+    if not template:
+        return None
+    if "{record_slug}" in template:
+        return template.format(record_slug=_record_slug(record_id))
+    if "{record_id}" in template:
+        return template.format(record_id=record_id or "")
+    return template
+
+
+def _record_slug(record_id: str | None) -> str:
+    text = str(record_id or "").strip()
+    if text.lower().startswith("cod-"):
+        return text[4:]
+    return text
+
+
+def _coalesce_record_id(record_id: object, fixture: object) -> str | None:
+    value = _optional_string(record_id)
+    if isinstance(fixture, dict):
+        value = _optional_string(fixture.get("record_id")) or value
+    return value
+
+
+def _optional_string(value: object) -> str | None:
+    if value is None:
+        return None
+    text = str(value).strip()
+    return text or None
+
+
+def _fixture_hash(fixture: object) -> str:
+    if isinstance(fixture, dict) and "raw_hash" in fixture:
+        raw_hash = _optional_string(fixture.get("raw_hash"))
+        if raw_hash:
+            return raw_hash
+    if isinstance(fixture, dict) and "content" in fixture:
+        raw = str(fixture.get("content") or "").encode("utf-8")
+    else:
+        raw = json.dumps(fixture, sort_keys=True, ensure_ascii=False).encode("utf-8")
+    return "sha256:" + hashlib.sha256(raw).hexdigest()
 
 
 def structure_python_probe(arguments: JsonDict) -> JsonDict:
