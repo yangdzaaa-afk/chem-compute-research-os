@@ -692,6 +692,73 @@ def test_campaign_dry_run_derives_vasp_final_input_materialization_preflight(
     assert list(tmp_path.iterdir()) == []
 
 
+def test_campaign_dry_run_blocks_preflight_runner_task_mismatch(tmp_path) -> None:
+    engine = RecordingEngine()
+    registry = PluginRegistry()
+    registry.register(engine)
+    runner = NoOpRunner(profile_id="local.noop", plugin_id="campaign.fake")
+    task = CalculationTask(
+        task_id="task.campaign.vasp.final.preflight.mismatch.fake",
+        engine_family=EngineFamily.OTHER,
+        method_profile_id="fake.method.v1",
+        campaign_id="campaign.vasp.final.preflight.mismatch",
+        requested_properties=["energy"],
+    )
+    preview = _vasp_input_preview()
+    materialization_authorization = _vasp_materialization_authorization()
+
+    receipt = orchestrate_campaign_dry_run(
+        CampaignDryRunSpec(
+            campaign_id="campaign.vasp.final.preflight.mismatch",
+            hypothesis_id="hypothesis.vasp.final.preflight.mismatch",
+            hypothesis_text=(
+                "VASP final input preflight must be checked against the "
+                "runner admission task."
+            ),
+            task=task,
+            engine_id="campaign.fake",
+            claim_text="Mismatched VASP preflight must stay blocked.",
+            vasp_input_preview=preview,
+            vasp_materialization_authorization=materialization_authorization,
+        ),
+        plugin_registry=registry,
+        runner=runner,
+        authorization=_authorization(),
+        workdir=tmp_path,
+    )
+
+    gate = receipt.evidence_record.metadata[
+        "vasp_preflight_runner_admission_gate"
+    ]
+    assert gate["status"] == "blocked"
+    assert gate["severity"] == "high"
+    assert gate["preflight_task_id"] == "vasp-input-preview.adsorption.fixture"
+    assert gate["runner_admission_task_id"] == task.task_id
+    assert gate["runner_dispatch_permitted"] is False
+    assert gate["final_input_compiler_permitted"] is False
+    assert gate["materialization_permitted"] is False
+    assert gate["blockers"] == ["preflight_task_mismatch"]
+    assert gate["forbidden_outputs"] == [
+        "final_domain_input",
+        "runner_dispatch",
+        "filesystem_materialization",
+        "accepted_claim",
+        "scientific_conclusion",
+        "capability_promoted",
+    ]
+    assert GateStatus.BLOCKED in receipt.evidence_record.gate_statuses
+    assert {
+        ref.ref_type for ref in receipt.local_evidence_package.context_refs
+    } >= {"vasp_preflight_runner_admission_gate"}
+    assert (
+        receipt.local_evidence_package.context_metadata[
+            "vasp_preflight_runner_admission_gate"
+        ]
+        == gate
+    )
+    assert list(tmp_path.iterdir()) == []
+
+
 def test_campaign_dry_run_rejects_ambiguous_vasp_materialization_authorization(
     tmp_path,
 ) -> None:

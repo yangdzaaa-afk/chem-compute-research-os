@@ -192,6 +192,7 @@ Capability maturity and downstream usability are tracked in `docs/execution/CAPA
 | TASK-0092 | Derive VASP materialization authorization preview inside campaign dry-run | assistant | completed | VASP-mainline | campaign, vasp, input-preview, materialization-authorization, local-evidence, cli, evidence-boundary | no real compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0135`; campaign dry-run now derives a no-write VASP materialization authorization preview from an existing or readiness-gated VASP preview plus a supplied materialization `ComputeAuthorization`, rejects ambiguous supplied-and-derived inputs, requires a preview path before derivation, and preserves no final input approval, no POTCAR selection/content rendering, no filesystem materialization, no run directory creation, no runner dispatch, no store write, no real compute, no scientific acceptance, and no capability promotion. |
 | TASK-0093 | Add VASP final input materialization preflight package | assistant | completed | VASP-mainline | vasp, input-preview, final-input-gate, materialization-preflight, potcar-policy, evidence-boundary | no real compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0136`; `chem_compute_vasp` now exposes a pure `VaspFinalInputMaterializationPreflight` and builder that composes the existing no-write preview bundle, materialization readiness, and materialization authorization preview into one auditable final-input/materialization preflight package while preserving blocked final-input/POTCAR gates, no filesystem materialization, no POTCAR content rendering, no runner admission/dispatch, no store write, no real compute, no scientific acceptance, and no capability promotion. |
 | TASK-0094 | Bind VASP final input materialization preflight into campaign dry-run observability | assistant | completed | VASP-mainline | campaign, vasp, input-preview, materialization-preflight, local-evidence, cli, evidence-boundary | no real compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0137`; campaign dry-run now derives a no-write VASP final input materialization preflight from a resolved VASP preview plus materialization `ComputeAuthorization`, exposes it on receipt/evidence/local-evidence/CLI payloads, and continues to expose the nested materialization authorization preview while preserving no final input approval, no POTCAR selection/content rendering, no filesystem materialization, no run directory creation, no runner dispatch, no store write, no real compute, no scientific acceptance, and no capability promotion. |
+| TASK-0095 | Gate VASP final input preflight against runner admission in campaign dry-run | assistant | completed | VASP-mainline | campaign, vasp, runner-admission, materialization-preflight, local-evidence, cli, evidence-boundary | no real compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0139`; campaign dry-run now emits an evidence-visible gate comparing the VASP final-input/materialization preflight task with the local no-op runner admission task, exposes it in evidence/local-evidence/CLI payloads, and blocks mismatches while preserving no final input approval, no file writes, no run directory creation, no runner dispatch, no store write, no real compute, no scientific acceptance, and no capability promotion. |
 | TASK-C2-001 | Implement ResearchQuestion intake gate | assistant | completed | C2 | research-decision, campaign, workflow-planning | no | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, EXTERNAL_DEPENDENCY_REGISTRY | Completed in `INIT-0068`; campaign now exposes `ResearchQuestionModel` and `build_research_question_from_mission`, with fixture coverage for adsorption, diffusion, thermochemistry, defect stability, ML screening, and ambiguity blocking before any executable TaskGraph or final domain input. |
 | TASK-LIT-001 | Add fixture-level source route and quality gate | assistant | completed | C2 | literature, source-governance, evidence-boundary | no live provider | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER | Completed in `INIT-0069`; lit now exposes `SourceRoutePackage`, `SourceQualityGate`, `build_source_route_package`, and `evaluate_source_quality_gate` so background-only sources are rejected as parameter evidence before C2 context packaging. |
 | TASK-C2-002 | Implement ResearchContextPackage source/tool evidence gate | assistant | completed | C2 | research-decision, literature, legacy-reuse, tool-audit | no live provider by default; live metadata smoke only when task authorizes it | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER | Completed in `INIT-0070`; campaign now exposes `SourceNeedSet`, `ResearchContextPackageModel`, `infer_source_needs_for_research_question`, and `build_research_context_package`, separating background/method/parameter evidence and blocking method/parameter gaps before candidate workflows. |
@@ -4134,6 +4135,69 @@ Verification:
 Risk gate:
 
 - Stop if the slice adds a dependency, creates or mutates TaskCenter admission, selects or renders POTCAR, treats preflight as final VASP input approval, writes files, creates run directories, performs SSH/SLURM or external compute, dispatches runners, mutates persistent state/stores, releases claims, creates scientific conclusions, or promotes capability/final success.
+
+### TASK-0095 Gate VASP final input preflight against runner admission in campaign dry-run
+
+- `AGENTS.md`
+- `packages/chem_compute_campaign/AGENTS.md`
+- `packages/chem_compute_vasp/AGENTS.md`
+- `packages/chem_compute_core/AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/03_CODEX_EXECUTION_PROTOCOL.md`
+- `docs/04_PACKAGE_BOUNDARIES.md`
+- `docs/07_WORKFLOW_DAG_CONTRACT.md`
+- `docs/12_VALIDATION_AND_GATE_CONTRACT.md`
+- `docs/14_REAL_COMPUTE_AUTHORIZATION.md`
+- `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+- `docs/execution/TASK_REGISTRY.md`
+- `docs/execution/CAPABILITY_REGISTRY.md`
+- `docs/execution/COMPONENT_REGISTRY.md`
+- `docs/execution/INTERFACE_REGISTRY.md`
+- `docs/execution/OSS_REUSE_LEDGER.md`
+- `packages/chem_compute_campaign/src/chem_compute_campaign/dry_run.py`
+- `packages/chem_compute_campaign/src/chem_compute_campaign/cli_dry_run.py`
+- `packages/chem_compute_campaign/tests/test_dry_run_orchestration.py`
+- `packages/chem_compute_campaign/tests/test_cli_dry_run_vertical_slice.py`
+
+Implementation Evidence Check:
+
+- capability_id: `capability.campaign.dry_run_orchestration`, `capability.cli.campaign_dry_run_receipt`
+- repo_task_id: `TASK-0095`
+- evidence_base: current HEAD before edits `aa59dfeaba7b3c4d6894c95e18178263af1fe859`, clean startup context, current `TASK_REGISTRY.md`, `CAPABILITY_REGISTRY.md`, design-KB lexical hits for ResearchDecisionPackage/TaskGraph/final input preflight/runner admission/evidence package, code graph minimal context with content checked and metadata lag noted, Serena fresh state, internal reuse checks for `VaspFinalInputMaterializationPreflight`, `NoOpRunnerAdmissionPreview`, `GateResult`, campaign dry-run evidence/local-evidence/CLI serializers, plus Firecrawl GitHub search for AiiDA workflow/provenance references.
+- target_files_allowed: `packages/chem_compute_campaign/src/chem_compute_campaign/dry_run.py`, `packages/chem_compute_campaign/src/chem_compute_campaign/cli_dry_run.py`
+- test_files_allowed: `packages/chem_compute_campaign/tests/test_dry_run_orchestration.py`, `packages/chem_compute_campaign/tests/test_cli_dry_run_vertical_slice.py`
+- dependency_change_allowed: false
+- capability_promotion_allowed: false
+- local_result_qualification_boundary: fixture-local/no-write consistency gate only; no final input approval, no POTCAR selection/content, no filesystem materialization, no runner dispatch, no store write, no accepted claim, and no scientific conclusion.
+
+Task readiness note:
+
+- task_execution_status: `completed`
+- dependency_gate: pass for fixture-local reuse of existing campaign dry-run receipt/evidence/local-evidence/CLI payload paths, VASP final-input/materialization preflight metadata, core no-op runner admission preview, and core `GateResult`; fail for real runner adapters, final VASP input rendering, POTCAR selection/rendering, filesystem materialization, persistent TaskCenter/StateCenter truth, artifact/provenance/evidence persistence, accepted scientific validation, real compute, or dependency adoption.
+- closure_gate: before = campaign dry-run exposed VASP final-input/materialization preflight and no-op runner admission as separate metadata paths, so mismatched task refs could appear side by side without a single evidence-visible gate; after = campaign dry-run emits a `GateResult`-shaped preflight-to-runner consistency gate into evidence metadata, local evidence context, and CLI payloads.
+- mock_debt_gate: fixture/local-preview debt remains; this task cannot retire persistent object resolution, production VASP input rendering, POTCAR policy implementation, filesystem materialization, real runner dispatch, artifact-store, evidence-ledger, accepted-claim, or scientific validation debt.
+- mainline_eligibility: eligible because it shortens the current ResearchDecisionPackage -> TaskGraph -> TaskCenter readiness -> VASP preview -> MaterializedInputBundle preview -> materialization readiness -> authorization preview -> final-input/materialization preflight -> runner admission -> evidence/CLI observable path by making preflight/runner task mismatch explicit.
+- allowed_action_mode: `implementation_allowed`
+- capability_promotion_target: no promotion; update only no-write campaign dry-run consistency observability.
+
+Completion standard:
+
+- Campaign dry-run creates an evidence-visible VASP preflight/runner admission gate whenever a VASP final-input/materialization preflight is present.
+- A mismatched preflight task and runner admission task yields a blocked gate with bounded task IDs, refs, blocker reason, no-dispatch/no-materialization flags, and forbidden outputs.
+- Evidence metadata, local evidence package context metadata, and CLI payloads include the same JSON-safe gate summary.
+- The path never creates directories, writes files, renders or selects POTCAR, approves final inputs, dispatches runners, mutates stores, performs real compute, releases claims, or promotes capability.
+
+Verification:
+
+- RED focused campaign test first failed because `EvidenceRecord.metadata["vasp_preflight_runner_admission_gate"]` did not exist.
+- RED CLI test first failed because top-level `vasp_preflight_runner_admission_gate` did not exist.
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages\chem_compute_campaign\tests\test_dry_run_orchestration.py::test_campaign_dry_run_blocks_preflight_runner_task_mismatch -q`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages\chem_compute_campaign\tests\test_cli_dry_run_vertical_slice.py::test_campaign_cli_payload_derives_vasp_final_input_materialization_preflight -q`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages\chem_compute_campaign\tests\test_dry_run_orchestration.py packages\chem_compute_campaign\tests\test_cli_dry_run_vertical_slice.py -q`
+
+Risk gate:
+
+- Stop if the slice adds a dependency, creates or mutates TaskCenter admission, selects or renders POTCAR, treats the gate as final VASP input approval or dispatch approval, writes files, creates run directories, performs SSH/SLURM or external compute, dispatches runners, mutates persistent state/stores, releases claims, creates scientific conclusions, or promotes capability/final success.
 ### TASK-0057 Adopt production-first execution defaults
 
 - `AGENTS.md`

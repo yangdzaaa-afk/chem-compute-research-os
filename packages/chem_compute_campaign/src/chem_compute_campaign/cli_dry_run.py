@@ -266,6 +266,10 @@ def build_campaign_dry_run_cli_payload(
                 "vasp_final_input_materialization_preflight"
             ]
         )
+    if "vasp_preflight_runner_admission_gate" in receipt.evidence_record.metadata:
+        payload["vasp_preflight_runner_admission_gate"] = dict(
+            receipt.evidence_record.metadata["vasp_preflight_runner_admission_gate"]
+        )
     return payload
 
 
@@ -486,6 +490,7 @@ def _local_evidence_package_payload(packet: Any) -> dict[str, object]:
         "vasp_input_bundle_preview",
         "vasp_materialization_authorization_preview",
         "vasp_final_input_materialization_preflight",
+        "vasp_preflight_runner_admission_gate",
     ):
         if key in packet.context_metadata:
             context_metadata[key] = packet.context_metadata[key]

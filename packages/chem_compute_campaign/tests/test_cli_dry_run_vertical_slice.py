@@ -1232,6 +1232,24 @@ def test_campaign_cli_payload_derives_vasp_final_input_materialization_preflight
         ]
         == metadata
     )
+    gate = payload["vasp_preflight_runner_admission_gate"]
+    assert gate["status"] == "blocked"
+    assert gate["preflight_task_id"] == "vasp-input-preview.adsorption.fixture"
+    assert gate["runner_admission_task_id"] == "task.helper.vasp.final.preflight.derived"
+    assert gate["runner_dispatch_permitted"] is False
+    assert gate["final_input_compiler_permitted"] is False
+    assert gate["materialization_permitted"] is False
+    assert gate["blockers"] == ["preflight_task_mismatch"]
+    assert (
+        payload["evidence"]["metadata"]["vasp_preflight_runner_admission_gate"]
+        == gate
+    )
+    assert (
+        payload["local_evidence_package"]["context_metadata"][
+            "vasp_preflight_runner_admission_gate"
+        ]
+        == gate
+    )
     assert "run_directory" not in metadata
     assert "run_handle" not in metadata
     assert payload["safety"]["external_compute"] is False

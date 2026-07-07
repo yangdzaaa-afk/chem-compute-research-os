@@ -25,6 +25,7 @@ from chem_compute_core.contracts import (
     GateStatus,
     MaterializedInputBundle,
     ParsedResult,
+    Severity,
     WorkflowEdge,
     WorkflowGraph,
     WorkflowNode,
@@ -203,6 +204,10 @@ def _build_local_evidence_package(
     vasp_materialization_authorization_preview: Any | None = None,
     vasp_final_input_materialization_preflight: Any | None = None,
 ) -> DryRunEvidencePacket:
+    vasp_preflight_runner_gate = _build_vasp_preflight_runner_admission_gate(
+        vasp_final_input_materialization_preflight,
+        run_receipt,
+    )
     context_refs = [
         DomainRef(
             ref_id=run_receipt.admission_preview.admission_id,
@@ -294,6 +299,21 @@ def _build_local_evidence_package(
             preflight_metadata
         )
 
+    if vasp_preflight_runner_gate is not None:
+        context_refs.append(
+            DomainRef(
+                ref_id=vasp_preflight_runner_gate.gate_id,
+                ref_type="vasp_preflight_runner_admission_gate",
+            )
+        )
+        context_metadata["vasp_preflight_runner_admission_gate"] = (
+            _vasp_preflight_runner_admission_gate_metadata(
+                vasp_preflight_runner_gate,
+                vasp_final_input_materialization_preflight,
+                run_receipt,
+            )
+        )
+
     if parser_replay is not None:
         context_refs.append(
             DomainRef(
@@ -380,6 +400,10 @@ def _build_evidence_record(
     vasp_materialization_authorization_preview: Any | None = None,
     vasp_final_input_materialization_preflight: Any | None = None,
 ) -> EvidenceRecord:
+    vasp_preflight_runner_gate = _build_vasp_preflight_runner_admission_gate(
+        vasp_final_input_materialization_preflight,
+        run_receipt,
+    )
     gate_refs = [
         DomainRef(ref_id=validation_gate.gate_id, ref_type="gate_result"),
         DomainRef(ref_id=run_receipt.authorization_gate.gate_id, ref_type="gate_result"),
@@ -424,6 +448,21 @@ def _build_evidence_record(
         metadata["vasp_final_input_materialization_preflight"] = (
             _vasp_final_input_materialization_preflight_metadata(
                 vasp_final_input_materialization_preflight
+            )
+        )
+    if vasp_preflight_runner_gate is not None:
+        gate_refs.append(
+            DomainRef(
+                ref_id=vasp_preflight_runner_gate.gate_id,
+                ref_type="gate_result",
+            )
+        )
+        gate_statuses.append(vasp_preflight_runner_gate.status)
+        metadata["vasp_preflight_runner_admission_gate"] = (
+            _vasp_preflight_runner_admission_gate_metadata(
+                vasp_preflight_runner_gate,
+                vasp_final_input_materialization_preflight,
+                run_receipt,
             )
         )
     if parser_replay is not None:
@@ -496,6 +535,51 @@ def _build_vasp_input_bundle_preview(
     return build_vasp_preview_materialized_input_bundle(
         vasp_input_preview,
         workdir / "vasp_input_preview_bundle",
+    )
+
+
+def _build_vasp_preflight_runner_admission_gate(
+    vasp_final_input_materialization_preflight: Any | None,
+    run_receipt: NoOpRunReceipt,
+) -> GateResult | None:
+    if vasp_final_input_materialization_preflight is None:
+        return None
+
+    preflight_task_id = vasp_final_input_materialization_preflight.task_id
+    runner_task_id = run_receipt.admission_preview.task_id
+    blockers = []
+    if preflight_task_id != runner_task_id:
+        blockers.append("preflight_task_mismatch")
+
+    return GateResult(
+        gate_id=(
+            "campaign.vasp_preflight_runner_admission."
+            f"{_slug(preflight_task_id)}.{_slug(runner_task_id)}"
+        ),
+        status=GateStatus.PASS if not blockers else GateStatus.BLOCKED,
+        severity=Severity.INFO if not blockers else Severity.HIGH,
+        message=(
+            "VASP final-input preflight matches local runner admission."
+            if not blockers
+            else (
+                "VASP final-input preflight does not match the local runner "
+                "admission task."
+            )
+        ),
+        evidence_refs=[
+            vasp_final_input_materialization_preflight.preflight_id,
+            run_receipt.admission_preview.admission_id,
+        ],
+        blockers=blockers,
+        recommendations=(
+            [
+                "Build runner admission from the same task selected by the VASP preflight before any dispatch path.",
+            ]
+            if blockers
+            else [
+                "Keep this gate as no-write local evidence only; it is not dispatch approval.",
+            ]
+        ),
     )
 
 
@@ -790,6 +874,37 @@ def _vasp_final_input_materialization_preflight_metadata(
     for gate_key in _VASP_FINAL_INPUT_PREFLIGHT_GATE_KEYS:
         if gate_key in raw_payload:
             metadata[gate_key] = _gate_metadata(raw_payload[gate_key])
+    return metadata
+
+
+def _vasp_preflight_runner_admission_gate_metadata(
+    gate: GateResult,
+    preflight: Any,
+    run_receipt: NoOpRunReceipt,
+) -> dict[str, object]:
+    metadata = _gate_metadata(gate)
+    metadata.update(
+        {
+            "preflight_task_id": preflight.task_id,
+            "preflight_id": preflight.preflight_id,
+            "runner_admission_task_id": run_receipt.admission_preview.task_id,
+            "runner_admission_id": run_receipt.admission_preview.admission_id,
+            "runner_dispatch_permitted": run_receipt.admission_preview.dispatch_permitted,
+            "final_input_compiler_permitted": preflight.final_input_compiler_permitted,
+            "materialization_permitted": preflight.materialization_permitted,
+            "filesystem_materialized": preflight.filesystem_materialized,
+            "writes_files": preflight.writes_files,
+            "creates_run_directory": preflight.creates_run_directory,
+            "forbidden_outputs": [
+                "final_domain_input",
+                "runner_dispatch",
+                "filesystem_materialization",
+                "accepted_claim",
+                "scientific_conclusion",
+                "capability_promoted",
+            ],
+        }
+    )
     return metadata
 
 
