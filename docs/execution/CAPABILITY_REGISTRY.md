@@ -416,13 +416,13 @@ Promotion is stricter than task completion.
 - status: `integration_validated`
 - promotion_level: `candidate`
 - validation_level: `integration`
-- provides: runner admission preview, authorization gate, budget gate, no-op run receipt, provenance events, compute-run row formatting
-- requires: `ComputeAuthorization`, runner contracts, local dry-run command preview
+- provides: runner admission preview, ticket-backed runner admission preview helper, authorization gate, budget gate, no-op run receipt, ticket-backed no-op run helper, provenance events, compute-run row formatting
+- requires: `ComputeAuthorization`, optional `AuthorizationTicketModel` bridge, runner contracts, local dry-run command preview
 - consumes: engine render preview and campaign task refs
 - downstream_consumers: `capability.campaign.dry_run_orchestration`, `capability.cli.campaign_dry_run_receipt`
-- contracts: `Runner`, `NoOpRunner`, `NoOpRunnerAdmissionPreview`, `NoOpRunReceipt`, `ComputeRunRegistryEntry`, `RunObservation`, `ArtifactReceipt`, `ProvenanceEvent`
+- contracts: `Runner`, `NoOpRunner`, `NoOpRunnerAdmissionPreview`, `NoOpRunReceipt`, `ComputeRunRegistryEntry`, `RunObservation`, `ArtifactReceipt`, `ProvenanceEvent`, `preview_no_op_runner_admission_from_ticket`, `execute_authorized_no_op_run_from_ticket`
 - fixtures: no-submit runner admission preview and authorized no-op run only
-- evidence_refs: task rows `TASK-0015`, `TASK-0084`
+- evidence_refs: task rows `TASK-0015`, `TASK-0084`, `TASK-0099`, `TEST-0505`, `INIT-0143`
 - mock_dependencies:
   - none
 - dry_run_dependencies:
@@ -432,6 +432,7 @@ Promotion is stricter than task completion.
 - known_limitations:
   - no-op receipts are engineering validation only
   - runner admission previews are fixture-local and explicitly not dispatch approval or real runner authority
+  - ticket-backed helpers only convert issued tickets into local `ComputeAuthorization` objects before existing no-op gates; they do not create approval workflows, TaskCenter admissions, stores, or real runner authority
   - no external compute occurred
 - promotion_policy:
   - valid as a dry-run upstream dependency

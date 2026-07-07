@@ -45,7 +45,9 @@ from chem_compute_core.noop_runner import (
     NoOpRunnerAdmissionPreview,
     NoOpRunReceipt,
     execute_authorized_no_op_run,
+    execute_authorized_no_op_run_from_ticket,
     preview_no_op_runner_admission,
+    preview_no_op_runner_admission_from_ticket,
 )
 from chem_compute_core.provenance_events import (
     ProvenanceEventCreate,
@@ -147,9 +149,11 @@ __all__ = [
     "build_task_graph_seed",
     "build_task_node",
     "execute_authorized_no_op_run",
+    "execute_authorized_no_op_run_from_ticket",
     "issue_authorization_ticket_from_decision",
     "normalize_text_inputs_in_workdir",
     "preview_no_op_runner_admission",
+    "preview_no_op_runner_admission_from_ticket",
     "record_approval_decision",
     "record_state_transition",
     "scan_text_inputs_in_workdir",

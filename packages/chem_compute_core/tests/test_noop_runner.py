@@ -1,6 +1,11 @@
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from chem_compute_core.authorization import (
+    AuthorizationTicketIssueRequest,
+    SideEffectLevel,
+    issue_authorization_ticket_from_decision,
+)
 from chem_compute_core.contracts import (
     ArtifactRole,
     ComputeAuthorization,
@@ -12,7 +17,9 @@ from chem_compute_core.contracts import (
 from chem_compute_core.noop_runner import (
     NoOpRunner,
     execute_authorized_no_op_run,
+    execute_authorized_no_op_run_from_ticket,
     preview_no_op_runner_admission,
+    preview_no_op_runner_admission_from_ticket,
 )
 
 
@@ -35,6 +42,30 @@ def _authorization(
         max_storage_gb=0,
         expires_at=datetime.now(UTC) + timedelta(days=1),
         stop_conditions=["any external command requested"],
+    )
+
+
+def _authorization_ticket():
+    return issue_authorization_ticket_from_decision(
+        AuthorizationTicketIssueRequest(
+            authorization_ticket_id="auth.ticket.noop.task-0015",
+            approval_decision_ref="approval.decision.noop.task-0015",
+            side_effect_level=SideEffectLevel.P4,
+            allowed_actions=["noop_runner_admission"],
+            runner_profile_refs=["local.noop"],
+            allowed_commands=["noop:render-and-complete"],
+            resource_limits={
+                "plugins": ["vasp.default"],
+                "max_walltime_minutes": 5,
+                "max_nodes": 0,
+                "max_cpus": 0,
+                "max_gpus": 0,
+                "max_storage_gb": 0,
+            },
+            target_environment="local",
+            stop_conditions=["any external command requested"],
+            expires_at=datetime.now(UTC) + timedelta(days=1),
+        )
     )
 
 
@@ -128,6 +159,46 @@ def test_noop_runner_admission_preview_does_not_submit(tmp_path) -> None:
     assert preview.blockers == []
     assert "RunHandle" in preview.forbidden_outputs
     assert list(tmp_path.iterdir()) == []
+
+
+def test_authorization_ticket_can_preview_and_execute_noop_runner_admission(tmp_path) -> None:
+    runner = NoOpRunner(profile_id="local.noop", plugin_id="vasp.default")
+    ticket = _authorization_ticket()
+
+    preview = preview_no_op_runner_admission_from_ticket(
+        bundle=_bundle(tmp_path),
+        authorization_ticket=ticket,
+        runner=runner,
+        operator="assistant.fixture",
+        purpose="Admit the local no-op runner from an issued authorization ticket.",
+    )
+    receipt = execute_authorized_no_op_run_from_ticket(
+        bundle=_bundle(tmp_path),
+        authorization_ticket=ticket,
+        runner=runner,
+        operator="assistant.fixture",
+        purpose="Admit the local no-op runner from an issued authorization ticket.",
+    )
+
+    assert preview.authorization_id == "auth.ticket.noop.task-0015"
+    assert preview.authorization_gate.status == GateStatus.PASS
+    assert receipt.authorization_gate.status == GateStatus.PASS
+    assert receipt.registry_entry.authorization_id == "auth.ticket.noop.task-0015"
+    assert all(
+        event.authorization_ref.ref_id == "auth.ticket.noop.task-0015"
+        for event in receipt.provenance_events
+    )
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_authorization_ticket_noop_runner_helpers_are_exported_from_core_package() -> None:
+    import chem_compute_core as core
+
+    assert (
+        core.preview_no_op_runner_admission_from_ticket
+        is preview_no_op_runner_admission_from_ticket
+    )
+    assert core.execute_authorized_no_op_run_from_ticket is execute_authorized_no_op_run_from_ticket
 
 
 def test_execute_authorized_noop_run_rejects_failed_admission_without_handle(

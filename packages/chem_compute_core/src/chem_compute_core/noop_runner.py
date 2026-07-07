@@ -6,6 +6,10 @@ from datetime import UTC, datetime
 
 from pydantic import BaseModel, Field
 
+from chem_compute_core.authorization import (
+    AuthorizationTicketModel,
+    build_compute_authorization_from_ticket,
+)
 from chem_compute_core.contracts import (
     ArtifactReceipt,
     ArtifactRole,
@@ -252,6 +256,26 @@ def preview_no_op_runner_admission(
     )
 
 
+def preview_no_op_runner_admission_from_ticket(
+    *,
+    bundle: MaterializedInputBundle,
+    authorization_ticket: AuthorizationTicketModel,
+    runner: NoOpRunner,
+    operator: str,
+    purpose: str,
+) -> NoOpRunnerAdmissionPreview:
+    authorization = build_compute_authorization_from_ticket(
+        authorization_ticket,
+        operator=operator,
+        purpose=purpose,
+    )
+    return preview_no_op_runner_admission(
+        bundle=bundle,
+        authorization=authorization,
+        runner=runner,
+    )
+
+
 def execute_authorized_no_op_run(
     *,
     bundle: MaterializedInputBundle,
@@ -307,6 +331,26 @@ def execute_authorized_no_op_run(
         artifact_receipts=[artifact_receipt],
         provenance_events=provenance_events,
         registry_entry=registry_entry,
+    )
+
+
+def execute_authorized_no_op_run_from_ticket(
+    *,
+    bundle: MaterializedInputBundle,
+    authorization_ticket: AuthorizationTicketModel,
+    runner: NoOpRunner,
+    operator: str,
+    purpose: str,
+) -> NoOpRunReceipt:
+    authorization = build_compute_authorization_from_ticket(
+        authorization_ticket,
+        operator=operator,
+        purpose=purpose,
+    )
+    return execute_authorized_no_op_run(
+        bundle=bundle,
+        authorization=authorization,
+        runner=runner,
     )
 
 

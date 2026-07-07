@@ -195,6 +195,7 @@ Capability maturity and downstream usability are tracked in `docs/execution/CAPA
 | TASK-0095 | Gate VASP final input preflight against runner admission in campaign dry-run | assistant | completed | VASP-mainline | campaign, vasp, runner-admission, materialization-preflight, local-evidence, cli, evidence-boundary | no real compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0139`; campaign dry-run now emits an evidence-visible gate comparing the VASP final-input/materialization preflight task with the local no-op runner admission task, exposes it in evidence/local-evidence/CLI payloads, and blocks mismatches while preserving no final input approval, no file writes, no run directory creation, no runner dispatch, no store write, no real compute, no scientific acceptance, and no capability promotion. |
 | TASK-0096 | Align readiness-gated VASP preview task ref with TaskGraph node | assistant | completed | VASP-mainline | campaign, vasp, taskcenter-readiness, taskgraph, runner-admission, materialization-preflight, evidence-boundary | no real compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0140`; readiness-gated VASP preview compilation now uses the validated domain TaskGraph node ID as the preview/preflight task ref, so the campaign dry-run preflight-to-runner admission gate can pass for aligned TaskGraph tasks and still preserves no final input approval, no file writes, no run directory creation, no runner dispatch, no store write, no real compute, no scientific acceptance, and no capability promotion. |
 | TASK-0097 | Build ComputeAuthorization from authorization ticket | assistant | completed | core-authorization | core, authorization, runner-admission, taskcenter-readiness, execution-boundary | no real compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0141`; core authorization now exposes a pure bridge from an issued authorization ticket to `ComputeAuthorization`, preserving command scope, runner profiles, resource limits, expiry, and stop conditions so readiness/admission slices can reuse ticket objects before no-op execution previews without creating stores, runners, remote submission, real compute, claim release, or capability promotion. |
+| TASK-0099 | Admit no-op runner directly from authorization ticket | assistant | completed | core-runner | core, authorization, runner-admission, execution-boundary | no real compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0143`; core no-op runner now exposes ticket-backed admission preview and local no-op execution helpers that reuse the existing ticket-to-`ComputeAuthorization` bridge before the existing runner gates, so issued tickets can enter local admission evidence without caller-side DTO construction and without stores, TaskCenter mutation, remote submission, real compute, claim release, or capability promotion. |
 | TASK-C2-001 | Implement ResearchQuestion intake gate | assistant | completed | C2 | research-decision, campaign, workflow-planning | no | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, EXTERNAL_DEPENDENCY_REGISTRY | Completed in `INIT-0068`; campaign now exposes `ResearchQuestionModel` and `build_research_question_from_mission`, with fixture coverage for adsorption, diffusion, thermochemistry, defect stability, ML screening, and ambiguity blocking before any executable TaskGraph or final domain input. |
 | TASK-LIT-001 | Add fixture-level source route and quality gate | assistant | completed | C2 | literature, source-governance, evidence-boundary | no live provider | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER | Completed in `INIT-0069`; lit now exposes `SourceRoutePackage`, `SourceQualityGate`, `build_source_route_package`, and `evaluate_source_quality_gate` so background-only sources are rejected as parameter evidence before C2 context packaging. |
 | TASK-C2-002 | Implement ResearchContextPackage source/tool evidence gate | assistant | completed | C2 | research-decision, literature, legacy-reuse, tool-audit | no live provider by default; live metadata smoke only when task authorizes it | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER | Completed in `INIT-0070`; campaign now exposes `SourceNeedSet`, `ResearchContextPackageModel`, `infer_source_needs_for_research_question`, and `build_research_context_package`, separating background/method/parameter evidence and blocking method/parameter gaps before candidate workflows. |
@@ -4313,6 +4314,64 @@ Verification:
 Risk gate:
 
 - Stop if the slice adds a dependency, broadens command scope beyond the ticket, fabricates plugin or runner authority, creates persistent authorization state, creates or mutates TaskCenter admission, dispatches runners, performs SSH/SLURM or external compute, mutates persistent state/stores, releases claims, creates scientific conclusions, or promotes capability/final success.
+### TASK-0099 Admit no-op runner directly from authorization ticket
+
+- `AGENTS.md`
+- `packages/chem_compute_core/AGENTS.md`
+- `docs/04_PACKAGE_BOUNDARIES.md`
+- `docs/12_VALIDATION_AND_GATE_CONTRACT.md`
+- `docs/14_REAL_COMPUTE_AUTHORIZATION.md`
+- `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+- `docs/execution/TASK_REGISTRY.md`
+- `docs/execution/CAPABILITY_REGISTRY.md`
+- `docs/execution/COMPONENT_REGISTRY.md`
+- `docs/execution/INTERFACE_REGISTRY.md`
+- `docs/execution/OSS_REUSE_LEDGER.md`
+- `packages/chem_compute_core/src/chem_compute_core/noop_runner.py`
+- `packages/chem_compute_core/src/chem_compute_core/__init__.py`
+- `packages/chem_compute_core/tests/test_noop_runner.py`
+
+Implementation Evidence Check:
+
+- capability_id: `capability.runner.local_noop_authorized_run`, `capability.core.authorization_ticket`
+- repo_task_id: `TASK-0099`
+- evidence_base: dirty startup context with parallel MCP files left unowned, current task/capability targeted lookups, code graph impact check for core authorization/no-op runner files, Serena project activation, internal reuse checks for `build_compute_authorization_from_ticket`, `AuthorizationTicketModel`, `NoOpRunner`, `preview_no_op_runner_admission`, and `execute_authorized_no_op_run`.
+- target_files_allowed: `packages/chem_compute_core/src/chem_compute_core/noop_runner.py`, `packages/chem_compute_core/src/chem_compute_core/__init__.py`
+- test_files_allowed: `packages/chem_compute_core/tests/test_noop_runner.py`
+- ledger_files_allowed: `docs/execution/TASK_REGISTRY.md`, `TASK_LOG.md`, `PR_LEDGER.md`, `TEST_EVIDENCE.md`, `CAPABILITY_REGISTRY.md`, `COMPONENT_REGISTRY.md`, `INTERFACE_REGISTRY.md`, `OSS_REUSE_LEDGER.md`, `RISK_REGISTER.md`
+- dependency_change_allowed: false
+- capability_promotion_allowed: false
+- local_result_qualification_boundary: local ticket-backed no-op runner admission and no-op receipt only; no approval workflow, authorization store, TaskCenter mutation, remote submit, real compute, final input, accepted claim, or scientific conclusion.
+
+Task readiness note:
+
+- task_execution_status: `completed`
+- dependency_gate: pass for internal reuse of existing ticket-to-compute-authorization bridge and existing no-op runner gates; fail for policy engines, persistent authorization stores, TaskCenter services, real runner adapters, remote schedulers, artifact/provenance stores, real compute, or dependency adoption.
+- closure_gate: before = callers had to manually convert issued tickets into `ComputeAuthorization` before local no-op runner admission; after = core exposes ticket-backed preview and no-op execution helpers that route issued tickets through the existing bridge and runner gates.
+- mock_debt_gate: fixture/local runner debt remains; this task cannot retire persistent approval ownership, authorization storage, TaskCenter state integration, production runner dispatch, artifact-store, evidence-ledger, accepted-claim, or scientific validation debt.
+- mainline_eligibility: eligible because it shortens the ResearchDecisionPackage -> TaskGraph -> authorization ticket -> local runner admission evidence path.
+- allowed_action_mode: `implementation_allowed`
+- capability_promotion_target: no promotion; update only local no-op runner helper surface and tests.
+
+Completion standard:
+
+- Core no-op runner exposes helpers that accept an issued authorization ticket for admission preview and no-op execution.
+- The helpers reuse `build_compute_authorization_from_ticket` and then delegate to existing `preview_no_op_runner_admission` / `execute_authorized_no_op_run`.
+- Package exports expose the new helpers alongside existing no-op runner helpers.
+- The path does not create approval decisions, persist authorization state, mutate TaskCenter, submit remote work, write stores, release claims, or promote capability.
+
+Verification:
+
+- RED focused test first failed because ticket-backed no-op runner helpers were missing from `chem_compute_core.noop_runner`.
+- RED export test first failed because package-level exports were missing.
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages\chem_compute_core\tests\test_noop_runner.py::test_authorization_ticket_can_preview_and_execute_noop_runner_admission -q`
+- `$env:PYTHONPATH = 'D:\SYSTEM\Desktop\chem_compute_codex_workspace\packages\chem_compute_core\src'; B:\Chem_Compute\.venv-main\Scripts\python.exe -m pytest packages\chem_compute_core\tests\test_noop_runner.py::test_authorization_ticket_noop_runner_helpers_are_exported_from_core_package -q`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages\chem_compute_core\tests\test_authorization_ticket.py packages\chem_compute_core\tests\test_noop_runner.py -q`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m ruff check packages\chem_compute_core\src\chem_compute_core\noop_runner.py packages\chem_compute_core\src\chem_compute_core\__init__.py packages\chem_compute_core\tests\test_noop_runner.py`
+
+Risk gate:
+
+- Stop if the slice adds a dependency, broadens command scope beyond the ticket, fabricates plugin or runner authority, creates persistent authorization state, creates or mutates TaskCenter admission, dispatches runners beyond the existing local no-op receipt, performs SSH/SLURM or external compute, mutates persistent state/stores, releases claims, creates scientific conclusions, or promotes capability/final success.
 ### TASK-0057 Adopt production-first execution defaults
 
 - `AGENTS.md`

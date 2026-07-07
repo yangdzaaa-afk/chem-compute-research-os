@@ -1356,3 +1356,12 @@
 - Scope boundary: no real compute, remote command, authorization-store write, TaskCenter mutation, runner handle, remote submit receipt, filesystem input write, run-directory creation, final input approval, artifact/provenance store write, claim release, scientific conclusion, final success, or capability promotion.
 - Validation: RED first failed on missing `build_compute_authorization_from_ticket` import. The focused bridge test passed, affected core authorization/no-op runner tests passed with 10 tests, and touched-file Ruff passed.
 - Process delta: slow point: focused core test selectors had long startup/flush latency; repeated work: authorization boundary wording repeats across runner/preflight slices; reusable automation: current focused test wrapper is sufficient; proposed rule/script change: no; apply now: no.
+## TASK-0099 authorization ticket backed no-op runner admission
+
+- Status: completed after focused validation
+- Operator: assistant
+- Readiness note: startup context reported a dirty tree from a parallel MCP structure task; those files were left unowned. The selected mainline slice was to remove the remaining caller-side conversion step between issued authorization tickets and local no-op runner admission.
+- Summary: Core no-op runner now exposes ticket-backed admission preview and no-op execution helpers. They reuse `build_compute_authorization_from_ticket` and then delegate to the existing no-op runner admission and execution gates, with package-level exports added for the helper surface.
+- Scope boundary: no real compute, remote command, authorization-store write, TaskCenter mutation, remote submit receipt, filesystem input write, run-directory creation, final input approval, artifact/provenance store write, claim release, scientific conclusion, final success, or capability promotion.
+- Validation: RED first failed on missing ticket-backed no-op runner helper imports; RED export test then failed on missing package-level exports. The focused ticket-backed runner test passed, the package export test passed, affected core authorization/no-op runner tests passed with 12 tests, and touched-file Ruff passed.
+- Process delta: slow point: focused test wrapper startup/flush latency remained high on Windows; repeated work: parallel task ledger edits require careful selective staging; reusable automation: current focused test wrapper is sufficient, but patch-staging discipline matters when shared ledgers are dirty; proposed rule/script change: no; apply now: no.
