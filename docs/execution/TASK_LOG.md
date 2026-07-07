@@ -1346,3 +1346,13 @@
 - Scope boundary: no real compute, remote command, filesystem input write, run-directory creation, POTCAR selection/content rendering, final input approval, runner dispatch, persistent TaskCenter/StateCenter truth, artifact/provenance store write, evidence-ledger write from production code, claim release, scientific conclusion, final success, or capability promotion.
 - Validation: RED first failed because readiness-gated preview receipts kept `vasp-input-preview.adsorption.bridge` instead of `domain_task_plan` as `request_id`. The focused bridge test then passed, the campaign dry-run aligned preflight/runner gate test passed, the affected campaign bridge/dry-run files passed with 22 tests, and touched-file Ruff passed.
 - Process delta: slow point: the focused bridge test selector had long startup/flush latency on this Windows run; repeated work: VASP mainline slices repeatedly synchronize TaskGraph/readiness/preflight/runner boundary language; reusable automation: current focused test wrapper is sufficient; proposed rule/script change: no; apply now: no.
+
+## TASK-0097 authorization ticket to ComputeAuthorization bridge
+
+- Status: completed after focused validation
+- Operator: assistant
+- Readiness note: fast-start context reported a clean HEAD and no active half-finished work. The selected mainline slice was to close the local DTO gap between issued authorization tickets and the `ComputeAuthorization` object consumed by no-op runner and VASP materialization preflight paths.
+- Summary: Core authorization now exposes `build_compute_authorization_from_ticket`, a pure helper that maps an issued authorization ticket into `ComputeAuthorization` while preserving ticket ID, command scope, runner profiles, bounded resource limits, expiry, and stop conditions.
+- Scope boundary: no real compute, remote command, authorization-store write, TaskCenter mutation, runner handle, remote submit receipt, filesystem input write, run-directory creation, final input approval, artifact/provenance store write, claim release, scientific conclusion, final success, or capability promotion.
+- Validation: RED first failed on missing `build_compute_authorization_from_ticket` import. The focused bridge test passed, affected core authorization/no-op runner tests passed with 10 tests, and touched-file Ruff passed.
+- Process delta: slow point: focused core test selectors had long startup/flush latency; repeated work: authorization boundary wording repeats across runner/preflight slices; reusable automation: current focused test wrapper is sufficient; proposed rule/script change: no; apply now: no.

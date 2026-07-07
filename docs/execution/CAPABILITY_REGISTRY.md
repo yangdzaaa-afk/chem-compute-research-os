@@ -744,28 +744,28 @@ Promotion is stricter than task completion.
 - status: `experimental`
 - promotion_level: `candidate`
 - validation_level: `unit`
-- provides: fixture-level `ApprovalRequestModel`, `ApprovalDecisionModel`, `AuthorizationTicketModel`, side-effect and approval enums, create/request models, and pure builder functions for local authorization ticket chain construction
+- provides: fixture-level `ApprovalRequestModel`, `ApprovalDecisionModel`, `AuthorizationTicketModel`, side-effect and approval enums, create/request models, pure builder functions for local authorization ticket chain construction, and a pure bridge from issued tickets to `ComputeAuthorization`
 - requires: no upstream capability for local model construction
 - consumes: local approval request, approval decision, and authorization ticket fixture data only
-- downstream_consumers: future TaskCenter admission, execution package gates, runner command matching, artifact/provenance receipt slices, repair reentry, API/Web projections
-- contracts: `ApprovalRequestModel`, `ApprovalDecisionModel`, `AuthorizationTicketModel`, `ApprovalRequestCreate`, `ApprovalDecisionCreate`, `AuthorizationTicketIssueRequest`, `SideEffectLevel`, `ApprovalState`, `build_approval_request`, `record_approval_decision`, `issue_authorization_ticket_from_decision`, `validate_side_effect_level`
+- downstream_consumers: TaskCenter admission/readiness refs, local no-op runner admission previews, VASP materialization preflight authorization previews, execution package gates, runner command matching, artifact/provenance receipt slices, repair reentry, API/Web projections
+- contracts: `ApprovalRequestModel`, `ApprovalDecisionModel`, `AuthorizationTicketModel`, `ApprovalRequestCreate`, `ApprovalDecisionCreate`, `AuthorizationTicketIssueRequest`, `SideEffectLevel`, `ApprovalState`, `build_approval_request`, `record_approval_decision`, `issue_authorization_ticket_from_decision`, `build_compute_authorization_from_ticket`, `validate_side_effect_level`
 - fixtures: `fixtures/core/authorization_ticket_minimal.json`
-- evidence_refs: task row `TASK-CORE-002`
+- evidence_refs: task rows `TASK-CORE-002`, `TASK-0097`, `TEST-0350`, `TEST-0501`, `INIT-0076`, `INIT-0141`
 - mock_dependencies:
   - none
 - dry_run_dependencies:
   - fixture-only local model construction
 - real_dependencies:
-  - persistent authorization store, TaskCenter admission, runner command matching, execution state transitions, artifact/provenance persistence, and event publication remain missing
+  - persistent authorization store, TaskCenter admission mutation, execution state transitions, artifact/provenance persistence, and event publication remain missing
 - known_limitations:
-  - models are local authorization ticket seeds only and do not create an approval workflow, authorization store, TaskCenter service, executable TaskGraph, runner handle, remote submit receipt, final input, accepted claim, scientific conclusion, or capability promotion
-  - command allowlists are required for P4+ ticket objects but are not yet matched against a runner or execution package
+  - models and the ticket-to-compute-authorization bridge are local DTO helpers only and do not create an approval workflow, authorization store, TaskCenter service, executable TaskGraph, runner handle, remote submit receipt, final input, accepted claim, scientific conclusion, or capability promotion
+  - command allowlists are required for P4+ ticket objects and can be carried into `ComputeAuthorization`, but persistent runner enforcement and execution state ownership remain future work
 - promotion_policy:
   - usable as a fixture-level upstream for TaskCenter/runner-admission/artifact-provenance scaffolding only
   - blocked from internal or production promotion until persistent authorization ownership, state-center integration, runner enforcement, provenance, and integration validation exist
 - rollback_policy:
   - remove `chem_compute_core.authorization` exports, fixture, tests, and registry rows
-- last_verified: `2026-06-24`
+- last_verified: `2026-07-07`
 
 ### capability.core.artifact_provenance_receipt
 

@@ -11,9 +11,11 @@ from chem_compute_core.authorization import (
     AuthorizationTicketIssueRequest,
     SideEffectLevel,
     build_approval_request,
+    build_compute_authorization_from_ticket,
     issue_authorization_ticket_from_decision,
     record_approval_decision,
 )
+from chem_compute_core.contracts import ComputeAuthorization
 from pydantic import ValidationError
 
 FIXTURE_PATH = (
@@ -103,6 +105,51 @@ def test_p4_or_higher_ticket_requires_allowed_commands() -> None:
                 | {"side_effect_level": "P4", "allowed_commands": []}
             )
         )
+
+
+def test_authorization_ticket_builds_compute_authorization() -> None:
+    payload = _fixture()
+    ticket = issue_authorization_ticket_from_decision(
+        AuthorizationTicketIssueRequest(
+            **(
+                payload["authorization_ticket"]
+                | {
+                    "side_effect_level": "P4",
+                    "runner_profile_refs": ["local.noop"],
+                    "allowed_commands": ["vasp.input.materialize"],
+                    "resource_limits": {
+                        "plugins": ["vasp.default"],
+                        "max_walltime_minutes": 7,
+                        "max_nodes": 1,
+                        "max_cpus": 8,
+                        "max_gpus": 0,
+                        "max_storage_gb": 2.5,
+                    },
+                }
+            )
+        )
+    )
+
+    authorization = build_compute_authorization_from_ticket(
+        ticket,
+        operator="assistant.fixture",
+        purpose="Bridge authorization ticket into local no-op execution preview.",
+    )
+
+    assert isinstance(authorization, ComputeAuthorization)
+    assert authorization.authorization_id == ticket.authorization_ticket_id
+    assert authorization.operator == "assistant.fixture"
+    assert authorization.allowed_plugins == ["vasp.default"]
+    assert authorization.allowed_runner_profiles == ["local.noop"]
+    assert authorization.allowed_commands == ["vasp.input.materialize"]
+    assert authorization.max_walltime_minutes == 7
+    assert authorization.max_nodes == 1
+    assert authorization.max_cpus == 8
+    assert authorization.max_gpus == 0
+    assert authorization.max_storage_gb == 2.5
+    assert authorization.expires_at == ticket.expires_at
+    assert authorization.stop_conditions == ticket.stop_conditions
+    assert "run_handle" not in authorization.model_dump()
 
 
 def test_authorization_ticket_requires_expiration() -> None:

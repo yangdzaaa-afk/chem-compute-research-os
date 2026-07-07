@@ -194,6 +194,7 @@ Capability maturity and downstream usability are tracked in `docs/execution/CAPA
 | TASK-0094 | Bind VASP final input materialization preflight into campaign dry-run observability | assistant | completed | VASP-mainline | campaign, vasp, input-preview, materialization-preflight, local-evidence, cli, evidence-boundary | no real compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0137`; campaign dry-run now derives a no-write VASP final input materialization preflight from a resolved VASP preview plus materialization `ComputeAuthorization`, exposes it on receipt/evidence/local-evidence/CLI payloads, and continues to expose the nested materialization authorization preview while preserving no final input approval, no POTCAR selection/content rendering, no filesystem materialization, no run directory creation, no runner dispatch, no store write, no real compute, no scientific acceptance, and no capability promotion. |
 | TASK-0095 | Gate VASP final input preflight against runner admission in campaign dry-run | assistant | completed | VASP-mainline | campaign, vasp, runner-admission, materialization-preflight, local-evidence, cli, evidence-boundary | no real compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0139`; campaign dry-run now emits an evidence-visible gate comparing the VASP final-input/materialization preflight task with the local no-op runner admission task, exposes it in evidence/local-evidence/CLI payloads, and blocks mismatches while preserving no final input approval, no file writes, no run directory creation, no runner dispatch, no store write, no real compute, no scientific acceptance, and no capability promotion. |
 | TASK-0096 | Align readiness-gated VASP preview task ref with TaskGraph node | assistant | completed | VASP-mainline | campaign, vasp, taskcenter-readiness, taskgraph, runner-admission, materialization-preflight, evidence-boundary | no real compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0140`; readiness-gated VASP preview compilation now uses the validated domain TaskGraph node ID as the preview/preflight task ref, so the campaign dry-run preflight-to-runner admission gate can pass for aligned TaskGraph tasks and still preserves no final input approval, no file writes, no run directory creation, no runner dispatch, no store write, no real compute, no scientific acceptance, and no capability promotion. |
+| TASK-0097 | Build ComputeAuthorization from authorization ticket | assistant | completed | core-authorization | core, authorization, runner-admission, taskcenter-readiness, execution-boundary | no real compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0141`; core authorization now exposes a pure bridge from an issued authorization ticket to `ComputeAuthorization`, preserving command scope, runner profiles, resource limits, expiry, and stop conditions so readiness/admission slices can reuse ticket objects before no-op execution previews without creating stores, runners, remote submission, real compute, claim release, or capability promotion. |
 | TASK-C2-001 | Implement ResearchQuestion intake gate | assistant | completed | C2 | research-decision, campaign, workflow-planning | no | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, EXTERNAL_DEPENDENCY_REGISTRY | Completed in `INIT-0068`; campaign now exposes `ResearchQuestionModel` and `build_research_question_from_mission`, with fixture coverage for adsorption, diffusion, thermochemistry, defect stability, ML screening, and ambiguity blocking before any executable TaskGraph or final domain input. |
 | TASK-LIT-001 | Add fixture-level source route and quality gate | assistant | completed | C2 | literature, source-governance, evidence-boundary | no live provider | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER | Completed in `INIT-0069`; lit now exposes `SourceRoutePackage`, `SourceQualityGate`, `build_source_route_package`, and `evaluate_source_quality_gate` so background-only sources are rejected as parameter evidence before C2 context packaging. |
 | TASK-C2-002 | Implement ResearchContextPackage source/tool evidence gate | assistant | completed | C2 | research-decision, literature, legacy-reuse, tool-audit | no live provider by default; live metadata smoke only when task authorizes it | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER | Completed in `INIT-0070`; campaign now exposes `SourceNeedSet`, `ResearchContextPackageModel`, `infer_source_needs_for_research_question`, and `build_research_context_package`, separating background/method/parameter evidence and blocking method/parameter gaps before candidate workflows. |
@@ -4257,6 +4258,61 @@ Verification:
 Risk gate:
 
 - Stop if the slice adds a dependency, creates or mutates TaskCenter admission, changes direct non-readiness bridge semantics, selects or renders POTCAR, treats task-ref alignment as final VASP input approval or dispatch approval, writes files, creates run directories, performs SSH/SLURM or external compute, dispatches runners, mutates persistent state/stores, releases claims, creates scientific conclusions, or promotes capability/final success.
+
+### TASK-0097 Build ComputeAuthorization from authorization ticket
+
+- `AGENTS.md`
+- `packages/chem_compute_core/AGENTS.md`
+- `docs/04_PACKAGE_BOUNDARIES.md`
+- `docs/12_VALIDATION_AND_GATE_CONTRACT.md`
+- `docs/14_REAL_COMPUTE_AUTHORIZATION.md`
+- `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+- `docs/execution/TASK_REGISTRY.md`
+- `docs/execution/CAPABILITY_REGISTRY.md`
+- `docs/execution/COMPONENT_REGISTRY.md`
+- `docs/execution/INTERFACE_REGISTRY.md`
+- `docs/execution/OSS_REUSE_LEDGER.md`
+- `packages/chem_compute_core/src/chem_compute_core/authorization.py`
+- `packages/chem_compute_core/src/chem_compute_core/__init__.py`
+- `packages/chem_compute_core/tests/test_authorization_ticket.py`
+
+Implementation Evidence Check:
+
+- capability_id: `capability.core.authorization_ticket`, `capability.runner.local_noop_authorized_run`
+- repo_task_id: `TASK-0097`
+- evidence_base: current HEAD before edits `f4100ccbbfddb101d0b15bdabbb11496fdf3249d`, clean fast-start context, current task/capability registry targeted lookups, internal reuse checks for `AuthorizationTicketModel`, `AuthorizationTicketIssueRequest`, `ComputeAuthorization`, and no-op runner authorization consumers.
+- target_files_allowed: `packages/chem_compute_core/src/chem_compute_core/authorization.py`, `packages/chem_compute_core/src/chem_compute_core/__init__.py`
+- test_files_allowed: `packages/chem_compute_core/tests/test_authorization_ticket.py`
+- dependency_change_allowed: false
+- capability_promotion_allowed: false
+- local_result_qualification_boundary: pure local DTO bridge only; no approval workflow, authorization store, TaskCenter mutation, runner handle, remote submit, final input, accepted claim, or scientific conclusion.
+
+Task readiness note:
+
+- task_execution_status: `completed`
+- dependency_gate: pass for internal reuse of existing authorization ticket models and core `ComputeAuthorization`; fail for policy engines, persistent authorization stores, TaskCenter services, real runner adapters, remote schedulers, artifact/provenance stores, real compute, or dependency adoption.
+- closure_gate: before = ticket issuance and no-op/preflight execution authorization were separate DTO paths that required hand-built `ComputeAuthorization`; after = core exposes a pure bridge that turns an issued ticket into `ComputeAuthorization` while preserving ticket command scope, runner profiles, resource limits, expiry, and stop conditions.
+- mock_debt_gate: fixture/local DTO debt remains; this task cannot retire persistent approval ownership, authorization storage, TaskCenter state integration, production runner dispatch, artifact-store, evidence-ledger, accepted-claim, or scientific validation debt.
+- mainline_eligibility: eligible because it shortens the ResearchDecisionPackage -> TaskGraph -> TaskCenter readiness -> authorization ticket -> no-op runner/preflight authorization path.
+- allowed_action_mode: `implementation_allowed`
+- capability_promotion_target: no promotion; update only pure authorization-ticket-to-compute-authorization bridge.
+
+Completion standard:
+
+- Core exposes a pure function that accepts an issued authorization ticket and returns a `ComputeAuthorization`.
+- The bridge preserves ticket ID, expiry, allowed commands, runner profile refs, stop conditions, and bounded resource limits.
+- The path does not create approval decisions, persist authorization state, issue runner handles, submit remote work, write stores, release claims, or promote capability.
+
+Verification:
+
+- RED focused test first failed because `build_compute_authorization_from_ticket` was not exported by `chem_compute_core.authorization`.
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages\chem_compute_core\tests\test_authorization_ticket.py::test_authorization_ticket_builds_compute_authorization -q`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages\chem_compute_core\tests\test_authorization_ticket.py packages\chem_compute_core\tests\test_noop_runner.py -q`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m ruff check packages\chem_compute_core\src\chem_compute_core\authorization.py packages\chem_compute_core\src\chem_compute_core\__init__.py packages\chem_compute_core\tests\test_authorization_ticket.py`
+
+Risk gate:
+
+- Stop if the slice adds a dependency, broadens command scope beyond the ticket, fabricates plugin or runner authority, creates persistent authorization state, creates or mutates TaskCenter admission, dispatches runners, performs SSH/SLURM or external compute, mutates persistent state/stores, releases claims, creates scientific conclusions, or promotes capability/final success.
 ### TASK-0057 Adopt production-first execution defaults
 
 - `AGENTS.md`

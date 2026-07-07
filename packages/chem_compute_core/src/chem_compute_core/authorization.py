@@ -6,6 +6,8 @@ from typing import Any
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
+from chem_compute_core.contracts import ComputeAuthorization
+
 
 class SideEffectLevel(StrEnum):
     P0 = "P0"
@@ -111,3 +113,27 @@ def issue_authorization_ticket_from_decision(
     request: AuthorizationTicketIssueRequest,
 ) -> AuthorizationTicketModel:
     return AuthorizationTicketModel(**request.model_dump())
+
+
+def build_compute_authorization_from_ticket(
+    ticket: AuthorizationTicketModel,
+    *,
+    operator: str,
+    purpose: str,
+) -> ComputeAuthorization:
+    limits = ticket.resource_limits
+    return ComputeAuthorization(
+        authorization_id=ticket.authorization_ticket_id,
+        operator=operator,
+        purpose=purpose,
+        allowed_plugins=list(limits.get("plugins", [])),
+        allowed_runner_profiles=list(ticket.runner_profile_refs),
+        max_walltime_minutes=int(limits.get("max_walltime_minutes", 0)),
+        expires_at=ticket.expires_at,
+        allowed_commands=list(ticket.allowed_commands),
+        max_nodes=int(limits.get("max_nodes", 0)),
+        max_cpus=int(limits.get("max_cpus", 0)),
+        max_gpus=int(limits.get("max_gpus", 0)),
+        max_storage_gb=float(limits.get("max_storage_gb", 0.0)),
+        stop_conditions=list(ticket.stop_conditions),
+    )
