@@ -1,5 +1,17 @@
 # Task Log
 
+## PROCESS-20260707-CLOSEOUT-TOOLS execution tooling hardening
+
+- Status: completed as process-only workflow hardening
+- Operator: assistant
+- Readiness note: user requested four workflow optimizations after the focused pytest runner landed: ledger fragment generator, closeout aggregation, code graph metadata-lag noise reduction, and CRLF/LF warning noise reduction. This is process/tooling work only; it does not open a product capability task, change capability maturity, or alter scientific behavior.
+- Summary: Replaced the placeholder ledger helper with a review-only fragment generator for `TASK_LOG`, `PR_LEDGER`, and `TEST_EVIDENCE`; added a read-only closeout aggregation command that runs git status, diff whitespace checks, repository contracts, and startup context; classified CRLF/LF line-ending warnings separately from real whitespace failures; and summarized the common code-graph metadata-lag case as non-blocking when incremental graph content checks found no indexed-file changes.
+- Selected reuse path: extended existing `tools\update_execution_ledger.py`, reused `tools\start_task_context.py`, `tools\verify_repo_contracts.py`, the focused pytest runner, Python `argparse`/`subprocess` official behavior, and Git `diff --check` semantics; no new dependency, product runtime import, MCP wrapper change, remote command, or design document was added.
+- Scope boundary: no product behavior, scientific default, public runtime contract, compute authorization, VASP final-input approval, filesystem materialization, run-directory creation, POTCAR rendering, runner dispatch, remote command, scheduler action, artifact/provenance/evidence store write, claim release, capability promotion, file deletion, or cleanup mutation.
+- Validation: RED first failed because `build_ledger_fragments` and `tools\closeout_check.py` did not exist; focused execution-tooling tests then passed with 4 tests; affected core tooling tests passed with 28 tests through `tools\run_focused_tests.py`; the ledger generator smoke emitted draft snippets without editing files; closeout JSON smoke passed and produced a non-blocking code-graph metadata-lag summary; Ruff, repository contracts, and `git diff --check` passed. Details are recorded in `TEST-0481` through `TEST-0483`.
+- Cleanup status: no deletion performed; no run directory created; no remote or cluster task submitted; existing `work\pytest-target` was reused for pytest only and no cleanup was required.
+- Process delta: slow point: closeout still required manually stitching git status, diff warnings, repository contracts, startup context, code graph interpretation, and ledger rows; repeated work: ledger rows, code graph metadata lag, and CRLF/LF warnings were repeatedly re-explained by hand; reusable automation: `tools\update_execution_ledger.py` now emits reviewable fragments and `tools\closeout_check.py` summarizes closeout state; proposed rule/script change: use these tools for process closeout before manual ledger edits, while keeping human review responsible for claims; apply now: yes.
+
 ## PROCESS-20260707 focused pytest runner hardening
 
 - Status: completed as process-only workflow hardening
