@@ -260,6 +260,12 @@ def build_campaign_dry_run_cli_payload(
                 "vasp_materialization_authorization_preview"
             ]
         )
+    if receipt.vasp_final_input_materialization_preflight is not None:
+        payload["vasp_final_input_materialization_preflight"] = dict(
+            receipt.evidence_record.metadata[
+                "vasp_final_input_materialization_preflight"
+            ]
+        )
     return payload
 
 
@@ -479,6 +485,7 @@ def _local_evidence_package_payload(packet: Any) -> dict[str, object]:
     for key in (
         "vasp_input_bundle_preview",
         "vasp_materialization_authorization_preview",
+        "vasp_final_input_materialization_preflight",
     ):
         if key in packet.context_metadata:
             context_metadata[key] = packet.context_metadata[key]

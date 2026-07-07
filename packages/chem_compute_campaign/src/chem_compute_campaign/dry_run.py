@@ -37,9 +37,8 @@ from chem_compute_core.noop_runner import (
 from chem_compute_core.plugin import PluginRegistry
 from chem_compute_vasp.fixture_replay import replay_oszicar_fixture
 from chem_compute_vasp.input_compile import (
+    build_vasp_final_input_materialization_preflight,
     build_vasp_preview_materialized_input_bundle,
-    evaluate_vasp_input_materialization_readiness,
-    preview_vasp_input_materialization_authorization,
 )
 
 from chem_compute_campaign.vasp_preview_bridge import (
@@ -84,6 +83,7 @@ class CampaignDryRunReceipt:
     vasp_input_preview: Any | None = None
     vasp_input_bundle_preview: MaterializedInputBundle | None = None
     vasp_materialization_authorization_preview: Any | None = None
+    vasp_final_input_materialization_preflight: Any | None = None
 
 
 def orchestrate_campaign_dry_run(
@@ -105,14 +105,28 @@ def orchestrate_campaign_dry_run(
         raise ValueError(f"campaign dry-run validation blocked: {validation_gate.message}")
 
     task_center_readiness, vasp_input_preview = _resolve_vasp_preview_binding(spec)
-    vasp_input_bundle_preview = _build_vasp_input_bundle_preview(
-        vasp_input_preview,
-        workdir,
+    vasp_final_input_materialization_preflight = (
+        _resolve_vasp_final_input_materialization_preflight(
+            spec,
+            vasp_input_preview,
+            workdir,
+        )
     )
-    vasp_materialization_authorization_preview = _resolve_vasp_materialization_authorization_preview(
-        spec,
-        vasp_input_bundle_preview,
-    )
+    if vasp_final_input_materialization_preflight is None:
+        vasp_input_bundle_preview = _build_vasp_input_bundle_preview(
+            vasp_input_preview,
+            workdir,
+        )
+        vasp_materialization_authorization_preview = (
+            spec.vasp_materialization_authorization_preview
+        )
+    else:
+        vasp_input_bundle_preview = (
+            vasp_final_input_materialization_preflight.input_bundle_preview
+        )
+        vasp_materialization_authorization_preview = (
+            vasp_final_input_materialization_preflight.materialization_authorization_preview
+        )
     input_bundle = engine.render_inputs(spec.task, workdir)
     run_receipt = execute_authorized_no_op_run(
         bundle=input_bundle,
@@ -133,6 +147,9 @@ def orchestrate_campaign_dry_run(
         vasp_materialization_authorization_preview=(
             vasp_materialization_authorization_preview
         ),
+        vasp_final_input_materialization_preflight=(
+            vasp_final_input_materialization_preflight
+        ),
     )
     local_evidence_package = _build_local_evidence_package(
         spec,
@@ -143,6 +160,9 @@ def orchestrate_campaign_dry_run(
         vasp_input_bundle_preview=vasp_input_bundle_preview,
         vasp_materialization_authorization_preview=(
             vasp_materialization_authorization_preview
+        ),
+        vasp_final_input_materialization_preflight=(
+            vasp_final_input_materialization_preflight
         ),
     )
     claim_release_policy = _build_claim_release_policy()
@@ -166,6 +186,9 @@ def orchestrate_campaign_dry_run(
         vasp_materialization_authorization_preview=(
             vasp_materialization_authorization_preview
         ),
+        vasp_final_input_materialization_preflight=(
+            vasp_final_input_materialization_preflight
+        ),
     )
 
 
@@ -178,6 +201,7 @@ def _build_local_evidence_package(
     vasp_input_preview: Any | None = None,
     vasp_input_bundle_preview: MaterializedInputBundle | None = None,
     vasp_materialization_authorization_preview: Any | None = None,
+    vasp_final_input_materialization_preflight: Any | None = None,
 ) -> DryRunEvidencePacket:
     context_refs = [
         DomainRef(
@@ -252,6 +276,22 @@ def _build_local_evidence_package(
             )
         context_metadata["vasp_materialization_authorization_preview"] = (
             materialization_metadata
+        )
+
+    if vasp_final_input_materialization_preflight is not None:
+        preflight_metadata = _vasp_final_input_materialization_preflight_metadata(
+            vasp_final_input_materialization_preflight
+        )
+        preflight_ref = preflight_metadata.get("preflight_id")
+        if preflight_ref is not None:
+            context_refs.append(
+                DomainRef(
+                    ref_id=str(preflight_ref),
+                    ref_type="vasp_final_input_materialization_preflight",
+                )
+            )
+        context_metadata["vasp_final_input_materialization_preflight"] = (
+            preflight_metadata
         )
 
     if parser_replay is not None:
@@ -338,6 +378,7 @@ def _build_evidence_record(
     vasp_input_preview: Any | None = None,
     vasp_input_bundle_preview: MaterializedInputBundle | None = None,
     vasp_materialization_authorization_preview: Any | None = None,
+    vasp_final_input_materialization_preflight: Any | None = None,
 ) -> EvidenceRecord:
     gate_refs = [
         DomainRef(ref_id=validation_gate.gate_id, ref_type="gate_result"),
@@ -377,6 +418,12 @@ def _build_evidence_record(
         metadata["vasp_materialization_authorization_preview"] = (
             _vasp_materialization_authorization_preview_metadata(
                 vasp_materialization_authorization_preview
+            )
+        )
+    if vasp_final_input_materialization_preflight is not None:
+        metadata["vasp_final_input_materialization_preflight"] = (
+            _vasp_final_input_materialization_preflight_metadata(
+                vasp_final_input_materialization_preflight
             )
         )
     if parser_replay is not None:
@@ -452,28 +499,27 @@ def _build_vasp_input_bundle_preview(
     )
 
 
-def _resolve_vasp_materialization_authorization_preview(
+def _resolve_vasp_final_input_materialization_preflight(
     spec: CampaignDryRunSpec,
-    vasp_input_bundle_preview: MaterializedInputBundle | None,
+    vasp_input_preview: Any | None,
+    workdir: Path,
 ) -> Any | None:
     if spec.vasp_materialization_authorization is None:
-        return spec.vasp_materialization_authorization_preview
+        return None
     if spec.vasp_materialization_authorization_preview is not None:
         raise ValueError(
             "vasp_materialization_authorization_preview must not be supplied "
             "with vasp_materialization_authorization"
         )
-    if vasp_input_bundle_preview is None:
+    if vasp_input_preview is None:
         raise ValueError(
             "vasp_input_preview or vasp_preview_readiness_gate is required "
             "with vasp_materialization_authorization"
         )
 
-    readiness = evaluate_vasp_input_materialization_readiness(
-        vasp_input_bundle_preview
-    )
-    return preview_vasp_input_materialization_authorization(
-        readiness,
+    return build_vasp_final_input_materialization_preflight(
+        vasp_input_preview,
+        workdir / "vasp_input_preview_bundle",
         spec.vasp_materialization_authorization,
     )
 
@@ -558,6 +604,42 @@ _VASP_MATERIALIZATION_AUTHORIZATION_METADATA_KEYS = (
 )
 
 _VASP_MATERIALIZATION_AUTHORIZATION_GATE_KEYS = (
+    "final_input_gate",
+    "potcar_policy_gate",
+    "filesystem_authorization_gate",
+)
+
+_VASP_FINAL_INPUT_PREFLIGHT_METADATA_KEYS = (
+    "preflight_id",
+    "task_id",
+    "preview_receipt_id",
+    "research_decision_package_ref",
+    "task_graph_ref",
+    "method_decision_ref",
+    "modeling_decision_ref",
+    "parameter_decision_set_refs",
+    "authorization_ticket_ref",
+    "workdir",
+    "required_inputs",
+    "blockers",
+    "next_actions",
+    "filesystem_authorized",
+    "final_input_compiler_permitted",
+    "materialization_permitted",
+    "filesystem_materialized",
+    "writes_files",
+    "creates_run_directory",
+    "final_input_approved",
+    "potcar_content_rendered",
+    "runner_dispatch_permitted",
+    "qualification_ceiling",
+    "side_effect_level",
+    "evidence_level",
+    "forbidden_outputs",
+    "forbidden_side_effects",
+)
+
+_VASP_FINAL_INPUT_PREFLIGHT_GATE_KEYS = (
     "final_input_gate",
     "potcar_policy_gate",
     "filesystem_authorization_gate",
@@ -668,6 +750,44 @@ def _vasp_materialization_authorization_preview_metadata(
         for input_file in raw_payload.get("file_manifest", [])
     ]
     for gate_key in _VASP_MATERIALIZATION_AUTHORIZATION_GATE_KEYS:
+        if gate_key in raw_payload:
+            metadata[gate_key] = _gate_metadata(raw_payload[gate_key])
+    return metadata
+
+
+def _vasp_final_input_materialization_preflight_metadata(
+    preflight: Any,
+) -> dict[str, object]:
+    if hasattr(preflight, "model_dump"):
+        raw_payload = preflight.model_dump(mode="json")
+    elif isinstance(preflight, dict):
+        raw_payload = dict(preflight)
+    else:
+        raw_payload = {
+            key: getattr(preflight, key)
+            for key in (
+                _VASP_FINAL_INPUT_PREFLIGHT_METADATA_KEYS
+                + _VASP_FINAL_INPUT_PREFLIGHT_GATE_KEYS
+                + ("file_manifest", "materialization_authorization_preview")
+            )
+            if hasattr(preflight, key)
+        }
+    metadata = {
+        key: raw_payload[key]
+        for key in _VASP_FINAL_INPUT_PREFLIGHT_METADATA_KEYS
+        if key in raw_payload
+    }
+    metadata["file_manifest"] = [
+        _vasp_input_role_metadata(input_file)
+        for input_file in raw_payload.get("file_manifest", [])
+    ]
+    if "materialization_authorization_preview" in raw_payload:
+        metadata["materialization_authorization_preview"] = (
+            _vasp_materialization_authorization_preview_metadata(
+                raw_payload["materialization_authorization_preview"]
+            )
+        )
+    for gate_key in _VASP_FINAL_INPUT_PREFLIGHT_GATE_KEYS:
         if gate_key in raw_payload:
             metadata[gate_key] = _gate_metadata(raw_payload[gate_key])
     return metadata

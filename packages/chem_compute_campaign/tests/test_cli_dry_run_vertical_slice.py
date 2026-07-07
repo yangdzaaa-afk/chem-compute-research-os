@@ -1174,6 +1174,70 @@ def test_campaign_cli_payload_derives_vasp_materialization_authorization_preview
     assert list(tmp_path.iterdir()) == []
 
 
+def test_campaign_cli_payload_derives_vasp_final_input_materialization_preflight(
+    tmp_path,
+) -> None:
+    preview = _vasp_input_preview()
+    authorization = _vasp_materialization_authorization()
+
+    payload = build_campaign_dry_run_cli_payload(
+        campaign_id="campaign.helper.vasp.final.preflight.derived",
+        hypothesis_id="hypothesis.helper.vasp.final.preflight.derived",
+        hypothesis_text=(
+            "VASP final input materialization preflight should be derived in "
+            "the CLI dry-run path."
+        ),
+        claim_text="Derived VASP final input preflight remains preview-only.",
+        literature_query="dry run oxide catalysis",
+        task_id="task.helper.vasp.final.preflight.derived",
+        workdir=tmp_path,
+        vasp_input_preview=preview,
+        vasp_materialization_authorization=authorization,
+    )
+
+    metadata = payload["vasp_final_input_materialization_preflight"]
+    assert metadata["preflight_id"] == (
+        "vasp-final-input-materialization-preflight."
+        "vasp-input-preview.adsorption.fixture"
+    )
+    assert metadata["preview_receipt_id"] == preview.preview_receipt_id
+    assert metadata["task_id"] == "vasp-input-preview.adsorption.fixture"
+    assert metadata["authorization_ticket_ref"] == preview.authorization_ticket_ref
+    assert metadata["final_input_compiler_permitted"] is False
+    assert metadata["materialization_permitted"] is False
+    assert metadata["filesystem_materialized"] is False
+    assert metadata["writes_files"] is False
+    assert metadata["creates_run_directory"] is False
+    assert metadata["final_input_approved"] is False
+    assert metadata["potcar_content_rendered"] is False
+    assert metadata["runner_dispatch_permitted"] is False
+    assert metadata["final_input_gate"]["status"] == "blocked"
+    assert metadata["potcar_policy_gate"]["status"] == "blocked"
+    assert metadata["filesystem_authorization_gate"]["status"] == "pass"
+    assert metadata["file_manifest"][3]["relative_path"] == "POTCAR"
+    assert metadata["file_manifest"][3]["write_mode"] == "selection_required"
+    assert (
+        metadata["materialization_authorization_preview"]
+        == payload["vasp_materialization_authorization_preview"]
+    )
+    assert (
+        payload["evidence"]["metadata"][
+            "vasp_final_input_materialization_preflight"
+        ]
+        == metadata
+    )
+    assert (
+        payload["local_evidence_package"]["context_metadata"][
+            "vasp_final_input_materialization_preflight"
+        ]
+        == metadata
+    )
+    assert "run_directory" not in metadata
+    assert "run_handle" not in metadata
+    assert payload["safety"]["external_compute"] is False
+    assert list(tmp_path.iterdir()) == []
+
+
 def test_campaign_cli_payload_from_spec_wires_end_to_end_receipt(tmp_path) -> None:
     repo_root = Path(__file__).resolve().parents[3]
     spec_file = repo_root / "examples" / "campaign_specs" / "dry_run_plan_alpha.json"

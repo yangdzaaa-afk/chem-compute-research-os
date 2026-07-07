@@ -600,6 +600,98 @@ def test_campaign_dry_run_derives_vasp_materialization_authorization_preview(
     assert list(tmp_path.iterdir()) == []
 
 
+def test_campaign_dry_run_derives_vasp_final_input_materialization_preflight(
+    tmp_path,
+) -> None:
+    engine = RecordingEngine()
+    registry = PluginRegistry()
+    registry.register(engine)
+    runner = NoOpRunner(profile_id="local.noop", plugin_id="campaign.fake")
+    task = CalculationTask(
+        task_id="task.campaign.vasp.final.preflight.derived.fake",
+        engine_family=EngineFamily.OTHER,
+        method_profile_id="fake.method.v1",
+        campaign_id="campaign.vasp.final.preflight.derived",
+        requested_properties=["energy"],
+    )
+    preview = _vasp_input_preview()
+    materialization_authorization = _vasp_materialization_authorization()
+
+    receipt = orchestrate_campaign_dry_run(
+        CampaignDryRunSpec(
+            campaign_id="campaign.vasp.final.preflight.derived",
+            hypothesis_id="hypothesis.vasp.final.preflight.derived",
+            hypothesis_text=(
+                "VASP final input materialization preflight should be derived "
+                "inside campaign dry-run."
+            ),
+            task=task,
+            engine_id="campaign.fake",
+            claim_text="Derived VASP preflight remains preview-only.",
+            vasp_input_preview=preview,
+            vasp_materialization_authorization=materialization_authorization,
+        ),
+        plugin_registry=registry,
+        runner=runner,
+        authorization=_authorization(),
+        workdir=tmp_path,
+    )
+
+    preflight = receipt.vasp_final_input_materialization_preflight
+    assert preflight is not None
+    assert preflight.preflight_id == (
+        "vasp-final-input-materialization-preflight."
+        "vasp-input-preview.adsorption.fixture"
+    )
+    assert preflight.preview_receipt_id == preview.preview_receipt_id
+    assert preflight.task_id == "vasp-input-preview.adsorption.fixture"
+    assert preflight.input_bundle_preview == receipt.vasp_input_bundle_preview
+    assert (
+        preflight.materialization_authorization_preview
+        == receipt.vasp_materialization_authorization_preview
+    )
+    assert preflight.filesystem_authorized is True
+    assert preflight.final_input_compiler_permitted is False
+    assert preflight.materialization_permitted is False
+    assert preflight.writes_files is False
+    assert preflight.creates_run_directory is False
+    assert preflight.final_input_gate.status == GateStatus.BLOCKED
+    assert preflight.potcar_policy_gate.status == GateStatus.BLOCKED
+    metadata = receipt.evidence_record.metadata[
+        "vasp_final_input_materialization_preflight"
+    ]
+    assert metadata["preflight_id"] == preflight.preflight_id
+    assert metadata["preview_receipt_id"] == preview.preview_receipt_id
+    assert metadata["authorization_ticket_ref"] == preview.authorization_ticket_ref
+    assert metadata["final_input_compiler_permitted"] is False
+    assert metadata["materialization_permitted"] is False
+    assert metadata["writes_files"] is False
+    assert metadata["creates_run_directory"] is False
+    assert metadata["final_input_gate"]["status"] == "blocked"
+    assert metadata["potcar_policy_gate"]["status"] == "blocked"
+    assert metadata["filesystem_authorization_gate"]["status"] == "pass"
+    assert metadata["file_manifest"][3]["relative_path"] == "POTCAR"
+    assert metadata["file_manifest"][3]["write_mode"] == "selection_required"
+    assert (
+        metadata["materialization_authorization_preview"]
+        == receipt.evidence_record.metadata[
+            "vasp_materialization_authorization_preview"
+        ]
+    )
+    assert (
+        receipt.local_evidence_package.context_metadata[
+            "vasp_final_input_materialization_preflight"
+        ]
+        == metadata
+    )
+    assert {
+        ref.ref_type for ref in receipt.local_evidence_package.context_refs
+    } >= {"vasp_final_input_materialization_preflight"}
+    assert "run_directory" not in metadata
+    assert "run_handle" not in metadata
+    assert list(tmp_path.iterdir()) == []
+
+
 def test_campaign_dry_run_rejects_ambiguous_vasp_materialization_authorization(
     tmp_path,
 ) -> None:

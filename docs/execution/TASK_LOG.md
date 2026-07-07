@@ -1,5 +1,16 @@
 # Task Log
 
+## TASK-0094 VASP final input materialization preflight campaign observability
+
+- Status: completed after final closeout validation recorded in `TEST-0492`
+- Operator: assistant
+- Readiness note: startup context at HEAD `ac75565` showed a clean repo, current task/capability registries, healthy design index, code graph content check with metadata lag but no indexed-file changes, and fresh Serena state; the mainline gap was that the VASP final-input/materialization preflight package from `TASK-0093` was not yet visible in campaign dry-run receipts, evidence metadata, local evidence context, or CLI payloads.
+- Summary: Bound `build_vasp_final_input_materialization_preflight` into campaign dry-run derivation when `vasp_materialization_authorization` and a resolved VASP preview are supplied. Campaign now carries the resulting `vasp_final_input_materialization_preflight` through the receipt, evidence metadata, local evidence package context, and CLI JSON while continuing to expose the nested `vasp_materialization_authorization_preview` path.
+- Selected reuse path: reused current Chem Compute `build_vasp_final_input_materialization_preflight`, VASP preview/bundle/readiness/authorization-preview contracts, `ComputeAuthorization`, existing campaign dry-run evidence/local-evidence/CLI serializers, focused pytest runner, and previous official VASP/pymatgen/ASE/custodian reference checks; rejected new dependencies, final VASP input rendering, filesystem materialization, POTCAR rendering, and runner dispatch.
+- Scope boundary: no real compute, remote command, filesystem input write, run-directory creation, final input approval, POTCAR selection/content rendering, runner admission/dispatch, artifact/provenance store write, evidence-ledger write from production code, accepted claim, scientific conclusion, final success, or capability promotion.
+- Validation: RED failed as expected because `CampaignDryRunReceipt` and CLI payloads did not expose `vasp_final_input_materialization_preflight`. GREEN focused preflight derivation tests passed, affected campaign dry-run/CLI tests passed with 20 tests, campaign package passed with 63 tests, VASP input-preview tests passed with 16 tests, touched-file Ruff passed, repository contracts verified, `git diff --check` passed with known line-ending warnings only, and TASK-0094 fast-start closeout reported OSS gate pass with no closeout blocker.
+- Cleanup status: no deletion performed; no run directory created; no remote or cluster task submitted; existing `work\pytest-target` was reused for focused pytest only and no cleanup was required.
+- Process delta: slow point: final-input-adjacent slices still require several synchronized registry updates; repeated work: preview -> bundle -> readiness -> authorization -> preflight setup now appears in VASP and campaign tests; reusable automation: the closeout ledger generator helps only with small fragments and still cannot update capability/component/interface/risk rows; proposed rule/script change: consider extending closeout tooling after one more repeated VASP observability slice; apply now: no.
 ## TASK-0093 VASP final input materialization preflight package
 
 - Status: completed after final closeout validation recorded in `TEST-0490`
@@ -14,7 +25,7 @@
 
 ## TASK-0092 VASP materialization authorization derivation in campaign dry-run
 
-- Status: implementation complete pending final closeout validation
+- Status: completed after final closeout validation recorded in `TEST-0492`
 - Operator: assistant
 - Readiness note: startup context at HEAD `f8db431` showed a clean repo, current design index, usable code graph with metadata lag but no indexed-file changes, fresh Serena cache, and `capability.campaign.dry_run_orchestration` one edge behind because callers still had to manually stitch VASP preview -> bundle -> readiness -> materialization authorization preview outside campaign dry-run.
 - Summary: Added optional `vasp_materialization_authorization` input to campaign dry-run and CLI helper. When a VASP preview or readiness-gated preview is present, campaign now reuses the existing VASP no-write preview-bundle, materialization-readiness, and materialization-authorization helpers to derive the bounded authorization preview and expose it through receipt, evidence metadata, local evidence context, and CLI JSON.

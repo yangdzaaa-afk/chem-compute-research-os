@@ -580,7 +580,7 @@ Promotion is stricter than task completion.
 - status: `integration_validated`
 - promotion_level: `candidate`
 - validation_level: `integration`
-- provides: workflow graph preview, engine resolution, dry-run evidence binding, local no-op runner admission preview linkage, local execution evidence package preview, optional TaskCenter readiness evidence metadata binding, optional externally supplied or readiness-gated VASP input preview evidence metadata binding, optional no-write VASP preview-built input-bundle observability, optional externally supplied VASP materialization authorization preview observability, draft claim, parser replay linkage
+- provides: workflow graph preview, engine resolution, dry-run evidence binding, local no-op runner admission preview linkage, local execution evidence package preview, optional TaskCenter readiness evidence metadata binding, optional externally supplied or readiness-gated VASP input preview evidence metadata binding, optional no-write VASP preview-built input-bundle observability, optional externally supplied or campaign-derived VASP materialization authorization preview observability, optional derived VASP final-input/materialization preflight observability, draft claim, parser replay linkage
 - requires:
   - `capability.source.crossref_dry_run_search`
   - `capability.artifact.materialized_input_bundle`
@@ -588,13 +588,13 @@ Promotion is stricter than task completion.
   - `capability.core.artifact_provenance_receipt`
   - `capability.vasp.oszicar_fixture_replay`
   - `capability.ops.taskcenter_admission_gate` for optional fixture-local readiness package metadata only
-  - `capability.vasp.input_preview_compile` for optional externally supplied or readiness-gated VASP preview receipt metadata, derived no-write input-bundle preview observability, and externally supplied or campaign-derived materialization authorization preview observability only
+  - `capability.vasp.input_preview_compile` for optional externally supplied or readiness-gated VASP preview receipt metadata, derived no-write input-bundle preview observability, externally supplied or campaign-derived materialization authorization preview observability, and derived final-input/materialization preflight observability only
   - `capability.campaign.vasp_preview_bridge` for optional readiness-gated preview compilation only
-- consumes: campaign spec, plugin registry, no-op runner, dry-run knowledge projection, no-op run artifact/provenance receipts, optional `LocalExecutionReadinessPackageModel`-compatible readiness payloads, optional `VaspInputPreviewReceipt`-compatible preview payloads, optional preview-built `MaterializedInputBundle` summaries, optional `VaspInputMaterializationAuthorizationPreview`-compatible payloads, optional materialization `ComputeAuthorization` payloads used only to derive a no-write authorization preview, and optional `VaspPreviewReadinessGateRequest` payloads
+- consumes: campaign spec, plugin registry, no-op runner, dry-run knowledge projection, no-op run artifact/provenance receipts, optional `LocalExecutionReadinessPackageModel`-compatible readiness payloads, optional `VaspInputPreviewReceipt`-compatible preview payloads, optional preview-built `MaterializedInputBundle` summaries, optional `VaspInputMaterializationAuthorizationPreview`-compatible payloads, optional materialization `ComputeAuthorization` payloads used only to derive a no-write authorization preview and no-write final-input/materialization preflight, optional `VaspFinalInputMaterializationPreflight`-compatible metadata, and optional `VaspPreviewReadinessGateRequest` payloads
 - downstream_consumers: `capability.cli.campaign_dry_run_receipt`
-- contracts: `CampaignDryRunSpec.task_center_readiness`, `CampaignDryRunReceipt.task_center_readiness`, `CampaignDryRunSpec.vasp_input_preview`, `CampaignDryRunSpec.vasp_preview_readiness_gate`, `CampaignDryRunSpec.vasp_materialization_authorization_preview`, `CampaignDryRunSpec.vasp_materialization_authorization`, `CampaignDryRunReceipt.vasp_input_preview`, `CampaignDryRunReceipt.vasp_input_bundle_preview`, `CampaignDryRunReceipt.vasp_materialization_authorization_preview`, `CampaignDryRunReceipt.local_evidence_package`, `DryRunEvidencePacket`, `WorkflowGraph`, `EvidenceRecord`, `Claim`, `ClaimReleasePolicy`
+- contracts: `CampaignDryRunSpec.task_center_readiness`, `CampaignDryRunReceipt.task_center_readiness`, `CampaignDryRunSpec.vasp_input_preview`, `CampaignDryRunSpec.vasp_preview_readiness_gate`, `CampaignDryRunSpec.vasp_materialization_authorization_preview`, `CampaignDryRunSpec.vasp_materialization_authorization`, `CampaignDryRunReceipt.vasp_input_preview`, `CampaignDryRunReceipt.vasp_input_bundle_preview`, `CampaignDryRunReceipt.vasp_materialization_authorization_preview`, `CampaignDryRunReceipt.vasp_final_input_materialization_preflight`, `CampaignDryRunReceipt.local_evidence_package`, `DryRunEvidencePacket`, `WorkflowGraph`, `EvidenceRecord`, `Claim`, `ClaimReleasePolicy`
 - fixtures: dry-run campaign spec and no-op orchestration path
-- evidence_refs: task rows `TASK-0016`, `TASK-0053`, `TASK-0077`, `TASK-0080`, `TASK-0083`, `TASK-0084`, `TASK-0085`, `TASK-0088`, `TASK-0091`, `TASK-0092`, `TEST-0472`, `TEST-0473`, `TEST-0484`, `TEST-0487`, `INIT-0129`, `INIT-0134`, `INIT-0135`
+- evidence_refs: task rows `TASK-0016`, `TASK-0053`, `TASK-0077`, `TASK-0080`, `TASK-0083`, `TASK-0084`, `TASK-0085`, `TASK-0088`, `TASK-0091`, `TASK-0092`, `TASK-0094`, `TEST-0472`, `TEST-0473`, `TEST-0484`, `TEST-0487`, `TEST-0491`, `TEST-0492`, `INIT-0129`, `INIT-0134`, `INIT-0135`, `INIT-0137`
 - mock_dependencies:
   - none
 - dry_run_dependencies:
@@ -606,6 +606,7 @@ Promotion is stricter than task completion.
   - optional fixture-local VASP input preview receipt metadata package
   - optional fixture-local VASP preview-built input-bundle metadata package
   - optional fixture-local VASP materialization authorization preview metadata package, either externally supplied or derived from a supplied materialization `ComputeAuthorization` plus a resolved VASP preview bundle
+  - optional fixture-local VASP final-input/materialization preflight metadata package derived from a supplied materialization `ComputeAuthorization` plus a resolved VASP preview
   - optional fixture-local readiness-gated VASP preview bridge request
 - real_dependencies:
   - real provider retrieval, real runner, persistent TaskCenter/StateCenter truth, collected artifacts, durable stores, evidence-ledger persistence, and scientific claim review remain missing
@@ -615,6 +616,7 @@ Promotion is stricter than task completion.
   - TaskCenter readiness metadata is inspectable evidence context only and must not be treated as dispatch approval, final input readiness, persistent state truth, runner authority, or capability promotion
   - VASP input preview metadata and derived preview-built input-bundle summaries are inspectable evidence context only and must not be treated as final input compilation, POTCAR selection/content rendering, filesystem materialization, dispatch approval, persistent state truth, runner authority, or capability promotion
   - VASP materialization authorization preview metadata is inspectable evidence context only whether externally supplied or campaign-derived; it must not be treated as final input approval, POTCAR policy completion, filesystem materialization, runner dispatch permission, persistent state truth, runner authority, or capability promotion
+  - VASP final-input/materialization preflight metadata is inspectable evidence context only; it must not be treated as final input compiler permission, POTCAR policy completion, filesystem materialization, runner dispatch permission, persistent state truth, runner authority, or capability promotion
   - readiness-gated VASP preview binding validates in-memory refs only and must not be treated as persistent TaskCenter truth, final input readiness, runner authority, or scientific acceptance
   - local evidence package previews are inspectable no-write bundles only and must not be treated as artifact/provenance store writes, evidence-ledger truth, dispatch approval, accepted claims, or scientific acceptance
 - promotion_policy:
@@ -661,18 +663,18 @@ Promotion is stricter than task completion.
 - status: `integration_validated`
 - promotion_level: `candidate`
 - validation_level: `integration`
-- provides: machine-readable dry-run receipt with workflow, evidence, local evidence package preview, runner gates, runner admission preview, parser replay, optional TaskCenter readiness, optional externally supplied or readiness-gated VASP input preview, optional no-write VASP input-bundle preview, optional externally supplied or campaign-derived VASP materialization authorization preview, and claim payloads
+- provides: machine-readable dry-run receipt with workflow, evidence, local evidence package preview, runner gates, runner admission preview, parser replay, optional TaskCenter readiness, optional externally supplied or readiness-gated VASP input preview, optional no-write VASP input-bundle preview, optional externally supplied or campaign-derived VASP materialization authorization preview, optional derived VASP final-input/materialization preflight, and claim payloads
 - requires:
   - `capability.campaign.dry_run_orchestration`
   - `capability.knowledge.dry_run_claim_projection`
   - `capability.ops.taskcenter_admission_gate` when an external readiness object is supplied
-  - `capability.vasp.input_preview_compile` when an external preview receipt or readiness-gated preview request is supplied and converted to a no-write preview-bundle summary, or when an external materialization authorization preview is supplied or derived from a supplied materialization `ComputeAuthorization` for observability
+  - `capability.vasp.input_preview_compile` when an external preview receipt or readiness-gated preview request is supplied and converted to a no-write preview-bundle summary, when an external materialization authorization preview is supplied or derived from a supplied materialization `ComputeAuthorization` for observability, or when a no-write final-input/materialization preflight is derived for observability
   - `capability.campaign.vasp_preview_bridge` when a readiness-gated preview request is supplied
-- consumes: argument-mode or spec-mode campaign input plus optional TaskCenter readiness, VASP input preview, derived VASP input-bundle preview summaries, VASP materialization authorization preview payloads, optional materialization `ComputeAuthorization` payloads used only for preview derivation, and readiness-gated VASP preview payloads supplied by the caller
+- consumes: argument-mode or spec-mode campaign input plus optional TaskCenter readiness, VASP input preview, derived VASP input-bundle preview summaries, VASP materialization authorization preview payloads, optional VASP final-input/materialization preflight payloads, optional materialization `ComputeAuthorization` payloads used only for preview/preflight derivation, and readiness-gated VASP preview payloads supplied by the caller
 - downstream_consumers: none yet
-- contracts: `chem-compute campaign dry-run`, `build_campaign_dry_run_cli_payload(..., task_center_readiness=..., vasp_input_preview=..., vasp_materialization_authorization_preview=..., vasp_materialization_authorization=..., vasp_preview_readiness_gate=...)`, `build_campaign_dry_run_cli_payload()["vasp_input_bundle_preview"]`, `build_campaign_dry_run_cli_payload()["vasp_materialization_authorization_preview"]`, `build_campaign_dry_run_cli_payload()["local_evidence_package"]`
+- contracts: `chem-compute campaign dry-run`, `build_campaign_dry_run_cli_payload(..., task_center_readiness=..., vasp_input_preview=..., vasp_materialization_authorization_preview=..., vasp_materialization_authorization=..., vasp_preview_readiness_gate=...)`, `build_campaign_dry_run_cli_payload()["vasp_input_bundle_preview"]`, `build_campaign_dry_run_cli_payload()["vasp_materialization_authorization_preview"]`, `build_campaign_dry_run_cli_payload()["vasp_final_input_materialization_preflight"]`, `build_campaign_dry_run_cli_payload()["local_evidence_package"]`
 - fixtures: CLI tests for argument-mode, spec-file, and inline-spec
-- evidence_refs: task rows `TASK-0018`, `TASK-0021`, `TASK-0024`, `TASK-0053`, `TASK-0077`, `TASK-0080`, `TASK-0083`, `TASK-0084`, `TASK-0085`, `TASK-0088`, `TASK-0091`, `TASK-0092`, `TEST-0472`, `TEST-0473`, `TEST-0484`, `TEST-0487`, `INIT-0129`, `INIT-0134`, `INIT-0135`
+- evidence_refs: task rows `TASK-0018`, `TASK-0021`, `TASK-0024`, `TASK-0053`, `TASK-0077`, `TASK-0080`, `TASK-0083`, `TASK-0084`, `TASK-0085`, `TASK-0088`, `TASK-0091`, `TASK-0092`, `TASK-0094`, `TEST-0472`, `TEST-0473`, `TEST-0484`, `TEST-0487`, `TEST-0491`, `TEST-0492`, `INIT-0129`, `INIT-0134`, `INIT-0135`, `INIT-0137`
 - mock_dependencies:
   - none
 - dry_run_dependencies:
@@ -682,7 +684,8 @@ Promotion is stricter than task completion.
   - runner admission preview remains local no-op evidence only
   - local evidence package payload remains a no-write dry-run preview only
   - VASP input-bundle preview payload remains derived metadata only and does not replace the runner-owned `input_bundle`
-  - VASP materialization authorization preview payload remains externally supplied fixture-local metadata only and does not approve final inputs or materialization
+  - VASP materialization authorization preview payload remains externally supplied or campaign-derived fixture-local metadata only and does not approve final inputs or materialization
+  - VASP final-input/materialization preflight payload remains derived metadata only and does not approve final inputs, POTCAR policy, filesystem materialization, or dispatch
 - real_dependencies:
   - real provider, render, collect, execute, and claim-review closures remain missing
 - known_limitations:
@@ -690,6 +693,7 @@ Promotion is stricter than task completion.
   - `task_center_readiness` output is observability metadata only and is not dispatch approval, final input readiness, state-center truth, or scientific acceptance
   - `vasp_input_preview` output is observability metadata only and is not final input compilation, POTCAR selection, dispatch approval, state-center truth, or scientific acceptance
   - `vasp_materialization_authorization_preview` output is observability metadata only and is not final input approval, POTCAR policy completion, filesystem materialization, dispatch approval, state-center truth, or scientific acceptance
+  - asp_final_input_materialization_preflight output is observability metadata only and is not final input compiler permission, POTCAR policy completion, filesystem materialization, dispatch approval, state-center truth, or scientific acceptance
   - readiness-gated preview output is still fixture-local dry-run observability and is not persistent TaskCenter truth, runner admission, final input readiness, or scientific acceptance
   - `runner_admission` output is a local no-op pre-submit preview and is not real dispatch approval, runner authority, scheduler evidence, or scientific acceptance
   - `local_evidence_package` output is not a persistent artifact/provenance/evidence store, dispatch approval, final input readiness, accepted claim, or scientific acceptance
@@ -1136,3 +1140,11 @@ Promotion is stricter than task completion.
 - dependency_gate_result: pass for fixture-local reuse of existing VASP preview receipt, no-write preview-bundle helper, materialization readiness helper, materialization authorization preview helper, core `ComputeAuthorization`, and core `GateResult`; fail for final VASP input rendering, POTCAR selection/rendering, filesystem materialization, runner admission/dispatch, persistent StateCenter/TaskCenter truth, artifact/provenance/evidence persistence, accepted scientific validation, real compute, or dependency adoption.
 - closure_gate_result: `capability.vasp.input_preview_compile` now exposes `VaspFinalInputMaterializationPreflight` and `build_vasp_final_input_materialization_preflight`, a pure no-write package that binds the preview bundle, readiness, authorization preview, file manifest, blockers, next actions, and final-input/POTCAR/filesystem gate results before any future final input compiler.
 - downstream_usability: usable for no-real-compute inspection of the current ResearchDecisionPackage -> TaskGraph -> TaskCenter readiness -> VASP preview -> MaterializedInputBundle preview -> materialization readiness -> authorization preview -> final-input/materialization preflight path; not persistent StateCenter/TaskCenter truth, not dispatch approval, not final-input readiness, not POTCAR policy implementation, not filesystem materialization, not artifact/evidence store authority, not claim release, and not capability promotion.
+
+### TASK-0094 campaign VASP final input materialization preflight observability snapshot
+
+- completed_at: `2026-07-07`
+- evidence_base: current HEAD before edits `ac75565aedbe6d0a3b08859f6796fc5b21268fc4`, clean startup context, current `TASK_REGISTRY.md`, `CAPABILITY_REGISTRY.md`, design-KB coverage at 224 documents and 18 capabilities, code graph content check with metadata lag noted, startup-reported Serena fresh state, internal reuse checks for `build_vasp_final_input_materialization_preflight`, existing campaign evidence/local-evidence/CLI serializers, `ComputeAuthorization`, `MaterializedInputBundle`, and VASP preview chain, plus official VASP input/POTCAR docs and pymatgen/ASE/custodian VASP input-writing references.
+- dependency_gate_result: pass for fixture-local reuse of existing campaign dry-run receipt/evidence/local-evidence/CLI payload paths, the VASP final-input/materialization preflight builder, existing VASP preview receipt/bundle/readiness/authorization-preview chain, and core `ComputeAuthorization`; fail for final VASP input rendering, POTCAR selection/rendering, filesystem materialization, runner admission/dispatch, persistent StateCenter/TaskCenter truth, artifact/provenance/evidence persistence, accepted scientific validation, real compute, or dependency adoption.
+- closure_gate_result: `capability.campaign.dry_run_orchestration` and `capability.cli.campaign_dry_run_receipt` now derive and expose a VASP final-input/materialization preflight package on the dry-run receipt, evidence metadata, local evidence context, and CLI JSON observable path while keeping nested authorization-preview metadata visible and final-input/POTCAR/materialization gates blocked.
+- downstream_usability: usable for no-real-compute inspection of the current ResearchDecisionPackage -> TaskGraph -> TaskCenter readiness -> VASP preview -> MaterializedInputBundle preview -> materialization readiness -> authorization preview -> final-input/materialization preflight -> campaign dry-run/evidence/CLI path; not persistent StateCenter/TaskCenter truth, not dispatch approval, not final-input readiness, not POTCAR policy implementation, not filesystem materialization, not artifact/evidence store authority, not claim release, and not capability promotion.
