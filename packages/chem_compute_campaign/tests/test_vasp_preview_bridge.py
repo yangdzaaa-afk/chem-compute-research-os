@@ -252,6 +252,20 @@ def _vasp_dry_run_authorization() -> ComputeAuthorization:
     )
 
 
+def _vasp_materialization_authorization() -> ComputeAuthorization:
+    return ComputeAuthorization(
+        authorization_id="auth.campaign.vasp.materialization.preview.bridge",
+        operator="assistant",
+        purpose="Validate VASP materialization preflight boundary without file writes.",
+        allowed_plugins=["vasp.default"],
+        allowed_runner_profiles=["local.noop"],
+        allowed_commands=["vasp.input.materialize"],
+        max_walltime_minutes=5,
+        expires_at=datetime.now(UTC) + timedelta(days=1),
+        stop_conditions=["stop before filesystem materialization"],
+    )
+
+
 def _assert_forbidden_keys_absent(payload: Any) -> None:
     if isinstance(payload, dict):
         assert not (set(payload) & FORBIDDEN_OUTPUTS)
@@ -321,6 +335,8 @@ def test_readiness_gated_vasp_preview_bridge_compiles_from_admitted_readiness() 
     )
 
     assert isinstance(receipt, VaspInputPreviewReceipt)
+    assert receipt.request_id == "domain_task_plan"
+    assert receipt.preview_receipt_id == "domain_task_plan.receipt"
     assert receipt.research_decision_package_ref == readiness.research_decision_package_ref
     assert receipt.task_graph_ref == readiness.task_graph_ref
     assert receipt.authorization_ticket_ref == request.authorization_ticket_ref
@@ -390,6 +406,64 @@ def test_campaign_dry_run_resolves_readiness_gated_vasp_preview(tmp_path) -> Non
             "final_input_approved"
         ]
         is False
+    )
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_campaign_dry_run_readiness_gated_preflight_matches_runner_admission(
+    tmp_path,
+) -> None:
+    request = _bridge_request()
+    readiness = _readiness_for_bridge_request(request)
+    engine = create_vasp_engine()
+    registry = PluginRegistry()
+    registry.register(engine)
+    runner = NoOpRunner(profile_id="local.noop", plugin_id=engine.engine_id)
+    task = CalculationTask(
+        task_id="domain_task_plan",
+        engine_family=EngineFamily.VASP,
+        method_profile=VASP_DRY_RUN_METHOD_PROFILE.ref(),
+        campaign_id=request.campaign_spec.campaign_id,
+        requested_properties=["dry_run_input_wiring"],
+    )
+
+    receipt = orchestrate_campaign_dry_run(
+        CampaignDryRunSpec(
+            campaign_id=request.campaign_spec.campaign_id,
+            hypothesis_id="hypothesis.vasp.preview.bridge.preflight",
+            hypothesis_text=(
+                "Readiness-gated VASP preflight should align with runner admission."
+            ),
+            task=task,
+            engine_id=engine.engine_id,
+            claim_text="Aligned VASP preflight remains preview-only.",
+            vasp_preview_readiness_gate=VaspPreviewReadinessGateRequest(
+                bridge_request=request,
+                task_center_readiness=readiness,
+            ),
+            vasp_materialization_authorization=_vasp_materialization_authorization(),
+        ),
+        plugin_registry=registry,
+        runner=runner,
+        authorization=_vasp_dry_run_authorization(),
+        workdir=tmp_path,
+    )
+
+    gate = receipt.evidence_record.metadata[
+        "vasp_preflight_runner_admission_gate"
+    ]
+    assert gate["status"] == "pass"
+    assert gate["preflight_task_id"] == task.task_id
+    assert gate["runner_admission_task_id"] == task.task_id
+    assert gate["runner_dispatch_permitted"] is False
+    assert gate["final_input_compiler_permitted"] is False
+    assert gate["materialization_permitted"] is False
+    assert gate["blockers"] == []
+    assert (
+        receipt.local_evidence_package.context_metadata[
+            "vasp_preflight_runner_admission_gate"
+        ]
+        == gate
     )
     assert list(tmp_path.iterdir()) == []
 

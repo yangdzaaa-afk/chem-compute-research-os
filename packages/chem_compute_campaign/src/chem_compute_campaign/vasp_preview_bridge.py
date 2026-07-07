@@ -96,7 +96,11 @@ def compile_vasp_preview_from_research_decision(
 def compile_vasp_preview_from_task_center_readiness(
     request: VaspPreviewReadinessGateRequest,
 ) -> VaspInputPreviewReceipt:
-    return compile_vasp_preview_from_research_decision(request.bridge_request)
+    task_node_id = _domain_task_graph_node_id(request.bridge_request)
+    bridge_request = request.bridge_request.model_copy(
+        update={"request_id": task_node_id}
+    )
+    return compile_vasp_preview_from_research_decision(bridge_request)
 
 
 def _validate_task_center_readiness(
