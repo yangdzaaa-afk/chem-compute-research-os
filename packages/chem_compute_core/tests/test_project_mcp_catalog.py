@@ -308,6 +308,7 @@ def test_fourth_wave_mcp_servers_list_expected_tools() -> None:
             "structure_build_bulk_with_ase",
             "structure_provider_catalog",
             "structure_resolve_source_record",
+            "structure_prepare_canonical_package",
             "structure_run_atomsk",
             "structure_run_packmol",
             "structure_adsorption_preflight",

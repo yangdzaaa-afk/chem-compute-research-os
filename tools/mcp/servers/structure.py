@@ -213,6 +213,22 @@ def tools() -> list[ToolSpec]:
             handler=structure_resolve_source_record,
         ),
         ToolSpec(
+            name="structure_prepare_canonical_package",
+            description="Build a bounded MCP structure handoff package with source artifact, canonical object, conversion receipt, lineage, and task-family gate refs.",
+            input_schema=object_schema(
+                {
+                    "structure_path": {"type": "string"},
+                    "source_record": {"type": "object"},
+                    "task_family": {"type": "string"},
+                    "coordinate_basis": {"type": "string"},
+                    "charge": {"type": "integer"},
+                    "spin_multiplicity": {"type": "integer"},
+                },
+                required=["structure_path", "source_record", "task_family"],
+            ),
+            handler=structure_prepare_canonical_package,
+        ),
+        ToolSpec(
             name="structure_convert_with_ase",
             description="Convert a structure file using ASE read/write in the audited main Python environment.",
             input_schema=object_schema(
@@ -754,6 +770,115 @@ def structure_resolve_source_record(arguments: JsonDict) -> JsonDict:
     }
 
 
+def structure_prepare_canonical_package(arguments: JsonDict) -> JsonDict:
+    structure_path = Path(str(arguments["structure_path"])).resolve()
+    source_record = dict(arguments.get("source_record") or {})
+    family = str(arguments.get("task_family") or "unknown").lower().replace("-", "_")
+    structure = parse_poscar(structure_path)
+    structure_hash = file_sha256_ref(structure_path)
+    source_artifact_ref = build_source_artifact_ref(source_record)
+    canonical_object_id = f"canonical-structure:{structure_hash.removeprefix('sha256:')[:16]}"
+    conversion_receipt_id = (
+        f"conversion-receipt:{stable_json_hash({'input': source_artifact_ref, 'output': canonical_object_id})[:16]}"
+    )
+    lineage_ref = (
+        f"structure-lineage:{stable_json_hash({'parent': source_artifact_ref, 'output': canonical_object_id, 'family': family})[:16]}"
+    )
+    gate = structure_scientific_preflight_by_task_family(
+        {"task_family": family, "structure_path": str(structure_path)}
+    )
+    gate_status = structure_handoff_gate_status(str(gate.get("status")))
+    gate_ref = (
+        f"structure-gate:{stable_json_hash({'family': family, 'status': gate_status, 'object': canonical_object_id})[:16]}"
+    )
+    canonical_object = {
+        "canonical_object_id": canonical_object_id,
+        "source_artifact_ref": source_artifact_ref,
+        "representation_kind": "periodic",
+        "elements": list(structure["symbols"]),
+        "coordinates_ref": f"{canonical_object_id}:coordinates",
+        "cell_ref": f"{canonical_object_id}:cell",
+        "pbc": [True, True, True],
+        "coordinate_basis": str(arguments.get("coordinate_basis") or structure["coordinate_mode"]),
+        "charge": arguments.get("charge"),
+        "spin_multiplicity": arguments.get("spin_multiplicity"),
+        "structure_hash": structure_hash,
+        "provenance_summary": {
+            "source_provider_id": source_record.get("provider_id"),
+            "source_record_id": source_record.get("record_id"),
+            "conversion_rule": "poscar_to_canonical_structure",
+            "lineage_ref": lineage_ref,
+        },
+    }
+    conversion_receipt = {
+        "conversion_receipt_id": conversion_receipt_id,
+        "input_ref": source_artifact_ref,
+        "output_ref": canonical_object_id,
+        "conversion_rule": "poscar_to_canonical_structure",
+        "unit_transformations": [],
+        "loss_of_information": False,
+        "warnings": gate.get("preflight", {}).get("warnings", []),
+        "tool_backend": "chem-structure.poscar-parser",
+        "boundary": "developer-tool handoff receipt only; not a persisted product artifact",
+    }
+    lineage = {
+        "lineage_ref": lineage_ref,
+        "parent_refs": [source_artifact_ref],
+        "operation": "canonicalize_poscar_for_task_family",
+        "operation_parameters": {"task_family": family},
+        "tool_backend": "chem-structure",
+        "input_hashes": [source_record.get("raw_hash"), structure_hash],
+        "output_ref": canonical_object_id,
+    }
+    task_family_gate = {
+        "gate_ref": gate_ref,
+        "status": gate_status,
+        "task_family": family,
+        "blockers": gate.get("preflight", {}).get("problems", []),
+        "warnings": gate.get("preflight", {}).get("warnings", []),
+        "source_status": gate.get("status"),
+        "preflight": gate.get("preflight", {}),
+    }
+    blockers = [] if gate_status == "PASS" else ["task_family_structure_gate_failed"]
+    package = {
+        "structure_package_ref": (
+            f"structure-package:{stable_json_hash({'source': source_artifact_ref, 'canonical': canonical_object_id, 'receipt': conversion_receipt_id, 'gate': gate_ref})[:16]}"
+        ),
+        "source_artifact_ref": source_artifact_ref,
+        "canonical_object_ref": canonical_object_id,
+        "conversion_receipt_ref": conversion_receipt_id,
+        "lineage_ref": lineage_ref,
+        "task_family_structure_gate_ref": gate_ref,
+        "canonical_object": canonical_object,
+        "conversion_receipt": conversion_receipt,
+        "lineage": lineage,
+        "task_family_structure_gate": task_family_gate,
+        "required_handoff_refs": [
+            "source_artifact_ref",
+            "canonical_object_ref",
+            "conversion_receipt_ref",
+            "lineage_ref",
+            "task_family_structure_gate_ref",
+        ],
+        "evidence_ceiling": "developer_tool_structure_handoff_only",
+        "can_promote_to_success": False,
+        "can_promote_to_claim_evidence": False,
+        "publication_ready": False,
+    }
+    return structure_boundary(
+        {
+            "blockers": blockers,
+            "structure_package": package,
+            "qualification_boundary": (
+                "MCP structure package carries handoff refs only; it is not final input approval, "
+                "claim evidence, or a persisted product artifact"
+            ),
+        },
+        status="ok" if not blockers else "BLOCK",
+        side_effect_level="P0_readonly",
+    )
+
+
 def _provider_for_id(provider_id: str) -> JsonDict:
     for provider in STRUCTURE_PROVIDER_CATALOG:
         if provider["provider_id"] == provider_id:
@@ -1137,6 +1262,31 @@ def _fixture_hash(fixture: object) -> str:
     else:
         raw = json.dumps(fixture, sort_keys=True, ensure_ascii=False).encode("utf-8")
     return "sha256:" + hashlib.sha256(raw).hexdigest()
+
+
+def stable_json_hash(payload: object) -> str:
+    raw = json.dumps(payload, sort_keys=True, ensure_ascii=False, default=str).encode("utf-8")
+    return hashlib.sha256(raw).hexdigest()
+
+
+def file_sha256_ref(path: Path) -> str:
+    return "sha256:" + hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def build_source_artifact_ref(source_record: JsonDict) -> str:
+    raw_hash = _optional_string(source_record.get("raw_hash"))
+    if raw_hash and raw_hash.startswith("sha256:"):
+        return f"source-artifact:{raw_hash.removeprefix('sha256:')[:16]}"
+    return f"source-artifact:{stable_json_hash(source_record)[:16]}"
+
+
+def structure_handoff_gate_status(status: str) -> str:
+    normalized = status.strip().lower()
+    if normalized == "ok":
+        return "PASS"
+    if normalized in {"review", "warn", "warning"}:
+        return "REVIEW"
+    return "BLOCK"
 
 
 def structure_python_probe(arguments: JsonDict) -> JsonDict:
@@ -1590,16 +1740,21 @@ print(f"slab atoms={len(slab)} miller={miller}")
             }
         )
         return result
-    structure = parse_poscar(input_path)
-    stretch_c_to_vacuum(structure, vacuum)
-    write_poscar(output_path, structure, "fallback slab candidate")
     return {
-        "status": "planned",
+        "status": "BLOCK",
         "output_path": str(output_path),
         "miller_index": miller,
         "layers": layers,
         "vacuum": vacuum,
-        "fallback_reason": result.get("stderr") or result.get("failure_class"),
+        "blockers": ["slab_generation_failed", "fallback_slab_disabled"],
+        "output_written": False,
+        "failure_reason": result.get("stderr") or result.get("failure_class"),
+        "next_actions": [
+            "retry with a verified pymatgen SlabGenerator or ASE surface configuration",
+            "review Miller index, termination, layer count, and input cell before engine handoff",
+        ],
+        "qualification_boundary": "slab construction failed closed; no fallback slab candidate was written",
+        "can_promote_to_success": False,
     }
 
 

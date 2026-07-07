@@ -926,6 +926,42 @@ def test_submit_canonical_vasp_task_requires_authorization_ticket(tmp_path: Path
         process.kill()
 
 
+def test_submit_canonical_vasp_task_blocks_missing_structure_package_for_adsorption(
+    tmp_path: Path,
+) -> None:
+    workdir = tmp_path / "campaign" / "adsorption"
+    write_adsorption_vasp_input_set(workdir)
+    process = start_mcp_server("vasp")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "submit_canonical_vasp_task",
+            {
+                "backend": "local",
+                "workdir": str(workdir),
+                "campaign_root": str(workdir.parent),
+                "logical_task_id": "adsorption",
+                "task_family": "adsorption",
+                "authorization_ticket": "TEST-VASP-SUBMIT",
+                "authorized_nodes": ["cn7"],
+                "fixture_sinfo_stdout": "cn7|idle|52|0/0/52/52|\n",
+            },
+        )
+
+        assert payload["status"] == "BLOCK"
+        assert "preflight_failed" in payload["blockers"]
+        assert "structure_package_missing" in payload["preflight"]["blockers"]
+        structure_gate = payload["preflight"]["structure_package"]
+        assert structure_gate["status"] == "BLOCK"
+        assert "source_artifact_ref" in structure_gate["missing_refs"]
+        assert "conversion_receipt_ref" in structure_gate["missing_refs"]
+        assert structure_gate["required_for_task_family"] is True
+        assert structure_gate["can_promote_to_success"] is False
+    finally:
+        process.kill()
+
+
 def test_submit_canonical_vasp_task_writes_chdir_submission_and_provenance(
     tmp_path: Path,
 ) -> None:
@@ -953,6 +989,13 @@ def test_submit_canonical_vasp_task_writes_chdir_submission_and_provenance(
                 "task_family": "static",
                 "parent_workdir": str(parent),
                 "authorization_ticket": "TEST-VASP-SUBMIT",
+                "structure_package_ref": "structure-package:test-ads-static",
+                "source_artifact_ref": "source-artifact:test-ads-static",
+                "canonical_object_ref": "canonical-structure:test-ads-static",
+                "conversion_receipt_ref": "conversion-receipt:test-ads-static",
+                "lineage_ref": "structure-lineage:test-ads-static",
+                "task_family_structure_gate_ref": "structure-gate:test-ads-static",
+                "task_family_structure_gate_status": "PASS",
                 "authorized_nodes": ["cn7", "cn9"],
                 "fixture_sinfo_stdout": "cn7|idle|52|0/0/52/52|\ncn9|mixed|64|32/0/32/64|\n",
                 "fixture_squeue_stdout": "40700|64cores|other|yangz|RUNNING|1:00|1|cn9|/tmp/other\n",
@@ -968,6 +1011,10 @@ def test_submit_canonical_vasp_task_writes_chdir_submission_and_provenance(
         assert payload["node"] == "cn7"
         assert payload["partition"]
         assert payload["preflight"]["status"] == "PASS"
+        assert payload["preflight"]["structure_package"]["status"] == "PASS"
+        assert payload["preflight"]["structure_package"]["structure_package_ref"] == (
+            "structure-package:test-ads-static"
+        )
         assert f"--chdir={static}" in payload["submission"]["command_preview"]
         assert "--nodelist=cn7" in payload["submission"]["command_preview"]
         script_text = script.read_text(encoding="utf-8")

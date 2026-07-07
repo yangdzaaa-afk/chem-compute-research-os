@@ -35,6 +35,16 @@ from servers.vasp_text import (
     read_bounded,
 )
 
+STRUCTURE_PACKAGE_REQUIRED_FAMILIES = {
+    "adsorption",
+    "slab",
+    "surface",
+    "interface",
+    "defect",
+    "neb",
+    "aimd",
+}
+
 
 def tools() -> list[ToolSpec]:
     return [
@@ -678,6 +688,13 @@ def tools() -> list[ToolSpec]:
                     "naming_policy": {"type": "string"},
                     "authorization_ticket": {"type": "string"},
                     "authorization_ticket_path": {"type": "string"},
+                    "structure_package_ref": {"type": "string"},
+                    "source_artifact_ref": {"type": "string"},
+                    "canonical_object_ref": {"type": "string"},
+                    "conversion_receipt_ref": {"type": "string"},
+                    "lineage_ref": {"type": "string"},
+                    "task_family_structure_gate_ref": {"type": "string"},
+                    "task_family_structure_gate_status": {"type": "string"},
                     "authorized_nodes": {"type": "array", "items": {"type": "string"}},
                     "partition_candidates": {"type": "array", "items": {"type": "string"}},
                     "resources": {"type": "object"},
@@ -714,6 +731,13 @@ def tools() -> list[ToolSpec]:
                     "naming_policy": {"type": "string"},
                     "authorization_ticket": {"type": "string"},
                     "authorization_ticket_path": {"type": "string"},
+                    "structure_package_ref": {"type": "string"},
+                    "source_artifact_ref": {"type": "string"},
+                    "canonical_object_ref": {"type": "string"},
+                    "conversion_receipt_ref": {"type": "string"},
+                    "lineage_ref": {"type": "string"},
+                    "task_family_structure_gate_ref": {"type": "string"},
+                    "task_family_structure_gate_status": {"type": "string"},
                     "authorized_nodes": {"type": "array", "items": {"type": "string"}},
                     "partition_candidates": {"type": "array", "items": {"type": "string"}},
                     "resources": {"type": "object"},
@@ -4509,6 +4533,10 @@ def build_vasp_submit_preflight(
     if family_check["status"] != "ok":
         blockers.append("family_preflight_failed")
         categories["scientific_blocker"] = True
+    structure_package = build_vasp_submit_structure_package_gate(arguments, family=family)
+    if structure_package["status"] != "PASS":
+        blockers.append("structure_package_missing")
+        categories["scientific_blocker"] = True
     if not remote_backend and local_workdir is not None:
         metadata = read_vasp_metadata(local_workdir, arguments.get("metadata_path"))
         categories["missing_metadata"] = not bool(metadata)
@@ -4538,6 +4566,7 @@ def build_vasp_submit_preflight(
             "warnings": family_check.get("warnings", []),
             "details": family_check.get("details", {}),
         },
+        "structure_package": structure_package,
         "canonical_directory": {
             "status": canonical["status"],
             "is_canonical": canonical.get("is_canonical"),
@@ -4546,6 +4575,48 @@ def build_vasp_submit_preflight(
             "findings": canonical.get("findings", []),
         },
         "can_promote_to_success": False,
+    }
+
+
+def build_vasp_submit_structure_package_gate(arguments: JsonDict, *, family: str) -> JsonDict:
+    required = family in STRUCTURE_PACKAGE_REQUIRED_FAMILIES
+    required_ref_fields = [
+        "structure_package_ref",
+        "source_artifact_ref",
+        "canonical_object_ref",
+        "conversion_receipt_ref",
+        "lineage_ref",
+        "task_family_structure_gate_ref",
+    ]
+    refs = {field: optional_string(arguments.get(field)) for field in required_ref_fields}
+    missing = [field for field, value in refs.items() if not value]
+    gate_status = (optional_string(arguments.get("task_family_structure_gate_status")) or "").upper()
+    blockers = []
+    if required and missing:
+        blockers.append("structure_package_refs_missing")
+    if required and gate_status not in {"PASS", "OK"}:
+        blockers.append("task_family_structure_gate_not_passed")
+    status = "PASS" if (not required or not blockers) else "BLOCK"
+    return {
+        "status": status,
+        "task_family": family,
+        "required_for_task_family": required,
+        "structure_package_ref": refs["structure_package_ref"],
+        "source_artifact_ref": refs["source_artifact_ref"],
+        "canonical_object_ref": refs["canonical_object_ref"],
+        "conversion_receipt_ref": refs["conversion_receipt_ref"],
+        "lineage_ref": refs["lineage_ref"],
+        "task_family_structure_gate_ref": refs["task_family_structure_gate_ref"],
+        "task_family_structure_gate_status": gate_status or None,
+        "missing_refs": missing,
+        "blockers": blockers,
+        "evidence_ceiling": "developer_tool_structure_handoff_only",
+        "qualification_boundary": (
+            "VASP safe-submit requires MCP structure handoff refs for structure-sensitive families; "
+            "these refs are not final input approval or claim evidence"
+        ),
+        "can_promote_to_success": False,
+        "publication_ready": False,
     }
 
 

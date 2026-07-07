@@ -200,6 +200,7 @@ Capability maturity and downstream usability are tracked in `docs/execution/CAPA
 | TASK-0100 | Admit campaign dry-run from authorization ticket | assistant | completed | campaign-mainline | campaign, core, authorization, runner-admission, execution-boundary | no real compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0144`; campaign dry-run specs can now carry an issued runner authorization ticket plus explicit operator/purpose, and orchestration routes that ticket through the core ticket-backed no-op runner helper when no hand-built `ComputeAuthorization` is supplied, preserving old authorization-object calls while avoiding caller-side DTO construction, stores, TaskCenter mutation, remote submission, real compute, claim release, or capability promotion. |
 | TASK-0101 | Add structure source provider live metadata adapters | assistant | completed | MCP-structure-source | mcp-integration, structure, source-governance, live-provider, evidence-boundary | live public/API metadata calls only; no real compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, SOURCE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER, COMPONENT_REGISTRY, INTERFACE_REGISTRY, RISK_REGISTER | Completed in `INIT-0145`; `chem-structure` source-record resolution now supports `mode=live` for Materials Project, OPTIMADE index, COD, OQMD, JARVIS, NOMAD, AFLOW, C2DB, PubChem, and RCSB PDB. Live adapters perform bounded metadata calls, hash provider responses, record status/content metadata, read Materials Project and NOMAD credentials only from environment variables, expose no secret values or raw content previews, and preserve no source artifact persistence, canonicalization, conversion receipts, engine preflight approval, final inputs, real compute, claim release, or capability promotion. |
 | TASK-0102 | Admit CLI campaign dry-run from authorization ticket | assistant | completed | cli-mainline | cli, campaign, authorization, runner-admission, execution-boundary | no real compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0146`; campaign CLI dry-run payload construction can now accept an issued runner authorization ticket plus explicit operator/purpose and pass it through the campaign ticket-backed dry-run path, so public dry-run receipts can show ticket-backed local runner admission evidence without caller-side `ComputeAuthorization` construction, stores, TaskCenter mutation, remote submission, real compute, claim release, or capability promotion. |
+| TASK-0103 | Add MCP structure package handoff gate for VASP safe-submit | assistant | completed | MCP-structure-handoff | mcp-integration, structure, vasp, conversion-receipt, lineage, submit-gate, evidence-boundary | no real compute; local fixture/MCP smoke only | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, OSS_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0147`; `chem-structure` now emits a bounded structure preparation package with source artifact, canonical object, conversion receipt, lineage, and task-family gate refs, slab generation fails closed instead of writing fallback candidates when construction cannot be verified, and `submit_canonical_vasp_task` blocks structure-sensitive submissions that lack the required structure package refs or passing task-family structure gate. |
 | TASK-C2-001 | Implement ResearchQuestion intake gate | assistant | completed | C2 | research-decision, campaign, workflow-planning | no | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, EXTERNAL_DEPENDENCY_REGISTRY | Completed in `INIT-0068`; campaign now exposes `ResearchQuestionModel` and `build_research_question_from_mission`, with fixture coverage for adsorption, diffusion, thermochemistry, defect stability, ML screening, and ambiguity blocking before any executable TaskGraph or final domain input. |
 | TASK-LIT-001 | Add fixture-level source route and quality gate | assistant | completed | C2 | literature, source-governance, evidence-boundary | no live provider | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER | Completed in `INIT-0069`; lit now exposes `SourceRoutePackage`, `SourceQualityGate`, `build_source_route_package`, and `evaluate_source_quality_gate` so background-only sources are rejected as parameter evidence before C2 context packaging. |
 | TASK-C2-002 | Implement ResearchContextPackage source/tool evidence gate | assistant | completed | C2 | research-decision, literature, legacy-reuse, tool-audit | no live provider by default; live metadata smoke only when task authorizes it | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER | Completed in `INIT-0070`; campaign now exposes `SourceNeedSet`, `ResearchContextPackageModel`, `infer_source_needs_for_research_question`, and `build_research_context_package`, separating background/method/parameter evidence and blocking method/parameter gaps before candidate workflows. |
@@ -4629,6 +4630,70 @@ Verification:
 Risk gate:
 
 - Stop if the slice emits secret values or raw provider payloads, treats provider metadata as claim evidence, writes source artifacts, creates canonical structures, writes conversion receipts as authoritative product records, approves engine handoff, changes scientific defaults, runs real compute, mutates remote state, installs Codex MCP runtime, releases claims, or promotes capability/final success.
+### TASK-0103 Add MCP structure package handoff gate for VASP safe-submit
+
+- `AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/03_CODEX_EXECUTION_PROTOCOL.md`
+- `docs/06_ENGINE_PLUGIN_CONTRACT.md`
+- `docs/11_SCIENTIFIC_WORKFLOW_CONTRACT.md`
+- `docs/12_VALIDATION_AND_GATE_CONTRACT.md`
+- `docs/22_LEGACY_TOOL_REUSE_POLICY.md`
+- `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+- `docs/execution/CAPABILITY_REGISTRY.md`
+- `tools/mcp/README.md`
+- `D:\SYSTEM\Desktop\ChemCompute_终态设计文档树\04_共性子程序\06_结构对象_转换回执_拓扑审查字段规范.md`
+- `D:\SYSTEM\Desktop\ChemCompute_终态设计文档树\04_共性子程序\09_结构准备_结构转换完整任务链.md`
+- `tools/mcp/servers/structure.py`
+- `tools/mcp/servers/vasp.py`
+- `packages/chem_compute_core/tests/test_project_mcp_structure.py`
+- `packages/chem_compute_core/tests/test_project_mcp_vasp_inputs.py`
+
+Implementation Evidence Check:
+
+- capability_id: `capability.structure.source_provider_catalog_mcp`, `capability.vasp.safe_submit_mcp`
+- repo_task_id: `TASK-0103`
+- evidence_base: user objective requires final MCP structure-to-submit closure, current source provider live metadata is completed but explicitly lacks source artifact persistence, canonicalization, conversion receipts, lineage gates, and engine handoff; current `structure_build_slab` still writes fallback slab candidates after ASE failure; current VASP safe-submit preflight lacks structure package refs and can pass with only file/family checks.
+- target_files_allowed: `tools/mcp/servers/structure.py`, `tools/mcp/servers/vasp.py`, `tools/mcp/README.md`
+- test_files_allowed: `packages/chem_compute_core/tests/test_project_mcp_structure.py`, `packages/chem_compute_core/tests/test_project_mcp_vasp_inputs.py`, `packages/chem_compute_core/tests/test_project_mcp_catalog.py`
+- ledger_files_allowed: `docs/execution/TASK_REGISTRY.md`, `TASK_LOG.md`, `PR_LEDGER.md`, `TEST_EVIDENCE.md`, `CAPABILITY_REGISTRY.md`, `OSS_REUSE_LEDGER.md`, `RISK_REGISTER.md`
+- dependency_change_allowed: false
+- capability_promotion_allowed: false
+- local_result_qualification_boundary: bounded MCP handoff package and hard pre-submit blocker only; no product source artifact store, authoritative canonical structure persistence, final VASP input approval, POTCAR content handling, real compute, accepted claim, or scientific conclusion.
+
+Task readiness note:
+
+- task_execution_status: `completed`
+- dependency_gate: pass for extending existing MCP structure source records, local POSCAR parser, MCP tool framework, VASP safe-submit preflight, and existing submit blocker tests; fail for product-level persistent canonical structure store, TaskCenter/StateCenter authority, final input materializer, or real compute.
+- closure_gate: before = source provider metadata and VASP safe-submit were disconnected, slab fallback could silently create unverifiable structures, and submit preflight could pass without structure lineage/conversion refs; after = MCP emits a bounded structure preparation package and VASP safe-submit blocks structure-sensitive submissions unless source artifact, canonical object, conversion receipt, lineage, and task-family structure gate refs are present with a passing task-family structure gate.
+- mock_debt_gate: local parser/fixture MCP debt remains; package refs are bounded developer-tool handoff refs, not authoritative persisted records; dry-run/fixture scope blocks promotion to production/final scientific use.
+- mainline_eligibility: eligible because it reduces a concrete forbidden bypass path between structure source/canonicalization debt and VASP scheduler submission.
+- allowed_action_mode: `implementation_allowed`
+- capability_promotion_target: no promotion; add integration-visible blocker evidence for MCP structure handoff readiness.
+
+Completion standard:
+
+- `chem-structure` exposes a structure preparation package tool or equivalent output containing `source_artifact_ref`, `canonical_object`, `conversion_receipt`, `lineage`, `task_family_structure_gate`, `required_handoff_refs`, and evidence ceiling fields.
+- Slab construction no longer writes or returns a fallback slab candidate when ASE/pymatgen-style slab construction fails; the tool returns `BLOCK` or `REVIEW` with reasons and next actions.
+- `submit_canonical_vasp_task` schema accepts explicit structure package refs and automatically blocks structure-sensitive task families when source artifact, canonical object, conversion receipt, lineage, or task-family structure gate refs are missing or failed.
+- Existing fixture submit behavior can pass only when the new required structure refs/gate are supplied for structure-sensitive families.
+- Outputs preserve no claim evidence, no final input approval, no real compute success, no raw provider payload, and no POTCAR content exposure.
+
+Verification:
+
+- RED/GREEN focused structure tests covering package output and fail-closed slab behavior.
+- RED/GREEN focused VASP submit tests covering missing structure package blocker and passing fixture submit with required structure refs.
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages\chem_compute_core\tests\test_project_mcp_structure.py::test_structure_prepare_canonical_package_links_source_receipt_lineage_and_gate packages\chem_compute_core\tests\test_project_mcp_structure.py::test_structure_build_slab_blocks_instead_of_writing_fallback packages\chem_compute_core\tests\test_project_mcp_vasp_inputs.py::test_submit_canonical_vasp_task_blocks_missing_structure_package_for_adsorption packages\chem_compute_core\tests\test_project_mcp_vasp_inputs.py::test_submit_canonical_vasp_task_writes_chdir_submission_and_provenance packages\chem_compute_core\tests\test_project_mcp_catalog.py::test_fourth_wave_mcp_servers_list_expected_tools`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages\chem_compute_core\tests\test_project_mcp_structure.py::test_structure_required_high_level_builders_run_on_fixtures`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m ruff check tools\mcp\servers\structure.py tools\mcp\servers\vasp.py packages\chem_compute_core\tests\test_project_mcp_structure.py packages\chem_compute_core\tests\test_project_mcp_vasp_inputs.py`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m compileall tools\mcp`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\verify_repo_contracts.py`
+- `tools\mcp\install_local_codex_mcp.ps1 -RepoRoot D:\SYSTEM\Desktop\chem_compute_codex_workspace -UpdateConfig -ConfigProfile router`
+- installed `C:\Users\yangz\.codex\mcp\chem-structure-mcp.ps1` cold-start `tools/list` and `structure_prepare_canonical_package` smoke
+
+Risk gate:
+
+- Stop if the slice writes authoritative product source artifacts, creates persistent canonical structure records, treats MCP package refs as final input approval, weakens authorization, exposes raw provider payloads/secrets/POTCAR content, imports legacy packages, adds dependencies without approval, performs SSH/SLURM or real compute, mutates remote state, releases claims, or promotes capability/final success.
 ### TASK-0057 Adopt production-first execution defaults
 
 - `AGENTS.md`

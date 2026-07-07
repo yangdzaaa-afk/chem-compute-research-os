@@ -142,6 +142,78 @@ def test_structure_source_record_fixture_replay_emits_hash_and_canonical_ref() -
     assert payload["qualification_boundary"].startswith("provider response is source metadata")
 
 
+def test_structure_prepare_canonical_package_links_source_receipt_lineage_and_gate(
+    tmp_path: Path,
+) -> None:
+    structure = import_structure_server()
+    poscar = tmp_path / "POSCAR"
+    poscar.write_text(
+        "\n".join(
+            [
+                "Pt slab",
+                "1.0",
+                "8 0 0",
+                "0 8 0",
+                "0 0 18",
+                "Pt",
+                "2",
+                "Cartesian",
+                "0 0 0",
+                "2 2 1.5",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    source_payload = structure.structure_resolve_source_record(
+        {
+            "provider_id": "provider.cod",
+            "record_id": "9008467",
+            "fixture": {
+                "provider_id": "provider.cod",
+                "record_id": "cod-9008467",
+                "content": "data_cod_9008467\n_cell_length_a 5.43\n",
+            },
+        }
+    )
+
+    payload = structure.structure_prepare_canonical_package(
+        {
+            "structure_path": str(poscar),
+            "source_record": source_payload["source_record"],
+            "task_family": "slab",
+        }
+    )
+
+    package = payload["structure_package"]
+    canonical = package["canonical_object"]
+    receipt = package["conversion_receipt"]
+    lineage = package["lineage"]
+    gate = package["task_family_structure_gate"]
+    assert payload["status"] == "ok"
+    assert package["source_artifact_ref"].startswith("source-artifact:")
+    assert canonical["canonical_object_id"].startswith("canonical-structure:")
+    assert canonical["source_artifact_ref"] == package["source_artifact_ref"]
+    assert canonical["representation_kind"] == "periodic"
+    assert canonical["elements"] == ["Pt"]
+    assert canonical["pbc"] == [True, True, True]
+    assert receipt["input_ref"] == package["source_artifact_ref"]
+    assert receipt["output_ref"] == canonical["canonical_object_id"]
+    assert receipt["conversion_rule"] == "poscar_to_canonical_structure"
+    assert lineage["parent_refs"] == [package["source_artifact_ref"]]
+    assert lineage["output_ref"] == canonical["canonical_object_id"]
+    assert gate["status"] == "PASS"
+    assert gate["task_family"] == "slab"
+    assert set(package["required_handoff_refs"]) == {
+        "source_artifact_ref",
+        "canonical_object_ref",
+        "conversion_receipt_ref",
+        "lineage_ref",
+        "task_family_structure_gate_ref",
+    }
+    assert package["can_promote_to_success"] is False
+    assert package["publication_ready"] is False
+
+
 def test_structure_source_record_live_mode_uses_registered_adapter_without_secret_leak(
     monkeypatch: Any,
 ) -> None:
@@ -629,3 +701,52 @@ def test_structure_required_high_level_builders_run_on_fixtures(tmp_path: Path) 
         assert preflight["preflight"]["problems"] == []
     finally:
         process.kill()
+
+
+def test_structure_build_slab_blocks_instead_of_writing_fallback(
+    monkeypatch: Any, tmp_path: Path
+) -> None:
+    structure = import_structure_server()
+    base = tmp_path / "POSCAR.base"
+    output = tmp_path / "POSCAR.slab"
+    base.write_text(
+        "\n".join(
+            [
+                "Pt bulk",
+                "1.0",
+                "4 0 0",
+                "0 4 0",
+                "0 0 4",
+                "Pt",
+                "1",
+                "Cartesian",
+                "0 0 0",
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+    def fail_surface(**_kwargs: Any) -> dict[str, Any]:
+        return {
+            "status": "failed",
+            "failure_class": "tool_failed",
+            "stderr": "unsupported Miller index for fixture",
+        }
+
+    monkeypatch.setattr(structure, "run_process", fail_surface)
+
+    payload = structure.structure_build_slab(
+        {
+            "input_path": str(base),
+            "output_path": str(output),
+            "miller_index": [9, 9, 9],
+            "layers": 3,
+            "vacuum": 18,
+        }
+    )
+
+    assert payload["status"] == "BLOCK"
+    assert "slab_generation_failed" in payload["blockers"]
+    assert "fallback_slab_disabled" in payload["blockers"]
+    assert payload["output_written"] is False
+    assert not output.exists()

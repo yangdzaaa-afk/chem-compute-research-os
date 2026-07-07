@@ -373,35 +373,37 @@ Promotion is stricter than task completion.
 
 ### capability.structure.source_provider_catalog_mcp
 
-- title: Structure source provider catalog MCP live metadata adapter
+- title: Structure source provider catalog and bounded MCP handoff package
 - owner_package: `tools/mcp`
 - capability_type: structure_source_provider_catalog
 - status: `integration_validated`
 - promotion_level: `candidate`
 - validation_level: `integration`
-- provides: developer-tool provider catalog rows, source-record dry-run/fixture replay, and live provider metadata retrieval for Materials Project, OPTIMADE index, COD, OQMD, JARVIS, NOMAD, AFLOW, C2DB, PubChem, and RCSB PDB
+- provides: developer-tool provider catalog rows, source-record dry-run/fixture replay, live provider metadata retrieval for Materials Project, OPTIMADE index, COD, OQMD, JARVIS, NOMAD, AFLOW, C2DB, PubChem, and RCSB PDB, plus bounded structure handoff packages with source artifact refs, canonical object refs, conversion receipt refs, lineage refs, and task-family structure gate refs
 - requires: source registry provider candidates, `chem-structure` MCP runtime, fixture payloads for replay, environment-variable secret refs only, and bounded external provider metadata calls
 - consumes: provider ID, optional record ID, optional fixture payload, optional live mode, bounded timeout, and secret environment variables without emitting secret values
-- downstream_consumers: future structure canonicalization, conversion receipt, lineage, and engine preflight MCP slices
-- contracts: `structure_provider_catalog`, `structure_resolve_source_record`
+- downstream_consumers: future persisted structure canonicalization, conversion receipt, lineage, engine preflight, and VASP safe-submit MCP slices
+- contracts: `structure_provider_catalog`, `structure_resolve_source_record`, `structure_prepare_canonical_package`
 - fixtures: inline COD fixture replay in `packages/chem_compute_core/tests/test_project_mcp_structure.py`
-- evidence_refs: task rows `TASK-0098`, `TASK-0101`
+- evidence_refs: task rows `TASK-0098`, `TASK-0101`, `TASK-0103`
 - mock_dependencies:
   - `fixture_replay` because raw provider payload hashes are fixture-backed
 - dry_run_dependencies:
   - dry-run source-record preview remains available for missing-secret or no-network inspection
 - real_dependencies:
-  - source artifact persistence, canonical structure models, conversion receipt persistence, lineage gates, structure quality gates, and engine handoff remain missing
+  - product source artifact persistence, authoritative canonical structure models, conversion receipt persistence, lineage gate persistence, and structure quality gate persistence remain missing
 - known_limitations:
   - provider responses have `source_metadata_only` evidence ceilings and cannot support accepted or external scientific claims
   - missing required API keys block required-token providers; optional tokens or contact emails are reported only as environment-variable refs
   - no API key, token, contact email value, POTCAR content, source artifact file, or remote state is emitted
   - live metadata retrieval hashes bounded provider responses and records status, content type, content length, and adapter metadata only; raw provider payloads are not persisted or exposed
+  - `structure_prepare_canonical_package` emits MCP handoff refs only; they are not final input approval, product artifact records, accepted claim evidence, or scientific success
+  - VASP safe-submit consumes these refs only as a pre-submit hard gate for structure-sensitive families
 - promotion_policy:
   - usable as a developer-tool upstream for future source-chain and canonicalization slices only
   - blocked from internal or production promotion until persisted source artifacts, canonicalization, conversion receipts, lineage, and structure quality gates exist
 - rollback_policy:
-  - remove `structure_provider_catalog`, `structure_resolve_source_record`, related tests, and registry rows
+  - remove `structure_provider_catalog`, `structure_resolve_source_record`, `structure_prepare_canonical_package`, related tests, and registry rows
 - last_verified: `2026-07-08`
 
 ### capability.artifact.materialized_input_bundle
