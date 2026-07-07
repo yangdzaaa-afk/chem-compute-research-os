@@ -36,7 +36,11 @@ from chem_compute_core.noop_runner import (
 )
 from chem_compute_core.plugin import PluginRegistry
 from chem_compute_vasp.fixture_replay import replay_oszicar_fixture
-from chem_compute_vasp.input_compile import build_vasp_preview_materialized_input_bundle
+from chem_compute_vasp.input_compile import (
+    build_vasp_preview_materialized_input_bundle,
+    evaluate_vasp_input_materialization_readiness,
+    preview_vasp_input_materialization_authorization,
+)
 
 from chem_compute_campaign.vasp_preview_bridge import (
     VaspPreviewReadinessGateRequest,
@@ -58,6 +62,7 @@ class CampaignDryRunSpec:
     task_center_readiness: Any | None = None
     vasp_input_preview: Any | None = None
     vasp_materialization_authorization_preview: Any | None = None
+    vasp_materialization_authorization: ComputeAuthorization | None = None
     vasp_preview_readiness_gate: VaspPreviewReadinessGateRequest | None = None
 
 
@@ -104,8 +109,9 @@ def orchestrate_campaign_dry_run(
         vasp_input_preview,
         workdir,
     )
-    vasp_materialization_authorization_preview = (
-        spec.vasp_materialization_authorization_preview
+    vasp_materialization_authorization_preview = _resolve_vasp_materialization_authorization_preview(
+        spec,
+        vasp_input_bundle_preview,
     )
     input_bundle = engine.render_inputs(spec.task, workdir)
     run_receipt = execute_authorized_no_op_run(
@@ -443,6 +449,32 @@ def _build_vasp_input_bundle_preview(
     return build_vasp_preview_materialized_input_bundle(
         vasp_input_preview,
         workdir / "vasp_input_preview_bundle",
+    )
+
+
+def _resolve_vasp_materialization_authorization_preview(
+    spec: CampaignDryRunSpec,
+    vasp_input_bundle_preview: MaterializedInputBundle | None,
+) -> Any | None:
+    if spec.vasp_materialization_authorization is None:
+        return spec.vasp_materialization_authorization_preview
+    if spec.vasp_materialization_authorization_preview is not None:
+        raise ValueError(
+            "vasp_materialization_authorization_preview must not be supplied "
+            "with vasp_materialization_authorization"
+        )
+    if vasp_input_bundle_preview is None:
+        raise ValueError(
+            "vasp_input_preview or vasp_preview_readiness_gate is required "
+            "with vasp_materialization_authorization"
+        )
+
+    readiness = evaluate_vasp_input_materialization_readiness(
+        vasp_input_bundle_preview
+    )
+    return preview_vasp_input_materialization_authorization(
+        readiness,
+        spec.vasp_materialization_authorization,
     )
 
 

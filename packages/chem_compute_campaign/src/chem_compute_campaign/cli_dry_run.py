@@ -48,6 +48,7 @@ def build_campaign_dry_run_cli_payload(
     task_center_readiness: Any | None = None,
     vasp_input_preview: Any | None = None,
     vasp_materialization_authorization_preview: Any | None = None,
+    vasp_materialization_authorization: ComputeAuthorization | None = None,
     vasp_preview_readiness_gate: Any | None = None,
 ) -> dict[str, Any]:
     literature = CrossrefDryRunAdapter().search_works(query=literature_query, rows=literature_rows)
@@ -79,6 +80,7 @@ def build_campaign_dry_run_cli_payload(
             vasp_materialization_authorization_preview=(
                 vasp_materialization_authorization_preview
             ),
+            vasp_materialization_authorization=vasp_materialization_authorization,
             vasp_preview_readiness_gate=vasp_preview_readiness_gate,
         ),
         plugin_registry=registry,

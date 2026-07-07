@@ -1,5 +1,17 @@
 # Task Log
 
+## TASK-0092 VASP materialization authorization derivation in campaign dry-run
+
+- Status: implementation complete pending final closeout validation
+- Operator: assistant
+- Readiness note: startup context at HEAD `f8db431` showed a clean repo, current design index, usable code graph with metadata lag but no indexed-file changes, fresh Serena cache, and `capability.campaign.dry_run_orchestration` one edge behind because callers still had to manually stitch VASP preview -> bundle -> readiness -> materialization authorization preview outside campaign dry-run.
+- Summary: Added optional `vasp_materialization_authorization` input to campaign dry-run and CLI helper. When a VASP preview or readiness-gated preview is present, campaign now reuses the existing VASP no-write preview-bundle, materialization-readiness, and materialization-authorization helpers to derive the bounded authorization preview and expose it through receipt, evidence metadata, local evidence context, and CLI JSON.
+- Selected reuse path: reused current Chem Compute `build_vasp_preview_materialized_input_bundle`, `evaluate_vasp_input_materialization_readiness`, `preview_vasp_input_materialization_authorization`, `ComputeAuthorization`, campaign dry-run evidence/local-evidence serializers, and focused pytest runner; treated official VASP input docs plus pymatgen/ASE/custodian as references/future dependency candidates; rejected new dependencies because this slice only composes existing no-write DTOs and does not generate, approve, or materialize final VASP inputs.
+- Scope boundary: no real compute, remote command, filesystem input write, run-directory creation, final input approval, POTCAR selection/content rendering, runner admission/dispatch, artifact/provenance store write, evidence-ledger write from production code, accepted claim, scientific conclusion, final success, or capability promotion.
+- Validation: RED failed as expected because `CampaignDryRunSpec` and `build_campaign_dry_run_cli_payload` did not accept `vasp_materialization_authorization`; the ambiguity and missing-preview RED tests also failed at the same missing production API. GREEN focused derivation tests passed with 2 tests, boundary tests passed with 2 tests, affected dry-run/CLI files passed with 18 tests, campaign package passed with 61 tests, VASP input-preview tests passed with 15 tests, and touched-file Ruff passed after import-order repair.
+- Cleanup status: no deletion performed; no run directory created; no remote or cluster task submitted; existing `work\pytest-target` was reused for focused pytest only and no cleanup was required.
+- Process delta: slow point: VASP materialization-adjacent slices still repeat fixture helper setup and manual ledger synchronization; repeated work: preview -> bundle -> readiness -> authorization now appears in VASP and campaign tests; reusable automation: a shared test helper may become worthwhile when the next final-input gate repeats it; proposed rule/script change: defer until the pattern repeats again outside this small slice; apply now: no.
+
 ## TASK-0091 VASP materialization authorization preview dry-run observability
 
 - Status: completed after final closeout validation recorded in `TEST-0485`

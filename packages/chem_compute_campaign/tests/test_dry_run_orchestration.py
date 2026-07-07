@@ -4,6 +4,7 @@ import json
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+import pytest
 from chem_compute_core.contracts import (
     AnalysisResult,
     ArtifactBundle,
@@ -155,14 +156,8 @@ def _vasp_input_preview():
     return compile_vasp_input_preview(request)
 
 
-def _vasp_materialization_authorization_preview(tmp_path: Path):
-    preview = _vasp_input_preview()
-    bundle = build_vasp_preview_materialized_input_bundle(
-        preview,
-        tmp_path / "vasp_input_preview_bundle",
-    )
-    readiness = evaluate_vasp_input_materialization_readiness(bundle)
-    authorization = ComputeAuthorization(
+def _vasp_materialization_authorization() -> ComputeAuthorization:
+    return ComputeAuthorization(
         authorization_id="auth.vasp.materialization.preview",
         operator="assistant",
         purpose="Preview VASP input materialization authorization boundary.",
@@ -173,6 +168,16 @@ def _vasp_materialization_authorization_preview(tmp_path: Path):
         expires_at=datetime.now(UTC) + timedelta(days=1),
         stop_conditions=["stop before filesystem materialization"],
     )
+
+
+def _vasp_materialization_authorization_preview(tmp_path: Path):
+    preview = _vasp_input_preview()
+    bundle = build_vasp_preview_materialized_input_bundle(
+        preview,
+        tmp_path / "vasp_input_preview_bundle",
+    )
+    readiness = evaluate_vasp_input_materialization_readiness(bundle)
+    authorization = _vasp_materialization_authorization()
     return preview_vasp_input_materialization_authorization(
         readiness,
         authorization,
@@ -526,6 +531,153 @@ def test_campaign_dry_run_binds_vasp_materialization_authorization_preview(
     assert "run_directory" not in metadata
     assert "run_handle" not in metadata
     assert list(tmp_path.iterdir()) == []
+
+
+def test_campaign_dry_run_derives_vasp_materialization_authorization_preview(
+    tmp_path,
+) -> None:
+    engine = RecordingEngine()
+    registry = PluginRegistry()
+    registry.register(engine)
+    runner = NoOpRunner(profile_id="local.noop", plugin_id="campaign.fake")
+    task = CalculationTask(
+        task_id="task.campaign.vasp.materialization.auth.derived.fake",
+        engine_family=EngineFamily.OTHER,
+        method_profile_id="fake.method.v1",
+        campaign_id="campaign.vasp.materialization.auth.derived",
+        requested_properties=["energy"],
+    )
+    preview = _vasp_input_preview()
+    materialization_authorization = _vasp_materialization_authorization()
+
+    receipt = orchestrate_campaign_dry_run(
+        CampaignDryRunSpec(
+            campaign_id="campaign.vasp.materialization.auth.derived",
+            hypothesis_id="hypothesis.vasp.materialization.auth.derived",
+            hypothesis_text=(
+                "VASP materialization authorization preview should be derived "
+                "inside campaign dry-run."
+            ),
+            task=task,
+            engine_id="campaign.fake",
+            claim_text="Derived materialization authorization remains preview-only.",
+            vasp_input_preview=preview,
+            vasp_materialization_authorization=materialization_authorization,
+        ),
+        plugin_registry=registry,
+        runner=runner,
+        authorization=_authorization(),
+        workdir=tmp_path,
+    )
+
+    derived_preview = receipt.vasp_materialization_authorization_preview
+    assert derived_preview is not None
+    assert derived_preview.authorization_id == "auth.vasp.materialization.preview"
+    assert derived_preview.task_id == "vasp-input-preview.adsorption.fixture"
+    assert derived_preview.filesystem_authorized is True
+    assert derived_preview.materialization_permitted is False
+    assert derived_preview.final_input_gate.status == GateStatus.BLOCKED
+    assert derived_preview.potcar_policy_gate.status == GateStatus.BLOCKED
+    metadata = receipt.evidence_record.metadata[
+        "vasp_materialization_authorization_preview"
+    ]
+    assert metadata["authorization_id"] == "auth.vasp.materialization.preview"
+    assert metadata["required_authorization_command"] == "vasp.input.materialize"
+    assert metadata["filesystem_authorization_gate"]["status"] == "pass"
+    assert metadata["final_input_gate"]["status"] == "blocked"
+    assert metadata["potcar_policy_gate"]["status"] == "blocked"
+    assert metadata["materialization_permitted"] is False
+    assert metadata["writes_files"] is False
+    assert metadata["creates_run_directory"] is False
+    assert metadata["file_manifest"][3]["relative_path"] == "POTCAR"
+    assert metadata["file_manifest"][3]["write_mode"] == "selection_required"
+    assert (
+        receipt.local_evidence_package.context_metadata[
+            "vasp_materialization_authorization_preview"
+        ]
+        == metadata
+    )
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_campaign_dry_run_rejects_ambiguous_vasp_materialization_authorization(
+    tmp_path,
+) -> None:
+    engine = RecordingEngine()
+    registry = PluginRegistry()
+    registry.register(engine)
+    runner = NoOpRunner(profile_id="local.noop", plugin_id="campaign.fake")
+    task = CalculationTask(
+        task_id="task.campaign.vasp.materialization.auth.ambiguous.fake",
+        engine_family=EngineFamily.OTHER,
+        method_profile_id="fake.method.v1",
+        campaign_id="campaign.vasp.materialization.auth.ambiguous",
+        requested_properties=["energy"],
+    )
+
+    with pytest.raises(
+        ValueError,
+        match="vasp_materialization_authorization_preview must not be supplied",
+    ):
+        orchestrate_campaign_dry_run(
+            CampaignDryRunSpec(
+                campaign_id="campaign.vasp.materialization.auth.ambiguous",
+                hypothesis_id="hypothesis.vasp.materialization.auth.ambiguous",
+                hypothesis_text="Ambiguous materialization authorization must be rejected.",
+                task=task,
+                engine_id="campaign.fake",
+                claim_text="Ambiguous materialization authorization should not run.",
+                vasp_input_preview=_vasp_input_preview(),
+                vasp_materialization_authorization_preview=(
+                    _vasp_materialization_authorization_preview(tmp_path)
+                ),
+                vasp_materialization_authorization=(
+                    _vasp_materialization_authorization()
+                ),
+            ),
+            plugin_registry=registry,
+            runner=runner,
+            authorization=_authorization(),
+            workdir=tmp_path,
+        )
+
+
+def test_campaign_dry_run_requires_vasp_preview_for_materialization_authorization(
+    tmp_path,
+) -> None:
+    engine = RecordingEngine()
+    registry = PluginRegistry()
+    registry.register(engine)
+    runner = NoOpRunner(profile_id="local.noop", plugin_id="campaign.fake")
+    task = CalculationTask(
+        task_id="task.campaign.vasp.materialization.auth.missing-preview.fake",
+        engine_family=EngineFamily.OTHER,
+        method_profile_id="fake.method.v1",
+        campaign_id="campaign.vasp.materialization.auth.missing-preview",
+        requested_properties=["energy"],
+    )
+
+    with pytest.raises(
+        ValueError,
+        match="vasp_input_preview or vasp_preview_readiness_gate is required",
+    ):
+        orchestrate_campaign_dry_run(
+            CampaignDryRunSpec(
+                campaign_id="campaign.vasp.materialization.auth.missing-preview",
+                hypothesis_id="hypothesis.vasp.materialization.auth.missing-preview",
+                hypothesis_text="Materialization authorization needs a VASP preview.",
+                task=task,
+                engine_id="campaign.fake",
+                claim_text="Missing VASP preview should block derivation.",
+                vasp_materialization_authorization=(
+                    _vasp_materialization_authorization()
+                ),
+            ),
+            plugin_registry=registry,
+            runner=runner,
+            authorization=_authorization(),
+            workdir=tmp_path,
+        )
 
 
 def test_campaign_dry_run_binds_vasp_parser_replay_evidence(tmp_path) -> None:

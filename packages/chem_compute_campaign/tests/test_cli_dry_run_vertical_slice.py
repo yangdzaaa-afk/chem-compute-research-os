@@ -207,14 +207,8 @@ def _vasp_input_preview():
     return compile_vasp_input_preview(request)
 
 
-def _vasp_materialization_authorization_preview(tmp_path: Path):
-    preview = _vasp_input_preview()
-    bundle = build_vasp_preview_materialized_input_bundle(
-        preview,
-        tmp_path / "vasp_input_preview_bundle",
-    )
-    readiness = evaluate_vasp_input_materialization_readiness(bundle)
-    authorization = ComputeAuthorization(
+def _vasp_materialization_authorization() -> ComputeAuthorization:
+    return ComputeAuthorization(
         authorization_id="auth.vasp.materialization.preview",
         operator="assistant",
         purpose="Preview VASP input materialization authorization boundary.",
@@ -225,6 +219,16 @@ def _vasp_materialization_authorization_preview(tmp_path: Path):
         expires_at=datetime.now(UTC) + timedelta(days=1),
         stop_conditions=["stop before filesystem materialization"],
     )
+
+
+def _vasp_materialization_authorization_preview(tmp_path: Path):
+    preview = _vasp_input_preview()
+    bundle = build_vasp_preview_materialized_input_bundle(
+        preview,
+        tmp_path / "vasp_input_preview_bundle",
+    )
+    readiness = evaluate_vasp_input_materialization_readiness(bundle)
+    authorization = _vasp_materialization_authorization()
     return preview_vasp_input_materialization_authorization(
         readiness,
         authorization,
@@ -1111,6 +1115,61 @@ def test_campaign_cli_payload_serializes_vasp_materialization_authorization_prev
     )
     assert "run_directory" not in metadata
     assert "run_handle" not in metadata
+    assert payload["safety"]["external_compute"] is False
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_campaign_cli_payload_derives_vasp_materialization_authorization_preview(
+    tmp_path,
+) -> None:
+    preview = _vasp_input_preview()
+    authorization = _vasp_materialization_authorization()
+
+    payload = build_campaign_dry_run_cli_payload(
+        campaign_id="campaign.helper.vasp.materialization.auth.derived",
+        hypothesis_id="hypothesis.helper.vasp.materialization.auth.derived",
+        hypothesis_text=(
+            "VASP materialization authorization should be derived in the "
+            "CLI dry-run path."
+        ),
+        claim_text="Derived VASP materialization authorization remains preview-only.",
+        literature_query="dry run oxide catalysis",
+        task_id="task.helper.vasp.materialization.auth.derived",
+        workdir=tmp_path,
+        vasp_input_preview=preview,
+        vasp_materialization_authorization=authorization,
+    )
+
+    metadata = payload["vasp_materialization_authorization_preview"]
+    assert metadata["authorization_preview_id"] == (
+        "vasp-input-materialization-authorization."
+        "vasp-input-preview.adsorption.fixture"
+    )
+    assert metadata["readiness_id"] == (
+        "vasp-input-materialization-readiness."
+        "vasp-input-preview.adsorption.fixture"
+    )
+    assert metadata["authorization_id"] == "auth.vasp.materialization.preview"
+    assert metadata["required_authorization_command"] == "vasp.input.materialize"
+    assert metadata["filesystem_authorized"] is True
+    assert metadata["materialization_permitted"] is False
+    assert metadata["writes_files"] is False
+    assert metadata["creates_run_directory"] is False
+    assert metadata["final_input_gate"]["status"] == "blocked"
+    assert metadata["potcar_policy_gate"]["status"] == "blocked"
+    assert metadata["filesystem_authorization_gate"]["status"] == "pass"
+    assert metadata["file_manifest"][3]["relative_path"] == "POTCAR"
+    assert metadata["file_manifest"][3]["write_mode"] == "selection_required"
+    assert (
+        payload["evidence"]["metadata"]["vasp_materialization_authorization_preview"]
+        == metadata
+    )
+    assert (
+        payload["local_evidence_package"]["context_metadata"][
+            "vasp_materialization_authorization_preview"
+        ]
+        == metadata
+    )
     assert payload["safety"]["external_compute"] is False
     assert list(tmp_path.iterdir()) == []
 
