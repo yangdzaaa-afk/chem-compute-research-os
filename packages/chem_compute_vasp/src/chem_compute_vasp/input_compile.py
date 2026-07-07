@@ -1,8 +1,16 @@
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from pathlib import Path
 
-from chem_compute_core.contracts import MaterializedInputBundle, MaterializedInputFile
+from chem_compute_core.contracts import (
+    ComputeAuthorization,
+    GateResult,
+    GateStatus,
+    MaterializedInputBundle,
+    MaterializedInputFile,
+    Severity,
+)
 from pydantic import BaseModel, Field, model_validator
 
 from chem_compute_vasp.task_families import (
@@ -46,6 +54,12 @@ _MATERIALIZATION_NEXT_ACTIONS = [
     "resolve_potcar_policy_and_license_boundary",
     "route_to_authorized_final_input_compiler_after_approval",
     "materialize_inputs_only_inside_authorized_workdir",
+]
+_MATERIALIZATION_AUTHORIZATION_COMMAND = "vasp.input.materialize"
+_AUTHORIZATION_NEXT_ACTIONS = [
+    "resolve_final_input_approval_before_materialization",
+    "resolve_potcar_policy_and_license_boundary",
+    "keep_filesystem_materialization_disabled_until_all_gates_pass",
 ]
 
 
@@ -230,6 +244,122 @@ class VaspInputMaterializationReadiness(BaseModel):
         return self
 
 
+class VaspInputMaterializationAuthorizationPreview(BaseModel):
+    authorization_preview_id: str
+    task_id: str
+    readiness_id: str
+    authorization_id: str
+    workdir: Path
+    required_inputs: list[str]
+    required_authorization_command: str = _MATERIALIZATION_AUTHORIZATION_COMMAND
+    file_manifest: list[MaterializedInputFile]
+    final_input_gate: GateResult
+    potcar_policy_gate: GateResult
+    filesystem_authorization_gate: GateResult
+    blockers: list[str] = Field(default_factory=list)
+    next_actions: list[str] = Field(default_factory=list)
+    filesystem_authorized: bool = False
+    materialization_permitted: bool = False
+    filesystem_materialized: bool = False
+    writes_files: bool = False
+    creates_run_directory: bool = False
+    final_input_approved: bool = False
+    potcar_content_rendered: bool = False
+    runner_dispatch_permitted: bool = False
+    qualification_ceiling: str = "fixture_validated_only"
+    side_effect_level: str = "P0"
+    evidence_level: str = "dry_run"
+    forbidden_outputs: list[str] = Field(default_factory=lambda: sorted(_FORBIDDEN_OUTPUTS))
+    forbidden_side_effects: list[str] = Field(
+        default_factory=lambda: sorted(_FORBIDDEN_SIDE_EFFECTS)
+    )
+
+    @model_validator(mode="after")
+    def enforce_materialization_authorization_preview_boundary(
+        self,
+    ) -> VaspInputMaterializationAuthorizationPreview:
+        _require_non_empty(self.authorization_preview_id, "authorization_preview_id")
+        _require_non_empty(self.task_id, "task_id")
+        _require_non_empty(self.readiness_id, "readiness_id")
+        _require_non_empty(self.authorization_id, "authorization_id")
+        if self.required_authorization_command != _MATERIALIZATION_AUTHORIZATION_COMMAND:
+            raise QualificationBoundaryError(
+                "VASP materialization authorization command boundary changed"
+            )
+        if self.required_inputs != ["INCAR", "KPOINTS", "POSCAR", "POTCAR"]:
+            raise QualificationBoundaryError(
+                "VASP materialization authorization must cover INCAR/KPOINTS/POSCAR/POTCAR"
+            )
+        if [item.relative_path for item in self.file_manifest] != self.required_inputs:
+            raise QualificationBoundaryError(
+                "VASP materialization authorization manifest must match required inputs"
+            )
+        if any(item.would_write for item in self.file_manifest):
+            raise ForbiddenSideEffectError(
+                "VASP materialization authorization preview must not write"
+            )
+        if self.final_input_gate.status != GateStatus.BLOCKED:
+            raise QualificationBoundaryError(
+                "VASP final input gate must remain blocked before materialization"
+            )
+        if self.potcar_policy_gate.status != GateStatus.BLOCKED:
+            raise QualificationBoundaryError(
+                "VASP POTCAR policy gate must remain blocked before materialization"
+            )
+        expected_filesystem_authorized = (
+            self.filesystem_authorization_gate.status == GateStatus.PASS
+        )
+        if self.filesystem_authorized != expected_filesystem_authorized:
+            raise QualificationBoundaryError(
+                "VASP filesystem authorization flag must mirror the gate result"
+            )
+        if self.materialization_permitted:
+            raise QualificationBoundaryError(
+                "VASP materialization authorization preview cannot permit materialization"
+            )
+        if self.filesystem_materialized:
+            raise ForbiddenSideEffectError(
+                "VASP materialization authorization preview must not materialize files"
+            )
+        if self.writes_files:
+            raise ForbiddenSideEffectError(
+                "VASP materialization authorization preview must not write files"
+            )
+        if self.creates_run_directory:
+            raise ForbiddenSideEffectError(
+                "VASP materialization authorization preview must not create a run directory"
+            )
+        if self.final_input_approved:
+            raise QualificationBoundaryError(
+                "VASP materialization authorization preview cannot approve final inputs"
+            )
+        if self.potcar_content_rendered:
+            raise QualificationBoundaryError(
+                "VASP materialization authorization preview cannot render POTCAR content"
+            )
+        if self.runner_dispatch_permitted:
+            raise ForbiddenSideEffectError(
+                "VASP materialization authorization preview cannot permit runner dispatch"
+            )
+        if self.qualification_ceiling != "fixture_validated_only":
+            raise QualificationBoundaryError(
+                "VASP materialization authorization preview cannot exceed fixture_validated_only"
+            )
+        if self.side_effect_level != "P0":
+            raise ForbiddenSideEffectError(
+                "VASP materialization authorization preview must stay at P0"
+            )
+        if self.evidence_level != "dry_run":
+            raise QualificationBoundaryError(
+                "VASP materialization authorization preview must remain dry_run"
+            )
+        if set(self.forbidden_outputs) != _FORBIDDEN_OUTPUTS:
+            raise ForbiddenSideEffectError("forbidden_outputs boundary changed")
+        if set(self.forbidden_side_effects) != _FORBIDDEN_SIDE_EFFECTS:
+            raise ForbiddenSideEffectError("forbidden_side_effects boundary changed")
+        return self
+
+
 class VaspInputPreviewReceipt(BaseModel):
     preview_receipt_id: str
     request_id: str
@@ -388,6 +518,132 @@ def evaluate_vasp_input_materialization_readiness(
         workdir=Path(bundle.workdir),
         required_inputs=["INCAR", "KPOINTS", "POSCAR", "POTCAR"],
         file_manifest=[file.model_copy(deep=True) for file in bundle.file_manifest],
+    )
+
+
+def preview_vasp_input_materialization_authorization(
+    readiness: VaspInputMaterializationReadiness,
+    authorization: ComputeAuthorization,
+) -> VaspInputMaterializationAuthorizationPreview:
+    if readiness.materialization_permitted:
+        raise QualificationBoundaryError(
+            "VASP materialization authorization cannot start from permitted readiness"
+        )
+    if readiness.filesystem_materialized:
+        raise ForbiddenSideEffectError(
+            "VASP materialization authorization cannot start from materialized readiness"
+        )
+    if readiness.writes_files:
+        raise ForbiddenSideEffectError(
+            "VASP materialization authorization cannot start from write-capable readiness"
+        )
+    if readiness.final_input_approved:
+        raise QualificationBoundaryError(
+            "VASP materialization authorization cannot start from approved final inputs"
+        )
+    if readiness.potcar_content_rendered:
+        raise QualificationBoundaryError(
+            "VASP materialization authorization cannot start from rendered POTCAR content"
+        )
+
+    filesystem_blockers = _filesystem_authorization_blockers(authorization)
+    blockers = list(
+        dict.fromkeys(
+            [
+                "final_input_approval_required_before_materialization",
+                "potcar_policy_selection_required_before_materialization",
+                *filesystem_blockers,
+            ]
+        )
+    )
+    next_actions = list(_AUTHORIZATION_NEXT_ACTIONS)
+    if filesystem_blockers:
+        next_actions.append("refresh_materialization_compute_authorization")
+
+    return VaspInputMaterializationAuthorizationPreview(
+        authorization_preview_id=(
+            f"vasp-input-materialization-authorization.{readiness.task_id}"
+        ),
+        task_id=readiness.task_id,
+        readiness_id=readiness.readiness_id,
+        authorization_id=authorization.authorization_id,
+        workdir=Path(readiness.workdir),
+        required_inputs=list(readiness.required_inputs),
+        file_manifest=[file.model_copy(deep=True) for file in readiness.file_manifest],
+        final_input_gate=_blocked_gate(
+            gate_id="vasp.input_materialization.final_input_approval",
+            blocker="final_input_approval_required_before_materialization",
+            message="Final VASP input approval is required before materialization.",
+            evidence_ref=readiness.readiness_id,
+        ),
+        potcar_policy_gate=_blocked_gate(
+            gate_id="vasp.input_materialization.potcar_policy",
+            blocker="potcar_policy_selection_required_before_materialization",
+            message="POTCAR policy and license boundary must be resolved before materialization.",
+            evidence_ref=readiness.readiness_id,
+        ),
+        filesystem_authorization_gate=_filesystem_authorization_gate(
+            authorization,
+            filesystem_blockers,
+        ),
+        blockers=blockers,
+        next_actions=next_actions,
+        filesystem_authorized=not filesystem_blockers,
+    )
+
+
+def _blocked_gate(
+    *,
+    gate_id: str,
+    blocker: str,
+    message: str,
+    evidence_ref: str,
+) -> GateResult:
+    return GateResult(
+        gate_id=gate_id,
+        status=GateStatus.BLOCKED,
+        severity=Severity.HIGH,
+        message=message,
+        evidence_refs=[evidence_ref],
+        blockers=[blocker],
+        recommendations=[message],
+    )
+
+
+def _filesystem_authorization_blockers(
+    authorization: ComputeAuthorization,
+) -> list[str]:
+    blockers: list[str] = []
+    if authorization.expires_at <= datetime.now(UTC):
+        blockers.append("compute_authorization_expired")
+    if _MATERIALIZATION_AUTHORIZATION_COMMAND not in authorization.allowed_commands:
+        blockers.append("materialization_command_not_authorized")
+    return blockers
+
+
+def _filesystem_authorization_gate(
+    authorization: ComputeAuthorization,
+    blockers: list[str],
+) -> GateResult:
+    recommendations: list[str] = []
+    if "compute_authorization_expired" in blockers:
+        recommendations.append("Create a fresh ComputeAuthorization.")
+    if "materialization_command_not_authorized" in blockers:
+        recommendations.append(
+            f"Add {_MATERIALIZATION_AUTHORIZATION_COMMAND} to allowed_commands."
+        )
+    return GateResult(
+        gate_id="vasp.input_materialization.filesystem_authorization",
+        status=GateStatus.PASS if not blockers else GateStatus.FAIL,
+        severity=Severity.INFO if not blockers else Severity.HIGH,
+        message=(
+            "VASP materialization command scope is authorized for preview only."
+            if not blockers
+            else "VASP materialization command scope is not authorized."
+        ),
+        evidence_refs=[authorization.authorization_id],
+        blockers=list(blockers),
+        recommendations=recommendations,
     )
 
 

@@ -187,6 +187,7 @@ Capability maturity and downstream usability are tracked in `docs/execution/CAPA
 | TASK-0087 | Bind VASP preview receipt into no-write materialized input bundle preview | assistant | completed | VASP-mainline | vasp, input-preview, materialized-input-bundle, research-decision-chain, evidence-boundary | no real compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0128`; `chem_compute_vasp` now exposes a pure helper that converts an existing `VaspInputPreviewReceipt` into a no-write `MaterializedInputBundle` preview using current receipt role metadata and boundary refs, without final input approval, POTCAR selection/content rendering, file writes, run directory creation, runner dispatch, store writes, claim release, real compute, scientific acceptance, or capability promotion. |
 | TASK-0088 | Bind VASP preview bundle into campaign dry-run observability | assistant | completed | VASP-mainline | campaign, vasp, input-preview, materialized-input-bundle, local-evidence, evidence-boundary | no real compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0129`; campaign dry-run receipts now carry optional no-write `vasp_input_bundle_preview` metadata derived from an existing or readiness-gated `VaspInputPreviewReceipt`, mirror the bounded summary into evidence/local evidence/CLI payloads, and keep the runner-owned `input_bundle` unchanged without final input approval, POTCAR selection/content rendering, file writes, run directory creation, runner dispatch, store writes, claim release, real compute, scientific acceptance, or capability promotion. |
 | TASK-0089 | Add VASP input materialization readiness gate | assistant | completed | VASP-mainline | vasp, input-preview, materialized-input-bundle, final-input-gate, potcar-policy, evidence-boundary | no real compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0130`; `chem_compute_vasp` now exposes a pure `VaspInputMaterializationReadiness` gate over existing no-write preview bundles, reporting final-input approval, POTCAR policy/content, and filesystem authorization blockers while preserving no final input approval, no POTCAR selection/content rendering, no file writes, no run directory creation, no runner dispatch, no store writes, no claim release, no real compute, no scientific acceptance, and no capability promotion. |
+| TASK-0090 | Add VASP input materialization authorization preview | assistant | completed | VASP-mainline | vasp, input-preview, materialized-input-bundle, authorization, final-input-gate, potcar-policy, evidence-boundary | no real compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0131`; `chem_compute_vasp` now exposes a pure `VaspInputMaterializationAuthorizationPreview` over existing readiness plus core `ComputeAuthorization`/`GateResult`, checking the future `vasp.input.materialize` command scope while preserving blocked final-input/POTCAR gates, no filesystem materialization, no POTCAR content rendering, no runner admission/dispatch, no store write, no real compute, no scientific acceptance, and no capability promotion. |
 | TASK-C2-001 | Implement ResearchQuestion intake gate | assistant | completed | C2 | research-decision, campaign, workflow-planning | no | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, EXTERNAL_DEPENDENCY_REGISTRY | Completed in `INIT-0068`; campaign now exposes `ResearchQuestionModel` and `build_research_question_from_mission`, with fixture coverage for adsorption, diffusion, thermochemistry, defect stability, ML screening, and ambiguity blocking before any executable TaskGraph or final domain input. |
 | TASK-LIT-001 | Add fixture-level source route and quality gate | assistant | completed | C2 | literature, source-governance, evidence-boundary | no live provider | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER | Completed in `INIT-0069`; lit now exposes `SourceRoutePackage`, `SourceQualityGate`, `build_source_route_package`, and `evaluate_source_quality_gate` so background-only sources are rejected as parameter evidence before C2 context packaging. |
 | TASK-C2-002 | Implement ResearchContextPackage source/tool evidence gate | assistant | completed | C2 | research-decision, literature, legacy-reuse, tool-audit | no live provider by default; live metadata smoke only when task authorizes it | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER | Completed in `INIT-0070`; campaign now exposes `SourceNeedSet`, `ResearchContextPackageModel`, `infer_source_needs_for_research_question`, and `build_research_context_package`, separating background/method/parameter evidence and blocking method/parameter gaps before candidate workflows. |
@@ -3773,6 +3774,73 @@ Verification:
 Risk gate:
 
 - Stop if the slice adds a dependency, selects or renders POTCAR, treats readiness as final VASP input approval, writes files, creates run directories, performs SSH/SLURM or external compute, dispatches runners, mutates persistent state/stores, releases claims, creates scientific conclusions, or promotes capability/final success.
+
+### TASK-0090 Add VASP input materialization authorization preview
+
+- `AGENTS.md`
+- `packages/chem_compute_vasp/AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/03_CODEX_EXECUTION_PROTOCOL.md`
+- `docs/04_PACKAGE_BOUNDARIES.md`
+- `docs/06_ENGINE_PLUGIN_CONTRACT.md`
+- `docs/12_VALIDATION_AND_GATE_CONTRACT.md`
+- `docs/14_REAL_COMPUTE_AUTHORIZATION.md`
+- `docs/15_TEST_AND_EVIDENCE_CONTRACT.md`
+- `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+- `docs/execution/TASK_REGISTRY.md`
+- `docs/execution/CAPABILITY_REGISTRY.md`
+- `docs/execution/COMPONENT_REGISTRY.md`
+- `docs/execution/INTERFACE_REGISTRY.md`
+- `docs/execution/OSS_REUSE_LEDGER.md`
+- `packages/chem_compute_vasp/src/chem_compute_vasp/input_compile.py`
+- `packages/chem_compute_vasp/src/chem_compute_vasp/__init__.py`
+- `packages/chem_compute_vasp/tests/test_input_preview_compile.py`
+- `fixtures/vasp/adsorption_minimal_request.json`
+
+Implementation Evidence Check:
+
+- capability_id: `capability.vasp.input_preview_compile`
+- repo_task_id: `TASK-0090`
+- evidence_base: current HEAD before edits `7d757b04350bc1825ca12fcdab298f2d80d4af00`, clean startup context, `TASK_REGISTRY.md`, `CAPABILITY_REGISTRY.md`, design-KB lexical queries for ResearchDecisionPackage/TaskGraph/TaskCenter/VASP final input/POTCAR/materialization/authorization boundaries, code-review-graph architecture overview with metadata lag noted, Serena activation plus symbol checks, internal reuse checks for `VaspInputMaterializationReadiness`, `MaterializedInputBundle`, `ComputeAuthorization`, `GateResult`, and no-op runner admission previews, plus official VASP input/POTCAR docs and pymatgen/ASE VASP input-writing references.
+- target_files_allowed: `packages/chem_compute_vasp/src/chem_compute_vasp/input_compile.py`, `packages/chem_compute_vasp/src/chem_compute_vasp/__init__.py`
+- test_files_allowed: `packages/chem_compute_vasp/tests/test_input_preview_compile.py`
+- dependency_change_allowed: false
+- capability_promotion_allowed: false
+- local_result_qualification_boundary: fixture-local/no-write authorization preview only; no final input approval, no POTCAR selection/content, no filesystem materialization, no runner dispatch, no store write, no accepted claim, and no scientific conclusion.
+
+Task readiness note:
+
+- task_execution_status: `completed`
+- dependency_gate: pass for fixture-local reuse of existing `VaspInputMaterializationReadiness`, core `ComputeAuthorization`, `GateResult`, `GateStatus`, `Severity`, existing no-op runner command-authorization semantics, VASP preview bundle metadata, and adsorption fixture; fail for adding dependencies, selecting/rendering POTCAR, approving final inputs, filesystem materialization, runner admission/dispatch, artifact/provenance/evidence persistence, accepted scientific validation, or real compute.
+- closure_gate: before = VASP readiness reports final-input/POTCAR/filesystem blockers but does not connect them to a core authorization object or required command scope; after = VASP exposes a pure authorization preview that breaks out final-input, POTCAR, and filesystem authorization gates and records whether a future materialization command is currently authorized, while keeping materialization blocked.
+- mock_debt_gate: fixture/local-preview debt remains; this task cannot retire persistent StateCenter/TaskCenter object resolution, production VASP input rendering, POTCAR policy implementation, filesystem materialization, VASP executable validation, runner dispatch, artifact-store, evidence-ledger, accepted-claim, or scientific validation debt.
+- mainline_eligibility: eligible because it shortens the current ResearchDecisionPackage -> TaskGraph -> TaskCenter readiness -> VASP preview -> MaterializedInputBundle preview -> materialization readiness -> authorization boundary path without crossing into writes or runner authority.
+- allowed_action_mode: `implementation_allowed`
+- capability_promotion_target: no promotion; update only no-write materialization authorization preview gating.
+- completion_result: `TASK-0090` added `VaspInputMaterializationAuthorizationPreview` and `preview_vasp_input_materialization_authorization`, exported the API, kept materialization blocked, exposed final-input/POTCAR/filesystem authorization gates, checked the `vasp.input.materialize` command scope, and passed focused/affected VASP plus campaign dry-run validation before final closeout.
+
+Completion standard:
+
+- VASP exposes a pure authorization preview helper for an existing `VaspInputMaterializationReadiness` plus core `ComputeAuthorization`.
+- The preview includes `GateResult` objects for final input approval, POTCAR policy/content, and filesystem materialization authorization.
+- The filesystem authorization gate checks a required materialization command scope in `ComputeAuthorization.allowed_commands` and expiration, but does not perform or permit materialization.
+- The preview keeps `materialization_permitted=false`, `filesystem_materialized=false`, `final_input_approved=false`, `potcar_content_rendered=false`, and `runner_dispatch_permitted=false`.
+- The helper rejects readiness objects that would already permit materialization and never creates directories, writes files, renders POTCAR, dispatches runners, mutates stores, or promotes capability.
+
+Verification:
+
+- RED focused VASP test first fails because the authorization preview helper/export does not exist.
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m pytest packages\chem_compute_vasp\tests\test_input_preview_compile.py -q` with local pytest fallback/PYTHONPATH if needed.
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m pytest packages\chem_compute_vasp\tests -q`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m pytest packages\chem_compute_campaign\tests\test_dry_run_orchestration.py packages\chem_compute_campaign\tests\test_cli_dry_run_vertical_slice.py -q`
+- `uvx --from ruff ruff check` on touched Python files.
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\verify_repo_contracts.py`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\start_task_context.py --task-id TASK-0090 --include-git-status --json`
+- `git diff --check`
+
+Risk gate:
+
+- Stop if the slice adds a dependency, selects or renders POTCAR, treats authorization preview as final VASP input approval, writes files, creates run directories, performs SSH/SLURM or external compute, dispatches runners, mutates persistent state/stores, releases claims, creates scientific conclusions, or promotes capability/final success.
 
 ### TASK-0057 Adopt production-first execution defaults
 

@@ -1,19 +1,23 @@
 import json
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
 import pytest
-from chem_compute_core.contracts import MaterializedInputBundle
+from chem_compute_core.contracts import ComputeAuthorization, MaterializedInputBundle
 from pydantic import ValidationError
 
 from chem_compute_vasp import (
     ForbiddenSideEffectError,
+    QualificationBoundaryError,
+    VaspInputMaterializationAuthorizationPreview,
     VaspInputMaterializationReadiness,
     VaspInputPreviewReceipt,
     VaspInputPreviewRequest,
     build_vasp_preview_materialized_input_bundle,
     compile_vasp_input_preview,
     evaluate_vasp_input_materialization_readiness,
+    preview_vasp_input_materialization_authorization,
 )
 
 FIXTURE_PATH = (
@@ -53,6 +57,25 @@ def _assert_forbidden_keys_absent(payload: Any) -> None:
     elif isinstance(payload, list):
         for item in payload:
             _assert_forbidden_keys_absent(item)
+
+
+def _materialization_authorization(
+    *,
+    allowed_commands: list[str] | None = None,
+    expired: bool = False,
+) -> ComputeAuthorization:
+    return ComputeAuthorization(
+        authorization_id="authorization-ticket.vasp-materialize.fixture",
+        operator="assistant",
+        purpose="Preview VASP input materialization authorization boundary",
+        allowed_plugins=["vasp.default"],
+        allowed_runner_profiles=["local.noop"],
+        max_walltime_minutes=0,
+        expires_at=datetime.now(UTC)
+        + (timedelta(hours=-1) if expired else timedelta(hours=1)),
+        allowed_commands=allowed_commands or ["vasp.input.materialize"],
+        stop_conditions=["stop before filesystem materialization"],
+    )
 
 
 def test_compile_vasp_input_preview_returns_planned_roles_without_run_directory() -> None:
@@ -236,6 +259,111 @@ def test_vasp_materialization_readiness_rejects_write_manifest(tmp_path) -> None
 
     with pytest.raises(ForbiddenSideEffectError, match="must not write"):
         evaluate_vasp_input_materialization_readiness(bundle)
+
+
+def test_vasp_materialization_authorization_preview_keeps_final_gates_blocked(
+    tmp_path,
+) -> None:
+    request = VaspInputPreviewRequest.model_validate(_fixture_payload())
+    receipt = compile_vasp_input_preview(request)
+    bundle = build_vasp_preview_materialized_input_bundle(
+        receipt,
+        tmp_path / "vasp-preview-bundle",
+    )
+    readiness = evaluate_vasp_input_materialization_readiness(bundle)
+
+    preview = preview_vasp_input_materialization_authorization(
+        readiness,
+        _materialization_authorization(),
+    )
+    dumped = preview.model_dump(mode="json")
+
+    assert isinstance(preview, VaspInputMaterializationAuthorizationPreview)
+    assert preview.authorization_preview_id == (
+        "vasp-input-materialization-authorization."
+        "vasp-input-preview.adsorption.fixture"
+    )
+    assert preview.task_id == readiness.task_id
+    assert preview.readiness_id == readiness.readiness_id
+    assert preview.authorization_id == "authorization-ticket.vasp-materialize.fixture"
+    assert preview.required_authorization_command == "vasp.input.materialize"
+    assert preview.materialization_permitted is False
+    assert preview.filesystem_materialized is False
+    assert preview.writes_files is False
+    assert preview.creates_run_directory is False
+    assert preview.final_input_approved is False
+    assert preview.potcar_content_rendered is False
+    assert preview.runner_dispatch_permitted is False
+    assert preview.filesystem_authorized is True
+    assert preview.qualification_ceiling == "fixture_validated_only"
+    assert preview.side_effect_level == "P0"
+    assert preview.evidence_level == "dry_run"
+    assert preview.final_input_gate.status == "blocked"
+    assert preview.potcar_policy_gate.status == "blocked"
+    assert preview.filesystem_authorization_gate.status == "pass"
+    assert preview.blockers == [
+        "final_input_approval_required_before_materialization",
+        "potcar_policy_selection_required_before_materialization",
+    ]
+    assert preview.next_actions == [
+        "resolve_final_input_approval_before_materialization",
+        "resolve_potcar_policy_and_license_boundary",
+        "keep_filesystem_materialization_disabled_until_all_gates_pass",
+    ]
+    assert [item.relative_path for item in preview.file_manifest] == [
+        "INCAR",
+        "KPOINTS",
+        "POSCAR",
+        "POTCAR",
+    ]
+    assert all(item.would_write is False for item in preview.file_manifest)
+    assert (tmp_path / "vasp-preview-bundle").exists() is False
+    assert "preview_text" not in json.dumps(dumped)
+    assert "run_directory" not in dumped
+    _assert_forbidden_keys_absent(dumped)
+
+
+def test_vasp_materialization_authorization_preview_blocks_missing_command(
+    tmp_path,
+) -> None:
+    request = VaspInputPreviewRequest.model_validate(_fixture_payload())
+    receipt = compile_vasp_input_preview(request)
+    bundle = build_vasp_preview_materialized_input_bundle(
+        receipt,
+        tmp_path / "vasp-preview-bundle",
+    )
+    readiness = evaluate_vasp_input_materialization_readiness(bundle)
+
+    preview = preview_vasp_input_materialization_authorization(
+        readiness,
+        _materialization_authorization(allowed_commands=["noop:other-command"]),
+    )
+
+    assert preview.filesystem_authorized is False
+    assert preview.filesystem_authorization_gate.status == "fail"
+    assert "materialization_command_not_authorized" in preview.blockers
+    assert preview.materialization_permitted is False
+    assert (tmp_path / "vasp-preview-bundle").exists() is False
+
+
+def test_vasp_materialization_authorization_preview_rejects_permitted_readiness(
+    tmp_path,
+) -> None:
+    request = VaspInputPreviewRequest.model_validate(_fixture_payload())
+    receipt = compile_vasp_input_preview(request)
+    bundle = build_vasp_preview_materialized_input_bundle(
+        receipt,
+        tmp_path / "vasp-preview-bundle",
+    )
+    readiness = evaluate_vasp_input_materialization_readiness(bundle).model_copy(
+        update={"materialization_permitted": True},
+    )
+
+    with pytest.raises(QualificationBoundaryError, match="cannot start from permitted"):
+        preview_vasp_input_materialization_authorization(
+            readiness,
+            _materialization_authorization(),
+        )
 
 
 @pytest.mark.parametrize(

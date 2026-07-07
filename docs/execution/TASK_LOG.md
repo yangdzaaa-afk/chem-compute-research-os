@@ -1,5 +1,16 @@
 # Task Log
 
+## TASK-0090 VASP input materialization authorization preview
+
+- Status: completed after final closeout validation recorded in `TEST-0477`
+- Operator: assistant
+- Readiness note: startup context at HEAD `7d757b0` selected a mainline VASP capability slice because TASK-0089 exposed materialization blockers, but the next authorization boundary was not yet represented as a VASP-owned machine-readable preview.
+- Summary: Added `VaspInputMaterializationAuthorizationPreview` and `preview_vasp_input_materialization_authorization`, exported them from `chem_compute_vasp`, and covered them with RED/GREEN tests proving existing readiness plus core `ComputeAuthorization` produces final-input, POTCAR-policy, and filesystem-authorization gates while keeping `materialization_permitted=false`.
+- Selected reuse path: reused current Chem Compute `VaspInputMaterializationReadiness`, `MaterializedInputFile`, `ComputeAuthorization`, `GateResult`, `GateStatus`, `Severity`, no-op runner command-authorization semantics, package export patterns, and adsorption fixture; treated official VASP input/POTCAR docs plus pymatgen/ASE VASP input writers as references/future dependency candidates; rejected new dependencies, final VASP input generation, filesystem materialization, POTCAR rendering, and runner dispatch.
+- Scope boundary: no real compute, remote command, filesystem input write, run-directory creation, final input approval, POTCAR selection/content rendering, runner admission/dispatch, artifact/provenance store write, evidence-ledger write, accepted claim, scientific conclusion, final success, or capability promotion.
+- Validation: RED first failed for missing `VaspInputMaterializationAuthorizationPreview`; focused input-preview tests passed with 15 tests, VASP package tests passed with 24 tests, affected campaign dry-run/CLI tests passed with 12 tests, touched-file Ruff passed via `uvx --from ruff`, and final closeout commands are recorded in `TEST-0477`.
+- Process delta: slow point: VASP final-input-adjacent slices repeatedly need the same no-write/no-POTCAR/no-dispatch assertions; repeated work: constructing fixture preview bundle -> readiness chain in tests; reusable automation: a small test helper could reduce duplication if one more final-input gate repeats the pattern; proposed rule/script change: defer until the repetition crosses another task; apply now: no.
+
 ## TASK-0089 VASP input materialization readiness gate
 
 - Status: completed after final closeout validation recorded in `TEST-0475`
