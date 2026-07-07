@@ -61,6 +61,11 @@ _AUTHORIZATION_NEXT_ACTIONS = [
     "resolve_potcar_policy_and_license_boundary",
     "keep_filesystem_materialization_disabled_until_all_gates_pass",
 ]
+_PREFLIGHT_NEXT_ACTIONS = [
+    "keep_final_input_compiler_disabled_until_preflight_gates_pass",
+    "resolve_potcar_policy_and_license_boundary",
+    "materialize_inputs_only_inside_authorized_workdir_after_final_input_approval",
+]
 
 
 class VaspInputPreviewRequest(BaseModel):
@@ -360,6 +365,169 @@ class VaspInputMaterializationAuthorizationPreview(BaseModel):
         return self
 
 
+class VaspFinalInputMaterializationPreflight(BaseModel):
+    preflight_id: str
+    task_id: str
+    preview_receipt_id: str
+    research_decision_package_ref: str
+    task_graph_ref: str
+    method_decision_ref: str
+    modeling_decision_ref: str
+    parameter_decision_set_refs: list[str]
+    authorization_ticket_ref: str
+    workdir: Path
+    required_inputs: list[str]
+    input_bundle_preview: MaterializedInputBundle
+    materialization_readiness: VaspInputMaterializationReadiness
+    materialization_authorization_preview: VaspInputMaterializationAuthorizationPreview
+    final_input_gate: GateResult
+    potcar_policy_gate: GateResult
+    filesystem_authorization_gate: GateResult
+    file_manifest: list[MaterializedInputFile]
+    blockers: list[str] = Field(default_factory=list)
+    next_actions: list[str] = Field(default_factory=list)
+    filesystem_authorized: bool = False
+    final_input_compiler_permitted: bool = False
+    materialization_permitted: bool = False
+    filesystem_materialized: bool = False
+    writes_files: bool = False
+    creates_run_directory: bool = False
+    final_input_approved: bool = False
+    potcar_content_rendered: bool = False
+    runner_dispatch_permitted: bool = False
+    qualification_ceiling: str = "fixture_validated_only"
+    side_effect_level: str = "P0"
+    evidence_level: str = "dry_run"
+    forbidden_outputs: list[str] = Field(default_factory=lambda: sorted(_FORBIDDEN_OUTPUTS))
+    forbidden_side_effects: list[str] = Field(
+        default_factory=lambda: sorted(_FORBIDDEN_SIDE_EFFECTS)
+    )
+
+    @model_validator(mode="after")
+    def enforce_final_input_preflight_boundary(
+        self,
+    ) -> VaspFinalInputMaterializationPreflight:
+        _require_non_empty(self.preflight_id, "preflight_id")
+        _require_non_empty(self.task_id, "task_id")
+        _require_non_empty(self.preview_receipt_id, "preview_receipt_id")
+        _require_non_empty(
+            self.research_decision_package_ref, "research_decision_package_ref"
+        )
+        _require_non_empty(self.task_graph_ref, "task_graph_ref")
+        _require_non_empty(self.method_decision_ref, "method_decision_ref")
+        _require_non_empty(self.modeling_decision_ref, "modeling_decision_ref")
+        _require_non_empty_list(
+            self.parameter_decision_set_refs, "parameter_decision_set_refs"
+        )
+        _require_non_empty(self.authorization_ticket_ref, "authorization_ticket_ref")
+        if self.required_inputs != ["INCAR", "KPOINTS", "POSCAR", "POTCAR"]:
+            raise QualificationBoundaryError(
+                "VASP final input preflight must cover INCAR/KPOINTS/POSCAR/POTCAR"
+            )
+        if self.input_bundle_preview.task_id != self.task_id:
+            raise QualificationBoundaryError(
+                "VASP preflight bundle task_id must match the preview task"
+            )
+        if Path(self.input_bundle_preview.workdir) != Path(self.workdir):
+            raise QualificationBoundaryError(
+                "VASP preflight bundle workdir must match the preflight workdir"
+            )
+        if self.materialization_readiness.task_id != self.task_id:
+            raise QualificationBoundaryError(
+                "VASP preflight readiness task_id must match the preview task"
+            )
+        if Path(self.materialization_readiness.workdir) != Path(self.workdir):
+            raise QualificationBoundaryError(
+                "VASP preflight readiness workdir must match the preflight workdir"
+            )
+        if self.materialization_authorization_preview.task_id != self.task_id:
+            raise QualificationBoundaryError(
+                "VASP preflight authorization task_id must match the preview task"
+            )
+        if Path(self.materialization_authorization_preview.workdir) != Path(self.workdir):
+            raise QualificationBoundaryError(
+                "VASP preflight authorization workdir must match the preflight workdir"
+            )
+        if [item.relative_path for item in self.file_manifest] != self.required_inputs:
+            raise QualificationBoundaryError(
+                "VASP final input preflight manifest must match required inputs"
+            )
+        if any(item.would_write for item in self.file_manifest):
+            raise ForbiddenSideEffectError(
+                "VASP final input preflight manifest must not write"
+            )
+        if self.file_manifest[3].write_mode != "selection_required":
+            raise QualificationBoundaryError(
+                "POTCAR must remain selection_required in final input preflight"
+            )
+        if self.final_input_gate.status != GateStatus.BLOCKED:
+            raise QualificationBoundaryError(
+                "VASP final input preflight must keep final input gate blocked"
+            )
+        if self.potcar_policy_gate.status != GateStatus.BLOCKED:
+            raise QualificationBoundaryError(
+                "VASP final input preflight must keep POTCAR gate blocked"
+            )
+        expected_filesystem_authorized = (
+            self.filesystem_authorization_gate.status == GateStatus.PASS
+        )
+        if self.filesystem_authorized != expected_filesystem_authorized:
+            raise QualificationBoundaryError(
+                "VASP preflight filesystem flag must mirror the gate result"
+            )
+        if not set(_PREFLIGHT_NEXT_ACTIONS).issubset(set(self.next_actions)):
+            raise QualificationBoundaryError(
+                "VASP final input preflight next actions boundary changed"
+            )
+        if self.final_input_compiler_permitted:
+            raise QualificationBoundaryError(
+                "VASP final input preflight cannot permit final input compilation"
+            )
+        if self.materialization_permitted:
+            raise QualificationBoundaryError(
+                "VASP final input preflight cannot permit materialization"
+            )
+        if self.filesystem_materialized:
+            raise ForbiddenSideEffectError(
+                "VASP final input preflight must not materialize files"
+            )
+        if self.writes_files:
+            raise ForbiddenSideEffectError(
+                "VASP final input preflight must not write files"
+            )
+        if self.creates_run_directory:
+            raise ForbiddenSideEffectError(
+                "VASP final input preflight must not create a run directory"
+            )
+        if self.final_input_approved:
+            raise QualificationBoundaryError(
+                "VASP final input preflight cannot approve final inputs"
+            )
+        if self.potcar_content_rendered:
+            raise QualificationBoundaryError(
+                "VASP final input preflight cannot render POTCAR content"
+            )
+        if self.runner_dispatch_permitted:
+            raise ForbiddenSideEffectError(
+                "VASP final input preflight cannot permit runner dispatch"
+            )
+        if self.qualification_ceiling != "fixture_validated_only":
+            raise QualificationBoundaryError(
+                "VASP final input preflight cannot exceed fixture_validated_only"
+            )
+        if self.side_effect_level != "P0":
+            raise ForbiddenSideEffectError("VASP final input preflight must stay at P0")
+        if self.evidence_level != "dry_run":
+            raise QualificationBoundaryError(
+                "VASP final input preflight must remain dry_run"
+            )
+        if set(self.forbidden_outputs) != _FORBIDDEN_OUTPUTS:
+            raise ForbiddenSideEffectError("forbidden_outputs boundary changed")
+        if set(self.forbidden_side_effects) != _FORBIDDEN_SIDE_EFFECTS:
+            raise ForbiddenSideEffectError("forbidden_side_effects boundary changed")
+        return self
+
+
 class VaspInputPreviewReceipt(BaseModel):
     preview_receipt_id: str
     request_id: str
@@ -589,6 +757,55 @@ def preview_vasp_input_materialization_authorization(
         blockers=blockers,
         next_actions=next_actions,
         filesystem_authorized=not filesystem_blockers,
+    )
+
+
+def build_vasp_final_input_materialization_preflight(
+    receipt: VaspInputPreviewReceipt,
+    workdir: Path,
+    authorization: ComputeAuthorization,
+) -> VaspFinalInputMaterializationPreflight:
+    bundle = build_vasp_preview_materialized_input_bundle(receipt, workdir)
+    readiness = evaluate_vasp_input_materialization_readiness(bundle)
+    authorization_preview = preview_vasp_input_materialization_authorization(
+        readiness,
+        authorization,
+    )
+    blockers = list(
+        dict.fromkeys([*readiness.blockers, *authorization_preview.blockers])
+    )
+    next_actions = list(
+        dict.fromkeys(
+            [
+                *authorization_preview.next_actions,
+                *readiness.next_actions,
+                *_PREFLIGHT_NEXT_ACTIONS,
+            ]
+        )
+    )
+
+    return VaspFinalInputMaterializationPreflight(
+        preflight_id=f"vasp-final-input-materialization-preflight.{receipt.request_id}",
+        task_id=receipt.request_id,
+        preview_receipt_id=receipt.preview_receipt_id,
+        research_decision_package_ref=receipt.research_decision_package_ref,
+        task_graph_ref=receipt.task_graph_ref,
+        method_decision_ref=receipt.method_decision_ref,
+        modeling_decision_ref=receipt.modeling_decision_ref,
+        parameter_decision_set_refs=list(receipt.parameter_decision_set_refs),
+        authorization_ticket_ref=receipt.authorization_ticket_ref,
+        workdir=Path(workdir),
+        required_inputs=list(readiness.required_inputs),
+        input_bundle_preview=bundle,
+        materialization_readiness=readiness,
+        materialization_authorization_preview=authorization_preview,
+        final_input_gate=authorization_preview.final_input_gate,
+        potcar_policy_gate=authorization_preview.potcar_policy_gate,
+        filesystem_authorization_gate=authorization_preview.filesystem_authorization_gate,
+        file_manifest=[file.model_copy(deep=True) for file in readiness.file_manifest],
+        blockers=blockers,
+        next_actions=next_actions,
+        filesystem_authorized=authorization_preview.filesystem_authorized,
     )
 
 

@@ -1,5 +1,17 @@
 # Task Log
 
+## TASK-0093 VASP final input materialization preflight package
+
+- Status: completed after final closeout validation recorded in `TEST-0490`
+- Operator: assistant
+- Readiness note: startup context at HEAD `c315e32` showed a clean repo, current task/capability registries, healthy design index, code graph content check with metadata lag but no indexed-file changes, and fresh Serena state; the mainline gap was that the VASP preview bundle, materialization readiness, and materialization authorization preview still had to be inspected as separate objects before a future final-input compiler boundary.
+- Summary: Added `VaspFinalInputMaterializationPreflight` and `build_vasp_final_input_materialization_preflight` to `chem_compute_vasp`. The builder composes an existing `VaspInputPreviewReceipt`, target preview workdir, and materialization `ComputeAuthorization` through existing no-write preview-bundle, readiness, and authorization-preview helpers, then packages consistent refs, gate results, manifest, blockers, and next actions for the future final-input/materialization handoff.
+- Selected reuse path: reused current Chem Compute `build_vasp_preview_materialized_input_bundle`, `evaluate_vasp_input_materialization_readiness`, `preview_vasp_input_materialization_authorization`, `VaspInputMaterializationReadiness`, `VaspInputMaterializationAuthorizationPreview`, `ComputeAuthorization`, `GateResult`, package export patterns, adsorption fixture, and the focused pytest runner; treated official VASP input docs plus pymatgen/ASE/custodian VASP input writers as references/future dependency candidates; rejected new dependencies, final VASP input generation, filesystem materialization, POTCAR rendering, and runner dispatch.
+- Scope boundary: no real compute, remote command, filesystem input write, run-directory creation, final input approval, POTCAR selection/content rendering, runner admission/dispatch, artifact/provenance store write, evidence-ledger write from production code, accepted claim, scientific conclusion, final success, or capability promotion.
+- Validation: RED first failed as expected because `VaspFinalInputMaterializationPreflight` and `build_vasp_final_input_materialization_preflight` did not exist. GREEN focused preflight test passed with 1 test, VASP input-preview file passed with 16 tests, VASP package passed with 25 tests, affected campaign dry-run/CLI tests passed with 18 tests, and touched-file Ruff passed.
+- Cleanup status: no deletion performed; no run directory created; no remote or cluster task submitted; existing `work\pytest-target` was reused for focused pytest only and no cleanup was required.
+- Process delta: slow point: final-input-adjacent VASP slices still require manual ledger updates and repeated no-write boundary assertions; repeated work: preview -> bundle -> readiness -> authorization -> preflight setup now appears in VASP tests; reusable automation: a shared VASP preflight fixture helper may become worthwhile if the next final-input compiler slice repeats the same chain; proposed rule/script change: defer until that next slice; apply now: no.
+
 ## TASK-0092 VASP materialization authorization derivation in campaign dry-run
 
 - Status: implementation complete pending final closeout validation

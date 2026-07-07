@@ -1,11 +1,13 @@
 """VASP engine plugin package."""
 
 from chem_compute_vasp.input_compile import (
+    VaspFinalInputMaterializationPreflight,
     VaspInputMaterializationAuthorizationPreview,
     VaspInputMaterializationReadiness,
     VaspInputPreviewReceipt,
     VaspInputPreviewRequest,
     VaspInputTextPreview,
+    build_vasp_final_input_materialization_preflight,
     build_vasp_preview_materialized_input_bundle,
     compile_vasp_input_preview,
     evaluate_vasp_input_materialization_readiness,
@@ -26,6 +28,7 @@ __all__ = [
     "ForbiddenSideEffectError",
     "QualificationBoundaryError",
     "VaspEngine",
+    "VaspFinalInputMaterializationPreflight",
     "VaspInputMaterializationAuthorizationPreview",
     "VaspInputMaterializationReadiness",
     "VaspInputPreviewReceipt",
@@ -35,6 +38,7 @@ __all__ = [
     "VaspTaskFamilyDecision",
     "VaspTaskFamilyIntakeRequest",
     "__version__",
+    "build_vasp_final_input_materialization_preflight",
     "build_vasp_preview_materialized_input_bundle",
     "classify_vasp_task_family",
     "compile_vasp_input_preview",

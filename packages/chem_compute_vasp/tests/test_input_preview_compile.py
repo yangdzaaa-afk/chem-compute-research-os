@@ -7,6 +7,7 @@ import pytest
 from chem_compute_core.contracts import ComputeAuthorization, MaterializedInputBundle
 from pydantic import ValidationError
 
+import chem_compute_vasp as vasp
 from chem_compute_vasp import (
     ForbiddenSideEffectError,
     QualificationBoundaryError,
@@ -318,6 +319,69 @@ def test_vasp_materialization_authorization_preview_keeps_final_gates_blocked(
     ]
     assert all(item.would_write is False for item in preview.file_manifest)
     assert (tmp_path / "vasp-preview-bundle").exists() is False
+    assert "preview_text" not in json.dumps(dumped)
+    assert "run_directory" not in dumped
+    _assert_forbidden_keys_absent(dumped)
+
+def test_vasp_final_input_materialization_preflight_packages_preview_chain(
+    tmp_path,
+) -> None:
+    assert hasattr(vasp, "VaspFinalInputMaterializationPreflight")
+    assert hasattr(vasp, "build_vasp_final_input_materialization_preflight")
+    request = VaspInputPreviewRequest.model_validate(_fixture_payload())
+    receipt = compile_vasp_input_preview(request)
+    preflight_workdir = tmp_path / "vasp-final-input-preflight"
+
+    preflight = vasp.build_vasp_final_input_materialization_preflight(
+        receipt,
+        preflight_workdir,
+        _materialization_authorization(),
+    )
+    dumped = preflight.model_dump(mode="json")
+
+    assert isinstance(preflight, vasp.VaspFinalInputMaterializationPreflight)
+    assert preflight.preflight_id == (
+        "vasp-final-input-materialization-preflight."
+        "vasp-input-preview.adsorption.fixture"
+    )
+    assert preflight.preview_receipt_id == receipt.preview_receipt_id
+    assert preflight.task_id == receipt.request_id
+    assert preflight.research_decision_package_ref == "rdp.adsorption.fixture"
+    assert preflight.task_graph_ref == "task-graph.adsorption.fixture"
+    assert preflight.method_decision_ref == "method-decision.vasp.adsorption.fixture"
+    assert preflight.modeling_decision_ref == "modeling-decision.slab-adsorbate.fixture"
+    assert preflight.parameter_decision_set_refs == [
+        "parameter-decision-set.vasp.adsorption.fixture"
+    ]
+    assert preflight.authorization_ticket_ref == "authorization-ticket.preview-p0.fixture"
+    assert preflight.workdir == preflight_workdir
+    assert preflight.required_inputs == ["INCAR", "KPOINTS", "POSCAR", "POTCAR"]
+    assert [item.relative_path for item in preflight.file_manifest] == [
+        "INCAR",
+        "KPOINTS",
+        "POSCAR",
+        "POTCAR",
+    ]
+    assert all(item.would_write is False for item in preflight.file_manifest)
+    assert preflight.file_manifest[3].write_mode == "selection_required"
+    assert preflight.input_bundle_preview.workdir == preflight_workdir
+    assert preflight.materialization_readiness.task_id == receipt.request_id
+    assert preflight.materialization_authorization_preview.task_id == receipt.request_id
+    assert preflight.final_input_gate.status == "blocked"
+    assert preflight.potcar_policy_gate.status == "blocked"
+    assert preflight.filesystem_authorization_gate.status == "pass"
+    assert preflight.filesystem_authorized is True
+    assert preflight.final_input_compiler_permitted is False
+    assert preflight.materialization_permitted is False
+    assert preflight.filesystem_materialized is False
+    assert preflight.writes_files is False
+    assert preflight.creates_run_directory is False
+    assert preflight.final_input_approved is False
+    assert preflight.potcar_content_rendered is False
+    assert preflight.runner_dispatch_permitted is False
+    assert "final_input_approval_required_before_materialization" in preflight.blockers
+    assert "potcar_policy_selection_required_before_materialization" in preflight.blockers
+    assert preflight_workdir.exists() is False
     assert "preview_text" not in json.dumps(dumped)
     assert "run_directory" not in dumped
     _assert_forbidden_keys_absent(dumped)
