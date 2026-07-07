@@ -5,6 +5,11 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
+from chem_compute_core.authorization import (
+    AuthorizationTicketIssueRequest,
+    SideEffectLevel,
+    issue_authorization_ticket_from_decision,
+)
 from chem_compute_core.contracts import (
     AnalysisResult,
     ArtifactBundle,
@@ -117,6 +122,30 @@ def _authorization() -> ComputeAuthorization:
         max_walltime_minutes=5,
         expires_at=datetime.now(UTC) + timedelta(days=1),
         stop_conditions=["any external command requested"],
+    )
+
+
+def _authorization_ticket():
+    return issue_authorization_ticket_from_decision(
+        AuthorizationTicketIssueRequest(
+            authorization_ticket_id="auth.ticket.campaign.task-0016",
+            approval_decision_ref="approval.decision.campaign.task-0016",
+            side_effect_level=SideEffectLevel.P4,
+            allowed_actions=["campaign_dry_run_noop_admission"],
+            runner_profile_refs=["local.noop"],
+            allowed_commands=["noop:campaign-dry-run"],
+            resource_limits={
+                "plugins": ["campaign.fake"],
+                "max_walltime_minutes": 5,
+                "max_nodes": 0,
+                "max_cpus": 0,
+                "max_gpus": 0,
+                "max_storage_gb": 0,
+            },
+            target_environment="local",
+            stop_conditions=["any external command requested"],
+            expires_at=datetime.now(UTC) + timedelta(days=1),
+        )
     )
 
 
@@ -249,6 +278,48 @@ def test_campaign_dry_run_orchestrates_engine_noop_run_and_draft_claim(tmp_path)
     assert receipt.draft_claim.state == ClaimReleaseState.DRAFT
     assert receipt.draft_claim.evidence_refs == [receipt.evidence_record.ref()]
     assert receipt.draft_claim.release_policy_ref.ref_type == "claim_release_policy"
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_campaign_dry_run_admits_noop_runner_from_authorization_ticket(tmp_path) -> None:
+    engine = RecordingEngine()
+    registry = PluginRegistry()
+    registry.register(engine)
+    runner = NoOpRunner(profile_id="local.noop", plugin_id="campaign.fake")
+    task = CalculationTask(
+        task_id="task.campaign.ticket.fake",
+        engine_family=EngineFamily.OTHER,
+        method_profile_id="fake.method.v1",
+        campaign_id="campaign.ticket.alpha",
+        requested_properties=["energy"],
+    )
+
+    receipt = orchestrate_campaign_dry_run(
+        CampaignDryRunSpec(
+            campaign_id="campaign.ticket.alpha",
+            hypothesis_id="hypothesis.ticket.alpha",
+            hypothesis_text="Issued authorization ticket should admit local dry-run.",
+            task=task,
+            engine_id="campaign.fake",
+            claim_text="Ticket-backed campaign dry-run admission is wired.",
+            runner_authorization_ticket=_authorization_ticket(),
+            runner_authorization_operator="assistant.fixture",
+            runner_authorization_purpose="Admit local campaign dry-run through issued ticket.",
+        ),
+        plugin_registry=registry,
+        runner=runner,
+        workdir=tmp_path,
+    )
+
+    assert receipt.run_receipt.authorization_gate.status == GateStatus.PASS
+    assert receipt.run_receipt.registry_entry.authorization_id == (
+        "auth.ticket.campaign.task-0016"
+    )
+    assert all(
+        event.authorization_ref.ref_id == "auth.ticket.campaign.task-0016"
+        for event in receipt.run_receipt.provenance_events
+    )
+    assert receipt.input_bundle.command_preview == ["noop:campaign-dry-run"]
     assert list(tmp_path.iterdir()) == []
 
 

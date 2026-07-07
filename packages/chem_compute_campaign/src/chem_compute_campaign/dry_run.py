@@ -9,6 +9,7 @@ from chem_compute_core.artifact_provenance import (
     DryRunEvidencePacket,
     build_dry_run_evidence_packet,
 )
+from chem_compute_core.authorization import AuthorizationTicketModel
 from chem_compute_core.contracts import (
     ArtifactReceipt,
     ArtifactRole,
@@ -34,6 +35,7 @@ from chem_compute_core.noop_runner import (
     NoOpRunner,
     NoOpRunReceipt,
     execute_authorized_no_op_run,
+    execute_authorized_no_op_run_from_ticket,
 )
 from chem_compute_core.plugin import PluginRegistry
 from chem_compute_vasp.fixture_replay import replay_oszicar_fixture
@@ -64,6 +66,9 @@ class CampaignDryRunSpec:
     vasp_materialization_authorization_preview: Any | None = None
     vasp_materialization_authorization: ComputeAuthorization | None = None
     vasp_preview_readiness_gate: VaspPreviewReadinessGateRequest | None = None
+    runner_authorization_ticket: AuthorizationTicketModel | None = None
+    runner_authorization_operator: str | None = None
+    runner_authorization_purpose: str | None = None
 
 
 @dataclass(frozen=True)
@@ -92,7 +97,7 @@ def orchestrate_campaign_dry_run(
     *,
     plugin_registry: PluginRegistry,
     runner: NoOpRunner,
-    authorization: ComputeAuthorization,
+    authorization: ComputeAuthorization | None = None,
     workdir: Path,
 ) -> CampaignDryRunReceipt:
     engine = plugin_registry.get(spec.engine_id)
@@ -129,8 +134,9 @@ def orchestrate_campaign_dry_run(
             vasp_final_input_materialization_preflight.materialization_authorization_preview
         )
     input_bundle = engine.render_inputs(spec.task, workdir)
-    run_receipt = execute_authorized_no_op_run(
-        bundle=input_bundle,
+    run_receipt = _execute_campaign_no_op_run(
+        spec=spec,
+        input_bundle=input_bundle,
         authorization=authorization,
         runner=runner,
     )
@@ -190,6 +196,40 @@ def orchestrate_campaign_dry_run(
         vasp_final_input_materialization_preflight=(
             vasp_final_input_materialization_preflight
         ),
+    )
+
+
+def _execute_campaign_no_op_run(
+    *,
+    spec: CampaignDryRunSpec,
+    input_bundle: MaterializedInputBundle,
+    authorization: ComputeAuthorization | None,
+    runner: NoOpRunner,
+) -> NoOpRunReceipt:
+    if authorization is not None and spec.runner_authorization_ticket is not None:
+        raise ValueError(
+            "provide either authorization or runner_authorization_ticket, not both"
+        )
+    if authorization is not None:
+        return execute_authorized_no_op_run(
+            bundle=input_bundle,
+            authorization=authorization,
+            runner=runner,
+        )
+    if spec.runner_authorization_ticket is None:
+        raise ValueError(
+            "campaign dry-run requires authorization or runner_authorization_ticket"
+        )
+    if not spec.runner_authorization_operator:
+        raise ValueError("runner_authorization_operator is required")
+    if not spec.runner_authorization_purpose:
+        raise ValueError("runner_authorization_purpose is required")
+    return execute_authorized_no_op_run_from_ticket(
+        bundle=input_bundle,
+        authorization_ticket=spec.runner_authorization_ticket,
+        runner=runner,
+        operator=spec.runner_authorization_operator,
+        purpose=spec.runner_authorization_purpose,
     )
 
 
