@@ -57,6 +57,7 @@ class CampaignDryRunSpec:
     claim_text: str
     task_center_readiness: Any | None = None
     vasp_input_preview: Any | None = None
+    vasp_materialization_authorization_preview: Any | None = None
     vasp_preview_readiness_gate: VaspPreviewReadinessGateRequest | None = None
 
 
@@ -77,6 +78,7 @@ class CampaignDryRunReceipt:
     task_center_readiness: Any | None = None
     vasp_input_preview: Any | None = None
     vasp_input_bundle_preview: MaterializedInputBundle | None = None
+    vasp_materialization_authorization_preview: Any | None = None
 
 
 def orchestrate_campaign_dry_run(
@@ -102,6 +104,9 @@ def orchestrate_campaign_dry_run(
         vasp_input_preview,
         workdir,
     )
+    vasp_materialization_authorization_preview = (
+        spec.vasp_materialization_authorization_preview
+    )
     input_bundle = engine.render_inputs(spec.task, workdir)
     run_receipt = execute_authorized_no_op_run(
         bundle=input_bundle,
@@ -119,6 +124,9 @@ def orchestrate_campaign_dry_run(
         task_center_readiness=task_center_readiness,
         vasp_input_preview=vasp_input_preview,
         vasp_input_bundle_preview=vasp_input_bundle_preview,
+        vasp_materialization_authorization_preview=(
+            vasp_materialization_authorization_preview
+        ),
     )
     local_evidence_package = _build_local_evidence_package(
         spec,
@@ -127,6 +135,9 @@ def orchestrate_campaign_dry_run(
         task_center_readiness=task_center_readiness,
         vasp_input_preview=vasp_input_preview,
         vasp_input_bundle_preview=vasp_input_bundle_preview,
+        vasp_materialization_authorization_preview=(
+            vasp_materialization_authorization_preview
+        ),
     )
     claim_release_policy = _build_claim_release_policy()
     draft_claim = _build_draft_claim(spec, evidence_record, claim_release_policy)
@@ -146,6 +157,9 @@ def orchestrate_campaign_dry_run(
         task_center_readiness=task_center_readiness,
         vasp_input_preview=vasp_input_preview,
         vasp_input_bundle_preview=vasp_input_bundle_preview,
+        vasp_materialization_authorization_preview=(
+            vasp_materialization_authorization_preview
+        ),
     )
 
 
@@ -157,6 +171,7 @@ def _build_local_evidence_package(
     task_center_readiness: Any | None = None,
     vasp_input_preview: Any | None = None,
     vasp_input_bundle_preview: MaterializedInputBundle | None = None,
+    vasp_materialization_authorization_preview: Any | None = None,
 ) -> DryRunEvidencePacket:
     context_refs = [
         DomainRef(
@@ -214,6 +229,24 @@ def _build_local_evidence_package(
             )
         )
         context_metadata["vasp_input_bundle_preview"] = bundle_metadata
+
+    if vasp_materialization_authorization_preview is not None:
+        materialization_metadata = (
+            _vasp_materialization_authorization_preview_metadata(
+                vasp_materialization_authorization_preview
+            )
+        )
+        materialization_ref = materialization_metadata.get("authorization_preview_id")
+        if materialization_ref is not None:
+            context_refs.append(
+                DomainRef(
+                    ref_id=str(materialization_ref),
+                    ref_type="vasp_materialization_authorization_preview",
+                )
+            )
+        context_metadata["vasp_materialization_authorization_preview"] = (
+            materialization_metadata
+        )
 
     if parser_replay is not None:
         context_refs.append(
@@ -298,6 +331,7 @@ def _build_evidence_record(
     task_center_readiness: Any | None = None,
     vasp_input_preview: Any | None = None,
     vasp_input_bundle_preview: MaterializedInputBundle | None = None,
+    vasp_materialization_authorization_preview: Any | None = None,
 ) -> EvidenceRecord:
     gate_refs = [
         DomainRef(ref_id=validation_gate.gate_id, ref_type="gate_result"),
@@ -332,6 +366,12 @@ def _build_evidence_record(
     if vasp_input_bundle_preview is not None:
         metadata["vasp_input_bundle_preview"] = (
             _vasp_input_bundle_preview_metadata(vasp_input_bundle_preview)
+        )
+    if vasp_materialization_authorization_preview is not None:
+        metadata["vasp_materialization_authorization_preview"] = (
+            _vasp_materialization_authorization_preview_metadata(
+                vasp_materialization_authorization_preview
+            )
         )
     if parser_replay is not None:
         gate_refs.append(
@@ -462,6 +502,35 @@ _VASP_INPUT_ROLE_METADATA_KEYS = (
     "would_write",
 )
 
+_VASP_MATERIALIZATION_AUTHORIZATION_METADATA_KEYS = (
+    "authorization_preview_id",
+    "task_id",
+    "readiness_id",
+    "authorization_id",
+    "workdir",
+    "required_authorization_command",
+    "required_inputs",
+    "blockers",
+    "next_actions",
+    "filesystem_authorized",
+    "materialization_permitted",
+    "filesystem_materialized",
+    "writes_files",
+    "creates_run_directory",
+    "final_input_approved",
+    "potcar_content_rendered",
+    "runner_dispatch_permitted",
+    "qualification_ceiling",
+    "side_effect_level",
+    "evidence_level",
+)
+
+_VASP_MATERIALIZATION_AUTHORIZATION_GATE_KEYS = (
+    "final_input_gate",
+    "potcar_policy_gate",
+    "filesystem_authorization_gate",
+)
+
 
 def _task_center_readiness_metadata(readiness: Any) -> dict[str, object]:
     if hasattr(readiness, "model_dump"):
@@ -520,6 +589,56 @@ def _vasp_input_role_metadata(input_role: Any) -> dict[str, object]:
         for key in _VASP_INPUT_ROLE_METADATA_KEYS
         if key in raw_payload
     }
+
+
+def _gate_metadata(gate: Any) -> dict[str, object]:
+    if hasattr(gate, "model_dump"):
+        return gate.model_dump(mode="json")
+    if isinstance(gate, dict):
+        return dict(gate)
+    status = gate.status
+    severity = gate.severity
+    return {
+        "gate_id": gate.gate_id,
+        "status": getattr(status, "value", status),
+        "severity": getattr(severity, "value", severity),
+        "message": gate.message,
+        "evidence_refs": list(getattr(gate, "evidence_refs", [])),
+        "blockers": list(getattr(gate, "blockers", [])),
+        "recommendations": list(getattr(gate, "recommendations", [])),
+    }
+
+
+def _vasp_materialization_authorization_preview_metadata(
+    preview: Any,
+) -> dict[str, object]:
+    if hasattr(preview, "model_dump"):
+        raw_payload = preview.model_dump(mode="json")
+    elif isinstance(preview, dict):
+        raw_payload = dict(preview)
+    else:
+        raw_payload = {
+            key: getattr(preview, key)
+            for key in (
+                _VASP_MATERIALIZATION_AUTHORIZATION_METADATA_KEYS
+                + _VASP_MATERIALIZATION_AUTHORIZATION_GATE_KEYS
+                + ("file_manifest",)
+            )
+            if hasattr(preview, key)
+        }
+    metadata = {
+        key: raw_payload[key]
+        for key in _VASP_MATERIALIZATION_AUTHORIZATION_METADATA_KEYS
+        if key in raw_payload
+    }
+    metadata["file_manifest"] = [
+        _vasp_input_role_metadata(input_file)
+        for input_file in raw_payload.get("file_manifest", [])
+    ]
+    for gate_key in _VASP_MATERIALIZATION_AUTHORIZATION_GATE_KEYS:
+        if gate_key in raw_payload:
+            metadata[gate_key] = _gate_metadata(raw_payload[gate_key])
+    return metadata
 
 
 def _vasp_input_bundle_preview_metadata(

@@ -1,5 +1,17 @@
 # Task Log
 
+## TASK-0091 VASP materialization authorization preview dry-run observability
+
+- Status: completed after final closeout validation recorded in `TEST-0485`
+- Operator: assistant
+- Readiness note: startup context at HEAD `77aae00` showed the latest VASP materialization authorization preview existed in `chem_compute_vasp`, while `TASK_REGISTRY.md` and `CAPABILITY_REGISTRY.md` still left campaign dry-run/CLI observability one edge behind the current ResearchDecisionPackage -> TaskGraph -> TaskCenter readiness -> VASP preview -> MaterializedInputBundle preview -> materialization readiness -> authorization preview path.
+- Summary: Added optional `vasp_materialization_authorization_preview` binding to campaign dry-run spec/receipt, evidence metadata, local evidence context refs/metadata, and CLI payloads. The binding carries an externally supplied VASP authorization preview into the observable dry-run path while keeping final-input and POTCAR gates blocked and preserving no-write/no-run-directory/no-dispatch boundaries.
+- Selected reuse path: reused current Chem Compute `VaspInputMaterializationAuthorizationPreview`, `VaspInputMaterializationReadiness`, `MaterializedInputBundle`, `GateResult`, `EvidenceRecord.metadata`, `DryRunEvidencePacket.context_metadata`, campaign VASP preview/bundle serializer patterns, and the focused pytest runner; treated official VASP input docs plus pymatgen/ASE/custodian VASP input writers as references/future dependency candidates; rejected new dependencies, final VASP input generation, filesystem materialization, POTCAR rendering, and runner dispatch.
+- Scope boundary: no real compute, remote command, filesystem input write, run-directory creation, final input approval, POTCAR selection/content rendering, runner admission/dispatch, artifact/provenance store write, evidence-ledger write from production code, accepted claim, scientific conclusion, final success, or capability promotion.
+- Validation: startup context first failed under default `uv run` cache/temp routing with a Windows PE resource access-denied error while installing `coverage`, then passed after setting `UV_CACHE_DIR` and `TMP/TEMP` to the Codex work directory; RED first failed as expected because `CampaignDryRunSpec` and `build_campaign_dry_run_cli_payload` did not accept `vasp_materialization_authorization_preview`; GREEN focused tests passed with 2 tests; affected dry-run/CLI tests passed with 14 tests; campaign package passed with 57 tests; VASP input-preview tests passed with 15 tests; Ruff initially reported `B009` on a fallback gate serializer and passed after a small style repair; final closeout is recorded in `TEST-0485`, and startup environment recovery is recorded in `TEST-0486`.
+- Cleanup status: no deletion performed; no run directory created; no remote or cluster task submitted; existing `work\pytest-target` was reused for focused pytest only and no cleanup was required.
+- Process delta: slow point: final-input-adjacent observability slices repeat the same VASP preview -> bundle -> readiness -> authorization fixture setup in tests; repeated work: this pattern now appears in both VASP package and campaign observability tests; reusable automation: a shared fixture helper may be useful if the next slice repeats it again; proposed rule/script change: defer until another final-input gate repeats the pattern to avoid adding test abstraction too early; apply now: no.
+
 ## PROCESS-20260707-CLOSEOUT-TOOLS execution tooling hardening
 
 - Status: completed as process-only workflow hardening

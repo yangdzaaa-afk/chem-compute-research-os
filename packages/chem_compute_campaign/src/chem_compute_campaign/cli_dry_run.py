@@ -47,6 +47,7 @@ def build_campaign_dry_run_cli_payload(
     workdir: Path,
     task_center_readiness: Any | None = None,
     vasp_input_preview: Any | None = None,
+    vasp_materialization_authorization_preview: Any | None = None,
     vasp_preview_readiness_gate: Any | None = None,
 ) -> dict[str, Any]:
     literature = CrossrefDryRunAdapter().search_works(query=literature_query, rows=literature_rows)
@@ -75,6 +76,9 @@ def build_campaign_dry_run_cli_payload(
             claim_text=claim_text,
             task_center_readiness=task_center_readiness,
             vasp_input_preview=vasp_input_preview,
+            vasp_materialization_authorization_preview=(
+                vasp_materialization_authorization_preview
+            ),
             vasp_preview_readiness_gate=vasp_preview_readiness_gate,
         ),
         plugin_registry=registry,
@@ -247,6 +251,12 @@ def build_campaign_dry_run_cli_payload(
     if receipt.vasp_input_bundle_preview is not None:
         payload["vasp_input_bundle_preview"] = dict(
             receipt.evidence_record.metadata["vasp_input_bundle_preview"]
+        )
+    if receipt.vasp_materialization_authorization_preview is not None:
+        payload["vasp_materialization_authorization_preview"] = dict(
+            receipt.evidence_record.metadata[
+                "vasp_materialization_authorization_preview"
+            ]
         )
     return payload
 
@@ -463,12 +473,15 @@ def _local_evidence_package_payload(packet: Any) -> dict[str, object]:
         "boundary_flags": dict(packet.context_metadata.get("boundary_flags", {})),
         "limitations": list(packet.evidence_record.limitations),
     }
-    if "vasp_input_bundle_preview" in packet.context_metadata:
-        payload["context_metadata"] = {
-            "vasp_input_bundle_preview": packet.context_metadata[
-                "vasp_input_bundle_preview"
-            ]
-        }
+    context_metadata = {}
+    for key in (
+        "vasp_input_bundle_preview",
+        "vasp_materialization_authorization_preview",
+    ):
+        if key in packet.context_metadata:
+            context_metadata[key] = packet.context_metadata[key]
+    if context_metadata:
+        payload["context_metadata"] = context_metadata
     return payload
 
 

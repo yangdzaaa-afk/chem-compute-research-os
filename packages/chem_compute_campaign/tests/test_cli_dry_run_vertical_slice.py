@@ -1,10 +1,17 @@
 from __future__ import annotations
 
 import json
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from chem_compute_campaign.cli_dry_run import _gate_result_payload
-from chem_compute_core.contracts import GateResult, GateStatus, Quantity, QuantityKind
+from chem_compute_core.contracts import (
+    ComputeAuthorization,
+    GateResult,
+    GateStatus,
+    Quantity,
+    QuantityKind,
+)
 from chem_compute_ops.task_center import (
     LocalExecutionReadinessPackageModel,
     TaskCenterAdmissionState,
@@ -14,7 +21,13 @@ from chem_compute_campaign import (
     build_campaign_dry_run_cli_payload,
     build_campaign_dry_run_cli_payload_from_spec,
 )
-from chem_compute_vasp import VaspInputPreviewRequest, compile_vasp_input_preview
+from chem_compute_vasp import (
+    VaspInputPreviewRequest,
+    build_vasp_preview_materialized_input_bundle,
+    compile_vasp_input_preview,
+    evaluate_vasp_input_materialization_readiness,
+    preview_vasp_input_materialization_authorization,
+)
 
 
 def _workflow_node(
@@ -192,6 +205,30 @@ def _vasp_input_preview():
     payload = json.loads(fixture_path.read_text(encoding="utf-8"))
     request = VaspInputPreviewRequest.model_validate(payload)
     return compile_vasp_input_preview(request)
+
+
+def _vasp_materialization_authorization_preview(tmp_path: Path):
+    preview = _vasp_input_preview()
+    bundle = build_vasp_preview_materialized_input_bundle(
+        preview,
+        tmp_path / "vasp_input_preview_bundle",
+    )
+    readiness = evaluate_vasp_input_materialization_readiness(bundle)
+    authorization = ComputeAuthorization(
+        authorization_id="auth.vasp.materialization.preview",
+        operator="assistant",
+        purpose="Preview VASP input materialization authorization boundary.",
+        allowed_plugins=["vasp.default"],
+        allowed_runner_profiles=["local.noop"],
+        allowed_commands=["vasp.input.materialize"],
+        max_walltime_minutes=5,
+        expires_at=datetime.now(UTC) + timedelta(days=1),
+        stop_conditions=["stop before filesystem materialization"],
+    )
+    return preview_vasp_input_materialization_authorization(
+        readiness,
+        authorization,
+    )
 
 
 def _knowledge_projection_nodes(
@@ -1008,6 +1045,72 @@ def test_campaign_cli_payload_serializes_supplied_vasp_input_preview(tmp_path) -
     assert "run_handle" not in payload["evidence"]["metadata"]["vasp_input_preview"]
     assert "run_directory" not in payload["evidence"]["metadata"]["vasp_input_preview"]
     assert "workdir" not in payload["evidence"]["metadata"]["vasp_input_preview"]
+    assert payload["safety"]["external_compute"] is False
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_campaign_cli_payload_serializes_vasp_materialization_authorization_preview(
+    tmp_path,
+) -> None:
+    preview = _vasp_input_preview()
+    materialization_preview = _vasp_materialization_authorization_preview(tmp_path)
+
+    payload = build_campaign_dry_run_cli_payload(
+        campaign_id="campaign.helper.vasp.materialization.auth",
+        hypothesis_id="hypothesis.helper.vasp.materialization.auth",
+        hypothesis_text=(
+            "VASP materialization authorization should be inspectable in "
+            "CLI dry-run output."
+        ),
+        claim_text="VASP materialization authorization metadata remains preview-only.",
+        literature_query="dry run oxide catalysis",
+        task_id="task.helper.vasp.materialization.auth",
+        workdir=tmp_path,
+        vasp_input_preview=preview,
+        vasp_materialization_authorization_preview=materialization_preview,
+    )
+
+    metadata = payload["vasp_materialization_authorization_preview"]
+    assert metadata["authorization_preview_id"] == (
+        "vasp-input-materialization-authorization."
+        "vasp-input-preview.adsorption.fixture"
+    )
+    assert metadata["readiness_id"] == (
+        "vasp-input-materialization-readiness."
+        "vasp-input-preview.adsorption.fixture"
+    )
+    assert metadata["authorization_id"] == "auth.vasp.materialization.preview"
+    assert metadata["required_authorization_command"] == "vasp.input.materialize"
+    assert metadata["filesystem_authorized"] is True
+    assert metadata["materialization_permitted"] is False
+    assert metadata["filesystem_materialized"] is False
+    assert metadata["writes_files"] is False
+    assert metadata["creates_run_directory"] is False
+    assert metadata["final_input_approved"] is False
+    assert metadata["potcar_content_rendered"] is False
+    assert metadata["runner_dispatch_permitted"] is False
+    assert metadata["final_input_gate"]["status"] == "blocked"
+    assert metadata["potcar_policy_gate"]["status"] == "blocked"
+    assert metadata["filesystem_authorization_gate"]["status"] == "pass"
+    assert metadata["file_manifest"][3]["relative_path"] == "POTCAR"
+    assert metadata["file_manifest"][3]["write_mode"] == "selection_required"
+    assert metadata["file_manifest"][3]["would_write"] is False
+    assert (
+        "final_input_approval_required_before_materialization"
+        in metadata["blockers"]
+    )
+    assert (
+        payload["evidence"]["metadata"]["vasp_materialization_authorization_preview"]
+        == metadata
+    )
+    assert (
+        payload["local_evidence_package"]["context_metadata"][
+            "vasp_materialization_authorization_preview"
+        ]
+        == metadata
+    )
+    assert "run_directory" not in metadata
+    assert "run_handle" not in metadata
     assert payload["safety"]["external_compute"] is False
     assert list(tmp_path.iterdir()) == []
 
