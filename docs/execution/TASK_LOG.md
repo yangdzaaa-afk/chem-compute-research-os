@@ -1,5 +1,17 @@
 # Task Log
 
+## PROCESS-20260707 focused pytest runner hardening
+
+- Status: completed as process-only workflow hardening
+- Operator: assistant
+- Readiness note: startup context at HEAD `af1d5d2` showed a clean workspace, no active task row, current design/code indexes usable, and repeated validation history pointed to process hardening rather than a new product capability slice. This process-only change does not consume a new VASP capability task ID and does not change capability maturity.
+- Summary: Added a repository-local focused pytest runner that defaults to the managed B-drive Python, reuses `work\pytest-target` as the local pytest fallback, prepends every package `src` directory to `PYTHONPATH`, prints the exact test plan before execution, supports dry-run inspection, and can install missing pytest into the fallback target when explicitly needed.
+- Selected reuse path: reused current repository tooling layout, the managed B-drive Python convention, existing `work\pytest-target` fallback practice, existing package `src` layout, and official pytest/pip documentation for pytest invocation and `pip install --target`; no new dependency, workflow framework, product runtime import, or design document was added.
+- Scope boundary: no product behavior, scientific default, public runtime contract, compute authorization, VASP final-input approval, filesystem materialization, run-directory creation, POTCAR rendering, runner dispatch, remote command, scheduler action, artifact/provenance/evidence store write, claim release, capability promotion, file deletion, or cleanup mutation.
+- Validation: direct B-drive pytest reproduced `No module named pytest`; fallback RED failed as expected because `tools\run_focused_tests.py` did not exist; focused runner tests then passed with 4 tests; the new runner dry-run printed Python, fallback dependency target, selectors, command, and package source paths; the runner executed its own test file successfully; affected core tooling tests passed with 24 tests; Ruff import/style repair was applied and final Ruff plus repository contracts passed. Details are recorded in `TEST-0478` and `TEST-0479`.
+- Cleanup status: no deletion performed; no run directory created; no remote or cluster task submitted; existing `work\pytest-target` was reused and no cleanup was required.
+- Process delta: slow point: repeated validation was spending time on manual B-drive Python, local pytest target, and package `PYTHONPATH` construction; repeated work: this fallback appeared across multiple VASP/campaign/core closeouts; reusable automation: `tools\run_focused_tests.py` now makes that path a one-command, auditable flow; proposed rule/script change: use the focused runner for narrow local pytest validation before falling back to ad hoc PowerShell path construction; apply now: yes.
+
 ## TASK-0090 VASP input materialization authorization preview
 
 - Status: completed after final closeout validation recorded in `TEST-0477`
