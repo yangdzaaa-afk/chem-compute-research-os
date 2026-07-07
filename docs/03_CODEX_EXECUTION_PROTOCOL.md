@@ -34,6 +34,7 @@ Do not escalate a task to a heavier level just to satisfy process. Do escalate i
 ## 用户可见汇报语言（User-Facing Reporting Language）
 
 Codex 面向用户的进度、计划、风险、任务总结和最终汇报必须中文优先。代码、命令、文件路径、包名、接口名（API names）、标识符（identifiers）和结构字段（schema fields）保持原始英文拼写。需要保留英文技术词以便追踪时，先写中文解释，再把英文放在括号里，例如 `开源复用门禁（OSS reuse gate）`、`任务编号（task ID）`、`收尾阻塞项（closeout blocker）`。解释项目状态时，不要在聊天汇报里使用英文堆叠的工程缩写。
+面向用户的执行汇报必须先解释功能、业务影响、风险边界和验证结论；内部类名、函数名、字段名、命令范围等只在用户要求、审计追溯或定位文件时补充。不要把内部实现名称当作汇报主语或主要结论。对非编程用户，先用自然语言说明新增了什么检查、阻止了什么风险、下一步还不能做什么，再按需给出括号中的原始追踪名。
 
 For every `L2_capability_slice` or `L3_real_compute_or_infra` task, Codex must:
 
