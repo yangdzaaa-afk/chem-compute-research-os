@@ -210,6 +210,7 @@ Capability maturity and downstream usability are tracked in `docs/execution/CAPA
 | TASK-0103 | Add MCP structure package handoff gate for VASP safe-submit | assistant | completed | MCP-structure-handoff | mcp-integration, structure, vasp, conversion-receipt, lineage, submit-gate, evidence-boundary | no real compute; local fixture/MCP smoke only | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, OSS_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0147`; `chem-structure` now emits a bounded structure preparation package with source artifact, canonical object, conversion receipt, lineage, and task-family gate refs, slab generation fails closed instead of writing fallback candidates when construction cannot be verified, and `submit_canonical_vasp_task` blocks structure-sensitive submissions that lack the required structure package refs or passing task-family structure gate. |
 | TASK-0104 | Gate VASP safe-submit on C2 decision refs or manual reproduction contract | assistant | completed | MCP-vasp-submit-decision-gate | mcp-integration, vasp, research-decision, parameter-decision, manual-reproduction, submit-gate, evidence-boundary | no real compute; local fixture/MCP smoke only | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, OSS_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0148`; `submit_canonical_vasp_task` now blocks final-ish VASP submissions unless they carry ResearchDecisionPackage, MethodDecision, ModelingDecision, and ParameterDecisionSet refs or an explicit manual reproduction contract with user parameter/source refs, qualification ceiling, and no auto-upgrade permission. Submit provenance records the selected decision source. |
 | TASK-0105 | Gate VASP safe-submit on input bundle and materialization preflight refs | assistant | completed | MCP-vasp-submit-input-bundle-gate | mcp-integration, vasp, input-bundle, materialization-preflight, submit-gate, evidence-boundary | no real compute; local fixture/MCP smoke only | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, OSS_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0149`; `submit_canonical_vasp_task` now blocks scheduler submission unless bounded input bundle/materialization preflight refs are present and the input bundle gate status is passing. Submit provenance records the input bundle gate, while preserving no persistent ref resolution, no final input approval, no POTCAR content, no filesystem materialization, no real compute, and no capability promotion. |
+| TASK-0106 | Final MCP forced-closure batch for VASP/Gaussian/MD/structure boundaries | assistant | completed | MCP-final-forced-closure | mcp-integration, vasp, gaussian, md, structure, result-qualification, readiness-gate, builder-receipt, evidence-boundary | no real compute; local fixture/MCP smoke only | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0150`; MCP now closes multiple direct bypasses in one batch: VASP acceptance blocks parser/postprocess success without result-qualification refs and a passing convergence gate, Gaussian submit-ready paths block missing canonical molecule and charge/spin readiness refs, MD analysis blocks missing topology/force-field/method-profile/sampling refs while MD engine/probe payloads expose non-promotable evidence ceilings, and structure builders emit candidate receipts, lineage, fingerprints, and selection policies. No real compute, SSH/SLURM, remote mutation, final input approval, persistent ref resolution, claim release, scientific acceptance, or capability promotion was added. |
 | TASK-C2-001 | Implement ResearchQuestion intake gate | assistant | completed | C2 | research-decision, campaign, workflow-planning | no | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, EXTERNAL_DEPENDENCY_REGISTRY | Completed in `INIT-0068`; campaign now exposes `ResearchQuestionModel` and `build_research_question_from_mission`, with fixture coverage for adsorption, diffusion, thermochemistry, defect stability, ML screening, and ambiguity blocking before any executable TaskGraph or final domain input. |
 | TASK-LIT-001 | Add fixture-level source route and quality gate | assistant | completed | C2 | literature, source-governance, evidence-boundary | no live provider | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER | Completed in `INIT-0069`; lit now exposes `SourceRoutePackage`, `SourceQualityGate`, `build_source_route_package`, and `evaluate_source_quality_gate` so background-only sources are rejected as parameter evidence before C2 context packaging. |
 | TASK-C2-002 | Implement ResearchContextPackage source/tool evidence gate | assistant | completed | C2 | research-decision, literature, legacy-reuse, tool-audit | no live provider by default; live metadata smoke only when task authorizes it | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER | Completed in `INIT-0070`; campaign now exposes `SourceNeedSet`, `ResearchContextPackageModel`, `infer_source_needs_for_research_question`, and `build_research_context_package`, separating background/method/parameter evidence and blocking method/parameter gaps before candidate workflows. |
@@ -4821,6 +4822,79 @@ Verification:
 Risk gate:
 
 - Stop if the slice approves final input, materializes files, renders POTCAR content, weakens authorization, treats refs as persistent object truth, performs SSH/SLURM or real compute, mutates remote state, releases claims, or promotes capability/final success.
+### TASK-0106 Final MCP forced-closure batch for VASP/Gaussian/MD/structure boundaries
+
+- `AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/03_CODEX_EXECUTION_PROTOCOL.md`
+- `docs/06_ENGINE_PLUGIN_CONTRACT.md`
+- `docs/11_SCIENTIFIC_WORKFLOW_CONTRACT.md`
+- `docs/12_VALIDATION_AND_GATE_CONTRACT.md`
+- `docs/22_LEGACY_TOOL_REUSE_POLICY.md`
+- `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+- `docs/execution/CAPABILITY_REGISTRY.md`
+- `tools/mcp/README.md`
+- `D:\SYSTEM\Desktop\ChemCompute_终态设计文档树\05_领域子程序\VASP子程序\05_VASP完整任务链_节点输出与Owner映射.md`
+- `tools/mcp/servers/vasp.py`
+- `tools/mcp/servers/gaussian.py`
+- `tools/mcp/servers/md_analysis.py`
+- `tools/mcp/servers/md_engine.py`
+- `tools/mcp/servers/structure.py`
+- `packages/chem_compute_core/tests/test_project_mcp_vasp_family.py`
+- `packages/chem_compute_core/tests/test_project_mcp_gaussian.py`
+- `packages/chem_compute_core/tests/test_project_mcp_md.py`
+- `packages/chem_compute_core/tests/test_project_mcp_structure.py`
+- `packages/chem_compute_gaussian/src/chem_compute_gaussian/toolkit.py`
+
+Implementation Evidence Check:
+
+- capability_id: `capability.vasp.safe_submit_mcp`, MCP Gaussian/MD/structure developer-tool boundary surfaces
+- repo_task_id: `TASK-0106`
+- evidence_base: user objective requires MCP to move toward real compute-ready closure in a batch rather than field-level slices. The target gap list calls out four direct bypass classes: VASP result qualification not bound to structure/input/method/evidence refs; Gaussian submit readiness not forced through canonical molecule and charge/spin readiness refs; MD analysis not bound to topology, force field, method profile, and sampling refs; and structure builders producing candidate files without builder receipts, lineage, fingerprints, or selection policy.
+- target_files_allowed: `tools/mcp/servers/vasp.py`, `tools/mcp/servers/gaussian.py`, `tools/mcp/servers/md_analysis.py`, `tools/mcp/servers/md_engine.py`, `tools/mcp/servers/structure.py`, `packages/chem_compute_gaussian/src/chem_compute_gaussian/toolkit.py`
+- test_files_allowed: `packages/chem_compute_core/tests/test_project_mcp_vasp_family.py`, `packages/chem_compute_core/tests/test_project_mcp_gaussian.py`, `packages/chem_compute_core/tests/test_project_mcp_md.py`, `packages/chem_compute_core/tests/test_project_mcp_structure.py`
+- ledger_files_allowed: `docs/execution/TASK_REGISTRY.md`, `TASK_LOG.md`, `PR_LEDGER.md`, `TEST_EVIDENCE.md`, `CAPABILITY_REGISTRY.md`, `OSS_REUSE_LEDGER.md`, `LEGACY_REUSE_LEDGER.md`, `RISK_REGISTER.md`
+- dependency_change_allowed: false
+- capability_promotion_allowed: false
+- forced_closure_boundary: hard MCP ref/blocker/evidence-ceiling batch only; no persistent ref resolution, no final input approval, no canonical object store, no reference-state computation, no evidence packet construction, no real compute, no accepted claim, and no scientific conclusion.
+
+Task readiness note:
+
+- task_execution_status: `completed`
+- dependency_gate: pass for extending existing MCP schemas, current boundary payload helpers, local POSCAR/fixture parsers, existing Gaussian submit manifests, and MD analysis helpers; fail for persistent StateCenter/TaskCenter object resolution, authoritative canonical/system asset stores, evidence packet storage, claim support/release gates, or real compute.
+- closure_gate: before = VASP acceptance, Gaussian submit-ready, MD analysis, and structure builder outputs could each be interpreted as stronger evidence than their required upstream refs allowed; after = each path emits blockers or non-promotable builder/readiness/evidence boundaries before downstream handoff.
+- mock_debt_gate: refs remain developer-tool refs and are not validated against persistent stores; fixture outputs, parser/readiness checks, and builder receipts remain engineering evidence only and block promotion to final scientific success.
+- mainline_eligibility: eligible because it closes multiple explicit MCP bypasses called out by the objective and reduces the path where local tool success can be mistaken for real scientific success.
+- allowed_action_mode: `implementation_allowed`
+- capability_promotion_target: no promotion; add integration-visible forced-closure blocker and boundary evidence.
+
+Completion standard:
+
+- `vasp_acceptance_by_family` schema accepts result-qualification refs for structure package, input bundle, method profile, reference state, convergence gate, and evidence packet.
+- Acceptance returns a `result_qualification` gate and rejects otherwise clean fixture outputs when required refs are missing or the convergence gate is not passing.
+- Existing complete fixture acceptance can pass only when the result-qualification refs and passing convergence gate status are supplied.
+- Gaussian submit-ready and batch manifest paths require canonical molecule and charge/spin readiness refs with a passing readiness status before dry-run/submit-ready success.
+- MD analysis tools require topology, force-field, method-profile, and sampling refs before producing energy/RDF/MSD analysis payloads, and MD engine/probe outputs expose non-promotable evidence ceilings.
+- Structure adsorption/interface/defect builders emit builder receipt, lineage, candidate fingerprint, selection policy, evidence ceiling, and no-promotion flags for generated candidates.
+- Outputs preserve parser/postprocess/readiness/builder success as engineering evidence only and expose `can_promote_to_success=false`, `can_promote_to_claim_evidence=false`, and `publication_ready=false`.
+- No real VASP/Gaussian/MD run, SSH, SLURM, remote mutation, final input approval, reference-state computation, evidence packet construction, or capability promotion is added.
+
+Verification:
+
+- RED/GREEN focused tests covering structure builder missing receipt/lineage/fingerprint/selection policy and passing fields.
+- Focused VASP acceptance tests covering missing result-qualification refs and passing refs.
+- Focused Gaussian submit-ready test covering missing canonical molecule and charge/spin readiness refs.
+- Focused MD tests covering missing topology/force-field/method-profile/sampling refs and non-promotable MD boundary fields.
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m ruff check tools\mcp\servers\vasp.py tools\mcp\servers\gaussian.py tools\mcp\servers\md_analysis.py tools\mcp\servers\md_engine.py tools\mcp\servers\structure.py packages\chem_compute_core\tests\test_project_mcp_vasp_family.py packages\chem_compute_core\tests\test_project_mcp_gaussian.py packages\chem_compute_core\tests\test_project_mcp_md.py packages\chem_compute_core\tests\test_project_mcp_structure.py packages\chem_compute_gaussian\src\chem_compute_gaussian\toolkit.py`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m compileall tools\mcp`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\verify_repo_contracts.py`
+- `tools\mcp\install_local_codex_mcp.ps1 -RepoRoot D:\SYSTEM\Desktop\chem_compute_codex_workspace -UpdateConfig -ConfigProfile router`
+- installed MCP cold-start `tools/list` and representative VASP/Gaussian/MD/structure target tool-call smokes
+
+Risk gate:
+
+- Stop if the batch computes reference states, constructs evidence packets, approves final input, weakens authorization, treats refs as persistent object truth, performs SSH/SLURM or real compute, mutates remote state, releases claims, imports legacy packages, adds dependencies without approval, or promotes capability/final success.
+
 ### TASK-0057 Adopt production-first execution defaults
 
 - `AGENTS.md`

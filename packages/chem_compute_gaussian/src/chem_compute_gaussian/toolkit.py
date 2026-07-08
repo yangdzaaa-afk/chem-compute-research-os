@@ -65,14 +65,17 @@ def boundary_payload(
     scientific_gate_status: str = "unknown",
     publication_ready: bool = False,
     side_effect_level: str = "P1_local_file_write",
+    evidence_ceiling: str = "developer_tool_gaussian_only",
 ) -> JsonDict:
     base: JsonDict = {
         "status": status,
         "scheduler_completed": scheduler_completed,
         "gaussian_normal_termination": gaussian_normal_termination,
         "scientific_gate_status": scientific_gate_status,
+        "evidence_ceiling": evidence_ceiling,
         "publication_ready": publication_ready,
         "can_promote_to_success": False,
+        "can_promote_to_claim_evidence": False,
         "side_effect_level": side_effect_level,
         "warnings": [],
         "blockers": [],
@@ -90,6 +93,8 @@ def boundary_payload(
     base.setdefault("output_refs", [])
     base.setdefault("provenance", {})
     base["can_promote_to_success"] = False
+    base["can_promote_to_claim_evidence"] = False
+    base.setdefault("evidence_ceiling", evidence_ceiling)
     base["publication_ready"] = publication_ready
     return base
 

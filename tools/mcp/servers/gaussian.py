@@ -240,6 +240,9 @@ def tools() -> list[ToolSpec]:
                     "authorization_ticket": {"type": "string"},
                     "dry_run": {"type": "boolean"},
                     "max_submissions": {"type": "integer", "minimum": 1, "maximum": 1000},
+                    "canonical_molecule_ref": {"type": "string"},
+                    "charge_spin_readiness_ref": {"type": "string"},
+                    "charge_spin_readiness_status": {"type": "string"},
                 },
                 required=["manifest_path"],
             ),
@@ -259,6 +262,9 @@ def tools() -> list[ToolSpec]:
                     "avoid_job_name_regex": {"type": "string"},
                     "scratch_root": {"type": "string"},
                     "dry_run": {"type": "boolean"},
+                    "canonical_molecule_ref": {"type": "string"},
+                    "charge_spin_readiness_ref": {"type": "string"},
+                    "charge_spin_readiness_status": {"type": "string"},
                 },
                 required=["manifest_path"],
             ),
@@ -278,6 +284,9 @@ def tools() -> list[ToolSpec]:
                     "scratch_root": {"type": "string"},
                     "max_submissions": {"type": "integer", "minimum": 1},
                     "dry_run": {"type": "boolean"},
+                    "canonical_molecule_ref": {"type": "string"},
+                    "charge_spin_readiness_ref": {"type": "string"},
+                    "charge_spin_readiness_status": {"type": "string"},
                 },
                 required=["manifest_path"],
             ),
@@ -301,6 +310,9 @@ def tools() -> list[ToolSpec]:
                     "scratch_root": {"type": "string"},
                     "max_submissions": {"type": "integer", "minimum": 1},
                     "dry_run": {"type": "boolean"},
+                    "canonical_molecule_ref": {"type": "string"},
+                    "charge_spin_readiness_ref": {"type": "string"},
+                    "charge_spin_readiness_status": {"type": "string"},
                 },
             ),
             handler=gaussian_prepare_and_submit_missing_tasks,
@@ -1322,6 +1334,7 @@ def remote_submit_gaussian_batch_from_manifest(arguments: JsonDict) -> JsonDict:
     target = optional_string(arguments.get("target"))
     scratch_root = optional_string(arguments.get("scratch_root")) or "/tmp"
     selected_tasks = tasks[:max_submissions]
+    molecule_readiness = build_gaussian_molecule_readiness_gate(arguments)
     auth = remote_validate_compute_authorization(
         {
             "target": target,
@@ -1355,6 +1368,8 @@ def remote_submit_gaussian_batch_from_manifest(arguments: JsonDict) -> JsonDict:
         partition = optional_string(task.get("partition"))
         remote_dir = optional_string(task.get("remote_dir"))
         task_blockers = []
+        if molecule_readiness["status"] != "PASS":
+            task_blockers.append("molecule_readiness_refs_missing")
         if review and not Path(review).exists():
             task_blockers.append("missing_review")
         if not local_dir.exists():
@@ -1378,7 +1393,7 @@ def remote_submit_gaussian_batch_from_manifest(arguments: JsonDict) -> JsonDict:
         )
         job_id = None
         submit_execution = None
-        status_value = "planned" if dry_run else "BLOCK" if task_blockers else "ready_to_submit"
+        status_value = "BLOCK" if task_blockers else "planned" if dry_run else "ready_to_submit"
         if not dry_run and not task_blockers and auth.get("authorized"):
             submit_execution = stage_and_submit_gaussian_manifest_task(
                 target=target,
@@ -1416,17 +1431,19 @@ def remote_submit_gaussian_batch_from_manifest(arguments: JsonDict) -> JsonDict:
                 "job_id": job_id,
                 "submit_execution": submit_execution,
                 "blockers": task_blockers,
+                "molecule_readiness": molecule_readiness,
             }
         )
         blockers.extend(task_blockers)
     blockers.extend(auth.get("blockers", []))
-    status = "ok" if (dry_run or not blockers) and auth.get("authorized") else "BLOCK"
+    status = "ok" if not blockers and auth.get("authorized") else "BLOCK"
     return toolkit.boundary_payload(
         {
             "target": target,
             "manifest_path": str(manifest_path),
             "dry_run": dry_run,
             "authorization": auth,
+            "molecule_readiness": molecule_readiness,
             "eligible_nodes": sorted(eligible_nodes) if eligible_nodes is not None else None,
             "avoided_nodes": sorted(avoided_nodes),
             "submissions": submissions,
@@ -1435,7 +1452,39 @@ def remote_submit_gaussian_batch_from_manifest(arguments: JsonDict) -> JsonDict:
         status=status,
         scientific_gate_status="not_evaluated",
         side_effect_level="P0_readonly" if dry_run else "P4_remote_file_write",
+        evidence_ceiling="developer_tool_gaussian_submit_readiness_only",
     )
+
+
+def build_gaussian_molecule_readiness_gate(arguments: JsonDict) -> JsonDict:
+    required_ref_fields = ["canonical_molecule_ref", "charge_spin_readiness_ref"]
+    refs = {field: optional_string(arguments.get(field)) for field in required_ref_fields}
+    missing = [field for field, value in refs.items() if not value]
+    charge_spin_status = (
+        optional_string(arguments.get("charge_spin_readiness_status")) or ""
+    ).upper()
+    blockers = []
+    if missing:
+        blockers.append("molecule_readiness_refs_missing")
+    if charge_spin_status not in {"PASS", "OK"}:
+        blockers.append("charge_spin_readiness_not_passed")
+    return {
+        "status": "PASS" if not blockers else "BLOCK",
+        "canonical_molecule_ref": refs["canonical_molecule_ref"],
+        "charge_spin_readiness_ref": refs["charge_spin_readiness_ref"],
+        "charge_spin_readiness_status": charge_spin_status or None,
+        "missing_refs": missing,
+        "blockers": blockers,
+        "evidence_ceiling": "developer_tool_gaussian_molecule_readiness_only",
+        "qualification_boundary": (
+            "Gaussian submit readiness requires canonical molecule and charge/spin "
+            "readiness refs; this MCP tool does not resolve refs, approve final science, "
+            "or release claim evidence"
+        ),
+        "can_promote_to_success": False,
+        "can_promote_to_claim_evidence": False,
+        "publication_ready": False,
+    }
 
 
 def gaussian_submit_ready_task(arguments: JsonDict) -> JsonDict:

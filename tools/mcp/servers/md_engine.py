@@ -65,23 +65,25 @@ def remote_schema(_module: str, _executable: str) -> JsonDict:
 
 def md_engine_profile(_arguments: JsonDict) -> JsonDict:
     audit_text = read_audit_text("cluster-yzw-audit.txt")
-    return {
-        "status": "ok",
-        "local": {"python": MAIN_PYTHON, "openmm": "main-python audit"},
-        "remote": {
-            "target": "yzw-cluster",
-            "module_hints": [
-                item
-                for item in ["GROMACS/2022", "LAMMPS/2Jul2021", "CP2K/8.2-toolchain"]
-                if item in audit_text
-            ],
-            "executables_seen": [
-                item
-                for item in ["gmx", "gmx_mpi", "lmp", "lmp_mpi", "cp2k", "cp2k.psmp"]
-                if item in audit_text
-            ],
-        },
-    }
+    return md_engine_boundary_payload(
+        {
+            "status": "ok",
+            "local": {"python": MAIN_PYTHON, "openmm": "main-python audit"},
+            "remote": {
+                "target": "yzw-cluster",
+                "module_hints": [
+                    item
+                    for item in ["GROMACS/2022", "LAMMPS/2Jul2021", "CP2K/8.2-toolchain"]
+                    if item in audit_text
+                ],
+                "executables_seen": [
+                    item
+                    for item in ["gmx", "gmx_mpi", "lmp", "lmp_mpi", "cp2k", "cp2k.psmp"]
+                    if item in audit_text
+                ],
+            },
+        }
+    )
 
 
 def md_engine_openmm_probe(arguments: JsonDict) -> JsonDict:
@@ -98,7 +100,7 @@ print(json.dumps({"openmm": getattr(openmm, "__version__", "unknown")}))
         side_effect_level="P1_local_process",
         qualification_boundary="OpenMM import/version probe only",
     )
-    return result
+    return md_engine_boundary_payload(result, evidence_ceiling="developer_tool_md_import_probe_only")
 
 
 def md_engine_gromacs_remote_smoke(arguments: JsonDict) -> JsonDict:
@@ -132,10 +134,24 @@ def remote_engine_probe(
             f"command -v {quote_linux(executable)}",
         ]
     )
-    return run_remote_process(
+    result = run_remote_process(
         target=target,
         remote_command="bash -lc " + quote_linux(command),
         timeout_seconds=int(arguments.get("timeout_seconds") or 60),
         tool_id=executable,
         side_effect_level="P3_remote_probe",
     )
+    return md_engine_boundary_payload(result, evidence_ceiling="developer_tool_md_remote_probe_only")
+
+
+def md_engine_boundary_payload(
+    payload: JsonDict, *, evidence_ceiling: str = "developer_tool_md_engine_probe_only"
+) -> JsonDict:
+    result = dict(payload)
+    result.setdefault("evidence_ceiling", evidence_ceiling)
+    result.setdefault("qualification_boundary", "MD engine availability probe only")
+    result["can_promote_to_success"] = False
+    result["can_promote_to_claim_evidence"] = False
+    result["publication_ready"] = False
+    result.setdefault("blockers", [])
+    return result

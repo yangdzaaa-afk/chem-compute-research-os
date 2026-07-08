@@ -18,6 +18,18 @@ from _mcp_test_helpers import (
 )
 
 
+def vasp_result_qualification_refs(ref: str = "fixture") -> dict[str, str]:
+    return {
+        "structure_package_ref": f"structure-package:{ref}",
+        "input_bundle_ref": f"input-bundle:{ref}",
+        "method_profile_ref": f"method-profile:{ref}",
+        "reference_state_ref": f"reference-state:{ref}",
+        "convergence_gate_ref": f"convergence-gate:{ref}",
+        "convergence_gate_status": "PASS",
+        "evidence_packet_ref": f"evidence-packet:{ref}",
+    }
+
+
 def test_vasp_readiness_detects_generic_vasp_submit_script(tmp_path: Path) -> None:
     write_minimal_vasp_input_set(tmp_path)
     (tmp_path / "project.vasp").write_text(
@@ -44,6 +56,36 @@ def test_vasp_readiness_detects_generic_vasp_submit_script(tmp_path: Path) -> No
         process.kill()
 
 
+def test_vasp_acceptance_by_family_blocks_missing_result_qualification_refs(
+    tmp_path: Path,
+) -> None:
+    write_completed_vasp_task(tmp_path, task_family="static", logical_task_id="static-clean")
+    process = start_mcp_server("vasp")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "vasp_acceptance_by_family",
+            {"workdir": str(tmp_path), "task_family": "static", "profile": "static"},
+        )
+
+        assert payload["status"] == "rejected"
+        assert "result_qualification_refs_missing" in payload["blockers"]
+        gate = payload["result_qualification"]
+        assert gate["status"] == "BLOCK"
+        assert gate["can_promote_to_success"] is False
+        assert gate["can_promote_to_claim_evidence"] is False
+        assert gate["publication_ready"] is False
+        assert {
+            "structure_package_ref",
+            "input_bundle_ref",
+            "reference_state_ref",
+            "evidence_packet_ref",
+        }.issubset(set(gate["missing_refs"]))
+    finally:
+        process.kill()
+
+
 def test_vasp_acceptance_check_accepts_complete_clean_fixture(tmp_path: Path) -> None:
     write_minimal_vasp_input_set(tmp_path)
     (tmp_path / "INCAR").write_text(
@@ -59,6 +101,7 @@ def test_vasp_acceptance_check_accepts_complete_clean_fixture(tmp_path: Path) ->
         "\n".join(
             [
                 "vasp.6.2.1",
+                "free  energy   TOTEN  =       -1.00000000 eV",
                 "reached required accuracy - stopping structural energy minimisation",
                 "General timing and accounting informations for this job:",
             ]
@@ -89,6 +132,22 @@ def test_vasp_acceptance_check_accepts_complete_clean_fixture(tmp_path: Path) ->
         assert payload["failure_class"] == "converged"
         assert payload["blockers"] == []
         assert payload["profile_summary"]["status"] == "ok"
+
+        family_payload = call_mcp_tool(
+            process,
+            "vasp_acceptance_by_family",
+            {
+                "workdir": str(tmp_path),
+                "task_family": "static",
+                "profile": "static",
+                **vasp_result_qualification_refs("static-clean"),
+            },
+        )
+        assert family_payload["status"] == "accepted"
+        assert family_payload["result_qualification"]["status"] == "PASS"
+        assert family_payload["can_promote_to_success"] is False
+        assert family_payload["can_promote_to_claim_evidence"] is False
+        assert family_payload["publication_ready"] is False
     finally:
         process.kill()
 
@@ -987,10 +1046,15 @@ def test_vasp_required_task_family_tools_run_on_fixture(tmp_path: Path) -> None:
         accepted = call_mcp_tool(
             process,
             "vasp_acceptance_by_family",
-            {"workdir": str(tmp_path), "task_family": "static"},
+            {
+                "workdir": str(tmp_path),
+                "task_family": "static",
+                **vasp_result_qualification_refs("static-tools"),
+            },
             7,
         )
         assert accepted["status"] == "accepted"
+        assert accepted["result_qualification"]["status"] == "PASS"
         assert accepted["task_readiness_audit"]["coverage"]["section_count"] == 26
         assert accepted["task_readiness_audit"]["sections"]["static_acceptance"]["status"] in {
             "PASS",

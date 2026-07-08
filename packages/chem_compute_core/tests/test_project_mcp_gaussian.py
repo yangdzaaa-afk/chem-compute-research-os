@@ -10,6 +10,14 @@ from _mcp_test_helpers import (
 )
 
 
+def gaussian_submit_chain_refs(ref: str = "fixture") -> dict[str, str]:
+    return {
+        "canonical_molecule_ref": f"canonical-molecule:{ref}",
+        "charge_spin_readiness_ref": f"charge-spin-readiness:{ref}",
+        "charge_spin_readiness_status": "PASS",
+    }
+
+
 def test_gaussian_tools_report_modredundant_scan_and_spin_diagnostics(tmp_path: Path) -> None:
     gjf = tmp_path / "bad_scan.gjf"
     gjf.write_text(
@@ -283,6 +291,7 @@ def test_gaussian_high_level_tools_expose_authorization_manifest_and_workfiles(
                 "authorization_ticket_path": str(ticket),
                 "dry_run": True,
                 "max_submissions": 1,
+                **gaussian_submit_chain_refs("task-1"),
             },
             2,
         )
@@ -301,6 +310,7 @@ def test_gaussian_high_level_tools_expose_authorization_manifest_and_workfiles(
                 "manifest_path": str(manifest),
                 "authorization_ticket_path": str(ticket),
                 "dry_run": True,
+                **gaussian_submit_chain_refs("task-1"),
             },
             21,
         )
@@ -316,6 +326,7 @@ def test_gaussian_high_level_tools_expose_authorization_manifest_and_workfiles(
                 "manifest_path": str(manifest),
                 "authorization_ticket_path": str(ticket),
                 "dry_run": True,
+                **gaussian_submit_chain_refs("task-1"),
             },
             22,
         )
@@ -385,6 +396,80 @@ def test_remote_validate_compute_authorization_accepts_allowed_actions(
     assert payload["missing_actions"] == []
     assert payload["blockers"] == []
     assert "submit_gaussian" in payload["allowed_actions"]
+
+
+def test_gaussian_submit_ready_task_blocks_missing_canonical_molecule_and_charge_spin_refs(
+    tmp_path: Path,
+) -> None:
+    ticket = tmp_path / "auth.yaml"
+    ticket.write_text(
+        "\n".join(
+            [
+                "authorization_id: gaussian-molecule-gate",
+                "target: yzw-cluster",
+                "allowed_commands:",
+                "  - sbatch",
+                "  - sinfo",
+                "  - squeue",
+                "  - mkdir",
+                "  - scp",
+                "expires_at: 2099-01-01T00:00:00Z",
+                "",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    task_dir = tmp_path / "task_1"
+    task_dir.mkdir()
+    (task_dir / "input.gjf").write_text("#p hf/sto-3g sp\n\n0 1\nH 0 0 0\n\n", encoding="utf-8")
+    manifest = tmp_path / "manifest.json"
+    manifest.write_text(
+        json.dumps(
+            {
+                "tasks": [
+                    {
+                        "id": "task-1",
+                        "name": "gaussian_task_1",
+                        "local_dir": str(task_dir),
+                        "remote_dir": "/home/gengzi/yzw/gaussian/task_1",
+                        "node": "cn8",
+                        "partition": "64cores",
+                        "cpus": 64,
+                        "mem": "160GB",
+                    }
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    process = start_mcp_server("gaussian")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "gaussian_submit_ready_task",
+            {
+                "target": "yzw-cluster",
+                "manifest_path": str(manifest),
+                "authorization_ticket_path": str(ticket),
+                "dry_run": True,
+            },
+            1,
+        )
+    finally:
+        process.kill()
+
+    assert payload["status"] == "BLOCK"
+    assert "molecule_readiness_refs_missing" in payload["blockers"]
+    gate = payload["molecule_readiness"]
+    assert gate["status"] == "BLOCK"
+    assert {
+        "canonical_molecule_ref",
+        "charge_spin_readiness_ref",
+    }.issubset(set(gate["missing_refs"]))
+    assert gate["can_promote_to_success"] is False
+    assert payload["can_promote_to_claim_evidence"] is False
 
     alias_ticket = tmp_path / "auth_action_alias.yaml"
     alias_ticket.write_text(

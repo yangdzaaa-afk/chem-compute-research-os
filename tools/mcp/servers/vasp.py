@@ -395,6 +395,14 @@ def tools() -> list[ToolSpec]:
                     "task_family": {"type": "string"},
                     "runbook": {"type": "string"},
                     "profile": {"type": "string"},
+                    "structure_package_ref": {"type": "string"},
+                    "input_bundle_ref": {"type": "string"},
+                    "method_profile_ref": {"type": "string"},
+                    "reference_state_ref": {"type": "string"},
+                    "convergence_gate_ref": {"type": "string"},
+                    "convergence_gate_status": {"type": "string"},
+                    "evidence_packet_ref": {"type": "string"},
+                    "result_qualification_gate_ref": {"type": "string"},
                 },
                 required=["workdir", "task_family"],
             ),
@@ -1553,6 +1561,7 @@ def vasp_acceptance_by_family(arguments: JsonDict) -> JsonDict:
     workdir = Path(str(arguments["workdir"])).resolve()
     family = normalize_task_family(str(arguments["task_family"]))
     profile = optional_string(arguments.get("profile"))
+    result_qualification = build_vasp_result_qualification_gate(arguments)
     family_result = vasp_family_result(
         workdir,
         family,
@@ -1578,6 +1587,8 @@ def vasp_acceptance_by_family(arguments: JsonDict) -> JsonDict:
             blockers.append(f"missing_expected_output_{output.lower().replace('.', '_')}")
     if task_readiness_audit["status"] in {"BLOCK", "FAIL"}:
         blockers.append("task_readiness_audit_blocked")
+    if result_qualification["status"] != "PASS":
+        blockers.append("result_qualification_refs_missing")
     status = "accepted" if not blockers else "rejected"
     return {
         "status": status,
@@ -1587,7 +1598,62 @@ def vasp_acceptance_by_family(arguments: JsonDict) -> JsonDict:
         "parser_result": parser_result,
         "postprocess_route": postprocess,
         "task_readiness_audit": task_readiness_audit,
+        "result_qualification": result_qualification,
         "blockers": sorted(set(blockers)),
+        "evidence_ceiling": "developer_tool_result_qualification_gate_only",
+        "qualification_boundary": (
+            "VASP acceptance remains parser/postprocess/readiness evidence only unless "
+            "structure, input, method, reference-state, convergence, and evidence-packet "
+            "refs are supplied by upstream systems"
+        ),
+        "can_promote_to_success": False,
+        "can_promote_to_claim_evidence": False,
+        "publication_ready": False,
+    }
+
+
+def build_vasp_result_qualification_gate(arguments: JsonDict) -> JsonDict:
+    required_ref_fields = [
+        "structure_package_ref",
+        "input_bundle_ref",
+        "method_profile_ref",
+        "reference_state_ref",
+        "convergence_gate_ref",
+        "evidence_packet_ref",
+    ]
+    refs = {field: optional_string(arguments.get(field)) for field in required_ref_fields}
+    missing = [field for field, value in refs.items() if not value]
+    convergence_gate_status = (
+        optional_string(arguments.get("convergence_gate_status")) or ""
+    ).upper()
+    blockers = []
+    if missing:
+        blockers.append("result_qualification_refs_missing")
+    if convergence_gate_status not in {"PASS", "OK"}:
+        blockers.append("convergence_gate_not_passed")
+    return {
+        "status": "PASS" if not blockers else "BLOCK",
+        "structure_package_ref": refs["structure_package_ref"],
+        "input_bundle_ref": refs["input_bundle_ref"],
+        "method_profile_ref": refs["method_profile_ref"],
+        "reference_state_ref": refs["reference_state_ref"],
+        "convergence_gate_ref": refs["convergence_gate_ref"],
+        "convergence_gate_status": convergence_gate_status or None,
+        "evidence_packet_ref": refs["evidence_packet_ref"],
+        "result_qualification_gate_ref": optional_string(
+            arguments.get("result_qualification_gate_ref")
+        ),
+        "missing_refs": missing,
+        "blockers": blockers,
+        "evidence_ceiling": "developer_tool_result_qualification_gate_only",
+        "qualification_boundary": (
+            "Result qualification only verifies handoff refs and convergence gate status; "
+            "it does not resolve refs, compute reference states, build evidence packets, "
+            "approve final scientific success, or release claims"
+        ),
+        "can_promote_to_success": False,
+        "can_promote_to_claim_evidence": False,
+        "publication_ready": False,
     }
 
 

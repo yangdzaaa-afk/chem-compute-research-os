@@ -703,6 +703,95 @@ def test_structure_required_high_level_builders_run_on_fixtures(tmp_path: Path) 
         process.kill()
 
 
+def test_structure_builders_emit_receipt_lineage_fingerprint_and_selection_policy(
+    tmp_path: Path,
+) -> None:
+    structure = import_structure_server()
+    base = tmp_path / "POSCAR.base"
+    base.write_text(
+        "\n".join(
+            [
+                "Pt slab",
+                "1.0",
+                "8 0 0",
+                "0 8 0",
+                "0 0 16",
+                "Pt",
+                "2",
+                "Cartesian",
+                "0 0 0",
+                "2 2 1.5",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    adsorbate = tmp_path / "H.xyz"
+    adsorbate.write_text("1\nH\nH 0 0 0\n", encoding="utf-8")
+
+    adsorption = structure.structure_build_adsorption_sites(
+        {
+            "slab_path": str(base),
+            "adsorbate_path": str(adsorbate),
+            "output_dir": str(tmp_path / "ads_sites"),
+            "site_types": ["top", "bridge"],
+            "height": 1.8,
+        }
+    )
+    assert adsorption["status"] == "ok"
+    assert adsorption["selection_policy"]["policy"] == "enumerate_requested_adsorption_sites"
+    assert adsorption["can_promote_to_success"] is False
+    assert adsorption["can_promote_to_claim_evidence"] is False
+    assert adsorption["publication_ready"] is False
+    assert len(adsorption["candidates"]) == 2
+    for rank, candidate in enumerate(adsorption["candidates"]):
+        assert Path(candidate["path"]).exists()
+        assert candidate["builder_receipt"]["builder_receipt_id"].startswith(
+            "structure-builder-receipt:"
+        )
+        assert candidate["builder_receipt"]["operation"] == "build_adsorption_candidate"
+        assert candidate["builder_receipt"]["output_hash"].startswith("sha256:")
+        assert candidate["lineage"]["parent_refs"]
+        assert candidate["lineage"]["operation"] == "build_adsorption_candidate"
+        assert candidate["fingerprint"]["content_hash"] == candidate["builder_receipt"]["output_hash"]
+        assert candidate["fingerprint"]["atom_count"] == 3
+        assert candidate["selection_policy"]["candidate_rank"] == rank
+        assert candidate["selection_policy"]["dedupe_key"] == candidate["fingerprint"]["dedupe_key"]
+        assert candidate["can_promote_to_success"] is False
+        assert candidate["can_promote_to_claim_evidence"] is False
+        assert candidate["publication_ready"] is False
+
+    interface = structure.structure_build_interface(
+        {
+            "film_path": str(base),
+            "substrate_path": str(base),
+            "output_path": str(tmp_path / "POSCAR.interface"),
+            "gap": 2.5,
+        }
+    )
+    assert interface["status"] == "ok"
+    assert interface["builder_receipt"]["operation"] == "build_interface_candidate"
+    assert interface["lineage"]["parent_refs"]
+    assert interface["fingerprint"]["content_hash"].startswith("sha256:")
+    assert interface["selection_policy"]["policy"] == "single_interface_candidate_requires_review"
+    assert interface["can_promote_to_success"] is False
+    assert interface["can_promote_to_claim_evidence"] is False
+
+    defect = structure.structure_build_defect(
+        {
+            "structure_path": str(base),
+            "output_path": str(tmp_path / "POSCAR.vacancy"),
+            "defect_type": "vacancy",
+            "site_index": 0,
+        }
+    )
+    assert defect["status"] == "ok"
+    assert defect["builder_receipt"]["operation"] == "build_defect_candidate"
+    assert defect["lineage"]["operation"] == "build_defect_candidate"
+    assert defect["fingerprint"]["composition"] == {"Pt": 1}
+    assert defect["selection_policy"]["policy"] == "single_defect_candidate_requires_review"
+    assert defect["can_promote_to_claim_evidence"] is False
+
+
 def test_structure_build_slab_blocks_instead_of_writing_fallback(
     monkeypatch: Any, tmp_path: Path
 ) -> None:
