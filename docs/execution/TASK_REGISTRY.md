@@ -232,6 +232,7 @@ Capability maturity and downstream usability are tracked in `docs/execution/CAPA
 | TASK-0125 | MCP real-run cancel authorization path blocker | assistant | completed | MCP-real-run-cancel-blockers | mcp-integration, router, gaussian, cancel-gate, authorization, evidence-boundary | no real compute; local fixture/MCP smoke only | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, OSS_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0169`; the real-run cancel facade now blocks `execute=true` Gaussian cancel requests when an explicit authorization ticket path is missing, before reaching remote scheduler mutation tools. This is not full MCP final completion: no persistent artifact store, final input approval, real VASP/Gaussian run, evidence packet construction, claim release, scientific acceptance, or capability promotion was added. |
 | TASK-0126 | MCP real-run submit authorization path blocker | assistant | completed | MCP-real-run-submit-blockers | mcp-integration, router, vasp, gaussian, submit-gate, authorization, evidence-boundary | no real compute; local fixture/MCP smoke only | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, OSS_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0170`; the real-run submit facade now blocks `execute=true` VASP/Gaussian submit requests when an explicit authorization ticket path is missing, before reaching scheduler submit tools. This is not full MCP final completion: no persistent artifact store, final input approval, real VASP/Gaussian run, evidence packet construction, claim release, scientific acceptance, or capability promotion was added. |
 | TASK-0127 | MCP real-run collect authorization path blocker | assistant | completed | MCP-real-run-collect-auth-path-blockers | mcp-integration, router, vasp, gaussian, remote-transfer, collect-gate, authorization, evidence-boundary | no real compute; local fixture/MCP smoke only | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, OSS_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0171`; the real-run collect facade now blocks `execute=true` VASP/Gaussian remote collection requests when an explicit authorization ticket path is missing, before reaching remote artifact transfer tools. This is not full MCP final completion: no persistent artifact store, final input approval, real VASP/Gaussian run, evidence packet construction, claim release, scientific acceptance, or capability promotion was added. |
+| TASK-0128 | MCP real-run status target-tool exception blocker | assistant | completed | MCP-real-run-status-exception-blockers | mcp-integration, router, vasp, gaussian, remote-monitoring, status-gate, evidence-boundary | no real compute; local fixture/MCP smoke only | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, OSS_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0172`; the real-run status facade now blocks delegated scheduler/progress tool failures instead of downgrading them to partial evidence review. This is not full MCP final completion: no persistent artifact store, final input approval, real VASP/Gaussian run, evidence packet construction, claim release, scientific acceptance, or capability promotion was added. |
 | TASK-C2-001 | Implement ResearchQuestion intake gate | assistant | completed | C2 | research-decision, campaign, workflow-planning | no | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, EXTERNAL_DEPENDENCY_REGISTRY | Completed in `INIT-0068`; campaign now exposes `ResearchQuestionModel` and `build_research_question_from_mission`, with fixture coverage for adsorption, diffusion, thermochemistry, defect stability, ML screening, and ambiguity blocking before any executable TaskGraph or final domain input. |
 | TASK-LIT-001 | Add fixture-level source route and quality gate | assistant | completed | C2 | literature, source-governance, evidence-boundary | no live provider | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER | Completed in `INIT-0069`; lit now exposes `SourceRoutePackage`, `SourceQualityGate`, `build_source_route_package`, and `evaluate_source_quality_gate` so background-only sources are rejected as parameter evidence before C2 context packaging. |
 | TASK-C2-002 | Implement ResearchContextPackage source/tool evidence gate | assistant | completed | C2 | research-decision, literature, legacy-reuse, tool-audit | no live provider by default; live metadata smoke only when task authorizes it | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER | Completed in `INIT-0070`; campaign now exposes `SourceNeedSet`, `ResearchContextPackageModel`, `infer_source_needs_for_research_question`, and `build_research_context_package`, separating background/method/parameter evidence and blocking method/parameter gaps before candidate workflows. |
@@ -5826,6 +5827,50 @@ Verification:
 - `powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools\mcp\install_local_codex_mcp.ps1 -RepoRoot D:\SYSTEM\Desktop\chem_compute_codex_workspace -UpdateConfig -ConfigProfile router`
 - Installed runtime direct-call smoke for record success and missing-ticket blocker.
 - `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\verify_repo_contracts.py`
+- `git diff --check`
+
+Risk gate:
+
+- Stop if the repair requires SSH, SLURM, remote mutation, real VASP/Gaussian execution, final input approval, persistent artifact/ref stores, evidence packet construction, claim release, or scientific success promotion.
+
+### TASK-0128 MCP real-run status target-tool exception blocker
+
+- `AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/03_CODEX_EXECUTION_PROTOCOL.md`
+- `docs/12_VALIDATION_AND_GATE_CONTRACT.md`
+- `docs/14_REAL_COMPUTE_AUTHORIZATION.md`
+- `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+- `tools/mcp/README.md`
+- `C:\Users\yangz\.codex\attachments\3ebe305e-6412-4ce0-b26a-b3ae416ef231\goal-objective.md`
+- `D:\SYSTEM\Desktop\ChemCompute_MCP_GitHub_References\ChemCompute_MCP_Optimization_Analysis.md`
+
+Readiness note:
+
+- Task type: `L1_repair` for a focused MCP router status-lifecycle repair after `TASK-0127`.
+- Dependency gate: pass for reusing existing scheduler/progress status tools and the real-run status facade; fail for real compute, remote mutation in tests, persistent artifact/ref stores, final input approval, evidence packet construction, claim release, scientific acceptance, or capability promotion.
+- Closure gate: improves the real-run status lifecycle by converting scheduler/progress target-tool exceptions into outer `BLOCK` status instead of treating them as ordinary missing evidence.
+- Mock/dry-run debt gate: local fixture, monkeypatched exception, and installed-router smoke only; this does not replace authorized remote monitoring, real log/progress inspection on a cluster, result qualification, cleanup accounting, or compute-run registry persistence.
+- Allowed action mode: `repair_allowed`.
+
+Completion standard:
+
+- `chem_compute_real_run_status` still reports complete scheduler-plus-progress evidence as passing monitoring evidence.
+- `chem_compute_real_run_status` still reports scheduler-only evidence as `REVIEW`.
+- `chem_compute_real_run_status` returns `BLOCK` when a delegated scheduler or engine-progress tool fails or raises an exception.
+- Target-tool failure blockers are surfaced in the outer status result, while scheduler completion remains separate from scientific success.
+- Installed Codex MCP runtime is synchronized and proves the same blocker behavior.
+
+Verification:
+
+- RED/GREEN focused router status exception test.
+- Adjacent real-run status/lifecycle selector.
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m ruff check tools\mcp\chem_mcp_server.py packages\chem_compute_core\tests\test_project_mcp_router.py`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m compileall tools\mcp`
+- `powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools\mcp\install_local_codex_mcp.ps1 -RepoRoot D:\SYSTEM\Desktop\chem_compute_codex_workspace -UpdateConfig -ConfigProfile router`
+- Installed runtime direct-call smoke for VASP status progress-tool exception blocker.
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\verify_repo_contracts.py`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\start_task_context.py --task-id TASK-0128 --skip-code-graph-update --skip-serena-refresh --include-git-status`
 - `git diff --check`
 
 Risk gate:

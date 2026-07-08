@@ -909,6 +909,42 @@ def test_compute_router_real_run_status_combines_vasp_scheduler_and_progress() -
     assert gaussian_scheduler_only["publication_ready"] is False
 
 
+def test_compute_router_real_run_status_blocks_target_tool_exceptions(monkeypatch) -> None:
+    mcp_server = load_chem_mcp_server()
+    original_call_tool = mcp_server.chem_compute_call_tool
+
+    def fail_vasp_progress(arguments):
+        if arguments.get("tool") == "remote_vasp_progress":
+            raise RuntimeError("progress probe failed")
+        return original_call_tool(arguments)
+
+    monkeypatch.setattr(mcp_server, "chem_compute_call_tool", fail_vasp_progress)
+
+    payload = mcp_server.chem_compute_real_run_status(
+        {
+            "engine": "vasp",
+            "job_ids": ["12345"],
+            "workdirs": ["/scratch/vasp/run-1"],
+            "execute": True,
+            "scheduler_arguments": {
+                "fixture_stdout": (
+                    "JobId=12345 JobName=vasp-neb UserId=yangz(1000) "
+                    "JobState=RUNNING WorkDir=/scratch/vasp/run-1 NodeList=node001"
+                )
+            },
+        }
+    )
+
+    assert payload["status"] == "BLOCK"
+    assert payload["monitoring_evidence_status"] == "BLOCK"
+    assert "engine_progress_tool_failed" in payload["status_evidence_blockers"]
+    assert "target_tool_exception" in payload["status_evidence_blockers"]
+    assert payload["progress"]["call_status"] == "error"
+    assert payload["progress"]["result"]["exception_type"] == "RuntimeError"
+    assert payload["scheduler_completed_is_scientific_success"] is False
+    assert payload["can_promote_to_success"] is False
+
+
 def test_compute_router_lifecycle_facades_route_without_promotion(tmp_path: Path) -> None:
     mcp_server = load_chem_mcp_server()
     log_path = tmp_path / "gaussian.log"

@@ -717,13 +717,13 @@ Promotion is stricter than task completion.
 - promotion_level: `candidate`
 - validation_level: `integration`
 - closure_level: `MCP_lifecycle_facade_candidate`
-- provides: developer-tool lifecycle entrypoints that route VASP/Gaussian status, bounded preview, collect, parse, and qualify actions through existing MCP domain tools while preserving target authorization behavior and explicit non-promotion boundaries. Status routing now reports scheduler/progress evidence completeness and returns `REVIEW` for scheduler-only evidence. Gaussian collect now routes to the existing remote-transfer collector, router-level remote collect execution blocks without an authorization ticket, and parse routing returns parser-backend receipts including explicit Gaussian text-summary or cclib fchk selection.
+- provides: developer-tool lifecycle entrypoints that route VASP/Gaussian status, bounded preview, collect, parse, and qualify actions through existing MCP domain tools while preserving target authorization behavior and explicit non-promotion boundaries. Status routing now reports scheduler/progress evidence completeness, returns `REVIEW` for scheduler-only evidence, and blocks delegated scheduler/progress tool failures instead of hiding target-tool exceptions. Gaussian collect now routes to the existing remote-transfer collector, router-level remote collect execution blocks without an authorization ticket, and parse routing returns parser-backend receipts including explicit Gaussian text-summary or cclib fchk selection.
 - requires: `chem-compute` router, existing `chem-remote-cluster`, `chem-remote-transfer`, `chem-vasp`, and `chem-gaussian` MCP tools, installed-router smoke after MCP source changes, and operator-supplied authorization when the router facade performs remote artifact transfer.
 - consumes: engine name, job IDs, workdir/path arguments, collect destinations, parser selectors, task-family qualification arguments, and optional `execute=false` planning mode.
 - downstream_consumers: future real-compute runbook skills, future authorized lifecycle orchestration, future compute run registry binding, and future result evidence packaging.
 - contracts: `chem_compute_real_run_status`, `chem_compute_real_run_preview`, `chem_compute_real_run_collect`, `chem_compute_real_run_parse`, `chem_compute_real_run_qualify`
 - fixtures: focused router tests in `packages/chem_compute_core/tests/test_project_mcp_router.py`; installed direct-call smoke; installed MCP protocol `tools/list` and `tools/call` smoke.
-- evidence_refs: task rows `TASK-0115`, `TASK-0118`, `TASK-0119`, `TASK-0120`, `TEST-0533`, `TEST-0534`, `TEST-0539`, `TEST-0540`, `TEST-0541`, `TEST-0542`, `TEST-0543`, `TEST-0544`, `INIT-0159`, `INIT-0162`, `INIT-0163`, `INIT-0164`
+- evidence_refs: task rows `TASK-0115`, `TASK-0118`, `TASK-0119`, `TASK-0120`, `TASK-0128`, `TEST-0533`, `TEST-0534`, `TEST-0539`, `TEST-0540`, `TEST-0541`, `TEST-0542`, `TEST-0543`, `TEST-0544`, `TEST-0553`, `TEST-0554`, `INIT-0159`, `INIT-0162`, `INIT-0163`, `INIT-0164`, `INIT-0172`
 - mock_dependencies:
   - monkeypatched router calls for combined status routing and local temporary parser/collect fixtures
 - dry_run_dependencies:
@@ -733,6 +733,7 @@ Promotion is stricter than task completion.
 - known_limitations:
   - lifecycle facade tools route or plan calls; they do not own runner execution, authorization, remote transport, parsing science, or result acceptance
   - status completeness requires both scheduler and engine progress evidence; it still does not prove convergence, collection, parsing, qualification, or scientific success
+  - status target-tool failure blockers are validated with a monkeypatched local exception and installed-runtime smoke; authorized real remote monitoring evidence remains missing
   - Gaussian collect routing is local-fixture validated only; authorized real remote collection has not been smoke-tested
   - preview output is bounded read-only inspection and is not scientific evidence
   - parser-backend receipts identify the selected parser route only; parser or qualification success is still not publication-ready scientific success
@@ -1496,3 +1497,11 @@ Promotion is stricter than task completion.
 - dependency_gate_result: pass for reusing the existing VASP/Gaussian remote collection tools and router lifecycle boundary payloads; fail for real compute, remote mutation in tests, persistent artifact/ref stores, final input approval, authorization-store replacement, evidence packet construction, claim release, scientific acceptance, or capability promotion.
 - closure_gate_result: `capability.mcp.real_run_lifecycle_facade` now blocks explicit VASP/Gaussian remote collection when an authorization ticket path is supplied but missing, before delegating to remote artifact transfer tools.
 - downstream_usability: usable for operator-facing MCP lifecycle inspection and no-real-compute collect blocker propagation; not authorization semantic proof, not real remote transfer proof, not artifact-store ingestion, not publication readiness, not claim release, not final input approval, not real-run completion proof, and not capability promotion.
+
+### TASK-0128 MCP real-run status target-tool exception blocker snapshot
+
+- completed_at: `2026-07-09`
+- evidence_base: `TASK_REGISTRY.md`, `ChemCompute_MCP_Optimization_Analysis.md`, real-compute runbook skills, existing router lifecycle facade, existing scheduler/progress delegation, RED focused status exception test, adjacent status/lifecycle selector, installed-runtime smoke, Ruff, MCP compileall, installer sync, repo contracts, task context, and diff check.
+- dependency_gate_result: pass for reusing the existing router lifecycle boundary payloads and scheduler/progress status delegation; fail for real compute, remote mutation in tests, persistent artifact/ref stores, final input approval, authorization-store replacement, evidence packet construction, claim release, scientific acceptance, or capability promotion.
+- closure_gate_result: `capability.mcp.real_run_lifecycle_facade` now blocks delegated scheduler/progress target-tool errors as monitoring evidence failures instead of downgrading them to ordinary missing evidence review.
+- downstream_usability: usable for operator-facing MCP lifecycle inspection and no-real-compute monitoring blocker propagation; not authorized real remote monitoring proof, not parser proof, not result qualification, not publication readiness, not claim release, not final input approval, not real-run completion proof, and not capability promotion.

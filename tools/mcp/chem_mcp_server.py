@@ -1316,17 +1316,43 @@ def lifecycle_status_call_has_evidence(call: JsonDict) -> bool:
     return result.get("status") in {"ok", "partial_ok"}
 
 
+def lifecycle_status_call_failure_blockers(call: JsonDict, *, role: str) -> list[str]:
+    if call.get("status") == "SKIP":
+        return []
+    result = call.get("result") if isinstance(call.get("result"), dict) else {}
+    result_status = str(result.get("status") or "").lower()
+    failed = call.get("call_status") not in {None, "ok"} or result_status in {
+        "block",
+        "blocked",
+        "error",
+        "failed",
+        "rejected",
+    }
+    if not failed:
+        return []
+    blockers = [f"{role}_tool_failed"]
+    result_blockers = result.get("blockers")
+    if isinstance(result_blockers, list):
+        blockers.extend(str(blocker) for blocker in result_blockers)
+    return list(dict.fromkeys(blockers))
+
+
 def lifecycle_monitoring_evidence_summary(
     *, scheduler: JsonDict, progress: JsonDict
 ) -> JsonDict:
     scheduler_has_evidence = lifecycle_status_call_has_evidence(scheduler)
     progress_has_evidence = lifecycle_status_call_has_evidence(progress)
+    failure_blockers = [
+        *lifecycle_status_call_failure_blockers(scheduler, role="scheduler"),
+        *lifecycle_status_call_failure_blockers(progress, role="engine_progress"),
+    ]
     blockers: list[str] = []
     if not scheduler_has_evidence:
         blockers.append("scheduler_evidence_missing")
     if not progress_has_evidence:
         blockers.append("engine_progress_evidence_missing")
-    if not scheduler_has_evidence and not progress_has_evidence:
+    blockers = list(dict.fromkeys([*blockers, *failure_blockers]))
+    if failure_blockers or (not scheduler_has_evidence and not progress_has_evidence):
         status = "BLOCK"
         monitoring_status = "BLOCK"
     elif blockers:
