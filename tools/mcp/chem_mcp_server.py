@@ -1821,12 +1821,17 @@ def chem_compute_real_run_preview(arguments: JsonDict) -> JsonDict:
             extra={"preview_execution_required": True},
         )
     delegated = lifecycle_delegate_tool(server=server, tool=tool, arguments=target_args)
+    result = delegated.get("result") if isinstance(delegated.get("result"), dict) else {}
+    preview_succeeded = (
+        delegated.get("call_status") == "ok"
+        and str(result.get("status") or "").lower() in {"ok", "completed", "partial_ok"}
+    )
     return lifecycle_result_response(
         engine=engine,
         action="preview",
         target_tool=target_tool,
         delegated=delegated,
-        extra={"read_only_preview_executed": True},
+        extra={"read_only_preview_executed": preview_succeeded},
     )
 
 

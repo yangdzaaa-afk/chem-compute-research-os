@@ -1048,6 +1048,43 @@ def test_compute_router_real_run_collect_failed_target_does_not_mark_transfer(
     assert collect["can_promote_to_success"] is False
 
 
+def test_compute_router_real_run_preview_failed_target_does_not_mark_preview(
+    monkeypatch,
+    tmp_path: Path,
+) -> None:
+    mcp_server = load_chem_mcp_server()
+    original_call_tool = mcp_server.chem_compute_call_tool
+
+    def fail_gaussian_preview(arguments):
+        if arguments.get("tool") == "remote_gaussian_tail_log":
+            return {
+                "server": arguments.get("server"),
+                "tool": arguments.get("tool"),
+                "status": "ok",
+                "result": {
+                    "status": "ERROR",
+                    "blockers": ["preview_failed"],
+                    "publication_ready": False,
+                    "can_promote_to_success": False,
+                },
+            }
+        return original_call_tool(arguments)
+
+    monkeypatch.setattr(mcp_server, "chem_compute_call_tool", fail_gaussian_preview)
+
+    log_path = tmp_path / "gaussian.log"
+    log_path.write_text("partial gaussian log\n", encoding="utf-8")
+    preview = mcp_server.chem_compute_real_run_preview(
+        {"engine": "gaussian", "path": str(log_path), "execute": True}
+    )
+
+    assert preview["status"] == "BLOCK"
+    assert preview["target_result_status"] == "ERROR"
+    assert preview["read_only_preview_executed"] is False
+    assert preview["content_is_claim_evidence"] is False
+    assert preview["can_promote_to_success"] is False
+
+
 def test_compute_router_lifecycle_facades_route_without_promotion(tmp_path: Path) -> None:
     mcp_server = load_chem_mcp_server()
     log_path = tmp_path / "gaussian.log"
