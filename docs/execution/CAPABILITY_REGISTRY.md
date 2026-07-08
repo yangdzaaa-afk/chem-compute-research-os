@@ -786,13 +786,13 @@ Promotion is stricter than task completion.
 - promotion_level: `candidate`
 - validation_level: `integration`
 - closure_level: `MCP_lifecycle_preflight_submit_candidate`
-- provides: developer-tool lifecycle entrypoints that route VASP/Gaussian submit-readiness checks and submit delegation through existing MCP domain tools while preserving target authorization behavior and explicit non-promotion boundaries.
+- provides: developer-tool lifecycle entrypoints that route VASP/Gaussian submit-readiness checks and submit delegation through existing MCP domain tools while preserving target authorization behavior and explicit non-promotion boundaries. Delegated failed/error/rejected target results now block the outer preflight/submit facade even when the target tool call itself returns normally.
 - requires: `chem-compute` router, existing `chem-vasp` safe-submit/preflight tools, existing Gaussian submit-readiness and canonical remote submit tools, installed-router smoke after MCP source changes, and valid authorization whenever delegated submit tools perform scheduler mutation.
 - consumes: engine name, VASP workdir/task-family/structure/input/decision/authorization arguments, Gaussian manifest/workdir/authorization arguments, optional nested target arguments, and an explicit `execute=true` flag for delegated calls.
 - downstream_consumers: future real-compute runbook skills, future authorized lifecycle orchestration, future compute run registry binding, and future real-submit validation.
 - contracts: `chem_compute_real_run_preflight`, `chem_compute_real_run_submit`, `preflight_vasp_submission_strategy`, `submit_canonical_vasp_task`, `gaussian_submit_ready_task`, `remote_submit_canonical_gaussian_task`
 - fixtures: focused router tests in `packages/chem_compute_core/tests/test_project_mcp_router.py`; installed MCP protocol `tools/list` and planned preflight/submit call smoke.
-- evidence_refs: task row `TASK-0117`, `TEST-0537`, `TEST-0538`, `INIT-0161`
+- evidence_refs: task rows `TASK-0117`, `TASK-0129`, `TEST-0537`, `TEST-0538`, `TEST-0555`, `TEST-0556`, `INIT-0161`, `INIT-0173`
 - mock_dependencies:
   - local VASP fixture input set and missing-authorization submit blockers
 - dry_run_dependencies:
@@ -801,6 +801,7 @@ Promotion is stricter than task completion.
   - authorized remote scheduler submit smoke, durable compute run registry binding, artifact/provenance/evidence persistence, final input approval, result qualification on real outputs, claim release review, and accepted scientific validation remain missing
 - known_limitations:
   - preflight/submit facades route or plan calls; they do not own runner execution, authorization, remote transport, final input approval, parsing science, result acceptance, or claim release
+  - failed target-result blockers are validated with monkeypatched local responses and installed-runtime smoke; authorized real remote submit evidence remains missing
   - preflight success is not authorization, scheduler submission, final input approval, or scientific success
   - submit success means the delegated submit tool reported submission; it still is not parser success, result qualification, publication readiness, claim evidence, or accepted scientific success
 - promotion_policy:
@@ -1505,3 +1506,11 @@ Promotion is stricter than task completion.
 - dependency_gate_result: pass for reusing the existing router lifecycle boundary payloads and scheduler/progress status delegation; fail for real compute, remote mutation in tests, persistent artifact/ref stores, final input approval, authorization-store replacement, evidence packet construction, claim release, scientific acceptance, or capability promotion.
 - closure_gate_result: `capability.mcp.real_run_lifecycle_facade` now blocks delegated scheduler/progress target-tool errors as monitoring evidence failures instead of downgrading them to ordinary missing evidence review.
 - downstream_usability: usable for operator-facing MCP lifecycle inspection and no-real-compute monitoring blocker propagation; not authorized real remote monitoring proof, not parser proof, not result qualification, not publication readiness, not claim release, not final input approval, not real-run completion proof, and not capability promotion.
+
+### TASK-0129 MCP real-run preflight and submit failed-result blockers snapshot
+
+- completed_at: `2026-07-09`
+- evidence_base: `TASK_REGISTRY.md`, `ChemCompute_MCP_Optimization_Analysis.md`, real-compute runbook skills, existing router lifecycle facade, existing VASP/Gaussian preflight/submit delegation, RED focused failed-result test, adjacent lifecycle selector, installed-runtime smoke, Ruff, MCP compileall, installer sync, repo contracts, task context, and diff check.
+- dependency_gate_result: pass for reusing the existing router lifecycle boundary payloads and preflight/submit target delegation; fail for real compute, remote mutation in tests, persistent artifact/ref stores, final input approval, authorization-store replacement, evidence packet construction, claim release, scientific acceptance, or capability promotion.
+- closure_gate_result: `capability.mcp.real_run_preflight_submit_facade` now blocks delegated preflight/submit failed target results instead of treating a normal target tool call as usable preflight or submit evidence.
+- downstream_usability: usable for operator-facing MCP lifecycle inspection and no-real-compute preflight/submit blocker propagation; not authorization semantic proof, not real scheduler submission proof, not final input approval, not publication readiness, not claim release, not real-run completion proof, and not capability promotion.

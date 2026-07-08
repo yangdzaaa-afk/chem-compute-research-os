@@ -812,6 +812,61 @@ def test_compute_router_real_run_preflight_and_submit_facades_preserve_boundarie
     assert gaussian_submit_missing_ticket_path["can_promote_to_success"] is False
 
 
+def test_compute_router_real_run_preflight_and_submit_block_failed_target_results(
+    monkeypatch,
+    tmp_path: Path,
+) -> None:
+    mcp_server = load_chem_mcp_server()
+    vasp_workdir = tmp_path / "vasp_static"
+    write_adsorption_vasp_input_set(vasp_workdir)
+    (vasp_workdir / "INCAR").write_text("ENCUT=400\nEDIFF=1E-5\nNSW=0\n", encoding="utf-8")
+
+    original_call_tool = mcp_server.chem_compute_call_tool
+
+    def fail_preflight_and_submit(arguments):
+        tool = arguments.get("tool")
+        if tool in {"preflight_vasp_submission_strategy", "submit_canonical_vasp_task"}:
+            return {
+                "server": arguments.get("server"),
+                "tool": tool,
+                "status": "ok",
+                "result": {
+                    "status": "ERROR",
+                    "blockers": [f"{tool}_failed"],
+                    "publication_ready": False,
+                    "can_promote_to_success": False,
+                },
+            }
+        return original_call_tool(arguments)
+
+    monkeypatch.setattr(mcp_server, "chem_compute_call_tool", fail_preflight_and_submit)
+
+    common = {
+        "engine": "vasp",
+        "workdir": str(vasp_workdir),
+        "campaign_root": str(vasp_workdir.parent),
+        "logical_task_id": "vasp_static",
+        "task_family": "static",
+        "authorized_nodes": ["cn7"],
+        "fixture_sinfo_stdout": "cn7|idle|52|0/0/52/52|\n",
+        "execute": True,
+    }
+    preflight = mcp_server.chem_compute_real_run_preflight(common)
+    assert preflight["status"] == "BLOCK"
+    assert preflight["target_result_status"] == "ERROR"
+    assert preflight["side_effects_executed"] is False
+    assert preflight["mutating_side_effects_executed"] is False
+    assert preflight["preflight_is_submit_authorization"] is False
+    assert preflight["can_promote_to_success"] is False
+
+    submit = mcp_server.chem_compute_real_run_submit(common)
+    assert submit["status"] == "BLOCK"
+    assert submit["target_result_status"] == "ERROR"
+    assert submit["side_effects_executed"] is False
+    assert submit["scheduler_submit_executed"] is False
+    assert submit["can_promote_to_success"] is False
+
+
 def test_compute_router_real_run_status_combines_vasp_scheduler_and_progress() -> None:
     mcp_server = load_chem_mcp_server()
     payload = mcp_server.chem_compute_real_run_status(

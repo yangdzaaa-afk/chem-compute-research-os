@@ -1236,6 +1236,18 @@ def lifecycle_result_response(
     }
 
 
+def lifecycle_target_result_is_blocking(
+    *, call_status: object, result_status: object
+) -> bool:
+    return call_status != "ok" or str(result_status or "").lower() in {
+        "block",
+        "blocked",
+        "error",
+        "failed",
+        "rejected",
+    }
+
+
 def lifecycle_qualification_response(
     *,
     engine: str,
@@ -1514,7 +1526,10 @@ def chem_compute_real_run_preflight(arguments: JsonDict) -> JsonDict:
     delegated = lifecycle_delegate_tool(server=server, tool=tool, arguments=target_args)
     result = delegated.get("result") if isinstance(delegated.get("result"), dict) else {}
     target_result_status = result.get("status")
-    blocked = delegated.get("call_status") != "ok" or target_result_status == "BLOCK"
+    blocked = lifecycle_target_result_is_blocking(
+        call_status=delegated.get("call_status"),
+        result_status=target_result_status,
+    )
     return {
         "status": "BLOCK" if blocked else "ok",
         "schema_version": "chem_compute_real_run_preflight.v1",
@@ -1599,7 +1614,10 @@ def chem_compute_real_run_submit(arguments: JsonDict) -> JsonDict:
     result = delegated.get("result") if isinstance(delegated.get("result"), dict) else {}
     target_result_status = str(result.get("status") or "")
     scheduler_submitted = target_result_status.lower() == "submitted"
-    blocked = delegated.get("call_status") != "ok" or target_result_status.upper() == "BLOCK"
+    blocked = lifecycle_target_result_is_blocking(
+        call_status=delegated.get("call_status"),
+        result_status=target_result_status,
+    )
     response_status = "submitted" if scheduler_submitted else "BLOCK" if blocked else "REVIEW"
     return {
         "status": response_status,
