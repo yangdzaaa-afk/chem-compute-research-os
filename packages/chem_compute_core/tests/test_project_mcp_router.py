@@ -1075,7 +1075,12 @@ def test_compute_router_real_run_preview_failed_target_does_not_mark_preview(
     log_path = tmp_path / "gaussian.log"
     log_path.write_text("partial gaussian log\n", encoding="utf-8")
     preview = mcp_server.chem_compute_real_run_preview(
-        {"engine": "gaussian", "path": str(log_path), "execute": True}
+        {
+            "engine": "gaussian",
+            "path": str(log_path),
+            "authorization_ticket": "auth-preview-smoke",
+            "execute": True,
+        }
     )
 
     assert preview["status"] == "BLOCK"
@@ -1083,6 +1088,33 @@ def test_compute_router_real_run_preview_failed_target_does_not_mark_preview(
     assert preview["read_only_preview_executed"] is False
     assert preview["content_is_claim_evidence"] is False
     assert preview["can_promote_to_success"] is False
+
+
+def test_compute_router_real_run_preview_without_ticket_does_not_delegate(
+    monkeypatch,
+) -> None:
+    mcp_server = load_chem_mcp_server()
+    delegated_tools = []
+    original_call_tool = mcp_server.chem_compute_call_tool
+
+    def track_preview_delegation(arguments):
+        delegated_tools.append(arguments.get("tool"))
+        return original_call_tool(arguments)
+
+    monkeypatch.setattr(mcp_server, "chem_compute_call_tool", track_preview_delegation)
+
+    preview = mcp_server.chem_compute_real_run_preview(
+        {"engine": "gaussian", "path": "/scratch/gaussian/run-1/job.log", "execute": True}
+    )
+
+    assert preview["status"] == "BLOCK"
+    assert "authorization_ticket_required" in preview["blockers"]
+    assert preview["side_effects_executed"] is False
+    assert preview["mutating_side_effects_executed"] is False
+    assert preview["read_only_preview_executed"] is False
+    assert preview["remote_read_executed"] is False
+    assert preview["can_promote_to_success"] is False
+    assert delegated_tools == []
 
 
 def test_compute_router_real_run_cancel_without_ticket_does_not_delegate(

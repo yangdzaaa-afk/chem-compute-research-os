@@ -1820,6 +1820,43 @@ def chem_compute_real_run_preview(arguments: JsonDict) -> JsonDict:
             target_tool=target_tool,
             extra={"preview_execution_required": True},
         )
+    backend = str(arguments.get("backend") or "remote").lower()
+    ticket_path_value = optional_string(arguments.get("authorization_ticket_path"))
+    if backend != "local" and not optional_string(arguments.get("authorization_ticket")) and not ticket_path_value:
+        return lifecycle_planned_response(
+            engine=engine,
+            action="preview",
+            target_tool=target_tool,
+            status="BLOCK",
+            extra={
+                "blockers": ["authorization_ticket_required"],
+                "authorization_required": True,
+                "side_effects_executed": False,
+                "mutating_side_effects_executed": False,
+                "read_only_preview_executed": False,
+                "remote_read_executed": False,
+                "claim_release_performed": False,
+            },
+        )
+    if backend != "local" and ticket_path_value:
+        ticket_path = Path(ticket_path_value).expanduser()
+        if not ticket_path.exists() or not ticket_path.is_file():
+            return lifecycle_planned_response(
+                engine=engine,
+                action="preview",
+                target_tool=target_tool,
+                status="BLOCK",
+                extra={
+                    "blockers": ["authorization_ticket_path_missing"],
+                    "authorization_ticket_path": str(ticket_path),
+                    "authorization_required": True,
+                    "side_effects_executed": False,
+                    "mutating_side_effects_executed": False,
+                    "read_only_preview_executed": False,
+                    "remote_read_executed": False,
+                    "claim_release_performed": False,
+                },
+            )
     delegated = lifecycle_delegate_tool(server=server, tool=tool, arguments=target_args)
     result = delegated.get("result") if isinstance(delegated.get("result"), dict) else {}
     preview_succeeded = (
@@ -1831,7 +1868,10 @@ def chem_compute_real_run_preview(arguments: JsonDict) -> JsonDict:
         action="preview",
         target_tool=target_tool,
         delegated=delegated,
-        extra={"read_only_preview_executed": preview_succeeded},
+        extra={
+            "read_only_preview_executed": preview_succeeded,
+            "remote_read_executed": backend != "local" and preview_succeeded,
+        },
     )
 
 
