@@ -775,6 +775,39 @@ Promotion is stricter than task completion.
   - remove the router record/cancel facade tools, README note, focused router tests, and `TASK-0116` ledger rows
 - last_verified: `2026-07-09`
 
+### capability.mcp.real_run_preflight_submit_facade
+
+- title: MCP real-run preflight and submit facade
+- owner_package: `tools/mcp`
+- capability_type: real_run_preflight_submit_facade_mcp
+- status: `integration_validated`
+- promotion_level: `candidate`
+- validation_level: `integration`
+- closure_level: `MCP_lifecycle_preflight_submit_candidate`
+- provides: developer-tool lifecycle entrypoints that route VASP/Gaussian submit-readiness checks and submit delegation through existing MCP domain tools while preserving target authorization behavior and explicit non-promotion boundaries.
+- requires: `chem-compute` router, existing `chem-vasp` safe-submit/preflight tools, existing Gaussian submit-readiness and canonical remote submit tools, installed-router smoke after MCP source changes, and valid authorization whenever delegated submit tools perform scheduler mutation.
+- consumes: engine name, VASP workdir/task-family/structure/input/decision/authorization arguments, Gaussian manifest/workdir/authorization arguments, optional nested target arguments, and an explicit `execute=true` flag for delegated calls.
+- downstream_consumers: future real-compute runbook skills, future authorized lifecycle orchestration, future compute run registry binding, and future real-submit validation.
+- contracts: `chem_compute_real_run_preflight`, `chem_compute_real_run_submit`, `preflight_vasp_submission_strategy`, `submit_canonical_vasp_task`, `gaussian_submit_ready_task`, `remote_submit_canonical_gaussian_task`
+- fixtures: focused router tests in `packages/chem_compute_core/tests/test_project_mcp_router.py`; installed MCP protocol `tools/list` and planned preflight/submit call smoke.
+- evidence_refs: task row `TASK-0117`, `TEST-0537`, `TEST-0538`, `INIT-0161`
+- mock_dependencies:
+  - local VASP fixture input set and missing-authorization submit blockers
+- dry_run_dependencies:
+  - planned preflight/submit calls, VASP read-only preflight fixture calls, and installed router smoke only
+- real_dependencies:
+  - authorized remote scheduler submit smoke, durable compute run registry binding, artifact/provenance/evidence persistence, final input approval, result qualification on real outputs, claim release review, and accepted scientific validation remain missing
+- known_limitations:
+  - preflight/submit facades route or plan calls; they do not own runner execution, authorization, remote transport, final input approval, parsing science, result acceptance, or claim release
+  - preflight success is not authorization, scheduler submission, final input approval, or scientific success
+  - submit success means the delegated submit tool reported submission; it still is not parser success, result qualification, publication readiness, claim evidence, or accepted scientific success
+- promotion_policy:
+  - usable as developer-tool lifecycle routing evidence and operator runbook support only
+  - blocked from internal or production promotion until authorized real remote submit smoke, durable run registry binding, artifact collection records, result qualification on real outputs, evidence packet construction, and accepted scientific validation exist
+- rollback_policy:
+  - remove the router preflight/submit facade tools, README note, focused router tests, and `TASK-0117` ledger rows
+- last_verified: `2026-07-09`
+
 ### capability.campaign.vasp_preview_bridge
 
 - title: ResearchDecisionPackage object-bound VASP preview bridge

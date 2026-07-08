@@ -602,6 +602,8 @@ def test_compute_router_real_run_plan_lists_required_vasp_sequence() -> None:
         )
         names = {tool["name"] for tool in listed["result"]["tools"]}
         assert "chem_compute_real_run_plan" in names
+        assert "chem_compute_real_run_preflight" in names
+        assert "chem_compute_real_run_submit" in names
         assert "chem_compute_real_run_status" in names
         assert "chem_compute_real_run_preview" in names
         assert "chem_compute_real_run_collect" in names
@@ -667,6 +669,110 @@ def test_compute_router_real_run_plan_lists_required_gaussian_sequence() -> None
         assert payload["scheduler_completed_is_scientific_success"] is False
     finally:
         process.kill()
+
+
+def test_compute_router_real_run_preflight_and_submit_facades_preserve_boundaries(
+    tmp_path: Path,
+) -> None:
+    mcp_server = load_chem_mcp_server()
+    vasp_workdir = tmp_path / "vasp_static"
+    write_adsorption_vasp_input_set(vasp_workdir)
+    (vasp_workdir / "INCAR").write_text("ENCUT=400\nEDIFF=1E-5\nNSW=0\n", encoding="utf-8")
+
+    preflight_plan = mcp_server.chem_compute_real_run_preflight(
+        {
+            "engine": "vasp",
+            "workdir": str(vasp_workdir),
+            "task_family": "static",
+            "execute": False,
+        }
+    )
+    assert preflight_plan["status"] == "planned"
+    assert preflight_plan["target_tool"]["server"] == "vasp"
+    assert preflight_plan["target_tool"]["tool"] == "preflight_vasp_submission_strategy"
+    assert preflight_plan["submit_target_tool"]["tool"] == "submit_canonical_vasp_task"
+    assert preflight_plan["side_effects_executed"] is False
+    assert preflight_plan["can_promote_to_success"] is False
+
+    preflight = mcp_server.chem_compute_real_run_preflight(
+        {
+            "engine": "vasp",
+            "workdir": str(vasp_workdir),
+            "campaign_root": str(vasp_workdir.parent),
+            "logical_task_id": "vasp_static",
+            "task_family": "static",
+            "authorized_nodes": ["cn7"],
+            "fixture_sinfo_stdout": "cn7|idle|52|0/0/52/52|\n",
+            "execute": True,
+        }
+    )
+    assert preflight["status"] == "ok"
+    assert preflight["target_result_status"] == "ok"
+    assert preflight["preflight_is_submit_authorization"] is False
+    assert preflight["mutating_side_effects_executed"] is False
+
+    submit_plan = mcp_server.chem_compute_real_run_submit(
+        {
+            "engine": "vasp",
+            "workdir": str(vasp_workdir),
+            "task_family": "static",
+            "execute": False,
+        }
+    )
+    assert submit_plan["status"] == "planned"
+    assert submit_plan["target_tool"]["server"] == "vasp"
+    assert submit_plan["target_tool"]["tool"] == "submit_canonical_vasp_task"
+    assert submit_plan["submit_execution_required"] is True
+    assert submit_plan["authorization_required"] is True
+    assert submit_plan["side_effects_executed"] is False
+
+    submit_without_auth = mcp_server.chem_compute_real_run_submit(
+        {
+            "engine": "vasp",
+            "workdir": str(vasp_workdir),
+            "campaign_root": str(vasp_workdir.parent),
+            "logical_task_id": "vasp_static",
+            "task_family": "static",
+            "authorized_nodes": ["cn7"],
+            "fixture_sinfo_stdout": "cn7|idle|52|0/0/52/52|\n",
+            "execute": True,
+        }
+    )
+    assert submit_without_auth["status"] == "BLOCK"
+    assert submit_without_auth["target_result_status"] == "BLOCK"
+    assert submit_without_auth["side_effects_executed"] is False
+    assert submit_without_auth["scheduler_submit_executed"] is False
+    assert "authorization_ticket_required" in submit_without_auth["result"]["blockers"]
+    assert submit_without_auth["can_promote_to_success"] is False
+
+    gaussian_plan = mcp_server.chem_compute_real_run_preflight(
+        {
+            "engine": "gaussian",
+            "manifest_path": str(tmp_path / "gaussian_manifest.json"),
+            "execute": False,
+        }
+    )
+    assert gaussian_plan["status"] == "planned"
+    assert gaussian_plan["target_tool"]["server"] == "gaussian"
+    assert gaussian_plan["target_tool"]["tool"] == "gaussian_submit_ready_task"
+    assert gaussian_plan["target_tool"]["arguments"]["dry_run"] is True
+
+    gaussian_workdir = tmp_path / "gaussian_task"
+    gaussian_workdir.mkdir()
+    gaussian_submit_without_auth = mcp_server.chem_compute_real_run_submit(
+        {
+            "engine": "gaussian",
+            "backend": "local",
+            "workdir": str(gaussian_workdir),
+            "execute": True,
+        }
+    )
+    assert gaussian_submit_without_auth["status"] == "BLOCK"
+    assert gaussian_submit_without_auth["target_tool"]["server"] == "remote-cluster"
+    assert gaussian_submit_without_auth["target_tool"]["tool"] == "remote_submit_canonical_gaussian_task"
+    assert gaussian_submit_without_auth["side_effects_executed"] is False
+    assert gaussian_submit_without_auth["scheduler_submit_executed"] is False
+    assert gaussian_submit_without_auth["can_promote_to_success"] is False
 
 
 def test_compute_router_real_run_status_combines_vasp_scheduler_and_progress() -> None:
@@ -785,6 +891,20 @@ def test_compute_router_lifecycle_facades_route_without_promotion(tmp_path: Path
     assert qualify["target_tool"]["tool"] == "vasp_acceptance_by_family"
     assert qualify["result_qualification_is_scientific_success"] is False
 
+    gaussian_collect = mcp_server.chem_compute_real_run_collect(
+        {
+            "engine": "gaussian",
+            "remote_workdir": "/scratch/gaussian/run-1",
+            "local_dir": str(tmp_path / "gaussian_collected"),
+        }
+    )
+    assert gaussian_collect["status"] == "BLOCK"
+    assert "no_registered_collect_tool_for_engine" in gaussian_collect["blockers"]
+    assert gaussian_collect["gap"]["gap_type"] == "mcp_acceptance_gap"
+    assert gaussian_collect["gap"]["engine"] == "gaussian"
+    assert gaussian_collect["gap"]["lifecycle_stage"] == "collected"
+    assert gaussian_collect["side_effects_executed"] is False
+
 
 def test_compute_router_record_and_cancel_facades_preserve_boundaries(
     tmp_path: Path,
@@ -836,6 +956,9 @@ def test_compute_router_record_and_cancel_facades_preserve_boundaries(
     )
     assert vasp_cancel["status"] == "BLOCK"
     assert "no_registered_cancel_tool_for_engine" in vasp_cancel["blockers"]
+    assert vasp_cancel["gap"]["gap_type"] == "mcp_acceptance_gap"
+    assert vasp_cancel["gap"]["engine"] == "vasp"
+    assert vasp_cancel["gap"]["lifecycle_stage"] == "cancelled"
     assert vasp_cancel["side_effects_executed"] is False
 
     gaussian_cancel_without_ticket = mcp_server.chem_compute_real_run_cancel(
