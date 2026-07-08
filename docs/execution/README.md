@@ -31,15 +31,17 @@ These files are durable execution memory for Codex. They keep current task state
 
 Status synchronization rule: when files disagree, use `TASK_REGISTRY.md` for task queue/status/priority, `CAPABILITY_REGISTRY.md` for maturity/downstream usability, `TEST_EVIDENCE.md` for validation facts, ADRs plus `DECISION_LOG.md` for durable decisions, and the stricter or blocking source until the stale source is corrected.
 
-## Minimum PR Updates
+## Minimum Batch / PR Updates
 
-Every PR/change must update:
+Every capability batch or PR/change must update:
 
 - `TASK_REGISTRY.md`
 - `CAPABILITY_REGISTRY.md` when capability maturity, dependency usability, or promotion classification changes
 - `TASK_LOG.md`
 - `PR_LEDGER.md`
 - `TEST_EVIDENCE.md`
+
+Batch-internal checkpoints do not require separate `TASK_LOG.md`, `PR_LEDGER.md`, or `TEST_EVIDENCE.md` rows unless they are independently committed, change capability maturity, trigger real compute, or change public contracts. Record checkpoint results in the batch closeout summary and cite the actual focused commands in the batch evidence row.
 
 Architecture-affecting PRs must also update:
 
@@ -71,3 +73,4 @@ Real compute PRs must update:
 - Do not put task status anywhere except `TASK_REGISTRY.md`.
 - Do not keep obsolete roadmap paragraphs after tasks are completed.
 - Prefer compact rows and links to ADRs, registries, source files, and tests.
+- Prefer one concise row per capability batch over repeated near-identical checkpoint rows.

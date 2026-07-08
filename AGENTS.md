@@ -68,7 +68,7 @@ Always include these conditional documents when applicable:
 7. CLI behavior must be exposed only through the `chem-compute` command family.
 8. No hard-coded secrets, credentials, hosts, project names, HPC accounts, database passwords, object-store keys, or API tokens.
 9. Real computation is allowed only when a valid compute authorization record exists and is logged before execution.
-10. Every completed PR must update the execution ledgers.
+10. Every completed capability batch or PR must update the execution ledgers.
 11. Any reuse of legacy tools must be recorded in `docs/execution/LEGACY_REUSE_LEDGER.md`.
 12. Before implementing any non-trivial feature, search for mature open-source implementations and record the decision in `docs/execution/OSS_REUSE_LEDGER.md`.
 13. If a capability exists in old code, compare it against official/open-source/current-repo alternatives and choose the best implementation path; do not copy legacy code merely because it exists.
@@ -97,7 +97,7 @@ After execution, append actual commands, run IDs, artifact IDs, logs, cost/resou
 
 ## Codex execution protocol
 
-For every task:
+For every task or capability milestone batch:
 
 1. Identify the task row and required reading pack in `docs/execution/TASK_REGISTRY.md`.
 2. Identify the authoritative docs and ADRs through `docs/ARCHITECTURE_MAP.md`.
@@ -107,7 +107,7 @@ For every task:
 6. If legacy implementations or configurations exist, compare them with official/open-source/current-repo alternatives and select the best production path.
 7. Update code and docs together.
 8. Run the smallest meaningful validation first, then broader validation.
-9. Update `docs/execution/TASK_REGISTRY.md`, `TASK_LOG.md`, `PR_LEDGER.md`, `TEST_EVIDENCE.md`, `OSS_REUSE_LEDGER.md` when applicable, and any affected registry.
+9. Update `docs/execution/TASK_REGISTRY.md`, `TASK_LOG.md`, `PR_LEDGER.md`, `TEST_EVIDENCE.md`, `OSS_REUSE_LEDGER.md` when applicable, and any affected registry at the task or batch closeout boundary.
 10. In the final PR report, list changed files, compatibility impact, validation commands, failures, risks, open-source reuse decision, legacy alternatives considered, selected option, and next recommended task.
 
 ## Capability-Gated Task Admission
@@ -120,7 +120,7 @@ For every task:
 - Receipt-field or metadata-only tasks are not mainline unless they reduce closed-loop distance or unblock a capability acceptance test.
 - If a task is blocked, Codex may only do `analysis_only`, `design_only`, or `scaffold_only` work.
 
-For each non-trivial task, Codex must:
+For each non-trivial task or capability milestone batch, Codex must:
 
 1. Create or refresh a Task Readiness Report before editing production code.
 2. Look up required upstream capabilities in `docs/execution/CAPABILITY_REGISTRY.md`.
@@ -134,23 +134,25 @@ Implementation work must prioritize real capability slices over receipt-field or
 
 Do not open standalone tasks for JSON field exposure, receipt prettification, metadata alignment, ledger wording, renames, or process documentation unless that work blocks a registered capability acceptance test. Fold necessary receipt fields, metadata, and docs into the capability task that needs them.
 
-For each capability task, keep the smallest verifiable loop:
+Default to capability milestone batches when 3-6 strongly related checkpoints advance the same closure path and share the same dominant risk class, reading pack, acceptance path, and closeout validation. A batch may share one task row, one readiness report, one ledger update set, one broad validation pass, and one commit. Batch mode is forbidden when a checkpoint independently changes public contracts, scientific defaults, authorization or security behavior, real compute, remote mutation, database/object-store writes, capability promotion, or another irreversible boundary; split those checkpoints into separately gated tasks.
+
+Within a capability task or batch, keep the smallest verifiable internal loop:
 
 1. Select the task row and architecture route.
 2. Read only the minimum task-specific context.
 3. Check current Chem Compute abstractions first.
 4. Compare official/OSS/legacy/narrow implementation options only as far as the task requires.
 5. Add a failing test, fixture, replay assertion, or dry-run assertion.
-6. Implement the smallest code change.
-7. Run narrow validation first.
+6. Implement the smallest verifiable checkpoint.
+7. Run narrow checkpoint validation first.
 8. Expose one observable dry-run, evidence, provenance, gate, CLI, or API result.
-9. Update only required ledgers and registries.
+9. Defer ledger and registry updates to the task or batch closeout boundary unless the checkpoint is independently committed, changes capability maturity, triggers real compute, or changes a public contract.
 
-During implementation, default validation is narrow: touched tests, affected package tests, and `tools/verify_repo_contracts.py`. Before committing, run the current task's required verification commands, but choose the smallest closeout tier that matches the change. For a small-slice commit, finish all code/docs/ledger edits first, then run focused validation once and commit. Do not validate, edit evidence, and rerun the same broad checks unless the final edit can affect those checks. Run `uv run pre-commit run --all-files`, full `uv run pytest`, slow installer selectors, design KB refreshes, or broad integration checks only when the task row requires them, the change crosses public/package boundaries, product contracts changed, a batch/PR/stage is closing, or the touched files make that broad check directly relevant.
+During implementation, default validation is narrow: touched tests, affected package tests, and `tools/verify_repo_contracts.py` when package boundaries can be affected. Batch-internal checkpoints should run focused validation only and continue while failures are local and understood. Before committing, run the current task or batch required verification commands, but choose the smallest closeout tier that matches the change. For a small-slice commit or milestone batch commit, finish all code/docs/ledger edits first, then run the chosen validation once and commit. Do not validate, edit evidence, and rerun the same broad checks unless the final edit can affect those checks. Run `uv run pre-commit run --all-files`, full `uv run pytest`, slow installer selectors, design KB refreshes, or broad integration checks only when the task row requires them, the change crosses public/package boundaries, product contracts changed, a batch/PR/stage is closing, or the touched files make that broad check directly relevant.
 
 For narrow pytest validation, Codex should run `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py ...` instead of hand-building `PYTHONPATH` or reporting the command as a user follow-up. The focused runner is the default local pytest entry point because it uses the managed B-drive Python, reuses `work\pytest-target`, adds package `src` paths, and prints the exact command/environment for evidence. Fall back to manual `PYTHONPATH` construction only if this runner itself is broken, and record that failure.
 
-Ledger entries must stay concise. `TASK_LOG` should be a short summary with selected reuse path, validation, and remaining risk; `PR_LEDGER` should stay one row; `TEST_EVIDENCE` should record actual commands and results only. Update `OSS_REUSE_LEDGER`, `LEGACY_REUSE_LEDGER`, `COMPONENT_REGISTRY`, `INTERFACE_REGISTRY`, `SOURCE_REGISTRY`, and compute registries only when the task actually changes or compares those areas.
+Ledger entries must stay concise. `TASK_LOG` should be a short task or batch summary with selected reuse path, validation, internal checkpoints, and remaining risk; `PR_LEDGER` should stay one row; `TEST_EVIDENCE` should record actual commands and results only. Update `OSS_REUSE_LEDGER`, `LEGACY_REUSE_LEDGER`, `COMPONENT_REGISTRY`, `INTERFACE_REGISTRY`, `SOURCE_REGISTRY`, and compute registries only when the task or batch actually changes or compares those areas.
 
 For operator-directed process-rule or ledger hygiene fixes that do not change product behavior, capability maturity, public contracts, infrastructure, or scientific defaults, do not open standalone capability tasks or run capability validation. Update the governing rule in place, run document-level checks such as `git diff --check` plus any directly relevant parser/contract check, and commit. Keep the evidence in the commit message or final report unless a batch/PR closeout explicitly requires ledger rows.
 
@@ -164,7 +166,7 @@ Local parsing, dependency installation, and real compute validation on authorize
 
 ### Controlled Self-Evolution
 
-After each completed task, Codex must perform a short process delta and apply the smallest safe improvement when it would speed future tasks without weakening quality gates:
+After each completed capability batch, and after a high-risk standalone task, Codex must perform a short process delta and apply the smallest safe improvement when it would speed future tasks without weakening quality gates:
 
 ```text
 Process delta:
@@ -175,7 +177,7 @@ Process delta:
 - apply now: yes/no
 ```
 
-Set `apply now: yes` when the same manual step has appeared in at least two completed tasks, or when a tiny rule/script change clearly removes a current bottleneck with low risk. Prefer, in order: tightening an existing AGENTS.md rule, extending an existing `tools/` script, then adding a small focused `tools/` script. Do not create a framework, add dependencies, broaden scope, reduce testing/verification/evidence/authorization/security standards, or pause the current capability task for speculative process work.
+Set `apply now: yes` when the same manual step has appeared in at least two completed batches or high-risk standalone tasks, or when a tiny rule/script change clearly removes a current bottleneck with low risk. Prefer, in order: tightening an existing AGENTS.md rule, extending an existing `tools/` script, then adding a small focused `tools/` script. Do not create a framework, add dependencies, broaden scope, reduce testing/verification/evidence/authorization/security standards, or pause the current capability task or batch for speculative process work.
 
 ## Duplication ban
 

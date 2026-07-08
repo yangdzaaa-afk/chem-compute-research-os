@@ -26,7 +26,7 @@ Use the lightest protocol level that still protects architecture, evidence, and 
 |---|---|---|---|
 | `L0_trivial` | Typo, comment, formatting, prompt-only answer, or read-only investigation | `git status --short`; relevant file read | State no code change, or run only the directly relevant check |
 | `L1_repair` | Focused bug fix, test fix, MCP wrapper repair, fixture repair, or local developer-tool repair that does not change product contracts | `git status --short`; `AGENTS.md`; exact affected files/tests; design KB only if design intent is unclear | Focused tests plus repo contract when code changes; no new task row unless no existing row covers it |
-| `L2_capability_slice` | New or changed product capability, public interface, package contract, parser/renderer/provider/runner/campaign/knowledge behavior, or MCP tool with product-development impact | Full substantial-task protocol below | Narrow validation, required ledgers, and registry updates only for touched areas |
+| `L2_capability_slice` | New or changed product capability, public interface, package contract, parser/renderer/provider/runner/campaign/knowledge behavior, or MCP tool with product-development impact | Full substantial-task protocol below; use capability milestone batch mode when the checkpoints qualify | Narrow validation, required ledgers, and registry updates only for touched areas or batch scope |
 | `L3_real_compute_or_infra` | SSH/SLURM, real VASP/Gaussian/MD/ML, queue consumers, database/object-store/vector-store writes, credentials, or shared infrastructure | Full protocol plus real-compute authorization pack | Authorization/run registry, artifact/provenance/evidence refs, focused validation, and cleanup/rollback status |
 
 Do not escalate a task to a heavier level just to satisfy process. Do escalate immediately if a supposedly small task changes public contracts, cross-package boundaries, capability maturity, scientific defaults, real infrastructure, or authorization behavior.
@@ -36,7 +36,7 @@ Do not escalate a task to a heavier level just to satisfy process. Do escalate i
 Codex 面向用户的进度、计划、风险、任务总结和最终汇报必须中文优先。代码、命令、文件路径、包名、接口名（API names）、标识符（identifiers）和结构字段（schema fields）保持原始英文拼写。需要保留英文技术词以便追踪时，先写中文解释，再把英文放在括号里，例如 `开源复用门禁（OSS reuse gate）`、`任务编号（task ID）`、`收尾阻塞项（closeout blocker）`。解释项目状态时，不要在聊天汇报里使用英文堆叠的工程缩写。
 面向用户的执行汇报必须先解释功能、业务影响、风险边界和验证结论；内部类名、函数名、字段名、命令范围等只在用户要求、审计追溯或定位文件时补充。不要把内部实现名称当作汇报主语或主要结论。对非编程用户，先用自然语言说明新增了什么检查、阻止了什么风险、下一步还不能做什么，再按需给出括号中的原始追踪名。
 
-For every `L2_capability_slice` or `L3_real_compute_or_infra` task, Codex must:
+For every `L2_capability_slice` or `L3_real_compute_or_infra` task or capability milestone batch, Codex must:
 
 1. Read `AGENTS.md`.
 2. Read `docs/ARCHITECTURE_MAP.md`.
@@ -50,14 +50,14 @@ For every `L2_capability_slice` or `L3_real_compute_or_infra` task, Codex must:
 10. Use Serena for symbol overview, declarations, references, and precise symbol edits.
 11. Search existing internal abstractions before adding new ones.
 12. Determine whether legacy code, open-source reuse, provider/source governance, or real compute rules apply.
-13. Identify required ledger updates before editing.
-14. If the task can generate a TaskGraph executable node, final VASP/Gaussian/MD/ML input, real execution path, or scientific route/parameter decision, verify that the path goes through `ResearchDecisionPackage`; if not, stop and do the C2 research-decision task first.
+13. Identify required ledger updates before editing, and whether they are checkpoint-local or batch-closeout records.
+14. If the task or batch can generate a TaskGraph executable node, final VASP/Gaussian/MD/ML input, real execution path, or scientific route/parameter decision, verify that the path goes through `ResearchDecisionPackage`; if not, stop and do the C2 research-decision task first.
 
 Do not default to reading every architecture document. The fast-start context, design KB retrieval result, code graph context, and the task registry's required reading pack are the primary context budget controls. Developer-local design KB, code graph, Serena, and MCP results are navigation aids; after they point to relevant documents or symbols, read the original source documents or symbol bodies before changing product behavior.
 
 ## Task Registration Rules
 
-Each non-trivial task must have one row in `docs/execution/TASK_REGISTRY.md` with:
+Each non-trivial standalone task or capability milestone batch must have one row in `docs/execution/TASK_REGISTRY.md` with:
 
 - task ID
 - title
@@ -69,18 +69,19 @@ Each non-trivial task must have one row in `docs/execution/TASK_REGISTRY.md` wit
 - required ledgers
 - concise notes
 
-Each ready or active task must also have:
+Each ready or active task or batch must also have:
 
 - required reading pack
 - completion standard
 - verification commands
 - risk gate
+- batch goal and internal checkpoints when batch mode is used
 
 Use the status model from `TASK_REGISTRY.md`. Do not invent new status values in other documents.
 
 ## Task Admission Protocol
 
-Codex must not jump directly from a task title to implementation. For `L2_capability_slice` and `L3_real_compute_or_infra`, complete a Task Readiness Report or concise readiness note and record the result in the task row or linked template. For `L1_repair`, a short dependency/closure statement in the final report is enough unless the repair changes capability maturity or public contracts.
+Codex must not jump directly from a task title to implementation. For `L2_capability_slice` and `L3_real_compute_or_infra`, complete a Task Readiness Report or concise readiness note and record the result in the task row or linked template. In capability milestone batch mode, the readiness note covers the whole batch and lists internal checkpoints. For `L1_repair`, a short dependency/closure statement in the final report is enough unless the repair changes capability maturity or public contracts.
 
 ### 0. Research Decision Gate
 
@@ -105,6 +106,7 @@ Each non-trivial task must produce a Task Readiness Report with:
 - closure level before and expected after;
 - closed-loop distance effect;
 - required validation and promotion target;
+- batch mode, batch goal, internal checkpoints, and batch closeout validation when applicable;
 - ledger updates and stop conditions.
 
 Use `docs/templates/TASK_READINESS_REPORT.md`.
@@ -229,6 +231,14 @@ Codex should prefer real capability slices over field-by-field receipt or ledger
 
 Do not register standalone tasks for JSON field exposure, receipt prettification, metadata alignment, ledger wording, renames, or process documentation unless the work blocks a capability's acceptance test. If a receipt field, metadata item, registry row, or doc update is required, include it in the capability task that needs it.
 
+### Capability Milestone Batch Mode
+
+Use capability milestone batch mode by default when one capability objective contains 3-6 strongly related internal checkpoints that share the same closure path, reading pack, main risk class, implementation surface, and acceptance path. The batch must fit a 2-4 hour implementation window and have one observable batch-level result. A batch has one registry row, one readiness report or readiness note, one required ledger update set, one broad closeout validation pass, and one commit unless the operator explicitly requests otherwise.
+
+Batch mode is not allowed when any checkpoint independently changes a public contract, scientific default, authorization or security behavior, real-compute boundary, remote mutation, database/object-store/vector-store write, capability promotion, dependency adoption, or irreversible architecture decision. Split such checkpoints into separately gated tasks.
+
+Batch-internal checkpoints are feedback units, not task, ledger, or commit units. They should each name the local risk, expected behavior change, focused assertion, and rollback or split condition. If a checkpoint fails twice for different causes, expands beyond the batch's declared scope, or reveals a new dominant risk, stop batch execution and split the remaining work into a new task or batch.
+
 Default implementation priority is:
 
 1. Research-decision chain: `ResearchQuestion`, `ResearchContextPackage`, `CandidateWorkflowSet`, `WorkflowScoreMatrix`, `MethodDecision`, `ModelingDecision`, `ParameterDecisionSet`, and `ResearchDecisionPackage`.
@@ -236,15 +246,16 @@ Default implementation priority is:
 3. One narrow end-to-end domain closure at a time, using mature OSS, existing local/WSL/remote tools, and legacy behavior references before new code.
 4. MCP expansion, UI/API projection, reports, and production hardening only as they unblock or expose the current capability slice.
 
-Each capability task should include:
+Each capability task or milestone batch should include:
 
 - a concrete capability outcome;
+- batch goal and internal checkpoints when batch mode is used;
 - current Chem Compute abstraction, official/OSS, legacy, and narrow-implementation selection when relevant;
 - fixture, replay, dry-run, mock, or authorized real-compute acceptance;
 - evidence, provenance, gate, CLI, or API observability;
-- narrow tests and minimal ledgers.
+- focused checkpoint tests and one minimal batch ledger set.
 
-Break implementation into 15-minute or independently verifiable units. Each unit must name one dominant risk, the before/after closure-path effect, and one check that can prove the result. If the unit touches multiple dominant risks or cannot be verified independently, split it before editing.
+Break implementation into 15-30 minute or independently verifiable internal feedback units. These units are for fast correction and do not imply separate task registration, ledger entries, broad validation, commits, or PR reports. Each unit must name one local risk, the before/after closure-path effect, and one focused check that can prove the result. If the unit touches multiple dominant risks or cannot be verified independently, split it before editing.
 
 Use an eval-first loop for implementation and repair: capture the baseline or failing signature when practical, add or identify the focused assertion, implement, then rerun the same focused check before broader closeout.
 
@@ -254,17 +265,18 @@ Execution loop:
 2. Read the smallest necessary context.
 3. Inspect current abstractions before adding code.
 4. Do only the reuse comparison required by the task's risk and implementation type.
-5. Add a failing test, fixture, replay assertion, or dry-run assertion.
-6. Implement the smallest code change.
-7. Run narrow validation first: touched tests, affected package tests, and repo verifier.
+5. Add a failing test, fixture, replay assertion, dry-run assertion, or batch checkpoint assertion.
+6. Implement the smallest verifiable checkpoint.
+7. Run narrow checkpoint validation first: touched tests and affected package tests; run the repo verifier inside the loop only when package boundaries can be affected.
 8. Add the observable dry-run/evidence/provenance/gate/CLI/API result.
-9. Update only required ledgers and registries.
+9. At task or batch closeout, update only required ledgers and registries.
 
 Full-suite validation is not the default inner-loop action. Close out each change at the narrowest tier that still proves the claim:
 
 - Micro-slice/process-rule tier: documentation, prompt, ledger hygiene, or operator-process fixes with no product behavior, public contract, capability maturity, infrastructure, or scientific-default impact. Finish all edits first; run `git diff --check` and any directly relevant parser/contract check; commit without adding task rows or execution ledger churn unless the batch/PR requires it.
 - Focused implementation tier: code or fixture changes inside one bounded surface. Run touched tests through `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py ...` by default so the managed Python, local pytest fallback, package `src` paths, command, and environment are captured consistently. Then run affected package tests, `tools/verify_repo_contracts.py` when package boundaries can be affected, and only the hooks relevant to touched file types. Use hand-built `PYTHONPATH` only when the focused runner itself fails, and record that runner failure.
-- Broad closeout tier: public contract changes, cross-package behavior, batch/PR/stage closeout, task-registry-required verification, installer/runtime routing changes, or real infrastructure. Run the task row's required commands plus full `uv run pre-commit run --all-files`, full `uv run pytest`, slow installer selectors, design KB refreshes, or integration checks only where relevant.
+- Capability milestone batch tier: run focused validation at each internal checkpoint, defer ledger updates and broad checks until all checkpoints and required docs are complete, then run the batch row's required closeout commands once. Repeat a broad check only when a later edit can affect that check.
+- Broad closeout tier: public contract changes, cross-package behavior, batch/PR/stage closeout, task-registry-required verification, installer/runtime routing changes, or real infrastructure. Run the task or batch row's required commands plus full `uv run pre-commit run --all-files`, full `uv run pytest`, slow installer selectors, design KB refreshes, or integration checks only where relevant.
 
 Do not run a broad check, edit evidence or ledger text afterward, and then rerun the same broad check by habit. Order closeout as: finish implementation and required records, run the chosen verification once, stage, commit, then inspect `git status --short`. Repeat a slow check only when the post-check edit can affect that check's result.
 

@@ -48,7 +48,7 @@ Historical task status is not enough to determine readiness. Each future ready o
 
 ## Execution Rules
 
-- Each implementation task must have exactly one registry row before or during execution.
+- Each implementation task or capability milestone batch must have exactly one registry row before or during execution.
 - Use the protocol level from `docs/03_CODEX_EXECUTION_PROTOCOL.md`: `L0_trivial`, `L1_repair`, `L2_capability_slice`, or `L3_real_compute_or_infra`.
 - Each `L2_capability_slice` or `L3_real_compute_or_infra` ready task must include a required reading pack.
 - Each `L2_capability_slice` or `L3_real_compute_or_infra` ready or active task must have a Task Readiness Report or equivalent task note with dependency gate, closure gate, mock debt gate, mainline eligibility, and allowed action mode.
@@ -56,7 +56,14 @@ Historical task status is not enough to determine readiness. Each future ready o
 - The required reading pack should be the smallest sufficient set; do not default to reading every architecture document.
 - Long-lived architecture decisions go to ADRs, not this registry.
 - Current status belongs here, not in chat logs or scattered documents.
-- After completion, summarize the outcome in `TASK_LOG.md` and keep this registry row concise.
+- After completion, summarize the task or batch outcome in `TASK_LOG.md` and keep this registry row concise.
+
+## Capability Milestone Batch Rules
+
+- Prefer a capability milestone batch when 3-6 strongly related internal checkpoints advance one closure path with the same reading pack, main risk class, acceptance path, and batch closeout validation.
+- A batch registry row must state the batch goal, internal checkpoints, unified observable acceptance path, batch-level verification command, and split/rollback condition.
+- Batch-internal checkpoints are not independent task rows, ledger rows, commits, or PR reports unless they are independently committed, change capability maturity, change public contracts, trigger real compute, or cross authorization/security/remote-mutation boundaries.
+- Do not use batch mode to hide unrelated work, promote capabilities by implication, weaken scientific/authorization/evidence boundaries, or combine checkpoints with different dominant risks.
 
 ## Current Priority Lane
 
@@ -78,9 +85,9 @@ Do not start broad MCP completeness work, UI/API/report projection, engine expan
 - Prefer tasks that advance a real parser, renderer, validator, provider, runner, campaign, knowledge, CLI/API, fixture replay, dry-run evidence, or authorized compute capability.
 - Do not select standalone receipt-field, metadata-alignment, ledger-wording, rename, or process-doc tasks unless they block a capability acceptance test.
 - If a field, registry row, or ledger entry is needed for observability, include it in the capability task instead of opening a separate task.
-- A valid capability task should have a concrete fixture/replay/dry-run/mock/authorized-compute acceptance path, an internal object or adapter output, an evidence/provenance/gate/CLI/API observable result, and narrow validation.
+- A valid capability task or batch should have a concrete fixture/replay/dry-run/mock/authorized-compute acceptance path, an internal object or adapter output, an evidence/provenance/gate/CLI/API observable result, and focused checkpoint validation plus one batch closeout validation.
 - For task creation, keep required reading packs compressed to the architecture route plus only necessary docs, ADRs, registries, and package `AGENTS.md` files.
-- Inner-loop validation should start with touched tests, affected package tests, and repo verifier. Full `uv run pytest` and `uv run pre-commit run --all-files` are required for commit readiness when the task row says so, at batch close, or for public/cross-package contract changes.
+- Inner-loop validation should start with touched tests and affected package tests; run the repo verifier inside the loop only when package boundaries can be affected. Full `uv run pytest` and `uv run pre-commit run --all-files` are required for commit readiness when the task or batch row says so, at batch close, or for public/cross-package contract changes.
 - Query `chem-design-kb` before broad manual document reading and then read only the original source documents returned by the gate/query.
 - Do not select MCP-completeness work as mainline unless the current capability slice requires that MCP tool for retrieval, tool invocation, verification, or authorized operation.
 - Do not select UI/API/report projection ahead of the research-decision chain, authoritative state, TaskGraph compilation, authorization, artifact/provenance, evidence, and repair reentry gates.
