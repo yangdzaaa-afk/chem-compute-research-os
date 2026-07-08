@@ -1000,6 +1000,54 @@ def test_compute_router_real_run_status_blocks_target_tool_exceptions(monkeypatc
     assert payload["can_promote_to_success"] is False
 
 
+def test_compute_router_real_run_collect_failed_target_does_not_mark_transfer(
+    monkeypatch,
+    tmp_path: Path,
+) -> None:
+    mcp_server = load_chem_mcp_server()
+    original_call_tool = mcp_server.chem_compute_call_tool
+
+    def fail_vasp_collect(arguments):
+        if arguments.get("tool") == "remote_collect_vasp_artifacts":
+            return {
+                "server": arguments.get("server"),
+                "tool": arguments.get("tool"),
+                "status": "ok",
+                "result": {
+                    "status": "ERROR",
+                    "blockers": ["transfer_failed"],
+                    "remote_artifact_transfer_executed": False,
+                    "artifact_promotion_performed": False,
+                    "publication_ready": False,
+                    "can_promote_to_success": False,
+                },
+            }
+        return original_call_tool(arguments)
+
+    monkeypatch.setattr(mcp_server, "chem_compute_call_tool", fail_vasp_collect)
+
+    collect = mcp_server.chem_compute_real_run_collect(
+        {
+            "engine": "vasp",
+            "remote_workdir": "/scratch/vasp/run-1",
+            "local_dir": str(tmp_path / "vasp_failed_collect"),
+            "dry_run": False,
+            "authorization_ticket": {
+                "authorization_id": "auth-collect-smoke",
+                "status": "issued",
+            },
+            "execute": True,
+        }
+    )
+
+    assert collect["status"] == "BLOCK"
+    assert collect["target_result_status"] == "ERROR"
+    assert collect["remote_artifact_transfer_executed"] is False
+    assert collect["artifact_promotion_performed"] is False
+    assert collect["side_effects_executed"] is False
+    assert collect["can_promote_to_success"] is False
+
+
 def test_compute_router_lifecycle_facades_route_without_promotion(tmp_path: Path) -> None:
     mcp_server = load_chem_mcp_server()
     log_path = tmp_path / "gaussian.log"

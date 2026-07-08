@@ -1230,6 +1230,7 @@ def lifecycle_result_response(
         "result": delegated.get("result"),
         "target_call_status": call_status,
         "target_result_status": result_status,
+        "side_effects_executed": False,
         "mutating_side_effects_executed": False,
         **lifecycle_boundary_fields(),
         **(extra or {}),
@@ -1932,6 +1933,11 @@ def chem_compute_real_run_collect(arguments: JsonDict) -> JsonDict:
         tool=tool,
         arguments=target_args,
     )
+    result = delegated.get("result") if isinstance(delegated.get("result"), dict) else {}
+    collect_succeeded = (
+        delegated.get("call_status") == "ok"
+        and str(result.get("status") or "").lower() in {"ok", "dry_run", "collected"}
+    )
     return lifecycle_result_response(
         engine=engine,
         action="collect",
@@ -1939,7 +1945,9 @@ def chem_compute_real_run_collect(arguments: JsonDict) -> JsonDict:
         delegated=delegated,
         extra={
             "artifact_promotion_performed": False,
-            "remote_artifact_transfer_executed": backend != "local" and arguments.get("execute") is True,
+            "remote_artifact_transfer_executed": (
+                backend != "local" and arguments.get("execute") is True and collect_succeeded
+            ),
         },
     )
 
