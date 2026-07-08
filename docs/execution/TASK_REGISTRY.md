@@ -223,6 +223,7 @@ Capability maturity and downstream usability are tracked in `docs/execution/CAPA
 | TASK-0116 | MCP real-run record/cancel facade batch | assistant | completed | MCP-real-run-record-cancel-facade | mcp-integration, router, authorization-record, cancel-gate, evidence-boundary | no real compute; local fixture/MCP smoke only | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, OSS_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0160`; the router now exposes execution-record and cancel facades that plan by default, delegate to existing authorization/remote tools only when explicitly executed, block unsupported cancel engines, and keep record/cancel success separate from scientific success. This is not full MCP final completion: no persistent artifact store, final input approval, unauthorized SSH/SLURM real cancel, real engine run, evidence packet construction, claim release, scientific acceptance, or capability promotion was added. |
 | TASK-0117 | MCP real-run preflight/submit facade batch | assistant | completed | MCP-real-run-preflight-submit-facade | mcp-integration, router, vasp, gaussian, submit-gate, authorization, evidence-boundary | no unauthorized real compute; local fixture/MCP smoke only | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, OSS_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0161`; the router now exposes planned-by-default VASP/Gaussian real-run preflight and submit facades, delegates only to existing domain tools when explicitly executed, propagates missing-authorization blockers, and returns standard MCP acceptance gaps for unsupported lifecycle tools such as Gaussian collect and VASP cancel. This is not full MCP final completion: no persistent artifact store, final input approval, unauthorized SSH/SLURM submit, real engine run, evidence packet construction, claim release, scientific acceptance, or capability promotion was added. |
 | TASK-0118 | MCP real-run Gaussian collect and transfer authorization hardening | assistant | completed | MCP-real-run-collect-authorization | mcp-integration, router, gaussian, vasp, remote-transfer, authorization, evidence-boundary | no unauthorized real compute; local fixture/MCP smoke only | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, OSS_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0162`; the router now routes Gaussian real-run collection to the existing Gaussian output collector instead of reporting it as missing, supports local Gaussian collection smoke with hashes/manifests, and blocks VASP/Gaussian remote artifact transfer through the unified real-run collect facade unless an authorization ticket is supplied. This is not full MCP final completion: no persistent artifact store, final input approval, unauthorized remote transfer, real VASP/Gaussian run, evidence packet construction, claim release, scientific acceptance, or capability promotion was added. |
+| TASK-0119 | MCP real-run parser backend receipt hardening | assistant | completed | MCP-real-run-parser-receipts | mcp-integration, router, gaussian, vasp, parser-backend, evidence-boundary | no real compute; local fixture/MCP smoke only | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, OSS_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0163`; the router now returns a parser-backend receipt for real-run parse calls, Gaussian can explicitly route text-summary vs cclib-backed fchk parsing, and unknown Gaussian parser requests block with a standard MCP acceptance gap. This is not full MCP final completion: no persistent artifact store, final input approval, real VASP/Gaussian run, evidence packet construction, claim release, scientific acceptance, or capability promotion was added. |
 | TASK-C2-001 | Implement ResearchQuestion intake gate | assistant | completed | C2 | research-decision, campaign, workflow-planning | no | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, EXTERNAL_DEPENDENCY_REGISTRY | Completed in `INIT-0068`; campaign now exposes `ResearchQuestionModel` and `build_research_question_from_mission`, with fixture coverage for adsorption, diffusion, thermochemistry, defect stability, ML screening, and ambiguity blocking before any executable TaskGraph or final domain input. |
 | TASK-LIT-001 | Add fixture-level source route and quality gate | assistant | completed | C2 | literature, source-governance, evidence-boundary | no live provider | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER | Completed in `INIT-0069`; lit now exposes `SourceRoutePackage`, `SourceQualityGate`, `build_source_route_package`, and `evaluate_source_quality_gate` so background-only sources are rejected as parameter evidence before C2 context packaging. |
 | TASK-C2-002 | Implement ResearchContextPackage source/tool evidence gate | assistant | completed | C2 | research-decision, literature, legacy-reuse, tool-audit | no live provider by default; live metadata smoke only when task authorizes it | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER | Completed in `INIT-0070`; campaign now exposes `SourceNeedSet`, `ResearchContextPackageModel`, `infer_source_needs_for_research_question`, and `build_research_context_package`, separating background/method/parameter evidence and blocking method/parameter gaps before candidate workflows. |
@@ -5375,6 +5376,65 @@ Verification:
 Risk gate:
 
 - Stop if the batch performs unauthorized SSH/SLURM/VASP/Gaussian execution, performs unauthorized remote transfer, creates a second runner/provider abstraction, adds heavy scientific dependencies, approves final inputs, creates persistent artifact/authorization stores, weakens existing authorization gates, releases claims, imports legacy packages, copies external code, or promotes capability/final success.
+
+### TASK-0119 MCP real-run parser backend receipt hardening
+
+- `AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/03_CODEX_EXECUTION_PROTOCOL.md`
+- `docs/14_REAL_COMPUTE_AUTHORIZATION.md`
+- `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+- `docs/execution/CAPABILITY_REGISTRY.md`
+- `tools/mcp/README.md`
+- `tools/mcp/chem_mcp_server.py`
+- `tools/mcp/servers/gaussian.py`
+- `packages/chem_compute_core/AGENTS.md`
+- `packages/chem_compute_core/tests/test_project_mcp_router.py`
+- `ChemCompute_MCP_Optimization_Analysis.md`
+- `chem-real-compute-orchestration`, `chem-vasp-real-compute-runbook`, and `chem-gaussian-real-compute-runbook` skills
+
+Implementation Evidence Check:
+
+- capability_id: `capability.mcp.real_run_lifecycle_facade`
+- repo_task_id: `TASK-0119`
+- evidence_base: `ChemCompute_MCP_Optimization_Analysis.md` and the real-compute runbook skills require parse success, Gaussian normal termination, result qualification, evidence packet construction, and claim release to remain separate lifecycle boundaries.
+- target_files_allowed: `tools/mcp/chem_mcp_server.py`, `tools/mcp/README.md`
+- test_files_allowed: `packages/chem_compute_core/tests/test_project_mcp_router.py`
+- ledger_files_allowed: `docs/execution/TASK_REGISTRY.md`, `TASK_LOG.md`, `PR_LEDGER.md`, `TEST_EVIDENCE.md`, `CAPABILITY_REGISTRY.md`, `OSS_REUSE_LEDGER.md`, `RISK_REGISTER.md`
+- dependency_change_allowed: false
+- capability_promotion_allowed: false
+
+Task readiness note:
+
+- task_execution_status: `completed_task`
+- dependency_gate: pass for routing the existing Gaussian text parser and cclib-backed fchk parser through the real-run parse facade; fail for new parser dependencies, unauthorized remote reads/writes, persistent artifact stores, final input approval, evidence packet construction, claim release, and scientific-success promotion.
+- closure_gate: before = real-run parse delegated to parsers but did not return a machine-readable parser-backend receipt and Gaussian parse selection was fixed to text-summary; after = parse routing records the selected backend, supports explicit cclib fchk routing, and blocks unknown Gaussian parser requests with a standard acceptance gap.
+- mock_debt_gate: tests use local parser text/path fixtures and planned cclib routing only; this remains developer-tool integration evidence, not authorized remote parsing or result qualification.
+- mainline_eligibility: eligible because it strengthens the parse-to-qualify boundary on the real-run lifecycle path without adding stores, final approvals, or a second runner.
+- allowed_action_mode: `implementation_allowed`
+- capability_promotion_target: no promotion; add MCP parse-routing and parser-boundary evidence only.
+
+Completion standard:
+
+- Real-run parse returns a parser-backend receipt for VASP and Gaussian parser routes.
+- Gaussian parse supports explicit text-summary and cclib-backed fchk parser routing through existing domain tools.
+- Unknown Gaussian parser requests return `BLOCK` with a standard MCP acceptance gap.
+- Parser success and Gaussian normal termination remain explicitly non-promotable and cannot become scientific success, claim evidence, or publication readiness.
+- No new runner/provider, persistent artifact store, final input approval, evidence packet construction, claim release, scientific acceptance, or capability promotion is added.
+
+Verification:
+
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages\chem_compute_core\tests\test_project_mcp_router.py::test_compute_router_lifecycle_facades_route_without_promotion -q`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages\chem_compute_core\tests\test_project_mcp_router.py -k lifecycle`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m ruff check tools\mcp\chem_mcp_server.py packages\chem_compute_core\tests\test_project_mcp_router.py`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m compileall tools\mcp`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\verify_repo_contracts.py`
+- `git diff --check`
+- MCP installer sync and installed router smoke for Gaussian text-summary parse, Gaussian cclib fchk parse plan, and unknown-parser blocker.
+
+Risk gate:
+
+- Stop if the batch performs unauthorized SSH/SLURM/VASP/Gaussian execution, performs unauthorized remote transfer, creates a second runner/provider abstraction, adds parser dependencies, approves final inputs, creates persistent artifact/authorization stores, weakens existing authorization gates, releases claims, imports legacy packages, copies external code, or promotes parser success to scientific success.
 
 ### TASK-0057 Adopt production-first execution defaults
 

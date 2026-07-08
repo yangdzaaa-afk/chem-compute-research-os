@@ -891,6 +891,29 @@ def test_compute_router_lifecycle_facades_route_without_promotion(tmp_path: Path
     assert parse["target_tool"]["server"] == "gaussian"
     assert parse["target_tool"]["tool"] == "gaussian_parse_log_summary"
     assert parse["parser_success_is_scientific_success"] is False
+    assert parse["parser_backend_receipt"]["backend"] == "text_summary"
+    assert parse["parser_backend_receipt"]["parser_success_is_scientific_success"] is False
+
+    gaussian_cclib_plan = mcp_server.chem_compute_real_run_parse(
+        {
+            "engine": "gaussian",
+            "parser": "cclib_fchk",
+            "path": str(log_path),
+            "execute": False,
+        }
+    )
+    assert gaussian_cclib_plan["status"] == "planned"
+    assert gaussian_cclib_plan["target_tool"]["tool"] == "gaussian_parse_fchk_with_cclib"
+    assert gaussian_cclib_plan["parser_backend_receipt"]["backend"] == "cclib"
+    assert gaussian_cclib_plan["parser_backend_receipt"]["publication_ready"] is False
+
+    gaussian_unknown_parser = mcp_server.chem_compute_real_run_parse(
+        {"engine": "gaussian", "parser": "spreadsheet"}
+    )
+    assert gaussian_unknown_parser["status"] == "BLOCK"
+    assert "unsupported_gaussian_parser" in gaussian_unknown_parser["blockers"]
+    assert gaussian_unknown_parser["gap"]["gap_type"] == "mcp_acceptance_gap"
+    assert gaussian_unknown_parser["can_promote_to_success"] is False
 
     qualify = mcp_server.chem_compute_real_run_qualify(
         {

@@ -1736,19 +1736,96 @@ def vasp_parse_tool_name(value: object) -> str:
     return mapping.get(parser, parser if parser.startswith("vasp_parse_") else "vasp_parse_vasprun")
 
 
+def gaussian_parse_tool_selection(value: object) -> tuple[str | None, str | None, str | None]:
+    parser = str(value or "text_summary").strip().lower().replace("-", "_")
+    mapping = {
+        "summary": ("gaussian_parse_log_summary", "text_summary", "text log summary"),
+        "text": ("gaussian_parse_log_summary", "text_summary", "text log summary"),
+        "text_summary": ("gaussian_parse_log_summary", "text_summary", "text log summary"),
+        "log": ("gaussian_parse_log_summary", "text_summary", "text log summary"),
+        "log_summary": ("gaussian_parse_log_summary", "text_summary", "text log summary"),
+        "gaussian_parse_log_summary": (
+            "gaussian_parse_log_summary",
+            "text_summary",
+            "text log summary",
+        ),
+        "cclib": ("gaussian_parse_fchk_with_cclib", "cclib", "cclib fchk parser"),
+        "fchk": ("gaussian_parse_fchk_with_cclib", "cclib", "cclib fchk parser"),
+        "cclib_fchk": ("gaussian_parse_fchk_with_cclib", "cclib", "cclib fchk parser"),
+        "fchk_cclib": ("gaussian_parse_fchk_with_cclib", "cclib", "cclib fchk parser"),
+        "gaussian_parse_fchk_with_cclib": (
+            "gaussian_parse_fchk_with_cclib",
+            "cclib",
+            "cclib fchk parser",
+        ),
+    }
+    return mapping.get(parser, (None, None, None))
+
+
+def parser_backend_receipt(
+    *, engine: str, tool: str, backend: str, backend_detail: str
+) -> JsonDict:
+    return {
+        "engine": engine,
+        "tool": tool,
+        "backend": backend,
+        "backend_detail": backend_detail,
+        "parser_success_is_scientific_success": False,
+        "normal_termination_is_scientific_success": False,
+        "result_qualification_required": True,
+        "publication_ready": False,
+        "can_promote_to_success": False,
+        "can_promote_to_claim_evidence": False,
+    }
+
+
 def chem_compute_real_run_parse(arguments: JsonDict) -> JsonDict:
     engine = normalize_engine_name(arguments.get("engine"))
     if engine == "gaussian":
         server = "gaussian"
-        tool = "gaussian_parse_log_summary"
+        tool, backend, backend_detail = gaussian_parse_tool_selection(arguments.get("parser"))
+        if not tool or not backend or not backend_detail:
+            parser_name = str(arguments.get("parser") or "").strip() or "default"
+            return lifecycle_planned_response(
+                engine=engine,
+                action="parse",
+                target_tool={},
+                status="BLOCK",
+                extra={
+                    "blockers": ["unsupported_gaussian_parser"],
+                    "requested_parser": parser_name,
+                    "supported_gaussian_parsers": [
+                        "text_summary",
+                        "log_summary",
+                        "cclib_fchk",
+                    ],
+                    "gap": lifecycle_mcp_acceptance_gap(
+                        engine=engine,
+                        lifecycle_stage="parsed",
+                        missing_tool_or_gate=f"gaussian_parser:{parser_name}",
+                        required_behavior=(
+                            "Route Gaussian parsing through a registered parser backend and "
+                            "return a parser receipt that keeps parser success separate from "
+                            "scientific qualification."
+                        ),
+                        candidate_test=(
+                            "test_gaussian_real_run_parse_blocks_unknown_parser_backend"
+                        ),
+                    ),
+                },
+            )
         target_args = {
             key: arguments[key]
-            for key in ["path", "log_text", "max_bytes"]
+            for key in ["path", "log_text", "max_bytes", "python", "timeout_seconds"]
             if key in arguments and arguments[key] is not None
         }
+        if backend == "cclib":
+            target_args["use_cclib"] = True
     elif engine == "vasp":
         server = "vasp"
         tool = vasp_parse_tool_name(arguments.get("parser"))
+        backend = tool.removeprefix("vasp_parse_")
+        backend_detail = "VASP parser"
         target_args = {
             key: arguments[key]
             for key in ["path", "max_bytes"]
@@ -1763,14 +1840,26 @@ def chem_compute_real_run_parse(arguments: JsonDict) -> JsonDict:
             extra={"blockers": ["unsupported_engine"], "supported_engines": ["vasp", "gaussian"]},
         )
     target_tool = lifecycle_target_tool(server, tool, target_args)
+    receipt = parser_backend_receipt(
+        engine=engine,
+        tool=tool,
+        backend=backend,
+        backend_detail=backend_detail,
+    )
     if arguments.get("execute") is False:
-        return lifecycle_planned_response(engine=engine, action="parse", target_tool=target_tool)
+        return lifecycle_planned_response(
+            engine=engine,
+            action="parse",
+            target_tool=target_tool,
+            extra={"parser_backend_receipt": receipt},
+        )
     delegated = lifecycle_delegate_tool(server=server, tool=tool, arguments=target_args)
     return lifecycle_result_response(
         engine=engine,
         action="parse",
         target_tool=target_tool,
         delegated=delegated,
+        extra={"parser_backend_receipt": receipt},
     )
 
 
