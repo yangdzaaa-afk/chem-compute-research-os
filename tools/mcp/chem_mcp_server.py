@@ -1594,6 +1594,24 @@ def chem_compute_real_run_submit(arguments: JsonDict) -> JsonDict:
             },
         )
     ticket_path_value = optional_string(target_args.get("authorization_ticket_path"))
+    authorization = validate_remote_authorization(target_args, action=f"{engine}_submit")
+    if authorization.get("status") != "authorized" and not ticket_path_value:
+        return lifecycle_planned_response(
+            engine=engine,
+            action="submit",
+            target_tool=target_tool,
+            status="BLOCK",
+            extra={
+                "blockers": ["authorization_ticket_required"],
+                "authorization": authorization,
+                "authorization_required": True,
+                "side_effects_executed": False,
+                "mutating_side_effects_executed": False,
+                "scheduler_submit_executed": False,
+                "final_input_approval_performed": False,
+                "claim_release_performed": False,
+            },
+        )
     if ticket_path_value:
         ticket_path = Path(ticket_path_value).expanduser()
         if not ticket_path.exists() or not ticket_path.is_file():
