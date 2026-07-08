@@ -92,3 +92,44 @@ def test_md_engine_probe_tools_expose_non_promotable_boundary_fields() -> None:
     assert payload["can_promote_to_success"] is False
     assert payload["can_promote_to_claim_evidence"] is False
     assert payload["publication_ready"] is False
+
+
+def test_md_system_preflight_blocks_missing_system_topology_force_field_box_refs() -> None:
+    process = start_mcp_server("md-engine")
+    try:
+        initialize_mcp(process)
+        missing = call_mcp_tool(process, "md_system_preflight", {}, 1)
+        passing = call_mcp_tool(
+            process,
+            "md_system_preflight",
+            {
+                "system_asset_ref": "md-system:nacl-water",
+                "topology_ref": "topology:nacl-water",
+                "coordinate_ref": "coordinates:nacl-water",
+                "force_field_ref": "force-field:opls-aa",
+                "box_ref": "box:periodic",
+                "backend_profile_ref": "md-backend:gromacs",
+            },
+            2,
+        )
+    finally:
+        process.kill()
+
+    assert missing["status"] == "BLOCK"
+    assert "md_system_readiness_refs_missing" in missing["blockers"]
+    assert {
+        "system_asset_ref",
+        "topology_ref",
+        "coordinate_ref",
+        "force_field_ref",
+        "box_ref",
+        "backend_profile_ref",
+    }.issubset(set(missing["missing_refs"]))
+    assert missing["can_promote_to_success"] is False
+    assert missing["can_promote_to_claim_evidence"] is False
+    assert missing["publication_ready"] is False
+
+    assert passing["status"] == "PASS"
+    assert passing["trajectory_readiness"]["status"] == "BLOCK"
+    assert "trajectory_not_produced" in passing["trajectory_readiness"]["blockers"]
+    assert passing["evidence_ceiling"] == "developer_tool_md_system_readiness_only"

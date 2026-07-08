@@ -32,6 +32,22 @@ def tools() -> list[ToolSpec]:
             handler=md_engine_openmm_probe,
         ),
         ToolSpec(
+            name="md_system_preflight",
+            description="Check MD system/topology/force-field/backend readiness before execution-style use.",
+            input_schema=object_schema(
+                {
+                    "system_asset_ref": {"type": "string"},
+                    "topology_ref": {"type": "string"},
+                    "coordinate_ref": {"type": "string"},
+                    "force_field_ref": {"type": "string"},
+                    "box_ref": {"type": "string"},
+                    "backend_profile_ref": {"type": "string"},
+                    "trajectory_ref": {"type": "string"},
+                }
+            ),
+            handler=md_system_preflight,
+        ),
+        ToolSpec(
             name="md_engine_gromacs_remote_smoke",
             description="Run short remote GROMACS module/executable smoke.",
             input_schema=remote_schema("GROMACS/2022", "gmx"),
@@ -101,6 +117,45 @@ print(json.dumps({"openmm": getattr(openmm, "__version__", "unknown")}))
         qualification_boundary="OpenMM import/version probe only",
     )
     return md_engine_boundary_payload(result, evidence_ceiling="developer_tool_md_import_probe_only")
+
+
+def md_system_preflight(arguments: JsonDict) -> JsonDict:
+    required_refs = [
+        "system_asset_ref",
+        "topology_ref",
+        "coordinate_ref",
+        "force_field_ref",
+        "box_ref",
+        "backend_profile_ref",
+    ]
+    refs = {field: optional_string(arguments.get(field)) for field in required_refs}
+    missing = [field for field, value in refs.items() if not value]
+    blockers = ["md_system_readiness_refs_missing"] if missing else []
+    trajectory_ref = optional_string(arguments.get("trajectory_ref"))
+    trajectory_blockers = [] if trajectory_ref else ["trajectory_not_produced"]
+    return md_engine_boundary_payload(
+        {
+            "status": "PASS" if not blockers else "BLOCK",
+            **refs,
+            "missing_refs": missing,
+            "blockers": blockers,
+            "trajectory_readiness": {
+                "status": "PASS" if trajectory_ref else "BLOCK",
+                "trajectory_ref": trajectory_ref,
+                "blockers": trajectory_blockers,
+                "qualification_boundary": (
+                    "MD system preflight can check refs before execution-style use; "
+                    "it does not prove a trajectory exists unless trajectory_ref is supplied"
+                ),
+            },
+            "qualification_boundary": (
+                "MD execution-style use requires system, topology, coordinates, force-field, "
+                "box, and backend profile refs; this MCP preflight does not run MD, "
+                "validate force-field science, or release claim evidence"
+            ),
+        },
+        evidence_ceiling="developer_tool_md_system_readiness_only",
+    )
 
 
 def md_engine_gromacs_remote_smoke(arguments: JsonDict) -> JsonDict:

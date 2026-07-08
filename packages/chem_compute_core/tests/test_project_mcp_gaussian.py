@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import sys
 from pathlib import Path
 
 from _mcp_test_helpers import (
@@ -16,6 +17,14 @@ def gaussian_submit_chain_refs(ref: str = "fixture") -> dict[str, str]:
         "charge_spin_readiness_ref": f"charge-spin-readiness:{ref}",
         "charge_spin_readiness_status": "PASS",
     }
+
+
+def import_gaussian_server():
+    root = Path(__file__).resolve().parents[3]
+    mcp_path = str(root / "tools" / "mcp")
+    if mcp_path not in sys.path:
+        sys.path.insert(0, mcp_path)
+    return __import__("tools.mcp.servers.gaussian", fromlist=["gaussian"])
 
 
 def test_gaussian_tools_report_modredundant_scan_and_spin_diagnostics(tmp_path: Path) -> None:
@@ -498,6 +507,59 @@ def test_gaussian_submit_ready_task_blocks_missing_canonical_molecule_and_charge
 
     assert alias_payload["status"] == "ok"
     assert alias_payload["missing_actions"] == []
+
+
+def test_gaussian_submit_ready_task_accepts_explicit_manual_molecule_source_contract(
+) -> None:
+    gaussian = import_gaussian_server()
+    missing_contract = gaussian.build_gaussian_molecule_readiness_gate(
+        {
+            "charge_spin_readiness_ref": "charge-spin-readiness:manual",
+            "charge_spin_readiness_status": "PASS",
+        }
+    )
+    manual_contract = gaussian.build_gaussian_molecule_readiness_gate(
+        {
+            "manual_molecule_source_contract": {
+                "source_ref": "manual-molecule-source:operator-geometry",
+                "operator": "codex",
+                "reason": "operator supplied reproduction geometry",
+                "qualification_ceiling": "manual_reproduction_only",
+                "forbid_claim_evidence": True,
+            },
+            "charge_spin_readiness_ref": "charge-spin-readiness:manual",
+            "charge_spin_readiness_status": "PASS",
+        }
+    )
+
+    assert missing_contract["status"] == "BLOCK"
+    assert "molecule_source_contract_missing" in missing_contract["blockers"]
+
+    readiness = manual_contract
+    assert readiness["status"] == "PASS"
+    assert readiness["source_mode"] == "manual_reproduction"
+    assert readiness["manual_molecule_source_contract"]["source_ref"].startswith(
+        "manual-molecule-source:"
+    )
+    assert readiness["can_promote_to_claim_evidence"] is False
+
+
+def test_gaussian_submit_ready_task_prefers_canonical_molecule_over_invalid_manual_contract(
+) -> None:
+    gaussian = import_gaussian_server()
+    readiness = gaussian.build_gaussian_molecule_readiness_gate(
+        {
+            "canonical_molecule_ref": "canonical-molecule:fixture",
+            "manual_molecule_source_contract": {"source_ref": "manual-molecule-source:partial"},
+            "charge_spin_readiness_ref": "charge-spin-readiness:fixture",
+            "charge_spin_readiness_status": "PASS",
+        }
+    )
+
+    assert readiness["status"] == "PASS"
+    assert readiness["source_mode"] == "canonical_molecule"
+    assert readiness["manual_molecule_source_contract"] is None
+    assert readiness["blockers"] == []
 
 
 def test_remote_validate_compute_authorization_accepts_target_alias_default(

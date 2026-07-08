@@ -606,6 +606,38 @@ Promotion is stricter than task completion.
   - remove MCP safe-submit structure/input-bundle/decision-source gates, submit schema fields, focused tests, and registry rows
 - last_verified: `2026-07-08`
 
+### capability.mcp.multi_engine_readiness_gates
+
+- title: MCP MD system and Gaussian molecule-source readiness gates
+- owner_package: `tools/mcp`
+- capability_type: multi_engine_readiness_gate_mcp
+- status: `integration_validated`
+- promotion_level: `candidate`
+- validation_level: `integration`
+- closure_level: `MCP_readiness_gate_candidate`
+- provides: developer-tool readiness gates that block MD execution-style use when system/topology/coordinate/force-field/box/backend refs are missing, keep MD trajectory readiness blocked until a trajectory ref is present, and block Gaussian submit readiness unless either a canonical molecule ref or complete manual molecule source contract is present with charge/spin readiness.
+- requires: `md-engine` and `gaussian` MCP runtimes, fixture/local refs, a Gaussian manifest and authorization ticket for submit-ready dry-run smoke, and explicit no-promotion boundaries.
+- consumes: MD system/topology/coordinate/force-field/box/backend/trajectory refs; Gaussian canonical molecule refs or manual molecule source contracts; Gaussian charge/spin readiness refs and status.
+- downstream_consumers: future MD execution readiness package, future Gaussian final-input/submit chain, future persistent object-resolution slices, and future authorized real-compute validation.
+- contracts: `md_system_preflight`, `build_gaussian_molecule_readiness_gate`, `validate_manual_molecule_source_contract`, `gaussian_submit_ready_task`, `remote_submit_gaussian_batch_from_manifest`
+- fixtures: focused MCP tests in `packages/chem_compute_core/tests/test_project_mcp_md.py` and `packages/chem_compute_core/tests/test_project_mcp_gaussian.py`; installed `chem_compute_call_tool` router smoke.
+- evidence_refs: task row `TASK-0110`, `TEST-0522`, `TEST-0523`, `INIT-0154`
+- mock_dependencies:
+  - local Gaussian manifest and dry-run authorization ticket for installed router smoke
+- dry_run_dependencies:
+  - MCP JSON-RPC test helpers and installed router dry-run calls
+- real_dependencies:
+  - persistent canonical molecule and MD system object resolution, final Gaussian input approval, MD force-field science validation, trajectory generation, artifact/provenance/evidence persistence, authorized SSH/SLURM real submit, accepted scientific validation, and real compute remain missing
+- known_limitations:
+  - readiness gates validate presence and boundary contract shape only; they do not resolve refs against persistent stores, validate force-field science, prove trajectory existence, approve Gaussian final input, submit jobs, or release claim evidence
+  - manual molecule source mode is an explicit operator reproduction contract with a claim-evidence ceiling, not a substitute for canonical molecule provenance or scientific approval
+- promotion_policy:
+  - usable as developer-tool MCP hard-gate evidence for future MD/Gaussian submit/readiness slices only
+  - blocked from internal or production promotion until persistent object resolution, engine-owned validators, authorization/artifact/evidence stores, real-submit validation, trajectory/result qualification, and accepted scientific validation exist
+- rollback_policy:
+  - remove `md_system_preflight`, Gaussian manual molecule source contract validation, focused tests, and registry rows
+- last_verified: `2026-07-08`
+
 ### capability.campaign.vasp_preview_bridge
 
 - title: ResearchDecisionPackage object-bound VASP preview bridge

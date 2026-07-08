@@ -1369,7 +1369,9 @@ def remote_submit_gaussian_batch_from_manifest(arguments: JsonDict) -> JsonDict:
         remote_dir = optional_string(task.get("remote_dir"))
         task_blockers = []
         if molecule_readiness["status"] != "PASS":
-            task_blockers.append("molecule_readiness_refs_missing")
+            task_blockers.extend(
+                molecule_readiness.get("blockers") or ["molecule_readiness_refs_missing"]
+            )
         if review and not Path(review).exists():
             task_blockers.append("missing_review")
         if not local_dir.exists():
@@ -1457,33 +1459,79 @@ def remote_submit_gaussian_batch_from_manifest(arguments: JsonDict) -> JsonDict:
 
 
 def build_gaussian_molecule_readiness_gate(arguments: JsonDict) -> JsonDict:
-    required_ref_fields = ["canonical_molecule_ref", "charge_spin_readiness_ref"]
-    refs = {field: optional_string(arguments.get(field)) for field in required_ref_fields}
-    missing = [field for field, value in refs.items() if not value]
+    canonical_molecule_ref = optional_string(arguments.get("canonical_molecule_ref"))
+    charge_spin_readiness_ref = optional_string(arguments.get("charge_spin_readiness_ref"))
+    manual_contract = (
+        validate_manual_molecule_source_contract(
+            arguments.get("manual_molecule_source_contract")
+        )
+        if not canonical_molecule_ref
+        else {"status": "BLOCK", "blockers": [], "contract": None}
+    )
+    missing = []
+    if not canonical_molecule_ref and manual_contract["status"] != "PASS":
+        missing.append("canonical_molecule_ref")
+    if not charge_spin_readiness_ref:
+        missing.append("charge_spin_readiness_ref")
     charge_spin_status = (
         optional_string(arguments.get("charge_spin_readiness_status")) or ""
     ).upper()
     blockers = []
-    if missing:
+    if not canonical_molecule_ref and manual_contract["status"] != "PASS":
+        blockers.append("molecule_source_contract_missing")
+    if charge_spin_readiness_ref is None:
         blockers.append("molecule_readiness_refs_missing")
+    blockers.extend(manual_contract.get("blockers", []))
     if charge_spin_status not in {"PASS", "OK"}:
         blockers.append("charge_spin_readiness_not_passed")
+    source_mode = "canonical_molecule" if canonical_molecule_ref else "manual_reproduction"
     return {
         "status": "PASS" if not blockers else "BLOCK",
-        "canonical_molecule_ref": refs["canonical_molecule_ref"],
-        "charge_spin_readiness_ref": refs["charge_spin_readiness_ref"],
+        "source_mode": source_mode if not blockers else None,
+        "canonical_molecule_ref": canonical_molecule_ref,
+        "manual_molecule_source_contract": (
+            manual_contract["contract"] if manual_contract["status"] == "PASS" else None
+        ),
+        "charge_spin_readiness_ref": charge_spin_readiness_ref,
         "charge_spin_readiness_status": charge_spin_status or None,
         "missing_refs": missing,
-        "blockers": blockers,
+        "blockers": sorted(set(blockers)),
         "evidence_ceiling": "developer_tool_gaussian_molecule_readiness_only",
         "qualification_boundary": (
-            "Gaussian submit readiness requires canonical molecule and charge/spin "
-            "readiness refs; this MCP tool does not resolve refs, approve final science, "
-            "or release claim evidence"
+            "Gaussian submit readiness requires either a canonical molecule ref or an "
+            "explicit manual molecule source contract, plus charge/spin readiness; this "
+            "MCP tool does not resolve refs, approve final science, or release claim evidence"
         ),
         "can_promote_to_success": False,
         "can_promote_to_claim_evidence": False,
         "publication_ready": False,
+    }
+
+
+def validate_manual_molecule_source_contract(value: object) -> JsonDict:
+    if not isinstance(value, dict):
+        return {"status": "BLOCK", "blockers": [], "contract": None}
+    required_fields = [
+        "source_ref",
+        "operator",
+        "reason",
+        "qualification_ceiling",
+    ]
+    contract = {field: optional_string(value.get(field)) for field in required_fields}
+    missing = [field for field, item in contract.items() if not item]
+    blockers = [f"manual_molecule_source_{field}_missing" for field in missing]
+    if value.get("forbid_claim_evidence") is not True:
+        blockers.append("manual_molecule_source_claim_evidence_not_forbidden")
+    normalized = {
+        **contract,
+        "forbid_claim_evidence": bool(value.get("forbid_claim_evidence")),
+        "publication_ready": False,
+        "can_promote_to_claim_evidence": False,
+    }
+    return {
+        "status": "PASS" if not blockers else "BLOCK",
+        "blockers": blockers,
+        "contract": normalized if not blockers else None,
     }
 
 
