@@ -1549,6 +1549,26 @@ def chem_compute_real_run_submit(arguments: JsonDict) -> JsonDict:
                 "final_input_approval_performed": False,
             },
         )
+    ticket_path_value = optional_string(target_args.get("authorization_ticket_path"))
+    if ticket_path_value:
+        ticket_path = Path(ticket_path_value).expanduser()
+        if not ticket_path.exists() or not ticket_path.is_file():
+            return lifecycle_planned_response(
+                engine=engine,
+                action="submit",
+                target_tool=target_tool,
+                status="BLOCK",
+                extra={
+                    "blockers": ["authorization_ticket_path_missing"],
+                    "authorization_ticket_path": str(ticket_path),
+                    "authorization_required": True,
+                    "side_effects_executed": False,
+                    "mutating_side_effects_executed": False,
+                    "scheduler_submit_executed": False,
+                    "final_input_approval_performed": False,
+                    "claim_release_performed": False,
+                },
+            )
     delegated = lifecycle_delegate_tool(server=server, tool=tool, arguments=target_args)
     result = delegated.get("result") if isinstance(delegated.get("result"), dict) else {}
     target_result_status = str(result.get("status") or "")

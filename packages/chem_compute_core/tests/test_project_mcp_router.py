@@ -746,6 +746,26 @@ def test_compute_router_real_run_preflight_and_submit_facades_preserve_boundarie
     assert "authorization_ticket_required" in submit_without_auth["result"]["blockers"]
     assert submit_without_auth["can_promote_to_success"] is False
 
+    submit_missing_ticket_path = mcp_server.chem_compute_real_run_submit(
+        {
+            "engine": "vasp",
+            "workdir": str(vasp_workdir),
+            "campaign_root": str(vasp_workdir.parent),
+            "logical_task_id": "vasp_static",
+            "task_family": "static",
+            "authorized_nodes": ["cn7"],
+            "fixture_sinfo_stdout": "cn7|idle|52|0/0/52/52|\n",
+            "authorization_ticket_path": str(tmp_path / "missing-submit-auth.yaml"),
+            "execute": True,
+        }
+    )
+    assert submit_missing_ticket_path["status"] == "BLOCK"
+    assert "authorization_ticket_path_missing" in submit_missing_ticket_path["blockers"]
+    assert submit_missing_ticket_path["side_effects_executed"] is False
+    assert submit_missing_ticket_path["mutating_side_effects_executed"] is False
+    assert submit_missing_ticket_path["scheduler_submit_executed"] is False
+    assert submit_missing_ticket_path["can_promote_to_success"] is False
+
     gaussian_plan = mcp_server.chem_compute_real_run_preflight(
         {
             "engine": "gaussian",
@@ -774,6 +794,22 @@ def test_compute_router_real_run_preflight_and_submit_facades_preserve_boundarie
     assert gaussian_submit_without_auth["side_effects_executed"] is False
     assert gaussian_submit_without_auth["scheduler_submit_executed"] is False
     assert gaussian_submit_without_auth["can_promote_to_success"] is False
+
+    gaussian_submit_missing_ticket_path = mcp_server.chem_compute_real_run_submit(
+        {
+            "engine": "gaussian",
+            "backend": "local",
+            "workdir": str(gaussian_workdir),
+            "authorization_ticket_path": str(tmp_path / "missing-gaussian-submit-auth.yaml"),
+            "execute": True,
+        }
+    )
+    assert gaussian_submit_missing_ticket_path["status"] == "BLOCK"
+    assert "authorization_ticket_path_missing" in gaussian_submit_missing_ticket_path["blockers"]
+    assert gaussian_submit_missing_ticket_path["side_effects_executed"] is False
+    assert gaussian_submit_missing_ticket_path["mutating_side_effects_executed"] is False
+    assert gaussian_submit_missing_ticket_path["scheduler_submit_executed"] is False
+    assert gaussian_submit_missing_ticket_path["can_promote_to_success"] is False
 
 
 def test_compute_router_real_run_status_combines_vasp_scheduler_and_progress() -> None:
