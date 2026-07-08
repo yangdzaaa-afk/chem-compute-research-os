@@ -403,6 +403,108 @@ def compute_router_tools() -> list[ToolSpec]:
             handler=chem_compute_real_run_plan,
         ),
         ToolSpec(
+            name="chem_compute_real_run_status",
+            description=(
+                "Read scheduler and engine progress for a VASP or Gaussian run through existing "
+                "MCP tools without treating scheduler completion as scientific success."
+            ),
+            input_schema=object_schema(
+                {
+                    "engine": {"type": "string"},
+                    "target": {"type": "string"},
+                    "job_ids": {"type": "array", "items": {"type": "string"}},
+                    "workdir": {"type": "string"},
+                    "workdirs": {"type": "array", "items": {"type": "string"}},
+                    "include_scheduler": {"type": "boolean"},
+                    "include_progress": {"type": "boolean"},
+                    "execute": {"type": "boolean"},
+                    "scheduler_arguments": {"type": "object"},
+                    "progress_arguments": {"type": "object"},
+                },
+                required=["engine"],
+            ),
+            handler=chem_compute_real_run_status,
+        ),
+        ToolSpec(
+            name="chem_compute_real_run_preview",
+            description=(
+                "Plan or execute a bounded read-only remote file preview through existing MCP "
+                "tail/log tools without promoting preview text to evidence."
+            ),
+            input_schema=object_schema(
+                {
+                    "engine": {"type": "string"},
+                    "target": {"type": "string"},
+                    "backend": {"type": "string"},
+                    "path": {"type": "string"},
+                    "log_path": {"type": "string"},
+                    "lines": {"type": "integer", "minimum": 1, "maximum": 5000},
+                    "execute": {"type": "boolean"},
+                },
+                required=["engine"],
+            ),
+            handler=chem_compute_real_run_preview,
+        ),
+        ToolSpec(
+            name="chem_compute_real_run_collect",
+            description=(
+                "Route artifact collection for a VASP or Gaussian run through existing MCP transfer "
+                "tools while preserving their authorization and evidence boundaries."
+            ),
+            input_schema=object_schema(
+                {
+                    "engine": {"type": "string"},
+                    "target": {"type": "string"},
+                    "backend": {"type": "string"},
+                    "remote_workdir": {"type": "string"},
+                    "local_dir": {"type": "string"},
+                    "artifact_names": {"type": "array", "items": {"type": "string"}},
+                    "dry_run": {"type": "boolean"},
+                    "execute": {"type": "boolean"},
+                },
+                required=["engine", "remote_workdir", "local_dir"],
+            ),
+            handler=chem_compute_real_run_collect,
+        ),
+        ToolSpec(
+            name="chem_compute_real_run_parse",
+            description=(
+                "Route VASP or Gaussian output parsing through existing parser tools without "
+                "treating parser success as scientific success."
+            ),
+            input_schema=object_schema(
+                {
+                    "engine": {"type": "string"},
+                    "parser": {"type": "string"},
+                    "path": {"type": "string"},
+                    "log_text": {"type": "string"},
+                    "max_bytes": {"type": "integer"},
+                    "execute": {"type": "boolean"},
+                },
+                required=["engine"],
+            ),
+            handler=chem_compute_real_run_parse,
+        ),
+        ToolSpec(
+            name="chem_compute_real_run_qualify",
+            description=(
+                "Route VASP or Gaussian result qualification through existing gate tools while "
+                "keeping qualification separate from claim release."
+            ),
+            input_schema=object_schema(
+                {
+                    "engine": {"type": "string"},
+                    "task_family": {"type": "string"},
+                    "workdir": {"type": "string"},
+                    "gate_tool": {"type": "string"},
+                    "gate_arguments": {"type": "object"},
+                    "execute": {"type": "boolean"},
+                },
+                required=["engine"],
+            ),
+            handler=chem_compute_real_run_qualify,
+        ),
+        ToolSpec(
             name="chem_compute_campaign_validate_ledger",
             description="Validate an engine-neutral campaign task ledger and classify ready/blocked tasks.",
             input_schema=object_schema({"ledger": {"type": "object"}}, required=["ledger"]),
@@ -893,6 +995,448 @@ def chem_compute_real_run_plan(arguments: JsonDict) -> JsonDict:
             "collect evidence packets, or release scientific claims."
         ),
     }
+
+
+def lifecycle_target_tool(server: str, tool: str, arguments: JsonDict) -> JsonDict:
+    return {
+        "server": server,
+        "tool": tool,
+        "arguments": arguments,
+    }
+
+
+def lifecycle_boundary_fields() -> JsonDict:
+    return {
+        "scheduler_completed_is_scientific_success": False,
+        "parser_success_is_scientific_success": False,
+        "result_qualification_is_scientific_success": False,
+        "content_is_claim_evidence": False,
+        "publication_ready": False,
+        "can_promote_to_success": False,
+        "can_promote_to_claim_evidence": False,
+    }
+
+
+def lifecycle_planned_response(
+    *,
+    engine: str,
+    action: str,
+    target_tool: JsonDict,
+    status: str = "planned",
+    extra: JsonDict | None = None,
+) -> JsonDict:
+    return {
+        "status": status,
+        "schema_version": f"chem_compute_real_run_{action}.v1",
+        "engine": engine,
+        "action": action,
+        "target_tool": target_tool,
+        "side_effects_executed": False,
+        "mutating_side_effects_executed": False,
+        **lifecycle_boundary_fields(),
+        **(extra or {}),
+    }
+
+
+def lifecycle_delegate_tool(
+    *,
+    server: str,
+    tool: str,
+    arguments: JsonDict,
+) -> JsonDict:
+    delegated = chem_compute_call_tool(
+        {"server": server, "tool": tool, "arguments": arguments}
+    )
+    return {
+        "server": delegated.get("server", server),
+        "tool": delegated.get("tool", tool),
+        "call_status": delegated.get("status"),
+        "result": delegated.get("result", delegated),
+    }
+
+
+def lifecycle_result_response(
+    *,
+    engine: str,
+    action: str,
+    target_tool: JsonDict,
+    delegated: JsonDict,
+    extra: JsonDict | None = None,
+) -> JsonDict:
+    call_status = delegated.get("call_status")
+    result = delegated.get("result") if isinstance(delegated.get("result"), dict) else {}
+    result_status = result.get("status") if isinstance(result, dict) else None
+    return {
+        "status": "ok" if call_status == "ok" else "BLOCK",
+        "schema_version": f"chem_compute_real_run_{action}.v1",
+        "engine": engine,
+        "action": action,
+        "target_tool": target_tool,
+        "result": delegated.get("result"),
+        "target_call_status": call_status,
+        "target_result_status": result_status,
+        "mutating_side_effects_executed": False,
+        **lifecycle_boundary_fields(),
+        **(extra or {}),
+    }
+
+
+def merge_lifecycle_arguments(
+    base: JsonDict, extra: object, passthrough: list[str]
+) -> JsonDict:
+    merged = {key: base[key] for key in passthrough if key in base and base[key] is not None}
+    if isinstance(extra, dict):
+        merged.update(extra)
+    return merged
+
+
+def lifecycle_skip(reason: str, *, server: str, tool: str | None = None) -> JsonDict:
+    return {
+        "status": "SKIP",
+        "reason": reason,
+        "server": server,
+        "tool": tool,
+        "result": {},
+    }
+
+
+def chem_compute_real_run_status(arguments: JsonDict) -> JsonDict:
+    engine = normalize_engine_name(arguments.get("engine"))
+    target = optional_string(arguments.get("target"))
+    job_ids = [str(job_id) for job_id in arguments.get("job_ids") or []]
+    workdirs = [str(path) for path in arguments.get("workdirs") or []]
+    if not workdirs and optional_string(arguments.get("workdir")):
+        workdirs = [str(arguments["workdir"])]
+    include_scheduler = arguments.get("include_scheduler", True) is not False
+    include_progress = arguments.get("include_progress", True) is not False
+    if engine not in {"vasp", "gaussian"}:
+        return lifecycle_planned_response(
+            engine=engine,
+            action="status",
+            target_tool={},
+            status="BLOCK",
+            extra={"blockers": ["unsupported_engine"], "supported_engines": ["vasp", "gaussian"]},
+        )
+
+    execute = arguments.get("execute") is not False
+    scheduler: JsonDict
+    progress: JsonDict
+    if engine == "vasp":
+        scheduler_args = merge_lifecycle_arguments(
+            {"target": target, "job_ids": job_ids},
+            arguments.get("scheduler_arguments"),
+            ["target", "job_ids"],
+        )
+        progress_args = merge_lifecycle_arguments(
+            {"target": target, "workdirs": workdirs},
+            arguments.get("progress_arguments"),
+            ["target", "workdirs"],
+        )
+        if not execute:
+            return lifecycle_planned_response(
+                engine=engine,
+                action="status",
+                target_tool=lifecycle_target_tool(
+                    "remote-cluster", "remote_job_detail", scheduler_args
+                ),
+                extra={
+                    "progress_target_tool": lifecycle_target_tool(
+                        "remote-cluster", "remote_vasp_progress", progress_args
+                    ),
+                    "status_execution_required": True,
+                },
+            )
+        scheduler = (
+            lifecycle_delegate_tool(
+                server="remote-cluster",
+                tool="remote_job_detail",
+                arguments=scheduler_args,
+            )
+            if include_scheduler and job_ids
+            else lifecycle_skip("job_ids_missing_or_scheduler_disabled", server="remote-cluster")
+        )
+        progress = (
+            lifecycle_delegate_tool(
+                server="remote-cluster",
+                tool="remote_vasp_progress",
+                arguments=progress_args,
+            )
+            if include_progress and workdirs
+            else lifecycle_skip(
+                "workdirs_missing_or_progress_disabled",
+                server="remote-cluster",
+                tool="remote_vasp_progress",
+            )
+        )
+    else:
+        scheduler_args = merge_lifecycle_arguments(
+            {"target": target, "job_ids": job_ids},
+            arguments.get("scheduler_arguments"),
+            ["target", "job_ids"],
+        )
+        progress_args = merge_lifecycle_arguments(
+            {"target": target, "job_ids": job_ids},
+            arguments.get("progress_arguments"),
+            ["target", "job_ids"],
+        )
+        if not execute:
+            return lifecycle_planned_response(
+                engine=engine,
+                action="status",
+                target_tool=lifecycle_target_tool(
+                    "remote-cluster", "remote_gaussian_status", scheduler_args
+                ),
+                extra={
+                    "progress_target_tool": lifecycle_target_tool(
+                        "gaussian", "remote_gaussian_progress", progress_args
+                    ),
+                    "status_execution_required": True,
+                },
+            )
+        scheduler = (
+            lifecycle_delegate_tool(
+                server="remote-cluster",
+                tool="remote_gaussian_status",
+                arguments=scheduler_args,
+            )
+            if include_scheduler and (job_ids or scheduler_args.get("fixture_stdout"))
+            else lifecycle_skip("job_ids_missing_or_scheduler_disabled", server="remote-cluster")
+        )
+        progress = (
+            lifecycle_delegate_tool(
+                server="gaussian",
+                tool="remote_gaussian_progress",
+                arguments=progress_args,
+            )
+            if include_progress and job_ids
+            else lifecycle_skip(
+                "job_ids_missing_or_progress_disabled",
+                server="gaussian",
+                tool="remote_gaussian_progress",
+            )
+        )
+    return {
+        "status": "ok",
+        "schema_version": "chem_compute_real_run_status.v1",
+        "engine": engine,
+        "action": "status",
+        "scheduler": scheduler,
+        "progress": progress,
+        "mutating_side_effects_executed": False,
+        **lifecycle_boundary_fields(),
+    }
+
+
+def chem_compute_real_run_preview(arguments: JsonDict) -> JsonDict:
+    engine = normalize_engine_name(arguments.get("engine"))
+    path = optional_string(arguments.get("path")) or optional_string(arguments.get("log_path"))
+    if not path:
+        return lifecycle_planned_response(
+            engine=engine,
+            action="preview",
+            target_tool={},
+            status="BLOCK",
+            extra={"blockers": ["preview_path_required"]},
+        )
+    if engine == "gaussian":
+        server = "remote-cluster"
+        tool = "remote_gaussian_tail_log"
+        target_args = {
+            "target": arguments.get("target"),
+            "backend": arguments.get("backend"),
+            "log_path": path,
+            "lines": arguments.get("lines") or 200,
+        }
+    elif engine == "vasp":
+        server = "remote-cluster"
+        tool = "remote_tail_file"
+        target_args = {
+            "target": arguments.get("target"),
+            "path": path,
+            "lines": arguments.get("lines") or 200,
+        }
+    else:
+        return lifecycle_planned_response(
+            engine=engine,
+            action="preview",
+            target_tool={},
+            status="BLOCK",
+            extra={"blockers": ["unsupported_engine"], "supported_engines": ["vasp", "gaussian"]},
+        )
+    target_tool = lifecycle_target_tool(server, tool, target_args)
+    if not bool(arguments.get("execute")):
+        return lifecycle_planned_response(
+            engine=engine,
+            action="preview",
+            target_tool=target_tool,
+            extra={"preview_execution_required": True},
+        )
+    delegated = lifecycle_delegate_tool(server=server, tool=tool, arguments=target_args)
+    return lifecycle_result_response(
+        engine=engine,
+        action="preview",
+        target_tool=target_tool,
+        delegated=delegated,
+        extra={"read_only_preview_executed": True},
+    )
+
+
+def chem_compute_real_run_collect(arguments: JsonDict) -> JsonDict:
+    engine = normalize_engine_name(arguments.get("engine"))
+    if engine != "vasp":
+        return lifecycle_planned_response(
+            engine=engine,
+            action="collect",
+            target_tool={},
+            status="BLOCK",
+            extra={
+                "blockers": ["no_registered_collect_tool_for_engine"],
+                "supported_collect_engines": ["vasp"],
+            },
+        )
+    target_args = {
+        "backend": arguments.get("backend") or "remote",
+        "target": arguments.get("target"),
+        "remote_workdir": arguments.get("remote_workdir"),
+        "local_dir": arguments.get("local_dir"),
+        "artifact_names": arguments.get("artifact_names") or [],
+        "dry_run": arguments.get("dry_run", True),
+    }
+    target_tool = lifecycle_target_tool(
+        "remote-transfer", "remote_collect_vasp_artifacts", target_args
+    )
+    if arguments.get("execute") is False:
+        return lifecycle_planned_response(
+            engine=engine,
+            action="collect",
+            target_tool=target_tool,
+            extra={"transfer_execution_required": True},
+        )
+    delegated = lifecycle_delegate_tool(
+        server="remote-transfer",
+        tool="remote_collect_vasp_artifacts",
+        arguments=target_args,
+    )
+    return lifecycle_result_response(
+        engine=engine,
+        action="collect",
+        target_tool=target_tool,
+        delegated=delegated,
+        extra={"artifact_promotion_performed": False},
+    )
+
+
+def vasp_parse_tool_name(value: object) -> str:
+    parser = str(value or "vasprun").strip().lower().replace("-", "_")
+    mapping = {
+        "vasprun": "vasp_parse_vasprun",
+        "vasprun_xml": "vasp_parse_vasprun",
+        "oszicar": "vasp_parse_oszicar",
+        "outcar": "vasp_parse_outcar_summary",
+        "outcar_summary": "vasp_parse_outcar_summary",
+    }
+    return mapping.get(parser, parser if parser.startswith("vasp_parse_") else "vasp_parse_vasprun")
+
+
+def chem_compute_real_run_parse(arguments: JsonDict) -> JsonDict:
+    engine = normalize_engine_name(arguments.get("engine"))
+    if engine == "gaussian":
+        server = "gaussian"
+        tool = "gaussian_parse_log_summary"
+        target_args = {
+            key: arguments[key]
+            for key in ["path", "log_text", "max_bytes"]
+            if key in arguments and arguments[key] is not None
+        }
+    elif engine == "vasp":
+        server = "vasp"
+        tool = vasp_parse_tool_name(arguments.get("parser"))
+        target_args = {
+            key: arguments[key]
+            for key in ["path", "max_bytes"]
+            if key in arguments and arguments[key] is not None
+        }
+    else:
+        return lifecycle_planned_response(
+            engine=engine,
+            action="parse",
+            target_tool={},
+            status="BLOCK",
+            extra={"blockers": ["unsupported_engine"], "supported_engines": ["vasp", "gaussian"]},
+        )
+    target_tool = lifecycle_target_tool(server, tool, target_args)
+    if arguments.get("execute") is False:
+        return lifecycle_planned_response(engine=engine, action="parse", target_tool=target_tool)
+    delegated = lifecycle_delegate_tool(server=server, tool=tool, arguments=target_args)
+    return lifecycle_result_response(
+        engine=engine,
+        action="parse",
+        target_tool=target_tool,
+        delegated=delegated,
+    )
+
+
+def gaussian_gate_tool_for_family(task_family: str) -> str:
+    family = task_family.strip().lower().replace("-", "_")
+    mapping = {
+        "sp": "gaussian_gate_single_point",
+        "single_point": "gaussian_gate_single_point",
+        "opt": "gaussian_gate_minimum",
+        "freq": "gaussian_gate_thermochemistry",
+        "opt_freq": "gaussian_gate_thermochemistry",
+        "ts": "gaussian_gate_transition_state",
+        "transition_state": "gaussian_gate_transition_state",
+        "irc": "gaussian_gate_irc",
+        "scan": "gaussian_gate_scan",
+        "td": "gaussian_gate_tddft",
+        "tddft": "gaussian_gate_tddft",
+        "nmr": "gaussian_gate_nmr",
+        "oniom": "gaussian_gate_oniom",
+        "counterpoise": "gaussian_gate_counterpoise",
+    }
+    return mapping.get(family, "gaussian_gate_single_point")
+
+
+def chem_compute_real_run_qualify(arguments: JsonDict) -> JsonDict:
+    engine = normalize_engine_name(arguments.get("engine"))
+    task_family = optional_string(arguments.get("task_family")) or "static"
+    gate_args = dict(arguments.get("gate_arguments") or {})
+    if engine == "vasp":
+        server = "vasp"
+        tool = optional_string(arguments.get("gate_tool")) or "vasp_acceptance_by_family"
+        target_args = {
+            "workdir": arguments.get("workdir"),
+            "task_family": task_family,
+            **gate_args,
+        }
+    elif engine == "gaussian":
+        server = "gaussian"
+        tool = optional_string(arguments.get("gate_tool")) or gaussian_gate_tool_for_family(task_family)
+        target_args = gate_args
+    else:
+        return lifecycle_planned_response(
+            engine=engine,
+            action="qualify",
+            target_tool={},
+            status="BLOCK",
+            extra={"blockers": ["unsupported_engine"], "supported_engines": ["vasp", "gaussian"]},
+        )
+    target_tool = lifecycle_target_tool(server, tool, target_args)
+    if arguments.get("execute") is False:
+        return lifecycle_planned_response(
+            engine=engine,
+            action="qualify",
+            target_tool=target_tool,
+            extra={"claim_release_performed": False},
+        )
+    delegated = lifecycle_delegate_tool(server=server, tool=tool, arguments=target_args)
+    return lifecycle_result_response(
+        engine=engine,
+        action="qualify",
+        target_tool=target_tool,
+        delegated=delegated,
+        extra={"claim_release_performed": False},
+    )
 
 
 def chem_compute_campaign_validate_ledger(arguments: JsonDict) -> JsonDict:

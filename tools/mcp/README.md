@@ -96,6 +96,7 @@ Restart Codex after changing MCP configuration.
 
 - `chem-design-kb-mcp` can refresh `DOC_INDEX.yaml` and the local `.kb` vector index after desktop design-tree changes; run refresh before query/slice-gate when documents were edited.
 - `chem-compute` router exposes `chem_compute_real_run_plan` for operator-facing VASP/Gaussian run sequencing. It lists the required decision, structure/molecule, input, parameter-reason, authorization, submit, monitor, collect, parse, qualify, and record steps without executing side effects or approving scientific success.
+- `chem-compute` router also exposes real-run lifecycle facade tools for status, bounded preview, collect, parse, and qualify routing. These tools delegate to existing domain MCP tools, keep each target tool's authorization behavior, and keep scheduler/parser/qualification success separate from scientific success.
 - `chem-design-kb-mcp` returns must-read pointers; it does not replace opening original files.
 - `chem-legacy-reuse-mcp` exposes legacy behavior references; it does not authorize legacy imports as production dependencies.
 - `chem-local-runtime-mcp` runs registered local tools; results are local execution evidence only and cannot be promoted to final scientific success.

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import importlib.util
+import sys
 from pathlib import Path
 
 from _mcp_test_helpers import (
@@ -9,6 +11,26 @@ from _mcp_test_helpers import (
     start_mcp_server,
     write_adsorption_vasp_input_set,
 )
+
+_CHEM_MCP_SERVER = None
+
+
+def load_chem_mcp_server():
+    global _CHEM_MCP_SERVER
+    if _CHEM_MCP_SERVER is not None:
+        return _CHEM_MCP_SERVER
+    tools_mcp_root = Path(__file__).resolve().parents[3] / "tools" / "mcp"
+    sys.path.insert(0, str(tools_mcp_root))
+    spec = importlib.util.spec_from_file_location(
+        "test_chem_mcp_server", tools_mcp_root / "chem_mcp_server.py"
+    )
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    _CHEM_MCP_SERVER = module
+    return module
 
 
 def test_compute_router_mcp_lists_and_calls_all_domain_servers() -> None:
@@ -579,6 +601,11 @@ def test_compute_router_real_run_plan_lists_required_vasp_sequence() -> None:
         )
         names = {tool["name"] for tool in listed["result"]["tools"]}
         assert "chem_compute_real_run_plan" in names
+        assert "chem_compute_real_run_status" in names
+        assert "chem_compute_real_run_preview" in names
+        assert "chem_compute_real_run_collect" in names
+        assert "chem_compute_real_run_parse" in names
+        assert "chem_compute_real_run_qualify" in names
 
         payload = call_mcp_tool(
             process,
@@ -633,6 +660,123 @@ def test_compute_router_real_run_plan_lists_required_gaussian_sequence() -> None
         assert payload["scheduler_completed_is_scientific_success"] is False
     finally:
         process.kill()
+
+
+def test_compute_router_real_run_status_combines_vasp_scheduler_and_progress() -> None:
+    mcp_server = load_chem_mcp_server()
+    payload = mcp_server.chem_compute_real_run_status(
+        {
+            "engine": "vasp",
+            "job_ids": ["12345"],
+            "workdirs": ["/scratch/vasp/run-1"],
+            "execute": True,
+            "scheduler_arguments": {
+                "fixture_stdout": (
+                    "JobId=12345 JobName=vasp-neb UserId=yangz(1000) "
+                    "JobState=RUNNING WorkDir=/scratch/vasp/run-1 NodeList=node001"
+                )
+            },
+            "progress_arguments": {
+                "backend": "remote",
+                "fixture_stdout": "\n".join(
+                    [
+                        "__CHEM_TASK__|/scratch/vasp/run-1",
+                        "__CHEM_FILE__|/scratch/vasp/run-1/OUTCAR|42",
+                        "__CHEM_FILE__|/scratch/vasp/run-1/OSZICAR|12",
+                        "__CHEM_TAIL__|OSZICAR",
+                        "1 F= -.10 E0= -.10 d E =-.01",
+                        "__CHEM_ENDTAIL__",
+                    ]
+                ),
+            },
+        }
+    )
+
+    assert payload["status"] == "ok"
+    assert payload["engine"] == "vasp"
+    assert payload["scheduler"]["tool"] == "remote_job_detail"
+    assert payload["progress"]["tool"] == "remote_vasp_progress"
+    assert payload["scheduler"]["result"]["status"] in {"ok", "partial_ok"}
+    assert payload["progress"]["result"]["tasks"][0]["workdir"] == "/scratch/vasp/run-1"
+    assert payload["scheduler_completed_is_scientific_success"] is False
+    assert payload["parser_success_is_scientific_success"] is False
+    assert payload["mutating_side_effects_executed"] is False
+    assert payload["can_promote_to_success"] is False
+
+    gaussian_payload = mcp_server.chem_compute_real_run_status(
+        {
+            "engine": "gaussian",
+            "job_ids": ["23456"],
+            "execute": False,
+        }
+    )
+
+    assert gaussian_payload["status"] == "planned"
+    assert gaussian_payload["engine"] == "gaussian"
+    assert gaussian_payload["target_tool"]["tool"] == "remote_gaussian_status"
+    assert gaussian_payload["progress_target_tool"]["tool"] == "remote_gaussian_progress"
+    assert gaussian_payload["status_execution_required"] is True
+    assert gaussian_payload["side_effects_executed"] is False
+    assert gaussian_payload["scheduler_completed_is_scientific_success"] is False
+    assert gaussian_payload["can_promote_to_success"] is False
+
+
+def test_compute_router_lifecycle_facades_route_without_promotion(tmp_path: Path) -> None:
+    mcp_server = load_chem_mcp_server()
+    log_path = tmp_path / "gaussian.log"
+    log_path.write_text("SCF Done: E(RB3LYP) = -40.0 A.U.\nNormal termination\n", encoding="utf-8")
+    collect_dir = tmp_path / "collected"
+
+    preview = mcp_server.chem_compute_real_run_preview(
+        {
+            "engine": "gaussian",
+            "path": str(log_path),
+            "lines": 10,
+            "execute": False,
+        }
+    )
+    assert preview["status"] == "planned"
+    assert preview["target_tool"]["server"] == "remote-cluster"
+    assert preview["target_tool"]["tool"] == "remote_gaussian_tail_log"
+    assert preview["content_is_claim_evidence"] is False
+
+    collect = mcp_server.chem_compute_real_run_collect(
+        {
+            "engine": "vasp",
+            "remote_workdir": "/scratch/vasp/run-1",
+            "local_dir": str(collect_dir),
+            "dry_run": True,
+        }
+    )
+    assert collect["status"] == "ok"
+    assert collect["target_tool"]["server"] == "remote-transfer"
+    assert collect["target_tool"]["tool"] == "remote_collect_vasp_artifacts"
+    assert collect["result"]["status"] == "dry_run"
+    assert collect["can_promote_to_success"] is False
+
+    parse = mcp_server.chem_compute_real_run_parse(
+        {
+            "engine": "gaussian",
+            "log_text": "SCF Done: E(RB3LYP) = -40.0 A.U.\nNormal termination\n",
+        }
+    )
+    assert parse["status"] == "ok"
+    assert parse["target_tool"]["server"] == "gaussian"
+    assert parse["target_tool"]["tool"] == "gaussian_parse_log_summary"
+    assert parse["parser_success_is_scientific_success"] is False
+
+    qualify = mcp_server.chem_compute_real_run_qualify(
+        {
+            "engine": "vasp",
+            "workdir": str(tmp_path),
+            "task_family": "static",
+            "execute": False,
+        }
+    )
+    assert qualify["status"] == "planned"
+    assert qualify["target_tool"]["server"] == "vasp"
+    assert qualify["target_tool"]["tool"] == "vasp_acceptance_by_family"
+    assert qualify["result_qualification_is_scientific_success"] is False
 
 
 def test_compute_router_recommends_engine_settings_with_search_plan(

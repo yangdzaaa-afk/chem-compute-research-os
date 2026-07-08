@@ -708,6 +708,40 @@ Promotion is stricter than task completion.
   - remove the router real-run plan tool, VASP/Gaussian parameter-reason tools, VASP NEB endpoint gate, focused tests, README notes, and `TASK-0114` ledger rows
 - last_verified: `2026-07-08`
 
+### capability.mcp.real_run_lifecycle_facade
+
+- title: MCP real-run lifecycle facade
+- owner_package: `tools/mcp`
+- capability_type: real_run_lifecycle_facade_mcp
+- status: `integration_validated`
+- promotion_level: `candidate`
+- validation_level: `integration`
+- closure_level: `MCP_lifecycle_facade_candidate`
+- provides: developer-tool lifecycle entrypoints that route VASP/Gaussian status, bounded preview, collect, parse, and qualify actions through existing MCP domain tools while preserving target authorization behavior and explicit non-promotion boundaries.
+- requires: `chem-compute` router, existing `chem-remote-cluster`, `chem-remote-transfer`, `chem-vasp`, and `chem-gaussian` MCP tools, installed-router smoke after MCP source changes, and operator-supplied authorization only when delegated target tools require side effects.
+- consumes: engine name, job IDs, workdir/path arguments, collect destinations, parser selectors, task-family qualification arguments, and optional `execute=false` planning mode.
+- downstream_consumers: future real-compute runbook skills, future authorized lifecycle orchestration, future compute run registry binding, and future result evidence packaging.
+- contracts: `chem_compute_real_run_status`, `chem_compute_real_run_preview`, `chem_compute_real_run_collect`, `chem_compute_real_run_parse`, `chem_compute_real_run_qualify`
+- fixtures: focused router tests in `packages/chem_compute_core/tests/test_project_mcp_router.py`; installed direct-call smoke; installed MCP protocol `tools/list` and `tools/call` smoke.
+- evidence_refs: task row `TASK-0115`, `TEST-0533`, `TEST-0534`, `INIT-0159`
+- mock_dependencies:
+  - monkeypatched router calls for combined status routing and local temporary parser/collect fixtures
+- dry_run_dependencies:
+  - direct installed runtime calls, MCP protocol cold-start calls, and dry-run collect calls only
+- real_dependencies:
+  - authorized remote status/preview/collect execution, persistent compute run registry binding, artifact/provenance/evidence persistence, final input approval, result qualification on real outputs, and accepted scientific validation remain missing
+- known_limitations:
+  - lifecycle facade tools route or plan calls; they do not own runner execution, authorization, remote transport, parsing science, or result acceptance
+  - Gaussian collect currently blocks because no registered Gaussian collector exists in the routed surface
+  - preview output is bounded read-only inspection and is not scientific evidence
+  - parser or qualification success is still not publication-ready scientific success
+- promotion_policy:
+  - usable as developer-tool MCP lifecycle routing evidence and operator runbook support only
+  - blocked from internal or production promotion until authorized real remote smoke, run registry binding, artifact collection records, result qualification on real outputs, evidence packet construction, and accepted scientific validation exist
+- rollback_policy:
+  - remove the router lifecycle facade tools, README note, focused router tests, and `TASK-0115` ledger rows
+- last_verified: `2026-07-08`
+
 ### capability.campaign.vasp_preview_bridge
 
 - title: ResearchDecisionPackage object-bound VASP preview bridge
