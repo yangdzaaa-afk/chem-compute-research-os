@@ -799,8 +799,10 @@ def structure_prepare_canonical_package(arguments: JsonDict) -> JsonDict:
     source_record = dict(arguments.get("source_record") or {})
     structure_path = source_structure_path(arguments, source_record)
     family = str(arguments.get("task_family") or "unknown").lower().replace("-", "_")
-    structure = parse_poscar(structure_path)
-    structure_hash = file_sha256_ref(structure_path)
+    prepared = prepare_structure_for_canonical_package(structure_path, source_record)
+    canonical_structure_path = Path(str(prepared["canonical_structure_path"])).resolve()
+    structure = parse_poscar(canonical_structure_path)
+    structure_hash = file_sha256_ref(canonical_structure_path)
     source_artifact_ref = (
         _optional_string(source_record.get("source_artifact_ref"))
         or build_source_artifact_ref(source_record)
@@ -823,7 +825,7 @@ def structure_prepare_canonical_package(arguments: JsonDict) -> JsonDict:
         f"structure-lineage:{stable_json_hash({'parent': source_artifact_ref, 'output': canonical_object_id, 'family': family})[:16]}"
     )
     gate = structure_scientific_preflight_by_task_family(
-        {"task_family": family, "structure_path": str(structure_path)}
+        {"task_family": family, "structure_path": str(canonical_structure_path)}
     )
     gate_status = structure_handoff_gate_status(str(gate.get("status")))
     gate_ref = (
@@ -841,10 +843,13 @@ def structure_prepare_canonical_package(arguments: JsonDict) -> JsonDict:
         "charge": arguments.get("charge"),
         "spin_multiplicity": arguments.get("spin_multiplicity"),
         "structure_hash": structure_hash,
+        "source_content_format": prepared["source_content_format"],
+        "canonical_format": prepared["canonical_format"],
+        "canonical_structure_path": str(canonical_structure_path),
         "provenance_summary": {
             "source_provider_id": source_record.get("provider_id"),
             "source_record_id": source_record.get("record_id"),
-            "conversion_rule": "poscar_to_canonical_structure",
+            "conversion_rule": prepared["conversion_rule"],
             "lineage_ref": lineage_ref,
         },
     }
@@ -854,19 +859,24 @@ def structure_prepare_canonical_package(arguments: JsonDict) -> JsonDict:
         "output_ref": canonical_object_id,
         "input_content_hash": source_artifact["content_hash"],
         "output_content_hash": structure_hash,
-        "conversion_rule": "poscar_to_canonical_structure",
+        "conversion_rule": prepared["conversion_rule"],
         "unit_transformations": [],
         "loss_of_information": False,
-        "warnings": gate.get("preflight", {}).get("warnings", []),
-        "tool_backend": "chem-structure.poscar-parser",
+        "warnings": list(prepared["warnings"]) + gate.get("preflight", {}).get("warnings", []),
+        "tool_backend": prepared["tool_backend"],
         "boundary": "developer-tool handoff receipt only; not a persisted product artifact",
+        "canonical_structure_path": str(canonical_structure_path),
     }
     lineage = {
         "lineage_ref": lineage_ref,
         "parent_refs": [source_artifact_ref],
-        "operation": "canonicalize_poscar_for_task_family",
-        "operation_parameters": {"task_family": family},
-        "tool_backend": "chem-structure",
+        "operation": prepared["operation"],
+        "operation_parameters": {
+            "task_family": family,
+            "source_content_format": prepared["source_content_format"],
+            "canonical_format": prepared["canonical_format"],
+        },
+        "tool_backend": prepared["tool_backend"],
         "input_hashes": [source_record.get("raw_hash"), structure_hash],
         "output_ref": canonical_object_id,
     }
@@ -879,7 +889,7 @@ def structure_prepare_canonical_package(arguments: JsonDict) -> JsonDict:
         "source_status": gate.get("status"),
         "preflight": gate.get("preflight", {}),
     }
-    blockers = [] if gate_status == "PASS" else ["task_family_structure_gate_failed"]
+    blockers: list[str] = []
     handoff_manifest = {
         "source_artifact": source_artifact,
         "canonical_object": {
@@ -905,7 +915,18 @@ def structure_prepare_canonical_package(arguments: JsonDict) -> JsonDict:
             "status": gate_status,
             "task_family": family,
         },
+        "domain_readiness": build_structure_domain_readiness(
+            source_record=source_record,
+            source_artifact=source_artifact,
+            prepared=prepared,
+            conversion_receipt_id=conversion_receipt_id,
+            lineage_ref=lineage_ref,
+            gate_status=gate_status,
+            gate_ref=gate_ref,
+        ),
     }
+    domain_readiness = handoff_manifest["domain_readiness"]
+    blockers = list(domain_readiness.get("blockers", []))
     package = {
         "structure_package_ref": (
             f"structure-package:{stable_json_hash({'source': source_artifact_ref, 'canonical': canonical_object_id, 'receipt': conversion_receipt_id, 'gate': gate_ref})[:16]}"
@@ -921,6 +942,7 @@ def structure_prepare_canonical_package(arguments: JsonDict) -> JsonDict:
         "conversion_receipt": conversion_receipt,
         "lineage": lineage,
         "task_family_structure_gate": task_family_gate,
+        "domain_readiness": domain_readiness,
         "handoff_manifest_ref": f"structure-handoff-manifest:{stable_json_hash(handoff_manifest)[:16]}",
         "handoff_manifest": handoff_manifest,
         "required_handoff_refs": [
@@ -1447,6 +1469,172 @@ def source_structure_path(arguments: JsonDict, source_record: JsonDict) -> Path:
     raise ValueError(
         "structure_path or source_record.source_artifact_snapshot_path is required"
     )
+
+
+def prepare_structure_for_canonical_package(
+    structure_path: Path, source_record: JsonDict
+) -> JsonDict:
+    source_format = normalize_source_structure_format(
+        _optional_string(source_record.get("content_format")), structure_path
+    )
+    if not structure_path.exists():
+        raise ValueError(f"structure source file does not exist: {structure_path}")
+    if source_format in {"poscar", "vasp", "contcar"}:
+        return {
+            "canonical_structure_path": str(structure_path.resolve()),
+            "source_content_format": source_format,
+            "canonical_format": "poscar",
+            "conversion_rule": "poscar_to_canonical_structure",
+            "operation": "canonicalize_poscar_for_task_family",
+            "tool_backend": "chem-structure.poscar-parser",
+            "warnings": [],
+            "blockers": [],
+        }
+    if source_format == "cif":
+        return canonicalize_cif_source_artifact(structure_path)
+    raise ValueError(
+        "unsupported structure source format for canonical package: "
+        f"{source_format}; supported formats are poscar, vasp, contcar, cif"
+    )
+
+
+def normalize_source_structure_format(content_format: str | None, path: Path) -> str:
+    normalized = (content_format or "").strip().lower()
+    if normalized in {"poscar", "vasp", "contcar", "cif"}:
+        return normalized
+    suffix = path.suffix.lower()
+    if suffix == ".cif":
+        return "cif"
+    if suffix in {".vasp", ".poscar"}:
+        return "poscar"
+    if path.name.upper() == "CONTCAR":
+        return "contcar"
+    return "poscar"
+
+
+def canonicalize_cif_source_artifact(cif_path: Path) -> JsonDict:
+    output_path = cif_path.with_name(f"{cif_path.stem}.canonical.vasp")
+    if (
+        output_path.exists()
+        and output_path.stat().st_mtime_ns >= cif_path.stat().st_mtime_ns
+    ):
+        return {
+            "canonical_structure_path": str(output_path.resolve()),
+            "source_content_format": "cif",
+            "canonical_format": "poscar",
+            "conversion_rule": "cif_to_canonical_structure",
+            "operation": "canonicalize_cif_for_task_family",
+            "tool_backend": "pymatgen",
+            "warnings": ["reused_existing_canonical_poscar_handoff"],
+            "blockers": [],
+        }
+    try:
+        from pymatgen.core import Structure
+        from pymatgen.io.vasp import Poscar
+    except Exception as exc:  # pragma: no cover - depends on optional runtime.
+        raise ValueError(
+            "pymatgen is required to canonicalize CIF source artifacts"
+        ) from exc
+    try:
+        pmg_structure = Structure.from_file(str(cif_path))
+    except Exception as exc:
+        raise ValueError(f"failed to parse CIF source artifact: {exc}") from exc
+    try:
+        Poscar(pmg_structure, sort_structure=False).write_file(str(output_path))
+    except Exception as exc:
+        raise ValueError(f"failed to write canonical POSCAR from CIF: {exc}") from exc
+    return {
+        "canonical_structure_path": str(output_path.resolve()),
+        "source_content_format": "cif",
+        "canonical_format": "poscar",
+        "conversion_rule": "cif_to_canonical_structure",
+        "operation": "canonicalize_cif_for_task_family",
+        "tool_backend": "pymatgen",
+        "warnings": [],
+        "blockers": [],
+    }
+
+
+def build_structure_domain_readiness(
+    *,
+    source_record: JsonDict,
+    source_artifact: JsonDict,
+    prepared: JsonDict,
+    conversion_receipt_id: str,
+    lineage_ref: str,
+    gate_status: str,
+    gate_ref: str,
+) -> JsonDict:
+    blockers: list[str] = []
+    source_artifact_ref = _optional_string(source_artifact.get("source_artifact_ref"))
+    if not source_artifact_ref:
+        blockers.append("missing_source_artifact_ref")
+    if not _optional_string(source_artifact.get("content_hash")):
+        blockers.append("missing_source_content_hash")
+    if not _optional_string(source_artifact.get("content_format")):
+        blockers.append("missing_source_content_format")
+    if _optional_string(source_artifact.get("snapshot_path")) is None:
+        blockers.append("missing_source_artifact_snapshot_path")
+    if not _optional_string(prepared.get("canonical_structure_path")):
+        blockers.append("missing_canonical_structure_path")
+    if not _optional_string(prepared.get("conversion_rule")):
+        blockers.append("missing_conversion_rule")
+    if not conversion_receipt_id:
+        blockers.append("missing_conversion_receipt_ref")
+    if not lineage_ref:
+        blockers.append("missing_lineage_ref")
+    if gate_status != "PASS":
+        blockers.append("task_family_structure_gate_failed")
+    status = "PASS" if not blockers else "BLOCK"
+    return {
+        "status": status,
+        "blockers": blockers,
+        "source_quality": {
+            "status": (
+                "PASS"
+                if source_artifact_ref and not source_record.get("secret_values_exposed")
+                else "BLOCK"
+            ),
+            "source_artifact_ref": source_artifact_ref,
+            "content_hash": source_artifact.get("content_hash"),
+            "content_format": source_artifact.get("content_format"),
+            "evidence_ceiling": SOURCE_METADATA_EVIDENCE_CEILING,
+        },
+        "canonicalization": {
+            "status": (
+                "PASS"
+                if _optional_string(prepared.get("canonical_structure_path"))
+                else "BLOCK"
+            ),
+            "canonical_structure_path": prepared.get("canonical_structure_path"),
+            "source_content_format": prepared.get("source_content_format"),
+            "canonical_format": prepared.get("canonical_format"),
+            "tool_backend": prepared.get("tool_backend"),
+        },
+        "conversion_receipt": {
+            "status": (
+                "PASS"
+                if conversion_receipt_id
+                and _optional_string(prepared.get("conversion_rule"))
+                else "BLOCK"
+            ),
+            "conversion_receipt_id": conversion_receipt_id,
+            "conversion_rule": prepared.get("conversion_rule"),
+        },
+        "lineage": {
+            "status": "PASS" if lineage_ref and source_artifact_ref else "BLOCK",
+            "lineage_ref": lineage_ref,
+            "parent_ref": source_artifact_ref,
+        },
+        "task_family_structure_gate": {
+            "status": gate_status,
+            "gate_ref": gate_ref,
+        },
+        "evidence_ceiling": "developer_tool_structure_readiness_only",
+        "can_promote_to_success": False,
+        "can_promote_to_claim_evidence": False,
+        "publication_ready": False,
+    }
 
 
 def stable_json_hash(payload: object) -> str:

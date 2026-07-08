@@ -282,6 +282,79 @@ def test_structure_source_record_writes_snapshot_and_canonicalizes_from_source_a
     assert package["can_promote_to_claim_evidence"] is False
 
 
+def test_structure_cif_source_artifact_canonicalizes_with_domain_readiness(
+    tmp_path: Path,
+) -> None:
+    structure = import_structure_server()
+    artifact_dir = tmp_path / "source_artifacts"
+    cif_text = "\n".join(
+        [
+            "data_NaCl",
+            "_symmetry_space_group_name_H-M 'P 1'",
+            "_cell_length_a 5.6402",
+            "_cell_length_b 5.6402",
+            "_cell_length_c 5.6402",
+            "_cell_angle_alpha 90",
+            "_cell_angle_beta 90",
+            "_cell_angle_gamma 90",
+            "_symmetry_Int_Tables_number 1",
+            "loop_",
+            "_symmetry_equiv_pos_as_xyz",
+            "'x, y, z'",
+            "loop_",
+            "_atom_site_label",
+            "_atom_site_type_symbol",
+            "_atom_site_fract_x",
+            "_atom_site_fract_y",
+            "_atom_site_fract_z",
+            "Na1 Na 0 0 0",
+            "Cl1 Cl 0.5 0.5 0.5",
+            "",
+        ]
+    )
+    source_payload = structure.structure_resolve_source_record(
+        {
+            "provider_id": "provider.cod",
+            "record_id": "cod-nacl",
+            "fixture": {
+                "provider_id": "provider.cod",
+                "record_id": "cod-nacl",
+                "content": cif_text,
+                "content_format": "cif",
+            },
+            "write_source_artifact": True,
+            "source_artifact_dir": str(artifact_dir),
+        }
+    )
+
+    package_payload = structure.structure_prepare_canonical_package(
+        {
+            "source_record": source_payload["source_record"],
+            "task_family": "bulk",
+        }
+    )
+
+    package = package_payload["structure_package"]
+    readiness = package["domain_readiness"]
+    assert package_payload["status"] == "ok"
+    assert package["source_artifact"]["content_format"] == "cif"
+    assert package["canonical_object"]["elements"] == ["Na", "Cl"]
+    assert package["canonical_object"]["source_content_format"] == "cif"
+    assert package["canonical_object"]["canonical_format"] == "poscar"
+    assert package["conversion_receipt"]["conversion_rule"] == "cif_to_canonical_structure"
+    assert package["conversion_receipt"]["tool_backend"] == "pymatgen"
+    assert package["conversion_receipt"]["input_content_hash"] == source_payload["source_artifact"][
+        "content_hash"
+    ]
+    assert package["conversion_receipt"]["output_content_hash"].startswith("sha256:")
+    assert readiness["status"] == "PASS"
+    assert readiness["source_quality"]["status"] == "PASS"
+    assert readiness["canonicalization"]["status"] == "PASS"
+    assert readiness["conversion_receipt"]["status"] == "PASS"
+    assert readiness["task_family_structure_gate"]["status"] == "PASS"
+    assert readiness["can_promote_to_claim_evidence"] is False
+
+
 def test_structure_source_record_live_mode_uses_registered_adapter_without_secret_leak(
     monkeypatch: Any,
 ) -> None:
