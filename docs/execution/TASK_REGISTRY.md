@@ -217,6 +217,7 @@ Capability maturity and downstream usability are tracked in `docs/execution/CAPA
 | TASK-0110 | MCP multi-engine submit/readiness bypass hardening batch | assistant | completed | MCP-multi-engine-readiness-hardening | mcp-integration, md, gaussian, system-readiness, molecule-source, submit-gate, evidence-boundary | no real compute; local fixture/MCP smoke only | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, OSS_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0154`; MD MCP now blocks execution-style use unless system, topology, coordinates, force-field, box, and backend-profile refs are present, while still blocking trajectory readiness without a trajectory ref. Gaussian submit readiness now requires either a canonical molecule ref or a complete manual molecule source contract plus charge/spin readiness, and missing molecule source blockers propagate to submit-ready output. This is not full MCP final completion: no long-term product artifact store, final input approval, SSH/SLURM real submit, real compute, evidence packet construction, claim release, scientific acceptance, or capability promotion was added. |
 | TASK-0111 | MCP VASP audit forced structure-preflight batch | assistant | completed | MCP-vasp-audit-structure-preflight | mcp-integration, vasp, structure-preflight, audit-gate, evidence-boundary | no real compute; local fixture/MCP smoke only | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, OSS_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0155`; VASP compute-task audit now automatically runs structure preflight for structure-sensitive families instead of relying on callers to pass `structure_preflight=true`, and VASP safe-submit now consumes that task-family structure preflight as a hard pre-submit blocker. Adsorption jobs missing adsorbate indices now block at audit and submit entry points. This is not full MCP final completion: no persistent product artifact store, final input approval, SSH/SLURM real submit, real VASP run, evidence packet construction, claim release, scientific acceptance, or capability promotion was added. |
 | TASK-0112 | MCP VASP result/provenance chain consistency gate | assistant | completed | MCP-vasp-result-provenance-chain-gate | mcp-integration, vasp, result-qualification, submit-provenance, structure-package, input-bundle, evidence-boundary | no real compute; local fixture/MCP smoke only | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, OSS_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0156`; VASP result qualification now rejects mismatched structure/input/method handoff refs, VASP submit preflight now blocks mismatched structure/input/decision chains before any scheduler fixture submission, and submit provenance now records the structure preflight, structure package, input bundle, decision source, and chain-consistency gate. This is not full MCP final completion: no persistent product artifact store, final input approval, SSH/SLURM real submit, real VASP run, evidence packet construction, claim release, scientific acceptance, or capability promotion was added. |
+| TASK-0113 | MCP side-effect authorization hardening batch | assistant | completed | MCP-side-effect-authorization | mcp-integration, vasp, gaussian, authorization, remote-mutation, local-file-write, evidence-boundary | no real compute; local fixture/MCP smoke only | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, OSS_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0157`; VASP restart/POTCAR writes and Gaussian remote checkpoint/rehome side-effect helpers now block without authorization before local write, remote write, or scheduler rehome execution paths. This is not full MCP final completion: no persistent artifact store, final input approval, SSH/SLURM real submit, real VASP/Gaussian run, evidence packet construction, claim release, scientific acceptance, or capability promotion was added. |
 | TASK-C2-001 | Implement ResearchQuestion intake gate | assistant | completed | C2 | research-decision, campaign, workflow-planning | no | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, EXTERNAL_DEPENDENCY_REGISTRY | Completed in `INIT-0068`; campaign now exposes `ResearchQuestionModel` and `build_research_question_from_mission`, with fixture coverage for adsorption, diffusion, thermochemistry, defect stability, ML screening, and ambiguity blocking before any executable TaskGraph or final domain input. |
 | TASK-LIT-001 | Add fixture-level source route and quality gate | assistant | completed | C2 | literature, source-governance, evidence-boundary | no live provider | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER | Completed in `INIT-0069`; lit now exposes `SourceRoutePackage`, `SourceQualityGate`, `build_source_route_package`, and `evaluate_source_quality_gate` so background-only sources are rejected as parameter evidence before C2 context packaging. |
 | TASK-C2-002 | Implement ResearchContextPackage source/tool evidence gate | assistant | completed | C2 | research-decision, literature, legacy-reuse, tool-audit | no live provider by default; live metadata smoke only when task authorizes it | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER | Completed in `INIT-0070`; campaign now exposes `SourceNeedSet`, `ResearchContextPackageModel`, `infer_source_needs_for_research_question`, and `build_research_context_package`, separating background/method/parameter evidence and blocking method/parameter gaps before candidate workflows. |
@@ -5023,6 +5024,64 @@ Verification:
 Risk gate:
 
 - Stop if the batch exposes POTCAR content, treats local hashes as product artifact-store truth, approves final inputs, grants materialization permission, performs SSH/SLURM or real compute, mutates remote state, resolves refs against nonexistent durable stores, releases claims, imports legacy packages, adds dependencies without approval, or promotes capability/final success.
+
+### TASK-0113 MCP side-effect authorization hardening batch
+
+- `AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/03_CODEX_EXECUTION_PROTOCOL.md`
+- `docs/14_REAL_COMPUTE_AUTHORIZATION.md`
+- `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+- `docs/execution/CAPABILITY_REGISTRY.md`
+- `tools/mcp/README.md`
+- `tools/mcp/servers/vasp.py`
+- `tools/mcp/servers/gaussian.py`
+- `packages/chem_compute_core/AGENTS.md`
+- `packages/chem_compute_core/tests/test_project_mcp_vasp_campaign.py`
+- `packages/chem_compute_core/tests/test_project_mcp_gaussian.py`
+
+Implementation Evidence Check:
+
+- capability_id: `capability.mcp.side_effect_authorization`
+- repo_task_id: `TASK-0113`
+- evidence_base: the user objective requires MCP tools to be usable for real calculation preparation and rejects treating dry-run or partial gates as final completion. After TASK-0110 through TASK-0112, the next direct bypass is that helper tools which write local files, execute remote file utilities, generate POTCARs, or plan scheduler rehome operations can be called without a uniform authorization blocker.
+- target_files_allowed: `tools/mcp/servers/vasp.py`, `tools/mcp/servers/gaussian.py`, `tools/mcp/README.md`
+- test_files_allowed: `packages/chem_compute_core/tests/test_project_mcp_vasp_campaign.py`, `packages/chem_compute_core/tests/test_project_mcp_gaussian.py`
+- ledger_files_allowed: `docs/execution/TASK_REGISTRY.md`, `TASK_LOG.md`, `PR_LEDGER.md`, `TEST_EVIDENCE.md`, `CAPABILITY_REGISTRY.md`, `OSS_REUSE_LEDGER.md`, `RISK_REGISTER.md`
+- dependency_change_allowed: false
+- capability_promotion_allowed: false
+
+Task readiness note:
+
+- task_execution_status: `completed_task`
+- dependency_gate: pass for extending existing MCP authorization helpers and no-real-compute fixture tests; fail for real SSH/SLURM execution, durable authorization stores, final input approval, and product artifact/provenance/evidence persistence.
+- closure_gate: before = selected VASP/Gaussian helper tools can expose or execute write/rehome paths without a consistent authorization blocker; after = local writes, remote file writes, remote POTCAR generation, and scheduler rehome plans require inline or file authorization before side effects.
+- mock_debt_gate: tests use MCP fixture calls and monkeypatched remote execution to avoid real compute; this remains developer-tool hardening evidence only.
+- mainline_eligibility: eligible because it closes a direct side-effect bypass on the MCP real-compute preparation path.
+- allowed_action_mode: `implementation_allowed`
+- capability_promotion_target: no promotion; add MCP hard-gate evidence only.
+
+Completion standard:
+
+- `prepare_vasp_restart` blocks local or remote `write=true` without authorization and performs no local or remote mutation.
+- `generate_potcar_default` blocks local or remote `write=true` without authorization while preserving authorized local fixture writes.
+- Gaussian checkpoint/file utility tools block remote write-producing calls without authorization before remote command execution.
+- `remote_rehome_own_pending_gaussian_job` blocks non-dry-run rehome plans without authorization and exposes inline/file authorization consistently.
+- Read-only/dry-run paths remain inspectable and no real SSH/SLURM/VASP/Gaussian command is executed.
+- No persistent artifact store, final input approval, real compute, evidence packet construction, claim release, scientific acceptance, or capability promotion is added.
+
+Verification:
+
+- RED/GREEN focused tests for VASP restart/POTCAR no-authorization blockers.
+- RED/GREEN focused tests for Gaussian remote file utility and rehome no-authorization blockers.
+- Touched-file Ruff for VASP/Gaussian MCP and tests.
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m compileall tools\mcp`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\verify_repo_contracts.py`
+- MCP installer sync and installed router/domain smoke for the changed tools.
+
+Risk gate:
+
+- Stop if the batch performs real SSH/SLURM/VASP/Gaussian execution, deletes real remote files, exposes POTCAR content beyond existing licensed local fixture tests, grants final input approval, creates a persistent artifact/authorization store, weakens existing submit gates, releases claims, adds dependencies, imports legacy packages, or promotes capability/final success.
 
 ### TASK-0057 Adopt production-first execution defaults
 

@@ -343,6 +343,7 @@ def tools() -> list[ToolSpec]:
                     "target_node": {"type": "string"},
                     "target_partition": {"type": "string"},
                     "authorization_ticket_path": {"type": "string"},
+                    "authorization_ticket": {"type": "string"},
                     "dry_run": {"type": "boolean"},
                     "fixture_job_detail_stdout": {"type": "string"},
                     "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 600},
@@ -592,6 +593,8 @@ def checkpoint_schema(extra: JsonDict, required: list[str]) -> JsonDict:
         "target": {"type": "string"},
         "module": {"type": "string"},
         "workdir": {"type": "string"},
+        "authorization_ticket": {"type": "string"},
+        "authorization_ticket_path": {"type": "string"},
         "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 1800},
     }
     properties.update(extra)
@@ -1607,6 +1610,32 @@ def remote_rehome_own_pending_gaussian_job(arguments: JsonDict) -> JsonDict:
         blockers.append("job_not_pending")
     if not job:
         blockers.append("job_detail_missing")
+    authorization = (
+        remote_validate_compute_authorization(
+            {
+                "target": arguments.get("target"),
+                "authorization_ticket": arguments.get("authorization_ticket"),
+                "authorization_ticket_path": arguments.get("authorization_ticket_path"),
+                "intended_actions": ["scontrol show job", "scancel", "sbatch"],
+                "intended_nodes": [target_node],
+            }
+        )
+        if not dry_run
+        else toolkit.boundary_payload(
+            {
+                "authorized": False,
+                "blockers": [],
+                "allowed_commands": [],
+                "allowed_nodes": [],
+                "allowed_actions": [],
+            },
+            status="not_required",
+            scientific_gate_status="not_evaluated",
+            side_effect_level="P0_readonly",
+        )
+    )
+    if not dry_run and not authorization.get("authorized"):
+        blockers.extend(authorization.get("blockers") or ["authorization_ticket_required"])
     plan = {
         "old_job_id": job_id,
         "target_node": target_node,
@@ -1628,6 +1657,7 @@ def remote_rehome_own_pending_gaussian_job(arguments: JsonDict) -> JsonDict:
         {
             "job": job,
             "plan": plan,
+            "authorization": authorization,
             "blockers": blockers,
             "status_detail": "planned" if not blockers else "blocked",
         },
@@ -2114,6 +2144,29 @@ def _gaussian_file_utility(
     if missing:
         return _block("missing_input", {"missing_inputs": missing, "tool": utility})
     if backend in {"remote", "ssh"}:
+        side_effect_level = "P4_remote_file_write" if outputs else "P3_remote_read"
+        if outputs:
+            authorization = remote_validate_compute_authorization(
+                {
+                    "target": arguments.get("target"),
+                    "authorization_ticket": arguments.get("authorization_ticket"),
+                    "authorization_ticket_path": arguments.get("authorization_ticket_path"),
+                    "intended_actions": [utility],
+                }
+            )
+            if not authorization.get("authorized"):
+                return toolkit.boundary_payload(
+                    {
+                        "status": "BLOCK",
+                        "tool": utility,
+                        "authorization": authorization,
+                        "blockers": authorization.get("blockers")
+                        or ["authorization_ticket_required"],
+                    },
+                    status="BLOCK",
+                    scientific_gate_status="not_evaluated",
+                    side_effect_level=side_effect_level,
+                )
         module = optional_string(arguments.get("module")) or "Gaussian/16.A03"
         workdir = optional_string(arguments.get("workdir"))
         cd = f"cd {quote_linux(workdir)}" if workdir else ":"
@@ -2130,13 +2183,13 @@ def _gaussian_file_utility(
             remote_command="bash -lc " + quote_linux(command),
             timeout_seconds=int(arguments.get("timeout_seconds") or 300),
             tool_id=utility,
-            side_effect_level="P4_remote_file_write" if outputs else "P3_remote_read",
+            side_effect_level=side_effect_level,
         )
         return toolkit.boundary_payload(
             result,
             status="ok" if result.get("status") == "completed" else "BLOCK",
             scheduler_completed=None,
-            side_effect_level="P4_remote_file_write" if outputs else "P3_remote_read",
+            side_effect_level=side_effect_level,
         )
     executable = local_command_path(utility)
     if executable == utility and not _command_found(utility):

@@ -1,5 +1,16 @@
 # Task Log
 
+## TASK-0113 MCP side-effect authorization hardening batch
+
+- Status: completed after focused VASP/Gaussian MCP validation and installed-router smoke
+- Operator: assistant
+- Readiness note: after VASP and Gaussian submit/readiness gates were tightened, a remaining direct risk was that helper tools could still write local files, execute remote file utilities, generate remote POTCARs, or plan scheduler rehome operations without a consistent authorization blocker.
+- Summary: VASP restart preparation now blocks local and remote `write=true` calls without authorization before applying POSCAR/INCAR edits or remote restart scripts. VASP POTCAR generation now blocks local and remote `write=true` without authorization and no longer reads POTCAR content before the authorization gate. Gaussian checkpoint utilities now block remote write-producing calls such as `formchk` before remote execution when no authorization is supplied. Gaussian pending-job rehome now blocks non-dry-run rehome plans without authorization.
+- Selected reuse path: reused existing MCP authorization helpers, VASP submit authorization shape, Gaussian remote authorization ticket validation, and current MCP router/install workflow. No new dependency, persistent authorization store, legacy import, final input approval, or scheduler implementation was added.
+- Scope boundary: no real SSH/SLURM, no VASP or Gaussian execution, no remote mutation, no persistent artifact store, no final input approval, no evidence packet construction, no claim release, no scientific acceptance, and no capability promotion.
+- Validation: RED first showed VASP restart/POTCAR helpers returned `applied`/`written` and Gaussian remote file/rehome helpers returned `completed`/`planned` without authorization. GREEN focused tests passed for VASP local/remote restart write blockers, VASP local/remote POTCAR write blockers, Gaussian remote file write blocker, Gaussian authorized file-write fixture, Gaussian rehome blocker, and adjacent submit/smoke authorization regressions. Ruff, MCP compileall, repository contracts, diff check, MCP installer sync, and installed-router VASP/Gaussian side-effect blocker smoke passed.
+- Process delta: slow point: installed router smoke still needs a temporary Python import script for direct `chem_compute_call_tool` calls; repeated work: MCP batches repeatedly verify installed source sync plus route-level target tool calls; reusable automation: a small checked-in router smoke helper would reduce quoting and return-layer mistakes; proposed rule/script change: defer until after the next MCP runtime batch so the helper covers more than VASP/Gaussian blockers; apply now: no.
+
 ## PROCESS-20260707-TEXT-HYGIENE-GATE text hygiene gate hardening
 
 - Status: completed as process-only workflow hardening after final closeout validation recorded in `TEST-0496`

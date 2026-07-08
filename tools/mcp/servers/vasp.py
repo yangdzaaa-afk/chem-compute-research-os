@@ -657,6 +657,8 @@ def tools() -> list[ToolSpec]:
                     "scheduler_target": {"type": "string"},
                     "backend": {"type": "string"},
                     "target": {"type": "string"},
+                    "authorization_ticket": {"type": "string"},
+                    "authorization_ticket_path": {"type": "string"},
                     "remote_fixture_mode": {"type": "string"},
                     "remote_max_file_bytes": {"type": "integer"},
                 },
@@ -675,6 +677,8 @@ def tools() -> list[ToolSpec]:
                     "profile": {"type": "string"},
                     "potcar_root": {"type": "string"},
                     "write": {"type": "boolean"},
+                    "authorization_ticket": {"type": "string"},
+                    "authorization_ticket_path": {"type": "string"},
                     "timeout_seconds": {"type": "integer"},
                 },
                 required=["workdir"],
@@ -4263,6 +4267,9 @@ def prepare_vasp_restart_local(arguments: JsonDict) -> JsonDict:
     write = bool(arguments.get("write")) and not dry_run
     classification = classify_vasp_task_dir(workdir, {})
     restart_action, blockers = choose_restart_action(workdir, mode, classification)
+    authorization = validate_vasp_submit_authorization(arguments) if write else {"status": "not_required"}
+    if write and authorization["status"] != "authorized":
+        blockers.append("authorization_ticket_required")
     planned_file_ops: list[JsonDict] = []
     planned_incar_updates = {
         str(key).upper(): str(value)
@@ -4291,6 +4298,8 @@ def prepare_vasp_restart_local(arguments: JsonDict) -> JsonDict:
         "mode": mode,
         "dry_run": dry_run,
         "write": write,
+        "authorization": authorization,
+        "side_effect_level": "P2_local_file_write" if write else "P0_readonly",
         "restart_action": restart_action,
         "blockers": blockers,
         "classification": classification,
@@ -4346,6 +4355,17 @@ def prepare_vasp_restart_remote(arguments: JsonDict) -> JsonDict:
             )
     result["write_supported"] = True
     if arguments.get("write") and not result.get("blockers"):
+        authorization = validate_vasp_submit_authorization(arguments)
+        if authorization["status"] != "authorized":
+            result["authorization"] = authorization
+            result["blockers"] = sorted(
+                set([*(result.get("blockers") or []), "authorization_ticket_required"])
+            )
+            result["side_effect_level"] = "P4_remote_write"
+            result["status"] = "blocked"
+            return result
+        result["authorization"] = authorization
+        result["side_effect_level"] = "P4_remote_write"
         execution = execute_remote_restart_plan(
             source_workdir=source_workdir,
             target=target,
@@ -4484,9 +4504,27 @@ def generate_potcar_default(arguments: JsonDict) -> JsonDict:
             "symbols": symbols,
             "missing_entries": missing,
         }
-    content = "".join(path.read_text(encoding="utf-8", errors="replace") for path in entries)
     output_path = workdir / "POTCAR"
+    authorization = (
+        validate_vasp_submit_authorization(arguments)
+        if arguments.get("write")
+        else {"status": "not_required"}
+    )
+    if arguments.get("write") and authorization["status"] != "authorized":
+        return {
+            "status": "blocked",
+            "backend": "local",
+            "workdir": str(workdir),
+            "symbols": symbols,
+            "potcar_root": str(potcar_root),
+            "output_path": str(output_path),
+            "entry_paths": [str(path) for path in entries],
+            "authorization": authorization,
+            "blockers": ["authorization_ticket_required"],
+            "side_effect_level": "P2_local_file_write",
+        }
     if arguments.get("write"):
+        content = "".join(path.read_text(encoding="utf-8", errors="replace") for path in entries)
         write_text_lf(output_path, content)
         status = "written"
     else:
@@ -4506,6 +4544,8 @@ def generate_potcar_default(arguments: JsonDict) -> JsonDict:
         "potcar_root": str(potcar_root),
         "output_path": str(output_path),
         "entry_paths": [str(path) for path in entries],
+        "authorization": authorization,
+        "side_effect_level": "P2_local_file_write" if arguments.get("write") else "P0_readonly",
         "verification": verification,
     }
 
@@ -4524,6 +4564,19 @@ def generate_remote_potcar_default(arguments: JsonDict) -> JsonDict:
             "command_preview": command,
             "write_required_for_execution": True,
         }
+    authorization = validate_vasp_submit_authorization(arguments)
+    if authorization["status"] != "authorized":
+        return {
+            "status": "blocked",
+            "backend": "remote",
+            "target": optional_string(arguments.get("target")) or "default",
+            "profile": profile,
+            "workdir": workdir,
+            "command_preview": command,
+            "authorization": authorization,
+            "blockers": ["authorization_ticket_required"],
+            "side_effect_level": "P4_remote_write",
+        }
     result = run_remote_process(
         target=optional_string(arguments.get("target")),
         remote_command="bash -lc " + quote_linux(command),
@@ -4537,6 +4590,8 @@ def generate_remote_potcar_default(arguments: JsonDict) -> JsonDict:
         "target": optional_string(arguments.get("target")) or "default",
         "profile": profile,
         "workdir": workdir,
+        "authorization": authorization,
+        "side_effect_level": "P4_remote_write",
         "execution": result,
     }
 

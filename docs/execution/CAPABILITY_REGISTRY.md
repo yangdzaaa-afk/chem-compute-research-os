@@ -640,6 +640,40 @@ Promotion is stricter than task completion.
   - remove `md_system_preflight`, Gaussian manual molecule source contract validation, focused tests, and registry rows
 - last_verified: `2026-07-08`
 
+### capability.mcp.side_effect_authorization
+
+- title: MCP VASP/Gaussian side-effect authorization gates
+- owner_package: `tools/mcp`
+- capability_type: side_effect_authorization_mcp
+- status: `integration_validated`
+- promotion_level: `candidate`
+- validation_level: `integration`
+- closure_level: `MCP_side_effect_gate_candidate`
+- provides: developer-tool authorization gates that block selected VASP and Gaussian local/remote side-effect helpers before local writes, remote write commands, or scheduler rehome plans when no authorization ticket is supplied.
+- requires: `chem-vasp` and `gaussian` MCP runtimes, existing VASP submit authorization helper, existing Gaussian remote authorization validator, and MCP installed-router smoke after source changes.
+- consumes: VASP restart/POTCAR write arguments, Gaussian checkpoint file utility arguments, Gaussian pending-job rehome arguments, inline authorization tokens or authorization ticket files.
+- downstream_consumers: future authorized real-submit slices, future remote mutation audit matrix, future unified side-effect wrapper, and future compute run registry integration.
+- contracts: `prepare_vasp_restart`, `generate_potcar_default`, `generate_remote_potcar_default`, `gaussian_formchk`, `gaussian_unfchk`, Gaussian cube-generation handlers through `_gaussian_file_utility`, `remote_rehome_own_pending_gaussian_job`
+- fixtures: focused MCP tests in `packages/chem_compute_core/tests/test_project_mcp_vasp_campaign.py` and `packages/chem_compute_core/tests/test_project_mcp_gaussian.py`; installed `chem_compute_call_tool` router smoke.
+- evidence_refs: task row `TASK-0113`, `TEST-0528`, `TEST-0529`, `TEST-0530`, `INIT-0157`
+- mock_dependencies:
+  - monkeypatched remote execution in tests for remote write command paths
+- dry_run_dependencies:
+  - MCP subprocess tests and installed router calls only; no real cluster mutation
+- real_dependencies:
+  - complete MCP side-effect matrix, persistent authorization resolution, compute run registry logging, artifact/provenance/evidence persistence, authorized SSH/SLURM real-submit validation, and real compute remain missing
+- known_limitations:
+  - this batch covers selected high-risk VASP/Gaussian helper paths only; other MCP servers and compatibility aliases still need the full side-effect matrix audit
+  - inline VASP authorization remains a lightweight MCP gate and does not prove persistent approval, budget, run registry, or real infrastructure readiness
+  - Gaussian file-authorization tests use fixture authorization and monkeypatched remote execution; they do not prove remote module availability or real file generation
+  - the gates do not approve final inputs, select licensed POTCAR policy for production, execute jobs, collect results, build evidence packets, or release claims
+- promotion_policy:
+  - usable as developer-tool MCP hard-gate evidence for future authorized mutation/submit slices only
+  - blocked from internal or production promotion until all write/submit/delete/cleanup tools are matrixed, authorization is resolved against product records, side effects are logged to the compute run registry, and real authorized smoke validation exists
+- rollback_policy:
+  - remove side-effect authorization checks from VASP/Gaussian MCP helpers and remove `TASK-0113` tests/ledger rows
+- last_verified: `2026-07-08`
+
 ### capability.campaign.vasp_preview_bridge
 
 - title: ResearchDecisionPackage object-bound VASP preview bridge

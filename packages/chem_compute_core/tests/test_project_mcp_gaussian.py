@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import sys
 from pathlib import Path
+from typing import Any
 
 from _mcp_test_helpers import (
     call_mcp_tool,
@@ -928,6 +929,94 @@ def test_gaussian_remote_slurm_smoke_requires_authorization_ticket() -> None:
         assert payload["side_effect_level"] == "P5_remote_scheduler_write"
         assert payload["scheduler_completed"] is False
         assert payload["can_promote_to_success"] is False
+    finally:
+        process.kill()
+
+
+def test_gaussian_remote_file_write_requires_authorization(monkeypatch: Any) -> None:
+    gaussian = import_gaussian_server()
+    called: list[dict[str, Any]] = []
+
+    def fake_run_remote_process(**kwargs: Any) -> dict[str, Any]:
+        called.append(kwargs)
+        return {"status": "completed", "stdout": "", "stderr": ""}
+
+    monkeypatch.setattr(gaussian, "run_remote_process", fake_run_remote_process)
+
+    payload = gaussian.gaussian_formchk(
+        {
+            "backend": "ssh",
+            "target": "default",
+            "workdir": "/home/example/gaussian",
+            "chk_path": "job.chk",
+            "fchk_path": "job.fchk",
+        }
+    )
+
+    assert payload["status"] == "BLOCK"
+    assert payload["blockers"] == ["authorization_ticket_required"]
+    assert payload["authorization"]["authorized"] is False
+    assert payload["side_effect_level"] == "P4_remote_file_write"
+    assert called == []
+
+
+def test_gaussian_remote_file_write_accepts_file_authorization(
+    tmp_path: Path, monkeypatch: Any
+) -> None:
+    gaussian = import_gaussian_server()
+    called: list[dict[str, Any]] = []
+    ticket = tmp_path / "authorization.yaml"
+    ticket.write_text(
+        "target: yzw-cluster\nallowed_commands:\n  - formchk\nexpires_at: 2099-01-01T00:00:00Z\n",
+        encoding="utf-8",
+    )
+
+    def fake_run_remote_process(**kwargs: Any) -> dict[str, Any]:
+        called.append(kwargs)
+        return {"status": "completed", "stdout": "", "stderr": ""}
+
+    monkeypatch.setattr(gaussian, "run_remote_process", fake_run_remote_process)
+
+    payload = gaussian.gaussian_formchk(
+        {
+            "backend": "ssh",
+            "target": "default",
+            "workdir": "/home/example/gaussian",
+            "chk_path": "job.chk",
+            "fchk_path": "job.fchk",
+            "authorization_ticket_path": str(ticket),
+        }
+    )
+
+    assert payload["status"] == "completed"
+    assert payload["side_effect_level"] == "P4_remote_file_write"
+    assert len(called) == 1
+    assert called[0]["tool_id"] == "formchk"
+
+
+def test_remote_rehome_own_pending_gaussian_job_requires_authorization() -> None:
+    process = start_mcp_server("gaussian")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "remote_rehome_own_pending_gaussian_job",
+            {
+                "job_id": "40123",
+                "target_node": "cn7",
+                "target_partition": "52cores2",
+                "dry_run": False,
+                "fixture_job_detail_stdout": (
+                    "JobId=40123 JobName=g16 UserId=yangz(1000) "
+                    "JobState=PENDING WorkDir=/home/example/gaussian\n"
+                ),
+            },
+        )
+
+        assert payload["status"] == "BLOCK"
+        assert "authorization_ticket_required" in payload["blockers"]
+        assert payload["authorization"]["authorized"] is False
+        assert payload["side_effect_level"] == "P5_remote_scheduler_write"
     finally:
         process.kill()
 

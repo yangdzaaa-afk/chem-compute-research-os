@@ -1452,6 +1452,163 @@ def test_prepare_vasp_restart_remote_write_script_is_bounded() -> None:
     assert "/home/example/task/CONTCAR" not in script
 
 
+def test_prepare_vasp_restart_local_write_requires_authorization(tmp_path: Path) -> None:
+    workdir = tmp_path / "restartable_blocked"
+    write_minimal_vasp_input_set(workdir)
+    original_poscar = (workdir / "POSCAR").read_text(encoding="utf-8")
+    replacement = original_poscar.replace("H slab", "replacement slab")
+    (workdir / "CONTCAR").write_text(replacement, encoding="utf-8")
+    (workdir / "OUTCAR").write_text("node interruption\n", encoding="utf-8")
+    (workdir / "OSZICAR").write_text(" 1 F= -1.0 E0= -1.0 d E =-.1\n", encoding="utf-8")
+    process = start_mcp_server("vasp")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "prepare_vasp_restart",
+            {
+                "workdir": str(workdir),
+                "mode": "auto",
+                "write": True,
+                "dry_run": False,
+            },
+        )
+
+        assert payload["status"] == "blocked"
+        assert "authorization_ticket_required" in payload["blockers"]
+        assert payload["authorization"]["status"] == "missing"
+        assert payload["side_effect_level"] == "P2_local_file_write"
+        assert (workdir / "POSCAR").read_text(encoding="utf-8") == original_poscar
+    finally:
+        process.kill()
+
+
+def test_prepare_vasp_restart_remote_write_requires_authorization(monkeypatch: Any) -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    from servers import vasp
+
+    called: list[dict[str, Any]] = []
+
+    def fake_snapshot_remote_vasp_workdir(**kwargs: Any) -> dict[str, Any]:
+        local_workdir = Path(kwargs["snapshot_root"])
+        write_minimal_vasp_input_set(local_workdir)
+        (local_workdir / "OUTCAR").write_text("node interruption\n", encoding="utf-8")
+        (local_workdir / "OSZICAR").write_text(
+            " 1 F= -1.0 E0= -1.0 d E =-.1\n", encoding="utf-8"
+        )
+        (local_workdir / "CONTCAR").write_text(
+            (local_workdir / "POSCAR").read_text(encoding="utf-8"),
+            encoding="utf-8",
+        )
+        return {"status": "completed", "local_workdir": local_workdir, "files": []}
+
+    def fake_run_remote_process(**kwargs: Any) -> dict[str, Any]:
+        called.append(kwargs)
+        return {"status": "completed"}
+
+    monkeypatch.setattr(
+        vasp.vasp_remote_audit,
+        "snapshot_remote_vasp_workdir",
+        fake_snapshot_remote_vasp_workdir,
+    )
+    monkeypatch.setattr(vasp, "run_remote_process", fake_run_remote_process)
+
+    payload = vasp.prepare_vasp_restart(
+        {
+            "backend": "ssh",
+            "target": "default",
+            "workdir": "/home/example/task",
+            "mode": "auto",
+            "write": True,
+            "dry_run": False,
+        }
+    )
+
+    assert payload["status"] == "blocked"
+    assert "authorization_ticket_required" in payload["blockers"]
+    assert payload["authorization"]["status"] == "missing"
+    assert payload["side_effect_level"] == "P4_remote_write"
+    assert called == []
+
+
+def test_generate_potcar_default_local_write_requires_authorization(tmp_path: Path) -> None:
+    workdir = tmp_path / "potcar_blocked"
+    workdir.mkdir()
+    (workdir / "POSCAR").write_text(
+        "\n".join(
+            [
+                "Pt H",
+                "1.0",
+                "10 0 0",
+                "0 10 0",
+                "0 0 20",
+                "Pt H",
+                "1 1",
+                "Cartesian",
+                "0 0 0",
+                "1 1 2.4",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    potcar_root = tmp_path / "potpaw"
+    (potcar_root / "Pt").mkdir(parents=True)
+    (potcar_root / "H").mkdir(parents=True)
+    (potcar_root / "Pt" / "POTCAR").write_text("VRHFIN =Pt: d9s1\n", encoding="utf-8")
+    (potcar_root / "H" / "POTCAR").write_text("VRHFIN =H: s1\n", encoding="utf-8")
+    process = start_mcp_server("vasp")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "generate_potcar_default",
+            {
+                "workdir": str(workdir),
+                "backend": "local",
+                "potcar_root": str(potcar_root),
+                "write": True,
+            },
+        )
+
+        assert payload["status"] == "blocked"
+        assert "authorization_ticket_required" in payload["blockers"]
+        assert payload["authorization"]["status"] == "missing"
+        assert payload["side_effect_level"] == "P2_local_file_write"
+        assert not (workdir / "POTCAR").exists()
+    finally:
+        process.kill()
+
+
+def test_generate_potcar_default_remote_write_requires_authorization(
+    monkeypatch: Any,
+) -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    from servers import vasp
+
+    called: list[dict[str, Any]] = []
+
+    def fake_run_remote_process(**kwargs: Any) -> dict[str, Any]:
+        called.append(kwargs)
+        return {"status": "completed"}
+
+    monkeypatch.setattr(vasp, "run_remote_process", fake_run_remote_process)
+
+    payload = vasp.generate_potcar_default(
+        {
+            "backend": "ssh",
+            "target": "default",
+            "workdir": "/home/example/task",
+            "write": True,
+        }
+    )
+
+    assert payload["status"] == "blocked"
+    assert "authorization_ticket_required" in payload["blockers"]
+    assert payload["authorization"]["status"] == "missing"
+    assert payload["side_effect_level"] == "P4_remote_write"
+    assert called == []
+
+
 def test_generate_potcar_default_local_profile_writes_ordered_entries(tmp_path: Path) -> None:
     workdir = tmp_path / "potcar_task"
     workdir.mkdir()
@@ -1489,6 +1646,7 @@ def test_generate_potcar_default_local_profile_writes_ordered_entries(tmp_path: 
                 "backend": "local",
                 "potcar_root": str(potcar_root),
                 "write": True,
+                "authorization_ticket": "TEST-POTCAR-WRITE",
             },
         )
 
