@@ -815,6 +815,27 @@ def test_compute_router_real_run_status_combines_vasp_scheduler_and_progress() -
     assert payload["parser_success_is_scientific_success"] is False
     assert payload["mutating_side_effects_executed"] is False
     assert payload["can_promote_to_success"] is False
+    assert payload["status_evidence_complete"] is True
+    assert payload["monitoring_evidence_status"] == "PASS"
+
+    scheduler_only = mcp_server.chem_compute_real_run_status(
+        {
+            "engine": "vasp",
+            "job_ids": ["12345"],
+            "execute": True,
+            "scheduler_arguments": {
+                "fixture_stdout": (
+                    "JobId=12345 JobName=vasp-neb UserId=yangz(1000) "
+                    "JobState=COMPLETED WorkDir=/scratch/vasp/run-1 NodeList=node001"
+                )
+            },
+        }
+    )
+    assert scheduler_only["status"] == "REVIEW"
+    assert scheduler_only["status_evidence_complete"] is False
+    assert "engine_progress_evidence_missing" in scheduler_only["status_evidence_blockers"]
+    assert scheduler_only["scheduler_completed_is_scientific_success"] is False
+    assert scheduler_only["can_promote_to_success"] is False
 
     gaussian_payload = mcp_server.chem_compute_real_run_status(
         {
@@ -832,6 +853,23 @@ def test_compute_router_real_run_status_combines_vasp_scheduler_and_progress() -
     assert gaussian_payload["side_effects_executed"] is False
     assert gaussian_payload["scheduler_completed_is_scientific_success"] is False
     assert gaussian_payload["can_promote_to_success"] is False
+
+    gaussian_scheduler_only = mcp_server.chem_compute_real_run_status(
+        {
+            "engine": "gaussian",
+            "job_ids": ["23456"],
+            "execute": True,
+            "scheduler_arguments": {
+                "fixture_stdout": "23456 user gaussian debug COMPLETED 0:00 1 node001"
+            },
+            "progress_arguments": {"job_ids": []},
+        }
+    )
+    assert gaussian_scheduler_only["status"] == "REVIEW"
+    assert gaussian_scheduler_only["status_evidence_complete"] is False
+    assert "engine_progress_evidence_missing" in gaussian_scheduler_only["status_evidence_blockers"]
+    assert gaussian_scheduler_only["scheduler_completed_is_scientific_success"] is False
+    assert gaussian_scheduler_only["publication_ready"] is False
 
 
 def test_compute_router_lifecycle_facades_route_without_promotion(tmp_path: Path) -> None:

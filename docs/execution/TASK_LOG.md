@@ -1596,3 +1596,14 @@
 - Scope boundary: no new runner/provider abstraction, no persistent artifact store, no final input approval, no unauthorized remote read/write, no SSH/SLURM/VASP/Gaussian execution in tests, no evidence packet construction, no claim release, no scientific acceptance, and no capability promotion.
 - Validation: focused parser/lifecycle router test passed after a RED failure confirmed the missing parser receipt. Final Ruff, MCP compileall, repository contracts, diff check, installer sync, and installed router smoke are recorded in TEST_EVIDENCE.
 - Process delta: slow point: installed router smoke still needs inline Python for multi-call checks; repeated work: parser/collect lifecycle batches now repeat the same installed-runtime validation shape; reusable automation: a small checked-in installed MCP smoke helper would reduce quoting and repeated scripts; proposed rule/script change: keep as the next process-enabler rather than expanding this parser batch; apply now: no.
+
+## TASK-0120 MCP real-run status evidence completeness hardening
+
+- Status: completed after focused router validation, closeout checks, installer sync, and installed router smoke
+- Operator: assistant
+- Readiness note: the real-compute runbooks require status checks to pair scheduler state with engine progress or bounded log/file evidence. The router could previously return outer `ok` even when progress evidence was skipped.
+- Summary: the `chem-compute` router now reports whether status evidence is complete. VASP/Gaussian status remains `ok` only when scheduler evidence and engine progress evidence are both observed. Scheduler-only status returns `REVIEW` with a clear missing-progress blocker, and no-evidence status returns `BLOCK`.
+- Selected reuse path: reused existing router delegation and existing scheduler/progress MCP tools. No external scheduler framework, runner, parser, dependency, or legacy code was added.
+- Scope boundary: no new runner/provider abstraction, no persistent artifact store, no final input approval, no unauthorized remote read/write, no SSH/SLURM/VASP/Gaussian execution in tests, no evidence packet construction, no claim release, no scientific acceptance, and no capability promotion.
+- Validation: focused status test passed after a RED failure confirmed missing completeness fields and a second failure exposed Gaussian progress routing based on stale outer job IDs. Final Ruff, MCP compileall, repository contracts, diff check, installer sync, and installed router smoke are recorded in TEST_EVIDENCE.
+- Process delta: slow point: installed router smoke still uses inline Python for multi-call validation; repeated work: the same installed-runtime smoke shape has repeated across lifecycle batches; reusable automation: a checked-in installed MCP smoke helper is now clearly useful; proposed rule/script change: do it as a separate process-enabler after the current real-run status batch; apply now: no.

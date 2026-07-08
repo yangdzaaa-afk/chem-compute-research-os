@@ -1226,6 +1226,50 @@ def lifecycle_skip(reason: str, *, server: str, tool: str | None = None) -> Json
     }
 
 
+def lifecycle_status_call_has_evidence(call: JsonDict) -> bool:
+    if call.get("status") == "SKIP":
+        return False
+    if call.get("call_status") != "ok":
+        return False
+    result = call.get("result")
+    if not isinstance(result, dict):
+        return False
+    return result.get("status") in {"ok", "partial_ok"}
+
+
+def lifecycle_monitoring_evidence_summary(
+    *, scheduler: JsonDict, progress: JsonDict
+) -> JsonDict:
+    scheduler_has_evidence = lifecycle_status_call_has_evidence(scheduler)
+    progress_has_evidence = lifecycle_status_call_has_evidence(progress)
+    blockers: list[str] = []
+    if not scheduler_has_evidence:
+        blockers.append("scheduler_evidence_missing")
+    if not progress_has_evidence:
+        blockers.append("engine_progress_evidence_missing")
+    if not scheduler_has_evidence and not progress_has_evidence:
+        status = "BLOCK"
+        monitoring_status = "BLOCK"
+    elif blockers:
+        status = "REVIEW"
+        monitoring_status = "REVIEW"
+    else:
+        status = "ok"
+        monitoring_status = "PASS"
+    return {
+        "status": status,
+        "monitoring_evidence_status": monitoring_status,
+        "status_evidence_complete": not blockers,
+        "status_evidence_blockers": blockers,
+        "scheduler_evidence_observed": scheduler_has_evidence,
+        "engine_progress_evidence_observed": progress_has_evidence,
+        "status_evidence_required": [
+            "scheduler evidence",
+            "engine progress or bounded log/file evidence",
+        ],
+    }
+
+
 def lifecycle_filtered_target_arguments(
     *,
     server: str,
@@ -1512,7 +1556,7 @@ def chem_compute_real_run_status(arguments: JsonDict) -> JsonDict:
                 tool="remote_vasp_progress",
                 arguments=progress_args,
             )
-            if include_progress and workdirs
+            if include_progress and progress_args.get("workdirs")
             else lifecycle_skip(
                 "workdirs_missing_or_progress_disabled",
                 server="remote-cluster",
@@ -1559,20 +1603,30 @@ def chem_compute_real_run_status(arguments: JsonDict) -> JsonDict:
                 tool="remote_gaussian_progress",
                 arguments=progress_args,
             )
-            if include_progress and job_ids
+            if include_progress and progress_args.get("job_ids")
             else lifecycle_skip(
                 "job_ids_missing_or_progress_disabled",
                 server="gaussian",
                 tool="remote_gaussian_progress",
             )
         )
+    monitoring = lifecycle_monitoring_evidence_summary(
+        scheduler=scheduler,
+        progress=progress,
+    )
     return {
-        "status": "ok",
+        "status": monitoring["status"],
         "schema_version": "chem_compute_real_run_status.v1",
         "engine": engine,
         "action": "status",
         "scheduler": scheduler,
         "progress": progress,
+        "monitoring_evidence_status": monitoring["monitoring_evidence_status"],
+        "status_evidence_complete": monitoring["status_evidence_complete"],
+        "status_evidence_blockers": monitoring["status_evidence_blockers"],
+        "scheduler_evidence_observed": monitoring["scheduler_evidence_observed"],
+        "engine_progress_evidence_observed": monitoring["engine_progress_evidence_observed"],
+        "status_evidence_required": monitoring["status_evidence_required"],
         "mutating_side_effects_executed": False,
         **lifecycle_boundary_fields(),
     }
