@@ -1170,9 +1170,25 @@ def lifecycle_delegate_tool(
     tool: str,
     arguments: JsonDict,
 ) -> JsonDict:
-    delegated = chem_compute_call_tool(
-        {"server": server, "tool": tool, "arguments": arguments}
-    )
+    try:
+        delegated = chem_compute_call_tool(
+            {"server": server, "tool": tool, "arguments": arguments}
+        )
+    except Exception as exc:
+        return {
+            "server": server,
+            "tool": tool,
+            "call_status": "error",
+            "result": {
+                "status": "BLOCK",
+                "blockers": ["target_tool_exception"],
+                "exception_type": type(exc).__name__,
+                "message": str(exc),
+                "publication_ready": False,
+                "can_promote_to_success": False,
+                "can_promote_to_claim_evidence": False,
+            },
+        }
     return {
         "server": delegated.get("server", server),
         "tool": delegated.get("tool", tool),
@@ -1192,8 +1208,21 @@ def lifecycle_result_response(
     call_status = delegated.get("call_status")
     result = delegated.get("result") if isinstance(delegated.get("result"), dict) else {}
     result_status = result.get("status") if isinstance(result, dict) else None
+    result_status_text = str(result_status or "").lower()
+    if call_status != "ok" or result_status_text in {
+        "block",
+        "blocked",
+        "error",
+        "failed",
+        "rejected",
+    }:
+        status = "BLOCK"
+    elif result_status_text in {"review", "warn", "warning"}:
+        status = "REVIEW"
+    else:
+        status = "ok"
     return {
-        "status": "ok" if call_status == "ok" else "BLOCK",
+        "status": status,
         "schema_version": f"chem_compute_real_run_{action}.v1",
         "engine": engine,
         "action": action,
@@ -1883,6 +1912,40 @@ def parser_backend_receipt(
     }
 
 
+def lifecycle_parse_missing_input_response(
+    *,
+    engine: str,
+    target_tool: JsonDict,
+    receipt: JsonDict,
+    missing_input_options: list[str],
+) -> JsonDict:
+    return lifecycle_planned_response(
+        engine=engine,
+        action="parse",
+        target_tool=target_tool,
+        status="BLOCK",
+        extra={
+            "blockers": ["parse_required_input_missing"],
+            "missing_input_options": missing_input_options,
+            "parser_backend_receipt": receipt,
+            "parser_success_is_scientific_success": False,
+            "gap": lifecycle_mcp_acceptance_gap(
+                engine=engine,
+                lifecycle_stage="parsed",
+                missing_tool_or_gate="parse_input",
+                required_behavior=(
+                    "Parse only when the required output path or bounded inline text is "
+                    "provided, and return a structured blocker instead of raising an "
+                    "exception."
+                ),
+                candidate_test=(
+                    "test_compute_router_lifecycle_facades_route_without_promotion"
+                ),
+            ),
+        },
+    )
+
+
 def chem_compute_real_run_parse(arguments: JsonDict) -> JsonDict:
     engine = normalize_engine_name(arguments.get("engine"))
     if engine == "gaussian":
@@ -1950,6 +2013,22 @@ def chem_compute_real_run_parse(arguments: JsonDict) -> JsonDict:
         backend=backend,
         backend_detail=backend_detail,
     )
+    if engine == "gaussian":
+        input_options = ["path"] if backend == "cclib" else ["path", "log_text"]
+        if not any(optional_string(target_args.get(key)) for key in input_options):
+            return lifecycle_parse_missing_input_response(
+                engine=engine,
+                target_tool=target_tool,
+                receipt=receipt,
+                missing_input_options=input_options,
+            )
+    elif not optional_string(target_args.get("path")):
+        return lifecycle_parse_missing_input_response(
+            engine=engine,
+            target_tool=target_tool,
+            receipt=receipt,
+            missing_input_options=["path"],
+        )
     if arguments.get("execute") is False:
         return lifecycle_planned_response(
             engine=engine,

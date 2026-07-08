@@ -226,6 +226,7 @@ Capability maturity and downstream usability are tracked in `docs/execution/CAPA
 | TASK-0119 | MCP real-run parser backend receipt hardening | assistant | completed | MCP-real-run-parser-receipts | mcp-integration, router, gaussian, vasp, parser-backend, evidence-boundary | no real compute; local fixture/MCP smoke only | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, OSS_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0163`; the router now returns a parser-backend receipt for real-run parse calls, Gaussian can explicitly route text-summary vs cclib-backed fchk parsing, and unknown Gaussian parser requests block with a standard MCP acceptance gap. This is not full MCP final completion: no persistent artifact store, final input approval, real VASP/Gaussian run, evidence packet construction, claim release, scientific acceptance, or capability promotion was added. |
 | TASK-0120 | MCP real-run status evidence completeness hardening | assistant | completed | MCP-real-run-status-evidence | mcp-integration, router, vasp, gaussian, scheduler-progress, evidence-boundary | no real compute; local fixture/MCP smoke only | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, OSS_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0164`; the router now marks real-run status evidence as complete only when scheduler evidence and engine progress evidence are both observed, returns `REVIEW` for scheduler-only status, and returns `BLOCK` when no status evidence is available. This is not full MCP final completion: no persistent artifact store, final input approval, real VASP/Gaussian run, evidence packet construction, claim release, scientific acceptance, or capability promotion was added. |
 | TASK-0121 | MCP real-run qualification blocker propagation | assistant | completed | MCP-real-run-qualification-propagation | mcp-integration, router, vasp, gaussian, result-qualification, evidence-boundary | no real compute; local fixture/MCP smoke only | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, OSS_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0165`; the router now propagates rejected, blocked, failed, or unknown real-run qualification results instead of returning outer `ok` just because the target tool call succeeded. This is not full MCP final completion: no persistent artifact store, final input approval, real VASP/Gaussian run, evidence packet construction, claim release, scientific acceptance, or capability promotion was added. |
+| TASK-0122 | MCP real-run parse input and exception blockers | assistant | completed | MCP-real-run-parse-blockers | mcp-integration, router, gaussian, vasp, parser-boundary, evidence-boundary | no real compute; local fixture/MCP smoke only | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, OSS_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0166`; the router now blocks missing parser inputs before delegation and converts delegated target-tool exceptions into structured `BLOCK` responses instead of crashing or reporting parser success. This is not full MCP final completion: no persistent artifact store, final input approval, real VASP/Gaussian run, evidence packet construction, claim release, scientific acceptance, or capability promotion was added. |
 | TASK-C2-001 | Implement ResearchQuestion intake gate | assistant | completed | C2 | research-decision, campaign, workflow-planning | no | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, EXTERNAL_DEPENDENCY_REGISTRY | Completed in `INIT-0068`; campaign now exposes `ResearchQuestionModel` and `build_research_question_from_mission`, with fixture coverage for adsorption, diffusion, thermochemistry, defect stability, ML screening, and ambiguity blocking before any executable TaskGraph or final domain input. |
 | TASK-LIT-001 | Add fixture-level source route and quality gate | assistant | completed | C2 | literature, source-governance, evidence-boundary | no live provider | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER | Completed in `INIT-0069`; lit now exposes `SourceRoutePackage`, `SourceQualityGate`, `build_source_route_package`, and `evaluate_source_quality_gate` so background-only sources are rejected as parameter evidence before C2 context packaging. |
 | TASK-C2-002 | Implement ResearchContextPackage source/tool evidence gate | assistant | completed | C2 | research-decision, literature, legacy-reuse, tool-audit | no live provider by default; live metadata smoke only when task authorizes it | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER | Completed in `INIT-0070`; campaign now exposes `SourceNeedSet`, `ResearchContextPackageModel`, `infer_source_needs_for_research_question`, and `build_research_context_package`, separating background/method/parameter evidence and blocking method/parameter gaps before candidate workflows. |
@@ -5734,6 +5735,47 @@ Verification:
 - `B:\Chem_Compute\.venv-main\Scripts\python.exe -m compileall tools\mcp`
 - `powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools\mcp\install_local_codex_mcp.ps1 -RepoRoot D:\SYSTEM\Desktop\chem_compute_codex_workspace -UpdateConfig -ConfigProfile router`
 - Installed runtime direct-call smoke for rejected VASP qualification.
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\verify_repo_contracts.py`
+- `git diff --check`
+
+Risk gate:
+
+- Stop if the repair requires SSH, SLURM, remote mutation, real VASP/Gaussian execution, final input approval, persistent artifact/ref stores, evidence packet construction, claim release, or scientific success promotion.
+
+### TASK-0122 MCP real-run parse input and exception blockers
+
+- `AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/03_CODEX_EXECUTION_PROTOCOL.md`
+- `docs/12_VALIDATION_AND_GATE_CONTRACT.md`
+- `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+- `tools/mcp/README.md`
+- `C:\Users\yangz\.codex\attachments\3ebe305e-6412-4ce0-b26a-b3ae416ef231\goal-objective.md`
+- `D:\SYSTEM\Desktop\ChemCompute_MCP_GitHub_References\ChemCompute_MCP_Optimization_Analysis.md`
+
+Readiness note:
+
+- Task type: `L1_repair` for a focused MCP router repair after `TASK-0121`.
+- Dependency gate: pass for reusing existing parser routes and router lifecycle responses; fail for real compute, artifact/evidence stores, final input approval, claim release, or capability promotion.
+- Closure gate: improves the real-run parse lifecycle by replacing handler crashes and missing-input ambiguity with structured `BLOCK` responses.
+- Mock/dry-run debt gate: local fixture and installed-router smoke only; this does not replace authorized remote artifact collection, full parser quality gates, or evidence packet construction.
+- Allowed action mode: `repair_allowed`.
+
+Completion standard:
+
+- Gaussian parse without `path` or `log_text` returns `BLOCK` with a parse-input gap instead of raising an exception.
+- VASP parse without `path` returns `BLOCK` with a parse-input gap.
+- Delegated parser exceptions return structured `BLOCK` with target exception details and non-promotion flags.
+- Installed Codex MCP runtime is synchronized and proves the same blocker behavior.
+
+Verification:
+
+- RED/GREEN focused router lifecycle parse test.
+- Direct source smoke for Gaussian missing input, VASP missing input, and VASP missing file exception.
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m ruff check tools\mcp\chem_mcp_server.py packages\chem_compute_core\tests\test_project_mcp_router.py`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m compileall tools\mcp`
+- `powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools\mcp\install_local_codex_mcp.ps1 -RepoRoot D:\SYSTEM\Desktop\chem_compute_codex_workspace -UpdateConfig -ConfigProfile router`
+- Installed runtime direct-call smoke for parse blockers.
 - `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\verify_repo_contracts.py`
 - `git diff --check`
 

@@ -1448,3 +1448,11 @@ Promotion is stricter than task completion.
 - dependency_gate_result: pass for reusing existing MCP router and VASP result qualification output; fail for real compute, persistent artifact/ref stores, final input approval, evidence packet construction, claim release, scientific acceptance, or capability promotion.
 - closure_gate_result: `capability.mcp.real_run_lifecycle_facade` now propagates rejected, blocked, failed, or unknown qualification outcomes as non-passing outer lifecycle states instead of treating target tool-call success as result acceptance.
 - downstream_usability: usable for operator-facing MCP lifecycle inspection and no-real-compute blocker propagation; not accepted scientific evidence, not publication readiness, not claim release, not final input approval, not real-run completion proof, and not capability promotion.
+
+### TASK-0122 MCP real-run parse input and exception blockers snapshot
+
+- completed_at: `2026-07-09`
+- evidence_base: `TASK_REGISTRY.md`, real-compute runbook skills, existing router lifecycle facade, existing Gaussian/VASP parser tools, RED focused parse test, direct source smoke, installed-runtime smoke, Ruff, MCP compileall, installer sync, repo contracts, and diff check.
+- dependency_gate_result: pass for reusing existing MCP router and parser routes; fail for real compute, persistent artifact/ref stores, final input approval, evidence packet construction, claim release, scientific acceptance, parser-quality promotion, or capability promotion.
+- closure_gate_result: `capability.mcp.real_run_lifecycle_facade` now blocks missing parse inputs before delegation and converts delegated parser exceptions into structured non-passing lifecycle states instead of crashing.
+- downstream_usability: usable for operator-facing MCP lifecycle inspection and no-real-compute parser blocker propagation; not parser quality proof, not accepted scientific evidence, not publication readiness, not claim release, not final input approval, not real-run completion proof, and not capability promotion.

@@ -1618,3 +1618,14 @@
 - Scope boundary: no persistent artifact store, no final input approval, no unauthorized remote read/write, no SSH/SLURM/VASP/Gaussian execution in tests, no evidence packet construction, no claim release, no scientific acceptance, and no capability promotion.
 - Validation: RED focused test proved the router returned outer `ok` for a rejected VASP qualification result; the repaired direct smoke and installed-runtime smoke returned `BLOCK` with propagated qualification blockers. Ruff, MCP compileall, installer sync, repository contracts, and diff check are recorded in TEST_EVIDENCE.
 - Process delta: slow point: the full lifecycle pytest selector intermittently hung after the focused RED run, requiring targeted process cleanup; repeated work: installed-router smoke still uses inline Python; reusable automation: add a checked-in installed MCP smoke helper for real-run lifecycle calls; proposed rule/script change: keep as the next separate process-enabler so this repair stays limited; apply now: no.
+
+## TASK-0122 MCP real-run parse input and exception blockers
+
+- Status: completed after RED/fix validation, focused lifecycle validation, installer sync, and installed router smoke
+- Operator: assistant
+- Readiness note: after qualification propagation, the next lifecycle risk was parse robustness: missing parser inputs could raise handler exceptions, and target parser exceptions were not converted into structured lifecycle blockers.
+- Summary: the `chem-compute` router now blocks Gaussian parse requests that lack both a path and inline log text, blocks VASP parse requests that lack a path, and converts delegated parser exceptions into structured `BLOCK` responses with non-promotion fields intact.
+- Selected reuse path: reused the existing Chem Compute router and parser tools. No new parser dependency, external code copy, legacy import, runner, artifact store, or approval system was added.
+- Scope boundary: no persistent artifact store, no final input approval, no unauthorized remote read/write, no SSH/SLURM/VASP/Gaussian execution in tests, no evidence packet construction, no claim release, no scientific acceptance, and no capability promotion.
+- Validation: RED focused test proved Gaussian parse without input raised `KeyError`; after implementation, focused lifecycle pytest passed and direct/installed smokes returned `BLOCK` for Gaussian missing input, VASP missing input, and VASP missing-file parser exception. Ruff, MCP compileall, installer sync, repository contracts, and diff check are recorded in TEST_EVIDENCE.
+- Process delta: slow point: direct installed-runtime smokes still require inline Python; repeated work: real-run lifecycle batches repeatedly need the same direct-import smoke harness; reusable automation: create a small installed-MCP smoke helper after the current repair series; proposed rule/script change: defer to a dedicated process-enabler so this patch remains lifecycle-focused; apply now: no.

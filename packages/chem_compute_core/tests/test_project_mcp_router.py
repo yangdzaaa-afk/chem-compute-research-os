@@ -954,6 +954,36 @@ def test_compute_router_lifecycle_facades_route_without_promotion(tmp_path: Path
     assert gaussian_unknown_parser["gap"]["gap_type"] == "mcp_acceptance_gap"
     assert gaussian_unknown_parser["can_promote_to_success"] is False
 
+    gaussian_missing_parse_input = mcp_server.chem_compute_real_run_parse(
+        {"engine": "gaussian"}
+    )
+    assert gaussian_missing_parse_input["status"] == "BLOCK"
+    assert "parse_required_input_missing" in gaussian_missing_parse_input["blockers"]
+    assert set(gaussian_missing_parse_input["missing_input_options"]) == {"path", "log_text"}
+    assert gaussian_missing_parse_input["gap"]["gap_type"] == "mcp_acceptance_gap"
+    assert gaussian_missing_parse_input["parser_success_is_scientific_success"] is False
+    assert gaussian_missing_parse_input["can_promote_to_success"] is False
+
+    vasp_missing_parse_input = mcp_server.chem_compute_real_run_parse(
+        {"engine": "vasp", "parser": "vasprun"}
+    )
+    assert vasp_missing_parse_input["status"] == "BLOCK"
+    assert "parse_required_input_missing" in vasp_missing_parse_input["blockers"]
+    assert vasp_missing_parse_input["missing_input_options"] == ["path"]
+    assert vasp_missing_parse_input["gap"]["gap_type"] == "mcp_acceptance_gap"
+    assert vasp_missing_parse_input["parser_success_is_scientific_success"] is False
+    assert vasp_missing_parse_input["can_promote_to_success"] is False
+
+    vasp_missing_parse_file = mcp_server.chem_compute_real_run_parse(
+        {"engine": "vasp", "parser": "vasprun", "path": str(tmp_path / "missing.xml")}
+    )
+    assert vasp_missing_parse_file["status"] == "BLOCK"
+    assert vasp_missing_parse_file["target_call_status"] == "error"
+    assert vasp_missing_parse_file["target_result_status"] == "BLOCK"
+    assert "target_tool_exception" in vasp_missing_parse_file["result"]["blockers"]
+    assert vasp_missing_parse_file["parser_success_is_scientific_success"] is False
+    assert vasp_missing_parse_file["can_promote_to_success"] is False
+
     qualify = mcp_server.chem_compute_real_run_qualify(
         {
             "engine": "vasp",
