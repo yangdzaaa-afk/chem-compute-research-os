@@ -220,6 +220,7 @@ Capability maturity and downstream usability are tracked in `docs/execution/CAPA
 | TASK-0113 | MCP side-effect authorization hardening batch | assistant | completed | MCP-side-effect-authorization | mcp-integration, vasp, gaussian, authorization, remote-mutation, local-file-write, evidence-boundary | no real compute; local fixture/MCP smoke only | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, OSS_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0157`; VASP restart/POTCAR writes and Gaussian remote checkpoint/rehome side-effect helpers now block without authorization before local write, remote write, or scheduler rehome execution paths. This is not full MCP final completion: no persistent artifact store, final input approval, SSH/SLURM real submit, real VASP/Gaussian run, evidence packet construction, claim release, scientific acceptance, or capability promotion was added. |
 | TASK-0114 | MCP real-run planning and parameter-reason gates | assistant | completed | MCP-real-run-planning-parameter-gates | mcp-integration, router, vasp, gaussian, parameter-reasons, neb, evidence-boundary | no real compute; local fixture/MCP smoke only | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, OSS_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0158`; the router now lists the required real-compute sequence for VASP/Gaussian without executing side effects, VASP/Gaussian now block missing critical parameter reasons, and VASP NEB endpoint mismatches block before submit-style use. This is not full MCP final completion: no persistent artifact store, final input approval, SSH/SLURM real submit, real VASP/Gaussian run, evidence packet construction, claim release, scientific acceptance, or capability promotion was added. |
 | TASK-0115 | MCP real-run lifecycle facade batch | assistant | completed | MCP-real-run-lifecycle-facade | mcp-integration, router, remote-status, remote-preview, collect-parse-qualify, evidence-boundary | no real compute; local fixture/MCP smoke only | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, OSS_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0159`; the router now exposes unified VASP/Gaussian lifecycle facade tools for status, bounded preview, collect, parse, and qualify routing while preserving target tool authorization behavior and explicit non-promotion boundaries. This is not full MCP final completion: no persistent artifact store, final input approval, unauthorized SSH/SLURM real submit, real engine run, evidence packet construction, claim release, scientific acceptance, or capability promotion was added. |
+| TASK-0116 | MCP real-run record/cancel facade batch | assistant | completed | MCP-real-run-record-cancel-facade | mcp-integration, router, authorization-record, cancel-gate, evidence-boundary | no real compute; local fixture/MCP smoke only | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, OSS_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0160`; the router now exposes execution-record and cancel facades that plan by default, delegate to existing authorization/remote tools only when explicitly executed, block unsupported cancel engines, and keep record/cancel success separate from scientific success. This is not full MCP final completion: no persistent artifact store, final input approval, unauthorized SSH/SLURM real cancel, real engine run, evidence packet construction, claim release, scientific acceptance, or capability promotion was added. |
 | TASK-C2-001 | Implement ResearchQuestion intake gate | assistant | completed | C2 | research-decision, campaign, workflow-planning | no | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, EXTERNAL_DEPENDENCY_REGISTRY | Completed in `INIT-0068`; campaign now exposes `ResearchQuestionModel` and `build_research_question_from_mission`, with fixture coverage for adsorption, diffusion, thermochemistry, defect stability, ML screening, and ambiguity blocking before any executable TaskGraph or final domain input. |
 | TASK-LIT-001 | Add fixture-level source route and quality gate | assistant | completed | C2 | literature, source-governance, evidence-boundary | no live provider | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER | Completed in `INIT-0069`; lit now exposes `SourceRoutePackage`, `SourceQualityGate`, `build_source_route_package`, and `evaluate_source_quality_gate` so background-only sources are rejected as parameter evidence before C2 context packaging. |
 | TASK-C2-002 | Implement ResearchContextPackage source/tool evidence gate | assistant | completed | C2 | research-decision, literature, legacy-reuse, tool-audit | no live provider by default; live metadata smoke only when task authorizes it | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER | Completed in `INIT-0070`; campaign now exposes `SourceNeedSet`, `ResearchContextPackageModel`, `infer_source_needs_for_research_question`, and `build_research_context_package`, separating background/method/parameter evidence and blocking method/parameter gaps before candidate workflows. |
@@ -5204,6 +5205,62 @@ Verification:
 Risk gate:
 
 - Stop if the batch performs unauthorized SSH/SLURM/VASP/Gaussian execution, transfers real artifacts in tests, creates a second runner/provider abstraction, adds heavy scientific dependencies, approves final inputs, creates persistent artifact/authorization stores, exposes POTCAR content, weakens existing submit/transfer authorization gates, releases claims, imports legacy packages, copies external code, or promotes capability/final success.
+
+### TASK-0116 MCP real-run record/cancel facade batch
+
+- `AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/03_CODEX_EXECUTION_PROTOCOL.md`
+- `docs/14_REAL_COMPUTE_AUTHORIZATION.md`
+- `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+- `docs/execution/CAPABILITY_REGISTRY.md`
+- `tools/mcp/README.md`
+- `tools/mcp/chem_mcp_server.py`
+- `tools/mcp/servers/authorization.py`
+- `tools/mcp/servers/remote_cluster.py`
+- `tools/mcp/servers/gaussian.py`
+- `packages/chem_compute_core/AGENTS.md`
+- `packages/chem_compute_core/tests/test_project_mcp_router.py`
+
+Implementation Evidence Check:
+
+- capability_id: `capability.mcp.real_run_record_cancel_facade`
+- repo_task_id: `TASK-0116`
+- evidence_base: `ChemCompute_MCP_Optimization_Analysis.md` recommends completing the unified lifecycle facade with `record_real_run` and `cancel_real_run`, mapping record to authorization execution records and cancel to authorization-gated scheduler cancellation.
+- target_files_allowed: `tools/mcp/chem_mcp_server.py`, `tools/mcp/README.md`
+- test_files_allowed: `packages/chem_compute_core/tests/test_project_mcp_router.py`
+- ledger_files_allowed: `docs/execution/TASK_REGISTRY.md`, `TASK_LOG.md`, `PR_LEDGER.md`, `TEST_EVIDENCE.md`, `CAPABILITY_REGISTRY.md`, `OSS_REUSE_LEDGER.md`, `RISK_REGISTER.md`
+- dependency_change_allowed: false
+- capability_promotion_allowed: false
+
+Task readiness note:
+
+- task_execution_status: `completed_task`
+- dependency_gate: pass for adding router-level record/cancel facade tools that delegate to existing authorization and remote-cluster MCP domain tools; fail for new runner/provider abstractions, real remote cancellation in tests, persistent artifact/evidence stores, final input approval, and scientific claim release.
+- closure_gate: before = lifecycle facade covers status/preview/collect/parse/qualify but record/cancel remain outside the operator-facing router path; after = router exposes execution-record and cancel planning/delegation with explicit execute flags, authorization boundaries, unsupported-engine blockers, and non-promotion boundaries.
+- mock_debt_gate: tests use local temporary authorization records and no-authorization cancel blockers only; this remains developer-tool integration evidence, not real compute or real scheduler cancellation validation.
+- mainline_eligibility: eligible because it closes two remaining lifecycle steps from the MCP optimization analysis and reduces misuse risk around records and scheduler cancellation.
+- allowed_action_mode: `implementation_allowed`
+- capability_promotion_target: no promotion; add MCP record/cancel facade evidence only.
+
+Completion standard:
+
+- Router exposes an execution-record facade that plans by default, delegates to `authorization_record_execution` only when `execute=true`, writes only a local execution record in tests, and never promotes records to scientific evidence.
+- Router exposes a cancel facade that plans by default, delegates only to existing authorization-gated cancel tools when `execute=true`, blocks unsupported engines such as VASP when no registered cancel tool exists, and does not run real scheduler cancellation in tests.
+- Record/cancel responses preserve explicit non-promotion boundaries and distinguish local record writes from remote scheduler mutation.
+- No real SSH/SLURM/VASP/Gaussian command is executed by tests; no persistent artifact store, final input approval, evidence packet construction, claim release, scientific acceptance, or capability promotion is added.
+
+Verification:
+
+- Focused tests for execution-record planning/writing and cancel planning/blocking boundaries.
+- Touched-file Ruff for router and tests.
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m compileall tools\mcp`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\verify_repo_contracts.py`
+- MCP installer sync and installed router smoke for the new record/cancel facade tools.
+
+Risk gate:
+
+- Stop if the batch performs unauthorized SSH/SLURM/VASP/Gaussian cancellation, creates a second runner/provider abstraction, adds heavy scientific dependencies, approves final inputs, creates persistent artifact/authorization stores beyond existing execution-record helper behavior, weakens existing authorization gates, releases claims, imports legacy packages, copies external code, or promotes capability/final success.
 
 ### TASK-0057 Adopt production-first execution defaults
 

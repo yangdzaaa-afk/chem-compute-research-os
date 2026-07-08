@@ -742,6 +742,39 @@ Promotion is stricter than task completion.
   - remove the router lifecycle facade tools, README note, focused router tests, and `TASK-0115` ledger rows
 - last_verified: `2026-07-08`
 
+### capability.mcp.real_run_record_cancel_facade
+
+- title: MCP real-run record and cancel facade
+- owner_package: `tools/mcp`
+- capability_type: real_run_record_cancel_facade_mcp
+- status: `integration_validated`
+- promotion_level: `candidate`
+- validation_level: `integration`
+- closure_level: `MCP_lifecycle_record_cancel_candidate`
+- provides: developer-tool lifecycle entrypoints that route execution records and cancellation through existing MCP domain tools while requiring explicit execution for local record writes or remote scheduler cancellation.
+- requires: `chem-compute` router, existing `chem-authorization` execution-record tool, existing Gaussian remote cancel helper, installed-router smoke after MCP source changes, and valid authorization only when delegated cancel tools perform scheduler mutation.
+- consumes: engine name, authorization ticket path, run id, command, status, summaries, artifact ids, append-registry flag, scheduler/job id, and optional authorization ticket payload/path for cancellation.
+- downstream_consumers: future real-compute runbook skills, future compute run registry binding, future authorized lifecycle orchestration, and future evidence packaging.
+- contracts: `chem_compute_real_run_record`, `chem_compute_real_run_cancel`
+- fixtures: focused router tests in `packages/chem_compute_core/tests/test_project_mcp_router.py`; installed MCP protocol `tools/list` and planned record/cancel call smoke.
+- evidence_refs: task row `TASK-0116`, `TEST-0535`, `TEST-0536`, `INIT-0160`
+- mock_dependencies:
+  - local temporary authorization ticket file for execution-record write
+- dry_run_dependencies:
+  - planned record/cancel calls and no-authorization cancel blocker only
+- real_dependencies:
+  - authorized remote scheduler cancellation, durable compute run registry policy, artifact/provenance/evidence persistence, result qualification on real outputs, claim release review, and accepted scientific validation remain missing
+- known_limitations:
+  - record writes are execution records only; they are not scientific evidence packets or publication-ready claims
+  - Gaussian cancellation is delegated to the existing authorization-gated helper; tests do not perform real scheduler cancellation
+  - VASP cancellation currently blocks because no registered VASP-specific cancel helper exists in the routed surface
+- promotion_policy:
+  - usable as developer-tool lifecycle routing evidence and operator runbook support only
+  - blocked from internal or production promotion until authorized real remote cancel smoke, durable run registry binding, evidence packet construction, and accepted scientific validation exist
+- rollback_policy:
+  - remove the router record/cancel facade tools, README note, focused router tests, and `TASK-0116` ledger rows
+- last_verified: `2026-07-09`
+
 ### capability.campaign.vasp_preview_bridge
 
 - title: ResearchDecisionPackage object-bound VASP preview bridge

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 import sys
 from pathlib import Path
 
@@ -606,6 +607,8 @@ def test_compute_router_real_run_plan_lists_required_vasp_sequence() -> None:
         assert "chem_compute_real_run_collect" in names
         assert "chem_compute_real_run_parse" in names
         assert "chem_compute_real_run_qualify" in names
+        assert "chem_compute_real_run_record" in names
+        assert "chem_compute_real_run_cancel" in names
 
         payload = call_mcp_tool(
             process,
@@ -627,6 +630,8 @@ def test_compute_router_real_run_plan_lists_required_vasp_sequence() -> None:
         ]
         assert "submit" in step_names
         assert "result_qualification" in step_names
+        assert "execution_record" in step_names
+        assert "cancel_if_needed" in step_names
         assert payload["side_effects_executed"] is False
         assert payload["can_promote_to_success"] is False
         assert payload["publication_ready"] is False
@@ -656,6 +661,8 @@ def test_compute_router_real_run_plan_lists_required_gaussian_sequence() -> None
         ]
         assert "submit" in step_names
         assert "parse" in step_names
+        assert "execution_record" in step_names
+        assert "cancel_if_needed" in step_names
         assert payload["side_effects_executed"] is False
         assert payload["scheduler_completed_is_scientific_success"] is False
     finally:
@@ -777,6 +784,71 @@ def test_compute_router_lifecycle_facades_route_without_promotion(tmp_path: Path
     assert qualify["target_tool"]["server"] == "vasp"
     assert qualify["target_tool"]["tool"] == "vasp_acceptance_by_family"
     assert qualify["result_qualification_is_scientific_success"] is False
+
+
+def test_compute_router_record_and_cancel_facades_preserve_boundaries(
+    tmp_path: Path,
+) -> None:
+    mcp_server = load_chem_mcp_server()
+    ticket_path = tmp_path / "auth.test.yaml"
+    ticket_path.write_text("authorization_id: auth.test\n", encoding="utf-8")
+
+    record_args = {
+        "engine": "vasp",
+        "ticket_path": str(ticket_path),
+        "run_id": "run-1",
+        "command": "sbatch vasp.slurm",
+        "status": "completed",
+        "return_code": 0,
+        "artifact_ids": ["outcar.sha256:test"],
+    }
+    record_plan = mcp_server.chem_compute_real_run_record(record_args)
+    assert record_plan["status"] == "planned"
+    assert record_plan["target_tool"]["server"] == "authorization"
+    assert record_plan["target_tool"]["tool"] == "authorization_record_execution"
+    assert record_plan["side_effects_executed"] is False
+    assert record_plan["record_execution_required"] is True
+    assert record_plan["can_promote_to_success"] is False
+
+    record = mcp_server.chem_compute_real_run_record(record_args | {"execute": True})
+    assert record["status"] == "ok"
+    assert record["side_effects_executed"] is True
+    assert record["record_side_effect_executed"] is True
+    assert record["remote_or_scheduler_side_effects_executed"] is False
+    assert record["record_is_claim_evidence"] is False
+    assert record["can_promote_to_success"] is False
+    record_path = Path(record["result"]["record_path"])
+    assert record_path.exists()
+    lines = record_path.read_text(encoding="utf-8").splitlines()
+    assert json.loads(lines[-1])["run_id"] == "run-1"
+
+    cancel_plan = mcp_server.chem_compute_real_run_cancel(
+        {"engine": "gaussian", "job_id": "12345", "execute": False}
+    )
+    assert cancel_plan["status"] == "planned"
+    assert cancel_plan["target_tool"]["server"] == "remote-cluster"
+    assert cancel_plan["target_tool"]["tool"] == "remote_cancel_own_gaussian_job"
+    assert cancel_plan["authorization_required"] is True
+    assert cancel_plan["side_effects_executed"] is False
+
+    vasp_cancel = mcp_server.chem_compute_real_run_cancel(
+        {"engine": "vasp", "job_id": "12345", "execute": True}
+    )
+    assert vasp_cancel["status"] == "BLOCK"
+    assert "no_registered_cancel_tool_for_engine" in vasp_cancel["blockers"]
+    assert vasp_cancel["side_effects_executed"] is False
+
+    gaussian_cancel_without_ticket = mcp_server.chem_compute_real_run_cancel(
+        {"engine": "gaussian", "job_id": "12345", "execute": True}
+    )
+    assert gaussian_cancel_without_ticket["status"] == "BLOCK"
+    assert gaussian_cancel_without_ticket["side_effects_executed"] is False
+    assert gaussian_cancel_without_ticket["remote_scheduler_mutation_executed"] is False
+    assert (
+        "authorization_ticket_required"
+        in gaussian_cancel_without_ticket["result"]["blockers"]
+    )
+    assert gaussian_cancel_without_ticket["can_promote_to_success"] is False
 
 
 def test_compute_router_recommends_engine_settings_with_search_plan(

@@ -505,6 +505,51 @@ def compute_router_tools() -> list[ToolSpec]:
             handler=chem_compute_real_run_qualify,
         ),
         ToolSpec(
+            name="chem_compute_real_run_record",
+            description=(
+                "Plan or append a real-run execution record through the authorization MCP "
+                "without promoting the record to scientific evidence."
+            ),
+            input_schema=object_schema(
+                {
+                    "engine": {"type": "string"},
+                    "ticket_path": {"type": "string"},
+                    "run_id": {"type": "string"},
+                    "command": {"type": "string"},
+                    "status": {"type": "string"},
+                    "return_code": {"type": "integer"},
+                    "stdout_summary": {"type": "string"},
+                    "stderr_summary": {"type": "string"},
+                    "artifact_ids": {"type": "array", "items": {"type": "string"}},
+                    "append_registry": {"type": "boolean"},
+                    "execute": {"type": "boolean"},
+                },
+                required=["engine"],
+            ),
+            handler=chem_compute_real_run_record,
+        ),
+        ToolSpec(
+            name="chem_compute_real_run_cancel",
+            description=(
+                "Plan or delegate an authorization-gated real-run cancellation through existing "
+                "remote MCP tools without bypassing scheduler authorization."
+            ),
+            input_schema=object_schema(
+                {
+                    "engine": {"type": "string"},
+                    "target": {"type": "string"},
+                    "scheduler": {"type": "string"},
+                    "job_id": {"type": "string"},
+                    "authorization_ticket": {"type": "string"},
+                    "authorization_ticket_path": {"type": "string"},
+                    "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 7200},
+                    "execute": {"type": "boolean"},
+                },
+                required=["engine"],
+            ),
+            handler=chem_compute_real_run_cancel,
+        ),
+        ToolSpec(
             name="chem_compute_campaign_validate_ledger",
             description="Validate an engine-neutral campaign task ledger and classify ready/blocked tasks.",
             input_schema=object_schema({"ledger": {"type": "object"}}, required=["ledger"]),
@@ -893,6 +938,14 @@ def chem_compute_real_run_plan(arguments: JsonDict) -> JsonDict:
                 "purpose": "record command/job/artifact outcome after execution",
                 "side_effect": "record_only",
             },
+            {
+                "step": "cancel_if_needed",
+                "server": "chem-compute",
+                "tool": "chem_compute_real_run_cancel",
+                "requires_ticket": True,
+                "purpose": "stop an authorized job only when operator requests cancellation",
+                "side_effect": "remote_scheduler_write_when_authorized",
+            },
         ]
     elif engine == "gaussian":
         steps = [
@@ -966,6 +1019,14 @@ def chem_compute_real_run_plan(arguments: JsonDict) -> JsonDict:
                 "tool": "authorization_record_execution",
                 "purpose": "record command/job/artifact outcome after execution",
                 "side_effect": "record_only",
+            },
+            {
+                "step": "cancel_if_needed",
+                "server": "remote-cluster",
+                "tool": "remote_cancel_own_gaussian_job",
+                "requires_ticket": True,
+                "purpose": "stop an authorized job only when operator requests cancellation",
+                "side_effect": "remote_scheduler_write_when_authorized",
             },
         ]
     else:
@@ -1436,6 +1497,156 @@ def chem_compute_real_run_qualify(arguments: JsonDict) -> JsonDict:
         target_tool=target_tool,
         delegated=delegated,
         extra={"claim_release_performed": False},
+    )
+
+
+def chem_compute_real_run_record(arguments: JsonDict) -> JsonDict:
+    engine = normalize_engine_name(arguments.get("engine"))
+    if engine not in {"vasp", "gaussian"}:
+        return lifecycle_planned_response(
+            engine=engine,
+            action="record",
+            target_tool={},
+            status="BLOCK",
+            extra={"blockers": ["unsupported_engine"], "supported_engines": ["vasp", "gaussian"]},
+        )
+    target_args = {
+        key: arguments[key]
+        for key in [
+            "ticket_path",
+            "run_id",
+            "command",
+            "status",
+            "return_code",
+            "stdout_summary",
+            "stderr_summary",
+            "artifact_ids",
+            "append_registry",
+        ]
+        if key in arguments and arguments[key] is not None
+    }
+    missing = [
+        key
+        for key in ["ticket_path", "run_id", "command", "status"]
+        if not optional_string(target_args.get(key))
+    ]
+    target_tool = lifecycle_target_tool(
+        "authorization", "authorization_record_execution", target_args
+    )
+    if missing:
+        return lifecycle_planned_response(
+            engine=engine,
+            action="record",
+            target_tool=target_tool,
+            status="BLOCK",
+            extra={"blockers": ["record_required_fields_missing"], "missing_fields": missing},
+        )
+    if arguments.get("execute") is not True:
+        return lifecycle_planned_response(
+            engine=engine,
+            action="record",
+            target_tool=target_tool,
+            extra={
+                "record_execution_required": True,
+                "append_registry_requested": bool(target_args.get("append_registry")),
+            },
+        )
+    delegated = lifecycle_delegate_tool(
+        server="authorization",
+        tool="authorization_record_execution",
+        arguments=target_args,
+    )
+    result = delegated.get("result") if isinstance(delegated.get("result"), dict) else {}
+    record_written = delegated.get("call_status") == "ok" and result.get("status") == "ok"
+    return {
+        "status": "ok" if record_written else "BLOCK",
+        "schema_version": "chem_compute_real_run_record.v1",
+        "engine": engine,
+        "action": "record",
+        "target_tool": target_tool,
+        "result": delegated.get("result"),
+        "target_call_status": delegated.get("call_status"),
+        "target_result_status": result.get("status"),
+        "side_effects_executed": record_written,
+        "mutating_side_effects_executed": record_written,
+        "record_side_effect_executed": record_written,
+        "remote_or_scheduler_side_effects_executed": False,
+        "record_is_claim_evidence": False,
+        "claim_release_performed": False,
+        **lifecycle_boundary_fields(),
+    }
+
+
+def chem_compute_real_run_cancel(arguments: JsonDict) -> JsonDict:
+    engine = normalize_engine_name(arguments.get("engine"))
+    job_id = optional_string(arguments.get("job_id"))
+    if engine != "gaussian":
+        blocker = "no_registered_cancel_tool_for_engine" if engine == "vasp" else "unsupported_engine"
+        return lifecycle_planned_response(
+            engine=engine,
+            action="cancel",
+            target_tool={},
+            status="BLOCK",
+            extra={
+                "blockers": [blocker],
+                "supported_cancel_engines": ["gaussian"],
+                "manual_scheduler_cancel_requires_direct_authorized_tool": engine == "vasp",
+            },
+        )
+    target_args = {
+        key: arguments[key]
+        for key in [
+            "target",
+            "scheduler",
+            "job_id",
+            "authorization_ticket",
+            "authorization_ticket_path",
+            "timeout_seconds",
+        ]
+        if key in arguments and arguments[key] is not None
+    }
+    target_tool = lifecycle_target_tool(
+        "remote-cluster", "remote_cancel_own_gaussian_job", target_args
+    )
+    if not job_id:
+        return lifecycle_planned_response(
+            engine=engine,
+            action="cancel",
+            target_tool=target_tool,
+            status="BLOCK",
+            extra={"blockers": ["cancel_job_id_required"]},
+        )
+    if arguments.get("execute") is not True:
+        return lifecycle_planned_response(
+            engine=engine,
+            action="cancel",
+            target_tool=target_tool,
+            extra={
+                "cancel_execution_required": True,
+                "authorization_required": True,
+                "remote_scheduler_mutation_planned": True,
+            },
+        )
+    delegated = lifecycle_delegate_tool(
+        server="remote-cluster",
+        tool="remote_cancel_own_gaussian_job",
+        arguments=target_args,
+    )
+    result = delegated.get("result") if isinstance(delegated.get("result"), dict) else {}
+    cancelled = delegated.get("call_status") == "ok" and result.get("status") == "cancelled"
+    return lifecycle_result_response(
+        engine=engine,
+        action="cancel",
+        target_tool=target_tool,
+        delegated=delegated,
+        extra={
+            "status": "cancelled" if cancelled else "BLOCK",
+            "side_effects_executed": cancelled,
+            "mutating_side_effects_executed": cancelled,
+            "remote_scheduler_mutation_executed": cancelled,
+            "authorization_preserved": True,
+            "claim_release_performed": False,
+        },
     )
 
 
