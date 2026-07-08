@@ -505,6 +505,8 @@ def compute_router_tools() -> list[ToolSpec]:
                     "local_dir": {"type": "string"},
                     "artifact_names": {"type": "array", "items": {"type": "string"}},
                     "dry_run": {"type": "boolean"},
+                    "authorization_ticket": {"type": "string"},
+                    "authorization_ticket_path": {"type": "string"},
                     "execute": {"type": "boolean"},
                 },
                 required=["engine", "remote_workdir", "local_dir"],
@@ -1632,12 +1634,11 @@ def chem_compute_real_run_preview(arguments: JsonDict) -> JsonDict:
 
 def chem_compute_real_run_collect(arguments: JsonDict) -> JsonDict:
     engine = normalize_engine_name(arguments.get("engine"))
-    if engine != "vasp":
-        missing_tool = (
-            "remote_collect_gaussian_outputs"
-            if engine == "gaussian"
-            else "engine_collect_tool"
-        )
+    if engine == "vasp":
+        tool = "remote_collect_vasp_artifacts"
+    elif engine == "gaussian":
+        tool = "remote_collect_gaussian_outputs"
+    else:
         return lifecycle_planned_response(
             engine=engine,
             action="collect",
@@ -1645,11 +1646,11 @@ def chem_compute_real_run_collect(arguments: JsonDict) -> JsonDict:
             status="BLOCK",
             extra={
                 "blockers": ["no_registered_collect_tool_for_engine"],
-                "supported_collect_engines": ["vasp"],
+                "supported_collect_engines": ["vasp", "gaussian"],
                 "gap": lifecycle_mcp_acceptance_gap(
                     engine=engine,
                     lifecycle_stage="collected",
-                    missing_tool_or_gate=missing_tool,
+                    missing_tool_or_gate="engine_collect_tool",
                     required_behavior=(
                         "Collect engine outputs through an authorization-aware MCP tool "
                         "that returns artifact names, hashes, and a transfer manifest."
@@ -1661,16 +1662,21 @@ def chem_compute_real_run_collect(arguments: JsonDict) -> JsonDict:
                 ),
             },
         )
+    backend = str(arguments.get("backend") or "remote").lower()
     target_args = {
-        "backend": arguments.get("backend") or "remote",
+        "backend": backend,
         "target": arguments.get("target"),
         "remote_workdir": arguments.get("remote_workdir"),
         "local_dir": arguments.get("local_dir"),
         "artifact_names": arguments.get("artifact_names") or [],
-        "dry_run": arguments.get("dry_run", True),
     }
+    if engine == "vasp":
+        target_args["dry_run"] = arguments.get("dry_run", True)
+    for optional_key in ["recursive", "timeout_seconds"]:
+        if optional_key in arguments and arguments[optional_key] is not None:
+            target_args[optional_key] = arguments[optional_key]
     target_tool = lifecycle_target_tool(
-        "remote-transfer", "remote_collect_vasp_artifacts", target_args
+        "remote-transfer", tool, target_args
     )
     if arguments.get("execute") is False:
         return lifecycle_planned_response(
@@ -1679,9 +1685,31 @@ def chem_compute_real_run_collect(arguments: JsonDict) -> JsonDict:
             target_tool=target_tool,
             extra={"transfer_execution_required": True},
         )
+    if engine == "gaussian" and arguments.get("execute") is not True:
+        return lifecycle_planned_response(
+            engine=engine,
+            action="collect",
+            target_tool=target_tool,
+            extra={"transfer_execution_required": True},
+        )
+    if backend != "local" and arguments.get("execute") is True:
+        authorization = validate_remote_authorization(arguments, action=f"{engine}_collect_outputs")
+        if authorization.get("status") != "authorized":
+            return lifecycle_planned_response(
+                engine=engine,
+                action="collect",
+                target_tool=target_tool,
+                status="BLOCK",
+                extra={
+                    "blockers": ["authorization_ticket_required"],
+                    "authorization": authorization,
+                    "transfer_execution_required": True,
+                    "remote_artifact_transfer_executed": False,
+                },
+            )
     delegated = lifecycle_delegate_tool(
         server="remote-transfer",
-        tool="remote_collect_vasp_artifacts",
+        tool=tool,
         arguments=target_args,
     )
     return lifecycle_result_response(
@@ -1689,7 +1717,10 @@ def chem_compute_real_run_collect(arguments: JsonDict) -> JsonDict:
         action="collect",
         target_tool=target_tool,
         delegated=delegated,
-        extra={"artifact_promotion_performed": False},
+        extra={
+            "artifact_promotion_performed": False,
+            "remote_artifact_transfer_executed": backend != "local" and arguments.get("execute") is True,
+        },
     )
 
 

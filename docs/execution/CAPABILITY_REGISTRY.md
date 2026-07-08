@@ -717,22 +717,22 @@ Promotion is stricter than task completion.
 - promotion_level: `candidate`
 - validation_level: `integration`
 - closure_level: `MCP_lifecycle_facade_candidate`
-- provides: developer-tool lifecycle entrypoints that route VASP/Gaussian status, bounded preview, collect, parse, and qualify actions through existing MCP domain tools while preserving target authorization behavior and explicit non-promotion boundaries.
-- requires: `chem-compute` router, existing `chem-remote-cluster`, `chem-remote-transfer`, `chem-vasp`, and `chem-gaussian` MCP tools, installed-router smoke after MCP source changes, and operator-supplied authorization only when delegated target tools require side effects.
+- provides: developer-tool lifecycle entrypoints that route VASP/Gaussian status, bounded preview, collect, parse, and qualify actions through existing MCP domain tools while preserving target authorization behavior and explicit non-promotion boundaries. Gaussian collect now routes to the existing remote-transfer collector, and router-level remote collect execution blocks without an authorization ticket.
+- requires: `chem-compute` router, existing `chem-remote-cluster`, `chem-remote-transfer`, `chem-vasp`, and `chem-gaussian` MCP tools, installed-router smoke after MCP source changes, and operator-supplied authorization when the router facade performs remote artifact transfer.
 - consumes: engine name, job IDs, workdir/path arguments, collect destinations, parser selectors, task-family qualification arguments, and optional `execute=false` planning mode.
 - downstream_consumers: future real-compute runbook skills, future authorized lifecycle orchestration, future compute run registry binding, and future result evidence packaging.
 - contracts: `chem_compute_real_run_status`, `chem_compute_real_run_preview`, `chem_compute_real_run_collect`, `chem_compute_real_run_parse`, `chem_compute_real_run_qualify`
 - fixtures: focused router tests in `packages/chem_compute_core/tests/test_project_mcp_router.py`; installed direct-call smoke; installed MCP protocol `tools/list` and `tools/call` smoke.
-- evidence_refs: task row `TASK-0115`, `TEST-0533`, `TEST-0534`, `INIT-0159`
+- evidence_refs: task rows `TASK-0115`, `TASK-0118`, `TEST-0533`, `TEST-0534`, `TEST-0539`, `TEST-0540`, `INIT-0159`, `INIT-0162`
 - mock_dependencies:
   - monkeypatched router calls for combined status routing and local temporary parser/collect fixtures
 - dry_run_dependencies:
   - direct installed runtime calls, MCP protocol cold-start calls, and dry-run collect calls only
 - real_dependencies:
-  - authorized remote status/preview/collect execution, persistent compute run registry binding, artifact/provenance/evidence persistence, final input approval, result qualification on real outputs, and accepted scientific validation remain missing
+  - authorized remote status/preview/collect execution smoke, persistent compute run registry binding, artifact/provenance/evidence persistence, final input approval, result qualification on real outputs, and accepted scientific validation remain missing
 - known_limitations:
   - lifecycle facade tools route or plan calls; they do not own runner execution, authorization, remote transport, parsing science, or result acceptance
-  - Gaussian collect currently blocks because no registered Gaussian collector exists in the routed surface
+  - Gaussian collect routing is local-fixture validated only; authorized real remote collection has not been smoke-tested
   - preview output is bounded read-only inspection and is not scientific evidence
   - parser or qualification success is still not publication-ready scientific success
 - promotion_policy:

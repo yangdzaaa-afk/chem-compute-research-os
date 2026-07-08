@@ -867,6 +867,20 @@ def test_compute_router_lifecycle_facades_route_without_promotion(tmp_path: Path
     assert collect["result"]["status"] == "dry_run"
     assert collect["can_promote_to_success"] is False
 
+    vasp_remote_without_auth = mcp_server.chem_compute_real_run_collect(
+        {
+            "engine": "vasp",
+            "remote_workdir": "/scratch/vasp/run-1",
+            "local_dir": str(tmp_path / "vasp_remote"),
+            "dry_run": False,
+            "execute": True,
+        }
+    )
+    assert vasp_remote_without_auth["status"] == "BLOCK"
+    assert "authorization_ticket_required" in vasp_remote_without_auth["blockers"]
+    assert vasp_remote_without_auth["remote_artifact_transfer_executed"] is False
+    assert vasp_remote_without_auth["can_promote_to_success"] is False
+
     parse = mcp_server.chem_compute_real_run_parse(
         {
             "engine": "gaussian",
@@ -898,12 +912,48 @@ def test_compute_router_lifecycle_facades_route_without_promotion(tmp_path: Path
             "local_dir": str(tmp_path / "gaussian_collected"),
         }
     )
-    assert gaussian_collect["status"] == "BLOCK"
-    assert "no_registered_collect_tool_for_engine" in gaussian_collect["blockers"]
-    assert gaussian_collect["gap"]["gap_type"] == "mcp_acceptance_gap"
-    assert gaussian_collect["gap"]["engine"] == "gaussian"
-    assert gaussian_collect["gap"]["lifecycle_stage"] == "collected"
+    assert gaussian_collect["status"] == "planned"
+    assert gaussian_collect["target_tool"]["server"] == "remote-transfer"
+    assert gaussian_collect["target_tool"]["tool"] == "remote_collect_gaussian_outputs"
     assert gaussian_collect["side_effects_executed"] is False
+
+    gaussian_source = tmp_path / "gaussian_source"
+    gaussian_source.mkdir()
+    (gaussian_source / "job.log").write_text(
+        "SCF Done: E(RB3LYP) = -40.0 A.U.\nNormal termination\n",
+        encoding="utf-8",
+    )
+    (gaussian_source / "job.chk").write_bytes(b"checkpoint")
+    gaussian_collected = tmp_path / "gaussian_collected_local"
+    gaussian_local_collect = mcp_server.chem_compute_real_run_collect(
+        {
+            "engine": "gaussian",
+            "backend": "local",
+            "remote_workdir": str(gaussian_source),
+            "local_dir": str(gaussian_collected),
+            "execute": True,
+        }
+    )
+    assert gaussian_local_collect["status"] == "ok"
+    assert gaussian_local_collect["target_tool"]["tool"] == "remote_collect_gaussian_outputs"
+    assert gaussian_local_collect["result"]["status"] == "ok"
+    assert Path(gaussian_local_collect["result"]["manifest_path"]).exists()
+    assert gaussian_local_collect["remote_artifact_transfer_executed"] is False
+    assert gaussian_local_collect["artifact_promotion_performed"] is False
+    assert gaussian_local_collect["can_promote_to_success"] is False
+
+    gaussian_remote_without_auth = mcp_server.chem_compute_real_run_collect(
+        {
+            "engine": "gaussian",
+            "remote_workdir": "/scratch/gaussian/run-1",
+            "local_dir": str(tmp_path / "gaussian_remote"),
+            "execute": True,
+        }
+    )
+    assert gaussian_remote_without_auth["status"] == "BLOCK"
+    assert "authorization_ticket_required" in gaussian_remote_without_auth["blockers"]
+    assert gaussian_remote_without_auth["remote_artifact_transfer_executed"] is False
+    assert gaussian_remote_without_auth["can_promote_to_success"] is False
 
 
 def test_compute_router_record_and_cancel_facades_preserve_boundaries(
