@@ -9407,34 +9407,42 @@ def collect_named_or_glob_artifacts(
     if backend == "local":
         source = Path(source_dir).resolve()
         artifacts = []
-        for pattern in artifact_names:
-            globber = source.rglob if recursive else source.glob
-            matches = (
-                list(globber(pattern))
-                if any(ch in pattern for ch in "*?[]")
-                else [source / pattern]
-            )
-            for src in matches:
-                relative_source = (
-                    src.relative_to(source).as_posix()
-                    if src.exists()
-                    else str(Path(pattern).as_posix())
+        blockers = []
+        if not source.exists() or not source.is_dir():
+            blockers.append("source_dir_missing")
+        else:
+            for pattern in artifact_names:
+                globber = source.rglob if recursive else source.glob
+                matches = (
+                    list(globber(pattern))
+                    if any(ch in pattern for ch in "*?[]")
+                    else [source / pattern]
                 )
-                dst = local_dir / relative_source if recursive else local_dir / src.name
-                if src.exists() and src.is_file():
-                    dst.parent.mkdir(parents=True, exist_ok=True)
-                    shutil.copy2(src, dst)
-                artifacts.append(
-                    {
-                        "name": src.name,
-                        "role": gaussian_artifact_role(src.name),
-                        "source": str(src),
-                        "relative_source": relative_source,
-                        "path": str(dst),
-                        "exists": dst.exists(),
-                        "sha256": file_sha256(dst) if dst.exists() and dst.is_file() else None,
-                    }
-                )
+                for src in matches:
+                    relative_source = (
+                        src.relative_to(source).as_posix()
+                        if src.exists()
+                        else str(Path(pattern).as_posix())
+                    )
+                    dst = local_dir / relative_source if recursive else local_dir / src.name
+                    if src.exists() and src.is_file():
+                        dst.parent.mkdir(parents=True, exist_ok=True)
+                        shutil.copy2(src, dst)
+                    artifacts.append(
+                        {
+                            "name": src.name,
+                            "role": gaussian_artifact_role(src.name),
+                            "source": str(src),
+                            "relative_source": relative_source,
+                            "path": str(dst),
+                            "exists": dst.exists(),
+                            "sha256": file_sha256(dst)
+                            if dst.exists() and dst.is_file()
+                            else None,
+                        }
+                    )
+        if not any(bool(artifact.get("exists")) for artifact in artifacts):
+            blockers.append("missing_outputs")
         manifest = {
             "backend": backend,
             "source_dir": str(source),
@@ -9445,8 +9453,13 @@ def collect_named_or_glob_artifacts(
         manifest_path = local_dir / manifest_name
         write_text_lf(manifest_path, json.dumps(manifest, indent=2))
         return gaussian_remote_boundary(
-            {**manifest, "manifest_path": str(manifest_path), "output_refs": [str(manifest_path)]},
-            status="ok",
+            {
+                **manifest,
+                "blockers": blockers,
+                "manifest_path": str(manifest_path),
+                "output_refs": [str(manifest_path)],
+            },
+            status="BLOCK" if blockers else "ok",
             side_effect_level="P2_local_file_write",
         )
     resolve_result = resolve_remote_shell_path(

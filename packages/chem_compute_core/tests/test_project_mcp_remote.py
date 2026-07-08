@@ -927,6 +927,25 @@ def test_remote_collect_gaussian_outputs_expands_default_remote_globs(
     assert "for p in '*.log'" not in list_commands[0]
 
 
+def test_remote_collect_gaussian_outputs_blocks_missing_local_source(tmp_path: Path) -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    import chem_mcp_server
+
+    payload = chem_mcp_server.remote_collect_gaussian_outputs(
+        {
+            "backend": "local",
+            "remote_workdir": str(tmp_path / "does_not_exist"),
+            "local_dir": str(tmp_path / "collected"),
+        }
+    )
+
+    assert payload["status"] == "BLOCK"
+    assert "source_dir_missing" in payload["blockers"]
+    assert payload["artifacts"] == []
+    assert Path(payload["manifest_path"]).exists()
+    assert payload["can_promote_to_success"] is False
+
+
 def test_remote_transfer_get_can_create_local_parent_directory(
     monkeypatch: Any, tmp_path: Path
 ) -> None:

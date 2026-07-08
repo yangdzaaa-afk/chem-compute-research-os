@@ -1456,3 +1456,11 @@ Promotion is stricter than task completion.
 - dependency_gate_result: pass for reusing existing MCP router and parser routes; fail for real compute, persistent artifact/ref stores, final input approval, evidence packet construction, claim release, scientific acceptance, parser-quality promotion, or capability promotion.
 - closure_gate_result: `capability.mcp.real_run_lifecycle_facade` now blocks missing parse inputs before delegation and converts delegated parser exceptions into structured non-passing lifecycle states instead of crashing.
 - downstream_usability: usable for operator-facing MCP lifecycle inspection and no-real-compute parser blocker propagation; not parser quality proof, not accepted scientific evidence, not publication readiness, not claim release, not final input approval, not real-run completion proof, and not capability promotion.
+
+### TASK-0123 MCP real-run collect missing-output blockers snapshot
+
+- completed_at: `2026-07-09`
+- evidence_base: `TASK_REGISTRY.md`, real-compute runbook skills, existing router lifecycle facade, existing Gaussian collector, RED focused collect tests, installed-runtime smoke, Ruff, MCP compileall, installer sync, repo contracts, and diff check.
+- dependency_gate_result: pass for reusing the existing Gaussian collector and router lifecycle response propagation; fail for real compute, persistent artifact/ref stores, final input approval, authorized remote transfer proof, evidence packet construction, claim release, scientific acceptance, or capability promotion.
+- closure_gate_result: `capability.mcp.real_run_lifecycle_facade` and the Gaussian collect tool now block missing local source directories and zero-collected-output cases instead of reporting collect success with an empty manifest.
+- downstream_usability: usable for operator-facing MCP lifecycle inspection and no-real-compute collect blocker propagation; not authorized remote transfer proof, not artifact-store ingestion, not parser proof, not accepted scientific evidence, not publication readiness, not claim release, not final input approval, not real-run completion proof, and not capability promotion.

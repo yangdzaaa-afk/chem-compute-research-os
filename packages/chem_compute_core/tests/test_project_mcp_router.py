@@ -1055,6 +1055,23 @@ def test_compute_router_lifecycle_facades_route_without_promotion(tmp_path: Path
     assert gaussian_local_collect["artifact_promotion_performed"] is False
     assert gaussian_local_collect["can_promote_to_success"] is False
 
+    gaussian_missing_local_collect = mcp_server.chem_compute_real_run_collect(
+        {
+            "engine": "gaussian",
+            "backend": "local",
+            "remote_workdir": str(tmp_path / "missing_gaussian_source"),
+            "local_dir": str(tmp_path / "gaussian_missing_collect"),
+            "execute": True,
+        }
+    )
+    assert gaussian_missing_local_collect["status"] == "BLOCK"
+    assert gaussian_missing_local_collect["target_call_status"] == "ok"
+    assert gaussian_missing_local_collect["target_result_status"] == "BLOCK"
+    assert "source_dir_missing" in gaussian_missing_local_collect["result"]["blockers"]
+    assert gaussian_missing_local_collect["remote_artifact_transfer_executed"] is False
+    assert gaussian_missing_local_collect["artifact_promotion_performed"] is False
+    assert gaussian_missing_local_collect["can_promote_to_success"] is False
+
     gaussian_remote_without_auth = mcp_server.chem_compute_real_run_collect(
         {
             "engine": "gaussian",
