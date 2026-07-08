@@ -14,6 +14,19 @@ from _mcp_test_helpers import (
 )
 
 
+def vasp_submit_input_bundle_refs(ref: str) -> dict[str, str]:
+    return {
+        "input_bundle_ref": f"input-bundle:{ref}",
+        "input_bundle_manifest_ref": f"input-bundle-manifest:{ref}",
+        "input_bundle_gate_ref": f"input-bundle-gate:{ref}",
+        "input_bundle_gate_status": "PASS",
+        "final_input_materialization_preflight_ref": f"vasp-final-input-preflight:{ref}",
+        "materialization_authorization_preview_ref": (
+            f"vasp-materialization-authorization-preview:{ref}"
+        ),
+    }
+
+
 def test_vasp_mcp_parses_oszicar(tmp_path: Path) -> None:
     oszicar = tmp_path / "OSZICAR"
     oszicar.write_text(
@@ -918,6 +931,7 @@ def test_submit_canonical_vasp_task_requires_authorization_ticket(tmp_path: Path
                 "method_decision_ref": "method-decision:ads-static",
                 "modeling_decision_ref": "modeling-decision:ads-static",
                 "parameter_decision_set_ref": "parameter-decision-set:ads-static",
+                **vasp_submit_input_bundle_refs("ads-static"),
                 "authorized_nodes": ["cn7", "cn9"],
                 "fixture_sinfo_stdout": "cn7|idle|52|0/0/52/52|\ncn9|alloc|64|64/0/0/64|\n",
             },
@@ -1054,6 +1068,7 @@ def test_submit_canonical_vasp_task_accepts_complete_c2_decision_refs(
                 "lineage_ref": "structure-lineage:test-ads-static",
                 "task_family_structure_gate_ref": "structure-gate:test-ads-static",
                 "task_family_structure_gate_status": "PASS",
+                **vasp_submit_input_bundle_refs("ads-static"),
                 "authorized_nodes": ["cn7"],
                 "fixture_sinfo_stdout": "cn7|idle|52|0/0/52/52|\n",
                 "fixture_sbatch_stdout": "Submitted batch job 40810\n",
@@ -1066,7 +1081,67 @@ def test_submit_canonical_vasp_task_accepts_complete_c2_decision_refs(
         assert payload["preflight"]["decision_source"]["parameter_decision_set_ref"] == (
             "parameter-decision-set:ads-static"
         )
+        assert payload["preflight"]["input_bundle"]["status"] == "PASS"
+        assert payload["preflight"]["input_bundle"]["input_bundle_ref"] == (
+            "input-bundle:ads-static"
+        )
         assert payload["job_id"] == "40810"
+    finally:
+        process.kill()
+
+
+def test_submit_canonical_vasp_task_blocks_missing_input_bundle_gate(
+    tmp_path: Path,
+) -> None:
+    parent = tmp_path / "campaign" / "ads_relax"
+    static = tmp_path / "campaign" / "ads_static"
+    write_completed_vasp_task(parent, task_family="relax", logical_task_id="ads_relax")
+    write_completed_vasp_task(
+        static,
+        task_family="static",
+        logical_task_id="ads_static",
+        parent_workdir=parent,
+    )
+    process = start_mcp_server("vasp")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "submit_canonical_vasp_task",
+            {
+                "backend": "local",
+                "workdir": str(static),
+                "campaign_root": str(static.parent),
+                "logical_task_id": "ads_static",
+                "task_family": "static",
+                "parent_workdir": str(parent),
+                "authorization_ticket": "TEST-VASP-SUBMIT",
+                "research_decision_package_ref": "research-decision-package:ads-static",
+                "method_decision_ref": "method-decision:ads-static",
+                "modeling_decision_ref": "modeling-decision:ads-static",
+                "parameter_decision_set_ref": "parameter-decision-set:ads-static",
+                "structure_package_ref": "structure-package:test-ads-static",
+                "source_artifact_ref": "source-artifact:test-ads-static",
+                "canonical_object_ref": "canonical-structure:test-ads-static",
+                "conversion_receipt_ref": "conversion-receipt:test-ads-static",
+                "lineage_ref": "structure-lineage:test-ads-static",
+                "task_family_structure_gate_ref": "structure-gate:test-ads-static",
+                "task_family_structure_gate_status": "PASS",
+                "authorized_nodes": ["cn7"],
+                "fixture_sinfo_stdout": "cn7|idle|52|0/0/52/52|\n",
+                "fixture_sbatch_stdout": "Submitted batch job 40812\n",
+            },
+        )
+
+        assert payload["status"] == "BLOCK"
+        assert "preflight_failed" in payload["blockers"]
+        assert "input_bundle_gate_missing" in payload["preflight"]["blockers"]
+        input_gate = payload["preflight"]["input_bundle"]
+        assert input_gate["status"] == "BLOCK"
+        assert "input_bundle_ref" in input_gate["missing_refs"]
+        assert "final_input_materialization_preflight_ref" in input_gate["missing_refs"]
+        assert input_gate["can_promote_to_success"] is False
+        assert input_gate["publication_ready"] is False
     finally:
         process.kill()
 
@@ -1109,6 +1184,7 @@ def test_submit_canonical_vasp_task_accepts_manual_reproduction_contract(
                 "lineage_ref": "structure-lineage:manual-static",
                 "task_family_structure_gate_ref": "structure-gate:manual-static",
                 "task_family_structure_gate_status": "PASS",
+                **vasp_submit_input_bundle_refs("manual-static"),
                 "authorized_nodes": ["cn7"],
                 "fixture_sinfo_stdout": "cn7|idle|52|0/0/52/52|\n",
                 "fixture_sbatch_stdout": "Submitted batch job 40811\n",
@@ -1123,6 +1199,7 @@ def test_submit_canonical_vasp_task_accepts_manual_reproduction_contract(
         assert decision_gate["manual_user_parameter_ref"] == "manual-parameter-set:vasp-static-42"
         assert decision_gate["forbid_auto_upgrade"] is True
         assert decision_gate["can_promote_to_success"] is False
+        assert payload["preflight"]["input_bundle"]["status"] == "PASS"
     finally:
         process.kill()
 
@@ -1165,6 +1242,7 @@ def test_submit_canonical_vasp_task_writes_chdir_submission_and_provenance(
                 "lineage_ref": "structure-lineage:test-ads-static",
                 "task_family_structure_gate_ref": "structure-gate:test-ads-static",
                 "task_family_structure_gate_status": "PASS",
+                **vasp_submit_input_bundle_refs("ads-static"),
                 "authorized_nodes": ["cn7", "cn9"],
                 "fixture_sinfo_stdout": "cn7|idle|52|0/0/52/52|\ncn9|mixed|64|32/0/32/64|\n",
                 "fixture_squeue_stdout": "40700|64cores|other|yangz|RUNNING|1:00|1|cn9|/tmp/other\n",
@@ -1184,6 +1262,7 @@ def test_submit_canonical_vasp_task_writes_chdir_submission_and_provenance(
         assert payload["preflight"]["structure_package"]["structure_package_ref"] == (
             "structure-package:test-ads-static"
         )
+        assert payload["preflight"]["input_bundle"]["status"] == "PASS"
         assert f"--chdir={static}" in payload["submission"]["command_preview"]
         assert "--nodelist=cn7" in payload["submission"]["command_preview"]
         script_text = script.read_text(encoding="utf-8")
@@ -1200,6 +1279,8 @@ def test_submit_canonical_vasp_task_writes_chdir_submission_and_provenance(
         assert provenance_payload["node"] == "cn7"
         assert provenance_payload["job_id"] == "40799"
         assert provenance_payload["runtime"]["nodes"] == 1
+        assert provenance_payload["input_bundle"]["input_bundle_ref"] == "input-bundle:ads-static"
+        assert provenance_payload["input_bundle"]["final_input_approved"] is False
         assert provenance_payload["decision_source"]["mode"] == "research_decision_package"
         assert provenance_payload["decision_source"]["parameter_decision_set_ref"] == (
             "parameter-decision-set:ads-static"
@@ -1388,6 +1469,7 @@ def test_submit_canonical_vasp_task_has_family_preflight_and_resource_policy(
                     "lineage_ref": f"structure-lineage:{family}",
                     "task_family_structure_gate_ref": f"structure-gate:{family}",
                     "task_family_structure_gate_status": "PASS",
+                    **vasp_submit_input_bundle_refs(family),
                     "authorized_nodes": ["cn7", "cn9"],
                     "fixture_sinfo_stdout": "cn7|idle|52|0/0/52/52|\ncn9|idle|64|0/0/64/64|\n",
                 },

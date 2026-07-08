@@ -704,6 +704,12 @@ def tools() -> list[ToolSpec]:
                     "manual_user_parameter_ref": {"type": "string"},
                     "manual_reproduction_qualification_ceiling": {"type": "string"},
                     "manual_reproduction_forbid_auto_upgrade": {"type": "boolean"},
+                    "input_bundle_ref": {"type": "string"},
+                    "input_bundle_manifest_ref": {"type": "string"},
+                    "input_bundle_gate_ref": {"type": "string"},
+                    "input_bundle_gate_status": {"type": "string"},
+                    "final_input_materialization_preflight_ref": {"type": "string"},
+                    "materialization_authorization_preview_ref": {"type": "string"},
                     "authorized_nodes": {"type": "array", "items": {"type": "string"}},
                     "partition_candidates": {"type": "array", "items": {"type": "string"}},
                     "resources": {"type": "object"},
@@ -756,6 +762,12 @@ def tools() -> list[ToolSpec]:
                     "manual_user_parameter_ref": {"type": "string"},
                     "manual_reproduction_qualification_ceiling": {"type": "string"},
                     "manual_reproduction_forbid_auto_upgrade": {"type": "boolean"},
+                    "input_bundle_ref": {"type": "string"},
+                    "input_bundle_manifest_ref": {"type": "string"},
+                    "input_bundle_gate_ref": {"type": "string"},
+                    "input_bundle_gate_status": {"type": "string"},
+                    "final_input_materialization_preflight_ref": {"type": "string"},
+                    "materialization_authorization_preview_ref": {"type": "string"},
                     "authorized_nodes": {"type": "array", "items": {"type": "string"}},
                     "partition_candidates": {"type": "array", "items": {"type": "string"}},
                     "resources": {"type": "object"},
@@ -4555,6 +4567,10 @@ def build_vasp_submit_preflight(
     if structure_package["status"] != "PASS":
         blockers.append("structure_package_missing")
         categories["scientific_blocker"] = True
+    input_bundle = build_vasp_submit_input_bundle_gate(arguments)
+    if input_bundle["status"] != "PASS":
+        blockers.append("input_bundle_gate_missing")
+        categories["scientific_blocker"] = True
     decision_source = build_vasp_submit_decision_source_gate(arguments)
     if decision_source["status"] != "PASS":
         blockers.append("decision_source_missing")
@@ -4589,6 +4605,7 @@ def build_vasp_submit_preflight(
             "details": family_check.get("details", {}),
         },
         "structure_package": structure_package,
+        "input_bundle": input_bundle,
         "decision_source": decision_source,
         "canonical_directory": {
             "status": canonical["status"],
@@ -4598,6 +4615,49 @@ def build_vasp_submit_preflight(
             "findings": canonical.get("findings", []),
         },
         "can_promote_to_success": False,
+    }
+
+
+def build_vasp_submit_input_bundle_gate(arguments: JsonDict) -> JsonDict:
+    required_ref_fields = [
+        "input_bundle_ref",
+        "input_bundle_manifest_ref",
+        "input_bundle_gate_ref",
+        "final_input_materialization_preflight_ref",
+        "materialization_authorization_preview_ref",
+    ]
+    refs = {field: optional_string(arguments.get(field)) for field in required_ref_fields}
+    missing = [field for field, value in refs.items() if not value]
+    gate_status = (optional_string(arguments.get("input_bundle_gate_status")) or "").upper()
+    blockers = []
+    if missing:
+        blockers.append("input_bundle_refs_missing")
+    if gate_status not in {"PASS", "OK"}:
+        blockers.append("input_bundle_gate_not_passed")
+    return {
+        "status": "PASS" if not blockers else "BLOCK",
+        "input_bundle_ref": refs["input_bundle_ref"],
+        "input_bundle_manifest_ref": refs["input_bundle_manifest_ref"],
+        "input_bundle_gate_ref": refs["input_bundle_gate_ref"],
+        "input_bundle_gate_status": gate_status or None,
+        "final_input_materialization_preflight_ref": refs[
+            "final_input_materialization_preflight_ref"
+        ],
+        "materialization_authorization_preview_ref": refs[
+            "materialization_authorization_preview_ref"
+        ],
+        "missing_refs": missing,
+        "blockers": blockers,
+        "evidence_ceiling": "developer_tool_input_bundle_handoff_only",
+        "qualification_boundary": (
+            "VASP safe-submit requires bounded input bundle and final-input/materialization "
+            "preflight refs before scheduler submission; these refs are not final input "
+            "approval, POTCAR content approval, materialization permission, or claim evidence"
+        ),
+        "final_input_approved": False,
+        "materialization_permitted": False,
+        "can_promote_to_success": False,
+        "publication_ready": False,
     }
 
 
@@ -5102,11 +5162,13 @@ def build_vasp_submit_provenance(
 ) -> JsonDict:
     parent_workdir = optional_string(arguments.get("parent_workdir"))
     decision_source = build_vasp_submit_decision_source_gate(arguments)
+    input_bundle = build_vasp_submit_input_bundle_gate(arguments)
     return {
         "stage_id": optional_string(arguments.get("stage_id")) or family,
         "logical_task_id": logical_task_id,
         "parent_stage": "relax" if family == "static" and parent_workdir else None,
         "input_source": parent_workdir or optional_string(arguments.get("input_source")),
+        "input_bundle": input_bundle,
         "decision_source": decision_source,
         "node": node,
         "partition": partition,
