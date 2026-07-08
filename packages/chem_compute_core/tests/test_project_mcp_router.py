@@ -981,6 +981,7 @@ def test_compute_router_real_run_status_blocks_target_tool_exceptions(monkeypatc
             "job_ids": ["12345"],
             "workdirs": ["/scratch/vasp/run-1"],
             "execute": True,
+            "authorization_ticket": "auth-status-exception-smoke",
             "scheduler_arguments": {
                 "fixture_stdout": (
                     "JobId=12345 JobName=vasp-neb UserId=yangz(1000) "
@@ -998,6 +999,35 @@ def test_compute_router_real_run_status_blocks_target_tool_exceptions(monkeypatc
     assert payload["progress"]["result"]["exception_type"] == "RuntimeError"
     assert payload["scheduler_completed_is_scientific_success"] is False
     assert payload["can_promote_to_success"] is False
+
+
+def test_compute_router_real_run_status_without_ticket_does_not_delegate(monkeypatch) -> None:
+    mcp_server = load_chem_mcp_server()
+    delegated_tools = []
+    original_call_tool = mcp_server.chem_compute_call_tool
+
+    def track_status_delegation(arguments):
+        delegated_tools.append(arguments.get("tool"))
+        return original_call_tool(arguments)
+
+    monkeypatch.setattr(mcp_server, "chem_compute_call_tool", track_status_delegation)
+
+    payload = mcp_server.chem_compute_real_run_status(
+        {
+            "engine": "vasp",
+            "job_ids": ["12345"],
+            "workdirs": ["/scratch/vasp/run-1"],
+            "execute": True,
+        }
+    )
+
+    assert payload["status"] == "BLOCK"
+    assert "authorization_ticket_required" in payload["blockers"]
+    assert payload["side_effects_executed"] is False
+    assert payload["mutating_side_effects_executed"] is False
+    assert payload["remote_status_read_executed"] is False
+    assert payload["can_promote_to_success"] is False
+    assert delegated_tools == []
 
 
 def test_compute_router_real_run_collect_failed_target_does_not_mark_transfer(

@@ -462,6 +462,8 @@ def compute_router_tools() -> list[ToolSpec]:
                     "workdirs": {"type": "array", "items": {"type": "string"}},
                     "include_scheduler": {"type": "boolean"},
                     "include_progress": {"type": "boolean"},
+                    "authorization_ticket": {"type": "string"},
+                    "authorization_ticket_path": {"type": "string"},
                     "execute": {"type": "boolean"},
                     "scheduler_arguments": {"type": "object"},
                     "progress_arguments": {"type": "object"},
@@ -1639,6 +1641,73 @@ def chem_compute_real_run_submit(arguments: JsonDict) -> JsonDict:
     }
 
 
+def lifecycle_status_call_requires_remote_authorization(
+    *,
+    tool: str,
+    arguments: JsonDict,
+) -> bool:
+    if arguments.get("fixture_stdout") is not None:
+        return False
+    if str(arguments.get("backend") or "remote").lower() == "local":
+        return False
+    return tool in {
+        "remote_job_detail",
+        "remote_vasp_progress",
+        "remote_gaussian_status",
+        "remote_gaussian_progress",
+    }
+
+
+def lifecycle_status_authorization_block(
+    *,
+    engine: str,
+    arguments: JsonDict,
+    scheduler_target_tool: JsonDict,
+    progress_target_tool: JsonDict,
+) -> JsonDict | None:
+    ticket_path_value = optional_string(arguments.get("authorization_ticket_path"))
+    if ticket_path_value:
+        ticket_path = Path(ticket_path_value).expanduser()
+        if not ticket_path.exists() or not ticket_path.is_file():
+            return lifecycle_planned_response(
+                engine=engine,
+                action="status",
+                target_tool=scheduler_target_tool,
+                status="BLOCK",
+                extra={
+                    "progress_target_tool": progress_target_tool,
+                    "blockers": ["authorization_ticket_path_missing"],
+                    "authorization_ticket_path": str(ticket_path),
+                    "authorization_required": True,
+                    "status_execution_required": True,
+                    "side_effects_executed": False,
+                    "mutating_side_effects_executed": False,
+                    "remote_status_read_executed": False,
+                    "claim_release_performed": False,
+                },
+            )
+    authorization = validate_remote_authorization(arguments, action=f"{engine}_status_read")
+    if authorization.get("status") == "authorized":
+        return None
+    return lifecycle_planned_response(
+        engine=engine,
+        action="status",
+        target_tool=scheduler_target_tool,
+        status="BLOCK",
+        extra={
+            "progress_target_tool": progress_target_tool,
+            "blockers": ["authorization_ticket_required"],
+            "authorization": authorization,
+            "authorization_required": True,
+            "status_execution_required": True,
+            "side_effects_executed": False,
+            "mutating_side_effects_executed": False,
+            "remote_status_read_executed": False,
+            "claim_release_performed": False,
+        },
+    )
+
+
 def chem_compute_real_run_status(arguments: JsonDict) -> JsonDict:
     engine = normalize_engine_name(arguments.get("engine"))
     target = optional_string(arguments.get("target"))
@@ -1671,20 +1740,44 @@ def chem_compute_real_run_status(arguments: JsonDict) -> JsonDict:
             arguments.get("progress_arguments"),
             ["target", "workdirs"],
         )
+        scheduler_target_tool = lifecycle_target_tool(
+            "remote-cluster", "remote_job_detail", scheduler_args
+        )
+        progress_target_tool = lifecycle_target_tool(
+            "remote-cluster", "remote_vasp_progress", progress_args
+        )
         if not execute:
             return lifecycle_planned_response(
                 engine=engine,
                 action="status",
-                target_tool=lifecycle_target_tool(
-                    "remote-cluster", "remote_job_detail", scheduler_args
-                ),
+                target_tool=scheduler_target_tool,
                 extra={
-                    "progress_target_tool": lifecycle_target_tool(
-                        "remote-cluster", "remote_vasp_progress", progress_args
-                    ),
+                    "progress_target_tool": progress_target_tool,
                     "status_execution_required": True,
                 },
             )
+        status_remote_read_required = (
+            include_scheduler
+            and bool(job_ids)
+            and lifecycle_status_call_requires_remote_authorization(
+                tool="remote_job_detail", arguments=scheduler_args
+            )
+        ) or (
+            include_progress
+            and bool(progress_args.get("workdirs"))
+            and lifecycle_status_call_requires_remote_authorization(
+                tool="remote_vasp_progress", arguments=progress_args
+            )
+        )
+        if status_remote_read_required:
+            authorization_block = lifecycle_status_authorization_block(
+                engine=engine,
+                arguments=arguments,
+                scheduler_target_tool=scheduler_target_tool,
+                progress_target_tool=progress_target_tool,
+            )
+            if authorization_block is not None:
+                return authorization_block
         scheduler = (
             lifecycle_delegate_tool(
                 server="remote-cluster",
@@ -1718,20 +1811,44 @@ def chem_compute_real_run_status(arguments: JsonDict) -> JsonDict:
             arguments.get("progress_arguments"),
             ["target", "job_ids"],
         )
+        scheduler_target_tool = lifecycle_target_tool(
+            "remote-cluster", "remote_gaussian_status", scheduler_args
+        )
+        progress_target_tool = lifecycle_target_tool(
+            "gaussian", "remote_gaussian_progress", progress_args
+        )
         if not execute:
             return lifecycle_planned_response(
                 engine=engine,
                 action="status",
-                target_tool=lifecycle_target_tool(
-                    "remote-cluster", "remote_gaussian_status", scheduler_args
-                ),
+                target_tool=scheduler_target_tool,
                 extra={
-                    "progress_target_tool": lifecycle_target_tool(
-                        "gaussian", "remote_gaussian_progress", progress_args
-                    ),
+                    "progress_target_tool": progress_target_tool,
                     "status_execution_required": True,
                 },
             )
+        status_remote_read_required = (
+            include_scheduler
+            and bool(job_ids or scheduler_args.get("fixture_stdout"))
+            and lifecycle_status_call_requires_remote_authorization(
+                tool="remote_gaussian_status", arguments=scheduler_args
+            )
+        ) or (
+            include_progress
+            and bool(progress_args.get("job_ids"))
+            and lifecycle_status_call_requires_remote_authorization(
+                tool="remote_gaussian_progress", arguments=progress_args
+            )
+        )
+        if status_remote_read_required:
+            authorization_block = lifecycle_status_authorization_block(
+                engine=engine,
+                arguments=arguments,
+                scheduler_target_tool=scheduler_target_tool,
+                progress_target_tool=progress_target_tool,
+            )
+            if authorization_block is not None:
+                return authorization_block
         scheduler = (
             lifecycle_delegate_tool(
                 server="remote-cluster",
