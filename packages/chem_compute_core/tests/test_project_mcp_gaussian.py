@@ -20,12 +20,84 @@ def gaussian_submit_chain_refs(ref: str = "fixture") -> dict[str, str]:
     }
 
 
+def gaussian_decision_refs(ref: str = "fixture") -> dict[str, str]:
+    return {
+        "research_decision_package_ref": f"research-decision-package:{ref}",
+        "method_decision_ref": f"method-decision:{ref}",
+        "modeling_decision_ref": f"modeling-decision:{ref}",
+        "parameter_decision_set_ref": f"parameter-decision-set:{ref}",
+    }
+
+
 def import_gaussian_server():
     root = Path(__file__).resolve().parents[3]
     mcp_path = str(root / "tools" / "mcp")
     if mcp_path not in sys.path:
         sys.path.insert(0, mcp_path)
     return __import__("tools.mcp.servers.gaussian", fromlist=["gaussian"])
+
+
+def test_gaussian_parameter_reason_coverage_blocks_missing_method_reason() -> None:
+    gaussian = import_gaussian_server()
+
+    payload = gaussian.gaussian_parameter_reason_coverage(
+        {
+            "route": "#p wb97xd/def2tzvp opt freq",
+            "link0": {"nprocshared": 52, "mem": "120GB", "chk": "job.chk"},
+            "charge": 0,
+            "multiplicity": 1,
+            "task_family": "opt_freq",
+            "parameter_reasons": {
+                "basis": "Basis set follows the method decision for this molecule family.",
+                "job_type": "Optimization plus frequency checks minimum character.",
+                "charge": "Neutral molecule from the supplied source contract.",
+                "multiplicity": "Closed-shell singlet from charge/spin readiness.",
+            },
+            "decision_refs": gaussian_decision_refs("opt-freq"),
+        }
+    )
+
+    assert payload["gate_status"] == "BLOCK"
+    assert "gaussian_critical_parameter_reasons_missing" in payload["blockers"]
+    assert "method" in payload["missing_parameters"]
+    assert payload["can_promote_to_success"] is False
+    assert payload["publication_ready"] is False
+
+
+def test_gaussian_parameter_reason_coverage_accepts_decision_backed_reasons() -> None:
+    gaussian = import_gaussian_server()
+
+    payload = gaussian.gaussian_parameter_reason_coverage(
+        {
+            "route": "#p wb97xd/def2tzvp opt freq scf=tight",
+            "link0": {"nprocshared": 52, "mem": "120GB", "chk": "job.chk"},
+            "charge": 0,
+            "multiplicity": 1,
+            "task_family": "opt_freq",
+            "parameter_reasons": {
+                "method": "Functional selected by the method decision.",
+                "basis": "Basis set selected by the parameter decision set.",
+                "job_type": "Opt+freq required for stationary-point qualification.",
+                "charge": "Neutral charge follows the molecule source record.",
+                "multiplicity": "Singlet state follows charge/spin readiness.",
+                "nprocshared": "Core count follows the authorized cluster profile.",
+                "mem": "Memory follows the queue resource plan.",
+                "chk": "Checkpoint is required for restart and fchk conversion.",
+                "opt_settings": "Default opt settings are accepted for this reproduction.",
+                "freq": "Frequency calculation checks the optimized minimum.",
+                "scf_settings": "Tight SCF was selected for stable frequencies.",
+            },
+            "decision_refs": gaussian_decision_refs("opt-freq"),
+        }
+    )
+
+    assert payload["gate_status"] == "PASS"
+    assert payload["blockers"] == []
+    assert payload["missing_parameters"] == []
+    assert {"method", "basis", "charge", "multiplicity"}.issubset(
+        {item["name"] for item in payload["covered_parameters"]}
+    )
+    assert payload["gaussian_normal_termination"] is None
 
 
 def test_gaussian_tools_report_modredundant_scan_and_spin_diagnostics(tmp_path: Path) -> None:

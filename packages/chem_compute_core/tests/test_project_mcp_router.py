@@ -569,6 +569,72 @@ def test_compute_router_exposes_vasp_recommend_task_settings(tmp_path: Path) -> 
         process.kill()
 
 
+def test_compute_router_real_run_plan_lists_required_vasp_sequence() -> None:
+    process = start_mcp_server("compute")
+    try:
+        initialize_mcp(process)
+        listed = mcp_request(
+            process,
+            {"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}},
+        )
+        names = {tool["name"] for tool in listed["result"]["tools"]}
+        assert "chem_compute_real_run_plan" in names
+
+        payload = call_mcp_tool(
+            process,
+            "chem_compute_real_run_plan",
+            {"engine": "vasp", "task_family": "neb"},
+            2,
+        )
+
+        assert payload["status"] == "ok"
+        assert payload["engine"] == "vasp"
+        assert payload["task_family"] == "neb"
+        step_names = [step["step"] for step in payload["steps"]]
+        assert step_names[:5] == [
+            "decision_source",
+            "structure_package",
+            "input_bundle",
+            "parameter_reasons",
+            "authorization",
+        ]
+        assert "submit" in step_names
+        assert "result_qualification" in step_names
+        assert payload["side_effects_executed"] is False
+        assert payload["can_promote_to_success"] is False
+        assert payload["publication_ready"] is False
+    finally:
+        process.kill()
+
+
+def test_compute_router_real_run_plan_lists_required_gaussian_sequence() -> None:
+    process = start_mcp_server("compute")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "chem_compute_real_run_plan",
+            {"engine": "gaussian", "task_family": "opt_freq"},
+            1,
+        )
+
+        assert payload["status"] == "ok"
+        assert payload["engine"] == "gaussian"
+        step_names = [step["step"] for step in payload["steps"]]
+        assert step_names[:4] == [
+            "molecule_readiness",
+            "route_and_parameter_reasons",
+            "authorization",
+            "remote_environment",
+        ]
+        assert "submit" in step_names
+        assert "parse" in step_names
+        assert payload["side_effects_executed"] is False
+        assert payload["scheduler_completed_is_scientific_success"] is False
+    finally:
+        process.kill()
+
+
 def test_compute_router_recommends_engine_settings_with_search_plan(
     tmp_path: Path,
 ) -> None:

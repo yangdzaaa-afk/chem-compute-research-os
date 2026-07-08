@@ -55,6 +55,108 @@ def vasp_input_bundle_summary(ref: str = "fixture") -> dict[str, object]:
     }
 
 
+def write_neb_poscar(path: Path, symbols: list[str], counts: list[int]) -> None:
+    coordinates = []
+    atom_count = sum(counts)
+    for index in range(atom_count):
+        coordinates.append(f"{index * 0.1:.6f} 0.000000 0.000000")
+    path.write_text(
+        "\n".join(
+            [
+                "NEB endpoint",
+                "1.0",
+                "10 0 0",
+                "0 10 0",
+                "0 0 10",
+                " ".join(symbols),
+                " ".join(str(item) for item in counts),
+                "Cartesian",
+                *coordinates,
+                "",
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+
+def test_neb_input_gate_blocks_endpoint_atom_count_mismatch(tmp_path: Path) -> None:
+    initial = tmp_path / "POSCAR.initial"
+    final = tmp_path / "POSCAR.final"
+    write_neb_poscar(initial, ["Li", "O"], [1, 1])
+    write_neb_poscar(final, ["Li", "O"], [1, 2])
+    process = start_mcp_server("vasp")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "vasp_neb_input_consistency_gate",
+            {
+                "initial_poscar": str(initial),
+                "final_poscar": str(final),
+                "incar": {"IMAGES": 5},
+                "neb_images": 5,
+            },
+        )
+
+        assert payload["gate_status"] == "BLOCK"
+        assert "neb_endpoint_atom_count_mismatch" in payload["blockers"]
+        assert payload["can_promote_to_success"] is False
+    finally:
+        process.kill()
+
+
+def test_neb_input_gate_blocks_species_order_mismatch(tmp_path: Path) -> None:
+    initial = tmp_path / "POSCAR.initial"
+    final = tmp_path / "POSCAR.final"
+    write_neb_poscar(initial, ["Li", "O"], [1, 1])
+    write_neb_poscar(final, ["O", "Li"], [1, 1])
+    process = start_mcp_server("vasp")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "vasp_neb_input_consistency_gate",
+            {
+                "initial_poscar": str(initial),
+                "final_poscar": str(final),
+                "incar": {"IMAGES": 5},
+                "neb_images": 5,
+            },
+        )
+
+        assert payload["gate_status"] == "BLOCK"
+        assert "neb_endpoint_species_order_mismatch" in payload["blockers"]
+    finally:
+        process.kill()
+
+
+def test_neb_input_gate_warns_ibrion_3_without_iopt(tmp_path: Path) -> None:
+    initial = tmp_path / "POSCAR.initial"
+    final = tmp_path / "POSCAR.final"
+    write_neb_poscar(initial, ["Li", "O"], [1, 1])
+    write_neb_poscar(final, ["Li", "O"], [1, 1])
+    process = start_mcp_server("vasp")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "vasp_neb_input_consistency_gate",
+            {
+                "initial_poscar": str(initial),
+                "final_poscar": str(final),
+                "incar": {"IMAGES": 5, "IBRION": 3},
+                "neb_images": 5,
+            },
+        )
+
+        assert payload["gate_status"] == "PASS"
+        assert "neb_ibrion_3_without_vtst_iopt" in payload["warnings"]
+        assert "neb_missing_lclimb" in payload["warnings"]
+        assert payload["publication_ready"] is False
+    finally:
+        process.kill()
+
+
 def test_vasp_readiness_detects_generic_vasp_submit_script(tmp_path: Path) -> None:
     write_minimal_vasp_input_set(tmp_path)
     (tmp_path / "project.vasp").write_text(

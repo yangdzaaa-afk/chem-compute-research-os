@@ -46,6 +46,33 @@ STRUCTURE_PACKAGE_REQUIRED_FAMILIES = {
     "aimd",
 }
 
+VASP_CRITICAL_INCAR_PARAMS = {
+    "ENCUT",
+    "ISPIN",
+    "ISMEAR",
+    "SIGMA",
+    "EDIFF",
+    "EDIFFG",
+    "ISIF",
+    "IBRION",
+    "NSW",
+    "MAGMOM",
+    "LDAU",
+    "LDAUU",
+    "LDAUL",
+    "LDAUJ",
+}
+
+VASP_FAMILY_REASON_PARAMS = {
+    "neb": {"IMAGES", "LCLIMB", "SPRING", "IOPT", "POTIM", "LWAVE", "LCHARG"},
+    "band": {"ICHARG", "LWAVE", "LORBIT"},
+    "dos": {"NEDOS", "LORBIT", "ISMEAR", "SIGMA"},
+    "phonon": {"IBRION", "POTIM", "NFREE"},
+    "aimd": {"MDALGO", "TEBEG", "TEEND", "POTIM", "NSW", "SMASS"},
+    "soc": {"LSORBIT", "SAXIS", "MAGMOM", "GGA_COMPAT"},
+    "hybrid": {"LHFCALC", "HFSCREEN", "AEXX", "ALGO", "TIME"},
+}
+
 
 def tools() -> list[ToolSpec]:
     return [
@@ -168,6 +195,20 @@ def tools() -> list[ToolSpec]:
                 required=["workdir", "task_family"],
             ),
             handler=vasp_task_family_check,
+        ),
+        ToolSpec(
+            name="vasp_neb_input_consistency_gate",
+            description="Check NEB endpoint POSCAR consistency and key INCAR/IMAGES settings before VASP NEB submit.",
+            input_schema=object_schema(
+                {
+                    "initial_poscar": {"type": "string"},
+                    "final_poscar": {"type": "string"},
+                    "incar": {"type": "object"},
+                    "neb_images": {"type": "integer", "minimum": 1},
+                },
+                required=["initial_poscar", "final_poscar"],
+            ),
+            handler=vasp_neb_input_consistency_gate,
         ),
         ToolSpec(
             name="vasp_neb_check",
@@ -336,6 +377,22 @@ def tools() -> list[ToolSpec]:
                 required=["workdir"],
             ),
             handler=vasp_recommend_task_settings,
+        ),
+        ToolSpec(
+            name="vasp_parameter_reason_coverage",
+            description="Check whether critical VASP INCAR/task-family parameters have explicit decision-backed or manual-reproduction reasons before submit.",
+            input_schema=object_schema(
+                {
+                    "incar": {"type": "object"},
+                    "task_family": {"type": "string"},
+                    "parameter_reasons": {"type": "object"},
+                    "_reasons": {"type": "object"},
+                    "decision_refs": {"type": "object"},
+                    "manual_reproduction_contract": {"type": "object"},
+                },
+                required=["incar", "task_family"],
+            ),
+            handler=vasp_parameter_reason_coverage,
         ),
         ToolSpec(
             name="vasp_input_bundle_compile",
@@ -1477,6 +1534,194 @@ def vasp_input_bundle_compile(arguments: JsonDict) -> JsonDict:
         "potcar_order": potcar_summary,
         "input_summary": input_summary,
         "submit_handoff": submit_handoff,
+    }
+
+
+def normalize_incar_mapping(value: object) -> dict[str, str]:
+    if not isinstance(value, dict):
+        return {}
+    return {
+        str(key).strip().upper(): str(raw).strip()
+        for key, raw in value.items()
+        if str(key).strip()
+    }
+
+
+def normalize_reason_mapping(value: object) -> dict[str, str]:
+    if not isinstance(value, dict):
+        return {}
+    return {
+        str(key).strip().upper(): str(raw).strip()
+        for key, raw in value.items()
+        if str(key).strip()
+    }
+
+
+def validate_manual_reproduction_contract(value: object) -> JsonDict:
+    if not isinstance(value, dict):
+        return {"status": "BLOCK", "blockers": [], "contract": None}
+    required_fields = ["source_ref", "operator", "reason", "qualification_ceiling"]
+    contract = {field: optional_string(value.get(field)) for field in required_fields}
+    missing = [field for field, item in contract.items() if not item]
+    blockers = [f"manual_reproduction_{field}_missing" for field in missing]
+    if value.get("forbid_claim_evidence") is not True:
+        blockers.append("manual_reproduction_claim_evidence_not_forbidden")
+    return {
+        "status": "PASS" if not blockers else "BLOCK",
+        "blockers": blockers,
+        "contract": {
+            **contract,
+            "forbid_claim_evidence": bool(value.get("forbid_claim_evidence")),
+            "publication_ready": False,
+            "can_promote_to_claim_evidence": False,
+        }
+        if not blockers
+        else None,
+    }
+
+
+def parameter_reason_source_gate(decision_refs: object, manual: object) -> JsonDict:
+    refs = decision_refs if isinstance(decision_refs, dict) else {}
+    required_refs = [
+        "research_decision_package_ref",
+        "method_decision_ref",
+        "modeling_decision_ref",
+        "parameter_decision_set_ref",
+    ]
+    missing_refs = [name for name in required_refs if not optional_string(refs.get(name))]
+    if not missing_refs:
+        return {
+            "status": "PASS",
+            "mode": "research_decision_package",
+            "missing_refs": [],
+            "manual_reproduction_contract": None,
+        }
+    manual_gate = validate_manual_reproduction_contract(manual)
+    if manual_gate["status"] == "PASS":
+        return {
+            "status": "PASS",
+            "mode": "manual_reproduction",
+            "missing_refs": [],
+            "manual_reproduction_contract": manual_gate["contract"],
+        }
+    return {
+        "status": "BLOCK",
+        "mode": "missing",
+        "missing_refs": missing_refs,
+        "blockers": [
+            "parameter_reason_decision_refs_missing",
+            *manual_gate.get("blockers", []),
+        ],
+        "manual_reproduction_contract": None,
+    }
+
+
+def critical_vasp_reason_parameters(family: str, incar: dict[str, str]) -> set[str]:
+    params = set(VASP_CRITICAL_INCAR_PARAMS)
+    params.update(VASP_FAMILY_REASON_PARAMS.get(family, set()))
+    if truthy(incar.get("LDAU")):
+        params.update({"LDAUL", "LDAUU", "LDAUJ"})
+    return params
+
+
+def vasp_parameter_reason_coverage(arguments: JsonDict) -> JsonDict:
+    incar = normalize_incar_mapping(arguments.get("incar"))
+    family = normalize_task_family(str(arguments.get("task_family") or "static"))
+    reasons = normalize_reason_mapping(
+        arguments.get("parameter_reasons") or arguments.get("_reasons") or {}
+    )
+    source_gate = parameter_reason_source_gate(
+        arguments.get("decision_refs"),
+        arguments.get("manual_reproduction_contract"),
+    )
+    critical = critical_vasp_reason_parameters(family, incar)
+    missing = []
+    covered = []
+    for name in sorted(critical):
+        if name not in incar:
+            continue
+        reason = reasons.get(name)
+        if not reason:
+            missing.append(name)
+            continue
+        covered.append(
+            {
+                "name": name,
+                "value": incar[name],
+                "reason": reason,
+                "coverage_status": "covered",
+            }
+        )
+    blockers = []
+    if source_gate["status"] != "PASS":
+        blockers.append("parameter_reason_source_missing")
+    if missing:
+        blockers.append("critical_parameter_reasons_missing")
+    return {
+        "schema_version": "chem_compute_vasp_parameter_reason_coverage.v1",
+        "engine": "vasp",
+        "task_family": family,
+        "critical_parameter_names": sorted(critical),
+        "covered_parameters": covered,
+        "missing_parameters": missing,
+        "decision_source_gate": source_gate,
+        "gate_status": "PASS" if not blockers else "BLOCK",
+        "blockers": blockers,
+        "qualification_ceiling": "parameter_reason_audit_only",
+        "publication_ready": False,
+        "can_promote_to_success": False,
+    }
+
+
+def vasp_neb_input_consistency_gate(arguments: JsonDict) -> JsonDict:
+    initial = parse_vasp_audit_poscar(Path(str(arguments["initial_poscar"])).resolve())
+    final = parse_vasp_audit_poscar(Path(str(arguments["final_poscar"])).resolve())
+    incar = normalize_incar_mapping(arguments.get("incar") or {})
+    blockers = []
+    warnings = []
+    if not initial.get("parseable"):
+        blockers.append("neb_initial_endpoint_unparseable")
+    if not final.get("parseable"):
+        blockers.append("neb_final_endpoint_unparseable")
+    if initial.get("atom_count") != final.get("atom_count"):
+        blockers.append("neb_endpoint_atom_count_mismatch")
+    if initial.get("symbols") != final.get("symbols"):
+        blockers.append("neb_endpoint_species_order_mismatch")
+    if initial.get("counts") != final.get("counts"):
+        blockers.append("neb_endpoint_species_count_mismatch")
+    if (
+        "IMAGES" in incar
+        and arguments.get("neb_images") is not None
+        and str(incar["IMAGES"]) != str(arguments.get("neb_images"))
+    ):
+        blockers.append("neb_images_incar_mismatch")
+    if incar.get("ISIF") and str(incar["ISIF"]) != "2":
+        warnings.append("neb_usually_requires_fixed_cell_isif_2")
+    if "LCLIMB" not in incar:
+        warnings.append("neb_missing_lclimb")
+    if str(incar.get("IBRION")) == "3" and "IOPT" not in incar:
+        warnings.append("neb_ibrion_3_without_vtst_iopt")
+    return {
+        "schema_version": "chem_compute_vasp_neb_input_consistency_gate.v1",
+        "gate_status": "PASS" if not blockers else "BLOCK",
+        "blockers": sorted(set(blockers)),
+        "warnings": sorted(set(warnings)),
+        "initial_endpoint": {
+            "path": initial.get("path"),
+            "parseable": initial.get("parseable"),
+            "symbols": initial.get("symbols"),
+            "counts": initial.get("counts"),
+            "atom_count": initial.get("atom_count"),
+        },
+        "final_endpoint": {
+            "path": final.get("path"),
+            "parseable": final.get("parseable"),
+            "symbols": final.get("symbols"),
+            "counts": final.get("counts"),
+            "atom_count": final.get("atom_count"),
+        },
+        "publication_ready": False,
+        "can_promote_to_success": False,
     }
 
 

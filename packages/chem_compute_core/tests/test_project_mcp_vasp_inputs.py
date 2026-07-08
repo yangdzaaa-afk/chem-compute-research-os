@@ -31,6 +31,15 @@ def vasp_potcar_symbols(path: Path) -> list[str]:
     return re.findall(r"VRHFIN\s*=\s*([A-Za-z][A-Za-z]?)\s*:", text) or ["Pt", "H"]
 
 
+def parameter_decision_refs(ref: str = "fixture") -> dict[str, str]:
+    return {
+        "research_decision_package_ref": f"research-decision-package:{ref}",
+        "method_decision_ref": f"method-decision:{ref}",
+        "modeling_decision_ref": f"modeling-decision:{ref}",
+        "parameter_decision_set_ref": f"parameter-decision-set:{ref}",
+    }
+
+
 def vasp_submit_input_bundle_refs(ref: str, *, workdir: Path | None = None) -> dict[str, object]:
     file_specs = {
         "INCAR": ("control", f"sha256:{ref}-incar", 24),
@@ -160,6 +169,77 @@ def vasp_submit_structure_package_refs(ref: str, *, task_family: str = "static")
             },
         },
     }
+
+
+def test_vasp_parameter_reason_coverage_blocks_missing_encut_reason() -> None:
+    vasp = import_vasp_server()
+
+    payload = vasp.vasp_parameter_reason_coverage(
+        {
+            "task_family": "static",
+            "incar": {"ENCUT": 520, "ISMEAR": 0, "SIGMA": 0.05},
+            "parameter_reasons": {
+                "ISMEAR": "Semiconductor static calculation uses non-metal smearing.",
+                "SIGMA": "Small width keeps electronic occupation stable.",
+            },
+            "decision_refs": parameter_decision_refs("static"),
+        }
+    )
+
+    assert payload["gate_status"] == "BLOCK"
+    assert "critical_parameter_reasons_missing" in payload["blockers"]
+    assert payload["missing_parameters"] == ["ENCUT"]
+    assert payload["can_promote_to_success"] is False
+    assert payload["publication_ready"] is False
+
+
+def test_vasp_parameter_reason_coverage_accepts_decision_backed_reasons() -> None:
+    vasp = import_vasp_server()
+
+    payload = vasp.vasp_parameter_reason_coverage(
+        {
+            "task_family": "static",
+            "incar": {"ENCUT": 520, "ISMEAR": 0, "SIGMA": 0.05, "EDIFF": "1E-6"},
+            "parameter_reasons": {
+                "ENCUT": "Chosen from the parameter decision set with a convergence margin.",
+                "ISMEAR": "Static semiconductor calculation uses non-metal smearing policy.",
+                "SIGMA": "Small smearing width matches the static profile.",
+                "EDIFF": "Electronic tolerance follows the selected method profile.",
+            },
+            "decision_refs": parameter_decision_refs("static"),
+        }
+    )
+
+    assert payload["gate_status"] == "PASS"
+    assert payload["blockers"] == []
+    assert payload["missing_parameters"] == []
+    assert {item["name"] for item in payload["covered_parameters"]} == {
+        "ENCUT",
+        "EDIFF",
+        "ISMEAR",
+        "SIGMA",
+    }
+    assert payload["decision_source_gate"]["status"] == "PASS"
+
+
+def test_vasp_neb_reason_coverage_requires_images_and_climb_reasons() -> None:
+    vasp = import_vasp_server()
+
+    payload = vasp.vasp_parameter_reason_coverage(
+        {
+            "task_family": "neb",
+            "incar": {"IMAGES": 5, "LCLIMB": ".TRUE.", "SPRING": -5, "ENCUT": 520},
+            "parameter_reasons": {
+                "ENCUT": "Reuse converged endpoint cutoff.",
+                "SPRING": "Negative spring follows VTST NEB convention for this path.",
+            },
+            "decision_refs": parameter_decision_refs("neb"),
+        }
+    )
+
+    assert payload["gate_status"] == "BLOCK"
+    assert "critical_parameter_reasons_missing" in payload["blockers"]
+    assert payload["missing_parameters"] == ["IMAGES", "LCLIMB"]
 
 
 def test_vasp_mcp_parses_oszicar(tmp_path: Path) -> None:
