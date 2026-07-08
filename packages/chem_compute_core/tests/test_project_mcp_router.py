@@ -1085,6 +1085,32 @@ def test_compute_router_real_run_preview_failed_target_does_not_mark_preview(
     assert preview["can_promote_to_success"] is False
 
 
+def test_compute_router_real_run_cancel_without_ticket_does_not_delegate(
+    monkeypatch,
+) -> None:
+    mcp_server = load_chem_mcp_server()
+    delegated_tools = []
+    original_call_tool = mcp_server.chem_compute_call_tool
+
+    def track_cancel_delegation(arguments):
+        delegated_tools.append(arguments.get("tool"))
+        return original_call_tool(arguments)
+
+    monkeypatch.setattr(mcp_server, "chem_compute_call_tool", track_cancel_delegation)
+
+    cancel = mcp_server.chem_compute_real_run_cancel(
+        {"engine": "gaussian", "job_id": "12345", "execute": True}
+    )
+
+    assert cancel["status"] == "BLOCK"
+    assert "authorization_ticket_required" in cancel["blockers"]
+    assert cancel["side_effects_executed"] is False
+    assert cancel["mutating_side_effects_executed"] is False
+    assert cancel["remote_scheduler_mutation_executed"] is False
+    assert cancel["can_promote_to_success"] is False
+    assert delegated_tools == []
+
+
 def test_compute_router_lifecycle_facades_route_without_promotion(tmp_path: Path) -> None:
     mcp_server = load_chem_mcp_server()
     log_path = tmp_path / "gaussian.log"
@@ -1400,10 +1426,7 @@ def test_compute_router_record_and_cancel_facades_preserve_boundaries(
     assert gaussian_cancel_without_ticket["status"] == "BLOCK"
     assert gaussian_cancel_without_ticket["side_effects_executed"] is False
     assert gaussian_cancel_without_ticket["remote_scheduler_mutation_executed"] is False
-    assert (
-        "authorization_ticket_required"
-        in gaussian_cancel_without_ticket["result"]["blockers"]
-    )
+    assert "authorization_ticket_required" in gaussian_cancel_without_ticket["blockers"]
     assert gaussian_cancel_without_ticket["can_promote_to_success"] is False
 
     gaussian_cancel_missing_ticket_path = mcp_server.chem_compute_real_run_cancel(

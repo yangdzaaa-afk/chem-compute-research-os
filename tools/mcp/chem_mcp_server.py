@@ -2367,6 +2367,21 @@ def chem_compute_real_run_cancel(arguments: JsonDict) -> JsonDict:
             },
         )
     ticket_path_value = optional_string(target_args.get("authorization_ticket_path"))
+    if not target_args.get("authorization_ticket") and not ticket_path_value:
+        return lifecycle_planned_response(
+            engine=engine,
+            action="cancel",
+            target_tool=target_tool,
+            status="BLOCK",
+            extra={
+                "blockers": ["authorization_ticket_required"],
+                "authorization_required": True,
+                "side_effects_executed": False,
+                "mutating_side_effects_executed": False,
+                "remote_scheduler_mutation_executed": False,
+                "claim_release_performed": False,
+            },
+        )
     if ticket_path_value:
         ticket_path = Path(ticket_path_value).expanduser()
         if not ticket_path.exists() or not ticket_path.is_file():

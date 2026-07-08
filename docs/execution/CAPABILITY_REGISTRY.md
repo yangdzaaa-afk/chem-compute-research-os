@@ -755,13 +755,13 @@ Promotion is stricter than task completion.
 - promotion_level: `candidate`
 - validation_level: `integration`
 - closure_level: `MCP_lifecycle_record_cancel_candidate`
-- provides: developer-tool lifecycle entrypoints that route execution records and cancellation through existing MCP domain tools while requiring explicit execution for local record writes or remote scheduler cancellation.
-- requires: `chem-compute` router, existing `chem-authorization` execution-record tool, existing Gaussian remote cancel helper, installed-router smoke after MCP source changes, and valid authorization only when delegated cancel tools perform scheduler mutation.
+- provides: developer-tool lifecycle entrypoints that route execution records and cancellation through existing MCP domain tools while requiring explicit execution for local record writes or remote scheduler cancellation. No-ticket Gaussian cancel requests now block before delegation to the remote scheduler cancel helper.
+- requires: `chem-compute` router, existing `chem-authorization` execution-record tool, existing Gaussian remote cancel helper, installed-router smoke after MCP source changes, and valid authorization before delegated cancel tools can perform scheduler mutation.
 - consumes: engine name, authorization ticket path, run id, command, status, summaries, artifact ids, append-registry flag, scheduler/job id, and optional authorization ticket payload/path for cancellation.
 - downstream_consumers: future real-compute runbook skills, future compute run registry binding, future authorized lifecycle orchestration, and future evidence packaging.
 - contracts: `chem_compute_real_run_record`, `chem_compute_real_run_cancel`
 - fixtures: focused router tests in `packages/chem_compute_core/tests/test_project_mcp_router.py`; installed MCP protocol `tools/list` and planned record/cancel call smoke.
-- evidence_refs: task row `TASK-0116`, `TEST-0535`, `TEST-0536`, `INIT-0160`
+- evidence_refs: task rows `TASK-0116`, `TASK-0132`, `TEST-0535`, `TEST-0536`, `TEST-0561`, `TEST-0562`, `INIT-0160`, `INIT-0176`
 - mock_dependencies:
   - local temporary authorization ticket file for execution-record write
 - dry_run_dependencies:
@@ -771,6 +771,7 @@ Promotion is stricter than task completion.
 - known_limitations:
   - record writes are execution records only; they are not scientific evidence packets or publication-ready claims
   - Gaussian cancellation is delegated to the existing authorization-gated helper; tests do not perform real scheduler cancellation
+  - no-ticket Gaussian cancellation is blocked before delegation; authorized real remote cancellation smoke remains missing
   - VASP cancellation currently blocks because no registered VASP-specific cancel helper exists in the routed surface
 - promotion_policy:
   - usable as developer-tool lifecycle routing evidence and operator runbook support only
