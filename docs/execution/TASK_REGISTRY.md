@@ -225,6 +225,7 @@ Capability maturity and downstream usability are tracked in `docs/execution/CAPA
 | TASK-0118 | MCP real-run Gaussian collect and transfer authorization hardening | assistant | completed | MCP-real-run-collect-authorization | mcp-integration, router, gaussian, vasp, remote-transfer, authorization, evidence-boundary | no unauthorized real compute; local fixture/MCP smoke only | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, OSS_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0162`; the router now routes Gaussian real-run collection to the existing Gaussian output collector instead of reporting it as missing, supports local Gaussian collection smoke with hashes/manifests, and blocks VASP/Gaussian remote artifact transfer through the unified real-run collect facade unless an authorization ticket is supplied. This is not full MCP final completion: no persistent artifact store, final input approval, unauthorized remote transfer, real VASP/Gaussian run, evidence packet construction, claim release, scientific acceptance, or capability promotion was added. |
 | TASK-0119 | MCP real-run parser backend receipt hardening | assistant | completed | MCP-real-run-parser-receipts | mcp-integration, router, gaussian, vasp, parser-backend, evidence-boundary | no real compute; local fixture/MCP smoke only | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, OSS_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0163`; the router now returns a parser-backend receipt for real-run parse calls, Gaussian can explicitly route text-summary vs cclib-backed fchk parsing, and unknown Gaussian parser requests block with a standard MCP acceptance gap. This is not full MCP final completion: no persistent artifact store, final input approval, real VASP/Gaussian run, evidence packet construction, claim release, scientific acceptance, or capability promotion was added. |
 | TASK-0120 | MCP real-run status evidence completeness hardening | assistant | completed | MCP-real-run-status-evidence | mcp-integration, router, vasp, gaussian, scheduler-progress, evidence-boundary | no real compute; local fixture/MCP smoke only | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, OSS_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0164`; the router now marks real-run status evidence as complete only when scheduler evidence and engine progress evidence are both observed, returns `REVIEW` for scheduler-only status, and returns `BLOCK` when no status evidence is available. This is not full MCP final completion: no persistent artifact store, final input approval, real VASP/Gaussian run, evidence packet construction, claim release, scientific acceptance, or capability promotion was added. |
+| TASK-0121 | MCP real-run qualification blocker propagation | assistant | completed | MCP-real-run-qualification-propagation | mcp-integration, router, vasp, gaussian, result-qualification, evidence-boundary | no real compute; local fixture/MCP smoke only | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, OSS_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0165`; the router now propagates rejected, blocked, failed, or unknown real-run qualification results instead of returning outer `ok` just because the target tool call succeeded. This is not full MCP final completion: no persistent artifact store, final input approval, real VASP/Gaussian run, evidence packet construction, claim release, scientific acceptance, or capability promotion was added. |
 | TASK-C2-001 | Implement ResearchQuestion intake gate | assistant | completed | C2 | research-decision, campaign, workflow-planning | no | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, EXTERNAL_DEPENDENCY_REGISTRY | Completed in `INIT-0068`; campaign now exposes `ResearchQuestionModel` and `build_research_question_from_mission`, with fixture coverage for adsorption, diffusion, thermochemistry, defect stability, ML screening, and ambiguity blocking before any executable TaskGraph or final domain input. |
 | TASK-LIT-001 | Add fixture-level source route and quality gate | assistant | completed | C2 | literature, source-governance, evidence-boundary | no live provider | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER | Completed in `INIT-0069`; lit now exposes `SourceRoutePackage`, `SourceQualityGate`, `build_source_route_package`, and `evaluate_source_quality_gate` so background-only sources are rejected as parameter evidence before C2 context packaging. |
 | TASK-C2-002 | Implement ResearchContextPackage source/tool evidence gate | assistant | completed | C2 | research-decision, literature, legacy-reuse, tool-audit | no live provider by default; live metadata smoke only when task authorizes it | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER | Completed in `INIT-0070`; campaign now exposes `SourceNeedSet`, `ResearchContextPackageModel`, `infer_source_needs_for_research_question`, and `build_research_context_package`, separating background/method/parameter evidence and blocking method/parameter gaps before candidate workflows. |
@@ -5699,3 +5700,43 @@ Verification:
 Risk gate:
 
 - Stop if the change reintroduces D-drive language environment defaults, makes design-tree indexes product runtime dependencies, refreshes broad design docs for ordinary implementation progress, or treats developer-tool output as capability promotion or scientific evidence.
+
+### TASK-0121 MCP real-run qualification blocker propagation
+
+- `AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/03_CODEX_EXECUTION_PROTOCOL.md`
+- `docs/12_VALIDATION_AND_GATE_CONTRACT.md`
+- `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+- `tools/mcp/README.md`
+- `C:\Users\yangz\.codex\attachments\3ebe305e-6412-4ce0-b26a-b3ae416ef231\goal-objective.md`
+- `D:\SYSTEM\Desktop\ChemCompute_MCP_GitHub_References\ChemCompute_MCP_Optimization_Analysis.md`
+
+Readiness note:
+
+- Task type: `L1_repair` for a focused MCP router repair after `TASK-0120`.
+- Dependency gate: pass for reusing the existing router and VASP qualification tool; fail for real compute, final input approval, claim release, or capability promotion.
+- Closure gate: improves the real-run lifecycle facade by ensuring rejected or blocked qualification results cannot be hidden by a successful tool call wrapper.
+- Mock/dry-run debt gate: local fixture and installed-router smoke only; this does not replace authorized remote result qualification or evidence packet construction.
+- Allowed action mode: `repair_allowed`.
+
+Completion standard:
+
+- `chem_compute_real_run_qualify` propagates target qualification outcomes: rejected, blocked, failed, or unknown results must not return outer `ok`.
+- VASP fixture qualification missing required result refs returns outer `BLOCK` through the router, while keeping target-call status and target-result status visible.
+- Promotion and publication flags remain false.
+- Installed Codex MCP runtime is synchronized and proves the same blocker behavior.
+
+Verification:
+
+- RED/GREEN focused router qualification test or equivalent narrow direct smoke.
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m ruff check tools\mcp\chem_mcp_server.py packages\chem_compute_core\tests\test_project_mcp_router.py`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m compileall tools\mcp`
+- `powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools\mcp\install_local_codex_mcp.ps1 -RepoRoot D:\SYSTEM\Desktop\chem_compute_codex_workspace -UpdateConfig -ConfigProfile router`
+- Installed runtime direct-call smoke for rejected VASP qualification.
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\verify_repo_contracts.py`
+- `git diff --check`
+
+Risk gate:
+
+- Stop if the repair requires SSH, SLURM, remote mutation, real VASP/Gaussian execution, final input approval, persistent artifact/ref stores, evidence packet construction, claim release, or scientific success promotion.

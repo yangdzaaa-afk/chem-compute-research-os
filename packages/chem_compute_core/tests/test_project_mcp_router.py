@@ -11,6 +11,7 @@ from _mcp_test_helpers import (
     mcp_request,
     start_mcp_server,
     write_adsorption_vasp_input_set,
+    write_completed_vasp_task,
 )
 
 _CHEM_MCP_SERVER = None
@@ -965,6 +966,27 @@ def test_compute_router_lifecycle_facades_route_without_promotion(tmp_path: Path
     assert qualify["target_tool"]["server"] == "vasp"
     assert qualify["target_tool"]["tool"] == "vasp_acceptance_by_family"
     assert qualify["result_qualification_is_scientific_success"] is False
+
+    rejected_vasp = tmp_path / "rejected_vasp"
+    write_completed_vasp_task(
+        rejected_vasp, task_family="static", logical_task_id="static-clean"
+    )
+    rejected_qualify = mcp_server.chem_compute_real_run_qualify(
+        {
+            "engine": "vasp",
+            "workdir": str(rejected_vasp),
+            "task_family": "static",
+            "execute": True,
+        }
+    )
+    assert rejected_qualify["status"] == "BLOCK"
+    assert rejected_qualify["target_call_status"] == "ok"
+    assert rejected_qualify["target_result_status"] == "rejected"
+    assert rejected_qualify["qualification_status"] == "rejected"
+    assert "result_qualification_refs_missing" in rejected_qualify["qualification_blockers"]
+    assert rejected_qualify["result_qualification_is_scientific_success"] is False
+    assert rejected_qualify["publication_ready"] is False
+    assert rejected_qualify["can_promote_to_success"] is False
 
     gaussian_collect = mcp_server.chem_compute_real_run_collect(
         {

@@ -1207,6 +1207,56 @@ def lifecycle_result_response(
     }
 
 
+def lifecycle_qualification_response(
+    *,
+    engine: str,
+    target_tool: JsonDict,
+    delegated: JsonDict,
+    extra: JsonDict | None = None,
+) -> JsonDict:
+    response = lifecycle_result_response(
+        engine=engine,
+        action="qualify",
+        target_tool=target_tool,
+        delegated=delegated,
+        extra=extra,
+    )
+    result = response.get("result") if isinstance(response.get("result"), dict) else {}
+    result_status = result.get("status") if isinstance(result, dict) else None
+    gate = result.get("result_qualification") if isinstance(result, dict) else None
+    gate_status = gate.get("status") if isinstance(gate, dict) else None
+    blockers = result.get("blockers") if isinstance(result.get("blockers"), list) else []
+    if isinstance(gate, dict) and isinstance(gate.get("blockers"), list):
+        blockers = [*blockers, *gate["blockers"]]
+
+    status_markers = {
+        str(marker).lower()
+        for marker in [response.get("target_call_status"), result_status, gate_status]
+        if marker is not None
+    }
+    if response.get("target_call_status") != "ok" or status_markers & {
+        "rejected",
+        "block",
+        "blocked",
+        "fail",
+        "failed",
+        "error",
+    }:
+        response["status"] = "BLOCK"
+    elif status_markers & {"review", "warn", "warning"}:
+        response["status"] = "REVIEW"
+    elif not status_markers & {"accepted", "pass", "ok"}:
+        response["status"] = "REVIEW"
+        blockers = [*blockers, "qualification_status_unknown"]
+
+    response["qualification_status"] = result_status or gate_status
+    response["qualification_gate_status"] = gate_status
+    response["qualification_blockers"] = sorted({str(item) for item in blockers})
+    response["result_qualification_is_scientific_success"] = False
+    response["claim_release_performed"] = False
+    return response
+
+
 def merge_lifecycle_arguments(
     base: JsonDict, extra: object, passthrough: list[str]
 ) -> JsonDict:
@@ -1971,9 +2021,8 @@ def chem_compute_real_run_qualify(arguments: JsonDict) -> JsonDict:
             extra={"claim_release_performed": False},
         )
     delegated = lifecycle_delegate_tool(server=server, tool=tool, arguments=target_args)
-    return lifecycle_result_response(
+    return lifecycle_qualification_response(
         engine=engine,
-        action="qualify",
         target_tool=target_tool,
         delegated=delegated,
         extra={"claim_release_performed": False},
