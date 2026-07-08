@@ -27,6 +27,61 @@ def vasp_submit_input_bundle_refs(ref: str) -> dict[str, str]:
     }
 
 
+def vasp_submit_structure_package_refs(ref: str, *, task_family: str = "static") -> dict[str, object]:
+    return {
+        "structure_package_ref": f"structure-package:{ref}",
+        "source_artifact_ref": f"source-artifact:{ref}",
+        "canonical_object_ref": f"canonical-structure:{ref}",
+        "conversion_receipt_ref": f"conversion-receipt:{ref}",
+        "lineage_ref": f"structure-lineage:{ref}",
+        "task_family_structure_gate_ref": f"structure-gate:{ref}",
+        "task_family_structure_gate_status": "PASS",
+        "structure_package_summary": {
+            "structure_package_ref": f"structure-package:{ref}",
+            "source_artifact_ref": f"source-artifact:{ref}",
+            "canonical_object_ref": f"canonical-structure:{ref}",
+            "conversion_receipt_ref": f"conversion-receipt:{ref}",
+            "lineage_ref": f"structure-lineage:{ref}",
+            "task_family_structure_gate_ref": f"structure-gate:{ref}",
+            "task_family_structure_gate_status": "PASS",
+            "source_artifact": {
+                "source_artifact_ref": f"source-artifact:{ref}",
+                "content_hash": f"sha256:{ref}",
+            },
+            "canonical_object": {
+                "canonical_object_id": f"canonical-structure:{ref}",
+                "source_artifact_ref": f"source-artifact:{ref}",
+                "structure_hash": f"sha256:{ref}",
+            },
+            "conversion_receipt": {
+                "conversion_receipt_id": f"conversion-receipt:{ref}",
+                "input_ref": f"source-artifact:{ref}",
+                "output_ref": f"canonical-structure:{ref}",
+                "input_content_hash": f"sha256:{ref}",
+                "output_content_hash": f"sha256:{ref}",
+            },
+            "lineage": {
+                "lineage_ref": f"structure-lineage:{ref}",
+                "parent_refs": [f"source-artifact:{ref}"],
+                "output_ref": f"canonical-structure:{ref}",
+            },
+            "task_family_structure_gate": {
+                "gate_ref": f"structure-gate:{ref}",
+                "status": "PASS",
+                "task_family": task_family,
+            },
+            "handoff_manifest": {
+                "source_artifact": {"content_hash": f"sha256:{ref}"},
+                "canonical_object": {"structure_hash": f"sha256:{ref}"},
+                "conversion_receipt": {
+                    "input_content_hash": f"sha256:{ref}",
+                    "output_content_hash": f"sha256:{ref}",
+                },
+            },
+        },
+    }
+
+
 def test_vasp_mcp_parses_oszicar(tmp_path: Path) -> None:
     oszicar = tmp_path / "OSZICAR"
     oszicar.write_text(
@@ -980,6 +1035,62 @@ def test_submit_canonical_vasp_task_blocks_missing_structure_package_for_adsorpt
         process.kill()
 
 
+def test_submit_canonical_vasp_task_blocks_unverified_structure_package_refs(
+    tmp_path: Path,
+) -> None:
+    parent = tmp_path / "campaign" / "ads_relax"
+    static = tmp_path / "campaign" / "ads_static"
+    write_completed_vasp_task(parent, task_family="relax", logical_task_id="ads_relax")
+    write_completed_vasp_task(
+        static,
+        task_family="static",
+        logical_task_id="ads_static",
+        parent_workdir=parent,
+    )
+    process = start_mcp_server("vasp")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "submit_canonical_vasp_task",
+            {
+                "backend": "local",
+                "workdir": str(static),
+                "campaign_root": str(static.parent),
+                "logical_task_id": "ads_static",
+                "task_family": "static",
+                "parent_workdir": str(parent),
+                "authorization_ticket": "TEST-VASP-SUBMIT",
+                "research_decision_package_ref": "research-decision-package:ads-static",
+                "method_decision_ref": "method-decision:ads-static",
+                "modeling_decision_ref": "modeling-decision:ads-static",
+                "parameter_decision_set_ref": "parameter-decision-set:ads-static",
+                "structure_package_ref": "structure-package:test-ads-static",
+                "source_artifact_ref": "source-artifact:test-ads-static",
+                "canonical_object_ref": "canonical-structure:test-ads-static",
+                "conversion_receipt_ref": "conversion-receipt:test-ads-static",
+                "lineage_ref": "structure-lineage:test-ads-static",
+                "task_family_structure_gate_ref": "structure-gate:test-ads-static",
+                "task_family_structure_gate_status": "PASS",
+                **vasp_submit_input_bundle_refs("ads-static"),
+                "authorized_nodes": ["cn7"],
+                "fixture_sinfo_stdout": "cn7|idle|52|0/0/52/52|\n",
+                "fixture_sbatch_stdout": "Submitted batch job 40813\n",
+            },
+        )
+
+        assert payload["status"] == "BLOCK"
+        assert "preflight_failed" in payload["blockers"]
+        assert "structure_package_missing" in payload["preflight"]["blockers"]
+        structure_gate = payload["preflight"]["structure_package"]
+        assert structure_gate["status"] == "BLOCK"
+        assert "structure_package_summary_missing" in structure_gate["blockers"]
+        assert structure_gate["summary_verified"] is False
+        assert structure_gate["can_promote_to_success"] is False
+    finally:
+        process.kill()
+
+
 def test_submit_canonical_vasp_task_blocks_missing_decision_source_gate(
     tmp_path: Path,
 ) -> None:
@@ -1006,13 +1117,7 @@ def test_submit_canonical_vasp_task_blocks_missing_decision_source_gate(
                 "task_family": "static",
                 "parent_workdir": str(parent),
                 "authorization_ticket": "TEST-VASP-SUBMIT",
-                "structure_package_ref": "structure-package:test-ads-static",
-                "source_artifact_ref": "source-artifact:test-ads-static",
-                "canonical_object_ref": "canonical-structure:test-ads-static",
-                "conversion_receipt_ref": "conversion-receipt:test-ads-static",
-                "lineage_ref": "structure-lineage:test-ads-static",
-                "task_family_structure_gate_ref": "structure-gate:test-ads-static",
-                "task_family_structure_gate_status": "PASS",
+                **vasp_submit_structure_package_refs("test-ads-static"),
                 "authorized_nodes": ["cn7"],
                 "fixture_sinfo_stdout": "cn7|idle|52|0/0/52/52|\n",
             },
@@ -1061,13 +1166,7 @@ def test_submit_canonical_vasp_task_accepts_complete_c2_decision_refs(
                 "method_decision_ref": "method-decision:ads-static",
                 "modeling_decision_ref": "modeling-decision:ads-static",
                 "parameter_decision_set_ref": "parameter-decision-set:ads-static",
-                "structure_package_ref": "structure-package:test-ads-static",
-                "source_artifact_ref": "source-artifact:test-ads-static",
-                "canonical_object_ref": "canonical-structure:test-ads-static",
-                "conversion_receipt_ref": "conversion-receipt:test-ads-static",
-                "lineage_ref": "structure-lineage:test-ads-static",
-                "task_family_structure_gate_ref": "structure-gate:test-ads-static",
-                "task_family_structure_gate_status": "PASS",
+                **vasp_submit_structure_package_refs("test-ads-static"),
                 **vasp_submit_input_bundle_refs("ads-static"),
                 "authorized_nodes": ["cn7"],
                 "fixture_sinfo_stdout": "cn7|idle|52|0/0/52/52|\n",
@@ -1120,13 +1219,7 @@ def test_submit_canonical_vasp_task_blocks_missing_input_bundle_gate(
                 "method_decision_ref": "method-decision:ads-static",
                 "modeling_decision_ref": "modeling-decision:ads-static",
                 "parameter_decision_set_ref": "parameter-decision-set:ads-static",
-                "structure_package_ref": "structure-package:test-ads-static",
-                "source_artifact_ref": "source-artifact:test-ads-static",
-                "canonical_object_ref": "canonical-structure:test-ads-static",
-                "conversion_receipt_ref": "conversion-receipt:test-ads-static",
-                "lineage_ref": "structure-lineage:test-ads-static",
-                "task_family_structure_gate_ref": "structure-gate:test-ads-static",
-                "task_family_structure_gate_status": "PASS",
+                **vasp_submit_structure_package_refs("test-ads-static"),
                 "authorized_nodes": ["cn7"],
                 "fixture_sinfo_stdout": "cn7|idle|52|0/0/52/52|\n",
                 "fixture_sbatch_stdout": "Submitted batch job 40812\n",
@@ -1177,13 +1270,7 @@ def test_submit_canonical_vasp_task_accepts_manual_reproduction_contract(
                 "manual_user_parameter_ref": "manual-parameter-set:vasp-static-42",
                 "manual_reproduction_qualification_ceiling": "manual_reproduction_only",
                 "manual_reproduction_forbid_auto_upgrade": True,
-                "structure_package_ref": "structure-package:manual-static",
-                "source_artifact_ref": "source-artifact:manual-static",
-                "canonical_object_ref": "canonical-structure:manual-static",
-                "conversion_receipt_ref": "conversion-receipt:manual-static",
-                "lineage_ref": "structure-lineage:manual-static",
-                "task_family_structure_gate_ref": "structure-gate:manual-static",
-                "task_family_structure_gate_status": "PASS",
+                **vasp_submit_structure_package_refs("manual-static"),
                 **vasp_submit_input_bundle_refs("manual-static"),
                 "authorized_nodes": ["cn7"],
                 "fixture_sinfo_stdout": "cn7|idle|52|0/0/52/52|\n",
@@ -1235,13 +1322,7 @@ def test_submit_canonical_vasp_task_writes_chdir_submission_and_provenance(
                 "method_decision_ref": "method-decision:ads-static",
                 "modeling_decision_ref": "modeling-decision:ads-static",
                 "parameter_decision_set_ref": "parameter-decision-set:ads-static",
-                "structure_package_ref": "structure-package:test-ads-static",
-                "source_artifact_ref": "source-artifact:test-ads-static",
-                "canonical_object_ref": "canonical-structure:test-ads-static",
-                "conversion_receipt_ref": "conversion-receipt:test-ads-static",
-                "lineage_ref": "structure-lineage:test-ads-static",
-                "task_family_structure_gate_ref": "structure-gate:test-ads-static",
-                "task_family_structure_gate_status": "PASS",
+                **vasp_submit_structure_package_refs("test-ads-static"),
                 **vasp_submit_input_bundle_refs("ads-static"),
                 "authorized_nodes": ["cn7", "cn9"],
                 "fixture_sinfo_stdout": "cn7|idle|52|0/0/52/52|\ncn9|mixed|64|32/0/32/64|\n",
@@ -1462,13 +1543,7 @@ def test_submit_canonical_vasp_task_has_family_preflight_and_resource_policy(
                     "method_decision_ref": f"method-decision:{family}",
                     "modeling_decision_ref": f"modeling-decision:{family}",
                     "parameter_decision_set_ref": f"parameter-decision-set:{family}",
-                    "structure_package_ref": f"structure-package:{family}",
-                    "source_artifact_ref": f"source-artifact:{family}",
-                    "canonical_object_ref": f"canonical-structure:{family}",
-                    "conversion_receipt_ref": f"conversion-receipt:{family}",
-                    "lineage_ref": f"structure-lineage:{family}",
-                    "task_family_structure_gate_ref": f"structure-gate:{family}",
-                    "task_family_structure_gate_status": "PASS",
+                    **vasp_submit_structure_package_refs(family, task_family=family),
                     **vasp_submit_input_bundle_refs(family),
                     "authorized_nodes": ["cn7", "cn9"],
                     "fixture_sinfo_stdout": "cn7|idle|52|0/0/52/52|\ncn9|idle|64|0/0/64/64|\n",

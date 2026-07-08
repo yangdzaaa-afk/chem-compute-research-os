@@ -207,6 +207,8 @@ def tools() -> list[ToolSpec]:
                     "fixture": {"type": "object"},
                     "mode": {"type": "string"},
                     "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 120},
+                    "write_source_artifact": {"type": "boolean"},
+                    "source_artifact_dir": {"type": "string"},
                 },
                 required=["provider_id"],
             ),
@@ -224,7 +226,7 @@ def tools() -> list[ToolSpec]:
                     "charge": {"type": "integer"},
                     "spin_multiplicity": {"type": "integer"},
                 },
-                required=["structure_path", "source_record", "task_family"],
+                required=["source_record", "task_family"],
             ),
             handler=structure_prepare_canonical_package,
         ),
@@ -709,6 +711,8 @@ def structure_resolve_source_record(arguments: JsonDict) -> JsonDict:
     raw_hash = None
     canonical_candidate_ref = None
     live_request = _empty_live_request(provider)
+    raw_content = None
+    content_format = None
     if fixture:
         retrieval_status = "fixture_replay"
         status = "ok"
@@ -716,6 +720,8 @@ def structure_resolve_source_record(arguments: JsonDict) -> JsonDict:
         if isinstance(fixture, dict):
             canonical_candidate_ref = _optional_string(fixture.get("canonical_candidate_ref"))
             record_id = _coalesce_record_id(record_id, fixture)
+            raw_content = _optional_string(fixture.get("content"))
+            content_format = _optional_string(fixture.get("content_format"))
     elif missing_required:
         retrieval_status = "blocked_missing_secret"
         status = "blocked"
@@ -730,6 +736,8 @@ def structure_resolve_source_record(arguments: JsonDict) -> JsonDict:
         status = str(live_result["status"])
         raw_hash = _optional_string(live_result.get("raw_hash"))
         canonical_candidate_ref = _optional_string(live_result.get("canonical_candidate_ref"))
+        raw_content = _optional_string(live_result.get("raw_content"))
+        content_format = _optional_string(live_result.get("content_format"))
     elif available:
         retrieval_status = "dry_run_secret_available"
     source_record = {
@@ -743,12 +751,29 @@ def structure_resolve_source_record(arguments: JsonDict) -> JsonDict:
         "canonical_candidate_ref": canonical_candidate_ref,
         "content_preview": None,
     }
+    source_artifact = build_source_artifact_snapshot(
+        arguments,
+        provider=provider,
+        source_record=source_record,
+        raw_content=raw_content,
+        raw_hash=raw_hash,
+        content_format=content_format,
+    )
+    if source_artifact["source_artifact_ref"]:
+        source_record["source_artifact_ref"] = source_artifact["source_artifact_ref"]
+    if source_artifact["snapshot_path"]:
+        source_record["source_artifact_snapshot_path"] = source_artifact["snapshot_path"]
+    if source_artifact["content_hash"]:
+        source_record["raw_hash"] = source_artifact["content_hash"]
+    if source_artifact["content_format"]:
+        source_record["content_format"] = source_artifact["content_format"]
     return {
         "status": status,
         "provider_id": provider["provider_id"],
         "mode": mode,
         "retrieval_status": retrieval_status,
         "source_record": source_record,
+        "source_artifact": source_artifact,
         "live_request": live_request,
         "required_secret_env_vars": _required_secret_env_vars(provider),
         "available_secret_env_vars": available,
@@ -771,12 +796,25 @@ def structure_resolve_source_record(arguments: JsonDict) -> JsonDict:
 
 
 def structure_prepare_canonical_package(arguments: JsonDict) -> JsonDict:
-    structure_path = Path(str(arguments["structure_path"])).resolve()
     source_record = dict(arguments.get("source_record") or {})
+    structure_path = source_structure_path(arguments, source_record)
     family = str(arguments.get("task_family") or "unknown").lower().replace("-", "_")
     structure = parse_poscar(structure_path)
     structure_hash = file_sha256_ref(structure_path)
-    source_artifact_ref = build_source_artifact_ref(source_record)
+    source_artifact_ref = (
+        _optional_string(source_record.get("source_artifact_ref"))
+        or build_source_artifact_ref(source_record)
+    )
+    source_artifact = {
+        "source_artifact_ref": source_artifact_ref,
+        "snapshot_path": _optional_string(source_record.get("source_artifact_snapshot_path")),
+        "content_hash": _optional_string(source_record.get("raw_hash")) or structure_hash,
+        "content_format": _optional_string(source_record.get("content_format")) or "poscar",
+        "provider_id": source_record.get("provider_id"),
+        "record_id": source_record.get("record_id"),
+        "evidence_ceiling": SOURCE_METADATA_EVIDENCE_CEILING,
+        "can_promote_to_claim_evidence": False,
+    }
     canonical_object_id = f"canonical-structure:{structure_hash.removeprefix('sha256:')[:16]}"
     conversion_receipt_id = (
         f"conversion-receipt:{stable_json_hash({'input': source_artifact_ref, 'output': canonical_object_id})[:16]}"
@@ -814,6 +852,8 @@ def structure_prepare_canonical_package(arguments: JsonDict) -> JsonDict:
         "conversion_receipt_id": conversion_receipt_id,
         "input_ref": source_artifact_ref,
         "output_ref": canonical_object_id,
+        "input_content_hash": source_artifact["content_hash"],
+        "output_content_hash": structure_hash,
         "conversion_rule": "poscar_to_canonical_structure",
         "unit_transformations": [],
         "loss_of_information": False,
@@ -840,6 +880,32 @@ def structure_prepare_canonical_package(arguments: JsonDict) -> JsonDict:
         "preflight": gate.get("preflight", {}),
     }
     blockers = [] if gate_status == "PASS" else ["task_family_structure_gate_failed"]
+    handoff_manifest = {
+        "source_artifact": source_artifact,
+        "canonical_object": {
+            "canonical_object_id": canonical_object_id,
+            "source_artifact_ref": source_artifact_ref,
+            "structure_hash": structure_hash,
+            "representation_kind": canonical_object["representation_kind"],
+        },
+        "conversion_receipt": {
+            "conversion_receipt_id": conversion_receipt_id,
+            "input_ref": source_artifact_ref,
+            "output_ref": canonical_object_id,
+            "input_content_hash": source_artifact["content_hash"],
+            "output_content_hash": structure_hash,
+        },
+        "lineage": {
+            "lineage_ref": lineage_ref,
+            "parent_refs": [source_artifact_ref],
+            "output_ref": canonical_object_id,
+        },
+        "task_family_structure_gate": {
+            "gate_ref": gate_ref,
+            "status": gate_status,
+            "task_family": family,
+        },
+    }
     package = {
         "structure_package_ref": (
             f"structure-package:{stable_json_hash({'source': source_artifact_ref, 'canonical': canonical_object_id, 'receipt': conversion_receipt_id, 'gate': gate_ref})[:16]}"
@@ -849,10 +915,14 @@ def structure_prepare_canonical_package(arguments: JsonDict) -> JsonDict:
         "conversion_receipt_ref": conversion_receipt_id,
         "lineage_ref": lineage_ref,
         "task_family_structure_gate_ref": gate_ref,
+        "task_family_structure_gate_status": gate_status,
+        "source_artifact": source_artifact,
         "canonical_object": canonical_object,
         "conversion_receipt": conversion_receipt,
         "lineage": lineage,
         "task_family_structure_gate": task_family_gate,
+        "handoff_manifest_ref": f"structure-handoff-manifest:{stable_json_hash(handoff_manifest)[:16]}",
+        "handoff_manifest": handoff_manifest,
         "required_handoff_refs": [
             "source_artifact_ref",
             "canonical_object_ref",
@@ -972,6 +1042,8 @@ def _resolve_live_source_record(
         "status": "ok" if ok else "review",
         "retrieval_status": "live_retrieved" if ok else "live_failed",
         "raw_hash": raw_hash,
+        "raw_content": _optional_string(fetch.get("raw_content")),
+        "content_format": infer_source_content_format(provider, fetch),
         "canonical_candidate_ref": None,
         "live_request": {
             "network_call_performed": True,
@@ -1098,6 +1170,19 @@ def _live_fetch_hash(fetch: JsonDict) -> str | None:
     return "sha256:" + hashlib.sha256(raw).hexdigest()
 
 
+def infer_source_content_format(provider: JsonDict, fetch: JsonDict) -> str | None:
+    content_type = str(fetch.get("content_type") or "").lower()
+    url = str(fetch.get("url") or provider.get("live_url_template") or "").lower()
+    provider_id = str(provider.get("provider_id") or "")
+    if "cif" in content_type or url.endswith(".cif"):
+        return "cif"
+    if provider_id == "provider.cod":
+        return "cif"
+    if "json" in content_type:
+        return "json"
+    return None
+
+
 def _fetch_live_source(
     url: str, timeout_seconds: int, headers: dict[str, str] | None = None
 ) -> JsonDict:
@@ -1118,6 +1203,7 @@ def _fetch_live_source(
                 "content_length": int(response.headers.get("Content-Length") or len(content)),
                 "bytes_hashed": len(content),
                 "raw_hash": "sha256:" + hashlib.sha256(content).hexdigest(),
+                "raw_content": content.decode("utf-8", errors="replace"),
                 "adapter": "http",
                 "truncated": truncated,
                 "error_type": None,
@@ -1131,6 +1217,7 @@ def _fetch_live_source(
             "content_length": len(body),
             "bytes_hashed": len(body),
             "raw_hash": "sha256:" + hashlib.sha256(body).hexdigest() if body else None,
+            "raw_content": body.decode("utf-8", errors="replace") if body else None,
             "adapter": "http",
             "truncated": False,
             "error_type": type(exc).__name__,
@@ -1143,6 +1230,7 @@ def _fetch_live_source(
             "content_length": None,
             "bytes_hashed": None,
             "raw_hash": None,
+            "raw_content": None,
             "adapter": "http",
             "truncated": False,
             "error_type": type(exc).__name__,
@@ -1262,6 +1350,103 @@ def _fixture_hash(fixture: object) -> str:
     else:
         raw = json.dumps(fixture, sort_keys=True, ensure_ascii=False).encode("utf-8")
     return "sha256:" + hashlib.sha256(raw).hexdigest()
+
+
+def build_source_artifact_snapshot(
+    arguments: JsonDict,
+    *,
+    provider: JsonDict,
+    source_record: JsonDict,
+    raw_content: str | None,
+    raw_hash: str | None,
+    content_format: str | None,
+) -> JsonDict:
+    source_artifact_ref = build_source_artifact_ref(source_record)
+    artifact = {
+        "status": "not_written",
+        "source_artifact_ref": source_artifact_ref,
+        "provider_id": provider["provider_id"],
+        "record_id": source_record.get("record_id"),
+        "snapshot_path": None,
+        "content_hash": raw_hash,
+        "content_format": content_format,
+        "byte_size": len(raw_content.encode("utf-8")) if raw_content is not None else None,
+        "media_type": source_artifact_media_type(content_format),
+        "side_effect_level": "P0_readonly",
+        "evidence_ceiling": SOURCE_METADATA_EVIDENCE_CEILING,
+        "qualification_boundary": (
+            "Source artifact snapshots are local MCP handoff files only; they are not "
+            "registered product artifacts, canonical structures, final inputs, or claim evidence"
+        ),
+        "can_promote_to_claim_evidence": False,
+        "publication_ready": False,
+    }
+    if not arguments.get("write_source_artifact"):
+        return artifact
+    if raw_content is None:
+        artifact["status"] = "blocked_no_raw_content"
+        artifact["blockers"] = ["source_artifact_content_unavailable"]
+        return artifact
+    artifact_dir_arg = _optional_string(arguments.get("source_artifact_dir"))
+    artifact_dir = (
+        Path(artifact_dir_arg).resolve()
+        if artifact_dir_arg
+        else Path(tempfile.mkdtemp(prefix="chem_structure_source_artifacts_")).resolve()
+    )
+    artifact_dir.mkdir(parents=True, exist_ok=True)
+    suffix = source_artifact_suffix(content_format)
+    safe_record = re.sub(r"[^A-Za-z0-9_.-]+", "_", str(source_record.get("record_id") or "record"))
+    snapshot_path = artifact_dir / f"{source_artifact_ref.removeprefix('source-artifact:')}_{safe_record}{suffix}"
+    write_text_lf(snapshot_path, raw_content)
+    content_hash = file_sha256_ref(snapshot_path)
+    artifact.update(
+        {
+            "status": "written",
+            "snapshot_path": str(snapshot_path),
+            "content_hash": content_hash,
+            "byte_size": snapshot_path.stat().st_size,
+            "side_effect_level": "P2_local_file_write",
+        }
+    )
+    return artifact
+
+
+def source_artifact_media_type(content_format: str | None) -> str:
+    normalized = (content_format or "").strip().lower()
+    if normalized in {"poscar", "vasp", "contcar"}:
+        return "text/plain; format=vasp-poscar"
+    if normalized == "cif":
+        return "chemical/x-cif"
+    if normalized == "xyz":
+        return "chemical/x-xyz"
+    return "application/octet-stream" if not normalized else f"text/plain; format={normalized}"
+
+
+def source_artifact_suffix(content_format: str | None) -> str:
+    normalized = (content_format or "").strip().lower()
+    if normalized in {"poscar", "vasp"}:
+        return ".vasp"
+    if normalized == "contcar":
+        return ".CONTCAR"
+    if normalized in {"cif", "xyz", "json"}:
+        return f".{normalized}"
+    return ".source"
+
+
+def write_text_lf(path: Path, text: str) -> None:
+    path.write_text(text.replace("\r\n", "\n").replace("\r", "\n"), encoding="utf-8")
+
+
+def source_structure_path(arguments: JsonDict, source_record: JsonDict) -> Path:
+    explicit_path = _optional_string(arguments.get("structure_path"))
+    if explicit_path:
+        return Path(explicit_path).resolve()
+    snapshot_path = _optional_string(source_record.get("source_artifact_snapshot_path"))
+    if snapshot_path:
+        return Path(snapshot_path).resolve()
+    raise ValueError(
+        "structure_path or source_record.source_artifact_snapshot_path is required"
+    )
 
 
 def stable_json_hash(payload: object) -> str:

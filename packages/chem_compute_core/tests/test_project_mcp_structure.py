@@ -214,6 +214,74 @@ def test_structure_prepare_canonical_package_links_source_receipt_lineage_and_ga
     assert package["publication_ready"] is False
 
 
+def test_structure_source_record_writes_snapshot_and_canonicalizes_from_source_artifact(
+    tmp_path: Path,
+) -> None:
+    structure = import_structure_server()
+    artifact_dir = tmp_path / "source_artifacts"
+    fixture_payload = {
+        "provider_id": "provider.cod",
+        "record_id": "cod-pt",
+        "content": "\n".join(
+            [
+                "Pt source POSCAR",
+                "1.0",
+                "8 0 0",
+                "0 8 0",
+                "0 0 18",
+                "Pt",
+                "2",
+                "Cartesian",
+                "0 0 0",
+                "2 2 1.5",
+            ]
+        ),
+        "content_format": "poscar",
+    }
+
+    source_payload = structure.structure_resolve_source_record(
+        {
+            "provider_id": "provider.cod",
+            "record_id": "cod-pt",
+            "fixture": fixture_payload,
+            "write_source_artifact": True,
+            "source_artifact_dir": str(artifact_dir),
+        }
+    )
+
+    source_record = source_payload["source_record"]
+    source_artifact = source_payload["source_artifact"]
+    assert source_payload["status"] == "ok"
+    assert source_artifact["status"] == "written"
+    assert source_artifact["source_artifact_ref"].startswith("source-artifact:")
+    assert source_record["source_artifact_ref"] == source_artifact["source_artifact_ref"]
+    assert Path(source_artifact["snapshot_path"]).exists()
+    assert source_artifact["content_hash"] == source_record["raw_hash"]
+    assert source_artifact["content_format"] == "poscar"
+    assert source_artifact["can_promote_to_claim_evidence"] is False
+
+    package_payload = structure.structure_prepare_canonical_package(
+        {
+            "source_record": source_record,
+            "task_family": "slab",
+        }
+    )
+
+    package = package_payload["structure_package"]
+    assert package_payload["status"] == "ok"
+    assert package["source_artifact_ref"] == source_artifact["source_artifact_ref"]
+    assert package["source_artifact"]["snapshot_path"] == source_artifact["snapshot_path"]
+    assert package["canonical_object"]["structure_hash"] == source_artifact["content_hash"]
+    assert package["conversion_receipt"]["input_ref"] == source_artifact["source_artifact_ref"]
+    assert package["conversion_receipt"]["input_content_hash"] == source_artifact["content_hash"]
+    assert package["task_family_structure_gate"]["status"] == "PASS"
+    assert package["handoff_manifest_ref"].startswith("structure-handoff-manifest:")
+    assert package["handoff_manifest"]["source_artifact"]["content_hash"] == (
+        source_artifact["content_hash"]
+    )
+    assert package["can_promote_to_claim_evidence"] is False
+
+
 def test_structure_source_record_live_mode_uses_registered_adapter_without_secret_leak(
     monkeypatch: Any,
 ) -> None:

@@ -703,6 +703,7 @@ def tools() -> list[ToolSpec]:
                     "lineage_ref": {"type": "string"},
                     "task_family_structure_gate_ref": {"type": "string"},
                     "task_family_structure_gate_status": {"type": "string"},
+                    "structure_package_summary": {"type": "object"},
                     "research_decision_package_ref": {"type": "string"},
                     "method_decision_ref": {"type": "string"},
                     "modeling_decision_ref": {"type": "string"},
@@ -761,6 +762,7 @@ def tools() -> list[ToolSpec]:
                     "lineage_ref": {"type": "string"},
                     "task_family_structure_gate_ref": {"type": "string"},
                     "task_family_structure_gate_status": {"type": "string"},
+                    "structure_package_summary": {"type": "object"},
                     "research_decision_package_ref": {"type": "string"},
                     "method_decision_ref": {"type": "string"},
                     "modeling_decision_ref": {"type": "string"},
@@ -4823,13 +4825,19 @@ def build_vasp_submit_structure_package_gate(arguments: JsonDict, *, family: str
     ]
     refs = {field: optional_string(arguments.get(field)) for field in required_ref_fields}
     missing = [field for field, value in refs.items() if not value]
+    refs_supplied = any(refs.values())
     gate_status = (optional_string(arguments.get("task_family_structure_gate_status")) or "").upper()
+    summary_check = verify_vasp_structure_package_summary(
+        arguments.get("structure_package_summary"), refs=refs, family=family, gate_status=gate_status
+    )
     blockers = []
     if required and missing:
         blockers.append("structure_package_refs_missing")
     if required and gate_status not in {"PASS", "OK"}:
         blockers.append("task_family_structure_gate_not_passed")
-    status = "PASS" if (not required or not blockers) else "BLOCK"
+    if (required or refs_supplied) and summary_check["status"] != "PASS":
+        blockers.append("structure_package_summary_missing")
+    status = "PASS" if not blockers else "BLOCK"
     return {
         "status": status,
         "task_family": family,
@@ -4841,15 +4849,134 @@ def build_vasp_submit_structure_package_gate(arguments: JsonDict, *, family: str
         "lineage_ref": refs["lineage_ref"],
         "task_family_structure_gate_ref": refs["task_family_structure_gate_ref"],
         "task_family_structure_gate_status": gate_status or None,
+        "summary_verified": summary_check["status"] == "PASS",
+        "structure_package_summary": summary_check["summary"],
         "missing_refs": missing,
-        "blockers": blockers,
+        "summary_blockers": summary_check["blockers"],
+        "blockers": blockers + summary_check["blockers"],
         "evidence_ceiling": "developer_tool_structure_handoff_only",
         "qualification_boundary": (
             "VASP safe-submit requires MCP structure handoff refs for structure-sensitive families; "
-            "these refs are not final input approval or claim evidence"
+            "these refs and summaries are not final input approval or claim evidence"
         ),
         "can_promote_to_success": False,
         "publication_ready": False,
+    }
+
+
+def verify_vasp_structure_package_summary(
+    summary: object,
+    *,
+    refs: dict[str, str | None],
+    family: str,
+    gate_status: str,
+) -> JsonDict:
+    if not isinstance(summary, dict):
+        return {
+            "status": "BLOCK",
+            "summary": None,
+            "blockers": ["structure_package_summary_missing"],
+        }
+    blockers: list[str] = []
+    package_ref = optional_string(summary.get("structure_package_ref"))
+    if package_ref and package_ref != refs["structure_package_ref"]:
+        blockers.append("structure_package_ref_mismatch")
+    for field in [
+        "source_artifact_ref",
+        "canonical_object_ref",
+        "conversion_receipt_ref",
+        "lineage_ref",
+        "task_family_structure_gate_ref",
+    ]:
+        value = optional_string(summary.get(field))
+        if value and refs[field] and value != refs[field]:
+            blockers.append(f"{field}_mismatch")
+    source_artifact = summary_dict(summary.get("source_artifact"))
+    canonical_object = summary_dict(summary.get("canonical_object"))
+    conversion_receipt = summary_dict(summary.get("conversion_receipt"))
+    lineage = summary_dict(summary.get("lineage"))
+    gate = summary_dict(summary.get("task_family_structure_gate"))
+    manifest = summary_dict(summary.get("handoff_manifest"))
+    if source_artifact.get("source_artifact_ref") != refs["source_artifact_ref"]:
+        blockers.append("source_artifact_summary_mismatch")
+    if canonical_object.get("canonical_object_id") != refs["canonical_object_ref"]:
+        blockers.append("canonical_object_summary_mismatch")
+    if canonical_object.get("source_artifact_ref") != refs["source_artifact_ref"]:
+        blockers.append("canonical_source_ref_mismatch")
+    if conversion_receipt.get("conversion_receipt_id") != refs["conversion_receipt_ref"]:
+        blockers.append("conversion_receipt_summary_mismatch")
+    if conversion_receipt.get("input_ref") != refs["source_artifact_ref"]:
+        blockers.append("conversion_receipt_input_mismatch")
+    if conversion_receipt.get("output_ref") != refs["canonical_object_ref"]:
+        blockers.append("conversion_receipt_output_mismatch")
+    if lineage.get("lineage_ref") != refs["lineage_ref"]:
+        blockers.append("lineage_summary_mismatch")
+    parent_refs = lineage.get("parent_refs")
+    if not isinstance(parent_refs, list) or refs["source_artifact_ref"] not in parent_refs:
+        blockers.append("lineage_parent_missing_source_artifact")
+    if lineage.get("output_ref") != refs["canonical_object_ref"]:
+        blockers.append("lineage_output_mismatch")
+    if gate.get("gate_ref") != refs["task_family_structure_gate_ref"]:
+        blockers.append("task_family_gate_summary_mismatch")
+    gate_summary_status = (optional_string(gate.get("status")) or "").upper()
+    if gate_summary_status not in {"PASS", "OK"} or gate_summary_status != gate_status:
+        blockers.append("task_family_gate_status_mismatch")
+    gate_family = optional_string(gate.get("task_family"))
+    if gate_family and gate_family != family:
+        blockers.append("task_family_gate_family_mismatch")
+    artifact_hash = optional_string(source_artifact.get("content_hash"))
+    canonical_hash = optional_string(canonical_object.get("structure_hash"))
+    receipt_input_hash = optional_string(conversion_receipt.get("input_content_hash"))
+    receipt_output_hash = optional_string(conversion_receipt.get("output_content_hash"))
+    if not artifact_hash:
+        blockers.append("source_artifact_hash_missing")
+    if not canonical_hash:
+        blockers.append("canonical_structure_hash_missing")
+    if receipt_input_hash and artifact_hash and receipt_input_hash != artifact_hash:
+        blockers.append("conversion_receipt_input_hash_mismatch")
+    if receipt_output_hash and canonical_hash and receipt_output_hash != canonical_hash:
+        blockers.append("conversion_receipt_output_hash_mismatch")
+    if manifest:
+        manifest_source = summary_dict(manifest.get("source_artifact"))
+        manifest_canonical = summary_dict(manifest.get("canonical_object"))
+        manifest_receipt = summary_dict(manifest.get("conversion_receipt"))
+        if manifest_source.get("content_hash") != artifact_hash:
+            blockers.append("handoff_manifest_source_hash_mismatch")
+        if manifest_canonical.get("structure_hash") != canonical_hash:
+            blockers.append("handoff_manifest_canonical_hash_mismatch")
+        if manifest_receipt.get("input_content_hash") != artifact_hash:
+            blockers.append("handoff_manifest_receipt_hash_mismatch")
+        if manifest_receipt.get("output_content_hash") not in {None, canonical_hash}:
+            blockers.append("handoff_manifest_receipt_output_hash_mismatch")
+    return {
+        "status": "PASS" if not blockers else "BLOCK",
+        "summary": compact_vasp_structure_package_summary(summary),
+        "blockers": sorted(set(blockers)),
+    }
+
+
+def summary_dict(value: object) -> JsonDict:
+    return dict(value) if isinstance(value, dict) else {}
+
+
+def compact_vasp_structure_package_summary(summary: JsonDict) -> JsonDict:
+    return {
+        "structure_package_ref": optional_string(summary.get("structure_package_ref")),
+        "source_artifact_ref": optional_string(summary.get("source_artifact_ref")),
+        "canonical_object_ref": optional_string(summary.get("canonical_object_ref")),
+        "conversion_receipt_ref": optional_string(summary.get("conversion_receipt_ref")),
+        "lineage_ref": optional_string(summary.get("lineage_ref")),
+        "task_family_structure_gate_ref": optional_string(
+            summary.get("task_family_structure_gate_ref")
+        ),
+        "has_source_artifact": isinstance(summary.get("source_artifact"), dict),
+        "has_canonical_object": isinstance(summary.get("canonical_object"), dict),
+        "has_conversion_receipt": isinstance(summary.get("conversion_receipt"), dict),
+        "has_lineage": isinstance(summary.get("lineage"), dict),
+        "has_task_family_structure_gate": isinstance(
+            summary.get("task_family_structure_gate"), dict
+        ),
+        "has_handoff_manifest": isinstance(summary.get("handoff_manifest"), dict),
     }
 
 
