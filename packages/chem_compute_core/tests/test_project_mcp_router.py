@@ -906,6 +906,78 @@ def test_compute_router_real_run_preflight_without_ticket_does_not_delegate_remo
     assert delegated_tools == []
 
 
+def test_compute_router_real_run_gaussian_preflight_requires_authorized_remote_environment(
+    monkeypatch,
+) -> None:
+    mcp_server = load_chem_mcp_server()
+    delegated_tools = []
+
+    def fake_gaussian_preflight(arguments):
+        tool = arguments.get("tool")
+        delegated_tools.append(tool)
+        if tool == "gaussian_submit_ready_task":
+            return {
+                "server": arguments.get("server"),
+                "tool": tool,
+                "status": "ok",
+                "result": {"status": "ok", "publication_ready": False},
+            }
+        if tool in {"remote_gaussian_module_probe", "remote_gaussian_scratch_check"}:
+            return {
+                "server": arguments.get("server"),
+                "tool": tool,
+                "status": "ok",
+                "result": {
+                    "status": "ok",
+                    "execution": {"status": "completed"},
+                    "publication_ready": False,
+                },
+            }
+        raise AssertionError(f"unexpected delegated tool: {tool}")
+
+    monkeypatch.setattr(mcp_server, "chem_compute_call_tool", fake_gaussian_preflight)
+
+    without_ticket = mcp_server.chem_compute_real_run_preflight(
+        {
+            "engine": "gaussian",
+            "backend": "remote",
+            "manifest_path": "gaussian-manifest.json",
+            "execute": True,
+        }
+    )
+
+    assert without_ticket["status"] == "BLOCK"
+    assert "authorization_ticket_required" in without_ticket["blockers"]
+    assert without_ticket["remote_preflight_read_executed"] is False
+    assert without_ticket["side_effects_executed"] is False
+    assert delegated_tools == []
+
+    with_ticket = mcp_server.chem_compute_real_run_preflight(
+        {
+            "engine": "gaussian",
+            "backend": "remote",
+            "manifest_path": "gaussian-manifest.json",
+            "target": "yzw-cluster",
+            "scratch_path": "/scratch/yangz/gaussian",
+            "authorization_ticket": "auth-gaussian-preflight-smoke",
+            "execute": True,
+        }
+    )
+
+    assert with_ticket["status"] == "ok"
+    assert delegated_tools == [
+        "gaussian_submit_ready_task",
+        "remote_gaussian_module_probe",
+        "remote_gaussian_scratch_check",
+    ]
+    assert with_ticket["remote_environment_status"] == "PASS"
+    assert with_ticket["remote_preflight_read_executed"] is True
+    assert with_ticket["side_effects_executed"] is False
+    assert with_ticket["mutating_side_effects_executed"] is False
+    assert with_ticket["preflight_is_submit_authorization"] is False
+    assert with_ticket["can_promote_to_success"] is False
+
+
 def test_compute_router_real_run_submit_without_ticket_does_not_delegate(
     monkeypatch,
     tmp_path: Path,

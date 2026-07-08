@@ -1489,9 +1489,75 @@ def lifecycle_preflight_requires_remote_authorization(
     backend = str(target_args.get("backend") or arguments.get("backend") or "remote").lower()
     if backend == "local":
         return False
-    if engine != "vasp":
-        return False
-    return target_args.get("fixture_sinfo_stdout") is None
+    if engine == "vasp":
+        return target_args.get("fixture_sinfo_stdout") is None
+    if engine == "gaussian":
+        return arguments.get("include_remote_environment", True) is not False
+    return False
+
+
+def gaussian_remote_environment_target_arguments(arguments: JsonDict) -> tuple[JsonDict, JsonDict]:
+    base = {
+        key: arguments[key]
+        for key in ["target", "module", "utilities", "scratch_path", "timeout_seconds"]
+        if key in arguments and arguments[key] is not None
+    }
+    nested = arguments.get("remote_environment_arguments")
+    if isinstance(nested, dict):
+        base.update({key: value for key, value in nested.items() if value is not None})
+    module_args = {
+        key: base[key]
+        for key in ["target", "module", "utilities", "timeout_seconds"]
+        if key in base and base[key] is not None
+    }
+    scratch_args = {
+        key: base[key]
+        for key in ["target", "scratch_path", "timeout_seconds"]
+        if key in base and base[key] is not None
+    }
+    module_nested = arguments.get("module_probe_arguments")
+    if isinstance(module_nested, dict):
+        module_args.update({key: value for key, value in module_nested.items() if value is not None})
+    scratch_nested = arguments.get("scratch_check_arguments")
+    if isinstance(scratch_nested, dict):
+        scratch_args.update({key: value for key, value in scratch_nested.items() if value is not None})
+    return module_args, scratch_args
+
+
+def lifecycle_gaussian_remote_environment(
+    arguments: JsonDict,
+) -> tuple[JsonDict, JsonDict, JsonDict]:
+    module_args, scratch_args = gaussian_remote_environment_target_arguments(arguments)
+    module_probe = lifecycle_delegate_tool(
+        server="remote-cluster",
+        tool="remote_gaussian_module_probe",
+        arguments=module_args,
+    )
+    scratch_check = lifecycle_delegate_tool(
+        server="remote-cluster",
+        tool="remote_gaussian_scratch_check",
+        arguments=scratch_args,
+    )
+    module_result = module_probe.get("result") if isinstance(module_probe.get("result"), dict) else {}
+    scratch_result = (
+        scratch_check.get("result") if isinstance(scratch_check.get("result"), dict) else {}
+    )
+    blockers = []
+    if lifecycle_target_result_is_blocking(
+        call_status=module_probe.get("call_status"),
+        result_status=module_result.get("status"),
+    ):
+        blockers.append("gaussian_module_probe_failed")
+    if lifecycle_target_result_is_blocking(
+        call_status=scratch_check.get("call_status"),
+        result_status=scratch_result.get("status"),
+    ):
+        blockers.append("gaussian_scratch_check_failed")
+    return module_probe, scratch_check, {
+        "remote_environment_status": "BLOCK" if blockers else "PASS",
+        "remote_environment_blockers": blockers,
+        "remote_preflight_read_executed": not blockers,
+    }
 
 
 def lifecycle_preflight_authorization_block(
@@ -1605,6 +1671,23 @@ def chem_compute_real_run_preflight(arguments: JsonDict) -> JsonDict:
         call_status=delegated.get("call_status"),
         result_status=target_result_status,
     )
+    extra: JsonDict = {}
+    if (
+        engine == "gaussian"
+        and arguments.get("include_remote_environment", True) is not False
+        and not blocked
+    ):
+        module_probe, scratch_check, remote_environment = lifecycle_gaussian_remote_environment(
+            arguments
+        )
+        extra.update(
+            {
+                "module_probe": module_probe,
+                "scratch_check": scratch_check,
+                **remote_environment,
+            }
+        )
+        blocked = remote_environment["remote_environment_status"] == "BLOCK"
     return {
         "status": "BLOCK" if blocked else "ok",
         "schema_version": "chem_compute_real_run_preflight.v1",
@@ -1620,6 +1703,7 @@ def chem_compute_real_run_preflight(arguments: JsonDict) -> JsonDict:
         "preflight_is_submit_authorization": False,
         "final_input_approval_performed": False,
         **lifecycle_boundary_fields(),
+        **extra,
     }
 
 
