@@ -1472,3 +1472,11 @@ Promotion is stricter than task completion.
 - dependency_gate_result: pass for reusing the existing authorization record tool and router lifecycle boundary payloads; fail for real compute, persistent artifact/ref stores, final input approval, authorization-store replacement, evidence packet construction, claim release, scientific acceptance, or capability promotion.
 - closure_gate_result: `capability.mcp.real_run_lifecycle_facade` now blocks explicit execution-record writes when the authorization ticket path is missing, before delegating to the record writer.
 - downstream_usability: usable for operator-facing MCP lifecycle inspection and no-real-compute record blocker propagation; not authorization semantic proof, not compute-run registry persistence, not accepted scientific evidence, not publication readiness, not claim release, not final input approval, not real-run completion proof, and not capability promotion.
+
+### TASK-0125 MCP real-run cancel authorization path blocker snapshot
+
+- completed_at: `2026-07-09`
+- evidence_base: `TASK_REGISTRY.md`, real-compute runbook skills, existing router lifecycle facade, existing Gaussian cancel tool, RED focused cancel test, adjacent lifecycle selector, installed-runtime smoke, Ruff, MCP compileall, installer sync, repo contracts, and diff check.
+- dependency_gate_result: pass for reusing the existing Gaussian cancel tool and router lifecycle boundary payloads; fail for real compute, remote mutation in tests, persistent artifact/ref stores, final input approval, authorization-store replacement, evidence packet construction, claim release, scientific acceptance, or capability promotion.
+- closure_gate_result: `capability.mcp.real_run_lifecycle_facade` now blocks explicit Gaussian cancellation when an authorization ticket path is supplied but missing, before delegating to the remote scheduler mutation tool.
+- downstream_usability: usable for operator-facing MCP lifecycle inspection and no-real-compute cancel blocker propagation; not authorization semantic proof, not real scheduler cancellation proof, not compute-run registry persistence, not publication readiness, not claim release, not final input approval, not real-run completion proof, and not capability promotion.

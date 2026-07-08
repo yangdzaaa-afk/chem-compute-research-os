@@ -1163,6 +1163,21 @@ def test_compute_router_record_and_cancel_facades_preserve_boundaries(
     )
     assert gaussian_cancel_without_ticket["can_promote_to_success"] is False
 
+    gaussian_cancel_missing_ticket_path = mcp_server.chem_compute_real_run_cancel(
+        {
+            "engine": "gaussian",
+            "job_id": "12345",
+            "authorization_ticket_path": str(tmp_path / "missing-cancel-auth.yaml"),
+            "execute": True,
+        }
+    )
+    assert gaussian_cancel_missing_ticket_path["status"] == "BLOCK"
+    assert "authorization_ticket_path_missing" in gaussian_cancel_missing_ticket_path["blockers"]
+    assert gaussian_cancel_missing_ticket_path["side_effects_executed"] is False
+    assert gaussian_cancel_missing_ticket_path["mutating_side_effects_executed"] is False
+    assert gaussian_cancel_missing_ticket_path["remote_scheduler_mutation_executed"] is False
+    assert gaussian_cancel_missing_ticket_path["can_promote_to_success"] is False
+
 
 def test_compute_router_recommends_engine_settings_with_search_plan(
     tmp_path: Path,

@@ -1651,3 +1651,14 @@
 - Scope boundary: no persistent artifact store, no final input approval, no authorization-store replacement, no SSH/SLURM/VASP/Gaussian execution in tests, no evidence packet construction, no claim release, no scientific acceptance, and no capability promotion.
 - Validation: RED focused test proved missing ticket paths were not exposed as a clear record blocker; after implementation the record/cancel focused test and adjacent lifecycle selector passed. Ruff, MCP compileall, installer sync, installed runtime smoke, repository contracts, task context, and diff check are recorded in TEST_EVIDENCE.
 - Process delta: slow point: focused router tests still spend most time importing MCP surfaces; repeated work: installed runtime smoke continues to require inline scripts; reusable automation: a checked-in installed MCP smoke helper would remove repeated quoting overhead; proposed rule/script change: defer helper creation until the current lifecycle hardening streak pauses; apply now: no.
+
+## TASK-0125 MCP real-run cancel authorization path blocker
+
+- Status: completed after RED/fix validation, adjacent lifecycle validation, installer sync, and installed router smoke
+- Operator: assistant
+- Readiness note: after record blockers were hardened, the next scheduler-side-effect risk was Gaussian cancellation with an explicit but missing authorization ticket path. This batch blocks that request before the remote cancel tool can be reached.
+- Summary: the real-run cancel facade now checks an explicit authorization ticket path before delegating Gaussian cancellation. Missing paths return `BLOCK`, report the missing ticket path blocker, and keep remote scheduler mutation false. VASP cancellation remains a standard missing-MCP-tool gap.
+- Selected reuse path: reused the existing Chem Compute Gaussian cancel tool and router lifecycle boundary payloads. No external code was copied, no dependency was added, and no legacy package was imported.
+- Scope boundary: no persistent artifact store, no final input approval, no authorization-store replacement, no SSH/SLURM/VASP/Gaussian execution in tests, no real scheduler cancellation, no evidence packet construction, no claim release, no scientific acceptance, and no capability promotion.
+- Validation: RED focused test proved missing cancel ticket paths were not exposed as a clear outer blocker; after implementation the record/cancel focused test and adjacent lifecycle selector passed. Ruff, MCP compileall, installer sync, installed runtime smoke, repository contracts, task context, and diff check are recorded in TEST_EVIDENCE.
+- Process delta: slow point: focused router tests still pay high MCP import cost; repeated work: installed runtime smoke uses similar inline scripts for each lifecycle blocker; reusable automation: a small checked-in lifecycle smoke helper is now strongly justified; proposed rule/script change: defer until the current repair series pauses; apply now: no.
