@@ -2532,25 +2532,23 @@ def running_readiness_blockers(readiness: JsonDict) -> list[str]:
 
 
 def build_structure_preflight_section(workdir: Path, arguments: JsonDict) -> JsonDict | None:
-    if not arguments.get("structure_preflight"):
+    family = normalize_task_family(str(arguments.get("task_family") or arguments.get("stage") or ""))
+    force_structure_preflight = family in STRUCTURE_PACKAGE_REQUIRED_FAMILIES
+    if not arguments.get("structure_preflight") and not force_structure_preflight:
         return None
-    adsorbate_indices = arguments.get("adsorbate_indices")
-    if not adsorbate_indices:
-        model_type = normalize_vasp_structure_model_type(arguments, workdir)
-        if model_type in {"parent", "interface", "bulk"}:
-            return {
-                "status": "review",
-                "structure_path": str(workdir / "CONTCAR"),
-                "model_type": model_type,
-                "adsorption_rules_applied": False,
-                "problems": [],
-                "warnings": ["adsorption_preflight_skipped_for_non_adsorption_model"],
-            }
+    model_type = normalize_vasp_structure_model_type(arguments, workdir)
+    if family not in STRUCTURE_PACKAGE_REQUIRED_FAMILIES and model_type in {
+        "parent",
+        "interface",
+        "bulk",
+    }:
         return {
-            "status": "invalid",
+            "status": "review",
             "structure_path": str(workdir / "CONTCAR"),
-            "problems": ["adsorbate_indices_required"],
-            "warnings": [],
+            "model_type": model_type,
+            "adsorption_rules_applied": False,
+            "problems": [],
+            "warnings": ["adsorption_preflight_skipped_for_non_adsorption_model"],
         }
     structure_path, structure_source, warnings = select_structure_preflight_path(workdir)
     if structure_path is None:
@@ -2561,6 +2559,37 @@ def build_structure_preflight_section(workdir: Path, arguments: JsonDict) -> Jso
             "warnings": warnings,
         }
     structure_module = importlib.import_module("servers.structure")
+    if family != "adsorption":
+        potcar_path = workdir / "POTCAR"
+        task_family_args: JsonDict = {
+            "task_family": family,
+            "structure_path": str(structure_path),
+        }
+        if potcar_path.exists():
+            task_family_args["potcar_path"] = str(potcar_path)
+        result = structure_module.structure_scientific_preflight_by_task_family(
+            task_family_args
+        )
+        preflight = summary_dict(result.get("preflight"))
+        return {
+            "status": result.get("status") or preflight.get("status") or "invalid",
+            "task_family": family,
+            "structure_path": str(structure_path),
+            "structure_source": structure_source,
+            "adsorption_rules_applied": False,
+            "problems": list(preflight.get("problems") or []),
+            "warnings": [*warnings, *list(preflight.get("warnings") or [])],
+            "preflight": preflight,
+        }
+    adsorbate_indices = arguments.get("adsorbate_indices")
+    if not adsorbate_indices:
+        return {
+            "status": "invalid",
+            "structure_path": str(structure_path),
+            "structure_source": structure_source,
+            "problems": ["adsorbate_indices_required"],
+            "warnings": warnings,
+        }
     preflight_args: JsonDict = {
         "structure_path": str(structure_path),
         "adsorbate_indices": adsorbate_indices,
@@ -4761,6 +4790,12 @@ def build_vasp_submit_preflight(
     if family_check["status"] != "ok":
         blockers.append("family_preflight_failed")
         categories["scientific_blocker"] = True
+    structure_preflight = build_vasp_submit_structure_preflight_gate(
+        arguments, family=family, family_workdir=family_workdir
+    )
+    if structure_preflight["status"] != "PASS":
+        blockers.append("structure_preflight_failed")
+        categories["scientific_blocker"] = True
     structure_package = build_vasp_submit_structure_package_gate(arguments, family=family)
     if structure_package["status"] != "PASS":
         blockers.append("structure_package_missing")
@@ -4802,6 +4837,7 @@ def build_vasp_submit_preflight(
             "warnings": family_check.get("warnings", []),
             "details": family_check.get("details", {}),
         },
+        "structure_preflight": structure_preflight,
         "structure_package": structure_package,
         "input_bundle": input_bundle,
         "decision_source": decision_source,
@@ -4813,6 +4849,78 @@ def build_vasp_submit_preflight(
             "findings": canonical.get("findings", []),
         },
         "can_promote_to_success": False,
+    }
+
+
+def build_vasp_submit_structure_preflight_gate(
+    arguments: JsonDict, *, family: str, family_workdir: Path | None
+) -> JsonDict:
+    required = family in STRUCTURE_PACKAGE_REQUIRED_FAMILIES
+    if family_workdir is None:
+        return {
+            "status": "BLOCK" if required else "PASS",
+            "task_family": family,
+            "required_for_task_family": required,
+            "structure_path": None,
+            "structure_source": None,
+            "problems": ["structure_preflight_snapshot_missing"] if required else [],
+            "warnings": [],
+            "preflight": None,
+            "evidence_ceiling": "developer_tool_structure_preflight_only",
+            "qualification_boundary": (
+                "VASP safe-submit requires a task-family structure preflight for "
+                "structure-sensitive families before scheduler submission; this is not "
+                "final input approval or claim evidence"
+            ),
+            "can_promote_to_success": False,
+            "publication_ready": False,
+        }
+    preflight = build_structure_preflight_section(
+        family_workdir,
+        {
+            **arguments,
+            "task_family": family,
+            "stage": family,
+            "structure_preflight": True,
+        },
+    )
+    if preflight is None:
+        return {
+            "status": "BLOCK" if required else "PASS",
+            "task_family": family,
+            "required_for_task_family": required,
+            "structure_path": None,
+            "structure_source": None,
+            "problems": ["structure_preflight_missing"] if required else [],
+            "warnings": [],
+            "preflight": None,
+            "evidence_ceiling": "developer_tool_structure_preflight_only",
+            "qualification_boundary": (
+                "VASP safe-submit requires a task-family structure preflight for "
+                "structure-sensitive families before scheduler submission; this is not "
+                "final input approval or claim evidence"
+            ),
+            "can_promote_to_success": False,
+            "publication_ready": False,
+        }
+    status = structure_preflight_audit_status(preflight)
+    return {
+        "status": status,
+        "task_family": family,
+        "required_for_task_family": required,
+        "structure_path": preflight.get("structure_path"),
+        "structure_source": preflight.get("structure_source"),
+        "problems": preflight.get("problems", []),
+        "warnings": preflight.get("warnings", []),
+        "preflight": preflight,
+        "evidence_ceiling": "developer_tool_structure_preflight_only",
+        "qualification_boundary": (
+            "VASP safe-submit requires a task-family structure preflight for "
+            "structure-sensitive families before scheduler submission; this is not "
+            "final input approval or claim evidence"
+        ),
+        "can_promote_to_success": False,
+        "publication_ready": False,
     }
 
 

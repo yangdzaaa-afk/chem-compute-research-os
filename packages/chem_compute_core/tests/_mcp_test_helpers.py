@@ -95,6 +95,16 @@ def import_structure_server() -> Any:
     return importlib.import_module("tools.mcp.servers.structure")
 
 
+def import_vasp_server() -> Any:
+    repo_root = str(ROOT)
+    if repo_root not in sys.path:
+        sys.path.insert(0, repo_root)
+    mcp_path = str(ROOT / "tools" / "mcp")
+    if mcp_path not in sys.path:
+        sys.path.insert(0, mcp_path)
+    return importlib.import_module("tools.mcp.servers.vasp")
+
+
 def write_minimal_design_kb_db(tmp_path: Path) -> Path:
     db_path = tmp_path / "design_kb.sqlite"
     with sqlite3.connect(db_path) as conn:

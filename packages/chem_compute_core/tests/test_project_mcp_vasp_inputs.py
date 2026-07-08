@@ -7,6 +7,7 @@ from pathlib import Path
 
 from _mcp_test_helpers import (
     call_mcp_tool,
+    import_vasp_server,
     initialize_mcp,
     mcp_request,
     start_mcp_server,
@@ -580,6 +581,32 @@ def test_vasp_compute_task_audit_normalizes_structure_preflight_findings(
         process.kill()
 
 
+def test_vasp_compute_task_audit_forces_structure_preflight_for_structure_sensitive_family(
+    tmp_path: Path,
+) -> None:
+    workdir = tmp_path / "adsorption"
+    write_adsorption_vasp_input_set(workdir)
+    process = start_mcp_server("vasp")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "vasp_compute_task_audit",
+            {
+                "workdir": str(workdir),
+                "task_family": "adsorption",
+                "stage": "acceptance",
+            },
+        )
+
+        assert payload["sections"]["structure_preflight"]["status"] == "BLOCK"
+        assert payload["structure"]["preflight"]["status"] == "invalid"
+        check_ids = {finding["check_id"] for finding in payload["findings"]}
+        assert "structure_preflight.adsorbate_indices_required" in check_ids
+    finally:
+        process.kill()
+
+
 def test_vasp_compute_task_audit_supports_remote_backend_snapshot(tmp_path: Path) -> None:
     parent = tmp_path / "campaign" / "relax-parent"
     current = tmp_path / "campaign" / "static-h2"
@@ -1112,6 +1139,92 @@ def test_submit_canonical_vasp_task_blocks_missing_structure_package_for_adsorpt
         assert structure_gate["can_promote_to_success"] is False
     finally:
         process.kill()
+
+
+def test_submit_canonical_vasp_task_forces_structure_preflight_for_adsorption(
+    tmp_path: Path,
+) -> None:
+    workdir = tmp_path / "campaign" / "adsorption"
+    write_adsorption_vasp_input_set(workdir)
+    (workdir / "INCAR").write_text(
+        "ENCUT=400\nEDIFF=1E-5\nEDIFFG=-0.03\nNSW=80\nISMEAR=0\nSIGMA=0.05\n",
+        encoding="utf-8",
+    )
+    process = start_mcp_server("vasp")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "submit_canonical_vasp_task",
+            {
+                "backend": "local",
+                "workdir": str(workdir),
+                "campaign_root": str(workdir.parent),
+                "logical_task_id": "adsorption",
+                "task_family": "adsorption",
+                "authorization_ticket": "TEST-VASP-SUBMIT",
+                "research_decision_package_ref": "research-decision-package:adsorption",
+                "method_decision_ref": "method-decision:adsorption",
+                "modeling_decision_ref": "modeling-decision:adsorption",
+                "parameter_decision_set_ref": "parameter-decision-set:adsorption",
+                **vasp_submit_structure_package_refs("adsorption", task_family="adsorption"),
+                **vasp_submit_input_bundle_refs("adsorption", workdir=workdir),
+                "authorized_nodes": ["cn7"],
+                "fixture_sinfo_stdout": "cn7|idle|52|0/0/52/52|\n",
+                "fixture_sbatch_stdout": "Submitted batch job 40901\n",
+            },
+        )
+
+        assert payload["status"] == "BLOCK"
+        assert "preflight_failed" in payload["blockers"]
+        assert "structure_preflight_failed" in payload["preflight"]["blockers"]
+        structure_preflight = payload["preflight"]["structure_preflight"]
+        assert structure_preflight["status"] == "BLOCK"
+        assert structure_preflight["required_for_task_family"] is True
+        assert "adsorbate_indices_required" in structure_preflight["problems"]
+        assert payload["job_id"] is None
+    finally:
+        process.kill()
+
+
+def test_vasp_submit_preflight_forces_structure_preflight_for_adsorption(
+    tmp_path: Path,
+) -> None:
+    vasp = import_vasp_server()
+    workdir = tmp_path / "campaign" / "adsorption"
+    write_adsorption_vasp_input_set(workdir)
+    (workdir / "INCAR").write_text(
+        "ENCUT=400\nEDIFF=1E-5\nEDIFFG=-0.03\nNSW=80\nISMEAR=0\nSIGMA=0.05\n",
+        encoding="utf-8",
+    )
+    arguments = {
+        "backend": "local",
+        "workdir": str(workdir),
+        "campaign_root": str(workdir.parent),
+        "logical_task_id": "adsorption",
+        "task_family": "adsorption",
+        "research_decision_package_ref": "research-decision-package:adsorption",
+        "method_decision_ref": "method-decision:adsorption",
+        "modeling_decision_ref": "modeling-decision:adsorption",
+        "parameter_decision_set_ref": "parameter-decision-set:adsorption",
+        **vasp_submit_structure_package_refs("adsorption", task_family="adsorption"),
+        **vasp_submit_input_bundle_refs("adsorption", workdir=workdir),
+    }
+
+    preflight = vasp.build_vasp_submit_preflight(
+        arguments,
+        backend="local",
+        workdir=str(workdir),
+        local_workdir=workdir,
+        family="adsorption",
+        logical_task_id="adsorption",
+    )
+
+    assert preflight["status"] == "BLOCK"
+    assert "structure_preflight_failed" in preflight["blockers"]
+    assert preflight["structure_preflight"]["status"] == "BLOCK"
+    assert preflight["structure_preflight"]["required_for_task_family"] is True
+    assert "adsorbate_indices_required" in preflight["structure_preflight"]["problems"]
 
 
 def test_submit_canonical_vasp_task_blocks_unverified_structure_package_refs(
