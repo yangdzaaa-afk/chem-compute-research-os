@@ -572,6 +572,39 @@ Promotion is stricter than task completion.
   - remove `chem_compute_vasp.input_compile`, package exports, fixture, tests, and registry rows
 - last_verified: `2026-07-07`
 
+### capability.vasp.safe_submit_mcp
+
+- title: VASP MCP safe-submit preflight gate
+- owner_package: `tools/mcp`
+- capability_type: vasp_safe_submit_mcp
+- status: `integration_validated`
+- promotion_level: `candidate`
+- validation_level: `integration`
+- closure_level: `MCP_submit_gate_candidate`
+- provides: developer-tool VASP safe-submit preflight that requires valid input files, dependency DAG checks, canonical directory checks, task-family checks, structure package refs for structure-sensitive families, and either C2 decision refs or a bounded manual reproduction contract before scheduler submission
+- requires: `chem-vasp` MCP runtime, VASP input-set fixture directories, authorization ticket input, node-selection fixture inputs, structure package refs when task family requires them, and decision-source refs or manual reproduction contract refs
+- consumes: local or remote workdir, task family, authorization ticket, optional parent/dependency refs, structure package refs, ResearchDecisionPackage/MethodDecision/ModelingDecision/ParameterDecisionSet refs, or manual reproduction source/user parameter refs with qualification ceiling
+- downstream_consumers: operator-facing MCP submit workflow, future final VASP input compiler, future TaskCenter/StateCenter object-resolution slices, and future authorized real-submit validation
+- contracts: `submit_canonical_vasp_task`, `remote_submit_canonical_vasp_task`, `build_vasp_submit_preflight`, `build_vasp_submit_structure_package_gate`, `build_vasp_submit_decision_source_gate`
+- fixtures: local VASP fixture input directories and installed `chem-vasp-mcp.ps1` JSON-RPC smoke
+- evidence_refs: task rows `TASK-0103`, `TASK-0104`, `TEST-0510`, `TEST-0511`, `INIT-0147`, `INIT-0148`
+- mock_dependencies:
+  - local scheduler fixture stdout for no-real-compute submit tests
+- dry_run_dependencies:
+  - MCP JSON-RPC fixture calls and installed-wrapper smoke
+- real_dependencies:
+  - persistent C2/TaskCenter/StateCenter ref resolution, final VASP input approval, POTCAR policy completion, artifact/provenance/evidence persistence, authorized SSH/SLURM real submit, result qualification, accepted scientific validation, and real compute remain missing
+- known_limitations:
+  - safe-submit preflight checks refs for presence and gate status only; it does not resolve C2 refs, structure package refs, authorization refs, or manual reproduction refs against persistent stores
+  - local fixture submission uses scheduler stdout fixtures and does not prove real cluster scheduling, VASP execution, result qualification, or scientific success
+  - manual reproduction mode is a bounded operator contract with an evidence ceiling and forbidden auto-upgrade; it is not a C2 approval or claim-evidence path
+- promotion_policy:
+  - usable as developer-tool MCP hard-gate evidence for future authorized submit slices only
+  - blocked from internal or production promotion until persistent object resolution, final-input compiler approval, POTCAR policy, authorization enforcement, artifact/provenance/evidence stores, real-submit validation, and result qualification exist
+- rollback_policy:
+  - remove MCP safe-submit structure/decision source gates, submit schema fields, focused tests, and registry rows
+- last_verified: `2026-07-08`
+
 ### capability.campaign.vasp_preview_bridge
 
 - title: ResearchDecisionPackage object-bound VASP preview bridge

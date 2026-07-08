@@ -914,6 +914,10 @@ def test_submit_canonical_vasp_task_requires_authorization_ticket(tmp_path: Path
                 "logical_task_id": "ads_static",
                 "task_family": "static",
                 "parent_workdir": str(parent),
+                "research_decision_package_ref": "research-decision-package:ads-static",
+                "method_decision_ref": "method-decision:ads-static",
+                "modeling_decision_ref": "modeling-decision:ads-static",
+                "parameter_decision_set_ref": "parameter-decision-set:ads-static",
                 "authorized_nodes": ["cn7", "cn9"],
                 "fixture_sinfo_stdout": "cn7|idle|52|0/0/52/52|\ncn9|alloc|64|64/0/0/64|\n",
             },
@@ -962,6 +966,167 @@ def test_submit_canonical_vasp_task_blocks_missing_structure_package_for_adsorpt
         process.kill()
 
 
+def test_submit_canonical_vasp_task_blocks_missing_decision_source_gate(
+    tmp_path: Path,
+) -> None:
+    parent = tmp_path / "campaign" / "ads_relax"
+    static = tmp_path / "campaign" / "ads_static"
+    write_completed_vasp_task(parent, task_family="relax", logical_task_id="ads_relax")
+    write_completed_vasp_task(
+        static,
+        task_family="static",
+        logical_task_id="ads_static",
+        parent_workdir=parent,
+    )
+    process = start_mcp_server("vasp")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "submit_canonical_vasp_task",
+            {
+                "backend": "local",
+                "workdir": str(static),
+                "campaign_root": str(static.parent),
+                "logical_task_id": "ads_static",
+                "task_family": "static",
+                "parent_workdir": str(parent),
+                "authorization_ticket": "TEST-VASP-SUBMIT",
+                "structure_package_ref": "structure-package:test-ads-static",
+                "source_artifact_ref": "source-artifact:test-ads-static",
+                "canonical_object_ref": "canonical-structure:test-ads-static",
+                "conversion_receipt_ref": "conversion-receipt:test-ads-static",
+                "lineage_ref": "structure-lineage:test-ads-static",
+                "task_family_structure_gate_ref": "structure-gate:test-ads-static",
+                "task_family_structure_gate_status": "PASS",
+                "authorized_nodes": ["cn7"],
+                "fixture_sinfo_stdout": "cn7|idle|52|0/0/52/52|\n",
+            },
+        )
+
+        assert payload["status"] == "BLOCK"
+        assert "preflight_failed" in payload["blockers"]
+        assert "decision_source_missing" in payload["preflight"]["blockers"]
+        decision_gate = payload["preflight"]["decision_source"]
+        assert decision_gate["status"] == "BLOCK"
+        assert decision_gate["mode"] == "missing"
+        assert "research_decision_package_ref" in decision_gate["missing_refs"]
+        assert "parameter_decision_set_ref" in decision_gate["missing_refs"]
+        assert decision_gate["can_promote_to_success"] is False
+    finally:
+        process.kill()
+
+
+def test_submit_canonical_vasp_task_accepts_complete_c2_decision_refs(
+    tmp_path: Path,
+) -> None:
+    parent = tmp_path / "campaign" / "ads_relax"
+    static = tmp_path / "campaign" / "ads_static"
+    write_completed_vasp_task(parent, task_family="relax", logical_task_id="ads_relax")
+    write_completed_vasp_task(
+        static,
+        task_family="static",
+        logical_task_id="ads_static",
+        parent_workdir=parent,
+    )
+    process = start_mcp_server("vasp")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "submit_canonical_vasp_task",
+            {
+                "backend": "local",
+                "workdir": str(static),
+                "campaign_root": str(static.parent),
+                "logical_task_id": "ads_static",
+                "task_family": "static",
+                "parent_workdir": str(parent),
+                "authorization_ticket": "TEST-VASP-SUBMIT",
+                "research_decision_package_ref": "research-decision-package:ads-static",
+                "method_decision_ref": "method-decision:ads-static",
+                "modeling_decision_ref": "modeling-decision:ads-static",
+                "parameter_decision_set_ref": "parameter-decision-set:ads-static",
+                "structure_package_ref": "structure-package:test-ads-static",
+                "source_artifact_ref": "source-artifact:test-ads-static",
+                "canonical_object_ref": "canonical-structure:test-ads-static",
+                "conversion_receipt_ref": "conversion-receipt:test-ads-static",
+                "lineage_ref": "structure-lineage:test-ads-static",
+                "task_family_structure_gate_ref": "structure-gate:test-ads-static",
+                "task_family_structure_gate_status": "PASS",
+                "authorized_nodes": ["cn7"],
+                "fixture_sinfo_stdout": "cn7|idle|52|0/0/52/52|\n",
+                "fixture_sbatch_stdout": "Submitted batch job 40810\n",
+            },
+        )
+
+        assert payload["status"] == "submitted"
+        assert payload["preflight"]["decision_source"]["status"] == "PASS"
+        assert payload["preflight"]["decision_source"]["mode"] == "research_decision_package"
+        assert payload["preflight"]["decision_source"]["parameter_decision_set_ref"] == (
+            "parameter-decision-set:ads-static"
+        )
+        assert payload["job_id"] == "40810"
+    finally:
+        process.kill()
+
+
+def test_submit_canonical_vasp_task_accepts_manual_reproduction_contract(
+    tmp_path: Path,
+) -> None:
+    parent = tmp_path / "campaign" / "manual_relax"
+    static = tmp_path / "campaign" / "manual_static"
+    write_completed_vasp_task(parent, task_family="relax", logical_task_id="manual_relax")
+    write_completed_vasp_task(
+        static,
+        task_family="static",
+        logical_task_id="manual_static",
+        parent_workdir=parent,
+    )
+    process = start_mcp_server("vasp")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "submit_canonical_vasp_task",
+            {
+                "backend": "local",
+                "workdir": str(static),
+                "campaign_root": str(static.parent),
+                "logical_task_id": "manual_static",
+                "task_family": "static",
+                "parent_workdir": str(parent),
+                "authorization_ticket": "TEST-VASP-SUBMIT",
+                "manual_reproduction_mode": True,
+                "manual_parameter_source_ref": "manual-source:lab-notebook-42",
+                "manual_user_parameter_ref": "manual-parameter-set:vasp-static-42",
+                "manual_reproduction_qualification_ceiling": "manual_reproduction_only",
+                "manual_reproduction_forbid_auto_upgrade": True,
+                "structure_package_ref": "structure-package:manual-static",
+                "source_artifact_ref": "source-artifact:manual-static",
+                "canonical_object_ref": "canonical-structure:manual-static",
+                "conversion_receipt_ref": "conversion-receipt:manual-static",
+                "lineage_ref": "structure-lineage:manual-static",
+                "task_family_structure_gate_ref": "structure-gate:manual-static",
+                "task_family_structure_gate_status": "PASS",
+                "authorized_nodes": ["cn7"],
+                "fixture_sinfo_stdout": "cn7|idle|52|0/0/52/52|\n",
+                "fixture_sbatch_stdout": "Submitted batch job 40811\n",
+            },
+        )
+
+        assert payload["status"] == "submitted"
+        decision_gate = payload["preflight"]["decision_source"]
+        assert decision_gate["status"] == "PASS"
+        assert decision_gate["mode"] == "manual_reproduction"
+        assert decision_gate["manual_parameter_source_ref"] == "manual-source:lab-notebook-42"
+        assert decision_gate["manual_user_parameter_ref"] == "manual-parameter-set:vasp-static-42"
+        assert decision_gate["forbid_auto_upgrade"] is True
+        assert decision_gate["can_promote_to_success"] is False
+    finally:
+        process.kill()
+
+
 def test_submit_canonical_vasp_task_writes_chdir_submission_and_provenance(
     tmp_path: Path,
 ) -> None:
@@ -989,6 +1154,10 @@ def test_submit_canonical_vasp_task_writes_chdir_submission_and_provenance(
                 "task_family": "static",
                 "parent_workdir": str(parent),
                 "authorization_ticket": "TEST-VASP-SUBMIT",
+                "research_decision_package_ref": "research-decision-package:ads-static",
+                "method_decision_ref": "method-decision:ads-static",
+                "modeling_decision_ref": "modeling-decision:ads-static",
+                "parameter_decision_set_ref": "parameter-decision-set:ads-static",
                 "structure_package_ref": "structure-package:test-ads-static",
                 "source_artifact_ref": "source-artifact:test-ads-static",
                 "canonical_object_ref": "canonical-structure:test-ads-static",
@@ -1031,6 +1200,10 @@ def test_submit_canonical_vasp_task_writes_chdir_submission_and_provenance(
         assert provenance_payload["node"] == "cn7"
         assert provenance_payload["job_id"] == "40799"
         assert provenance_payload["runtime"]["nodes"] == 1
+        assert provenance_payload["decision_source"]["mode"] == "research_decision_package"
+        assert provenance_payload["decision_source"]["parameter_decision_set_ref"] == (
+            "parameter-decision-set:ads-static"
+        )
         assert provenance_payload["submitted_at"]
         assert provenance_payload["completed_at"] is None
     finally:
@@ -1204,6 +1377,17 @@ def test_submit_canonical_vasp_task_has_family_preflight_and_resource_policy(
                     "logical_task_id": f"{family}_task",
                     "task_family": family,
                     "dependencies": spec["dependencies"],
+                    "research_decision_package_ref": f"research-decision-package:{family}",
+                    "method_decision_ref": f"method-decision:{family}",
+                    "modeling_decision_ref": f"modeling-decision:{family}",
+                    "parameter_decision_set_ref": f"parameter-decision-set:{family}",
+                    "structure_package_ref": f"structure-package:{family}",
+                    "source_artifact_ref": f"source-artifact:{family}",
+                    "canonical_object_ref": f"canonical-structure:{family}",
+                    "conversion_receipt_ref": f"conversion-receipt:{family}",
+                    "lineage_ref": f"structure-lineage:{family}",
+                    "task_family_structure_gate_ref": f"structure-gate:{family}",
+                    "task_family_structure_gate_status": "PASS",
                     "authorized_nodes": ["cn7", "cn9"],
                     "fixture_sinfo_stdout": "cn7|idle|52|0/0/52/52|\ncn9|idle|64|0/0/64/64|\n",
                 },

@@ -201,6 +201,7 @@ Capability maturity and downstream usability are tracked in `docs/execution/CAPA
 | TASK-0101 | Add structure source provider live metadata adapters | assistant | completed | MCP-structure-source | mcp-integration, structure, source-governance, live-provider, evidence-boundary | live public/API metadata calls only; no real compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, SOURCE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER, COMPONENT_REGISTRY, INTERFACE_REGISTRY, RISK_REGISTER | Completed in `INIT-0145`; `chem-structure` source-record resolution now supports `mode=live` for Materials Project, OPTIMADE index, COD, OQMD, JARVIS, NOMAD, AFLOW, C2DB, PubChem, and RCSB PDB. Live adapters perform bounded metadata calls, hash provider responses, record status/content metadata, read Materials Project and NOMAD credentials only from environment variables, expose no secret values or raw content previews, and preserve no source artifact persistence, canonicalization, conversion receipts, engine preflight approval, final inputs, real compute, claim release, or capability promotion. |
 | TASK-0102 | Admit CLI campaign dry-run from authorization ticket | assistant | completed | cli-mainline | cli, campaign, authorization, runner-admission, execution-boundary | no real compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0146`; campaign CLI dry-run payload construction can now accept an issued runner authorization ticket plus explicit operator/purpose and pass it through the campaign ticket-backed dry-run path, so public dry-run receipts can show ticket-backed local runner admission evidence without caller-side `ComputeAuthorization` construction, stores, TaskCenter mutation, remote submission, real compute, claim release, or capability promotion. |
 | TASK-0103 | Add MCP structure package handoff gate for VASP safe-submit | assistant | completed | MCP-structure-handoff | mcp-integration, structure, vasp, conversion-receipt, lineage, submit-gate, evidence-boundary | no real compute; local fixture/MCP smoke only | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, OSS_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0147`; `chem-structure` now emits a bounded structure preparation package with source artifact, canonical object, conversion receipt, lineage, and task-family gate refs, slab generation fails closed instead of writing fallback candidates when construction cannot be verified, and `submit_canonical_vasp_task` blocks structure-sensitive submissions that lack the required structure package refs or passing task-family structure gate. |
+| TASK-0104 | Gate VASP safe-submit on C2 decision refs or manual reproduction contract | assistant | completed | MCP-vasp-submit-decision-gate | mcp-integration, vasp, research-decision, parameter-decision, manual-reproduction, submit-gate, evidence-boundary | no real compute; local fixture/MCP smoke only | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, OSS_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0148`; `submit_canonical_vasp_task` now blocks final-ish VASP submissions unless they carry ResearchDecisionPackage, MethodDecision, ModelingDecision, and ParameterDecisionSet refs or an explicit manual reproduction contract with user parameter/source refs, qualification ceiling, and no auto-upgrade permission. Submit provenance records the selected decision source. |
 | TASK-C2-001 | Implement ResearchQuestion intake gate | assistant | completed | C2 | research-decision, campaign, workflow-planning | no | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, EXTERNAL_DEPENDENCY_REGISTRY | Completed in `INIT-0068`; campaign now exposes `ResearchQuestionModel` and `build_research_question_from_mission`, with fixture coverage for adsorption, diffusion, thermochemistry, defect stability, ML screening, and ambiguity blocking before any executable TaskGraph or final domain input. |
 | TASK-LIT-001 | Add fixture-level source route and quality gate | assistant | completed | C2 | literature, source-governance, evidence-boundary | no live provider | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER | Completed in `INIT-0069`; lit now exposes `SourceRoutePackage`, `SourceQualityGate`, `build_source_route_package`, and `evaluate_source_quality_gate` so background-only sources are rejected as parameter evidence before C2 context packaging. |
 | TASK-C2-002 | Implement ResearchContextPackage source/tool evidence gate | assistant | completed | C2 | research-decision, literature, legacy-reuse, tool-audit | no live provider by default; live metadata smoke only when task authorizes it | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER | Completed in `INIT-0070`; campaign now exposes `SourceNeedSet`, `ResearchContextPackageModel`, `infer_source_needs_for_research_question`, and `build_research_context_package`, separating background/method/parameter evidence and blocking method/parameter gaps before candidate workflows. |
@@ -4694,6 +4695,65 @@ Verification:
 Risk gate:
 
 - Stop if the slice writes authoritative product source artifacts, creates persistent canonical structure records, treats MCP package refs as final input approval, weakens authorization, exposes raw provider payloads/secrets/POTCAR content, imports legacy packages, adds dependencies without approval, performs SSH/SLURM or real compute, mutates remote state, releases claims, or promotes capability/final success.
+### TASK-0104 Gate VASP safe-submit on C2 decision refs or manual reproduction contract
+
+- `AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/03_CODEX_EXECUTION_PROTOCOL.md`
+- `docs/06_ENGINE_PLUGIN_CONTRACT.md`
+- `docs/11_SCIENTIFIC_WORKFLOW_CONTRACT.md`
+- `docs/12_VALIDATION_AND_GATE_CONTRACT.md`
+- `docs/14_REAL_COMPUTE_AUTHORIZATION.md`
+- `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+- `docs/execution/CAPABILITY_REGISTRY.md`
+- `tools/mcp/README.md`
+- `tools/mcp/servers/vasp.py`
+- `packages/chem_compute_core/tests/test_project_mcp_vasp_inputs.py`
+
+Implementation Evidence Check:
+
+- capability_id: `capability.vasp.safe_submit_mcp`
+- repo_task_id: `TASK-0104`
+- evidence_base: user objective requires MCP to move toward real compute-ready closure, and `docs/03_CODEX_EXECUTION_PROTOCOL.md` states paths that can generate final input or execution must either consume ResearchDecisionPackage, MethodDecision, ModelingDecision, and ParameterDecisionSet refs or be explicitly `manual_reproduction_mode`; current `submit_canonical_vasp_task` can reach submit preflight with authorization, files, DAG, family checks, and structure package refs but without those decision/manual refs.
+- target_files_allowed: `tools/mcp/servers/vasp.py`, `tools/mcp/README.md`
+- test_files_allowed: `packages/chem_compute_core/tests/test_project_mcp_vasp_inputs.py`, `packages/chem_compute_core/tests/test_project_mcp_catalog.py`
+- ledger_files_allowed: `docs/execution/TASK_REGISTRY.md`, `TASK_LOG.md`, `PR_LEDGER.md`, `TEST_EVIDENCE.md`, `CAPABILITY_REGISTRY.md`, `OSS_REUSE_LEDGER.md`, `RISK_REGISTER.md`
+- dependency_change_allowed: false
+- capability_promotion_allowed: false
+- local_result_qualification_boundary: hard pre-submit decision-source blocker only; no ResearchDecisionPackage construction, no ParameterDecisionSet construction, no final input approval, no POTCAR content handling, no real compute, no accepted claim, and no scientific conclusion.
+
+Task readiness note:
+
+- task_execution_status: `completed`
+- dependency_gate: pass for extending the existing MCP safe-submit preflight, C2 ref naming already present in campaign design, authorization checks, and local fixture submit tests; fail for production TaskCenter/StateCenter authority, final input materializer authority, or real compute.
+- closure_gate: before = authorized VASP MCP submission could proceed without C2 decision refs or explicit manual reproduction contract once other preflight checks passed; after = safe-submit blocks unless C2 refs are present or manual reproduction mode includes user parameter/source refs, a qualification ceiling, and forbidden automatic promotion.
+- mock_debt_gate: refs remain developer-tool refs and are not validated against a persistent decision store; manual reproduction contract is a bounded MCP input contract, not an approval workflow.
+- mainline_eligibility: eligible because it closes a direct forbidden-bypass path called out by the objective and protocol before scheduler submission.
+- allowed_action_mode: `implementation_allowed`
+- capability_promotion_target: no promotion; add integration-visible submit blocker evidence.
+
+Completion standard:
+
+- `submit_canonical_vasp_task` schema accepts `research_decision_package_ref`, `method_decision_ref`, `modeling_decision_ref`, `parameter_decision_set_ref`, `manual_reproduction_mode`, `manual_parameter_source_ref`, `manual_user_parameter_ref`, and `manual_reproduction_qualification_ceiling`.
+- Submit preflight returns a `decision_source` gate and blocks when neither complete C2 refs nor valid manual reproduction contract are supplied.
+- Complete C2 refs allow existing fixture submit behavior to proceed when authorization and other preflight gates pass.
+- Manual reproduction mode can proceed only when source/user parameter refs and a non-empty qualification ceiling are supplied and automatic promotion remains forbidden.
+- Outputs preserve no final input approval, no real compute success, no claim evidence, and no capability promotion.
+
+Verification:
+
+- RED/GREEN focused VASP submit tests covering missing decision source blocker, passing C2 refs, and passing manual reproduction contract.
+- RED first: `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages\chem_compute_core\tests\test_project_mcp_vasp_inputs.py::test_submit_canonical_vasp_task_blocks_missing_decision_source_gate packages\chem_compute_core\tests\test_project_mcp_vasp_inputs.py::test_submit_canonical_vasp_task_accepts_complete_c2_decision_refs packages\chem_compute_core\tests\test_project_mcp_vasp_inputs.py::test_submit_canonical_vasp_task_accepts_manual_reproduction_contract`
+- GREEN and adjacent submit regression: `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages\chem_compute_core\tests\test_project_mcp_vasp_inputs.py::test_submit_canonical_vasp_task_blocks_missing_decision_source_gate packages\chem_compute_core\tests\test_project_mcp_vasp_inputs.py::test_submit_canonical_vasp_task_accepts_complete_c2_decision_refs packages\chem_compute_core\tests\test_project_mcp_vasp_inputs.py::test_submit_canonical_vasp_task_accepts_manual_reproduction_contract packages\chem_compute_core\tests\test_project_mcp_vasp_inputs.py::test_submit_canonical_vasp_task_requires_authorization_ticket packages\chem_compute_core\tests\test_project_mcp_vasp_inputs.py::test_submit_canonical_vasp_task_blocks_missing_structure_package_for_adsorption packages\chem_compute_core\tests\test_project_mcp_vasp_inputs.py::test_submit_canonical_vasp_task_writes_chdir_submission_and_provenance packages\chem_compute_core\tests\test_project_mcp_vasp_inputs.py::test_submit_canonical_vasp_task_blocks_failed_preflight packages\chem_compute_core\tests\test_project_mcp_vasp_inputs.py::test_submit_canonical_vasp_task_blocks_family_preflight_failure packages\chem_compute_core\tests\test_project_mcp_vasp_inputs.py::test_submit_canonical_vasp_task_has_family_preflight_and_resource_policy`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m ruff check tools\mcp\servers\vasp.py packages\chem_compute_core\tests\test_project_mcp_vasp_inputs.py`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m compileall tools\mcp`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\verify_repo_contracts.py`
+- `tools\mcp\install_local_codex_mcp.ps1 -RepoRoot D:\SYSTEM\Desktop\chem_compute_codex_workspace -UpdateConfig -ConfigProfile router`
+- installed `C:\Users\yangz\.codex\mcp\chem-vasp-mcp.ps1` cold-start `tools/list` and target submit gate smoke
+
+Risk gate:
+
+- Stop if the slice constructs or mutates C2 decisions, treats user-supplied refs as final input approval, weakens authorization, exposes POTCAR content, adds dependencies without reuse review, imports legacy packages, performs SSH/SLURM or real compute, mutates remote state, releases claims, or promotes capability/final success.
 ### TASK-0057 Adopt production-first execution defaults
 
 - `AGENTS.md`

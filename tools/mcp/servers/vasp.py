@@ -695,6 +695,15 @@ def tools() -> list[ToolSpec]:
                     "lineage_ref": {"type": "string"},
                     "task_family_structure_gate_ref": {"type": "string"},
                     "task_family_structure_gate_status": {"type": "string"},
+                    "research_decision_package_ref": {"type": "string"},
+                    "method_decision_ref": {"type": "string"},
+                    "modeling_decision_ref": {"type": "string"},
+                    "parameter_decision_set_ref": {"type": "string"},
+                    "manual_reproduction_mode": {"type": "boolean"},
+                    "manual_parameter_source_ref": {"type": "string"},
+                    "manual_user_parameter_ref": {"type": "string"},
+                    "manual_reproduction_qualification_ceiling": {"type": "string"},
+                    "manual_reproduction_forbid_auto_upgrade": {"type": "boolean"},
                     "authorized_nodes": {"type": "array", "items": {"type": "string"}},
                     "partition_candidates": {"type": "array", "items": {"type": "string"}},
                     "resources": {"type": "object"},
@@ -738,6 +747,15 @@ def tools() -> list[ToolSpec]:
                     "lineage_ref": {"type": "string"},
                     "task_family_structure_gate_ref": {"type": "string"},
                     "task_family_structure_gate_status": {"type": "string"},
+                    "research_decision_package_ref": {"type": "string"},
+                    "method_decision_ref": {"type": "string"},
+                    "modeling_decision_ref": {"type": "string"},
+                    "parameter_decision_set_ref": {"type": "string"},
+                    "manual_reproduction_mode": {"type": "boolean"},
+                    "manual_parameter_source_ref": {"type": "string"},
+                    "manual_user_parameter_ref": {"type": "string"},
+                    "manual_reproduction_qualification_ceiling": {"type": "string"},
+                    "manual_reproduction_forbid_auto_upgrade": {"type": "boolean"},
                     "authorized_nodes": {"type": "array", "items": {"type": "string"}},
                     "partition_candidates": {"type": "array", "items": {"type": "string"}},
                     "resources": {"type": "object"},
@@ -4537,6 +4555,10 @@ def build_vasp_submit_preflight(
     if structure_package["status"] != "PASS":
         blockers.append("structure_package_missing")
         categories["scientific_blocker"] = True
+    decision_source = build_vasp_submit_decision_source_gate(arguments)
+    if decision_source["status"] != "PASS":
+        blockers.append("decision_source_missing")
+        categories["scientific_blocker"] = True
     if not remote_backend and local_workdir is not None:
         metadata = read_vasp_metadata(local_workdir, arguments.get("metadata_path"))
         categories["missing_metadata"] = not bool(metadata)
@@ -4567,6 +4589,7 @@ def build_vasp_submit_preflight(
             "details": family_check.get("details", {}),
         },
         "structure_package": structure_package,
+        "decision_source": decision_source,
         "canonical_directory": {
             "status": canonical["status"],
             "is_canonical": canonical.get("is_canonical"),
@@ -4575,6 +4598,90 @@ def build_vasp_submit_preflight(
             "findings": canonical.get("findings", []),
         },
         "can_promote_to_success": False,
+    }
+
+
+def build_vasp_submit_decision_source_gate(arguments: JsonDict) -> JsonDict:
+    c2_ref_fields = [
+        "research_decision_package_ref",
+        "method_decision_ref",
+        "modeling_decision_ref",
+        "parameter_decision_set_ref",
+    ]
+    c2_refs = {field: optional_string(arguments.get(field)) for field in c2_ref_fields}
+    missing_c2 = [field for field, value in c2_refs.items() if not value]
+    manual_mode = arguments.get("manual_reproduction_mode") is True
+    manual_ref_fields = [
+        "manual_parameter_source_ref",
+        "manual_user_parameter_ref",
+        "manual_reproduction_qualification_ceiling",
+    ]
+    manual_refs = {field: optional_string(arguments.get(field)) for field in manual_ref_fields}
+    missing_manual = [field for field, value in manual_refs.items() if not value]
+    forbid_auto_upgrade = arguments.get("manual_reproduction_forbid_auto_upgrade") is True
+    if not missing_c2 and not manual_mode:
+        return {
+            "status": "PASS",
+            "mode": "research_decision_package",
+            **c2_refs,
+            "missing_refs": [],
+            "blockers": [],
+            "evidence_ceiling": "developer_tool_submit_gate_only",
+            "qualification_boundary": (
+                "C2 decision refs are carried as submit gate refs only; they are not revalidated "
+                "against a persistent decision store by this MCP tool"
+            ),
+            "can_promote_to_success": False,
+            "publication_ready": False,
+        }
+    if manual_mode and not missing_manual and forbid_auto_upgrade:
+        return {
+            "status": "PASS",
+            "mode": "manual_reproduction",
+            "manual_parameter_source_ref": manual_refs["manual_parameter_source_ref"],
+            "manual_user_parameter_ref": manual_refs["manual_user_parameter_ref"],
+            "manual_reproduction_qualification_ceiling": manual_refs[
+                "manual_reproduction_qualification_ceiling"
+            ],
+            "forbid_auto_upgrade": True,
+            "missing_refs": [],
+            "blockers": [],
+            "evidence_ceiling": manual_refs["manual_reproduction_qualification_ceiling"],
+            "qualification_boundary": (
+                "Manual reproduction mode carries user-supplied parameter/source refs only; "
+                "it cannot auto-upgrade to C2 approval, final input approval, or claim evidence"
+            ),
+            "can_promote_to_success": False,
+            "publication_ready": False,
+        }
+    blockers = []
+    if missing_c2:
+        blockers.append("c2_decision_refs_missing")
+    if manual_mode and missing_manual:
+        blockers.append("manual_reproduction_refs_missing")
+    if manual_mode and not forbid_auto_upgrade:
+        blockers.append("manual_reproduction_auto_upgrade_not_forbidden")
+    if not manual_mode:
+        blockers.append("manual_reproduction_mode_not_enabled")
+    return {
+        "status": "BLOCK",
+        "mode": "manual_reproduction" if manual_mode else "missing",
+        **c2_refs,
+        "manual_parameter_source_ref": manual_refs["manual_parameter_source_ref"],
+        "manual_user_parameter_ref": manual_refs["manual_user_parameter_ref"],
+        "manual_reproduction_qualification_ceiling": manual_refs[
+            "manual_reproduction_qualification_ceiling"
+        ],
+        "forbid_auto_upgrade": forbid_auto_upgrade,
+        "missing_refs": missing_c2 if not manual_mode else missing_manual,
+        "blockers": blockers,
+        "evidence_ceiling": "blocked_before_submit",
+        "qualification_boundary": (
+            "VASP safe-submit requires complete C2 decision refs or an explicit manual "
+            "reproduction contract before scheduler submission"
+        ),
+        "can_promote_to_success": False,
+        "publication_ready": False,
     }
 
 
@@ -4994,11 +5101,13 @@ def build_vasp_submit_provenance(
     job_id: str | None,
 ) -> JsonDict:
     parent_workdir = optional_string(arguments.get("parent_workdir"))
+    decision_source = build_vasp_submit_decision_source_gate(arguments)
     return {
         "stage_id": optional_string(arguments.get("stage_id")) or family,
         "logical_task_id": logical_task_id,
         "parent_stage": "relax" if family == "static" and parent_workdir else None,
         "input_source": parent_workdir or optional_string(arguments.get("input_source")),
+        "decision_source": decision_source,
         "node": node,
         "partition": partition,
         "job_id": job_id,
