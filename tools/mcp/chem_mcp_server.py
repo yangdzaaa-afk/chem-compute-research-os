@@ -2159,6 +2159,22 @@ def chem_compute_real_run_record(arguments: JsonDict) -> JsonDict:
                 "append_registry_requested": bool(target_args.get("append_registry")),
             },
         )
+    ticket_path = Path(str(target_args["ticket_path"])).expanduser()
+    if not ticket_path.exists() or not ticket_path.is_file():
+        return lifecycle_planned_response(
+            engine=engine,
+            action="record",
+            target_tool=target_tool,
+            status="BLOCK",
+            extra={
+                "blockers": ["authorization_ticket_path_missing"],
+                "ticket_path": str(ticket_path),
+                "record_side_effect_executed": False,
+                "remote_or_scheduler_side_effects_executed": False,
+                "record_is_claim_evidence": False,
+                "claim_release_performed": False,
+            },
+        )
     delegated = lifecycle_delegate_tool(
         server="authorization",
         tool="authorization_record_execution",

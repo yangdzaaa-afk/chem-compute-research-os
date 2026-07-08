@@ -1122,6 +1122,16 @@ def test_compute_router_record_and_cancel_facades_preserve_boundaries(
     lines = record_path.read_text(encoding="utf-8").splitlines()
     assert json.loads(lines[-1])["run_id"] == "run-1"
 
+    missing_ticket_record = mcp_server.chem_compute_real_run_record(
+        record_args | {"ticket_path": str(tmp_path / "missing-auth.yaml"), "execute": True}
+    )
+    assert missing_ticket_record["status"] == "BLOCK"
+    assert missing_ticket_record["side_effects_executed"] is False
+    assert missing_ticket_record["record_side_effect_executed"] is False
+    assert "authorization_ticket_path_missing" in missing_ticket_record["blockers"]
+    assert missing_ticket_record["record_is_claim_evidence"] is False
+    assert missing_ticket_record["can_promote_to_success"] is False
+
     cancel_plan = mcp_server.chem_compute_real_run_cancel(
         {"engine": "gaussian", "job_id": "12345", "execute": False}
     )
