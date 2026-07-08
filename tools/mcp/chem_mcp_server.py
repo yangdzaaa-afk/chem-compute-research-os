@@ -1483,6 +1483,67 @@ def real_run_submit_target(engine: str, arguments: JsonDict) -> tuple[str, str, 
     )
 
 
+def lifecycle_preflight_requires_remote_authorization(
+    *, engine: str, arguments: JsonDict, target_args: JsonDict
+) -> bool:
+    backend = str(target_args.get("backend") or arguments.get("backend") or "remote").lower()
+    if backend == "local":
+        return False
+    if engine != "vasp":
+        return False
+    return target_args.get("fixture_sinfo_stdout") is None
+
+
+def lifecycle_preflight_authorization_block(
+    *, engine: str, arguments: JsonDict, target_tool: JsonDict, submit_target_tool: JsonDict
+) -> JsonDict | None:
+    ticket_path_value = optional_string(arguments.get("authorization_ticket_path"))
+    if ticket_path_value:
+        ticket_path = Path(ticket_path_value).expanduser()
+        if not ticket_path.exists() or not ticket_path.is_file():
+            return lifecycle_planned_response(
+                engine=engine,
+                action="preflight",
+                target_tool=target_tool,
+                status="BLOCK",
+                extra={
+                    "submit_target_tool": submit_target_tool,
+                    "blockers": ["authorization_ticket_path_missing"],
+                    "authorization_ticket_path": str(ticket_path),
+                    "authorization_required": True,
+                    "preflight_execution_required": True,
+                    "side_effects_executed": False,
+                    "mutating_side_effects_executed": False,
+                    "remote_preflight_read_executed": False,
+                    "preflight_is_submit_authorization": False,
+                    "final_input_approval_performed": False,
+                    "claim_release_performed": False,
+                },
+            )
+    authorization = validate_remote_authorization(arguments, action=f"{engine}_preflight_read")
+    if authorization.get("status") == "authorized":
+        return None
+    return lifecycle_planned_response(
+        engine=engine,
+        action="preflight",
+        target_tool=target_tool,
+        status="BLOCK",
+        extra={
+            "submit_target_tool": submit_target_tool,
+            "blockers": ["authorization_ticket_required"],
+            "authorization": authorization,
+            "authorization_required": True,
+            "preflight_execution_required": True,
+            "side_effects_executed": False,
+            "mutating_side_effects_executed": False,
+            "remote_preflight_read_executed": False,
+            "preflight_is_submit_authorization": False,
+            "final_input_approval_performed": False,
+            "claim_release_performed": False,
+        },
+    )
+
+
 def chem_compute_real_run_preflight(arguments: JsonDict) -> JsonDict:
     engine = normalize_engine_name(arguments.get("engine"))
     if engine not in {"vasp", "gaussian"}:
@@ -1526,6 +1587,17 @@ def chem_compute_real_run_preflight(arguments: JsonDict) -> JsonDict:
                 "final_input_approval_performed": False,
             },
         )
+    if lifecycle_preflight_requires_remote_authorization(
+        engine=engine, arguments=arguments, target_args=target_args
+    ):
+        authorization_block = lifecycle_preflight_authorization_block(
+            engine=engine,
+            arguments=arguments,
+            target_tool=target_tool,
+            submit_target_tool=submit_target_tool,
+        )
+        if authorization_block is not None:
+            return authorization_block
     delegated = lifecycle_delegate_tool(server=server, tool=tool, arguments=target_args)
     result = delegated.get("result") if isinstance(delegated.get("result"), dict) else {}
     target_result_status = result.get("status")

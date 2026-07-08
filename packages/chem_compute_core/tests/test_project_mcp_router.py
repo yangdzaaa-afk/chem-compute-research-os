@@ -867,6 +867,45 @@ def test_compute_router_real_run_preflight_and_submit_block_failed_target_result
     assert submit["can_promote_to_success"] is False
 
 
+def test_compute_router_real_run_preflight_without_ticket_does_not_delegate_remote_probe(
+    monkeypatch,
+    tmp_path: Path,
+) -> None:
+    mcp_server = load_chem_mcp_server()
+    delegated_tools = []
+    original_call_tool = mcp_server.chem_compute_call_tool
+
+    def track_preflight_delegation(arguments):
+        delegated_tools.append(arguments.get("tool"))
+        return original_call_tool(arguments)
+
+    monkeypatch.setattr(mcp_server, "chem_compute_call_tool", track_preflight_delegation)
+
+    vasp_workdir = tmp_path / "vasp_static"
+    write_adsorption_vasp_input_set(vasp_workdir)
+    (vasp_workdir / "INCAR").write_text("ENCUT=400\nEDIFF=1E-5\nNSW=0\n", encoding="utf-8")
+
+    preflight = mcp_server.chem_compute_real_run_preflight(
+        {
+            "engine": "vasp",
+            "workdir": str(vasp_workdir),
+            "campaign_root": str(vasp_workdir.parent),
+            "logical_task_id": "vasp_static",
+            "task_family": "static",
+            "authorized_nodes": ["cn7"],
+            "execute": True,
+        }
+    )
+
+    assert preflight["status"] == "BLOCK"
+    assert "authorization_ticket_required" in preflight["blockers"]
+    assert preflight["side_effects_executed"] is False
+    assert preflight["mutating_side_effects_executed"] is False
+    assert preflight["remote_preflight_read_executed"] is False
+    assert preflight["can_promote_to_success"] is False
+    assert delegated_tools == []
+
+
 def test_compute_router_real_run_submit_without_ticket_does_not_delegate(
     monkeypatch,
     tmp_path: Path,
