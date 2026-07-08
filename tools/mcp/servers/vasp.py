@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import importlib.util
 import json
 import math
@@ -719,6 +720,7 @@ def tools() -> list[ToolSpec]:
                     "input_bundle_gate_status": {"type": "string"},
                     "final_input_materialization_preflight_ref": {"type": "string"},
                     "materialization_authorization_preview_ref": {"type": "string"},
+                    "input_bundle_summary": {"type": "object"},
                     "authorized_nodes": {"type": "array", "items": {"type": "string"}},
                     "partition_candidates": {"type": "array", "items": {"type": "string"}},
                     "resources": {"type": "object"},
@@ -778,6 +780,7 @@ def tools() -> list[ToolSpec]:
                     "input_bundle_gate_status": {"type": "string"},
                     "final_input_materialization_preflight_ref": {"type": "string"},
                     "materialization_authorization_preview_ref": {"type": "string"},
+                    "input_bundle_summary": {"type": "object"},
                     "authorized_nodes": {"type": "array", "items": {"type": "string"}},
                     "partition_candidates": {"type": "array", "items": {"type": "string"}},
                     "resources": {"type": "object"},
@@ -1440,6 +1443,12 @@ def vasp_input_bundle_compile(arguments: JsonDict) -> JsonDict:
         if poscar_path.exists() and potcar_path.exists()
         else None
     )
+    submit_handoff = build_vasp_input_bundle_submit_handoff(
+        workdir=workdir,
+        family=family,
+        input_summary=input_summary,
+        potcar_summary=potcar_summary,
+    )
     return {
         "status": "compiled" if write else "preview",
         "workdir": str(workdir),
@@ -1461,6 +1470,127 @@ def vasp_input_bundle_compile(arguments: JsonDict) -> JsonDict:
         "kpoints_plan": kpoints_plan,
         "potcar_order": potcar_summary,
         "input_summary": input_summary,
+        "submit_handoff": submit_handoff,
+    }
+
+
+def build_vasp_input_bundle_submit_handoff(
+    *,
+    workdir: Path,
+    family: str,
+    input_summary: JsonDict | None,
+    potcar_summary: JsonDict | None,
+) -> JsonDict:
+    manifest = build_vasp_input_file_manifest(workdir)
+    basis = {
+        "workdir": str(workdir),
+        "family": family,
+        "manifest": manifest,
+        "input_status": (input_summary or {}).get("status"),
+    }
+    bundle_hash = stable_json_hash(basis)
+    input_bundle_ref = f"input-bundle:{bundle_hash[:16]}"
+    input_bundle_manifest_ref = f"input-bundle-manifest:{bundle_hash[16:32]}"
+    input_bundle_gate_ref = f"input-bundle-gate:{bundle_hash[32:48]}"
+    preflight_ref = f"vasp-final-input-preflight:{bundle_hash[48:64]}"
+    authorization_preview_ref = f"vasp-materialization-authorization-preview:{bundle_hash[:12]}"
+    gate_status = "PASS" if input_summary and input_summary.get("status") == "ok" else "BLOCK"
+    safe_potcar_summary = build_vasp_potcar_safe_handoff_summary(
+        workdir=workdir,
+        potcar_summary=potcar_summary,
+        manifest=manifest,
+        bundle_hash=bundle_hash,
+    )
+    return {
+        "input_bundle_ref": input_bundle_ref,
+        "input_bundle_manifest_ref": input_bundle_manifest_ref,
+        "input_bundle_gate_ref": input_bundle_gate_ref,
+        "input_bundle_gate_status": gate_status,
+        "final_input_materialization_preflight_ref": preflight_ref,
+        "materialization_authorization_preview_ref": authorization_preview_ref,
+        "input_bundle_summary": {
+            "input_bundle_ref": input_bundle_ref,
+            "input_bundle_manifest_ref": input_bundle_manifest_ref,
+            "input_bundle_gate_ref": input_bundle_gate_ref,
+            "input_bundle_gate_status": gate_status,
+            "final_input_materialization_preflight_ref": preflight_ref,
+            "materialization_authorization_preview_ref": authorization_preview_ref,
+            "workdir": str(workdir),
+            "materialization_preflight": {
+                "preflight_ref": preflight_ref,
+                "status": gate_status,
+                "final_input_approved": False,
+                "materialization_permitted": False,
+                "blockers": [] if gate_status == "PASS" else ["input_set_invalid"],
+            },
+            "materialization_authorization_preview": {
+                "authorization_preview_ref": authorization_preview_ref,
+                "status": gate_status,
+                "materialization_permitted": False,
+            },
+            "file_manifest": manifest,
+            "potcar_summary": safe_potcar_summary,
+            "qualification_boundary": (
+                "This handoff summary is a local MCP input-bundle check only. It does not "
+                "approve final VASP input, grant materialization permission, expose POTCAR "
+                "content, submit compute, or support claim evidence."
+            ),
+            "can_promote_to_success": False,
+            "publication_ready": False,
+        },
+    }
+
+
+def build_vasp_input_file_manifest(workdir: Path) -> JsonDict:
+    roles = {
+        "INCAR": "control",
+        "KPOINTS": "kpoints",
+        "POSCAR": "structure",
+        "POTCAR": "licensed_potential",
+    }
+    manifest: JsonDict = {}
+    for name, role in roles.items():
+        path = workdir / name
+        if path.exists() and path.is_file():
+            entry = {
+                "role": role,
+                "content_hash": file_sha256_ref(path),
+                "byte_size": path.stat().st_size,
+            }
+        else:
+            entry = {"role": role, "content_hash": None, "byte_size": None}
+        if name == "POTCAR":
+            entry.update({"licensed_material": True, "content_redacted": True})
+        manifest[name] = entry
+    return manifest
+
+
+def build_vasp_potcar_safe_handoff_summary(
+    *,
+    workdir: Path,
+    potcar_summary: JsonDict | None,
+    manifest: JsonDict,
+    bundle_hash: str,
+) -> JsonDict:
+    manifest_potcar = summary_dict(manifest.get("POTCAR"))
+    order = potcar_summary or {}
+    return {
+        "status": order.get("status") or "missing",
+        "potcar_spec_ref": f"potcar-spec:{bundle_hash[:16]}",
+        "poscar_symbols": [str(item) for item in order.get("poscar_symbols") or []],
+        "potcar_symbols": [str(item) for item in order.get("potcar_symbols") or []],
+        "entry_count": positive_int(order.get("entry_count"), default=0),
+        "content_hash": optional_string(manifest_potcar.get("content_hash")),
+        "byte_size": manifest_potcar.get("byte_size"),
+        "licensed_material": True,
+        "content_redacted": True,
+        "content_preview": None,
+        "problems": [str(problem) for problem in order.get("problems") or []],
+        "source_path_redacted": path_redacted(workdir / "POTCAR"),
+        "qualification_boundary": (
+            "POTCAR is licensed material; MCP handoff exposes order/hash/size only and "
+            "never returns POTCAR content."
+        ),
     }
 
 
@@ -4697,11 +4827,19 @@ def build_vasp_submit_input_bundle_gate(arguments: JsonDict) -> JsonDict:
     refs = {field: optional_string(arguments.get(field)) for field in required_ref_fields}
     missing = [field for field, value in refs.items() if not value]
     gate_status = (optional_string(arguments.get("input_bundle_gate_status")) or "").upper()
+    summary_check = verify_vasp_input_bundle_summary(
+        arguments.get("input_bundle_summary"),
+        refs=refs,
+        gate_status=gate_status,
+        workdir=optional_string(arguments.get("workdir")),
+    )
     blockers = []
     if missing:
         blockers.append("input_bundle_refs_missing")
     if gate_status not in {"PASS", "OK"}:
         blockers.append("input_bundle_gate_not_passed")
+    if summary_check["status"] != "PASS":
+        blockers.append("input_bundle_summary_missing")
     return {
         "status": "PASS" if not blockers else "BLOCK",
         "input_bundle_ref": refs["input_bundle_ref"],
@@ -4715,17 +4853,209 @@ def build_vasp_submit_input_bundle_gate(arguments: JsonDict) -> JsonDict:
             "materialization_authorization_preview_ref"
         ],
         "missing_refs": missing,
-        "blockers": blockers,
+        "summary_verified": summary_check["status"] == "PASS",
+        "input_bundle_summary": summary_check["summary"],
+        "potcar_summary": summary_check["potcar_summary"],
+        "summary_blockers": summary_check["blockers"],
+        "blockers": sorted(set(blockers + summary_check["blockers"])),
         "evidence_ceiling": "developer_tool_input_bundle_handoff_only",
         "qualification_boundary": (
             "VASP safe-submit requires bounded input bundle and final-input/materialization "
-            "preflight refs before scheduler submission; these refs are not final input "
-            "approval, POTCAR content approval, materialization permission, or claim evidence"
+            "preflight refs plus a machine-checkable input/POTCAR summary before scheduler "
+            "submission; these refs and summaries are not final input approval, POTCAR content "
+            "approval, materialization permission, or claim evidence"
         ),
         "final_input_approved": False,
         "materialization_permitted": False,
         "can_promote_to_success": False,
         "publication_ready": False,
+    }
+
+
+def verify_vasp_input_bundle_summary(
+    summary: object,
+    *,
+    refs: dict[str, str | None],
+    gate_status: str,
+    workdir: str | None,
+) -> JsonDict:
+    if not isinstance(summary, dict):
+        return {
+            "status": "BLOCK",
+            "summary": None,
+            "potcar_summary": None,
+            "blockers": ["input_bundle_summary_missing"],
+        }
+    blockers: list[str] = []
+    for field in [
+        "input_bundle_ref",
+        "input_bundle_manifest_ref",
+        "input_bundle_gate_ref",
+        "final_input_materialization_preflight_ref",
+        "materialization_authorization_preview_ref",
+    ]:
+        value = optional_string(summary.get(field))
+        if value and refs[field] and value != refs[field]:
+            blockers.append(f"{field}_summary_mismatch")
+    summary_gate_status = (optional_string(summary.get("input_bundle_gate_status")) or "").upper()
+    if summary_gate_status not in {"PASS", "OK"} or summary_gate_status != gate_status:
+        blockers.append("input_bundle_gate_status_mismatch")
+    materialization_preflight = summary_dict(summary.get("materialization_preflight"))
+    if (
+        optional_string(materialization_preflight.get("preflight_ref"))
+        != refs["final_input_materialization_preflight_ref"]
+    ):
+        blockers.append("materialization_preflight_ref_mismatch")
+    preflight_status = (
+        optional_string(materialization_preflight.get("status")) or ""
+    ).upper()
+    if preflight_status not in {"PASS", "OK"}:
+        blockers.append("materialization_preflight_not_passed")
+    if materialization_preflight.get("final_input_approved") is True:
+        blockers.append("final_input_approval_claimed")
+    if materialization_preflight.get("materialization_permitted") is True:
+        blockers.append("materialization_permission_claimed")
+    authorization_preview = summary_dict(summary.get("materialization_authorization_preview"))
+    if (
+        optional_string(authorization_preview.get("authorization_preview_ref"))
+        != refs["materialization_authorization_preview_ref"]
+    ):
+        blockers.append("materialization_authorization_preview_ref_mismatch")
+    if authorization_preview.get("materialization_permitted") is True:
+        blockers.append("authorization_preview_materialization_permission_claimed")
+    file_manifest = summary_dict(summary.get("file_manifest"))
+    required_files = ["INCAR", "KPOINTS", "POSCAR", "POTCAR"]
+    for name in required_files:
+        if not isinstance(file_manifest.get(name), dict):
+            blockers.append(f"{name.lower()}_manifest_missing")
+    if workdir:
+        blockers.extend(validate_vasp_input_manifest_against_workdir(file_manifest, Path(workdir)))
+    potcar_summary = verify_vasp_potcar_safe_summary(
+        summary.get("potcar_summary"),
+        file_manifest=file_manifest,
+        workdir=workdir,
+    )
+    if potcar_summary["status"] != "PASS":
+        blockers.extend(potcar_summary["blockers"])
+    return {
+        "status": "PASS" if not blockers else "BLOCK",
+        "summary": compact_vasp_input_bundle_summary(summary),
+        "potcar_summary": potcar_summary["summary"],
+        "blockers": sorted(set(blockers)),
+    }
+
+
+def validate_vasp_input_manifest_against_workdir(file_manifest: JsonDict, workdir: Path) -> list[str]:
+    blockers: list[str] = []
+    for name in ["INCAR", "KPOINTS", "POSCAR", "POTCAR"]:
+        path = workdir / name
+        manifest = summary_dict(file_manifest.get(name))
+        if not path.exists() or not path.is_file():
+            blockers.append(f"{name.lower()}_file_missing")
+            continue
+        expected_hash = optional_string(manifest.get("content_hash"))
+        if expected_hash and expected_hash != file_sha256_ref(path):
+            blockers.append(f"{name.lower()}_hash_mismatch")
+        expected_size = positive_int(manifest.get("byte_size"), default=-1)
+        if expected_size > 0 and expected_size != path.stat().st_size:
+            blockers.append(f"{name.lower()}_byte_size_mismatch")
+    return blockers
+
+
+def verify_vasp_potcar_safe_summary(
+    summary: object,
+    *,
+    file_manifest: JsonDict,
+    workdir: str | None,
+) -> JsonDict:
+    if not isinstance(summary, dict):
+        return {
+            "status": "BLOCK",
+            "summary": None,
+            "blockers": ["potcar_summary_missing"],
+        }
+    blockers: list[str] = []
+    content_preview = summary.get("content_preview")
+    if content_preview is not None and content_preview != "":
+        blockers.append("potcar_content_not_redacted")
+    if summary.get("licensed_material") is not True:
+        blockers.append("potcar_license_boundary_missing")
+    if summary.get("content_redacted") is not True:
+        blockers.append("potcar_content_not_redacted")
+    potcar_manifest = summary_dict(file_manifest.get("POTCAR"))
+    manifest_hash = optional_string(potcar_manifest.get("content_hash"))
+    summary_hash = optional_string(summary.get("content_hash"))
+    if not summary_hash:
+        blockers.append("potcar_hash_missing")
+    if manifest_hash and summary_hash and manifest_hash != summary_hash:
+        blockers.append("potcar_manifest_hash_mismatch")
+    manifest_size = positive_int(potcar_manifest.get("byte_size"), default=-1)
+    summary_size = positive_int(summary.get("byte_size"), default=-1)
+    if manifest_size > 0 and summary_size > 0 and manifest_size != summary_size:
+        blockers.append("potcar_manifest_size_mismatch")
+    problems = summary.get("problems")
+    if isinstance(problems, list) and problems:
+        blockers.extend(str(problem) for problem in problems)
+    poscar_symbols = [str(item) for item in summary.get("poscar_symbols") or []]
+    potcar_symbols = [str(item) for item in summary.get("potcar_symbols") or []]
+    if not poscar_symbols:
+        blockers.append("potcar_poscar_symbols_missing")
+    if not potcar_symbols:
+        blockers.append("potcar_symbols_missing")
+    if poscar_symbols and potcar_symbols and poscar_symbols != potcar_symbols:
+        blockers.append("potcar_symbol_order_mismatch")
+    if workdir:
+        local_order = vasp_potcar_verify_order(
+            {"poscar_path": str(Path(workdir) / "POSCAR"), "potcar_path": str(Path(workdir) / "POTCAR")}
+        )
+        if local_order["status"] != "ok":
+            blockers.extend(str(problem) for problem in local_order.get("problems", []))
+        if poscar_symbols and local_order.get("poscar_symbols") != poscar_symbols:
+            blockers.append("potcar_poscar_symbols_workdir_mismatch")
+        if potcar_symbols and local_order.get("potcar_symbols") != potcar_symbols:
+            blockers.append("potcar_symbols_workdir_mismatch")
+    return {
+        "status": "PASS" if not blockers else "BLOCK",
+        "summary": compact_vasp_potcar_summary(summary),
+        "blockers": sorted(set(blockers)),
+    }
+
+
+def compact_vasp_input_bundle_summary(summary: JsonDict) -> JsonDict:
+    file_manifest = summary_dict(summary.get("file_manifest"))
+    return {
+        "input_bundle_ref": optional_string(summary.get("input_bundle_ref")),
+        "input_bundle_manifest_ref": optional_string(summary.get("input_bundle_manifest_ref")),
+        "input_bundle_gate_ref": optional_string(summary.get("input_bundle_gate_ref")),
+        "final_input_materialization_preflight_ref": optional_string(
+            summary.get("final_input_materialization_preflight_ref")
+        ),
+        "materialization_authorization_preview_ref": optional_string(
+            summary.get("materialization_authorization_preview_ref")
+        ),
+        "has_materialization_preflight": isinstance(
+            summary.get("materialization_preflight"), dict
+        ),
+        "has_materialization_authorization_preview": isinstance(
+            summary.get("materialization_authorization_preview"), dict
+        ),
+        "file_manifest_names": sorted(str(name) for name in file_manifest),
+        "has_potcar_summary": isinstance(summary.get("potcar_summary"), dict),
+    }
+
+
+def compact_vasp_potcar_summary(summary: JsonDict) -> JsonDict:
+    return {
+        "status": optional_string(summary.get("status")),
+        "potcar_spec_ref": optional_string(summary.get("potcar_spec_ref")),
+        "poscar_symbols": [str(item) for item in summary.get("poscar_symbols") or []],
+        "potcar_symbols": [str(item) for item in summary.get("potcar_symbols") or []],
+        "entry_count": positive_int(summary.get("entry_count"), default=0),
+        "content_hash": optional_string(summary.get("content_hash")),
+        "byte_size": positive_int(summary.get("byte_size"), default=0),
+        "licensed_material": summary.get("licensed_material") is True,
+        "content_redacted": summary.get("content_redacted") is True
+        and summary.get("content_preview") in (None, ""),
     }
 
 
@@ -5663,6 +5993,19 @@ def positive_int(value: object, *, default: int) -> int:
     except (TypeError, ValueError):
         return default
     return parsed if parsed > 0 else default
+
+
+def file_sha256_ref(path: Path) -> str:
+    return "sha256:" + hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def stable_json_hash(payload: object) -> str:
+    raw = json.dumps(payload, sort_keys=True, ensure_ascii=False, default=str).encode("utf-8")
+    return hashlib.sha256(raw).hexdigest()
+
+
+def path_redacted(path: Path) -> str:
+    return f"<redacted>/{path.name}"
 
 
 def slugify_logical_task_id(value: str) -> str:

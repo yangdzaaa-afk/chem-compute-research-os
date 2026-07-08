@@ -581,21 +581,21 @@ Promotion is stricter than task completion.
 - promotion_level: `candidate`
 - validation_level: `integration`
 - closure_level: `MCP_submit_gate_candidate`
-- provides: developer-tool VASP safe-submit and acceptance preflight that requires valid input files, dependency DAG checks, canonical directory checks, task-family checks, structure package refs for structure-sensitive families, input bundle/materialization preflight refs, either C2 decision refs or a bounded manual reproduction contract before scheduler submission, and result-qualification refs before family acceptance can be treated as more than parser/postprocess engineering evidence
+- provides: developer-tool VASP safe-submit and acceptance preflight that requires valid input files, dependency DAG checks, canonical directory checks, task-family checks, verified structure package summaries for structure-sensitive families, verified input-bundle/materialization/POTCAR safety summaries, either C2 decision refs or a bounded manual reproduction contract before scheduler submission, and result-qualification refs before family acceptance can be treated as more than parser/postprocess engineering evidence
 - requires: `chem-vasp` MCP runtime, VASP input-set fixture directories, authorization ticket input, node-selection fixture inputs, structure package refs when task family requires them, input bundle/materialization preflight refs, and decision-source refs or manual reproduction contract refs
 - consumes: local or remote workdir, task family, authorization ticket, optional parent/dependency refs, structure package refs, input bundle/materialization preflight refs, ResearchDecisionPackage/MethodDecision/ModelingDecision/ParameterDecisionSet refs, or manual reproduction source/user parameter refs with qualification ceiling
 - downstream_consumers: operator-facing MCP submit/acceptance workflow, future final VASP input compiler, future TaskCenter/StateCenter object-resolution slices, and future authorized real-submit/result-qualification validation
 - contracts: `submit_canonical_vasp_task`, `remote_submit_canonical_vasp_task`, `build_vasp_submit_preflight`, `build_vasp_submit_structure_package_gate`, `build_vasp_submit_input_bundle_gate`, `build_vasp_submit_decision_source_gate`, `vasp_acceptance_by_family`, `build_vasp_result_qualification_gate`
 - fixtures: local VASP fixture input directories and installed `chem-vasp-mcp.ps1` JSON-RPC smoke
-- evidence_refs: task rows `TASK-0103`, `TASK-0104`, `TASK-0105`, `TASK-0106`, `TEST-0510`, `TEST-0511`, `TEST-0512`, `TEST-0513`, `TEST-0514`, `INIT-0147`, `INIT-0148`, `INIT-0149`, `INIT-0150`
+- evidence_refs: task rows `TASK-0103`, `TASK-0104`, `TASK-0105`, `TASK-0106`, `TASK-0107`, `TASK-0108`, `TEST-0510`, `TEST-0511`, `TEST-0512`, `TEST-0513`, `TEST-0514`, `TEST-0516`, `TEST-0517`, `TEST-0518`, `INIT-0147`, `INIT-0148`, `INIT-0149`, `INIT-0150`, `INIT-0151`, `INIT-0152`
 - mock_dependencies:
   - local scheduler fixture stdout for no-real-compute submit tests
 - dry_run_dependencies:
   - MCP JSON-RPC fixture calls and installed-wrapper smoke
 - real_dependencies:
-  - persistent C2/TaskCenter/StateCenter/input-bundle/result-qualification ref resolution, final VASP input approval, POTCAR policy completion, reference-state computation, evidence packet construction, artifact/provenance/evidence persistence, authorized SSH/SLURM real submit, accepted scientific validation, and real compute remain missing
+  - persistent C2/TaskCenter/StateCenter/input-bundle/result-qualification ref resolution, final VASP input approval, POTCAR content authorization, reference-state computation, evidence packet construction, artifact/provenance/evidence persistence, authorized SSH/SLURM real submit, accepted scientific validation, and real compute remain missing
 - known_limitations:
-  - safe-submit preflight checks refs for presence and gate status only; it does not resolve C2 refs, structure package refs, input bundle/materialization preflight refs, authorization refs, or manual reproduction refs against persistent stores
+  - safe-submit preflight verifies local structure/input/POTCAR handoff summaries but still does not resolve C2 refs, structure package refs, input bundle/materialization preflight refs, authorization refs, or manual reproduction refs against persistent stores
   - acceptance result-qualification checks refs and convergence status only; it does not resolve structure/input/method/reference/evidence refs, compute reference states, build evidence packets, or release claims
   - local fixture submission uses scheduler stdout fixtures and does not prove real cluster scheduling, VASP execution, result qualification, or scientific success
   - manual reproduction mode is a bounded operator contract with an evidence ceiling and forbidden auto-upgrade; it is not a C2 approval or claim-evidence path

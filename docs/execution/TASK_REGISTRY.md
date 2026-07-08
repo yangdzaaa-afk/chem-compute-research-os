@@ -212,6 +212,7 @@ Capability maturity and downstream usability are tracked in `docs/execution/CAPA
 | TASK-0105 | Gate VASP safe-submit on input bundle and materialization preflight refs | assistant | completed | MCP-vasp-submit-input-bundle-gate | mcp-integration, vasp, input-bundle, materialization-preflight, submit-gate, evidence-boundary | no real compute; local fixture/MCP smoke only | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, OSS_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0149`; `submit_canonical_vasp_task` now blocks scheduler submission unless bounded input bundle/materialization preflight refs are present and the input bundle gate status is passing. Submit provenance records the input bundle gate, while preserving no persistent ref resolution, no final input approval, no POTCAR content, no filesystem materialization, no real compute, and no capability promotion. |
 | TASK-0106 | MCP forced-closure checkpoint batch for VASP/Gaussian/MD/structure boundaries | assistant | completed | MCP-forced-closure-checkpoint | mcp-integration, vasp, gaussian, md, structure, result-qualification, readiness-gate, builder-receipt, evidence-boundary | no real compute; local fixture/MCP smoke only | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0150`; MCP now closes multiple direct bypasses in one batch: VASP acceptance blocks parser/postprocess success without result-qualification refs and a passing convergence gate, Gaussian submit-ready paths block missing canonical molecule and charge/spin readiness refs, MD analysis blocks missing topology/force-field/method-profile/sampling refs while MD engine/probe payloads expose non-promotable evidence ceilings, and structure builders emit candidate receipts, lineage, fingerprints, and selection policies. No real compute, SSH/SLURM, remote mutation, final input approval, persistent ref resolution, claim release, scientific acceptance, or capability promotion was added. |
 | TASK-0107 | MCP source-artifact and submit-gate verification checkpoint | assistant | completed | MCP-source-submit-checkpoint | mcp-integration, structure, vasp, source-artifact, canonical-package, submit-gate, evidence-boundary | no real compute; local fixture/MCP smoke only | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, OSS_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0151`; `chem-structure` source records can explicitly write bounded local source artifact snapshots and `structure_prepare_canonical_package` can consume that snapshot path into a canonical package/handoff manifest. VASP safe-submit now blocks bare structure-package ref strings and verifies supplied refs against a compact structure package summary before scheduler submission. This is not full MCP final completion: no SSH/SLURM, remote mutation, final input approval, POTCAR content, persistent source/canonical store, evidence packet construction, claim release, scientific acceptance, or capability promotion was added. |
+| TASK-0108 | MCP VASP input-bundle/POTCAR submit-handoff checkpoint | assistant | completed | MCP-input-potential-submit-checkpoint | mcp-integration, vasp, input-bundle, materialization-preflight, potcar, submit-gate, evidence-boundary | no real compute; local fixture/MCP smoke only | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, OSS_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0152`; `vasp_input_bundle_compile` now emits a submit handoff containing machine-checkable input file hashes/sizes, bounded materialization-preflight refs, and a redacted POTCAR order/hash/size summary. `submit_canonical_vasp_task` now rejects bare input-bundle refs, mismatched local input hashes/sizes, POTCAR order mismatches, claimed final-input/materialization permission, or any POTCAR content preview. This is still not full MCP final completion: no final VASP input approval, POTCAR content handling, SSH/SLURM, real compute, persistent ref resolution, evidence packet construction, claim release, scientific acceptance, or capability promotion was added. |
 | TASK-C2-001 | Implement ResearchQuestion intake gate | assistant | completed | C2 | research-decision, campaign, workflow-planning | no | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, EXTERNAL_DEPENDENCY_REGISTRY | Completed in `INIT-0068`; campaign now exposes `ResearchQuestionModel` and `build_research_question_from_mission`, with fixture coverage for adsorption, diffusion, thermochemistry, defect stability, ML screening, and ambiguity blocking before any executable TaskGraph or final domain input. |
 | TASK-LIT-001 | Add fixture-level source route and quality gate | assistant | completed | C2 | literature, source-governance, evidence-boundary | no live provider | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER | Completed in `INIT-0069`; lit now exposes `SourceRoutePackage`, `SourceQualityGate`, `build_source_route_package`, and `evaluate_source_quality_gate` so background-only sources are rejected as parameter evidence before C2 context packaging. |
 | TASK-C2-002 | Implement ResearchContextPackage source/tool evidence gate | assistant | completed | C2 | research-decision, literature, legacy-reuse, tool-audit | no live provider by default; live metadata smoke only when task authorizes it | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER | Completed in `INIT-0070`; campaign now exposes `SourceNeedSet`, `ResearchContextPackageModel`, `infer_source_needs_for_research_question`, and `build_research_context_package`, separating background/method/parameter evidence and blocking method/parameter gaps before candidate workflows. |
@@ -4959,6 +4960,65 @@ Verification:
 Risk gate:
 
 - Stop if the batch turns local source snapshots into product artifact-store truth, resolves refs against nonexistent durable stores, approves final inputs, exposes raw secrets or POTCAR content, weakens authorization, performs SSH/SLURM or real compute, mutates remote state, releases claims, imports legacy packages, adds dependencies without approval, or promotes capability/final success.
+
+### TASK-0108 MCP VASP input-bundle/POTCAR submit-handoff checkpoint
+
+- `AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/03_CODEX_EXECUTION_PROTOCOL.md`
+- `docs/06_ENGINE_PLUGIN_CONTRACT.md`
+- `docs/11_SCIENTIFIC_WORKFLOW_CONTRACT.md`
+- `docs/12_VALIDATION_AND_GATE_CONTRACT.md`
+- `docs/14_REAL_COMPUTE_AUTHORIZATION.md`
+- `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+- `docs/execution/CAPABILITY_REGISTRY.md`
+- `tools/mcp/README.md`
+- `tools/mcp/servers/vasp.py`
+- `packages/chem_compute_core/tests/test_project_mcp_vasp_inputs.py`
+
+Implementation Evidence Check:
+
+- capability_id: `capability.vasp.safe_submit_mcp`
+- repo_task_id: `TASK-0108`
+- evidence_base: the user objective requires MCP to move toward a real-compute-ready chain and rejects treating ref-only gates as terminal completion. After TASK-0107, the next direct bypass was that VASP safe-submit still trusted input-bundle/materialization refs without a machine-checkable input file and POTCAR safety summary.
+- target_files_allowed: `tools/mcp/servers/vasp.py`, `tools/mcp/README.md`
+- test_files_allowed: `packages/chem_compute_core/tests/test_project_mcp_vasp_inputs.py`
+- ledger_files_allowed: `docs/execution/TASK_REGISTRY.md`, `TASK_LOG.md`, `PR_LEDGER.md`, `TEST_EVIDENCE.md`, `CAPABILITY_REGISTRY.md`, `OSS_REUSE_LEDGER.md`, `RISK_REGISTER.md`
+- dependency_change_allowed: false
+- capability_promotion_allowed: false
+- potcar_boundary: order/hash/size/redaction metadata only; no POTCAR content preview, copy, publication, or final-input approval.
+
+Task readiness note:
+
+- task_execution_status: `completed_task`
+- dependency_gate: pass for extending existing VASP MCP input compile, file validation, POTCAR order check, and safe-submit gate helpers; fail for durable input-bundle stores, persistent ref resolution, final input approval, authorized SSH/SLURM, and real compute.
+- closure_gate: before = submit could proceed with bare input-bundle/materialization refs and no verifiable file/POTCAR summary; after = compile emits a local submit handoff and submit blocks missing/mismatched summaries, POTCAR content previews, POTCAR order mismatches, and false final-input/materialization permission claims.
+- mock_debt_gate: scheduler submission remains fixture stdout, refs remain local handoff strings, and summaries remain MCP developer-tool evidence only.
+- mainline_eligibility: eligible because it replaces a weak ref-only edge on the current source -> structure package -> input bundle -> submit path with a machine-checkable local handoff and forbidden-bypass tests.
+- allowed_action_mode: `implementation_allowed`
+- capability_promotion_target: no promotion; improve MCP hard-gate evidence only.
+
+Completion standard:
+
+- `vasp_input_bundle_compile` emits a submit handoff containing input bundle refs, file manifest hashes/sizes, materialization preflight refs, and a redacted POTCAR summary.
+- `submit_canonical_vasp_task` blocks when input-bundle refs are supplied without a verifiable summary.
+- Submit blocks POTCAR content previews, non-redacted POTCAR summaries, POTCAR order mismatches, file hash/size mismatches, and any summary that claims final input approval or materialization permission.
+- Complete C2/manual/provenance fixture submit paths remain passable only with matching local file summaries.
+- No final input approval, POTCAR content output, SSH/SLURM, real compute, remote mutation, evidence packet construction, claim release, scientific acceptance, or capability promotion is added.
+
+Verification:
+
+- RED/GREEN compile handoff test for `vasp_input_bundle_compile`.
+- RED/GREEN submit tests for missing input-bundle summary and POTCAR content preview blocking.
+- Focused submit selector covering compile handoff -> submit, C2, manual reproduction, and provenance paths.
+- Touched-file Ruff for VASP MCP and tests.
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m compileall tools\mcp`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\verify_repo_contracts.py`
+- MCP installer sync and installed runtime marker check for changed VASP helpers.
+
+Risk gate:
+
+- Stop if the batch exposes POTCAR content, treats local hashes as product artifact-store truth, approves final inputs, grants materialization permission, performs SSH/SLURM or real compute, mutates remote state, resolves refs against nonexistent durable stores, releases claims, imports legacy packages, adds dependencies without approval, or promotes capability/final success.
 
 ### TASK-0057 Adopt production-first execution defaults
 
