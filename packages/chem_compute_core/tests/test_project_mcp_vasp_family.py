@@ -30,6 +30,31 @@ def vasp_result_qualification_refs(ref: str = "fixture") -> dict[str, str]:
     }
 
 
+def vasp_structure_package_summary(ref: str = "fixture") -> dict[str, object]:
+    return {
+        "structure_package_ref": f"structure-package:{ref}",
+        "source_artifact_ref": f"source-artifact:{ref}",
+        "canonical_object_ref": f"canonical-structure:{ref}",
+        "conversion_receipt_ref": f"conversion-receipt:{ref}",
+        "lineage_ref": f"structure-lineage:{ref}",
+        "task_family_structure_gate_ref": f"structure-gate:{ref}",
+        "task_family_structure_gate_status": "PASS",
+    }
+
+
+def vasp_input_bundle_summary(ref: str = "fixture") -> dict[str, object]:
+    return {
+        "input_bundle_ref": f"input-bundle:{ref}",
+        "input_bundle_manifest_ref": f"input-bundle-manifest:{ref}",
+        "input_bundle_gate_ref": f"input-bundle-gate:{ref}",
+        "input_bundle_gate_status": "PASS",
+        "final_input_materialization_preflight_ref": f"vasp-final-input-preflight:{ref}",
+        "materialization_authorization_preview_ref": (
+            f"vasp-materialization-authorization-preview:{ref}"
+        ),
+    }
+
+
 def test_vasp_readiness_detects_generic_vasp_submit_script(tmp_path: Path) -> None:
     write_minimal_vasp_input_set(tmp_path)
     (tmp_path / "project.vasp").write_text(
@@ -82,6 +107,38 @@ def test_vasp_acceptance_by_family_blocks_missing_result_qualification_refs(
             "reference_state_ref",
             "evidence_packet_ref",
         }.issubset(set(gate["missing_refs"]))
+    finally:
+        process.kill()
+
+
+def test_vasp_acceptance_by_family_blocks_mismatched_result_chain_refs(
+    tmp_path: Path,
+) -> None:
+    write_completed_vasp_task(tmp_path, task_family="static", logical_task_id="static-clean")
+    process = start_mcp_server("vasp")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "vasp_acceptance_by_family",
+            {
+                "workdir": str(tmp_path),
+                "task_family": "static",
+                "profile": "static",
+                **vasp_result_qualification_refs("wrong-chain"),
+                "structure_package_summary": vasp_structure_package_summary("static-clean"),
+                "input_bundle_summary": vasp_input_bundle_summary("static-clean"),
+                "method_profile_ref": "method-profile:static-clean",
+            },
+        )
+
+        assert payload["status"] == "rejected"
+        assert "result_qualification_chain_mismatch" in payload["blockers"]
+        gate = payload["result_qualification"]
+        assert gate["status"] == "BLOCK"
+        assert "structure_package_ref_mismatch" in gate["blockers"]
+        assert "input_bundle_ref_mismatch" in gate["blockers"]
+        assert gate["chain_consistency"]["status"] == "BLOCK"
     finally:
         process.kill()
 
@@ -141,6 +198,8 @@ def test_vasp_acceptance_check_accepts_complete_clean_fixture(tmp_path: Path) ->
                 "task_family": "static",
                 "profile": "static",
                 **vasp_result_qualification_refs("static-clean"),
+                "structure_package_summary": vasp_structure_package_summary("static-clean"),
+                "input_bundle_summary": vasp_input_bundle_summary("static-clean"),
             },
         )
         assert family_payload["status"] == "accepted"

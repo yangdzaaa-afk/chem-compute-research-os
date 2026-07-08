@@ -404,6 +404,8 @@ def tools() -> list[ToolSpec]:
                     "convergence_gate_status": {"type": "string"},
                     "evidence_packet_ref": {"type": "string"},
                     "result_qualification_gate_ref": {"type": "string"},
+                    "structure_package_summary": {"type": "object"},
+                    "input_bundle_summary": {"type": "object"},
                 },
                 required=["workdir", "task_family"],
             ),
@@ -1720,6 +1722,7 @@ def vasp_acceptance_by_family(arguments: JsonDict) -> JsonDict:
     if task_readiness_audit["status"] in {"BLOCK", "FAIL"}:
         blockers.append("task_readiness_audit_blocked")
     if result_qualification["status"] != "PASS":
+        blockers.extend(result_qualification.get("blockers") or [])
         blockers.append("result_qualification_refs_missing")
     status = "accepted" if not blockers else "rejected"
     return {
@@ -1763,6 +1766,17 @@ def build_vasp_result_qualification_gate(arguments: JsonDict) -> JsonDict:
         blockers.append("result_qualification_refs_missing")
     if convergence_gate_status not in {"PASS", "OK"}:
         blockers.append("convergence_gate_not_passed")
+    chain_consistency = build_vasp_chain_consistency_gate(
+        structure_package_ref=refs["structure_package_ref"],
+        input_bundle_ref=refs["input_bundle_ref"],
+        method_profile_ref=refs["method_profile_ref"],
+        structure_package_summary=arguments.get("structure_package_summary"),
+        input_bundle_summary=arguments.get("input_bundle_summary"),
+        mismatch_prefix="result_qualification",
+    )
+    if chain_consistency["status"] != "PASS":
+        blockers.append("result_qualification_chain_mismatch")
+        blockers.extend(chain_consistency["blockers"])
     return {
         "status": "PASS" if not blockers else "BLOCK",
         "structure_package_ref": refs["structure_package_ref"],
@@ -1772,6 +1786,7 @@ def build_vasp_result_qualification_gate(arguments: JsonDict) -> JsonDict:
         "convergence_gate_ref": refs["convergence_gate_ref"],
         "convergence_gate_status": convergence_gate_status or None,
         "evidence_packet_ref": refs["evidence_packet_ref"],
+        "chain_consistency": chain_consistency,
         "result_qualification_gate_ref": optional_string(
             arguments.get("result_qualification_gate_ref")
         ),
@@ -4808,6 +4823,14 @@ def build_vasp_submit_preflight(
     if decision_source["status"] != "PASS":
         blockers.append("decision_source_missing")
         categories["scientific_blocker"] = True
+    submit_chain_consistency = build_vasp_submit_chain_consistency_gate(
+        structure_package=structure_package,
+        input_bundle=input_bundle,
+        decision_source=decision_source,
+    )
+    if submit_chain_consistency["status"] != "PASS":
+        blockers.append("submit_chain_consistency_failed")
+        categories["scientific_blocker"] = True
     if not remote_backend and local_workdir is not None:
         metadata = read_vasp_metadata(local_workdir, arguments.get("metadata_path"))
         categories["missing_metadata"] = not bool(metadata)
@@ -4841,6 +4864,7 @@ def build_vasp_submit_preflight(
         "structure_package": structure_package,
         "input_bundle": input_bundle,
         "decision_source": decision_source,
+        "submit_chain_consistency": submit_chain_consistency,
         "canonical_directory": {
             "status": canonical["status"],
             "is_canonical": canonical.get("is_canonical"),
@@ -4850,6 +4874,99 @@ def build_vasp_submit_preflight(
         },
         "can_promote_to_success": False,
     }
+
+
+def build_vasp_submit_chain_consistency_gate(
+    *,
+    structure_package: JsonDict,
+    input_bundle: JsonDict,
+    decision_source: JsonDict,
+) -> JsonDict:
+    method_profile_ref = optional_string(decision_source.get("method_decision_ref"))
+    if decision_source.get("mode") == "manual_reproduction":
+        method_profile_ref = None
+    return build_vasp_chain_consistency_gate(
+        structure_package_ref=optional_string(structure_package.get("structure_package_ref")),
+        input_bundle_ref=optional_string(input_bundle.get("input_bundle_ref")),
+        method_profile_ref=method_profile_ref,
+        structure_package_summary=structure_package.get("structure_package_summary"),
+        input_bundle_summary=input_bundle.get("input_bundle_summary"),
+        mismatch_prefix="submit_chain",
+        require_method_chain=decision_source.get("mode") != "manual_reproduction",
+    )
+
+
+def build_vasp_chain_consistency_gate(
+    *,
+    structure_package_ref: str | None,
+    input_bundle_ref: str | None,
+    method_profile_ref: str | None,
+    structure_package_summary: object,
+    input_bundle_summary: object,
+    mismatch_prefix: str,
+    require_method_chain: bool = True,
+) -> JsonDict:
+    structure_summary = summary_dict(structure_package_summary)
+    input_summary = summary_dict(input_bundle_summary)
+    structure_summary_ref = optional_string(structure_summary.get("structure_package_ref"))
+    input_summary_ref = optional_string(input_summary.get("input_bundle_ref"))
+    blockers: list[str] = []
+    missing = []
+    if not structure_package_ref:
+        missing.append("structure_package_ref")
+    if not input_bundle_ref:
+        missing.append("input_bundle_ref")
+    if require_method_chain and not method_profile_ref:
+        missing.append("method_profile_ref")
+    if not structure_summary_ref:
+        missing.append("structure_package_summary.structure_package_ref")
+    if not input_summary_ref:
+        missing.append("input_bundle_summary.input_bundle_ref")
+    if missing:
+        blockers.append(f"{mismatch_prefix}_refs_missing")
+    if structure_package_ref and structure_summary_ref and structure_package_ref != structure_summary_ref:
+        blockers.append("structure_package_ref_mismatch")
+    if input_bundle_ref and input_summary_ref and input_bundle_ref != input_summary_ref:
+        blockers.append("input_bundle_ref_mismatch")
+    structure_key = ref_chain_key(structure_package_ref)
+    input_key = ref_chain_key(input_bundle_ref)
+    method_key = ref_chain_key(method_profile_ref)
+    if structure_key and input_key and structure_key != input_key:
+        blockers.append("structure_input_chain_ref_mismatch")
+    if require_method_chain and input_key and method_key and input_key != method_key:
+        blockers.append("input_method_chain_ref_mismatch")
+    return {
+        "status": "PASS" if not blockers else "BLOCK",
+        "structure_package_ref": structure_package_ref,
+        "structure_package_summary_ref": structure_summary_ref,
+        "input_bundle_ref": input_bundle_ref,
+        "input_bundle_summary_ref": input_summary_ref,
+        "method_profile_ref": method_profile_ref,
+        "method_chain_required": require_method_chain,
+        "chain_keys": {
+            "structure": structure_key,
+            "input": input_key,
+            "method": method_key,
+        },
+        "missing_refs": missing,
+        "blockers": sorted(set(blockers)),
+        "evidence_ceiling": "developer_tool_chain_consistency_only",
+        "qualification_boundary": (
+            "This gate checks bounded MCP handoff ref consistency only; it does not "
+            "resolve refs, approve final inputs, submit real compute, or release claims"
+        ),
+        "can_promote_to_success": False,
+        "publication_ready": False,
+    }
+
+
+def ref_chain_key(ref: str | None) -> str | None:
+    if not ref:
+        return None
+    value = str(ref)
+    if ":" in value:
+        return value.rsplit(":", 1)[1]
+    return value
 
 
 def build_vasp_submit_structure_preflight_gate(
@@ -5793,14 +5910,30 @@ def build_vasp_submit_provenance(
 ) -> JsonDict:
     parent_workdir = optional_string(arguments.get("parent_workdir"))
     decision_source = build_vasp_submit_decision_source_gate(arguments)
+    structure_preflight = build_vasp_submit_structure_preflight_gate(
+        arguments,
+        family=family,
+        family_workdir=Path(str(arguments["workdir"])).resolve()
+        if not is_remote_backend(arguments.get("backend"))
+        else None,
+    )
+    structure_package = build_vasp_submit_structure_package_gate(arguments, family=family)
     input_bundle = build_vasp_submit_input_bundle_gate(arguments)
+    submit_chain_consistency = build_vasp_submit_chain_consistency_gate(
+        structure_package=structure_package,
+        input_bundle=input_bundle,
+        decision_source=decision_source,
+    )
     return {
         "stage_id": optional_string(arguments.get("stage_id")) or family,
         "logical_task_id": logical_task_id,
         "parent_stage": "relax" if family == "static" and parent_workdir else None,
         "input_source": parent_workdir or optional_string(arguments.get("input_source")),
+        "structure_preflight": structure_preflight,
+        "structure_package": structure_package,
         "input_bundle": input_bundle,
         "decision_source": decision_source,
+        "submit_chain_consistency": submit_chain_consistency,
         "node": node,
         "partition": partition,
         "job_id": job_id,

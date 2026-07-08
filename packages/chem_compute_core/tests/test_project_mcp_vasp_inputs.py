@@ -1309,7 +1309,7 @@ def test_submit_canonical_vasp_task_blocks_missing_decision_source_gate(
                 "task_family": "static",
                 "parent_workdir": str(parent),
                 "authorization_ticket": "TEST-VASP-SUBMIT",
-                **vasp_submit_structure_package_refs("test-ads-static"),
+                **vasp_submit_structure_package_refs("ads-static"),
                 "authorized_nodes": ["cn7"],
                 "fixture_sinfo_stdout": "cn7|idle|52|0/0/52/52|\n",
             },
@@ -1358,7 +1358,7 @@ def test_submit_canonical_vasp_task_accepts_complete_c2_decision_refs(
                 "method_decision_ref": "method-decision:ads-static",
                 "modeling_decision_ref": "modeling-decision:ads-static",
                 "parameter_decision_set_ref": "parameter-decision-set:ads-static",
-                **vasp_submit_structure_package_refs("test-ads-static"),
+                **vasp_submit_structure_package_refs("ads-static"),
                 **vasp_submit_input_bundle_refs("ads-static", workdir=static),
                 "authorized_nodes": ["cn7"],
                 "fixture_sinfo_stdout": "cn7|idle|52|0/0/52/52|\n",
@@ -1411,7 +1411,7 @@ def test_submit_canonical_vasp_task_blocks_missing_input_bundle_gate(
                 "method_decision_ref": "method-decision:ads-static",
                 "modeling_decision_ref": "modeling-decision:ads-static",
                 "parameter_decision_set_ref": "parameter-decision-set:ads-static",
-                **vasp_submit_structure_package_refs("test-ads-static"),
+                **vasp_submit_structure_package_refs("ads-static"),
                 "authorized_nodes": ["cn7"],
                 "fixture_sinfo_stdout": "cn7|idle|52|0/0/52/52|\n",
                 "fixture_sbatch_stdout": "Submitted batch job 40812\n",
@@ -1717,7 +1717,7 @@ def test_submit_canonical_vasp_task_writes_chdir_submission_and_provenance(
                 "method_decision_ref": "method-decision:ads-static",
                 "modeling_decision_ref": "modeling-decision:ads-static",
                 "parameter_decision_set_ref": "parameter-decision-set:ads-static",
-                **vasp_submit_structure_package_refs("test-ads-static"),
+                **vasp_submit_structure_package_refs("ads-static"),
                 **vasp_submit_input_bundle_refs("ads-static", workdir=static),
                 "authorized_nodes": ["cn7", "cn9"],
                 "fixture_sinfo_stdout": "cn7|idle|52|0/0/52/52|\ncn9|mixed|64|32/0/32/64|\n",
@@ -1736,9 +1736,10 @@ def test_submit_canonical_vasp_task_writes_chdir_submission_and_provenance(
         assert payload["preflight"]["status"] == "PASS"
         assert payload["preflight"]["structure_package"]["status"] == "PASS"
         assert payload["preflight"]["structure_package"]["structure_package_ref"] == (
-            "structure-package:test-ads-static"
+            "structure-package:ads-static"
         )
         assert payload["preflight"]["input_bundle"]["status"] == "PASS"
+        assert payload["preflight"]["submit_chain_consistency"]["status"] == "PASS"
         assert f"--chdir={static}" in payload["submission"]["command_preview"]
         assert "--nodelist=cn7" in payload["submission"]["command_preview"]
         script_text = script.read_text(encoding="utf-8")
@@ -1755,14 +1756,74 @@ def test_submit_canonical_vasp_task_writes_chdir_submission_and_provenance(
         assert provenance_payload["node"] == "cn7"
         assert provenance_payload["job_id"] == "40799"
         assert provenance_payload["runtime"]["nodes"] == 1
+        assert provenance_payload["structure_preflight"]["status"] == "PASS"
+        assert provenance_payload["structure_package"]["status"] == "PASS"
+        assert provenance_payload["structure_package"]["structure_package_ref"] == (
+            "structure-package:ads-static"
+        )
         assert provenance_payload["input_bundle"]["input_bundle_ref"] == "input-bundle:ads-static"
         assert provenance_payload["input_bundle"]["final_input_approved"] is False
         assert provenance_payload["decision_source"]["mode"] == "research_decision_package"
         assert provenance_payload["decision_source"]["parameter_decision_set_ref"] == (
             "parameter-decision-set:ads-static"
         )
+        chain = provenance_payload["submit_chain_consistency"]
+        assert chain["status"] == "PASS"
+        assert chain["structure_package_ref"] == "structure-package:ads-static"
+        assert chain["input_bundle_ref"] == "input-bundle:ads-static"
+        assert chain["method_profile_ref"] == "method-decision:ads-static"
         assert provenance_payload["submitted_at"]
         assert provenance_payload["completed_at"] is None
+    finally:
+        process.kill()
+
+
+def test_submit_canonical_vasp_task_blocks_mismatched_submit_chain_refs(
+    tmp_path: Path,
+) -> None:
+    parent = tmp_path / "campaign" / "ads_relax"
+    static = tmp_path / "campaign" / "ads_static"
+    write_completed_vasp_task(parent, task_family="relax", logical_task_id="ads_relax")
+    write_completed_vasp_task(
+        static,
+        task_family="static",
+        logical_task_id="ads_static",
+        parent_workdir=parent,
+    )
+    process = start_mcp_server("vasp")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "submit_canonical_vasp_task",
+            {
+                "backend": "local",
+                "workdir": str(static),
+                "campaign_root": str(static.parent),
+                "logical_task_id": "ads_static",
+                "task_family": "static",
+                "parent_workdir": str(parent),
+                "authorization_ticket": "TEST-VASP-SUBMIT",
+                "research_decision_package_ref": "research-decision-package:ads-static",
+                "method_decision_ref": "method-decision:ads-static",
+                "modeling_decision_ref": "modeling-decision:ads-static",
+                "parameter_decision_set_ref": "parameter-decision-set:ads-static",
+                **vasp_submit_structure_package_refs("wrong-structure"),
+                **vasp_submit_input_bundle_refs("ads-static", workdir=static),
+                "authorized_nodes": ["cn7"],
+                "fixture_sinfo_stdout": "cn7|idle|52|0/0/52/52|\n",
+                "fixture_sbatch_stdout": "Submitted batch job 40818\n",
+            },
+            2,
+        )
+
+        assert payload["status"] == "BLOCK"
+        assert payload["job_id"] is None
+        assert "preflight_failed" in payload["blockers"]
+        assert "submit_chain_consistency_failed" in payload["preflight"]["blockers"]
+        chain = payload["preflight"]["submit_chain_consistency"]
+        assert chain["status"] == "BLOCK"
+        assert "structure_input_chain_ref_mismatch" in chain["blockers"]
     finally:
         process.kill()
 
