@@ -956,6 +956,22 @@ def test_compute_router_lifecycle_facades_route_without_promotion(tmp_path: Path
     assert vasp_remote_without_auth["remote_artifact_transfer_executed"] is False
     assert vasp_remote_without_auth["can_promote_to_success"] is False
 
+    vasp_remote_missing_ticket_path = mcp_server.chem_compute_real_run_collect(
+        {
+            "engine": "vasp",
+            "remote_workdir": "/scratch/vasp/run-1",
+            "local_dir": str(tmp_path / "vasp_remote_missing_ticket"),
+            "dry_run": False,
+            "authorization_ticket_path": str(tmp_path / "missing-vasp-collect-auth.yaml"),
+            "execute": True,
+        }
+    )
+    assert vasp_remote_missing_ticket_path["status"] == "BLOCK"
+    assert "authorization_ticket_path_missing" in vasp_remote_missing_ticket_path["blockers"]
+    assert vasp_remote_missing_ticket_path["remote_artifact_transfer_executed"] is False
+    assert vasp_remote_missing_ticket_path["artifact_promotion_performed"] is False
+    assert vasp_remote_missing_ticket_path["can_promote_to_success"] is False
+
     parse = mcp_server.chem_compute_real_run_parse(
         {
             "engine": "gaussian",
@@ -1120,6 +1136,21 @@ def test_compute_router_lifecycle_facades_route_without_promotion(tmp_path: Path
     assert "authorization_ticket_required" in gaussian_remote_without_auth["blockers"]
     assert gaussian_remote_without_auth["remote_artifact_transfer_executed"] is False
     assert gaussian_remote_without_auth["can_promote_to_success"] is False
+
+    gaussian_remote_missing_ticket_path = mcp_server.chem_compute_real_run_collect(
+        {
+            "engine": "gaussian",
+            "remote_workdir": "/scratch/gaussian/run-1",
+            "local_dir": str(tmp_path / "gaussian_remote_missing_ticket"),
+            "authorization_ticket_path": str(tmp_path / "missing-gaussian-collect-auth.yaml"),
+            "execute": True,
+        }
+    )
+    assert gaussian_remote_missing_ticket_path["status"] == "BLOCK"
+    assert "authorization_ticket_path_missing" in gaussian_remote_missing_ticket_path["blockers"]
+    assert gaussian_remote_missing_ticket_path["remote_artifact_transfer_executed"] is False
+    assert gaussian_remote_missing_ticket_path["artifact_promotion_performed"] is False
+    assert gaussian_remote_missing_ticket_path["can_promote_to_success"] is False
 
 
 def test_compute_router_record_and_cancel_facades_preserve_boundaries(

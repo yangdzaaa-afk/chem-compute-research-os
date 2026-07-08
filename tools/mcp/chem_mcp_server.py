@@ -1828,6 +1828,9 @@ def chem_compute_real_run_collect(arguments: JsonDict) -> JsonDict:
     for optional_key in ["recursive", "timeout_seconds"]:
         if optional_key in arguments and arguments[optional_key] is not None:
             target_args[optional_key] = arguments[optional_key]
+    for optional_key in ["authorization_ticket", "authorization_ticket_path"]:
+        if optional_key in arguments and arguments[optional_key] is not None:
+            target_args[optional_key] = arguments[optional_key]
     target_tool = lifecycle_target_tool(
         "remote-transfer", tool, target_args
     )
@@ -1846,6 +1849,26 @@ def chem_compute_real_run_collect(arguments: JsonDict) -> JsonDict:
             extra={"transfer_execution_required": True},
         )
     if backend != "local" and arguments.get("execute") is True:
+        ticket_path_value = optional_string(target_args.get("authorization_ticket_path"))
+        if ticket_path_value:
+            ticket_path = Path(ticket_path_value).expanduser()
+            if not ticket_path.exists() or not ticket_path.is_file():
+                return lifecycle_planned_response(
+                    engine=engine,
+                    action="collect",
+                    target_tool=target_tool,
+                    status="BLOCK",
+                    extra={
+                        "blockers": ["authorization_ticket_path_missing"],
+                        "authorization_ticket_path": str(ticket_path),
+                        "authorization_required": True,
+                        "transfer_execution_required": True,
+                        "side_effects_executed": False,
+                        "mutating_side_effects_executed": False,
+                        "remote_artifact_transfer_executed": False,
+                        "artifact_promotion_performed": False,
+                    },
+                )
         authorization = validate_remote_authorization(arguments, action=f"{engine}_collect_outputs")
         if authorization.get("status") != "authorized":
             return lifecycle_planned_response(

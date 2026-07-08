@@ -1488,3 +1488,11 @@ Promotion is stricter than task completion.
 - dependency_gate_result: pass for reusing the existing VASP/Gaussian submit tools and router lifecycle boundary payloads; fail for real compute, remote mutation in tests, persistent artifact/ref stores, final input approval, authorization-store replacement, evidence packet construction, claim release, scientific acceptance, or capability promotion.
 - closure_gate_result: `capability.mcp.real_run_lifecycle_facade` now blocks explicit VASP/Gaussian submission when an authorization ticket path is supplied but missing, before delegating to scheduler submit tools.
 - downstream_usability: usable for operator-facing MCP lifecycle inspection and no-real-compute submit blocker propagation; not authorization semantic proof, not real scheduler submission proof, not compute-run registry persistence, not publication readiness, not claim release, not final input approval, not real-run completion proof, and not capability promotion.
+
+### TASK-0127 MCP real-run collect authorization path blocker snapshot
+
+- completed_at: `2026-07-09`
+- evidence_base: `TASK_REGISTRY.md`, real-compute runbook skills, existing router lifecycle facade, existing VASP/Gaussian remote collection tools, RED focused collect test, adjacent lifecycle selector, installed-runtime smoke, Ruff, MCP compileall, installer sync, repo contracts, and diff check.
+- dependency_gate_result: pass for reusing the existing VASP/Gaussian remote collection tools and router lifecycle boundary payloads; fail for real compute, remote mutation in tests, persistent artifact/ref stores, final input approval, authorization-store replacement, evidence packet construction, claim release, scientific acceptance, or capability promotion.
+- closure_gate_result: `capability.mcp.real_run_lifecycle_facade` now blocks explicit VASP/Gaussian remote collection when an authorization ticket path is supplied but missing, before delegating to remote artifact transfer tools.
+- downstream_usability: usable for operator-facing MCP lifecycle inspection and no-real-compute collect blocker propagation; not authorization semantic proof, not real remote transfer proof, not artifact-store ingestion, not publication readiness, not claim release, not final input approval, not real-run completion proof, and not capability promotion.
