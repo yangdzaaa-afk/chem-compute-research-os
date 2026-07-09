@@ -25,6 +25,7 @@ from chem_mcp_shared import (
 )
 
 from servers import vasp_remote_audit
+from servers.authorization import validate_authorization_ticket_scope
 from servers.vasp_remote_audit import remote_path_name, safe_snapshot_dir_name
 from servers.vasp_text import (
     collect_outcar_error_markers,
@@ -4877,7 +4878,8 @@ def submit_canonical_vasp_task(arguments: JsonDict) -> JsonDict:
     if node_strategy["status"] != "ok":
         blockers.append("node_selection_failed")
     if authorization["status"] != "authorized":
-        blockers.append("authorization_ticket_required")
+        auth_blockers = list(authorization.get("blockers") or [])
+        blockers.extend(auth_blockers or ["authorization_ticket_required"])
     if blockers:
         return vasp_submit_boundary(
             {
@@ -5849,9 +5851,33 @@ def validate_vasp_submit_authorization(arguments: JsonDict) -> JsonDict:
     if token:
         return {"status": "authorized", "mode": "inline", "ticket_ref": "inline:redacted"}
     if ticket_path:
-        path = Path(ticket_path).resolve()
-        if path.exists():
-            return {"status": "authorized", "mode": "file", "ticket_path": str(path)}
+        raw_workdir = str(arguments.get("workdir") or "")
+        workdir_candidates = [raw_workdir]
+        slash_workdir = raw_workdir.replace("\\", "/")
+        if slash_workdir != raw_workdir:
+            workdir_candidates.append(slash_workdir)
+        command_candidates = []
+        for workdir in workdir_candidates:
+            command_candidates.extend(
+                [
+                    f"submit_canonical_vasp_task workdir={workdir}",
+                    f"remote_submit_canonical_vasp_task workdir={workdir}",
+                ]
+            )
+        command_candidates.extend(["remote_scheduler:sbatch", "sbatch"])
+        target = (
+            normalize_remote_target(optional_string(arguments.get("target")))
+            if optional_string(arguments.get("target")) or is_remote_backend(resolve_vasp_backend(arguments))
+            else None
+        )
+        return validate_authorization_ticket_scope(
+            ticket_path=ticket_path,
+            command_candidates=command_candidates,
+            target=target,
+            remote_paths=[raw_workdir] if raw_workdir else [],
+            resources=dict(arguments.get("resources") or {}),
+            expected_artifacts=["OUTCAR", "OSZICAR", "CONTCAR", "vasprun.xml"],
+        )
     return {"status": "missing"}
 
 

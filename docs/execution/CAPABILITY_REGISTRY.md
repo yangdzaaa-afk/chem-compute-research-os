@@ -649,13 +649,13 @@ Promotion is stricter than task completion.
 - promotion_level: `candidate`
 - validation_level: `integration`
 - closure_level: `MCP_side_effect_gate_candidate`
-- provides: developer-tool authorization gates that block selected VASP and Gaussian local/remote side-effect helpers before local writes, remote write commands, or scheduler rehome plans when no authorization ticket is supplied.
-- requires: `chem-vasp` and `gaussian` MCP runtimes, existing VASP submit authorization helper, existing Gaussian remote authorization validator, and MCP installed-router smoke after source changes.
-- consumes: VASP restart/POTCAR write arguments, Gaussian checkpoint file utility arguments, Gaussian pending-job rehome arguments, inline authorization tokens or authorization ticket files.
+- provides: developer-tool authorization gates that block selected VASP and Gaussian local/remote side-effect helpers before local writes, remote write commands, or scheduler rehome plans when no authorization ticket is supplied, plus file-backed ticket semantic checks for selected VASP remote stage/collect and submit paths.
+- requires: `chem-vasp` and `gaussian` MCP runtimes, existing VASP submit authorization helper, existing Gaussian remote authorization validator, file-backed authorization ticket YAML, and focused MCP authorization tests after source changes.
+- consumes: VASP restart/POTCAR write arguments, VASP remote stage/collect and submit arguments, Gaussian checkpoint file utility arguments, Gaussian pending-job rehome arguments, inline authorization tokens or authorization ticket files.
 - downstream_consumers: future authorized real-submit slices, future remote mutation audit matrix, future unified side-effect wrapper, and future compute run registry integration.
-- contracts: `prepare_vasp_restart`, `generate_potcar_default`, `generate_remote_potcar_default`, `gaussian_formchk`, `gaussian_unfchk`, Gaussian cube-generation handlers through `_gaussian_file_utility`, `remote_rehome_own_pending_gaussian_job`
-- fixtures: focused MCP tests in `packages/chem_compute_core/tests/test_project_mcp_vasp_campaign.py` and `packages/chem_compute_core/tests/test_project_mcp_gaussian.py`; installed `chem_compute_call_tool` router smoke.
-- evidence_refs: task row `TASK-0113`, `TEST-0528`, `TEST-0529`, `TEST-0530`, `INIT-0157`
+- contracts: `prepare_vasp_restart`, `generate_potcar_default`, `generate_remote_potcar_default`, `gaussian_formchk`, `gaussian_unfchk`, Gaussian cube-generation handlers through `_gaussian_file_utility`, `remote_rehome_own_pending_gaussian_job`, `validate_authorization_ticket_scope`, `validate_remote_authorization`, `validate_vasp_submit_authorization`
+- fixtures: focused MCP tests in `packages/chem_compute_core/tests/test_project_mcp_vasp_campaign.py`, `packages/chem_compute_core/tests/test_project_mcp_gaussian.py`, `packages/chem_compute_core/tests/test_project_mcp_remote.py`, and `packages/chem_compute_core/tests/test_project_mcp_vasp_inputs.py`; installed `chem_compute_call_tool` router smoke remains closeout-only, not per-edit validation.
+- evidence_refs: task rows `TASK-0113`, `TASK-0143`, `TEST-0528`, `TEST-0529`, `TEST-0530`, `TEST-0585`, `TEST-0586`, `INIT-0157`, `INIT-0187`
 - mock_dependencies:
   - monkeypatched remote execution in tests for remote write command paths
 - dry_run_dependencies:
@@ -664,7 +664,8 @@ Promotion is stricter than task completion.
   - complete MCP side-effect matrix, persistent authorization resolution, compute run registry logging, artifact/provenance/evidence persistence, authorized SSH/SLURM real-submit validation, and real compute remain missing
 - known_limitations:
   - this batch covers selected high-risk VASP/Gaussian helper paths only; other MCP servers and compatibility aliases still need the full side-effect matrix audit
-  - inline VASP authorization remains a lightweight MCP gate and does not prove persistent approval, budget, run registry, or real infrastructure readiness
+  - inline VASP authorization remains a lightweight MCP compatibility gate and does not prove persistent approval, budget, run registry, or real infrastructure readiness
+  - file-backed semantic checks parse bounded ticket text and cover selected VASP remote stage/collect and submit paths only; they are not a replacement for product authorization records, policy ownership, or complete side-effect matrix coverage
   - Gaussian file-authorization tests use fixture authorization and monkeypatched remote execution; they do not prove remote module availability or real file generation
   - the gates do not approve final inputs, select licensed POTCAR policy for production, execute jobs, collect results, build evidence packets, or release claims
 - promotion_policy:
@@ -672,7 +673,7 @@ Promotion is stricter than task completion.
   - blocked from internal or production promotion until all write/submit/delete/cleanup tools are matrixed, authorization is resolved against product records, side effects are logged to the compute run registry, and real authorized smoke validation exists
 - rollback_policy:
   - remove side-effect authorization checks from VASP/Gaussian MCP helpers and remove `TASK-0113` tests/ledger rows
-- last_verified: `2026-07-08`
+- last_verified: `2026-07-09`
 
 ### capability.mcp.real_run_planning_parameter_gates
 

@@ -17,6 +17,37 @@ from _mcp_test_helpers import (
 )
 
 
+def write_vasp_submit_scope_ticket(path: Path, *, workdir_scope: str) -> Path:
+    path.write_text(
+        "\n".join(
+            [
+                "authorization_id: auth.test-vasp-submit-scope",
+                "purpose: fixture-only VASP submit semantic scope test",
+                "operator: assistant",
+                "target: yzw-cluster",
+                "resource_budget: max_nodes=1 max_ntasks=52 max_walltime=00:10:00 authorized nodes cn7",
+                "walltime_budget: max_walltime=00:10:00",
+                "allowed_commands:",
+                f"- submit_canonical_vasp_task workdir={workdir_scope}*",
+                f"- remote_submit_canonical_vasp_task workdir={workdir_scope}*",
+                "- remote_scheduler:sbatch",
+                "- sbatch",
+                "expected_artifacts:",
+                "- OUTCAR",
+                "- OSZICAR",
+                "- CONTCAR",
+                "- vasprun.xml",
+                f"stop_condition: stop if path outside {workdir_scope} or resources exceed max_nodes=1 max_ntasks=52 max_walltime=00:10:00",
+                "created_at: '2026-07-09T00:00:00Z'",
+                "expires_at: '2099-01-01T00:00:00Z'",
+                "",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    return path
+
+
 def file_sha256_ref(path: Path) -> str:
     return "sha256:" + hashlib.sha256(path.read_bytes()).hexdigest()
 
@@ -1259,6 +1290,7 @@ def test_submit_canonical_vasp_task_requires_authorization_ticket(tmp_path: Path
                 "method_decision_ref": "method-decision:ads-static",
                 "modeling_decision_ref": "modeling-decision:ads-static",
                 "parameter_decision_set_ref": "parameter-decision-set:ads-static",
+                **vasp_submit_structure_package_refs("ads-static", task_family="static"),
                 **vasp_submit_input_bundle_refs("ads-static", workdir=static),
                 "authorized_nodes": ["cn7", "cn9"],
                 "fixture_sinfo_stdout": "cn7|idle|52|0/0/52/52|\ncn9|alloc|64|64/0/0/64|\n",
@@ -1270,6 +1302,80 @@ def test_submit_canonical_vasp_task_requires_authorization_ticket(tmp_path: Path
         assert payload["side_effect_level"] == "P5_remote_scheduler_write"
     finally:
         process.kill()
+
+
+def test_submit_canonical_vasp_task_blocks_resources_outside_ticket_scope(
+    tmp_path: Path,
+) -> None:
+    workdir = tmp_path / "campaign" / "si_relax"
+    write_completed_vasp_task(workdir, task_family="relax", logical_task_id="si_relax")
+    ticket_path = write_vasp_submit_scope_ticket(
+        tmp_path / "auth-vasp-submit-scope.yaml",
+        workdir_scope=str(workdir).replace("\\", "/"),
+    )
+    vasp = import_vasp_server()
+
+    payload = vasp.submit_canonical_vasp_task(
+        {
+            "backend": "local",
+            "target": "default",
+            "workdir": str(workdir),
+            "campaign_root": str(workdir.parent),
+            "logical_task_id": "si_relax",
+            "task_family": "relax",
+            "authorization_ticket_path": str(ticket_path),
+            **parameter_decision_refs("si-relax"),
+            **vasp_submit_structure_package_refs("si-relax", task_family="relax"),
+            **vasp_submit_input_bundle_refs("si-relax", workdir=workdir),
+            "authorized_nodes": ["cn7"],
+            "fixture_sinfo_stdout": "cn7|idle|52|0/0/52/52|\n",
+            "fixture_sbatch_stdout": "Submitted batch job SHOULD-NOT-SUBMIT\n",
+            "resources": {"nodes": 2, "ntasks": 104, "walltime": "02:00:00"},
+        }
+    )
+
+    assert payload["status"] == "BLOCK"
+    assert "authorization_resource_budget_exceeded" in payload["blockers"]
+    assert "authorization_walltime_budget_exceeded" in payload["blockers"]
+    assert payload["authorization"]["status"] == "denied"
+    assert payload["job_id"] is None
+    assert payload["can_promote_to_success"] is False
+
+
+def test_submit_canonical_vasp_task_accepts_ticket_scope_with_windows_space_path(
+    tmp_path: Path,
+) -> None:
+    workdir = tmp_path / "campaign with space" / "si_relax"
+    write_completed_vasp_task(workdir, task_family="relax", logical_task_id="si_relax")
+    ticket_path = write_vasp_submit_scope_ticket(
+        tmp_path / "auth-vasp-submit-space-scope.yaml",
+        workdir_scope=str(workdir).replace("\\", "/"),
+    )
+    vasp = import_vasp_server()
+
+    payload = vasp.submit_canonical_vasp_task(
+        {
+            "backend": "local",
+            "target": "default",
+            "workdir": str(workdir),
+            "campaign_root": str(workdir.parent),
+            "logical_task_id": "si_relax",
+            "task_family": "relax",
+            "authorization_ticket_path": str(ticket_path),
+            **parameter_decision_refs("si-relax"),
+            **vasp_submit_structure_package_refs("si-relax", task_family="relax"),
+            **vasp_submit_input_bundle_refs("si-relax", workdir=workdir),
+            "authorized_nodes": ["cn7"],
+            "fixture_sinfo_stdout": "cn7|idle|52|0/0/52/52|\n",
+            "fixture_sbatch_stdout": "Submitted batch job 987654\n",
+            "resources": {"nodes": 1, "ntasks": 52, "walltime": "00:10:00"},
+        }
+    )
+
+    assert payload["status"] == "submitted"
+    assert payload["authorization"]["status"] == "authorized"
+    assert payload["job_id"] == "987654"
+    assert payload["can_promote_to_success"] is False
 
 
 def test_submit_canonical_vasp_task_blocks_missing_structure_package_for_adsorption(

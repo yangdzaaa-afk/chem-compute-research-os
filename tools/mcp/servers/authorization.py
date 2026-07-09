@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -180,6 +181,95 @@ def authorization_check_ticket(arguments: JsonDict) -> JsonDict:
     }
 
 
+def validate_authorization_ticket_scope(
+    *,
+    ticket_path: str,
+    command_candidates: list[str],
+    target: str | None = None,
+    remote_paths: list[str] | None = None,
+    resources: JsonDict | None = None,
+    expected_artifacts: list[str] | None = None,
+    require_stop_condition: bool = True,
+) -> JsonDict:
+    path = Path(ticket_path).resolve()
+    if not path.exists():
+        return {
+            "status": "missing",
+            "mode": "file",
+            "ticket_path": str(path),
+            "blockers": ["authorization_ticket_path_missing"],
+        }
+    ticket = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    now = datetime.now(UTC)
+    expires_at = parse_timestamp(str(ticket.get("expires_at", "")))
+    expired = expires_at is not None and now > expires_at
+    blockers: list[str] = []
+    if expired:
+        blockers.append("authorization_ticket_expired")
+
+    ticket_target = optional_string(ticket.get("target"))
+    target_allowed = (
+        not target
+        or ticket_target in {"any", "*"}
+        or normalize_scope_text(ticket_target) == normalize_scope_text(target)
+    )
+    if not target_allowed:
+        blockers.append("authorization_target_mismatch")
+
+    allowed_commands = [str(item) for item in ticket.get("allowed_commands") or []]
+    command_allowed_result = any(
+        command_allowed(candidate, allowed_commands) for candidate in command_candidates if candidate
+    )
+    if not command_allowed_result:
+        blockers.append("authorization_command_not_allowed")
+
+    scope_text = ticket_scope_text(ticket)
+    requested_paths = [normalize_path_text(path_value) for path_value in remote_paths or [] if path_value]
+    path_scopes = extract_scope_paths(scope_text)
+    if requested_paths and not path_scopes:
+        blockers.append("authorization_remote_path_scope_missing")
+    elif requested_paths:
+        out_of_scope = [
+            path_value
+            for path_value in requested_paths
+            if not any(path_in_scope(path_value, scope) for scope in path_scopes)
+        ]
+        if out_of_scope:
+            blockers.append("authorization_remote_path_out_of_scope")
+
+    resource_result = evaluate_resource_scope(ticket, resources or {})
+    blockers.extend(resource_result["blockers"])
+
+    artifact_result = evaluate_artifact_scope(ticket, expected_artifacts or [])
+    blockers.extend(artifact_result["blockers"])
+
+    stop_condition = optional_string(ticket.get("stop_condition"))
+    if require_stop_condition and not stop_condition:
+        blockers.append("authorization_stop_condition_missing")
+
+    return {
+        "status": "authorized" if not blockers else "denied",
+        "mode": "file",
+        "ticket_path": str(path),
+        "authorization_id": ticket.get("authorization_id"),
+        "target": target,
+        "ticket_target": ticket_target,
+        "target_allowed": target_allowed,
+        "command_candidates": command_candidates,
+        "allowed_commands": allowed_commands,
+        "command_allowed": command_allowed_result,
+        "requested_paths": requested_paths,
+        "path_scopes": path_scopes,
+        "resource_request": resource_result["request"],
+        "resource_limits": resource_result["limits"],
+        "artifact_request": artifact_result["request"],
+        "artifact_allowed": artifact_result["allowed"],
+        "stop_condition_present": bool(stop_condition),
+        "expired": expired,
+        "blockers": blockers,
+    }
+
+
 def authorization_side_effect_preview(arguments: JsonDict) -> JsonDict:
     command = str(arguments["command"])
     return {
@@ -242,6 +332,185 @@ def command_allowed(command: str, allowed_commands: list[str]) -> bool:
         ):
             return True
     return False
+
+
+def ticket_scope_text(ticket: JsonDict) -> str:
+    parts: list[str] = []
+    for key in [
+        "target",
+        "resource_budget",
+        "walltime_budget",
+        "stop_condition",
+    ]:
+        value = ticket.get(key)
+        if value:
+            parts.append(str(value))
+    for key in ["allowed_commands", "expected_artifacts"]:
+        for item in ticket.get(key) or []:
+            parts.append(str(item))
+    return "\n".join(parts)
+
+
+def extract_scope_paths(text: str) -> list[str]:
+    paths: list[str] = []
+    candidates: list[str] = []
+    for match in re.finditer(
+        r"(?:remote_workdir|remote_path|workdir|path)=([^\r\n]+)", text
+    ):
+        value = re.split(
+            r"\s+(?:artifacts|target|resources|nodes|ntasks|walltime)=",
+            match.group(1),
+            maxsplit=1,
+        )[0]
+        candidates.append(value)
+    for match in re.finditer(
+        r"\boutside\s+(.+?)(?=\s+(?:or|and)\s+|[.;,\r\n]|$)",
+        text,
+        flags=re.IGNORECASE,
+    ):
+        candidates.append(match.group(1))
+    candidates.extend(
+        match.group(0)
+        for match in re.finditer(r"(?:[A-Za-z]:)?/[A-Za-z0-9._~@%+=:,/*-]+", text)
+    )
+    for candidate in candidates:
+        path = normalize_path_text(candidate)
+        if path and path not in paths:
+            paths.append(path)
+    return paths
+
+
+def normalize_path_text(value: object) -> str:
+    text = str(value or "").replace("\\", "/").strip()
+    return text.strip("'\"`.,;:)").rstrip()
+
+
+def normalize_scope_text(value: object) -> str:
+    return " ".join(str(value or "").strip().split()).lower()
+
+
+def path_in_scope(path_value: str, scope: str) -> bool:
+    path_text = normalize_path_text(path_value).rstrip("/")
+    scope_text = normalize_path_text(scope)
+    wildcard = scope_text.endswith("*")
+    scope_prefix = scope_text.rstrip("*").rstrip("/")
+    if not scope_prefix:
+        return False
+    if wildcard:
+        return path_text == scope_prefix or path_text.startswith(scope_prefix)
+    return path_text == scope_prefix or path_text.startswith(scope_prefix + "/")
+
+
+def evaluate_resource_scope(ticket: JsonDict, resources: JsonDict) -> JsonDict:
+    request = {
+        "nodes": positive_int(resources.get("nodes")),
+        "ntasks": positive_int(resources.get("ntasks") or resources.get("cores")),
+        "walltime_seconds": parse_walltime_seconds(optional_string(resources.get("walltime"))),
+    }
+    budget_text = " ".join(
+        [
+            str(ticket.get("resource_budget") or ""),
+            str(ticket.get("walltime_budget") or ""),
+            str(ticket.get("stop_condition") or ""),
+        ]
+    )
+    limits = {
+        "nodes": parse_int_limit(budget_text, ["max_nodes", "nodes"]),
+        "ntasks": parse_int_limit(budget_text, ["max_ntasks", "ntasks", "tasks", "cores", "cpus"]),
+        "walltime_seconds": parse_walltime_limit_seconds(budget_text),
+    }
+    blockers: list[str] = []
+    if request["nodes"] is not None and limits["nodes"] is None:
+        blockers.append("authorization_resource_scope_missing")
+    elif request["nodes"] is not None and request["nodes"] > limits["nodes"]:
+        blockers.append("authorization_resource_budget_exceeded")
+    if request["ntasks"] is not None and limits["ntasks"] is None:
+        blockers.append("authorization_resource_scope_missing")
+    elif request["ntasks"] is not None and request["ntasks"] > limits["ntasks"]:
+        blockers.append("authorization_resource_budget_exceeded")
+    if request["walltime_seconds"] is not None and limits["walltime_seconds"] is None:
+        blockers.append("authorization_walltime_scope_missing")
+    elif (
+        request["walltime_seconds"] is not None
+        and request["walltime_seconds"] > limits["walltime_seconds"]
+    ):
+        blockers.append("authorization_walltime_budget_exceeded")
+    return {
+        "request": request,
+        "limits": limits,
+        "blockers": sorted(set(blockers)),
+    }
+
+
+def evaluate_artifact_scope(ticket: JsonDict, expected_artifacts: list[str]) -> JsonDict:
+    request = [str(item) for item in expected_artifacts if str(item)]
+    allowed = [str(item) for item in ticket.get("expected_artifacts") or [] if str(item)]
+    if not request:
+        return {"request": request, "allowed": allowed, "blockers": []}
+    if not allowed:
+        return {
+            "request": request,
+            "allowed": allowed,
+            "blockers": ["authorization_artifact_scope_missing"],
+        }
+    allowed_lower = [item.lower() for item in allowed]
+    blockers = []
+    for artifact in request:
+        lower = artifact.lower()
+        if "*" in allowed_lower or any(lower in allowed_item for allowed_item in allowed_lower):
+            continue
+        blockers.append("authorization_artifact_scope_exceeded")
+        break
+    return {"request": request, "allowed": allowed, "blockers": blockers}
+
+
+def positive_int(value: object) -> int | None:
+    try:
+        number = int(str(value))
+    except (TypeError, ValueError):
+        return None
+    return number if number > 0 else None
+
+
+def parse_int_limit(text: str, names: list[str]) -> int | None:
+    for name in names:
+        pattern = rf"\b{name}\b\s*(?:=|<=|:)?\s*(\d+)"
+        match = re.search(pattern, text, flags=re.I)
+        if match:
+            return int(match.group(1))
+    return None
+
+
+def parse_walltime_limit_seconds(text: str) -> int | None:
+    max_match = re.search(r"\bmax_walltime\b\s*(?:=|<=|:)?\s*([0-9:]+)", text, flags=re.I)
+    if max_match:
+        return parse_walltime_seconds(max_match.group(1))
+    minute_match = re.search(r"\b(\d+)\s*(?:minutes?|mins?)\b", text, flags=re.I)
+    if minute_match:
+        return int(minute_match.group(1)) * 60
+    hour_match = re.search(r"\b(\d+)\s*(?:hours?|hrs?)\b", text, flags=re.I)
+    if hour_match:
+        return int(hour_match.group(1)) * 3600
+    return None
+
+
+def parse_walltime_seconds(value: str | None) -> int | None:
+    if not value:
+        return None
+    text = value.strip()
+    if re.fullmatch(r"\d+:\d{2}:\d{2}", text):
+        hours, minutes, seconds = [int(part) for part in text.split(":")]
+        return hours * 3600 + minutes * 60 + seconds
+    if re.fullmatch(r"\d+:\d{2}", text):
+        minutes, seconds = [int(part) for part in text.split(":")]
+        return minutes * 60 + seconds
+    minute_match = re.search(r"\b(\d+)\s*(?:minutes?|mins?)\b", text, flags=re.I)
+    if minute_match:
+        return int(minute_match.group(1)) * 60
+    hour_match = re.search(r"\b(\d+)\s*(?:hours?|hrs?)\b", text, flags=re.I)
+    if hour_match:
+        return int(hour_match.group(1)) * 3600
+    return None
 
 
 def classify_side_effect(command: str) -> str:

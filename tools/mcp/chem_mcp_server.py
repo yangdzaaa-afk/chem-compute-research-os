@@ -34,6 +34,7 @@ from chem_compute_core.text_hygiene import (
 )
 from mcp.server import InitializationOptions, NotificationOptions, Server
 from mcp.server.stdio import stdio_server
+from servers.authorization import validate_authorization_ticket_scope
 
 from mcp import types as mcp_types
 
@@ -6131,12 +6132,15 @@ def remote_stage_vasp_input_bundle(arguments: JsonDict) -> JsonDict:
         }
     authorization = validate_remote_authorization(arguments, action="stage_vasp_input_bundle")
     if authorization.get("status") != "authorized":
+        blockers = list(authorization.get("blockers") or [])
+        if not blockers:
+            blockers.append("authorization_ticket_required")
         return {
             "status": "BLOCK",
             "backend": backend,
             "local_bundle_dir": str(source),
             "remote_workdir": remote_workdir,
-            "blockers": ["authorization_ticket_required"],
+            "blockers": blockers,
             "authorization": authorization,
             "side_effect_level": "P3_remote_file_write",
             "can_promote_to_success": False,
@@ -9125,14 +9129,37 @@ def validate_remote_authorization(arguments: JsonDict, *, action: str) -> JsonDi
             "ticket_ref": "inline:redacted",
         }
     if ticket_path:
-        path = Path(ticket_path).resolve()
-        if path.exists():
-            return {
-                "status": "authorized",
-                "mode": "file",
-                "action": action,
-                "ticket_path": str(path),
-            }
+        remote_workdir = optional_string(arguments.get("remote_workdir"))
+        remote_path = optional_string(arguments.get("remote_path"))
+        workdir = optional_string(arguments.get("workdir"))
+        command_candidates = [action]
+        if remote_workdir:
+            command_candidates.append(f"{action} remote_workdir={remote_workdir}")
+        if remote_path:
+            command_candidates.append(f"{action} remote_path={remote_path}")
+        if workdir:
+            command_candidates.append(f"{action} workdir={workdir}")
+        artifact_names = [str(name) for name in arguments.get("artifact_names") or []]
+        if action == "collect_vasp_artifacts" and artifact_names:
+            command_candidates.append(
+                f"{action} remote_workdir={remote_workdir} artifacts={','.join(artifact_names)}"
+            )
+        if action == "stage_vasp_input_bundle":
+            artifact_names = artifact_names or ["INCAR", "KPOINTS", "POSCAR", "POTCAR"]
+        return {
+            **validate_authorization_ticket_scope(
+                ticket_path=ticket_path,
+                command_candidates=command_candidates,
+                target=normalize_remote_target(optional_string(arguments.get("target"))),
+                remote_paths=[
+                    path_value
+                    for path_value in [remote_workdir, remote_path, workdir]
+                    if path_value
+                ],
+                expected_artifacts=artifact_names,
+            ),
+            "action": action,
+        }
     return {"status": "missing", "action": action}
 
 
@@ -9144,10 +9171,13 @@ def remote_authorization_block(
     authorization = validate_remote_authorization(arguments, action=action)
     if authorization.get("status") == "authorized":
         return None
+    blockers = list(authorization.get("blockers") or [])
+    if not blockers:
+        blockers.append("authorization_ticket_required")
     return {
         "status": "BLOCK",
         "failure_class": "authorization_required",
-        "blockers": ["authorization_ticket_required"],
+        "blockers": blockers,
         "authorization": authorization,
         "action": action,
         "side_effect_level": side_effect_level,
@@ -9579,12 +9609,15 @@ def remote_collect_vasp_artifacts(arguments: JsonDict) -> JsonDict:
     if backend != "local" and not bool(arguments.get("dry_run")):
         authorization = validate_remote_authorization(arguments, action="collect_vasp_artifacts")
         if authorization.get("status") != "authorized":
+            blockers = list(authorization.get("blockers") or [])
+            if not blockers:
+                blockers.append("authorization_ticket_required")
             return {
                 "status": "BLOCK",
                 "backend": backend,
                 "remote_workdir": remote_workdir,
                 "local_dir": str(local_dir),
-                "blockers": ["authorization_ticket_required"],
+                "blockers": blockers,
                 "authorization": authorization,
                 "side_effect_level": "P4_remote_file_write",
                 "can_promote_to_success": False,

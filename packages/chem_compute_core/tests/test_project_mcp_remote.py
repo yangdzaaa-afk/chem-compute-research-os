@@ -17,6 +17,42 @@ from _mcp_test_helpers import (
 )
 
 
+def write_remote_scope_ticket(
+    path: Path,
+    *,
+    target: str = "yzw-cluster",
+    allowed_commands: list[str] | None = None,
+    remote_scope: str = "/home/gengzi/yzw/vasp/projects/semantic-auth/allowed",
+    expected_artifacts: list[str] | None = None,
+) -> Path:
+    commands = allowed_commands or [
+        f"stage_vasp_input_bundle remote_workdir={remote_scope}*",
+    ]
+    artifacts = expected_artifacts or ["INCAR", "KPOINTS", "POSCAR", "POTCAR", "OUTCAR"]
+    path.write_text(
+        "\n".join(
+            [
+                "authorization_id: auth.test-semantic-scope",
+                "purpose: fixture-only authorization semantic scope test",
+                "operator: assistant",
+                f"target: {target}",
+                "resource_budget: max_nodes=1 max_ntasks=52 max_walltime=00:10:00",
+                "walltime_budget: max_walltime=00:10:00",
+                "allowed_commands:",
+                *[f"- {command}" for command in commands],
+                "expected_artifacts:",
+                *[f"- {artifact}" for artifact in artifacts],
+                f"stop_condition: stop if path outside {remote_scope}",
+                "created_at: '2026-07-09T00:00:00Z'",
+                "expires_at: '2099-01-01T00:00:00Z'",
+                "",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    return path
+
+
 def test_remote_node_status_marks_fixture_idle_all_cpus_free_as_full_node_eligible() -> None:
     process = start_mcp_server("remote-cluster")
     try:
@@ -692,6 +728,50 @@ def test_remote_stage_vasp_input_bundle_requires_authorization_before_remote_wri
     assert payload["can_promote_to_success"] is False
 
 
+def test_remote_stage_vasp_input_bundle_blocks_ticket_target_mismatch(
+    monkeypatch: Any, tmp_path: Path
+) -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    import chem_mcp_server
+
+    input_dir = tmp_path / "input"
+    write_minimal_vasp_input_set(input_dir)
+    ticket_path = write_remote_scope_ticket(
+        tmp_path / "auth-target-mismatch.yaml",
+        target="other-cluster",
+        remote_scope="/home/gengzi/yzw/vasp/projects/semantic-auth/allowed",
+    )
+    remote_calls: list[dict[str, Any]] = []
+
+    def fake_run_remote_process(**kwargs: Any) -> dict[str, Any]:
+        remote_calls.append({"tool": kwargs["tool_id"], "command": kwargs["remote_command"]})
+        return {"status": "completed", "stdout": "", "stderr": "", "exit_code": 0}
+
+    def fake_remote_transfer_put(arguments: dict[str, Any]) -> dict[str, Any]:
+        remote_calls.append({"tool": "remote_transfer_put", "remote_path": arguments["remote_path"]})
+        return {"status": "completed", "remote_path": arguments["remote_path"]}
+
+    monkeypatch.setattr(chem_mcp_server, "run_remote_process", fake_run_remote_process)
+    monkeypatch.setattr(chem_mcp_server, "remote_transfer_put", fake_remote_transfer_put)
+
+    payload = chem_mcp_server.remote_stage_vasp_input_bundle(
+        {
+            "backend": "remote",
+            "target": "default",
+            "local_bundle_dir": str(input_dir),
+            "remote_workdir": "/home/gengzi/yzw/vasp/projects/semantic-auth/allowed/run-1",
+            "manifest_path": str(tmp_path / "stage_manifest.json"),
+            "authorization_ticket_path": str(ticket_path),
+        }
+    )
+
+    assert payload["status"] == "BLOCK"
+    assert "authorization_target_mismatch" in payload["blockers"]
+    assert payload["authorization"]["status"] == "denied"
+    assert remote_calls == []
+    assert payload["can_promote_to_success"] is False
+
+
 def test_remote_collect_vasp_artifacts_requires_authorization_before_remote_write(
     monkeypatch: Any, tmp_path: Path
 ) -> None:
@@ -725,6 +805,52 @@ def test_remote_collect_vasp_artifacts_requires_authorization_before_remote_writ
     assert payload["status"] == "BLOCK"
     assert "authorization_ticket_required" in payload["blockers"]
     assert payload["authorization"]["status"] == "missing"
+    assert remote_calls == []
+    assert not local_dir.exists()
+    assert payload["can_promote_to_success"] is False
+
+
+def test_remote_collect_vasp_artifacts_blocks_command_outside_ticket_scope(
+    monkeypatch: Any, tmp_path: Path
+) -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    import chem_mcp_server
+
+    ticket_path = write_remote_scope_ticket(
+        tmp_path / "auth-stage-only.yaml",
+        allowed_commands=[
+            "stage_vasp_input_bundle remote_workdir=/home/gengzi/yzw/vasp/projects/semantic-auth/allowed*"
+        ],
+        remote_scope="/home/gengzi/yzw/vasp/projects/semantic-auth/allowed",
+    )
+    remote_calls: list[dict[str, Any]] = []
+
+    def fake_run_remote_process(**kwargs: Any) -> dict[str, Any]:
+        remote_calls.append({"tool": kwargs["tool_id"], "command": kwargs["remote_command"]})
+        return {"status": "completed", "stdout": "OUTCAR\n", "stderr": "", "exit_code": 0}
+
+    def fake_remote_transfer_get(arguments: dict[str, Any]) -> dict[str, Any]:
+        remote_calls.append({"tool": "remote_transfer_get", "remote_path": arguments["remote_path"]})
+        return {"status": "completed", "local_path": arguments["local_path"]}
+
+    monkeypatch.setattr(chem_mcp_server, "run_remote_process", fake_run_remote_process)
+    monkeypatch.setattr(chem_mcp_server, "remote_transfer_get", fake_remote_transfer_get)
+
+    local_dir = tmp_path / "collected"
+    payload = chem_mcp_server.remote_collect_vasp_artifacts(
+        {
+            "backend": "remote",
+            "target": "default",
+            "remote_workdir": "/home/gengzi/yzw/vasp/projects/semantic-auth/allowed/run-1",
+            "local_dir": str(local_dir),
+            "artifact_names": ["OUTCAR", "OSZICAR"],
+            "authorization_ticket_path": str(ticket_path),
+        }
+    )
+
+    assert payload["status"] == "BLOCK"
+    assert "authorization_command_not_allowed" in payload["blockers"]
+    assert payload["authorization"]["status"] == "denied"
     assert remote_calls == []
     assert not local_dir.exists()
     assert payload["can_promote_to_success"] is False

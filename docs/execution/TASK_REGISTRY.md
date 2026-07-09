@@ -247,6 +247,7 @@ Capability maturity and downstream usability are tracked in `docs/execution/CAPA
 | TASK-0140 | MCP real-run Gaussian plan qualification step | assistant | completed | MCP-real-run-plan-qualification-boundary | mcp-integration, router, gaussian, lifecycle-plan, qualification-boundary | no real compute; local fixture/MCP smoke only | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, OSS_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0184`; the real-run Gaussian operator plan now lists result qualification after parsing and before execution recording, so normal termination or parser success is not presented as the end of the lifecycle. This is not full MCP final completion: no persistent artifact store, final input approval, real VASP/Gaussian run, remote SSH validation, remote scheduler submission, evidence packet construction, claim release, scientific acceptance, or capability promotion was added. |
 | TASK-0141 | MCP Gaussian real remote smoke closure batch | assistant | completed | MCP-gaussian-real-remote-smoke | mcp-integration, gaussian, remote-transfer, remote-cluster, authorization, real-compute, evidence-boundary | authorized yzw-cluster Gaussian short smoke only | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, OSS_REUSE_LEDGER, COMPUTE_RUN_REGISTRY, RISK_REGISTER | Completed in `INIT-0185`; MCP-only Gaussian H2 single-point smoke reached stage, submit, status/log preview, collect, parse, qualify, and record. First job `41241` failed and exposed a Gaussian input terminator bug; renderer was fixed and retry job `41242` completed with `sacct` `COMPLETED ExitCode=0:0`, collected manifest `runs/TASK-0141/mcp_gaussian_h2_sp_20260709/collected_41242/gaussian_collect_manifest.json`, parser `normal_termination=true`, qualification `PASS`, and authorization/compute-run records. This is operator execution evidence only: no persistent artifact store, final input approval, evidence packet construction, claim release, scientific acceptance, publication readiness, VASP closure, or capability promotion was added. Remaining MCP gaps: preflight manifest/work-root mismatch, preview execute schema ticket propagation, and qualification evidence-ref schema exposure. |
 | TASK-0142 | MCP VASP real remote smoke closure batch | assistant | completed | MCP-vasp-real-remote-smoke | mcp-integration, vasp, structure, remote-transfer, remote-cluster, authorization, real-compute, evidence-boundary | authorized yzw-cluster VASP short smoke only | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, OSS_REUSE_LEDGER, COMPUTE_RUN_REGISTRY, RISK_REGISTER | Completed in `INIT-0186`; MCP-only Si relax smoke reached plan/input/materialize, parameter reason gate, authorization-gated stage, submit job `41249`, scheduler plus VASP progress status, collect, parse, basic VASP acceptance, and execution record. Evidence: authorization ticket `examples/compute_authorizations/auth.mcp-vasp-si-relax-smoke-20260709.yaml`, job `41249` `sacct` `COMPLETED ExitCode=0:0`, collected artifacts under `B:\Chem_Compute\work\TASK-0142\mcp_vasp_si_relax_20260709\collected_41249`, parser outputs ok, `vasp_acceptance_check` accepted/converged, and compute-run registry row `TASK-0142-vasp-si-relax-smoke-41249`. `vasp_acceptance_by_family` remained rejected because product-level result refs are absent; no product claim release, publication readiness, final-input approval, artifact promotion, scientific acceptance, VASP capability promotion, cleanup/delete/cancel, or product evidence packet was added. |
+| TASK-0143 | MCP remote authorization semantic ticket scope hardening | assistant | completed | MCP-authorization-semantic-scope | mcp-integration, authorization, remote-transfer, remote-cluster, vasp, side-effect-boundary | no real compute; local fixture/MCP smoke only | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, OSS_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0187`; file-backed MCP authorization tickets are now checked for semantic scope before selected VASP remote stage/collect and VASP submit side effects: target, command/action, path scope including Windows paths with spaces, resource and walltime limits, expected artifacts, expiry, and stop condition. Inline token compatibility remains unchanged. This does not add real compute, remote mutation in tests, final input approval, artifact promotion, claim release, scientific acceptance, capability promotion, or full production authorization-store resolution. |
 | TASK-C2-001 | Implement ResearchQuestion intake gate | assistant | completed | C2 | research-decision, campaign, workflow-planning | no | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, EXTERNAL_DEPENDENCY_REGISTRY | Completed in `INIT-0068`; campaign now exposes `ResearchQuestionModel` and `build_research_question_from_mission`, with fixture coverage for adsorption, diffusion, thermochemistry, defect stability, ML screening, and ambiguity blocking before any executable TaskGraph or final domain input. |
 | TASK-LIT-001 | Add fixture-level source route and quality gate | assistant | completed | C2 | literature, source-governance, evidence-boundary | no live provider | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER | Completed in `INIT-0069`; lit now exposes `SourceRoutePackage`, `SourceQualityGate`, `build_source_route_package`, and `evaluate_source_quality_gate` so background-only sources are rejected as parameter evidence before C2 context packaging. |
 | TASK-C2-002 | Implement ResearchContextPackage source/tool evidence gate | assistant | completed | C2 | research-decision, literature, legacy-reuse, tool-audit | no live provider by default; live metadata smoke only when task authorizes it | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER | Completed in `INIT-0070`; campaign now exposes `SourceNeedSet`, `ResearchContextPackageModel`, `infer_source_needs_for_research_question`, and `build_research_context_package`, separating background/method/parameter evidence and blocking method/parameter gaps before candidate workflows. |
@@ -6196,6 +6197,58 @@ Verification:
 Risk gate:
 
 - Stop if the repair requires SSH, SLURM, remote mutation, real VASP/Gaussian execution, final input approval, persistent artifact/ref stores, evidence packet construction, claim release, or scientific success promotion.
+
+### TASK-0143 MCP remote authorization semantic ticket scope hardening
+
+- `AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/03_CODEX_EXECUTION_PROTOCOL.md`
+- `docs/14_REAL_COMPUTE_AUTHORIZATION.md`
+- `docs/16_OBSERVABILITY_AND_OPERATIONS.md`
+- `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+- `docs/execution/CAPABILITY_REGISTRY.md`
+- `docs/execution/COMPUTE_RUN_REGISTRY.md`
+- `docs/execution/RISK_REGISTER.md`
+- `packages/chem_compute_core/AGENTS.md`
+- `C:\Users\yangz\.codex\attachments\81362330-41d6-44f8-8301-b81cdf79ec0f\goal-objective.md`
+- `D:\SYSTEM\Desktop\ChemCompute_终态设计文档树\03_执行与数据\06_授权票据_审批记录_副作用字段规范.md`
+- `D:\SYSTEM\Desktop\ChemCompute_终态设计文档树\08_实施规格\04_SLICE_CARDS\SLICE-CORE-002-authorization-ticket.md`
+
+Readiness note:
+
+- Task type: `L2_capability_slice` for authorization/security behavior hardening on an existing MCP side-effect path; batch mode is not used because authorization behavior changes must be isolated.
+- Dependency gate: pass for reusing existing Chem Compute MCP authorization tickets, router lifecycle blockers, VASP submit authorization hooks, and `authorization_check_ticket` command/target semantics; fail for real compute, remote mutation in tests, new scheduler or transfer frameworks, persistent authorization stores, artifact/ref stores, final input approval, evidence packet construction, claim release, scientific acceptance, or capability promotion.
+- Closure gate: improves the remote side-effect authorization closure path from ticket-presence/expiry checks to semantic ticket-scope checks before remote VASP staging, collection, and scheduler submission can proceed.
+- Mock/dry-run debt gate: local fixture tickets, monkeypatched remote calls, and installed-router smoke only; this does not replace authorized real cluster validation, persistent ticket storage, full product artifact scope resolution, cleanup/cancel accounting, or compute-run registry persistence.
+- Mainline eligibility: yes; this reduces `RISK-0133` and closes a real MCP acceptance gap exposed by `TASK-0142`.
+- Allowed action mode: `repair_allowed`.
+- Capability promotion target: no promotion; developer/operator MCP gate evidence only.
+
+Completion standard:
+
+- File-backed remote authorization blocks when requested target does not match the ticket target.
+- File-backed remote authorization blocks when requested command/action is outside ticket `allowed_commands`.
+- File-backed remote authorization blocks when requested remote workdir is outside the ticket's declared command/path/stop-condition scope.
+- File-backed VASP submit authorization blocks when requested target, scheduler command, workdir/path scope, walltime, or node/resource intent exceeds the ticket scope.
+- Positive fixture tickets that include target, command, path, resource/walltime, expected artifacts, and stop condition still authorize the intended local fixture path.
+- Inline ticket compatibility remains limited to existing fixture/dry-run tests and must not be described as production authorization semantics.
+
+Verification:
+
+- RED/GREEN focused remote authorization semantic tests.
+- RED/GREEN focused VASP submit authorization semantic tests.
+- Adjacent remote/VASP MCP selectors.
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m ruff check tools\mcp\chem_mcp_server.py tools\mcp\servers\authorization.py tools\mcp\servers\vasp.py packages\chem_compute_core\tests\test_project_mcp_remote.py packages\chem_compute_core\tests\test_project_mcp_vasp_inputs.py`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m compileall tools\mcp`
+- `powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools\mcp\install_local_codex_mcp.ps1 -RepoRoot D:\SYSTEM\Desktop\chem_compute_codex_workspace -UpdateConfig -ConfigProfile router`
+- Installed runtime direct-call smoke for denied semantic mismatch and allowed fixture ticket.
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\verify_repo_contracts.py`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\start_task_context.py --task-id TASK-0143 --skip-code-graph-update --skip-serena-refresh --include-git-status`
+- `git diff --check`
+
+Risk gate:
+
+- Stop if the repair requires SSH, SLURM, remote mutation, real VASP/Gaussian execution, final input approval, persistent artifact/ref stores, evidence packet construction, claim release, scientific success promotion, or destructive cleanup.
 
 ### TASK-0129 MCP real-run preflight and submit failed-result blockers
 
