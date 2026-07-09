@@ -199,6 +199,33 @@ class ProviderCapabilityKind(StrEnum):
     OTHER = "other"
 
 
+class HandoffKind(StrEnum):
+    OPERATOR = "operator_handoff"
+    REPAIR = "repair_handoff"
+    CROSS_PROGRAM = "cross_program_handoff"
+
+
+class ReviewKind(StrEnum):
+    CLAIM = "claim"
+    METHOD = "method"
+    REPAIR = "repair"
+    RELEASE = "release"
+
+
+class NegativeResultKind(StrEnum):
+    NONCONVERGED = "nonconverged"
+    CONTRADICTORY = "contradictory"
+    INCONCLUSIVE = "inconclusive"
+    INSUFFICIENT_EVIDENCE = "insufficient_evidence"
+
+
+class ReportLevel(StrEnum):
+    BLOCKED = "blocked"
+    DRY_RUN = "dry_run"
+    INTERNAL = "internal"
+    EXTERNAL = "external"
+
+
 ELIGIBILITY_RANK: dict[ClaimEligibility, int] = {
     ClaimEligibility.BACKGROUND_ONLY: 0,
     ClaimEligibility.ENGINEERING_VALIDATION: 1,
@@ -638,6 +665,126 @@ class ArtifactReceipt(BaseModel):
 class ArtifactBundle(BaseModel):
     run_id: str
     artifacts: list[ArtifactReceipt] = Field(default_factory=list)
+
+
+class ExecutionPackage(BaseModel):
+    execution_package_id: str = Field(min_length=1)
+    mission_ref: DomainRef
+    task_graph_ref: DomainRef
+    node_ref: DomainRef
+    capability_ref: DomainRef
+    engine_or_provider_ref: DomainRef
+    authorization_ticket_ref: DomainRef
+    materialized_input_refs: list[DomainRef] = Field(min_length=1)
+    runner_profile_ref: str = Field(min_length=1)
+    command_or_submission_descriptor: str = Field(min_length=1)
+    expected_artifact_roles: list[ArtifactRole | str] = Field(min_length=1)
+    collect_policy: str = Field(min_length=1)
+    failure_policy: str = Field(min_length=1)
+
+    def ref(self) -> DomainRef:
+        return DomainRef(ref_id=self.execution_package_id, ref_type="execution_package")
+
+
+class CollectionPackage(BaseModel):
+    collection_package_id: str = Field(min_length=1)
+    execution_attempt_ref: DomainRef
+    source_locations: list[str] = Field(min_length=1)
+    artifact_role_plan: dict[str, ArtifactRole | str] = Field(min_length=1)
+    sensitive_scan_required: bool
+    max_transfer_bytes: int = Field(ge=0)
+    expected_required_files: list[str] = Field(min_length=1)
+    missing_file_policy: str = Field(min_length=1)
+
+    def ref(self) -> DomainRef:
+        return DomainRef(ref_id=self.collection_package_id, ref_type="collection_package")
+
+
+class EvidencePackage(BaseModel):
+    evidence_package_id: str = Field(min_length=1)
+    artifact_refs: list[DomainRef] = Field(min_length=1)
+    parsed_result_refs: list[DomainRef] = Field(default_factory=list)
+    analysis_result_refs: list[DomainRef] = Field(default_factory=list)
+    gate_refs: list[DomainRef] = Field(default_factory=list)
+    reference_state_ref: DomainRef | None = None
+    source_quality_refs: list[DomainRef] = Field(default_factory=list)
+    evidence_level: EvidenceLevel
+    claim_eligibility_ceiling: ClaimEligibility
+    limitations: list[str] = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def enforce_claim_eligibility_ceiling(self) -> EvidencePackage:
+        ceiling = EVIDENCE_LEVEL_CEILING[self.evidence_level]
+        if ELIGIBILITY_RANK[self.claim_eligibility_ceiling] > ELIGIBILITY_RANK[ceiling]:
+            raise ValueError(
+                f"{self.evidence_level} evidence cannot support "
+                f"{self.claim_eligibility_ceiling} claims"
+            )
+        return self
+
+    def ref(self) -> DomainRef:
+        return DomainRef(ref_id=self.evidence_package_id, ref_type="evidence_package")
+
+
+class ReportPackage(BaseModel):
+    report_package_id: str = Field(min_length=1)
+    mission_ref: DomainRef
+    report_level: ReportLevel
+    evidence_package_refs: list[DomainRef] = Field(min_length=1)
+    claim_refs: list[DomainRef] = Field(default_factory=list)
+    qualification_summary: str = Field(min_length=1)
+    blocked_reasons: list[str] = Field(default_factory=list)
+    next_actions: list[str] = Field(default_factory=list)
+    optional_participant_status: dict[str, str] = Field(default_factory=dict)
+
+    def ref(self) -> DomainRef:
+        return DomainRef(ref_id=self.report_package_id, ref_type="report_package")
+
+
+class HandoffPackage(BaseModel):
+    handoff_package_id: str = Field(min_length=1)
+    handoff_kind: HandoffKind
+    source_object_ref: DomainRef
+    target_context_ref: DomainRef
+    state_snapshot_ref: DomainRef
+    artifact_refs: list[DomainRef] = Field(default_factory=list)
+    evidence_refs: list[DomainRef] = Field(default_factory=list)
+    limitations: list[str] = Field(min_length=1)
+    required_next_actions: list[str] = Field(min_length=1)
+
+    def ref(self) -> DomainRef:
+        return DomainRef(ref_id=self.handoff_package_id, ref_type="handoff_package")
+
+
+class ReviewPackage(BaseModel):
+    review_package_id: str = Field(min_length=1)
+    review_kind: ReviewKind
+    subject_ref: DomainRef
+    evidence_refs: list[DomainRef] = Field(min_length=1)
+    gate_refs: list[DomainRef] = Field(default_factory=list)
+    reference_state_ref: DomainRef | None = None
+    open_questions: list[str] = Field(default_factory=list)
+    allowed_decisions: list[str] = Field(min_length=1)
+
+    def ref(self) -> DomainRef:
+        return DomainRef(ref_id=self.review_package_id, ref_type="review_package")
+
+
+class NegativeResultPackage(BaseModel):
+    negative_result_package_id: str = Field(min_length=1)
+    trigger_ref: DomainRef
+    negative_result_kind: NegativeResultKind
+    artifact_refs: list[DomainRef] = Field(default_factory=list)
+    failure_refs: list[DomainRef] = Field(default_factory=list)
+    recovery_proposal_refs: list[DomainRef] = Field(default_factory=list)
+    what_is_still_usable: list[str] = Field(default_factory=list)
+    what_is_forbidden_to_claim: list[str] = Field(min_length=1)
+
+    def ref(self) -> DomainRef:
+        return DomainRef(
+            ref_id=self.negative_result_package_id,
+            ref_type="negative_result_package",
+        )
 
 
 class ParsedResult(BaseModel):

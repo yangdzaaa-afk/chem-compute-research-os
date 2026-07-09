@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-07-09T15:38:01+00:00",
+  "generated_at": "2026-07-09T15:58:53+00:00",
   "plan_kind": "manual_dependency_ordered_execution_plan",
   "design_document_task_count": 224,
   "design_section_task_count": 4398,
@@ -3405,12 +3405,12 @@
       "batch_id": "PLAN-B005",
       "title": "Execution, gates, state machine, and package contracts",
       "phase": "P5_execution_contracts",
-      "status": "available",
-      "claim_status": "available",
+      "status": "completed",
+      "claim_status": "completed",
       "claimed_by": "",
-      "claimed_at": "",
+      "claimed_at": "2026-07-09T15:41:05+00:00",
       "completed_by": "",
-      "completed_at": "",
+      "completed_at": "2026-07-09T15:58:53+00:00",
       "depends_on": [
         "PLAN-B001",
         "PLAN-B002"
@@ -5806,8 +5806,8 @@
       "batch_id": "PLAN-B006",
       "title": "Common literature, structure, conversion, and reference-state capabilities",
       "phase": "P6_common_capabilities",
-      "status": "blocked_by_PLAN-B004",
-      "claim_status": "blocked",
+      "status": "available",
+      "claim_status": "available",
       "claimed_by": "",
       "claimed_at": "",
       "completed_by": "",
@@ -16739,11 +16739,10 @@
     }
   ],
   "available_batch_ids": [
-    "PLAN-B005",
+    "PLAN-B006",
     "PLAN-B014"
   ],
   "blocked_batch_ids": [
-    "PLAN-B006",
     "PLAN-B007",
     "PLAN-B008",
     "PLAN-B009",
@@ -16762,7 +16761,8 @@
     "PLAN-B001",
     "PLAN-B002",
     "PLAN-B003",
-    "PLAN-B004"
+    "PLAN-B004",
+    "PLAN-B005"
   ],
   "coverage": {
     "assigned_document_task_count": 224,

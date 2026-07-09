@@ -1,59 +1,194 @@
-# Claimed Batch PLAN-B004
+# Claimed Batch PLAN-B005
 
 - Status: `completed`
-- Owner: `chem_compute_campaign`
-- Goal: Create the required ResearchDecisionPackage path before domain final input or real execution.
-- Depends on: `PLAN-B002, PLAN-B003`
+- Owner: `chem_compute_core,chem_compute_ops,chem_compute_cli`
+- Goal: Implement shared lifecycle, gates, side-effect controls, package fields, projections, and execution data contracts before deeper domain work.
+- Depends on: `PLAN-B001, PLAN-B002`
 
 ## Source Anchors
 
-- `01_总系统/07_科研决策核心对象字段字典.md` (DESIGN-DOC-0015): 科研决策核心对象字段字典
+- `02_控制与编排/01_常驻大脑层.md` (DESIGN-DOC-0016): 常驻大脑层
   - line 3: 设计
   - line 5: 1. 是什么
   - line 9: 2. 为什么存在
-  - line 13: 3. 核心对象
-  - line 127: 4. 禁止项
-  - line 135: 执行清单
-  - line 142: 验收记录
-- `02_控制与编排/10_科研调研_方案生成_方法参数决策层.md` (DESIGN-DOC-0025): 科研调研 方案生成 方法参数决策层
-  - line 3: 设计
-  - line 5: 1. 是什么
-  - line 15: 2. 为什么存在
-  - line 22: 3. 负责什么
-  - line 35: 4. 不负责什么
-  - line 43: 5. 输入
-  - line 55: 6. 输出
-  - line 69: 7. 正式状态
-- `02_控制与编排/11_候选科研路线生成_评分_选择规则.md` (DESIGN-DOC-0026): 候选科研路线生成 评分 选择规则
+  - line 15: 3. 负责什么
+  - line 30: 4. 不负责什么
+  - line 37: 5. 输入
+  - line 45: 6. 输出
+  - line 62: 7. 正式状态
+- `02_控制与编排/02_任务中枢层.md` (DESIGN-DOC-0017): 任务中枢层
   - line 3: 设计
   - line 5: 1. 是什么
   - line 9: 2. 为什么存在
-  - line 13: 3. 负责什么
+  - line 14: 3. 负责什么
   - line 21: 4. 不负责什么
-  - line 27: 5. 输入
-  - line 37: 6. 输出
-  - line 45: 7. 候选路线类型
-- `04_共性子程序/11_任务驱动调研检索完整任务链.md` (DESIGN-DOC-0053): 任务驱动调研检索完整任务链
+  - line 29: 5. 输入
+  - line 42: 6. 输出
+  - line 51: 7. 正式状态
+- `02_控制与编排/03_能力注册层.md` (DESIGN-DOC-0018): 能力注册层
+  - line 3: 设计
+  - line 5: 1. 是什么
+  - line 9: 2. 为什么存在
+  - line 14: 3. 负责什么
+  - line 20: 4. 不负责什么
+  - line 26: 5. 输入
+  - line 34: 6. 输出
+  - line 41: 7. 正式状态族
+- `02_控制与编排/04_状态体系与状态解释体系.md` (DESIGN-DOC-0019): 状态体系与状态解释体系
+  - line 3: 设计
+  - line 5: 1. 是什么
+  - line 9: 2. 为什么存在
+  - line 14: 3. 正式状态族
+  - line 37: 4. 状态解释对象必须包含
+  - line 51: 5. 负责什么
+  - line 57: 6. 不负责什么
+  - line 63: 7. 失败面
+- `02_控制与编排/05_失败_恢复_重排_降级.md` (DESIGN-DOC-0020): 失败、恢复、重排、降级
+  - line 3: 设计
+  - line 5: 1. 是什么
+  - line 9: 2. 为什么存在
+  - line 14: 3. 负责什么
+  - line 22: 4. 不负责什么
+  - line 27: 5. 失败族
+  - line 41: 6. 恢复族
+  - line 52: 7. 正式状态
+- `02_控制与编排/06_修复与优化中心.md` (DESIGN-DOC-0021): 修复与优化中心
+  - line 3: 设计
+  - line 5: 1. 是什么
+  - line 9: 2. 为什么存在
+  - line 14: 3. 负责什么
+  - line 22: 4. 不负责什么
+  - line 28: 5. 输入
+  - line 36: 6. 输出
+  - line 45: 7. 正式状态
+- `02_控制与编排/07_正式状态机与状态转移规则.md` (DESIGN-DOC-0022): 正式状态机与状态转移规则
+  - line 3: 设计
+  - line 5: 1. 是什么
+  - line 9: 2. 总原则
+  - line 16: 3. MissionState 状态机
+  - line 42: 4. TaskGraphState 状态机
+  - line 60: 5. NodeExecutionState 状态机
+  - line 83: 6. CapabilityState 与 PromotionState
+  - line 100: 7. ApprovalState
+- `02_控制与编排/08_修复支线准入_沙箱_验证_回主线.md` (DESIGN-DOC-0023): 修复支线准入、沙箱、验证、回主线
+  - line 3: 设计
+  - line 5: 1. 是什么
+  - line 9: 2. RepairAdmission 输入
+  - line 17: 3. RepairAdmission 最小字段
+  - line 32: 4. 修复执行链
+  - line 49: 5. reproduce 阶段要求
+  - line 59: 6. patch 阶段要求
+  - line 68: 7. 验证分层
+- `02_控制与编排/09_capability_slice编排顺序总表.md` (DESIGN-DOC-0024): capability slice 编排顺序总表
+  - line 3: 设计
+  - line 5: 1. 是什么
+  - line 9: 2. 全局切片优先级
+  - line 20: 3. 单领域切片顺序模板
+  - line 38: 4. 明确不要先做
+  - line 45: 5. 何时允许插队
+  - line 51: 补充：为什么存在
+  - line 55: 补充：负责什么
+- `03_执行与数据/03_审批_门禁_权限_人工接管.md` (DESIGN-DOC-0029): 审批、门禁、权限、人工接管
+  - line 3: 设计
+  - line 5: 1. 是什么
+  - line 9: 2. 为什么存在
+  - line 14: 3. 动作等级
+  - line 24: 4. 负责什么
+  - line 32: 5. 不负责什么
+  - line 37: 6. 输入
+  - line 45: 7. 输出
+- `03_执行与数据/06_授权票据_审批记录_副作用字段规范.md` (DESIGN-DOC-0032): 授权票据、审批记录、副作用字段规范
+  - line 3: 设计
+  - line 5: 1. SideEffectClass 基础枚举
+  - line 17: 2. ApprovalRequest 最小字段
+  - line 31: 3. ApprovalDecision 最小字段
+  - line 44: 4. AuthorizationTicket 最小字段
+  - line 58: 5. ResourceEnvelope 最小字段
+  - line 72: 6. 副作用记录最小字段
+  - line 88: 7. 字段级禁止项
+- `03_执行与数据/07_执行包_收集包_证据包_报告包字段规范.md` (DESIGN-DOC-0033): 执行包、收集包、证据包、报告包字段规范
+  - line 3: 设计
+  - line 5: 1. ExecutionPackage 最小字段
+  - line 23: 2. CollectionPackage 最小字段
+  - line 36: 3. EvidencePackage 最小字段
+  - line 51: 4. ReportPackage 最小字段
+  - line 65: 5. 包级禁止项
+  - line 71: 6. Owner 映射
+  - line 78: 补充：是什么
+- `03_执行与数据/12_handoff包_review包_negative_result包字段规范.md` (DESIGN-DOC-0038): handoff包、review包、negative-result包字段规范
+  - line 3: 设计
+  - line 5: 1. 是什么
+  - line 9: 2. HandoffPackage
+  - line 29: 3. ReviewPackage
+  - line 48: 4. NegativeResultPackage
+  - line 67: 5. 禁止项
+  - line 73: 6. Owner 映射
+  - line 80: 补充：为什么存在
+- `07_附录/01_状态族总表.md` (DESIGN-DOC-0113): 状态族总表
+  - line 3: 设计
+  - line 5: 1. 是什么
+  - line 9: 2. 为什么存在
+  - line 14: 3. 负责什么
+  - line 19: 4. 不负责什么
+  - line 24: 5. 输入
+  - line 28: 6. 输出
+  - line 32: 7. authoritative state / refs
+- `07_附录/02_高风险动作族总表.md` (DESIGN-DOC-0114): 高风险动作族总表
+  - line 3: 设计
+  - line 5: 1. 是什么
+  - line 9: 2. 为什么存在
+  - line 14: 3. 负责什么
+  - line 19: 4. 不负责什么
+  - line 24: 5. 输入
+  - line 30: 6. 输出
+  - line 35: 7. authoritative state / refs
+- `07_附录/03_证据等级_结果等级_发布资格矩阵.md` (DESIGN-DOC-0115): 证据等级、结果等级、发布资格矩阵
+  - line 3: 设计
+  - line 5: 1. 是什么
+  - line 9: 2. 为什么存在
+  - line 14: 3. 负责什么
+  - line 19: 4. 不负责什么
+  - line 23: 5. 输入
+  - line 29: 6. 输出
+  - line 34: 7. authoritative state / refs
+- `07_附录/05_实施前必查清单.md` (DESIGN-DOC-0117): 实施前必查清单
   - line 3: 设计
   - line 5: 1. 是什么
   - line 9: 2. 为什么存在
   - line 13: 3. 负责什么
-  - line 25: 4. 不负责什么
-  - line 32: 5. 输入
-  - line 41: 6. 输出
-  - line 51: 7. 调研链步骤
-- `07_附录/04_跨程序组合任务模板.md` (DESIGN-DOC-0116): 跨程序组合任务模板
+  - line 18: 4. 不负责什么
+  - line 22: 5. 输入
+  - line 28: 6. 输出
+  - line 32: 7. authoritative state / refs
+- `07_附录/06_状态转移矩阵.md` (DESIGN-DOC-0118): 状态转移矩阵
   - line 3: 设计
-  - line 5: 1. VASP + Gaussian
-  - line 10: 2. VASP + MD
-  - line 15: 3. Gaussian + MD
-  - line 20: 4. ML + 任意计算
-  - line 25: 补充：是什么
-  - line 29: 补充：为什么存在
-  - line 33: 补充：负责什么
+  - line 5: 1. 是什么
+  - line 9: 2. 为什么存在
+  - line 13: 3. 负责什么
+  - line 17: 4. 不负责什么
+  - line 21: 5. 输入
+  - line 25: 6. 输出
+  - line 29: 7. authoritative state / refs
+- `07_附录/07_失败分类与恢复动作总表.md` (DESIGN-DOC-0119): 失败分类与恢复动作总表
+  - line 3: 设计
+  - line 5: 1. 是什么
+  - line 9: 2. 为什么存在
+  - line 13: 3. 负责什么
+  - line 18: 4. 不负责什么
+  - line 22: 5. 输入
+  - line 27: 6. 输出
+  - line 32: 7. authoritative state / refs
+- `07_附录/08_授权与副作用票据模板.md` (DESIGN-DOC-0120): 授权与副作用票据模板
+  - line 3: 设计
+  - line 5: ApprovalRequest 模板
+  - line 20: AuthorizationTicket 模板
+  - line 43: 补充：是什么
+  - line 47: 补充：为什么存在
+  - line 51: 补充：负责什么
+  - line 56: 补充：不负责什么
+  - line 61: 补充：输入
 
 ## Validation
 
-- `uv run pytest packages/chem_compute_campaign/tests/test_research_decision.py -q`
 - `python tools/agent_task_queue.py build --write`
 - `python tools/verify_repo_contracts.py`

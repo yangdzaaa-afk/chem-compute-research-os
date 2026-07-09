@@ -2,15 +2,15 @@
 
 This is the manually ordered execution plan for agents. Use it to claim batches, read source design sections by exact path and line, work in parallel only where dependencies allow, and mark completion after validation.
 
-- Generated: `2026-07-09T15:38:01+00:00`
+- Generated: `2026-07-09T15:58:53+00:00`
 - Precision tasks: `18`
 - Design document tasks: `224`
 - Design section tasks: `4398`
 - Batches: `17`
-- Available now: `PLAN-B005, PLAN-B014`
+- Available now: `PLAN-B006, PLAN-B014`
 - Reference batches: `PLAN-B000`
 - Claimed batches: `none`
-- Completed batches: `PLAN-B001, PLAN-B002, PLAN-B003, PLAN-B004`
+- Completed batches: `PLAN-B001, PLAN-B002, PLAN-B003, PLAN-B004, PLAN-B005`
 - Assigned design documents: `224 / 224`
 - Assigned design sections: `4398 / 4398`
 - Missing documents: `0`
@@ -27,8 +27,8 @@ This is the manually ordered execution plan for agents. Use it to claim batches,
 | PLAN-B002 | P2_core_services | completed | PLAN-B001 | chem_compute_core,chem_compute_campaign,chem_compute_lit,chem_compute_ops | Close the first cross-package local evidence path after state and authorization exist. | 8 | 140 | packages/chem_compute_core/src/chem_compute_core/artifact_provenance.py<br>packages/chem_compute_core/src/chem_compute_core/provenance_events.py<br>packages/chem_compute_campaig... | uv run pytest packages/chem_compute_core/tests/test_artifact_provenance_receipt.py -q<br>uv run pytest packages/chem_compute_campaign/tests/test_mission_service.py -q<br>uv run pytest packages/chem_compute_lit/tests/t... |
 | PLAN-B003 | P3_knowledge_seed | completed | PLAN-B002 | chem_compute_knowledge | Bind local evidence and draft claims without releasing scientific claims. | 3 | 60 | packages/chem_compute_knowledge/src/chem_compute_knowledge/evidence_service.py<br>packages/chem_compute_knowledge/src/chem_compute_knowledge/claim_service.py<br>packages/chem_co... | uv run pytest packages/chem_compute_knowledge/tests/test_evidence_and_claim_basics.py -q<br>uv run pytest packages/chem_compute_core/tests/test_artifact_provenance_receipt.py -q |
 | PLAN-B004 | P4_research_decision | completed | PLAN-B002<br>PLAN-B003 | chem_compute_campaign | Create the required ResearchDecisionPackage path before domain final input or real execution. | 5 | 80 | packages/chem_compute_campaign/src/chem_compute_campaign/research_decision.py<br>packages/chem_compute_campaign/src/chem_compute_campaign/task_graph.py<br>packages/chem_compute_... | uv run pytest packages/chem_compute_campaign/tests/test_research_decision.py -q<br>python tools/agent_task_queue.py build --write<br>python tools/verify_repo_contracts.py |
-| PLAN-B005 | P5_execution_contracts | available | PLAN-B001<br>PLAN-B002 | chem_compute_core,chem_compute_ops,chem_compute_cli | Implement shared lifecycle, gates, side-effect controls, package fields, projections, and execution data contracts before deeper domain work. | 28 | 704 | docs/execution/<br>packages/<br>packages/chem_compute_ops/src/chem_compute_ops/ | python tools/agent_task_queue.py build --write<br>python tools/verify_repo_contracts.py |
-| PLAN-B006 | P6_common_capabilities | blocked_by_PLAN-B004 | PLAN-B004<br>PLAN-B005 | chem_compute_lit,chem_compute_knowledge,chem_compute_core | Implement common cross-engine capabilities that domain engines depend on. | 10 | 255 |  | python tools/agent_task_queue.py build --write<br>python tools/verify_repo_contracts.py |
+| PLAN-B005 | P5_execution_contracts | completed | PLAN-B001<br>PLAN-B002 | chem_compute_core,chem_compute_ops,chem_compute_cli | Implement shared lifecycle, gates, side-effect controls, package fields, projections, and execution data contracts before deeper domain work. | 28 | 704 | docs/execution/<br>packages/<br>packages/chem_compute_ops/src/chem_compute_ops/ | python tools/agent_task_queue.py build --write<br>python tools/verify_repo_contracts.py |
+| PLAN-B006 | P6_common_capabilities | available | PLAN-B004<br>PLAN-B005 | chem_compute_lit,chem_compute_knowledge,chem_compute_core | Implement common cross-engine capabilities that domain engines depend on. | 10 | 255 |  | python tools/agent_task_queue.py build --write<br>python tools/verify_repo_contracts.py |
 | PLAN-B007 | P7_domain_preview | blocked_by_PLAN-B004 | PLAN-B004<br>PLAN-B005<br>PLAN-B006 | chem_compute_vasp,chem_compute_gaussian,chem_compute_md,chem_compute_ml | Expose local preview/intake capability for each domain without real compute. | 10 | 175 | packages/chem_compute_ml/src/chem_compute_ml/dataset_ops.py<br>packages/chem_compute_vasp/src/chem_compute_vasp/task_families.py<br>packages/chem_compute_gaussian/src/chem_compu... | uv run pytest packages/chem_compute_ml/tests/test_dataset_freeze.py -q<br>uv run pytest packages/chem_compute_vasp/tests/test_task_family_intake.py -q<br>uv run pytest packages/chem_compute_gaussian/tests/test_route_p... |
 | PLAN-B014 | P8_reuse_governance | available | PLAN-B002 | cross_package | Lock reuse decisions before domain-specific extraction or dependency adoption. | 22 | 508 | docs/execution/OSS_REUSE_LEDGER.md<br>docs/execution/LEGACY_REUSE_LEDGER.md<br>docs/execution/SOURCE_REGISTRY.md | python tools/agent_task_queue.py build --write<br>python tools/verify_repo_contracts.py |
 | PLAN-B008 | P9_vasp_domain | blocked_by_PLAN-B007 | PLAN-B007<br>PLAN-B014 | chem_compute_vasp | Implement VASP task families, input preparation, execution preview, parsing, recovery, fixtures, and legacy/OSS mapping. | 11 | 283 | packages/chem_compute_vasp/src/chem_compute_vasp/ | python tools/agent_task_queue.py build --write<br>python tools/verify_repo_contracts.py |
@@ -569,8 +569,8 @@ Stop conditions:
 
 ### PLAN-B005 - Execution, gates, state machine, and package contracts
 
-- Status: `available`
-- Claim status: `available`
+- Status: `completed`
+- Claim status: `completed`
 - Depends on: `PLAN-B001, PLAN-B002`
 - Owner: `chem_compute_core,chem_compute_ops,chem_compute_cli`
 - Goal: Implement shared lifecycle, gates, side-effect controls, package fields, projections, and execution data contracts before deeper domain work.
@@ -793,8 +793,8 @@ Stop conditions:
 
 ### PLAN-B006 - Common literature, structure, conversion, and reference-state capabilities
 
-- Status: `blocked_by_PLAN-B004`
-- Claim status: `blocked`
+- Status: `available`
+- Claim status: `available`
 - Depends on: `PLAN-B004, PLAN-B005`
 - Owner: `chem_compute_lit,chem_compute_knowledge,chem_compute_core`
 - Goal: Implement common cross-engine capabilities that domain engines depend on.
