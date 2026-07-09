@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-07-09T16:34:19+00:00",
+  "generated_at": "2026-07-09T16:47:51+00:00",
   "plan_kind": "manual_dependency_ordered_execution_plan",
   "design_document_task_count": 224,
   "design_section_task_count": 4398,
@@ -7541,12 +7541,12 @@
       "batch_id": "PLAN-B014",
       "title": "Legacy and OSS decision map before deep domain extraction",
       "phase": "P8_reuse_governance",
-      "status": "claimed",
-      "claim_status": "claimed",
+      "status": "completed",
+      "claim_status": "completed",
       "claimed_by": "",
       "claimed_at": "2026-07-09T16:05:35+00:00",
       "completed_by": "",
-      "completed_at": "",
+      "completed_at": "2026-07-09T16:46:47+00:00",
       "depends_on": [
         "PLAN-B002"
       ],
@@ -9293,8 +9293,8 @@
       "batch_id": "PLAN-B008",
       "title": "VASP full domain implementation sequence",
       "phase": "P9_vasp_domain",
-      "status": "blocked_by_PLAN-B007",
-      "claim_status": "blocked",
+      "status": "available",
+      "claim_status": "available",
       "claimed_by": "",
       "claimed_at": "",
       "completed_by": "",
@@ -10268,8 +10268,8 @@
       "batch_id": "PLAN-B009",
       "title": "Gaussian full domain implementation sequence",
       "phase": "P10_gaussian_domain",
-      "status": "blocked_by_PLAN-B007",
-      "claim_status": "blocked",
+      "status": "available",
+      "claim_status": "available",
       "claimed_by": "",
       "claimed_at": "",
       "completed_by": "",
@@ -11238,8 +11238,8 @@
       "batch_id": "PLAN-B010",
       "title": "MD full domain implementation sequence",
       "phase": "P11_md_domain",
-      "status": "blocked_by_PLAN-B007",
-      "claim_status": "blocked",
+      "status": "available",
+      "claim_status": "available",
       "claimed_by": "",
       "claimed_at": "",
       "completed_by": "",
@@ -12206,8 +12206,8 @@
       "batch_id": "PLAN-B011",
       "title": "ML full domain implementation sequence",
       "phase": "P12_ml_domain",
-      "status": "blocked_by_PLAN-B007",
-      "claim_status": "blocked",
+      "status": "available",
+      "claim_status": "available",
       "claimed_by": "",
       "claimed_at": "",
       "completed_by": "",
@@ -16076,8 +16076,8 @@
       "batch_id": "PLAN-B016",
       "title": "Audit artifacts, raw inventories, indexed-missing reconciliation, and maintenance",
       "phase": "P16_maintenance_reconciliation",
-      "status": "blocked_until_mainline_stable",
-      "claim_status": "blocked",
+      "status": "available",
+      "claim_status": "available",
       "claimed_by": "",
       "claimed_at": "",
       "completed_by": "",
@@ -16739,23 +16739,21 @@
     }
   ],
   "available_batch_ids": [
-    "PLAN-B012"
-  ],
-  "blocked_batch_ids": [
     "PLAN-B008",
     "PLAN-B009",
     "PLAN-B010",
     "PLAN-B011",
-    "PLAN-B013",
-    "PLAN-B015",
+    "PLAN-B012",
     "PLAN-B016"
+  ],
+  "blocked_batch_ids": [
+    "PLAN-B013",
+    "PLAN-B015"
   ],
   "reference_batch_ids": [
     "PLAN-B000"
   ],
-  "claimed_batch_ids": [
-    "PLAN-B014"
-  ],
+  "claimed_batch_ids": [],
   "completed_batch_ids": [
     "PLAN-B001",
     "PLAN-B002",
@@ -16763,7 +16761,8 @@
     "PLAN-B004",
     "PLAN-B005",
     "PLAN-B006",
-    "PLAN-B007"
+    "PLAN-B007",
+    "PLAN-B014"
   ],
   "coverage": {
     "assigned_document_task_count": 224,
