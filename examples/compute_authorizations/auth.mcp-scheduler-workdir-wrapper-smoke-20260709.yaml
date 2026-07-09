@@ -1,0 +1,24 @@
+authorization_id: auth.mcp-scheduler-workdir-wrapper-smoke-20260709
+purpose: Verify MCP remote_scheduler sbatch workdir wrapper on real Slurm nodes for
+  Gaussian and MD module-probe submit scripts; not scientific compute.
+operator: assistant
+target: yzw-cluster
+resource_budget: At most two tiny Slurm wrapper probe jobs, ntasks=1, walltime=00:01:00
+  each, no cleanup/delete/cancel.
+walltime_budget: Stop if materialize, submit, scontrol verification, or short sacct
+  probe fails; ticket TTL 2 hours.
+allowed_commands:
+- remote_run_shell workdir=/home/gengzi/yzw/chem_compute_mcp_wrapper_smoke/20260709*
+- remote_scheduler:sbatch workdir=/home/gengzi/yzw/chem_compute_mcp_wrapper_smoke/20260709*
+- squeue *
+- scontrol show job *
+- sacct *
+expected_artifacts:
+- submit.sh
+- slurm-%j.out
+- slurm-%j.err
+stop_condition: Stop on authorization denial, target mismatch, scheduler rejection,
+  WorkDir mismatch, Command outside workdir, StdOut/StdErr outside workdir, or any
+  path outside /home/gengzi/yzw/chem_compute_mcp_wrapper_smoke/20260709.
+created_at: '2026-07-09T09:30:37.743071Z'
+expires_at: '2026-07-09T11:30:37.743071Z'

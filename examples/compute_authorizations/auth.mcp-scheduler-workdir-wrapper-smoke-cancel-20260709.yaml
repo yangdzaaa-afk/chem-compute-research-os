@@ -1,0 +1,18 @@
+authorization_id: auth.mcp-scheduler-workdir-wrapper-smoke-cancel-20260709
+purpose: Cancel pending wrapper smoke Slurm jobs 41255 and 41256 after WorkDir verification
+  to avoid leaving non-science probe jobs in queue.
+operator: assistant
+target: yzw-cluster
+resource_budget: Cancel only job IDs 41255 and 41256 if still owned/pending; no cleanup/delete.
+walltime_budget: Immediate scheduler cancellation after wrapper smoke verification.
+allowed_commands:
+- remote_scheduler:scancel
+- squeue *
+- sacct *
+expected_artifacts:
+- cancellation scheduler receipt
+- sacct/squeue status evidence
+stop_condition: Stop if target mismatch, scheduler cancellation denied, or requested
+  job IDs differ from 41255/41256.
+created_at: '2026-07-09T09:33:04.932069Z'
+expires_at: '2026-07-09T10:03:04.932069Z'

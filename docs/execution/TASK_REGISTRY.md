@@ -248,6 +248,7 @@ Capability maturity and downstream usability are tracked in `docs/execution/CAPA
 | TASK-0141 | MCP Gaussian real remote smoke closure batch | assistant | completed | MCP-gaussian-real-remote-smoke | mcp-integration, gaussian, remote-transfer, remote-cluster, authorization, real-compute, evidence-boundary | authorized yzw-cluster Gaussian short smoke only | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, OSS_REUSE_LEDGER, COMPUTE_RUN_REGISTRY, RISK_REGISTER | Completed in `INIT-0185`; MCP-only Gaussian H2 single-point smoke reached stage, submit, status/log preview, collect, parse, qualify, and record. First job `41241` failed and exposed a Gaussian input terminator bug; renderer was fixed and retry job `41242` completed with `sacct` `COMPLETED ExitCode=0:0`, collected manifest `runs/TASK-0141/mcp_gaussian_h2_sp_20260709/collected_41242/gaussian_collect_manifest.json`, parser `normal_termination=true`, qualification `PASS`, and authorization/compute-run records. This is operator execution evidence only: no persistent artifact store, final input approval, evidence packet construction, claim release, scientific acceptance, publication readiness, VASP closure, or capability promotion was added. Remaining MCP gaps: preflight manifest/work-root mismatch, preview execute schema ticket propagation, and qualification evidence-ref schema exposure. |
 | TASK-0142 | MCP VASP real remote smoke closure batch | assistant | completed | MCP-vasp-real-remote-smoke | mcp-integration, vasp, structure, remote-transfer, remote-cluster, authorization, real-compute, evidence-boundary | authorized yzw-cluster VASP short smoke only | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, OSS_REUSE_LEDGER, COMPUTE_RUN_REGISTRY, RISK_REGISTER | Completed in `INIT-0186`; MCP-only Si relax smoke reached plan/input/materialize, parameter reason gate, authorization-gated stage, submit job `41249`, scheduler plus VASP progress status, collect, parse, basic VASP acceptance, and execution record. Evidence: authorization ticket `examples/compute_authorizations/auth.mcp-vasp-si-relax-smoke-20260709.yaml`, job `41249` `sacct` `COMPLETED ExitCode=0:0`, collected artifacts under `B:\Chem_Compute\work\TASK-0142\mcp_vasp_si_relax_20260709\collected_41249`, parser outputs ok, `vasp_acceptance_check` accepted/converged, and compute-run registry row `TASK-0142-vasp-si-relax-smoke-41249`. `vasp_acceptance_by_family` remained rejected because product-level result refs are absent; no product claim release, publication readiness, final-input approval, artifact promotion, scientific acceptance, VASP capability promotion, cleanup/delete/cancel, or product evidence packet was added. |
 | TASK-0143 | MCP remote authorization semantic ticket scope hardening | assistant | completed | MCP-authorization-semantic-scope | mcp-integration, authorization, remote-transfer, remote-cluster, vasp, side-effect-boundary | no real compute; local fixture/MCP smoke only | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, OSS_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0187`; file-backed MCP authorization tickets are now checked for semantic scope before selected VASP remote stage/collect and VASP submit side effects: target, command/action, path scope including Windows paths with spaces, resource and walltime limits, expected artifacts, expiry, and stop condition. Inline token compatibility remains unchanged. This does not add real compute, remote mutation in tests, final input approval, artifact promotion, claim release, scientific acceptance, capability promotion, or full production authorization-store resolution. |
+| TASK-0144 | MCP Slurm sbatch workdir wrapper repair | assistant | completed | MCP-scheduler-workdir-wrapper | mcp-integration, remote-cluster, scheduler, vasp, gaussian, md, side-effect-boundary | authorized yzw-cluster wrapper smoke only; no science compute | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, COMPUTE_RUN_REGISTRY | Completed in `INIT-0188`; generic MCP `remote_scheduler` now injects or preserves Slurm `--chdir`, infers workdir from an absolute submit script or explicit `workdir`, records `job_id/workdir/submission_wrapper`, and verifies `WorkDir`, `Command`, `StdOut`, and `StdErr` with `scontrol show job -o` after submit. Generic `remote_run_shell` now blocks bare `sbatch` and unsafe `cd ...; sbatch` submissions. `remote_job_detail` classifies command/workdir mismatches like historical jobs `41243/41244/41245` as `submission_wrapper_failure`, not VASP/science failure. Real yzw-cluster wrapper smokes submitted Gaussian module-probe job `41255` and MD/GROMACS module-probe job `41256` through MCP and verified `scontrol` `PASS`; both were then cancelled through MCP authorization. No VASP/Gaussian/MD scientific input defaults, claim release, publication readiness, artifact promotion, scientific acceptance, or capability promotion was added. |
 | TASK-C2-001 | Implement ResearchQuestion intake gate | assistant | completed | C2 | research-decision, campaign, workflow-planning | no | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, EXTERNAL_DEPENDENCY_REGISTRY | Completed in `INIT-0068`; campaign now exposes `ResearchQuestionModel` and `build_research_question_from_mission`, with fixture coverage for adsorption, diffusion, thermochemistry, defect stability, ML screening, and ambiguity blocking before any executable TaskGraph or final domain input. |
 | TASK-LIT-001 | Add fixture-level source route and quality gate | assistant | completed | C2 | literature, source-governance, evidence-boundary | no live provider | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER | Completed in `INIT-0069`; lit now exposes `SourceRoutePackage`, `SourceQualityGate`, `build_source_route_package`, and `evaluate_source_quality_gate` so background-only sources are rejected as parameter evidence before C2 context packaging. |
 | TASK-C2-002 | Implement ResearchContextPackage source/tool evidence gate | assistant | completed | C2 | research-decision, literature, legacy-reuse, tool-audit | no live provider by default; live metadata smoke only when task authorizes it | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER | Completed in `INIT-0070`; campaign now exposes `SourceNeedSet`, `ResearchContextPackageModel`, `infer_source_needs_for_research_question`, and `build_research_context_package`, separating background/method/parameter evidence and blocking method/parameter gaps before candidate workflows. |
@@ -6249,6 +6250,50 @@ Verification:
 Risk gate:
 
 - Stop if the repair requires SSH, SLURM, remote mutation, real VASP/Gaussian execution, final input approval, persistent artifact/ref stores, evidence packet construction, claim release, scientific success promotion, or destructive cleanup.
+
+### TASK-0144 MCP Slurm sbatch workdir wrapper repair
+
+- `AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/03_CODEX_EXECUTION_PROTOCOL.md`
+- `docs/14_REAL_COMPUTE_AUTHORIZATION.md`
+- `docs/16_OBSERVABILITY_AND_OPERATIONS.md`
+- `docs/execution/COMPUTE_RUN_REGISTRY.md`
+- `packages/chem_compute_core/AGENTS.md`
+- `C:\Users\yangz\.codex\attachments\81362330-41d6-44f8-8301-b81cdf79ec0f\goal-objective.md`
+- `D:\SYSTEM\Desktop\co_koh_benzaldehyde_mcp_issues_20260708.md`
+
+Readiness note:
+
+- Task type: `L1_repair` for a focused MCP scheduler wrapper bug exposed by real Slurm submissions.
+- Dependency gate: pass for reusing existing Chem Compute MCP authorization, remote scheduler, remote shell, VASP/Gaussian submit wrappers, and Slurm job-detail parsing; fail for scientific input changes, new scheduler frameworks, product artifact stores, final input approval, claim release, scientific acceptance, or capability promotion.
+- Closure gate: all generic MCP Slurm submit paths either run with a target workdir via `--chdir`/`-D`/safe `cd ... && sbatch`, or block before scheduler mutation; submitted jobs are verified with `scontrol show job -o`.
+- Mock/dry-run debt gate: unit tests cover wrapper planning, blocking, verification, and failed-job classification. Authorized yzw-cluster wrapper smoke covers Gaussian and MD/GROMACS module-probe scripts only; it does not prove scientific Gaussian/MD closure.
+- Mainline eligibility: yes; this closes a submission-wrapper failure mode that caused jobs `41243/41244/41245` to run with `WorkDir=/home/gengzi`.
+- Allowed action mode: `repair_allowed`.
+- Capability promotion target: no promotion; developer/operator MCP wrapper evidence only.
+
+Completion standard:
+
+- `remote_scheduler` injects `--chdir=<workdir>` for `sbatch` when missing and a workdir can be inferred or supplied.
+- `remote_scheduler` returns `job_id`, `workdir`, `submission_wrapper`, and post-submit `scheduler_workdir_verification`.
+- `remote_run_shell` blocks bare `sbatch /path/to/submit.sh` and unsafe `cd workdir; sbatch` patterns unless a safe workdir mechanism is explicit.
+- `remote_job_detail` marks Slurm records whose `Command` points to a submit script under one directory but `WorkDir` or stdio point elsewhere as `submission_wrapper_failure`.
+- Real wrapper smoke covers at least one non-VASP path; Gaussian and MD/GROMACS wrapper probes must verify `WorkDir`, `Command`, `StdOut`, and `StdErr` under the target workdir.
+
+Verification:
+
+- RED/GREEN focused remote scheduler wrapper tests.
+- VASP dedicated `--chdir` submit-script regression test.
+- Authorized MCP-only yzw-cluster wrapper smoke for Gaussian job `41255` and MD/GROMACS job `41256`.
+- Authorized MCP-only cancellation of wrapper smoke jobs `41255` and `41256`.
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m ruff check tools\mcp\chem_mcp_server.py tools\mcp\servers\remote_cluster.py packages\chem_compute_core\tests\test_project_mcp_remote.py`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m py_compile tools\mcp\chem_mcp_server.py tools\mcp\servers\remote_cluster.py packages\chem_compute_core\tests\test_project_mcp_remote.py`
+- `git diff --check`
+
+Risk gate:
+
+- Stop if the repair requires changing VASP/Gaussian/MD scientific inputs, deleting remote artifacts, cleaning scratch, cancelling non-probe jobs, promoting scientific success, or bypassing MCP for real side effects.
 
 ### TASK-0129 MCP real-run preflight and submit failed-result blockers
 

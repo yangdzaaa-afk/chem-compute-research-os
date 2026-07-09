@@ -612,8 +612,53 @@ def enrich_job_detail_paths(jobs: list[JsonDict]) -> list[JsonDict]:
             item["stdout_path"] = item["StdOut"]
         if item.get("StdErr"):
             item["stderr_path"] = item["StdErr"]
+        classify_submission_wrapper_failure(item)
         enriched.append(item)
     return enriched
+
+
+def classify_submission_wrapper_failure(job: JsonDict) -> None:
+    command = str(job.get("Command") or "")
+    command_workdir = remote_command_workdir(command)
+    if not command_workdir:
+        return
+    actual_workdir = str(job.get("WorkDir") or "")
+    blockers: list[str] = []
+    if normalize_remote_path(actual_workdir) != normalize_remote_path(command_workdir):
+        blockers.append("slurm_workdir_mismatch")
+    stdio_paths = [str(job.get(key) or "") for key in ["StdOut", "StdErr"]]
+    stdio_paths = [path for path in stdio_paths if path]
+    if stdio_paths and any(not remote_path_under(path, command_workdir) for path in stdio_paths):
+        blockers.append("slurm_stdio_outside_command_workdir")
+    if not blockers:
+        return
+    job["failure_class"] = "submission_wrapper_failure"
+    job["blockers"] = sorted({str(item) for item in [*job.get("blockers", []), *blockers]})
+    job["expected_workdir_from_command"] = command_workdir
+    job["can_promote_to_success"] = False
+
+
+def remote_command_workdir(command: str) -> str | None:
+    text = command.strip().rstrip("/")
+    if "/" not in text:
+        return None
+    lowered = text.lower()
+    if not lowered.endswith((".sh", ".sbatch", ".slurm")):
+        return None
+    parent = text.rsplit("/", 1)[0]
+    return parent or "/"
+
+
+def normalize_remote_path(path: str) -> str:
+    return path.strip().rstrip("/")
+
+
+def remote_path_under(path: str, parent: str) -> bool:
+    normalized_path = normalize_remote_path(path)
+    normalized_parent = normalize_remote_path(parent)
+    return normalized_path == normalized_parent or normalized_path.startswith(
+        normalized_parent + "/"
+    )
 
 
 def positive_int(value: object, *, default: int = 0) -> int:

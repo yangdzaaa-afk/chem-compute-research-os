@@ -4958,6 +4958,7 @@ def remote_cluster_tools() -> list[ToolSpec]:
                 {
                     "target": {"type": "string"},
                     "command": {"type": "string"},
+                    "workdir": {"type": "string"},
                     "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 7200},
                     "expected_outputs": {"type": "array", "items": {"type": "string"}},
                     "authorization_ticket": {"type": "string"},
@@ -4992,6 +4993,7 @@ def remote_cluster_tools() -> list[ToolSpec]:
                     "target": {"type": "string"},
                     "scheduler_command": {"type": "string"},
                     "args": {"type": "array", "items": {"type": "string"}},
+                    "workdir": {"type": "string"},
                     "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 7200},
                     "authorization_ticket": {"type": "string"},
                     "authorization_ticket_path": {"type": "string"},
@@ -6044,7 +6046,11 @@ def remote_run_command(arguments: JsonDict) -> JsonDict:
 
 
 def remote_run_shell(arguments: JsonDict) -> JsonDict:
-    side_effect_level = classify_remote_shell_side_effect(str(arguments["command"]))
+    command = str(arguments["command"])
+    side_effect_level = classify_remote_shell_side_effect(command)
+    unsafe_sbatch = unsafe_shell_sbatch_block(command, optional_string(arguments.get("workdir")))
+    if unsafe_sbatch:
+        return unsafe_sbatch
     block = remote_authorization_block(
         arguments,
         action="remote_run_shell",
@@ -6054,7 +6060,7 @@ def remote_run_shell(arguments: JsonDict) -> JsonDict:
         return block
     return run_remote_process(
         target=optional_string(arguments.get("target")),
-        remote_command=str(arguments["command"]),
+        remote_command=command,
         timeout_seconds=int(arguments.get("timeout_seconds") or 120),
         expected_outputs=[str(path) for path in arguments.get("expected_outputs") or []],
         tool_id="remote-shell",
@@ -6071,6 +6077,26 @@ def classify_remote_shell_side_effect(command: str) -> str:
     if re.search(r"(^|[;&|()\s])(?:rm|mv|cp|rsync|scp|mkdir|touch|cat\s*>)\b", lowered):
         return "P4_remote_file_write"
     return "P3_remote_shell"
+
+
+def unsafe_shell_sbatch_block(command: str, workdir: str | None) -> JsonDict | None:
+    lowered = command.lower()
+    if not re.search(r"(^|[;&|()\s])sbatch\b", lowered):
+        return None
+    if re.search(r"(^|[\s])(?:--chdir(?:=|\s)|-D(?:=|\s))", command):
+        return None
+    if re.search(r"(^|[;&|]\s*)cd\s+[^;&|]+\s+&&\s*sbatch\b", command):
+        return None
+    blocker = "sbatch_chdir_required" if workdir else "sbatch_workdir_required"
+    return {
+        "status": "BLOCK",
+        "failure_class": "submission_wrapper_failure",
+        "blockers": [blocker],
+        "command_preview": command,
+        "workdir": workdir,
+        "message": "remote_run_shell requires sbatch submissions to set --chdir or run from the target workdir",
+        "can_promote_to_success": False,
+    }
 
 
 def remote_run_with_modules(arguments: JsonDict) -> JsonDict:
@@ -9232,6 +9258,162 @@ def remote_tail_scheduler_logs(arguments: JsonDict) -> JsonDict:
     return result
 
 
+def remote_posix_dirname(path: str) -> str | None:
+    text = path.strip().rstrip("/")
+    if "/" not in text:
+        return None
+    parent = text.rsplit("/", 1)[0]
+    return parent or "/"
+
+
+def remote_path_under(path: str, parent: str) -> bool:
+    normalized_path = normalize_remote_path_text(path)
+    normalized_parent = normalize_remote_path_text(parent)
+    return normalized_path == normalized_parent or normalized_path.startswith(
+        normalized_parent + "/"
+    )
+
+
+def sbatch_chdir_arg(args: list[str]) -> str | None:
+    for index, arg in enumerate(args):
+        if arg.startswith("--chdir="):
+            return arg.split("=", 1)[1]
+        if arg == "--chdir" and index + 1 < len(args):
+            return args[index + 1]
+        if arg.startswith("-D="):
+            return arg.split("=", 1)[1]
+        if arg == "-D" and index + 1 < len(args):
+            return args[index + 1]
+        if arg.startswith("-D") and len(arg) > 2:
+            return arg[2:]
+    return None
+
+
+def infer_sbatch_script_path(args: list[str]) -> str | None:
+    suffixes = (".sh", ".sbatch", ".slurm")
+    for arg in reversed(args):
+        if arg.startswith("-"):
+            continue
+        lowered = arg.lower()
+        if "/" in arg or lowered.endswith(suffixes):
+            return arg
+    return None
+
+
+def expected_sbatch_command_path(workdir: str, script_path: str | None) -> str | None:
+    if not script_path:
+        return None
+    text = script_path.strip()
+    if text.startswith("/"):
+        return normalize_remote_path_text(text)
+    while text.startswith("./"):
+        text = text[2:]
+    return normalize_remote_path_text(workdir) + "/" + text
+
+
+def scheduler_sbatch_plan(arguments: JsonDict, args: list[str]) -> JsonDict:
+    explicit_workdir = optional_string(arguments.get("workdir"))
+    script_path = infer_sbatch_script_path(args)
+    existing_chdir = sbatch_chdir_arg(args)
+    workdir = explicit_workdir or existing_chdir
+    if not workdir and script_path:
+        workdir = remote_posix_dirname(script_path)
+    if not workdir:
+        return {
+            "status": "BLOCK",
+            "failure_class": "submission_wrapper_failure",
+            "blockers": ["sbatch_workdir_required"],
+            "scheduler_command": "sbatch",
+            "scheduler_args": args,
+            "message": "remote_scheduler requires sbatch to run with a target workdir via workdir, --chdir, -D, or an absolute submit script path",
+            "can_promote_to_success": False,
+        }
+    planned_args = list(args)
+    strategy = "sbatch_existing_chdir"
+    if not existing_chdir:
+        planned_args.insert(0, f"--chdir={workdir}")
+        strategy = "sbatch_chdir"
+    return {
+        "status": "ok",
+        "args": planned_args,
+        "workdir": workdir,
+        "script_path": script_path,
+        "expected_command_path": expected_sbatch_command_path(workdir, script_path),
+        "submission_wrapper": {
+            "strategy": strategy,
+            "workdir": workdir,
+            "script_path": script_path,
+            "expected_command_path": expected_sbatch_command_path(workdir, script_path),
+        },
+    }
+
+
+def verify_scheduler_sbatch_workdir(
+    arguments: JsonDict,
+    *,
+    target: str | None,
+    job_id: str,
+    workdir: str,
+    script_path: str | None,
+) -> JsonDict:
+    detail_execution = run_remote_process(
+        target=target,
+        remote_command=quote_linux_args(["scontrol", "show", "job", job_id, "-o"]),
+        timeout_seconds=int(arguments.get("timeout_seconds") or 120),
+        expected_outputs=[],
+        tool_id="scontrol",
+        side_effect_level="P3_remote_probe",
+    )
+    jobs = get_remote_cluster_handlers().parse_scontrol_jobs(
+        str(detail_execution.get("stdout") or "")
+    )
+    if detail_execution.get("status") != "completed" or not jobs:
+        return {
+            "status": "BLOCK",
+            "job_id": job_id,
+            "expected": {"WorkDir": workdir, "Command": script_path},
+            "actual": {},
+            "execution": detail_execution,
+            "blockers": ["post_submit_job_detail_unavailable"],
+        }
+    job = jobs[0]
+    actual_workdir = str(job.get("WorkDir") or "")
+    actual_command = str(job.get("Command") or "")
+    stdout_path = str(job.get("StdOut") or "")
+    stderr_path = str(job.get("StdErr") or "")
+    blockers: list[str] = []
+    if normalize_remote_path_text(actual_workdir) != normalize_remote_path_text(workdir):
+        blockers.append("post_submit_workdir_mismatch")
+    command_matches = True
+    if script_path:
+        command_matches = normalize_remote_path_text(actual_command) == normalize_remote_path_text(
+            script_path
+        )
+        if not command_matches:
+            blockers.append("post_submit_command_mismatch")
+    command_under_workdir = bool(actual_command) and remote_path_under(actual_command, workdir)
+    if actual_command and not command_under_workdir:
+        blockers.append("post_submit_command_outside_workdir")
+    stdio_paths = [path for path in [stdout_path, stderr_path] if path]
+    stdio_under_workdir = bool(stdio_paths) and all(
+        remote_path_under(path, workdir) for path in stdio_paths
+    )
+    if not stdio_under_workdir:
+        blockers.append("post_submit_stdio_outside_workdir")
+    return {
+        "status": "PASS" if not blockers else "BLOCK",
+        "job_id": job_id,
+        "expected": {"WorkDir": workdir, "Command": script_path},
+        "actual": job,
+        "execution": detail_execution,
+        "workdir_matches": "post_submit_workdir_mismatch" not in blockers,
+        "command_matches_workdir": command_matches,
+        "command_under_workdir": command_under_workdir,
+        "stdio_under_workdir": stdio_under_workdir,
+        "blockers": blockers,
+    }
+
+
 def remote_scheduler(arguments: JsonDict) -> JsonDict:
     scheduler_command = str(arguments["scheduler_command"])
     allowed = {
@@ -9249,6 +9431,14 @@ def remote_scheduler(arguments: JsonDict) -> JsonDict:
     if scheduler_command not in allowed:
         raise ValueError(f"unsupported scheduler command: {scheduler_command}")
     args = [str(arg) for arg in arguments.get("args") or []]
+    sbatch_plan: JsonDict | None = None
+    if scheduler_command == "sbatch":
+        sbatch_plan = scheduler_sbatch_plan(arguments, args)
+        if sbatch_plan.get("status") == "BLOCK":
+            return sbatch_plan
+        args = [str(arg) for arg in sbatch_plan["args"]]
+        arguments = dict(arguments)
+        arguments.setdefault("workdir", sbatch_plan["workdir"])
     mutation_commands = {"sbatch", "scancel", "qsub", "qdel"}
     side_effect_level = (
         "P4_scheduler_mutation" if scheduler_command in mutation_commands else "P3_remote_probe"
@@ -9260,7 +9450,7 @@ def remote_scheduler(arguments: JsonDict) -> JsonDict:
     )
     if block:
         return block
-    return run_remote_process(
+    result = run_remote_process(
         target=optional_string(arguments.get("target")),
         remote_command=quote_linux_args([scheduler_command, *args]),
         timeout_seconds=int(arguments.get("timeout_seconds") or 120),
@@ -9268,6 +9458,44 @@ def remote_scheduler(arguments: JsonDict) -> JsonDict:
         tool_id=scheduler_command,
         side_effect_level=side_effect_level,
     )
+    if scheduler_command != "sbatch" or not sbatch_plan:
+        return result
+    payload = dict(result)
+    workdir = str(sbatch_plan["workdir"])
+    script_path = optional_string(sbatch_plan.get("expected_command_path"))
+    job_id = parse_scheduler_submit_job_id(str(payload.get("stdout") or ""))
+    payload.update(
+        {
+            "scheduler_command": scheduler_command,
+            "scheduler_args": args,
+            "job_id": job_id,
+            "workdir": workdir,
+            "submission_wrapper": sbatch_plan["submission_wrapper"],
+        }
+    )
+    if not job_id:
+        payload["scheduler_workdir_verification"] = {
+            "status": "SKIP",
+            "reason": "job_id_missing",
+            "expected": {"WorkDir": workdir, "Command": script_path},
+        }
+        return payload
+    verification = verify_scheduler_sbatch_workdir(
+        arguments,
+        target=optional_string(arguments.get("target")),
+        job_id=job_id,
+        workdir=workdir,
+        script_path=script_path,
+    )
+    payload["scheduler_workdir_verification"] = verification
+    if payload.get("status") == "completed" and verification.get("status") != "PASS":
+        payload["status"] = "REVIEW"
+        payload["failure_class"] = "submission_wrapper_failure"
+        payload["blockers"] = [
+            "post_submit_verification_failed",
+            *[str(item) for item in verification.get("blockers") or []],
+        ]
+    return payload
 
 
 def remote_tail_file(arguments: JsonDict) -> JsonDict:
