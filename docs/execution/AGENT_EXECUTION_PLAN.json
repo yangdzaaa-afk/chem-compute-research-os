@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-07-09T15:21:31+00:00",
+  "generated_at": "2026-07-09T15:30:15+00:00",
   "plan_kind": "manual_dependency_ordered_execution_plan",
   "design_document_task_count": 224,
   "design_section_task_count": 4398,
@@ -2690,12 +2690,12 @@
       "batch_id": "PLAN-B003",
       "title": "Knowledge evidence and claim basics",
       "phase": "P3_knowledge_seed",
-      "status": "available",
-      "claim_status": "available",
+      "status": "completed",
+      "claim_status": "completed",
       "claimed_by": "",
-      "claimed_at": "",
+      "claimed_at": "2026-07-09T15:25:00+00:00",
       "completed_by": "",
-      "completed_at": "",
+      "completed_at": "2026-07-09T15:30:15+00:00",
       "depends_on": [
         "PLAN-B002"
       ],
@@ -2981,8 +2981,8 @@
       "batch_id": "PLAN-B004",
       "title": "Research decision chain and taskgraph gate",
       "phase": "P4_research_decision",
-      "status": "blocked_by_PLAN-B002",
-      "claim_status": "blocked",
+      "status": "available",
+      "claim_status": "available",
       "claimed_by": "",
       "claimed_at": "",
       "completed_by": "",
@@ -16739,12 +16739,11 @@
     }
   ],
   "available_batch_ids": [
-    "PLAN-B003",
+    "PLAN-B004",
     "PLAN-B005",
     "PLAN-B014"
   ],
   "blocked_batch_ids": [
-    "PLAN-B004",
     "PLAN-B006",
     "PLAN-B007",
     "PLAN-B008",
@@ -16762,7 +16761,8 @@
   "claimed_batch_ids": [],
   "completed_batch_ids": [
     "PLAN-B001",
-    "PLAN-B002"
+    "PLAN-B002",
+    "PLAN-B003"
   ],
   "coverage": {
     "assigned_document_task_count": 224,

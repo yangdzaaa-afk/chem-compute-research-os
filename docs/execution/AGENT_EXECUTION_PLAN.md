@@ -2,15 +2,15 @@
 
 This is the manually ordered execution plan for agents. Use it to claim batches, read source design sections by exact path and line, work in parallel only where dependencies allow, and mark completion after validation.
 
-- Generated: `2026-07-09T15:21:31+00:00`
+- Generated: `2026-07-09T15:30:15+00:00`
 - Precision tasks: `18`
 - Design document tasks: `224`
 - Design section tasks: `4398`
 - Batches: `17`
-- Available now: `PLAN-B003, PLAN-B005, PLAN-B014`
+- Available now: `PLAN-B004, PLAN-B005, PLAN-B014`
 - Reference batches: `PLAN-B000`
 - Claimed batches: `none`
-- Completed batches: `PLAN-B001, PLAN-B002`
+- Completed batches: `PLAN-B001, PLAN-B002, PLAN-B003`
 - Assigned design documents: `224 / 224`
 - Assigned design sections: `4398 / 4398`
 - Missing documents: `0`
@@ -25,8 +25,8 @@ This is the manually ordered execution plan for agents. Use it to claim batches,
 | PLAN-B000 | P0_preflight | reference_ready |  | cross_package | Keep global constraints, pitfalls, and generated task tables visible before implementation. | 13 | 251 | docs/execution/<br>tools/agent_task_queue.py | python tools/agent_task_queue.py build --write<br>python tools/verify_repo_contracts.py |
 | PLAN-B001 | P1_core_foundation | completed |  | chem_compute_core | Implement authoritative state DTOs and approval/authorization ticket models first. | 14 | 262 | packages/chem_compute_core/src/chem_compute_core/models_state.py<br>packages/chem_compute_campaign/src/chem_compute_campaign/models.py<br>packages/chem_compute_campaign/src/chem... | uv run pytest packages/chem_compute_core/tests/test_authoritative_state_models.py -q<br>uv run pytest packages/chem_compute_core/tests/test_authorization_ticket.py -q<br>uv run pytest packages/chem_compute_core/tests/... |
 | PLAN-B002 | P2_core_services | completed | PLAN-B001 | chem_compute_core,chem_compute_campaign,chem_compute_lit,chem_compute_ops | Close the first cross-package local evidence path after state and authorization exist. | 8 | 140 | packages/chem_compute_core/src/chem_compute_core/artifact_provenance.py<br>packages/chem_compute_core/src/chem_compute_core/provenance_events.py<br>packages/chem_compute_campaig... | uv run pytest packages/chem_compute_core/tests/test_artifact_provenance_receipt.py -q<br>uv run pytest packages/chem_compute_campaign/tests/test_mission_service.py -q<br>uv run pytest packages/chem_compute_lit/tests/t... |
-| PLAN-B003 | P3_knowledge_seed | available | PLAN-B002 | chem_compute_knowledge | Bind local evidence and draft claims without releasing scientific claims. | 3 | 60 | packages/chem_compute_knowledge/src/chem_compute_knowledge/evidence_service.py<br>packages/chem_compute_knowledge/src/chem_compute_knowledge/claim_service.py<br>packages/chem_co... | uv run pytest packages/chem_compute_knowledge/tests/test_evidence_and_claim_basics.py -q<br>uv run pytest packages/chem_compute_core/tests/test_artifact_provenance_receipt.py -q |
-| PLAN-B004 | P4_research_decision | blocked_by_PLAN-B002 | PLAN-B002<br>PLAN-B003 | chem_compute_campaign | Create the required ResearchDecisionPackage path before domain final input or real execution. | 5 | 80 | packages/chem_compute_campaign/src/chem_compute_campaign/research_decision.py<br>packages/chem_compute_campaign/src/chem_compute_campaign/task_graph.py<br>packages/chem_compute_... | uv run pytest packages/chem_compute_campaign/tests/test_research_decision.py -q<br>python tools/agent_task_queue.py build --write<br>python tools/verify_repo_contracts.py |
+| PLAN-B003 | P3_knowledge_seed | completed | PLAN-B002 | chem_compute_knowledge | Bind local evidence and draft claims without releasing scientific claims. | 3 | 60 | packages/chem_compute_knowledge/src/chem_compute_knowledge/evidence_service.py<br>packages/chem_compute_knowledge/src/chem_compute_knowledge/claim_service.py<br>packages/chem_co... | uv run pytest packages/chem_compute_knowledge/tests/test_evidence_and_claim_basics.py -q<br>uv run pytest packages/chem_compute_core/tests/test_artifact_provenance_receipt.py -q |
+| PLAN-B004 | P4_research_decision | available | PLAN-B002<br>PLAN-B003 | chem_compute_campaign | Create the required ResearchDecisionPackage path before domain final input or real execution. | 5 | 80 | packages/chem_compute_campaign/src/chem_compute_campaign/research_decision.py<br>packages/chem_compute_campaign/src/chem_compute_campaign/task_graph.py<br>packages/chem_compute_... | uv run pytest packages/chem_compute_campaign/tests/test_research_decision.py -q<br>python tools/agent_task_queue.py build --write<br>python tools/verify_repo_contracts.py |
 | PLAN-B005 | P5_execution_contracts | available | PLAN-B001<br>PLAN-B002 | chem_compute_core,chem_compute_ops,chem_compute_cli | Implement shared lifecycle, gates, side-effect controls, package fields, projections, and execution data contracts before deeper domain work. | 28 | 704 | docs/execution/<br>packages/<br>packages/chem_compute_ops/src/chem_compute_ops/ | python tools/agent_task_queue.py build --write<br>python tools/verify_repo_contracts.py |
 | PLAN-B006 | P6_common_capabilities | blocked_by_PLAN-B004 | PLAN-B004<br>PLAN-B005 | chem_compute_lit,chem_compute_knowledge,chem_compute_core | Implement common cross-engine capabilities that domain engines depend on. | 10 | 255 |  | python tools/agent_task_queue.py build --write<br>python tools/verify_repo_contracts.py |
 | PLAN-B007 | P7_domain_preview | blocked_by_PLAN-B004 | PLAN-B004<br>PLAN-B005<br>PLAN-B006 | chem_compute_vasp,chem_compute_gaussian,chem_compute_md,chem_compute_ml | Expose local preview/intake capability for each domain without real compute. | 10 | 175 | packages/chem_compute_ml/src/chem_compute_ml/dataset_ops.py<br>packages/chem_compute_vasp/src/chem_compute_vasp/task_families.py<br>packages/chem_compute_gaussian/src/chem_compu... | uv run pytest packages/chem_compute_ml/tests/test_dataset_freeze.py -q<br>uv run pytest packages/chem_compute_vasp/tests/test_task_family_intake.py -q<br>uv run pytest packages/chem_compute_gaussian/tests/test_route_p... |
@@ -440,8 +440,8 @@ Stop conditions:
 
 ### PLAN-B003 - Knowledge evidence and claim basics
 
-- Status: `available`
-- Claim status: `available`
+- Status: `completed`
+- Claim status: `completed`
 - Depends on: `PLAN-B002`
 - Owner: `chem_compute_knowledge`
 - Goal: Bind local evidence and draft claims without releasing scientific claims.
@@ -497,8 +497,8 @@ Stop conditions:
 
 ### PLAN-B004 - Research decision chain and taskgraph gate
 
-- Status: `blocked_by_PLAN-B002`
-- Claim status: `blocked`
+- Status: `available`
+- Claim status: `available`
 - Depends on: `PLAN-B002, PLAN-B003`
 - Owner: `chem_compute_campaign`
 - Goal: Create the required ResearchDecisionPackage path before domain final input or real execution.
