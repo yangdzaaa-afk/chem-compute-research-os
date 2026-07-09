@@ -1,111 +1,120 @@
-# Claimed Batch PLAN-B011
+# Claimed Batch PLAN-B012
 
 - Status: `completed`
-- Owner: `chem_compute_ml`
-- Goal: Implement ML input objects, dataset freeze, feature/training/evaluation preview, active learning bridge, recovery, fixtures, and legacy/OSS mapping.
-- Depends on: `PLAN-B007, PLAN-B014`
+- Owner: `chem_compute_cli,cross_package`
+- Goal: Expose implemented capabilities through CLI/API/projection/report surfaces without bypassing authoritative refs.
+- Depends on: `PLAN-B005, PLAN-B007`
 
 ## Source Anchors
 
-- `05_领域子程序/ML子程序/00_ML子程序总设计.md` (DESIGN-DOC-0074): ML子程序总设计
+- `03_执行与数据/04_网页与服务接口层.md` (DESIGN-DOC-0030): 网页与服务接口层
   - line 3: 设计
   - line 5: 1. 是什么
   - line 9: 2. 为什么存在
-  - line 13: 3. 负责什么
+  - line 14: 3. 负责什么
   - line 22: 4. 不负责什么
-  - line 27: 5. 输入/输出
-  - line 32: 5B. 方法、建模、参数决策边界
-  - line 41: 6. 状态
-- `05_领域子程序/ML子程序/01_ML任务族与输入对象.md` (DESIGN-DOC-0075): ML任务族与输入对象
+  - line 28: 5. 输入
+  - line 35: 6. 输出
+  - line 43: 7. 接口分层
+- `03_执行与数据/05_报告_展示_结果资格边界.md` (DESIGN-DOC-0031): 报告、展示、结果资格边界
   - line 3: 设计
-  - line 5: 1. 可识别任务族
-  - line 17: 2. 正式输入对象
-  - line 27: 3. 失败与恢复
-  - line 33: 4. 局部结果与不可升级结果
-  - line 38: 补充：是什么
-  - line 42: 补充：为什么存在
-  - line 46: 补充：负责什么
-- `05_领域子程序/ML子程序/02_ML数据_特征_训练评估编译.md` (DESIGN-DOC-0076): ML数据、特征、训练评估编译
+  - line 5: 1. 是什么
+  - line 9: 2. 为什么存在
+  - line 14: 3. 报告类型
+  - line 24: 4. 负责什么
+  - line 31: 5. 不负责什么
+  - line 36: 6. 输入
+  - line 44: 7. 输出
+- `03_执行与数据/08_统一接口DTO与投影字段规范.md` (DESIGN-DOC-0034): 统一接口 DTO 与投影字段规范
   - line 3: 设计
-  - line 5: 1. 负责什么
-  - line 13: 2. 输入
-  - line 21: 3. 输出
-  - line 29: 4. 状态
-  - line 37: 5. 失败面
-  - line 44: 6. 恢复面
-  - line 50: 7. 资格边界
-- `05_领域子程序/ML子程序/03_ML注册_主动学习_外部评估桥.md` (DESIGN-DOC-0077): ML注册、主动学习、外部评估桥
+  - line 5: 1. `MissionProjectionDTO`
+  - line 19: 2. `NodeProjectionDTO`
+  - line 32: 3. `ApprovalRequestDTO`
+  - line 43: 4. `ActionSubmissionDTO`
+  - line 52: 5. `ReportProjectionDTO`
+  - line 63: 6. DTO级显示规则
+  - line 69: 7. 入口层禁止项
+- `03_执行与数据/09_入口动作映射_Web_API_CLI_Chat.md` (DESIGN-DOC-0035): 入口动作映射：Web / API / CLI / Chat
   - line 3: 设计
-  - line 5: 1. 负责什么
-  - line 12: 2. 输入
-  - line 19: 3. 输出
-  - line 26: 4. 状态
-  - line 34: 5. 失败面
-  - line 40: 6. 恢复面
-  - line 46: 7. 资格边界
-- `05_领域子程序/ML子程序/04_ML结果资格边界_失败恢复.md` (DESIGN-DOC-0078): ML结果资格边界与失败恢复
+  - line 5: 1. 是什么
+  - line 9: 2. 统一动作表
+  - line 21: 3. 入口层禁止动作
+  - line 28: 4. 请求模板映射
+  - line 34: 5. 结果资格边界
+  - line 39: 补充：为什么存在
+  - line 43: 补充：负责什么
+- `03_执行与数据/13_chem-compute命令族目标映射.md` (DESIGN-DOC-0039): chem-compute 命令族目标映射
   - line 3: 设计
-  - line 5: 1. 负责什么
-  - line 10: 2. 资格边界
-  - line 18: 3. 常见失败面
-  - line 26: 4. 恢复面
-  - line 33: 5. 人工接管点
-  - line 38: 6. 旧项目与 OSS
-  - line 43: 补充：是什么
-- `05_领域子程序/ML子程序/05_ML完整任务链_节点输出与Owner映射.md` (DESIGN-DOC-0079): ML完整任务链、节点输出与 Owner 映射
+  - line 5: 1. 是什么
+  - line 9: 2. 为什么存在
+  - line 14: 3. 命令族映射表
+  - line 26: 4. 禁止项
+  - line 31: 补充：负责什么
+  - line 36: 补充：不负责什么
+  - line 41: 补充：输入
+- `03_执行与数据/14_Web_API端点族目标映射.md` (DESIGN-DOC-0040): Web / API 端点族目标映射
   - line 3: 设计
-  - line 5: 1. 完整任务链
-  - line 23: 2. 节点级表
-  - line 38: 3. 失败分类
-  - line 50: 4. 结果资格边界
-  - line 57: 补充：是什么
-  - line 61: 补充：为什么存在
-  - line 65: 补充：负责什么
-- `05_领域子程序/ML子程序/06_ML失败分类_恢复动作_结果资格矩阵.md` (DESIGN-DOC-0080): ML失败分类、恢复动作、结果资格矩阵
-  - line 3: 设计
-  - line 5: 1. 失败分类矩阵
-  - line 19: 2. 恢复动作矩阵
-  - line 27: 3. 结果资格矩阵
-  - line 38: 补充：是什么
-  - line 42: 补充：为什么存在
-  - line 46: 补充：负责什么
-  - line 51: 补充：不负责什么
-- `05_领域子程序/ML子程序/07_ML在当前新仓库的实施落点与切片顺序.md` (DESIGN-DOC-0081): ML在当前新仓库的实施落点与切片顺序
-  - line 3: 设计
-  - line 5: 1. 当前新仓库目标落点
-  - line 17: 2. capability slice 顺序
-  - line 28: 补充：是什么
-  - line 32: 补充：为什么存在
-  - line 36: 补充：负责什么
-  - line 41: 补充：不负责什么
-  - line 46: 补充：输入
-- `05_领域子程序/ML子程序/08_ML示例payload_票据_回执.md` (DESIGN-DOC-0082): ML 示例 payload、票据、回执
-  - line 3: 设计
-  - line 5: 1. ResearchQuestion -> ML task family 示例
-  - line 13: 2. EvidencePackage 示例
-  - line 27: 3. ActionProposal 示例
-  - line 36: 补充：是什么
-  - line 40: 补充：为什么存在
-  - line 44: 补充：负责什么
-  - line 49: 补充：不负责什么
-- `05_领域子程序/ML子程序/09_ML旧功能到新模块逐项迁移表.md` (DESIGN-DOC-0083): ML旧功能到新模块逐项迁移表
+  - line 5: 1. 是什么
+  - line 9: 2. 端点族映射表
+  - line 20: 3. 禁止项
+  - line 25: 补充：为什么存在
+  - line 29: 补充：负责什么
+  - line 34: 补充：不负责什么
+  - line 39: 补充：输入
+- `03_执行与数据/16_Projection字段到authoritative_refs映射.md` (DESIGN-DOC-0042): Projection 字段到 authoritative refs 映射
   - line 3: 设计
   - line 5: 1. 是什么
   - line 9: 2. 为什么存在
   - line 13: 3. 负责什么
   - line 17: 4. 不负责什么
-  - line 21: 5. 输入
-  - line 26: 6. 输出
-  - line 30: 7. authoritative state / refs
-- `07_附录/38_ML筛选与外部评估端到端样例包.md` (DESIGN-DOC-0180): ML 筛选与外部评估端到端样例包
+  - line 22: 5. 输入
+  - line 27: 6. 输出
+  - line 31: 7. authoritative state / refs
+- `07_附录/14_可选能力参与状态显示规范.md` (DESIGN-DOC-0156): 可选能力参与状态显示规范
   - line 3: 设计
   - line 5: 1. 是什么
   - line 9: 2. 为什么存在
-  - line 13: 3. ResearchQuestion 示例
-  - line 20: 4. EvidencePackage 示例
-  - line 38: 5. ActionProposal 示例
-  - line 47: 6. HandoffPackage 示例
-  - line 65: 7. 常见失败面
+  - line 14: 3. 负责什么
+  - line 19: 4. 不负责什么
+  - line 24: 5. 输入
+  - line 29: 6. 输出
+  - line 33: 7. authoritative state / refs
+- `07_附录/17_API动作_请求_响应模板.md` (DESIGN-DOC-0159): API动作请求与响应模板
+  - line 3: 设计
+  - line 5: 1. Mission 创建请求
+  - line 17: 2. Approval 提交请求
+  - line 27: 3. Status Projection 响应
+  - line 38: 补充：是什么
+  - line 42: 补充：为什么存在
+  - line 46: 补充：负责什么
+  - line 51: 补充：不负责什么
+- `07_附录/39_结果文案等级与禁止措辞模板.md` (DESIGN-DOC-0181): 结果文案等级与禁止措辞模板
+  - line 3: 设计
+  - line 5: 1. 是什么
+  - line 9: 2. 为什么存在
+  - line 13: 3. 等级模板
+  - line 24: 4. 负责什么
+  - line 28: 5. 不负责什么
+  - line 32: 6. 输入
+  - line 36: 7. 输出
+- `07_附录/41_negative_result文案与结构模板.md` (DESIGN-DOC-0183): negative result 文案与结构模板
+  - line 3: 设计
+  - line 5: 1. 模板
+  - line 17: 2. 负责什么
+  - line 21: 3. 不负责什么
+  - line 25: 4. 输入
+  - line 29: 5. 输出
+  - line 33: 6. authoritative state / refs
+  - line 37: 7. 正式状态族
+- `07_附录/42_projection样例与资格标签示例.md` (DESIGN-DOC-0184): projection 样例与资格标签示例
+  - line 3: 设计
+  - line 5: 1. MissionProjectionDTO 示例
+  - line 20: 2. ReportProjectionDTO 示例
+  - line 34: 3. 负责什么
+  - line 38: 4. 不负责什么
+  - line 42: 5. 输入
+  - line 47: 6. 输出
+  - line 51: 7. authoritative state / refs
 
 ## Validation
 

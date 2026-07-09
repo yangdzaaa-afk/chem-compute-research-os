@@ -1,5 +1,8 @@
 """Ops, health, deployment, runner profiles."""
 
+from chem_compute_ops.projection_surface import (
+    build_projection_surface_from_dry_run_payload,
+)
 from chem_compute_ops.repair_ops import (
     admit_repair_branch,
     record_reentry_decision,
@@ -24,6 +27,7 @@ __all__ = [
     "admit_repair_branch",
     "admit_task_graph_to_task_center",
     "build_local_execution_readiness_package",
+    "build_projection_surface_from_dry_run_payload",
     "explain_task_center_admission_state",
     "record_reentry_decision",
     "record_repair_attempt",

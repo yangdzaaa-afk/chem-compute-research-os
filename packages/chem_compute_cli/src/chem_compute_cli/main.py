@@ -15,6 +15,7 @@ from chem_compute_campaign import (
     build_campaign_plan_cli_payload,
     build_campaign_spec_validation_cli_payload,
 )
+from chem_compute_ops import build_projection_surface_from_dry_run_payload
 
 _DEFAULT_WORKDIR = Path(".")
 
@@ -22,10 +23,12 @@ app = typer.Typer(help="chem-compute Research OS CLI")
 dev_app = typer.Typer(help="Developer commands")
 plugin_app = typer.Typer(help="Plugin commands")
 campaign_app = typer.Typer(help="Campaign commands")
+ops_app = typer.Typer(help="Ops commands")
 validate_app = typer.Typer(help="Validation commands")
 app.add_typer(dev_app, name="dev")
 app.add_typer(plugin_app, name="plugin")
 app.add_typer(campaign_app, name="campaign")
+app.add_typer(ops_app, name="ops")
 app.add_typer(validate_app, name="validate")
 
 
@@ -114,6 +117,28 @@ def campaign_plan(
         raise typer.BadParameter(f"{spec_source} must contain a JSON object")
 
     payload = build_campaign_plan_cli_payload(cast(Mapping[str, object], raw_spec))
+    typer.echo(json.dumps(payload, indent=2, sort_keys=True))
+
+
+@ops_app.command("projection")
+def ops_projection(
+    receipt: Annotated[str | None, typer.Option()] = None,
+    receipt_file: Annotated[Path | None, typer.Option()] = None,
+) -> None:
+    """Emit read-only projection and report DTOs from a dry-run receipt."""
+    if (receipt is None) == (receipt_file is None):
+        raise typer.BadParameter("provide exactly one of --receipt or --receipt-file")
+    try:
+        if receipt_file is not None:
+            payload = build_projection_surface_from_dry_run_payload(
+                _load_json_object_option(receipt_file, "--receipt-file")
+            )
+        else:
+            payload = build_projection_surface_from_dry_run_payload(
+                _load_json_object_text_option(receipt or "", "--receipt")
+            )
+    except ValueError as exc:
+        raise typer.BadParameter(str(exc)) from exc
     typer.echo(json.dumps(payload, indent=2, sort_keys=True))
 
 
