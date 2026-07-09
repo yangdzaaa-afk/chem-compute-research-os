@@ -1,0 +1,18 @@
+{
+  "request_id": "md-backend.diffusion.fixture",
+  "research_decision_package_ref": "research-decision.md.fixture",
+  "task_graph_ref": "task-graph.md.fixture",
+  "task_node_ref": "task-node.md.diffusion.fixture",
+  "protocol_ref": "protocol.diffusion.fixture",
+  "candidate_backends": [
+    "openmm",
+    "gromacs"
+  ],
+  "required_features": [
+    "periodic_boundary_conditions",
+    "diffusion_analysis"
+  ],
+  "source_refs": [
+    "source.md.fixture"
+  ]
+}

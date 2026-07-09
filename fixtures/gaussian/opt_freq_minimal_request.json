@@ -1,0 +1,14 @@
+{
+  "request_id": "gaussian-route.opt-freq.fixture",
+  "research_decision_package_ref": "research-decision.gaussian.fixture",
+  "task_graph_ref": "task-graph.gaussian.fixture",
+  "task_node_ref": "task-node.gaussian.opt-freq.fixture",
+  "method_ref": "method.gaussian.b3lyp.fixture",
+  "basis_ref": "basis.6-31g-star.fixture",
+  "job_type": "opt_freq",
+  "charge_ref": "charge.neutral.fixture",
+  "multiplicity_ref": "multiplicity.singlet.fixture",
+  "source_refs": [
+    "source.gaussian.fixture"
+  ]
+}

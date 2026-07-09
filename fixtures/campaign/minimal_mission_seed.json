@@ -1,0 +1,17 @@
+{
+  "draft_request": {
+    "draft_id": "mission-draft.adsorption.fixture",
+    "user_goal_text": "Plan a VASP adsorption preview for CO on Cu(111).",
+    "mission_id": "mission.adsorption.fixture",
+    "clarification_flags": []
+  },
+  "seed_request": {
+    "mission_id": "mission.adsorption.fixture",
+    "campaign_id": "campaign.adsorption.fixture",
+    "task_graph_id": "task-graph.adsorption.fixture",
+    "user_goal_text": "Plan a VASP adsorption preview for CO on Cu(111).",
+    "node_refs": [
+      "task-node.vasp.preview.fixture"
+    ]
+  }
+}

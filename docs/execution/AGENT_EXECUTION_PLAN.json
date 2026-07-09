@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-07-09T13:59:48+00:00",
+  "generated_at": "2026-07-09T15:06:31+00:00",
   "plan_kind": "manual_dependency_ordered_execution_plan",
   "design_document_task_count": 224,
   "design_section_task_count": 4398,
@@ -971,12 +971,12 @@
       "batch_id": "PLAN-B001",
       "title": "Core state models and authorization foundation",
       "phase": "P1_core_foundation",
-      "status": "available",
-      "claim_status": "available",
+      "status": "completed",
+      "claim_status": "completed",
       "claimed_by": "",
-      "claimed_at": "",
+      "claimed_at": "2026-07-09T14:39:06+00:00",
       "completed_by": "",
-      "completed_at": "",
+      "completed_at": "2026-07-09T15:06:32+00:00",
       "depends_on": [],
       "parallel_with": [],
       "owner": "chem_compute_core",
@@ -2006,8 +2006,8 @@
       "batch_id": "PLAN-B002",
       "title": "Artifact provenance, mission service, source quality, and repair admission",
       "phase": "P2_core_services",
-      "status": "blocked_by_PLAN-B001",
-      "claim_status": "blocked",
+      "status": "available",
+      "claim_status": "available",
       "claimed_by": "",
       "claimed_at": "",
       "completed_by": "",
@@ -16739,10 +16739,9 @@
     }
   ],
   "available_batch_ids": [
-    "PLAN-B001"
+    "PLAN-B002"
   ],
   "blocked_batch_ids": [
-    "PLAN-B002",
     "PLAN-B003",
     "PLAN-B004",
     "PLAN-B005",
@@ -16762,7 +16761,9 @@
     "PLAN-B000"
   ],
   "claimed_batch_ids": [],
-  "completed_batch_ids": [],
+  "completed_batch_ids": [
+    "PLAN-B001"
+  ],
   "coverage": {
     "assigned_document_task_count": 224,
     "assigned_section_task_count": 4398,

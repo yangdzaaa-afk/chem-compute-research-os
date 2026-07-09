@@ -1,0 +1,126 @@
+# Claimed Batch PLAN-B001
+
+- Status: `completed`
+- Owner: `chem_compute_core`
+- Goal: Implement authoritative state DTOs and approval/authorization ticket models first.
+- Depends on: `none`
+
+## Source Anchors
+
+- `01_总系统/01_总系统主骨架.md` (DESIGN-DOC-0009): 总系统主骨架
+  - line 3: 设计
+  - line 5: 1. 是什么
+  - line 9: 2. 为什么存在
+  - line 15: 3. 顶层骨架
+  - line 44: 4. 负责什么
+  - line 51: 5. 不负责什么
+  - line 58: 6. 正式真相链
+  - line 68: 7. 单一正式状态中心
+- `01_总系统/03_目标组件_服务_Worker_Owner映射.md` (DESIGN-DOC-0011): 目标组件、服务、Worker、Owner映射
+  - line 3: 设计
+  - line 5: 1. 是什么
+  - line 9: 2. 为什么存在
+  - line 14: 3. 顶层组件映射表
+  - line 33: 4. Worker映射表
+  - line 57: 5. 常见错误分配模式
+  - line 66: 6. 局部结果与不可升级结果
+  - line 71: 补充：负责什么
+- `01_总系统/04_核心对象字段字典.md` (DESIGN-DOC-0012): 核心对象字段字典
+  - line 3: 设计
+  - line 5: 1. 是什么
+  - line 9: 2. 为什么存在
+  - line 14: 3. Mission
+  - line 31: 4. Campaign
+  - line 43: 5. TaskGraph
+  - line 55: 6. TaskNode
+  - line 71: 7. ExecutionAttempt
+- `01_总系统/05_当前新仓库目标模块_文件骨架.md` (DESIGN-DOC-0013): 当前新仓库目标模块与文件骨架
+  - line 3: 设计
+  - line 5: 1. 是什么
+  - line 9: 2. 为什么存在
+  - line 14: 3. 根级约束
+  - line 23: 4. `chem_compute_core` 目标文件骨架
+  - line 34: 5. `chem_compute_campaign` 目标文件骨架
+  - line 45: 6. `chem_compute_knowledge` 目标文件骨架
+  - line 55: 7. `chem_compute_lit` 目标文件骨架
+- `01_总系统/06_核心对象合法引用关系矩阵.md` (DESIGN-DOC-0014): 核心对象合法引用关系矩阵
+  - line 3: 设计
+  - line 5: 1. 是什么
+  - line 9: 2. 为什么存在
+  - line 13: 3. 负责什么
+  - line 17: 4. 不负责什么
+  - line 21: 5. 输入
+  - line 26: 6. 输出
+  - line 30: 7. authoritative state / refs
+- `07_附录/16_核心对象最小字段模板.md` (DESIGN-DOC-0158): 核心对象最小字段模板
+  - line 3: 设计
+  - line 5: Mission 模板
+  - line 15: TaskNode 模板
+  - line 25: EvidenceRecord 模板
+  - line 37: 补充：是什么
+  - line 41: 补充：为什么存在
+  - line 45: 补充：负责什么
+  - line 50: 补充：不负责什么
+- `08_实施规格/01_CANONICAL_ENUMS.yaml` (DESIGN-DOC-0186): 01_CANONICAL_ENUMS
+- `08_实施规格/02B_MODEL_FIELD_SPEC.yaml` (DESIGN-DOC-0187): 02B_MODEL_FIELD_SPEC
+- `08_实施规格/02_PYDANTIC_MODEL_MANIFEST.md` (DESIGN-DOC-0188): Pydantic Model Manifest
+  - line 3: 设计
+  - line 5: 1. 是什么
+  - line 9: 2. 为什么存在
+  - line 13: 3. 负责什么
+  - line 18: 4. 不负责什么
+  - line 22: 5. 输入
+  - line 27: 6. 输出
+  - line 31: 7. authoritative state / refs
+- `08_实施规格/03_CAPABILITY_REGISTRY_INITIAL.yaml` (DESIGN-DOC-0189): 03_CAPABILITY_REGISTRY_INITIAL
+- `08_实施规格/04_SLICE_CARDS/SLICE-CORE-001-authoritative-state-models.md` (DESIGN-DOC-0191): SLICE-CORE-001 authoritative state models
+  - line 3: 设计
+  - line 5: 1. 是什么
+  - line 9: 2. 为什么存在
+  - line 13: 3. 负责什么
+  - line 18: 4. 不负责什么
+  - line 23: 5. 输入
+  - line 28: 6. 输出
+  - line 35: 7. authoritative state / refs
+- `08_实施规格/04_SLICE_CARDS/SLICE-CORE-002-authorization-ticket.md` (DESIGN-DOC-0192): SLICE-CORE-002 authorization ticket
+  - line 3: 设计
+  - line 5: 1. 是什么
+  - line 9: 2. 为什么存在
+  - line 13: 3. 负责什么
+  - line 17: 4. 不负责什么
+  - line 21: 5. 输入
+  - line 26: 6. 输出
+  - line 30: 7. authoritative state / refs
+- `08_实施规格/09_CODEX_SLICE_PROMPTS/PROMPT-SLICE-CORE-001.md` (DESIGN-DOC-0207): PROMPT-SLICE-CORE-001 — SLICE-CORE-001 authoritative state models
+  - line 5: 设计
+  - line 7: 1. 是什么
+  - line 11: 2. 为什么存在
+  - line 16: 3. 负责什么
+  - line 21: 4. 不负责什么
+  - line 26: 执行清单
+  - line 32: 可复制提示词
+  - line 177: 验收记录
+- `08_实施规格/09_CODEX_SLICE_PROMPTS/PROMPT-SLICE-CORE-002.md` (DESIGN-DOC-0208): PROMPT-SLICE-CORE-002 — SLICE-CORE-002 authorization ticket
+  - line 5: 设计
+  - line 7: 1. 是什么
+  - line 11: 2. 为什么存在
+  - line 16: 3. 负责什么
+  - line 21: 4. 不负责什么
+  - line 26: 执行清单
+  - line 32: 可复制提示词
+  - line 166: 验收记录
+
+## Validation
+
+- `uv run pytest packages/chem_compute_core/tests/test_authoritative_state_models.py -q`
+- `uv run pytest packages/chem_compute_core/tests/test_authorization_ticket.py -q`
+- `uv run pytest packages/chem_compute_core/tests/test_artifact_provenance_receipt.py -q`
+- `uv run pytest packages/chem_compute_campaign/tests/test_mission_service.py -q`
+- `uv run pytest packages/chem_compute_lit/tests/test_source_route.py -q`
+- `uv run pytest packages/chem_compute_ops/tests/test_repair_admission.py -q`
+- `uv run pytest packages/chem_compute_knowledge/tests/test_evidence_and_claim_basics.py -q`
+- `uv run pytest packages/chem_compute_ml/tests/test_dataset_freeze.py -q`
+- `uv run pytest packages/chem_compute_vasp/tests/test_task_family_intake.py -q`
+- `uv run pytest packages/chem_compute_gaussian/tests/test_route_preview.py -q`
+- `uv run pytest packages/chem_compute_md/tests/test_backend_preview.py -q`
+- `uv run pytest packages/chem_compute_vasp/tests/test_input_preview_compile.py -q`

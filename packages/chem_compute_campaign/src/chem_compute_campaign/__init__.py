@@ -13,6 +13,15 @@ from chem_compute_campaign.dry_run import (
     CampaignDryRunSpec,
     orchestrate_campaign_dry_run,
 )
+from chem_compute_campaign.mission_service import (
+    MissionDraft,
+    MissionDraftRequest,
+    MissionSeedReceipt,
+    MissionSeedRequest,
+    build_mission_draft,
+    build_mission_seed,
+)
+from chem_compute_campaign.models import CampaignModel
 from chem_compute_campaign.research_decision import (
     CampaignSpecModel,
     CandidateWorkflowModel,
@@ -38,6 +47,7 @@ from chem_compute_campaign.research_decision import (
     select_candidate_workflow,
     select_method_and_parameters,
 )
+from chem_compute_campaign.task_graph import TaskGraphModel, TaskNodeModel
 from chem_compute_campaign.vasp_preview_bridge import (
     VaspPreviewBridgeRequest,
     VaspPreviewReadinessGateRequest,
@@ -51,6 +61,10 @@ __all__ = [
     "CampaignSpecModel",
     "CandidateWorkflowModel",
     "CandidateWorkflowSetModel",
+    "MissionDraft",
+    "MissionDraftRequest",
+    "MissionSeedReceipt",
+    "MissionSeedRequest",
     "MethodDecisionModel",
     "MethodModelingParameterDecisionModel",
     "ModelingDecisionModel",
@@ -60,6 +74,8 @@ __all__ = [
     "ResearchQuestionModel",
     "SelectedWorkflowDecisionModel",
     "SourceNeedSet",
+    "TaskGraphModel",
+    "TaskNodeModel",
     "VaspPreviewBridgeRequest",
     "VaspPreviewReadinessGateRequest",
     "WorkflowScoreMatrixModel",
@@ -68,6 +84,8 @@ __all__ = [
     "build_campaign_dry_run_cli_payload_from_spec",
     "build_campaign_plan_cli_payload",
     "build_campaign_spec_validation_cli_payload",
+    "build_mission_draft",
+    "build_mission_seed",
     "build_research_context_package",
     "build_research_question_from_mission",
     "compile_campaign_spec_from_research_decision",
