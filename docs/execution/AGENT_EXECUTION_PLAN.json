@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-07-09T18:07:16+00:00",
+  "generated_at": "2026-07-09T18:26:06+00:00",
   "plan_kind": "manual_dependency_ordered_execution_plan",
   "design_document_task_count": 224,
   "design_section_task_count": 4398,
@@ -12206,12 +12206,12 @@
       "batch_id": "PLAN-B011",
       "title": "ML full domain implementation sequence",
       "phase": "P12_ml_domain",
-      "status": "available",
-      "claim_status": "available",
+      "status": "completed",
+      "claim_status": "completed",
       "claimed_by": "",
-      "claimed_at": "",
+      "claimed_at": "2026-07-09T18:13:47+00:00",
       "completed_by": "",
-      "completed_at": "",
+      "completed_at": "2026-07-09T18:25:55+00:00",
       "depends_on": [
         "PLAN-B007",
         "PLAN-B014"
@@ -16739,7 +16739,6 @@
     }
   ],
   "available_batch_ids": [
-    "PLAN-B011",
     "PLAN-B012",
     "PLAN-B016"
   ],
@@ -16762,7 +16761,8 @@
     "PLAN-B014",
     "PLAN-B008",
     "PLAN-B009",
-    "PLAN-B010"
+    "PLAN-B010",
+    "PLAN-B011"
   ],
   "coverage": {
     "assigned_document_task_count": 224,

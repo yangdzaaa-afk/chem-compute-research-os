@@ -1,15 +1,53 @@
 """Machine-learning engine package."""
 
+from chem_compute_ml.active_learning import (
+    MlActiveLearningBridge,
+    MlActiveLearningBridgeRequest,
+    build_ml_active_learning_bridge,
+)
+from chem_compute_ml.analyze import analyze_ml_benchmark_preview
 from chem_compute_ml.dataset_ops import (
     DatasetFreezeRequest,
     DatasetSnapshot,
     freeze_dataset_snapshot,
 )
+from chem_compute_ml.input_objects import (
+    MlInputObjectPreview,
+    MlInputObjectPreviewRequest,
+    prepare_ml_input_object_preview,
+)
+from chem_compute_ml.recovery import classify_ml_failure
+from chem_compute_ml.task_families import (
+    MlBoundaryError,
+    MlForbiddenSideEffectError,
+    MlQualificationBoundaryError,
+    MlTaskFamily,
+)
+from chem_compute_ml.training_preview import (
+    MlTrainingEvaluationPreview,
+    MlTrainingEvaluationPreviewRequest,
+    compile_ml_training_evaluation_preview,
+)
 
 __all__ = [
     "DatasetFreezeRequest",
     "DatasetSnapshot",
+    "MlActiveLearningBridge",
+    "MlActiveLearningBridgeRequest",
+    "MlBoundaryError",
+    "MlForbiddenSideEffectError",
+    "MlInputObjectPreview",
+    "MlInputObjectPreviewRequest",
+    "MlQualificationBoundaryError",
+    "MlTaskFamily",
+    "MlTrainingEvaluationPreview",
+    "MlTrainingEvaluationPreviewRequest",
     "__version__",
+    "analyze_ml_benchmark_preview",
+    "build_ml_active_learning_bridge",
+    "classify_ml_failure",
+    "compile_ml_training_evaluation_preview",
     "freeze_dataset_snapshot",
+    "prepare_ml_input_object_preview",
 ]
 __version__ = "0.1.0"

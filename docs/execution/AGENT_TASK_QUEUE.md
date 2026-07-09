@@ -2,7 +2,7 @@
 
 This file is generated from the target design implementation queue. It is the agent-facing task table for batch-first development; update it by running `python tools/agent_task_queue.py build --write` after the design queue changes.
 
-- Generated: `2026-07-09T18:07:16+00:00`
+- Generated: `2026-07-09T18:26:06+00:00`
 - Source: `D:\SYSTEM\Desktop\ChemCompute_终态设计文档树\08_实施规格\IMPLEMENTATION_QUEUE.yaml`
 - Total tasks: `18`
 - Next batch reason: `selected batch_group=1; 2 eligible item(s) before next dependency or risk boundary; fewer than 3 same-group items are currently eligible`

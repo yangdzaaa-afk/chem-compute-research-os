@@ -1,0 +1,181 @@
+from __future__ import annotations
+
+from typing import Any
+
+from chem_compute_core.contracts import EvidenceLevel
+from pydantic import BaseModel, Field, model_validator
+
+from chem_compute_ml.dataset_ops import DatasetSnapshot
+from chem_compute_ml.task_families import (
+    FORBIDDEN_OUTPUTS,
+    FORBIDDEN_SIDE_EFFECTS,
+    MlForbiddenSideEffectError,
+    MlQualificationBoundaryError,
+    MlTaskFamily,
+    normalize_ml_task_family,
+    require_non_empty,
+)
+
+
+class MlInputObjectPreviewRequest(BaseModel):
+    request_id: str
+    research_decision_package_ref: str
+    research_question_ref: str
+    task_graph_ref: str
+    task_family_decision: str
+    dataset_snapshot: DatasetSnapshot
+    target_spec: dict[str, Any] = Field(min_length=1)
+    feature_spec: dict[str, Any] = Field(min_length=1)
+    split_spec: dict[str, Any] = Field(min_length=1)
+    benchmark_suite_ref: str
+    source_refs: list[str] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def validate_request(self) -> MlInputObjectPreviewRequest:
+        require_non_empty(self.request_id, "request_id")
+        require_non_empty(
+            self.research_decision_package_ref,
+            "research_decision_package_ref",
+        )
+        require_non_empty(self.research_question_ref, "research_question_ref")
+        require_non_empty(self.task_graph_ref, "task_graph_ref")
+        require_non_empty(self.task_family_decision, "task_family_decision")
+        require_non_empty(self.benchmark_suite_ref, "benchmark_suite_ref")
+        if self.dataset_snapshot.row_count <= 0:
+            raise MlQualificationBoundaryError(
+                "ML input preview requires a non-empty dataset snapshot"
+            )
+        return self
+
+
+class MlInputObjectPreview(BaseModel):
+    preview_id: str
+    request_id: str
+    research_decision_package_ref: str
+    research_question_ref: str
+    task_graph_ref: str
+    task_family: str
+    dataset_ref: str
+    target_spec: dict[str, Any]
+    feature_spec: dict[str, Any]
+    split_spec: dict[str, Any]
+    benchmark_suite_ref: str
+    planned_input_roles: list[str]
+    blockers: list[str] = Field(default_factory=list)
+    warnings: list[str] = Field(default_factory=list)
+    next_actions: list[str] = Field(default_factory=list)
+    dataset_validated: bool = False
+    input_object_ready: bool = False
+    modeling_success: bool = False
+    training_or_evaluation_executed: bool = False
+    registry_promotion_permitted: bool = False
+    rejected_remote_execution: bool = True
+    qualification_ceiling: str = "fixture_validated_only"
+    side_effect_level: str = "P0"
+    evidence_level: EvidenceLevel = EvidenceLevel.DRY_RUN
+    source_refs: list[str] = Field(default_factory=list)
+    forbidden_outputs: list[str] = Field(default_factory=lambda: sorted(FORBIDDEN_OUTPUTS))
+    forbidden_side_effects: list[str] = Field(
+        default_factory=lambda: sorted(FORBIDDEN_SIDE_EFFECTS)
+    )
+
+    @model_validator(mode="after")
+    def enforce_input_boundary(self) -> MlInputObjectPreview:
+        require_non_empty(self.preview_id, "preview_id")
+        require_non_empty(self.request_id, "request_id")
+        if self.modeling_success:
+            raise MlQualificationBoundaryError(
+                "ML input preview cannot mark modeling success"
+            )
+        if self.training_or_evaluation_executed:
+            raise MlForbiddenSideEffectError(
+                "ML input preview cannot execute training or evaluation"
+            )
+        if self.registry_promotion_permitted:
+            raise MlForbiddenSideEffectError(
+                "ML input preview cannot permit registry promotion"
+            )
+        if self.rejected_remote_execution is not True:
+            raise MlForbiddenSideEffectError(
+                "ML input preview must reject remote execution"
+            )
+        if self.qualification_ceiling != "fixture_validated_only":
+            raise MlQualificationBoundaryError(
+                "ML input preview cannot exceed fixture_validated_only"
+            )
+        if self.side_effect_level != "P0":
+            raise MlForbiddenSideEffectError("ML input preview must stay at P0")
+        if self.evidence_level != EvidenceLevel.DRY_RUN:
+            raise MlQualificationBoundaryError(
+                "ML input preview evidence must remain dry_run"
+            )
+        if set(self.forbidden_outputs) != FORBIDDEN_OUTPUTS:
+            raise MlForbiddenSideEffectError("forbidden_outputs boundary changed")
+        if set(self.forbidden_side_effects) != FORBIDDEN_SIDE_EFFECTS:
+            raise MlForbiddenSideEffectError("forbidden_side_effects boundary changed")
+        if self.blockers and self.input_object_ready:
+            raise MlQualificationBoundaryError(
+                "blocked ML input previews cannot be marked ready"
+            )
+        return self
+
+
+def prepare_ml_input_object_preview(
+    request: MlInputObjectPreviewRequest,
+) -> MlInputObjectPreview:
+    blockers = _input_blockers(request)
+    return MlInputObjectPreview(
+        preview_id=f"{request.request_id}.preview",
+        request_id=request.request_id,
+        research_decision_package_ref=request.research_decision_package_ref,
+        research_question_ref=request.research_question_ref,
+        task_graph_ref=request.task_graph_ref,
+        task_family=normalize_ml_task_family(request.task_family_decision).value,
+        dataset_ref=request.dataset_snapshot.dataset_id,
+        target_spec=dict(request.target_spec),
+        feature_spec=dict(request.feature_spec),
+        split_spec=dict(request.split_spec),
+        benchmark_suite_ref=request.benchmark_suite_ref,
+        planned_input_roles=_planned_input_roles(),
+        blockers=blockers,
+        next_actions=_next_actions(blockers),
+        dataset_validated=not blockers,
+        input_object_ready=not blockers,
+        source_refs=list(request.source_refs),
+    )
+
+
+def _input_blockers(request: MlInputObjectPreviewRequest) -> list[str]:
+    blockers: list[str] = []
+    if not request.target_spec.get("column"):
+        blockers.append("target_column_required")
+    if not request.feature_spec.get("columns"):
+        blockers.append("feature_columns_required")
+    if not request.split_spec.get("split_refs"):
+        blockers.append("split_refs_required")
+    if normalize_ml_task_family(request.task_family_decision) in {
+        MlTaskFamily.REVIEW_REQUIRED,
+        MlTaskFamily.UNSUPPORTED,
+    }:
+        blockers.append("ml_task_family_review_required")
+    return blockers
+
+
+def _planned_input_roles() -> list[str]:
+    return [
+        "research_question",
+        "dataset_snapshot",
+        "target_spec",
+        "feature_spec",
+        "split_spec",
+        "benchmark_suite",
+    ]
+
+
+def _next_actions(blockers: list[str]) -> list[str]:
+    if blockers:
+        return ["return_to_ml_input_or_dataset_review"]
+    return [
+        "continue_to_ml_training_evaluation_preview",
+        "keep_modeling_success_blocked_until_benchmark_and_review_gates",
+    ]
