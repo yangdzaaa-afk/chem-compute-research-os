@@ -1301,6 +1301,49 @@ def lifecycle_qualification_response(
     return response
 
 
+def lifecycle_qualification_missing_input_response(
+    *,
+    engine: str,
+    target_tool: JsonDict,
+    missing_input_options: list[str],
+) -> JsonDict:
+    return lifecycle_planned_response(
+        engine=engine,
+        action="qualify",
+        target_tool=target_tool,
+        status="BLOCK",
+        extra={
+            "blockers": ["qualification_required_input_missing"],
+            "missing_input_options": missing_input_options,
+            "qualification_input_evidence_required": True,
+            "result_qualification_is_scientific_success": False,
+            "claim_release_performed": False,
+            "gap": lifecycle_mcp_acceptance_gap(
+                engine=engine,
+                lifecycle_stage="qualified",
+                missing_tool_or_gate="qualification_input_evidence",
+                required_behavior=(
+                    "Qualify only after collected output evidence, parsed result evidence, "
+                    "or explicit gate input is provided; do not delegate empty qualification "
+                    "requests to engine gates."
+                ),
+                candidate_test=(
+                    "test_compute_router_real_run_qualify_without_result_evidence_does_not_delegate"
+                ),
+            ),
+        },
+    )
+
+
+def has_any_lifecycle_evidence(arguments: JsonDict, gate_args: JsonDict, keys: list[str]) -> bool:
+    for key in keys:
+        if arguments.get(key) not in (None, "", [], {}):
+            return True
+        if gate_args.get(key) not in (None, "", [], {}):
+            return True
+    return False
+
+
 def merge_lifecycle_arguments(
     base: JsonDict, extra: object, passthrough: list[str]
 ) -> JsonDict:
@@ -2529,6 +2572,42 @@ def chem_compute_real_run_qualify(arguments: JsonDict) -> JsonDict:
             action="qualify",
             target_tool=target_tool,
             extra={"claim_release_performed": False},
+        )
+    evidence_keys = [
+        "path",
+        "log_text",
+        "parsed_result_ref",
+        "collected_manifest_ref",
+        "parser_backend_receipt",
+        "parser_receipt",
+        "result_manifest_ref",
+    ]
+    if engine == "vasp":
+        has_evidence = bool(optional_string(arguments.get("workdir"))) or has_any_lifecycle_evidence(
+            arguments, gate_args, evidence_keys
+        )
+        missing_options = [
+            "workdir",
+            "parsed_result_ref",
+            "collected_manifest_ref",
+            "gate_arguments",
+        ]
+    else:
+        has_evidence = bool(gate_args) or has_any_lifecycle_evidence(
+            arguments, gate_args, evidence_keys
+        )
+        missing_options = [
+            "path",
+            "log_text",
+            "parsed_result_ref",
+            "collected_manifest_ref",
+            "gate_arguments",
+        ]
+    if not has_evidence:
+        return lifecycle_qualification_missing_input_response(
+            engine=engine,
+            target_tool=target_tool,
+            missing_input_options=missing_options,
         )
     delegated = lifecycle_delegate_tool(server=server, tool=tool, arguments=target_args)
     return lifecycle_qualification_response(

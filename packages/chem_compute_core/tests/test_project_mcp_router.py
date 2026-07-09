@@ -1334,6 +1334,39 @@ def test_compute_router_real_run_cancel_without_ticket_does_not_delegate(
     assert delegated_tools == []
 
 
+def test_compute_router_real_run_qualify_without_result_evidence_does_not_delegate(
+    monkeypatch,
+) -> None:
+    mcp_server = load_chem_mcp_server()
+    delegated_tools = []
+    original_call_tool = mcp_server.chem_compute_call_tool
+
+    def track_qualify_delegation(arguments):
+        delegated_tools.append(arguments.get("tool"))
+        return original_call_tool(arguments)
+
+    monkeypatch.setattr(mcp_server, "chem_compute_call_tool", track_qualify_delegation)
+
+    qualify = mcp_server.chem_compute_real_run_qualify(
+        {"engine": "gaussian", "task_family": "opt", "execute": True}
+    )
+
+    assert qualify["status"] == "BLOCK"
+    assert "qualification_required_input_missing" in qualify["blockers"]
+    assert set(qualify["missing_input_options"]) == {
+        "path",
+        "log_text",
+        "parsed_result_ref",
+        "collected_manifest_ref",
+        "gate_arguments",
+    }
+    assert qualify["qualification_input_evidence_required"] is True
+    assert qualify["result_qualification_is_scientific_success"] is False
+    assert qualify["claim_release_performed"] is False
+    assert qualify["can_promote_to_success"] is False
+    assert delegated_tools == []
+
+
 def test_compute_router_lifecycle_facades_route_without_promotion(tmp_path: Path) -> None:
     mcp_server = load_chem_mcp_server()
     log_path = tmp_path / "gaussian.log"
