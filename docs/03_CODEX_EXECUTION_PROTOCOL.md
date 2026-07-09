@@ -233,7 +233,9 @@ Do not register standalone tasks for JSON field exposure, receipt prettification
 
 ### Capability Milestone Batch Mode
 
-Use capability milestone batch mode by default when one capability objective contains 3-6 strongly related internal checkpoints that share the same closure path, reading pack, main risk class, implementation surface, and acceptance path. The batch must fit a 2-4 hour implementation window and have one observable batch-level result. A batch has one registry row, one readiness report or readiness note, one required ledger update set, one broad closeout validation pass, and one commit unless the operator explicitly requests otherwise.
+Use capability milestone batch mode by default when one capability objective contains 3-6 strongly related queue items or internal checkpoints that share the same closure path, reading pack, main risk class, implementation surface, and acceptance path. The batch must fit a 2-4 hour implementation window and have one observable batch-level result. A batch has one registry row, one readiness report or readiness note, one required ledger update set, one broad closeout validation pass, and one commit unless the operator explicitly requests otherwise.
+
+Task intake is batch-first. When starting implementation from `IMPLEMENTATION_QUEUE.yaml`, `TASK_REGISTRY.md`, or a generated agent task table, select the next 3-6 dependency-ready items as one batch window instead of selecting a single row. Stop the window at the first hard boundary: public contract change, scientific default, authorization/security behavior, real-compute boundary, remote mutation, dependency adoption, capability promotion, or unrelated dominant risk. If only one item is selected, the readiness note or final report must say which boundary prevented batching.
 
 Batch mode is not allowed when any checkpoint independently changes a public contract, scientific default, authorization or security behavior, real-compute boundary, remote mutation, database/object-store/vector-store write, capability promotion, dependency adoption, or irreversible architecture decision. Split such checkpoints into separately gated tasks.
 
@@ -248,7 +250,7 @@ When a task is covered by already-written target design, Codex should implement 
 - mature official or open-source behavior when semantics, formats, protocols, or dependencies are involved;
 - legacy behavior references only when they reduce implementation risk or fixture ambiguity.
 
-The research pass must produce implementation choices, file surfaces, and focused validation commands. It should not create standalone process documents, extra task rows, or ledger entries. Use read-only subagents for broad investigation when that is faster. Split the work only for public contract changes, scientific defaults, authorization/security behavior, real compute or remote mutation, dependency adoption, capability promotion, or unrelated dominant risks.
+The research pass must produce implementation choices, file surfaces, selected batch window, and focused validation commands. It should not create standalone process documents, extra task rows, or ledger entries. Use read-only subagents for broad investigation when that is faster. Split the work only for public contract changes, scientific defaults, authorization/security behavior, real compute or remote mutation, dependency adoption, capability promotion, or unrelated dominant risks.
 
 Default implementation priority is:
 

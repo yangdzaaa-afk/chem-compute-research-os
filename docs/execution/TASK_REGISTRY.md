@@ -60,14 +60,15 @@ Historical task status is not enough to determine readiness. Each future ready o
 
 ## Capability Milestone Batch Rules
 
-- Prefer a capability milestone batch when 3-6 strongly related internal checkpoints advance one closure path with the same reading pack, main risk class, acceptance path, and batch closeout validation.
+- Prefer a capability milestone batch when 3-6 strongly related queue items or internal checkpoints advance one closure path with the same reading pack, main risk class, acceptance path, and batch closeout validation.
+- Default task intake is batch-first: select the next 3-6 dependency-ready items from the implementation queue or active registry as one batch window. Use a single item only when fewer than 3 eligible items exist, the next item hits a hard boundary, or the available items have unrelated dominant risks.
 - A batch registry row must state the batch goal, internal checkpoints, unified observable acceptance path, batch-level verification command, and split/rollback condition.
 - Batch-internal checkpoints are not independent task rows, ledger rows, commits, or PR reports unless they are independently committed, change capability maturity, change public contracts, trigger real compute, or cross authorization/security/remote-mutation boundaries.
 - Do not use batch mode to hide unrelated work, promote capabilities by implication, weaken scientific/authorization/evidence boundaries, or combine checkpoints with different dominant risks.
 
 ## Current Priority Lane
 
-Until a newer ready task row explicitly supersedes this lane, the default mainline is one narrow no-real-compute VASP preview golden slice: a `ResearchDecisionPackage`-gated VASP task preview that passes through TaskCenter/StateCenter, authorization checks, artifact/provenance receipts, evidence records, and one inspectable CLI/API/MCP surface only when that surface exposes or unblocks the slice. `TASK-0051` completed the current VASP renderer file-manifest slice in `INIT-0117`; the next mainline row must be selected by the next startup context rather than by stale task history.
+Until a newer ready task row explicitly supersedes this lane, the default mainline is a no-real-compute VASP preview batch: `ResearchDecisionPackage`-gated VASP task preview work that passes through TaskCenter/StateCenter, authorization checks, artifact/provenance receipts, evidence records, and one inspectable CLI/API/MCP surface only when that surface exposes or unblocks the slice. `TASK-0051` completed the current VASP renderer file-manifest slice in `INIT-0117`; the next mainline batch must be selected by the next startup context rather than by stale task history.
 
 Do not start broad MCP completeness work, UI/API/report projection, engine expansion, design-tree maintenance, or ledger-only cleanup ahead of this lane unless the task row names it as the blocker. The next mainline task must state the closure level before and after, one dominant risk, one observable acceptance path, and the narrowest validation command.
 
@@ -83,7 +84,7 @@ Do not start broad MCP completeness work, UI/API/report projection, engine expan
 ## Capability-Slice Selection Rules
 
 - Prefer tasks that advance a real parser, renderer, validator, provider, runner, campaign, knowledge, CLI/API, fixture replay, dry-run evidence, or authorized compute capability.
-- When a target design already exists, select design-backed fill-in batches by default: map the design gap, current abstractions, reusable official/OSS behavior, and relevant legacy references, then implement the largest safe batch with one observable acceptance path.
+- When a target design already exists, select design-backed fill-in batches by default: map the design gap, current abstractions, reusable official/OSS behavior, and relevant legacy references, then implement the largest safe 3-6 item batch with one observable acceptance path.
 - Do not select standalone receipt-field, metadata-alignment, ledger-wording, rename, or process-doc tasks unless they block a capability acceptance test.
 - If a field, registry row, or ledger entry is needed for observability, include it in the capability task instead of opening a separate task.
 - A valid capability task or batch should have a concrete fixture/replay/dry-run/mock/authorized-compute acceptance path, an internal object or adapter output, an evidence/provenance/gate/CLI/API observable result, and focused checkpoint validation plus one batch closeout validation.
