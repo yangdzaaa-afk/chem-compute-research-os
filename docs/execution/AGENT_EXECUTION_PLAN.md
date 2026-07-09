@@ -1,0 +1,2294 @@
+# Agent Execution Plan
+
+This is the manually ordered execution plan for agents. Use it to claim batches, read source design sections by exact path and line, work in parallel only where dependencies allow, and mark completion after validation.
+
+- Generated: `2026-07-09T13:59:48+00:00`
+- Precision tasks: `18`
+- Design document tasks: `224`
+- Design section tasks: `4398`
+- Batches: `17`
+- Available now: `PLAN-B001`
+- Reference batches: `PLAN-B000`
+- Claimed batches: `none`
+- Completed batches: `none`
+- Assigned design documents: `224 / 224`
+- Assigned design sections: `4398 / 4398`
+- Missing documents: `0`
+- Missing sections: `0`
+- Duplicate documents: `0`
+- Duplicate sections: `0`
+
+## Ordered Batches
+
+| Batch | Phase | Status | Depends On | Owner | Goal | Source Docs | Source Sections | Targets | Validation |
+|---|---|---|---|---|---|---:|---:|---|---|
+| PLAN-B000 | P0_preflight | reference_ready |  | cross_package | Keep global constraints, pitfalls, and generated task tables visible before implementation. | 13 | 251 | docs/execution/<br>tools/agent_task_queue.py | python tools/agent_task_queue.py build --write<br>python tools/verify_repo_contracts.py |
+| PLAN-B001 | P1_core_foundation | available |  | chem_compute_core | Implement authoritative state DTOs and approval/authorization ticket models first. | 14 | 262 | packages/chem_compute_core/src/chem_compute_core/models_state.py<br>packages/chem_compute_campaign/src/chem_compute_campaign/models.py<br>packages/chem_compute_campaign/src/chem... | uv run pytest packages/chem_compute_core/tests/test_authoritative_state_models.py -q<br>uv run pytest packages/chem_compute_core/tests/test_authorization_ticket.py -q<br>uv run pytest packages/chem_compute_core/tests/... |
+| PLAN-B002 | P2_core_services | blocked_by_PLAN-B001 | PLAN-B001 | chem_compute_core,chem_compute_campaign,chem_compute_lit,chem_compute_ops | Close the first cross-package local evidence path after state and authorization exist. | 8 | 140 | packages/chem_compute_core/src/chem_compute_core/artifact_provenance.py<br>packages/chem_compute_core/src/chem_compute_core/provenance_events.py<br>packages/chem_compute_campaig... | uv run pytest packages/chem_compute_core/tests/test_artifact_provenance_receipt.py -q<br>uv run pytest packages/chem_compute_campaign/tests/test_mission_service.py -q<br>uv run pytest packages/chem_compute_lit/tests/t... |
+| PLAN-B003 | P3_knowledge_seed | blocked_by_PLAN-B002 | PLAN-B002 | chem_compute_knowledge | Bind local evidence and draft claims without releasing scientific claims. | 3 | 60 | packages/chem_compute_knowledge/src/chem_compute_knowledge/evidence_service.py<br>packages/chem_compute_knowledge/src/chem_compute_knowledge/claim_service.py<br>packages/chem_co... | uv run pytest packages/chem_compute_knowledge/tests/test_evidence_and_claim_basics.py -q<br>uv run pytest packages/chem_compute_core/tests/test_artifact_provenance_receipt.py -q |
+| PLAN-B004 | P4_research_decision | blocked_by_PLAN-B002 | PLAN-B002<br>PLAN-B003 | chem_compute_campaign | Create the required ResearchDecisionPackage path before domain final input or real execution. | 5 | 80 | packages/chem_compute_campaign/src/chem_compute_campaign/research_decision.py<br>packages/chem_compute_campaign/src/chem_compute_campaign/task_graph.py<br>packages/chem_compute_... | uv run pytest packages/chem_compute_campaign/tests/test_research_decision.py -q<br>python tools/agent_task_queue.py build --write<br>python tools/verify_repo_contracts.py |
+| PLAN-B005 | P5_execution_contracts | blocked_by_PLAN-B001 | PLAN-B001<br>PLAN-B002 | chem_compute_core,chem_compute_ops,chem_compute_cli | Implement shared lifecycle, gates, side-effect controls, package fields, projections, and execution data contracts before deeper domain work. | 28 | 704 | docs/execution/<br>packages/<br>packages/chem_compute_ops/src/chem_compute_ops/ | python tools/agent_task_queue.py build --write<br>python tools/verify_repo_contracts.py |
+| PLAN-B006 | P6_common_capabilities | blocked_by_PLAN-B004 | PLAN-B004<br>PLAN-B005 | chem_compute_lit,chem_compute_knowledge,chem_compute_core | Implement common cross-engine capabilities that domain engines depend on. | 10 | 255 |  | python tools/agent_task_queue.py build --write<br>python tools/verify_repo_contracts.py |
+| PLAN-B007 | P7_domain_preview | blocked_by_PLAN-B004 | PLAN-B004<br>PLAN-B005<br>PLAN-B006 | chem_compute_vasp,chem_compute_gaussian,chem_compute_md,chem_compute_ml | Expose local preview/intake capability for each domain without real compute. | 10 | 175 | packages/chem_compute_ml/src/chem_compute_ml/dataset_ops.py<br>packages/chem_compute_vasp/src/chem_compute_vasp/task_families.py<br>packages/chem_compute_gaussian/src/chem_compu... | uv run pytest packages/chem_compute_ml/tests/test_dataset_freeze.py -q<br>uv run pytest packages/chem_compute_vasp/tests/test_task_family_intake.py -q<br>uv run pytest packages/chem_compute_gaussian/tests/test_route_p... |
+| PLAN-B014 | P8_reuse_governance | blocked_by_PLAN-B002 | PLAN-B002 | cross_package | Lock reuse decisions before domain-specific extraction or dependency adoption. | 22 | 508 | docs/execution/OSS_REUSE_LEDGER.md<br>docs/execution/LEGACY_REUSE_LEDGER.md<br>docs/execution/SOURCE_REGISTRY.md | python tools/agent_task_queue.py build --write<br>python tools/verify_repo_contracts.py |
+| PLAN-B008 | P9_vasp_domain | blocked_by_PLAN-B007 | PLAN-B007<br>PLAN-B014 | chem_compute_vasp | Implement VASP task families, input preparation, execution preview, parsing, recovery, fixtures, and legacy/OSS mapping. | 11 | 283 | packages/chem_compute_vasp/src/chem_compute_vasp/ | python tools/agent_task_queue.py build --write<br>python tools/verify_repo_contracts.py |
+| PLAN-B009 | P10_gaussian_domain | blocked_by_PLAN-B007 | PLAN-B007<br>PLAN-B014 | chem_compute_gaussian | Implement Gaussian route preview, input preparation, execution preview, parsing, thermochemistry, recovery, fixtures, and legacy/OSS mapping. | 11 | 278 | packages/chem_compute_gaussian/src/chem_compute_gaussian/ | python tools/agent_task_queue.py build --write<br>python tools/verify_repo_contracts.py |
+| PLAN-B010 | P11_md_domain | blocked_by_PLAN-B007 | PLAN-B007<br>PLAN-B014 | chem_compute_md | Implement MD task families, backend selection, protocol compile, trajectory analysis, recovery, fixtures, and legacy/OSS mapping. | 11 | 274 | packages/chem_compute_md/src/chem_compute_md/<br>docs/execution/<br>packages/ | python tools/agent_task_queue.py build --write<br>python tools/verify_repo_contracts.py |
+| PLAN-B011 | P12_ml_domain | blocked_by_PLAN-B007 | PLAN-B007<br>PLAN-B014 | chem_compute_ml | Implement ML input objects, dataset freeze, feature/training/evaluation preview, active learning bridge, recovery, fixtures, and legacy/OSS mapping. | 11 | 273 | packages/chem_compute_ml/src/chem_compute_ml/ | python tools/agent_task_queue.py build --write<br>python tools/verify_repo_contracts.py |
+| PLAN-B012 | P13_interfaces_reports | blocked_by_PLAN-B005 | PLAN-B005<br>PLAN-B007 | chem_compute_cli,cross_package | Expose implemented capabilities through CLI/API/projection/report surfaces without bypassing authoritative refs. | 12 | 303 | docs/execution/<br>packages/<br>packages/chem_compute_cli/src/chem_compute_cli/ | python tools/agent_task_queue.py build --write<br>python tools/verify_repo_contracts.py |
+| PLAN-B013 | P14_operations_storage | blocked_by_PLAN-B005 | PLAN-B005<br>PLAN-B012 | chem_compute_core,chem_compute_ops | Add durable storage/event/lifecycle behavior only after local contracts and interfaces are stable. | 7 | 184 | docs/execution/<br>packages/ | python tools/agent_task_queue.py build --write<br>python tools/verify_repo_contracts.py |
+| PLAN-B015 | P15_fixtures_examples | blocked_by_domain_batches | PLAN-B008<br>PLAN-B009<br>PLAN-B010<br>PLAN-B011<br>PLAN-B012 | cross_package | Materialize example payloads and fixture packs after their owner contracts exist. | 14 | 330 | packages/chem_compute_core/src/chem_compute_core/models_state.py<br>packages/chem_compute_campaign/src/chem_compute_campaign/models.py<br>packages/chem_compute_campaign/src/chem... | uv run pytest packages/chem_compute_core/tests/test_authoritative_state_models.py -q<br>uv run pytest packages/chem_compute_core/tests/test_authorization_ticket.py -q<br>uv run pytest packages/chem_compute_core/tests/... |
+| PLAN-B016 | P16_maintenance_reconciliation | blocked_until_mainline_stable | PLAN-B001<br>PLAN-B014 | cross_package | Reconcile raw audits and stale index entries after implementation paths are stable. | 34 | 38 | packages/chem_compute_core/src/chem_compute_core/models_state.py<br>packages/chem_compute_campaign/src/chem_compute_campaign/models.py<br>packages/chem_compute_campaign/src/chem... | uv run pytest packages/chem_compute_core/tests/test_authoritative_state_models.py -q<br>uv run pytest packages/chem_compute_core/tests/test_authorization_ticket.py -q<br>uv run pytest packages/chem_compute_core/tests/... |
+
+## Batch Details
+
+### PLAN-B000 - Design constraints and generated backlog preflight
+
+- Status: `reference_ready`
+- Claim status: `reference`
+- Depends on: `none`
+- Owner: `cross_package`
+- Goal: Keep global constraints, pitfalls, and generated task tables visible before implementation.
+- Claim: `python tools/agent_task_queue.py claim --batch-id PLAN-B000 --write`
+- Complete: `python tools/agent_task_queue.py complete --batch-id PLAN-B000 --write`
+- Precision tasks: `none`
+
+Source reading anchors:
+- `00_总览/00_总目录与阅读顺序.md` (DESIGN-DOC-0001, indexed_present): 总目录与阅读顺序
+  - line 3: 设计 (DESIGN-SEC-00001)
+  - line 5: 1. 本文档是什么 (DESIGN-SEC-00002)
+  - line 9: 2. 为什么存在 (DESIGN-SEC-00003)
+  - line 15: 3. 如何阅读 (DESIGN-SEC-00004)
+  - line 36: 4. 阅读原则 (DESIGN-SEC-00005)
+  - line 43: 5. 对后续实现的使用方式 (DESIGN-SEC-00006)
+  - line 51: 补充：负责什么 (DESIGN-SEC-00007)
+  - line 56: 补充：不负责什么 (DESIGN-SEC-00008)
+  - plus 16 additional section task(s) in JSON
+- `00_总览/01_已查阅资料清单.md` (DESIGN-DOC-0002, indexed_present): 已查阅资料清单
+  - line 3: 设计 (DESIGN-SEC-00025)
+  - line 5: 1. 当前新项目资料 (DESIGN-SEC-00026)
+  - line 60: 2. 旧项目权威文档 (DESIGN-SEC-00027)
+  - line 83: 3. 旧项目关键实现锚点 (DESIGN-SEC-00028)
+  - line 124: 4. 官方 OSS / 官方技术资料 (DESIGN-SEC-00029)
+  - line 167: 5. 使用原则 (DESIGN-SEC-00030)
+  - line 173: 补充：是什么 (DESIGN-SEC-00031)
+  - line 177: 补充：为什么存在 (DESIGN-SEC-00032)
+  - plus 19 additional section task(s) in JSON
+- `00_总览/02_关键坑与关键禁忌.md` (DESIGN-DOC-0003, indexed_present): 关键坑与关键禁忌
+  - line 3: 设计 (DESIGN-SEC-00052)
+  - line 5: 1. 从新旧资料抽出的关键坑 (DESIGN-SEC-00053)
+  - line 28: 2. 新系统骨架禁忌 (DESIGN-SEC-00054)
+  - line 41: 3. 必须长期保持的底线 (DESIGN-SEC-00055)
+  - line 50: 补充：是什么 (DESIGN-SEC-00056)
+  - line 54: 补充：为什么存在 (DESIGN-SEC-00057)
+  - line 58: 补充：负责什么 (DESIGN-SEC-00058)
+  - line 63: 补充：不负责什么 (DESIGN-SEC-00059)
+  - plus 17 additional section task(s) in JSON
+- `00_总览/03_完整文档树.md` (DESIGN-DOC-0004, indexed_present): 完整文档树
+  - line 3: 设计 (DESIGN-SEC-00077)
+  - line 5: 1. 是什么 (DESIGN-SEC-00078)
+  - line 9: 2. 为什么存在 (DESIGN-SEC-00079)
+  - line 15: 3. 负责什么 (DESIGN-SEC-00080)
+  - line 21: 4. 不负责什么 (DESIGN-SEC-00081)
+  - line 27: 5. 输入 (DESIGN-SEC-00082)
+  - line 34: 6. 输出 (DESIGN-SEC-00083)
+  - line 40: 7. authoritative state / refs (DESIGN-SEC-00084)
+  - plus 17 additional section task(s) in JSON
+- `00_总览/04_当前母本完成度与薄弱层审计.md` (DESIGN-DOC-0005, indexed_present): 当前母本完成度与薄弱层审计
+  - line 3: 设计 (DESIGN-SEC-00102)
+  - line 5: 1. 是什么 (DESIGN-SEC-00103)
+  - line 9: 2. 为什么存在 (DESIGN-SEC-00104)
+  - line 13: 3. 审计口径 (DESIGN-SEC-00105)
+  - line 21: 4. 当前审计结论 (DESIGN-SEC-00106)
+  - line 34: 5. 仍偏薄的点 (DESIGN-SEC-00107)
+  - line 40: 6. 已经足够支撑后续实现的部分 (DESIGN-SEC-00108)
+  - line 51: 7. 哪些只是局部结果 (DESIGN-SEC-00109)
+  - plus 18 additional section task(s) in JSON
+- `00_总览/06_后续Codex实施起手顺序.md` (DESIGN-DOC-0006, indexed_present): 后续 Codex 实施起手顺序
+  - line 3: 设计 (DESIGN-SEC-00128)
+  - line 5: 1. 是什么 (DESIGN-SEC-00129)
+  - line 9: 2. 为什么存在 (DESIGN-SEC-00130)
+  - line 14: 3. 实施起手顺序 (DESIGN-SEC-00131)
+  - line 32: 4. 第一个 slice 如何选 (DESIGN-SEC-00132)
+  - line 42: 5. 明确不要这样开工 (DESIGN-SEC-00133)
+  - line 49: 6. 首批推进边界 (DESIGN-SEC-00134)
+  - line 55: 7. 负责什么 (DESIGN-SEC-00135)
+  - plus 20 additional section task(s) in JSON
+- `00_总览/07_实施规格封口审计.md` (DESIGN-DOC-0007, indexed_present): 实施规格封口审计
+  - line 3: 设计 (DESIGN-SEC-00156)
+  - line 5: 1. 是什么 (DESIGN-SEC-00157)
+  - line 9: 2. 实际检查的文件数 (DESIGN-SEC-00158)
+  - line 17: 3. 实际读取/使用的关键文件清单 (DESIGN-SEC-00159)
+  - line 54: 4. 新增文件清单 (DESIGN-SEC-00160)
+  - line 59: 5. 修改文件清单 (DESIGN-SEC-00161)
+  - line 80: 6. 覆盖率审计 (DESIGN-SEC-00162)
+  - line 88: 7. YAML parse status (DESIGN-SEC-00163)
+  - plus 6 additional section task(s) in JSON
+- `00_总览/08_本地路径与旧项目锚点归一化审计.md` (DESIGN-DOC-0008, indexed_present): 本地路径与旧项目锚点归一化审计
+  - line 3: 设计 (DESIGN-SEC-00170)
+  - line 5: 1. 是什么 (DESIGN-SEC-00171)
+  - line 9: 2. 为什么存在 (DESIGN-SEC-00172)
+  - line 14: 3. 负责什么 (DESIGN-SEC-00173)
+  - line 20: 4. 不负责什么 (DESIGN-SEC-00174)
+  - line 26: 5. 输入 (DESIGN-SEC-00175)
+  - line 36: 6. 输出 (DESIGN-SEC-00176)
+  - line 43: 7. authoritative state / refs (DESIGN-SEC-00177)
+  - plus 24 additional section task(s) in JSON
+- `08_实施规格/08_CODEX_IMPLEMENTATION_PROMPT_TEMPLATE.md` (DESIGN-DOC-0205, indexed_present): Codex Implementation Prompt Template
+  - line 3: 设计 (DESIGN-SEC-04237)
+  - line 5: 1. 使用方式 (DESIGN-SEC-04238)
+  - line 9: 2. 必须先输出 Implementation Evidence Check (DESIGN-SEC-04239)
+  - line 32: 3. dependency gate (DESIGN-SEC-04240)
+  - line 41: 4. closure gate (DESIGN-SEC-04241)
+  - line 52: 5. mock/dry-run debt gate (DESIGN-SEC-04242)
+  - line 65: 6. forbidden outputs (DESIGN-SEC-04243)
+  - line 77: 7. 目标文件与禁止修改范围 (DESIGN-SEC-04244)
+  - plus 4 additional section task(s) in JSON
+- `08_实施规格/README_实施规格层说明.md` (DESIGN-DOC-0220, indexed_present): 08_实施规格层说明
+  - line 3: 设计 (DESIGN-SEC-04351)
+  - line 5: 1. 是什么 (DESIGN-SEC-04352)
+  - line 9: 2. 为什么存在 (DESIGN-SEC-04353)
+  - line 13: 3. 已包含的封口件 (DESIGN-SEC-04354)
+  - line 26: 3C. 2026-07-06 规划封口口径 (DESIGN-SEC-04355)
+  - line 32: 3D. 2026-07-06 快速开工索引口径 (DESIGN-SEC-04356)
+  - line 40: 3B. 开发前顶层硬门禁 (DESIGN-SEC-04357)
+  - line 50: 4. 负责什么 (DESIGN-SEC-04358)
+  - plus 4 additional section task(s) in JSON
+- `ChemCompute_全程序落地超级执行清单.md` (DESIGN-DOC-0222, indexed_missing): ChemCompute 全程序落地超级执行清单
+- `DOC_INDEX.yaml` (DESIGN-DOC-0223, indexed_present): DOC_INDEX
+- `README_从这里开始.md` (DESIGN-DOC-0224, indexed_present): 从这里开始
+  - line 3: 设计 (DESIGN-SEC-04373)
+  - line 5: 1. 是什么 (DESIGN-SEC-04374)
+  - line 9: 2. 为什么存在 (DESIGN-SEC-04375)
+  - line 14: 3. 负责什么 (DESIGN-SEC-04376)
+  - line 20: 4. 不负责什么 (DESIGN-SEC-04377)
+  - line 26: 5. 输入 (DESIGN-SEC-04378)
+  - line 32: 6. 输出 (DESIGN-SEC-04379)
+  - line 37: 7. authoritative state / refs (DESIGN-SEC-04380)
+  - plus 18 additional section task(s) in JSON
+
+Validation commands:
+- `python tools/agent_task_queue.py build --write`
+- `python tools/verify_repo_contracts.py`
+
+Stop conditions:
+- `public_contract_change_without_registry_update`
+- `scientific_default_change_without_method_profile`
+- `authorization_or_real_compute_without_compute_record`
+- `legacy_or_oss_reuse_without_decision_record`
+
+### PLAN-B001 - Core state models and authorization foundation
+
+- Status: `available`
+- Claim status: `available`
+- Depends on: `none`
+- Owner: `chem_compute_core`
+- Goal: Implement authoritative state DTOs and approval/authorization ticket models first.
+- Claim: `python tools/agent_task_queue.py claim --batch-id PLAN-B001 --write`
+- Complete: `python tools/agent_task_queue.py complete --batch-id PLAN-B001 --write`
+- Precision tasks: `TASK-001-core-001, TASK-002-core-002, TASK-003-core-003, TASK-004-campaign-001, TASK-005-lit-001, TASK-006-ops-001, TASK-007-know-001, TASK-011-ml-001, TASK-008-vasp-001, TASK-009-gaussian-001, TASK-010-md-001, TASK-012-vasp-002`
+
+Source reading anchors:
+- `01_总系统/01_总系统主骨架.md` (DESIGN-DOC-0009, indexed_present): 总系统主骨架
+  - line 3: 设计 (DESIGN-SEC-00202)
+  - line 5: 1. 是什么 (DESIGN-SEC-00203)
+  - line 9: 2. 为什么存在 (DESIGN-SEC-00204)
+  - line 15: 3. 顶层骨架 (DESIGN-SEC-00205)
+  - line 44: 4. 负责什么 (DESIGN-SEC-00206)
+  - line 51: 5. 不负责什么 (DESIGN-SEC-00207)
+  - line 58: 6. 正式真相链 (DESIGN-SEC-00208)
+  - line 68: 7. 单一正式状态中心 (DESIGN-SEC-00209)
+  - plus 20 additional section task(s) in JSON
+- `01_总系统/03_目标组件_服务_Worker_Owner映射.md` (DESIGN-DOC-0011, indexed_present): 目标组件、服务、Worker、Owner映射
+  - line 3: 设计 (DESIGN-SEC-00257)
+  - line 5: 1. 是什么 (DESIGN-SEC-00258)
+  - line 9: 2. 为什么存在 (DESIGN-SEC-00259)
+  - line 14: 3. 顶层组件映射表 (DESIGN-SEC-00260)
+  - line 33: 4. Worker映射表 (DESIGN-SEC-00261)
+  - line 57: 5. 常见错误分配模式 (DESIGN-SEC-00262)
+  - line 66: 6. 局部结果与不可升级结果 (DESIGN-SEC-00263)
+  - line 71: 补充：负责什么 (DESIGN-SEC-00264)
+  - plus 16 additional section task(s) in JSON
+- `01_总系统/04_核心对象字段字典.md` (DESIGN-DOC-0012, indexed_present): 核心对象字段字典
+  - line 3: 设计 (DESIGN-SEC-00281)
+  - line 5: 1. 是什么 (DESIGN-SEC-00282)
+  - line 9: 2. 为什么存在 (DESIGN-SEC-00283)
+  - line 14: 3. Mission (DESIGN-SEC-00284)
+  - line 31: 4. Campaign (DESIGN-SEC-00285)
+  - line 43: 5. TaskGraph (DESIGN-SEC-00286)
+  - line 55: 6. TaskNode (DESIGN-SEC-00287)
+  - line 71: 7. ExecutionAttempt (DESIGN-SEC-00288)
+  - plus 25 additional section task(s) in JSON
+- `01_总系统/05_当前新仓库目标模块_文件骨架.md` (DESIGN-DOC-0013, indexed_present): 当前新仓库目标模块与文件骨架
+  - line 3: 设计 (DESIGN-SEC-00314)
+  - line 5: 1. 是什么 (DESIGN-SEC-00315)
+  - line 9: 2. 为什么存在 (DESIGN-SEC-00316)
+  - line 14: 3. 根级约束 (DESIGN-SEC-00317)
+  - line 23: 4. `chem_compute_core` 目标文件骨架 (DESIGN-SEC-00318)
+  - line 34: 5. `chem_compute_campaign` 目标文件骨架 (DESIGN-SEC-00319)
+  - line 45: 6. `chem_compute_knowledge` 目标文件骨架 (DESIGN-SEC-00320)
+  - line 55: 7. `chem_compute_lit` 目标文件骨架 (DESIGN-SEC-00321)
+  - plus 23 additional section task(s) in JSON
+- `01_总系统/06_核心对象合法引用关系矩阵.md` (DESIGN-DOC-0014, indexed_present): 核心对象合法引用关系矩阵
+  - line 3: 设计 (DESIGN-SEC-00345)
+  - line 5: 1. 是什么 (DESIGN-SEC-00346)
+  - line 9: 2. 为什么存在 (DESIGN-SEC-00347)
+  - line 13: 3. 负责什么 (DESIGN-SEC-00348)
+  - line 17: 4. 不负责什么 (DESIGN-SEC-00349)
+  - line 21: 5. 输入 (DESIGN-SEC-00350)
+  - line 26: 6. 输出 (DESIGN-SEC-00351)
+  - line 30: 7. authoritative state / refs (DESIGN-SEC-00352)
+  - plus 17 additional section task(s) in JSON
+- `07_附录/16_核心对象最小字段模板.md` (DESIGN-DOC-0158, indexed_present): 核心对象最小字段模板
+  - line 3: 设计 (DESIGN-SEC-03196)
+  - line 5: Mission 模板 (DESIGN-SEC-03197)
+  - line 15: TaskNode 模板 (DESIGN-SEC-03198)
+  - line 25: EvidenceRecord 模板 (DESIGN-SEC-03199)
+  - line 37: 补充：是什么 (DESIGN-SEC-03200)
+  - line 41: 补充：为什么存在 (DESIGN-SEC-03201)
+  - line 45: 补充：负责什么 (DESIGN-SEC-03202)
+  - line 50: 补充：不负责什么 (DESIGN-SEC-03203)
+  - plus 17 additional section task(s) in JSON
+- `08_实施规格/01_CANONICAL_ENUMS.yaml` (DESIGN-DOC-0186, indexed_present): 01_CANONICAL_ENUMS
+- `08_实施规格/02B_MODEL_FIELD_SPEC.yaml` (DESIGN-DOC-0187, indexed_present): 02B_MODEL_FIELD_SPEC
+- `08_实施规格/02_PYDANTIC_MODEL_MANIFEST.md` (DESIGN-DOC-0188, indexed_present): Pydantic Model Manifest
+  - line 3: 设计 (DESIGN-SEC-03887)
+  - line 5: 1. 是什么 (DESIGN-SEC-03888)
+  - line 9: 2. 为什么存在 (DESIGN-SEC-03889)
+  - line 13: 3. 负责什么 (DESIGN-SEC-03890)
+  - line 18: 4. 不负责什么 (DESIGN-SEC-03891)
+  - line 22: 5. 输入 (DESIGN-SEC-03892)
+  - line 27: 6. 输出 (DESIGN-SEC-03893)
+  - line 31: 7. authoritative state / refs (DESIGN-SEC-03894)
+  - plus 16 additional section task(s) in JSON
+- `08_实施规格/03_CAPABILITY_REGISTRY_INITIAL.yaml` (DESIGN-DOC-0189, indexed_present): 03_CAPABILITY_REGISTRY_INITIAL
+- `08_实施规格/04_SLICE_CARDS/SLICE-CORE-001-authoritative-state-models.md` (DESIGN-DOC-0191, indexed_present): SLICE-CORE-001 authoritative state models
+  - line 3: 设计 (DESIGN-SEC-03938)
+  - line 5: 1. 是什么 (DESIGN-SEC-03939)
+  - line 9: 2. 为什么存在 (DESIGN-SEC-03940)
+  - line 13: 3. 负责什么 (DESIGN-SEC-03941)
+  - line 18: 4. 不负责什么 (DESIGN-SEC-03942)
+  - line 23: 5. 输入 (DESIGN-SEC-03943)
+  - line 28: 6. 输出 (DESIGN-SEC-03944)
+  - line 35: 7. authoritative state / refs (DESIGN-SEC-03945)
+  - plus 20 additional section task(s) in JSON
+- `08_实施规格/04_SLICE_CARDS/SLICE-CORE-002-authorization-ticket.md` (DESIGN-DOC-0192, indexed_present): SLICE-CORE-002 authorization ticket
+  - line 3: 设计 (DESIGN-SEC-03966)
+  - line 5: 1. 是什么 (DESIGN-SEC-03967)
+  - line 9: 2. 为什么存在 (DESIGN-SEC-03968)
+  - line 13: 3. 负责什么 (DESIGN-SEC-03969)
+  - line 17: 4. 不负责什么 (DESIGN-SEC-03970)
+  - line 21: 5. 输入 (DESIGN-SEC-03971)
+  - line 26: 6. 输出 (DESIGN-SEC-03972)
+  - line 30: 7. authoritative state / refs (DESIGN-SEC-03973)
+  - plus 20 additional section task(s) in JSON
+- `08_实施规格/09_CODEX_SLICE_PROMPTS/PROMPT-SLICE-CORE-001.md` (DESIGN-DOC-0207, indexed_present): PROMPT-SLICE-CORE-001 — SLICE-CORE-001 authoritative state models
+  - line 5: 设计 (DESIGN-SEC-04257)
+  - line 7: 1. 是什么 (DESIGN-SEC-04258)
+  - line 11: 2. 为什么存在 (DESIGN-SEC-04259)
+  - line 16: 3. 负责什么 (DESIGN-SEC-04260)
+  - line 21: 4. 不负责什么 (DESIGN-SEC-04261)
+  - line 26: 执行清单 (DESIGN-SEC-04262)
+  - line 32: 可复制提示词 (DESIGN-SEC-04263)
+  - line 177: 验收记录 (DESIGN-SEC-04264)
+- `08_实施规格/09_CODEX_SLICE_PROMPTS/PROMPT-SLICE-CORE-002.md` (DESIGN-DOC-0208, indexed_present): PROMPT-SLICE-CORE-002 — SLICE-CORE-002 authorization ticket
+  - line 5: 设计 (DESIGN-SEC-04265)
+  - line 7: 1. 是什么 (DESIGN-SEC-04266)
+  - line 11: 2. 为什么存在 (DESIGN-SEC-04267)
+  - line 16: 3. 负责什么 (DESIGN-SEC-04268)
+  - line 21: 4. 不负责什么 (DESIGN-SEC-04269)
+  - line 26: 执行清单 (DESIGN-SEC-04270)
+  - line 32: 可复制提示词 (DESIGN-SEC-04271)
+  - line 166: 验收记录 (DESIGN-SEC-04272)
+
+Validation commands:
+- `uv run pytest packages/chem_compute_core/tests/test_authoritative_state_models.py -q`
+- `uv run pytest packages/chem_compute_core/tests/test_authorization_ticket.py -q`
+- `uv run pytest packages/chem_compute_core/tests/test_artifact_provenance_receipt.py -q`
+- `uv run pytest packages/chem_compute_campaign/tests/test_mission_service.py -q`
+- `uv run pytest packages/chem_compute_lit/tests/test_source_route.py -q`
+- `uv run pytest packages/chem_compute_ops/tests/test_repair_admission.py -q`
+- `uv run pytest packages/chem_compute_knowledge/tests/test_evidence_and_claim_basics.py -q`
+- `uv run pytest packages/chem_compute_ml/tests/test_dataset_freeze.py -q`
+- `uv run pytest packages/chem_compute_vasp/tests/test_task_family_intake.py -q`
+- `uv run pytest packages/chem_compute_gaussian/tests/test_route_preview.py -q`
+- `uv run pytest packages/chem_compute_md/tests/test_backend_preview.py -q`
+- `uv run pytest packages/chem_compute_vasp/tests/test_input_preview_compile.py -q`
+
+Stop conditions:
+- `acceptance matrix entry missing`
+- `slice function signature missing`
+- `legacy anchor unresolved`
+- `OSS version/license verification required for dependency use`
+- `implementation attempts promotion or final success wording`
+- `implementation turns dataset freeze or model prediction into route selection, validation, or scientific claim without ResearchDecisionPackage`
+- `implementation accepts raw Mission, CLI JSON, web form, MCP output, or fixed VASP template without ResearchDecisionPackage refs`
+- `implementation accepts raw Mission, CLI JSON, web form, MCP output, or fixed Gaussian template without ResearchDecisionPackage refs`
+- `implementation accepts raw Mission, CLI JSON, web form, MCP output, or fixed MD template without ResearchDecisionPackage refs`
+- `implementation compiles final INCAR/KPOINTS/POSCAR/POTCAR roles without MethodDecision, ModelingDecision, and ParameterDecisionSet refs`
+- `public_contract_change_without_registry_update`
+- `scientific_default_change_without_method_profile`
+- plus 2 additional stop condition(s) in JSON
+
+### PLAN-B002 - Artifact provenance, mission service, source quality, and repair admission
+
+- Status: `blocked_by_PLAN-B001`
+- Claim status: `blocked`
+- Depends on: `PLAN-B001`
+- Owner: `chem_compute_core,chem_compute_campaign,chem_compute_lit,chem_compute_ops`
+- Goal: Close the first cross-package local evidence path after state and authorization exist.
+- Claim: `python tools/agent_task_queue.py claim --batch-id PLAN-B002 --write`
+- Complete: `python tools/agent_task_queue.py complete --batch-id PLAN-B002 --write`
+- Precision tasks: `TASK-003-core-003, TASK-004-campaign-001, TASK-005-lit-001, TASK-006-ops-001, TASK-001-core-001, TASK-002-core-002`
+
+Source reading anchors:
+- `08_实施规格/04_SLICE_CARDS/SLICE-CAMPAIGN-001-mission-service.md` (DESIGN-DOC-0190, indexed_present): SLICE-CAMPAIGN-001 mission service
+  - line 3: 设计 (DESIGN-SEC-03911)
+  - line 5: 1. 是什么 (DESIGN-SEC-03912)
+  - line 9: 2. 为什么存在 (DESIGN-SEC-03913)
+  - line 13: 3. 负责什么 (DESIGN-SEC-03914)
+  - line 18: 4. 不负责什么 (DESIGN-SEC-03915)
+  - line 22: 5. 输入 (DESIGN-SEC-03916)
+  - line 27: 6. 输出 (DESIGN-SEC-03917)
+  - line 32: 7. authoritative state / refs (DESIGN-SEC-03918)
+  - plus 19 additional section task(s) in JSON
+- `08_实施规格/04_SLICE_CARDS/SLICE-CORE-003-artifact-provenance-receipt.md` (DESIGN-DOC-0193, indexed_present): SLICE-CORE-003 artifact provenance receipt
+  - line 3: 设计 (DESIGN-SEC-03994)
+  - line 5: 1. 是什么 (DESIGN-SEC-03995)
+  - line 9: 2. 为什么存在 (DESIGN-SEC-03996)
+  - line 13: 3. 负责什么 (DESIGN-SEC-03997)
+  - line 17: 4. 不负责什么 (DESIGN-SEC-03998)
+  - line 21: 5. 输入 (DESIGN-SEC-03999)
+  - line 26: 6. 输出 (DESIGN-SEC-04000)
+  - line 30: 7. authoritative state / refs (DESIGN-SEC-04001)
+  - plus 19 additional section task(s) in JSON
+- `08_实施规格/04_SLICE_CARDS/SLICE-LIT-001-source-route-and-quality-gate.md` (DESIGN-DOC-0196, indexed_present): SLICE-LIT-001 source route and quality gate
+  - line 3: 设计 (DESIGN-SEC-04075)
+  - line 5: 1. 是什么 (DESIGN-SEC-04076)
+  - line 9: 2. 为什么存在 (DESIGN-SEC-04077)
+  - line 13: 3. 负责什么 (DESIGN-SEC-04078)
+  - line 18: 4. 不负责什么 (DESIGN-SEC-04079)
+  - line 22: 5. 输入 (DESIGN-SEC-04080)
+  - line 27: 6. 输出 (DESIGN-SEC-04081)
+  - line 32: 7. authoritative state / refs (DESIGN-SEC-04082)
+  - plus 19 additional section task(s) in JSON
+- `08_实施规格/04_SLICE_CARDS/SLICE-OPS-001-repair-admission-and-reentry.md` (DESIGN-DOC-0199, indexed_present): SLICE-OPS-001 repair admission and reentry
+  - line 3: 设计 (DESIGN-SEC-04156)
+  - line 5: 1. 是什么 (DESIGN-SEC-04157)
+  - line 9: 2. 为什么存在 (DESIGN-SEC-04158)
+  - line 13: 3. 负责什么 (DESIGN-SEC-04159)
+  - line 18: 4. 不负责什么 (DESIGN-SEC-04160)
+  - line 22: 5. 输入 (DESIGN-SEC-04161)
+  - line 27: 6. 输出 (DESIGN-SEC-04162)
+  - line 31: 7. authoritative state / refs (DESIGN-SEC-04163)
+  - plus 19 additional section task(s) in JSON
+- `08_实施规格/09_CODEX_SLICE_PROMPTS/PROMPT-SLICE-CAMPAIGN-001.md` (DESIGN-DOC-0206, indexed_present): PROMPT-SLICE-CAMPAIGN-001 — SLICE-CAMPAIGN-001 mission service
+  - line 5: 设计 (DESIGN-SEC-04249)
+  - line 7: 1. 是什么 (DESIGN-SEC-04250)
+  - line 11: 2. 为什么存在 (DESIGN-SEC-04251)
+  - line 16: 3. 负责什么 (DESIGN-SEC-04252)
+  - line 21: 4. 不负责什么 (DESIGN-SEC-04253)
+  - line 26: 执行清单 (DESIGN-SEC-04254)
+  - line 32: 可复制提示词 (DESIGN-SEC-04255)
+  - line 166: 验收记录 (DESIGN-SEC-04256)
+- `08_实施规格/09_CODEX_SLICE_PROMPTS/PROMPT-SLICE-CORE-003.md` (DESIGN-DOC-0209, indexed_present): PROMPT-SLICE-CORE-003 — SLICE-CORE-003 artifact provenance receipt
+  - line 5: 设计 (DESIGN-SEC-04273)
+  - line 7: 1. 是什么 (DESIGN-SEC-04274)
+  - line 11: 2. 为什么存在 (DESIGN-SEC-04275)
+  - line 16: 3. 负责什么 (DESIGN-SEC-04276)
+  - line 21: 4. 不负责什么 (DESIGN-SEC-04277)
+  - line 26: 执行清单 (DESIGN-SEC-04278)
+  - line 32: 可复制提示词 (DESIGN-SEC-04279)
+  - line 161: 验收记录 (DESIGN-SEC-04280)
+- `08_实施规格/09_CODEX_SLICE_PROMPTS/PROMPT-SLICE-LIT-001.md` (DESIGN-DOC-0212, indexed_present): PROMPT-SLICE-LIT-001 — SLICE-LIT-001 source route and quality gate
+  - line 5: 设计 (DESIGN-SEC-04297)
+  - line 7: 1. 是什么 (DESIGN-SEC-04298)
+  - line 11: 2. 为什么存在 (DESIGN-SEC-04299)
+  - line 16: 3. 负责什么 (DESIGN-SEC-04300)
+  - line 21: 4. 不负责什么 (DESIGN-SEC-04301)
+  - line 26: 执行清单 (DESIGN-SEC-04302)
+  - line 32: 可复制提示词 (DESIGN-SEC-04303)
+  - line 161: 验收记录 (DESIGN-SEC-04304)
+- `08_实施规格/09_CODEX_SLICE_PROMPTS/PROMPT-SLICE-OPS-001.md` (DESIGN-DOC-0215, indexed_present): PROMPT-SLICE-OPS-001 — SLICE-OPS-001 repair admission and reentry
+  - line 5: 设计 (DESIGN-SEC-04321)
+  - line 7: 1. 是什么 (DESIGN-SEC-04322)
+  - line 11: 2. 为什么存在 (DESIGN-SEC-04323)
+  - line 16: 3. 负责什么 (DESIGN-SEC-04324)
+  - line 21: 4. 不负责什么 (DESIGN-SEC-04325)
+  - line 26: 执行清单 (DESIGN-SEC-04326)
+  - line 32: 可复制提示词 (DESIGN-SEC-04327)
+  - line 168: 验收记录 (DESIGN-SEC-04328)
+
+Validation commands:
+- `uv run pytest packages/chem_compute_core/tests/test_artifact_provenance_receipt.py -q`
+- `uv run pytest packages/chem_compute_campaign/tests/test_mission_service.py -q`
+- `uv run pytest packages/chem_compute_lit/tests/test_source_route.py -q`
+- `uv run pytest packages/chem_compute_ops/tests/test_repair_admission.py -q`
+- `uv run pytest packages/chem_compute_core/tests/test_authoritative_state_models.py -q`
+- `uv run pytest packages/chem_compute_core/tests/test_authorization_ticket.py -q`
+
+Stop conditions:
+- `acceptance matrix entry missing`
+- `slice function signature missing`
+- `legacy anchor unresolved`
+- `OSS version/license verification required for dependency use`
+- `implementation attempts promotion or final success wording`
+- `public_contract_change_without_registry_update`
+- `scientific_default_change_without_method_profile`
+- `authorization_or_real_compute_without_compute_record`
+- `legacy_or_oss_reuse_without_decision_record`
+
+### PLAN-B003 - Knowledge evidence and claim basics
+
+- Status: `blocked_by_PLAN-B002`
+- Claim status: `blocked`
+- Depends on: `PLAN-B002`
+- Owner: `chem_compute_knowledge`
+- Goal: Bind local evidence and draft claims without releasing scientific claims.
+- Claim: `python tools/agent_task_queue.py claim --batch-id PLAN-B003 --write`
+- Complete: `python tools/agent_task_queue.py complete --batch-id PLAN-B003 --write`
+- Precision tasks: `TASK-007-know-001, TASK-003-core-003`
+
+Source reading anchors:
+- `06_治理与参考/19_知识库向量索引后端_SiliconFlow_Qwen3VL_2026-06-22.md` (DESIGN-DOC-0112, indexed_present): 知识库向量索引后端 SiliconFlow Qwen3VL 2026-06-22
+  - line 3: 设计 (DESIGN-SEC-02808)
+  - line 5: 1. 是什么 (DESIGN-SEC-02809)
+  - line 14: 2. 为什么存在 (DESIGN-SEC-02810)
+  - line 20: 3. 负责什么 (DESIGN-SEC-02811)
+  - line 27: 4. 不负责什么 (DESIGN-SEC-02812)
+  - line 34: 5. 输入 (DESIGN-SEC-02813)
+  - line 41: 6. 输出 (DESIGN-SEC-02814)
+  - line 47: 7. authoritative state / refs (DESIGN-SEC-02815)
+  - plus 17 additional section task(s) in JSON
+- `08_实施规格/04_SLICE_CARDS/SLICE-KNOW-001-evidence-and-claim-basics.md` (DESIGN-DOC-0195, indexed_present): SLICE-KNOW-001 evidence and claim basics
+  - line 3: 设计 (DESIGN-SEC-04048)
+  - line 5: 1. 是什么 (DESIGN-SEC-04049)
+  - line 9: 2. 为什么存在 (DESIGN-SEC-04050)
+  - line 13: 3. 负责什么 (DESIGN-SEC-04051)
+  - line 18: 4. 不负责什么 (DESIGN-SEC-04052)
+  - line 22: 5. 输入 (DESIGN-SEC-04053)
+  - line 27: 6. 输出 (DESIGN-SEC-04054)
+  - line 31: 7. authoritative state / refs (DESIGN-SEC-04055)
+  - plus 19 additional section task(s) in JSON
+- `08_实施规格/09_CODEX_SLICE_PROMPTS/PROMPT-SLICE-KNOW-001.md` (DESIGN-DOC-0211, indexed_present): PROMPT-SLICE-KNOW-001 — SLICE-KNOW-001 evidence and claim basics
+  - line 5: 设计 (DESIGN-SEC-04289)
+  - line 7: 1. 是什么 (DESIGN-SEC-04290)
+  - line 11: 2. 为什么存在 (DESIGN-SEC-04291)
+  - line 16: 3. 负责什么 (DESIGN-SEC-04292)
+  - line 21: 4. 不负责什么 (DESIGN-SEC-04293)
+  - line 26: 执行清单 (DESIGN-SEC-04294)
+  - line 32: 可复制提示词 (DESIGN-SEC-04295)
+  - line 160: 验收记录 (DESIGN-SEC-04296)
+
+Validation commands:
+- `uv run pytest packages/chem_compute_knowledge/tests/test_evidence_and_claim_basics.py -q`
+- `uv run pytest packages/chem_compute_core/tests/test_artifact_provenance_receipt.py -q`
+
+Stop conditions:
+- `acceptance matrix entry missing`
+- `slice function signature missing`
+- `legacy anchor unresolved`
+- `OSS version/license verification required for dependency use`
+- `implementation attempts promotion or final success wording`
+- `public_contract_change_without_registry_update`
+- `scientific_default_change_without_method_profile`
+- `authorization_or_real_compute_without_compute_record`
+- `legacy_or_oss_reuse_without_decision_record`
+
+### PLAN-B004 - Research decision chain and taskgraph gate
+
+- Status: `blocked_by_PLAN-B002`
+- Claim status: `blocked`
+- Depends on: `PLAN-B002, PLAN-B003`
+- Owner: `chem_compute_campaign`
+- Goal: Create the required ResearchDecisionPackage path before domain final input or real execution.
+- Claim: `python tools/agent_task_queue.py claim --batch-id PLAN-B004 --write`
+- Complete: `python tools/agent_task_queue.py complete --batch-id PLAN-B004 --write`
+- Precision tasks: `TASK-C2-001-research-question, TASK-C2-002-research-context, TASK-C2-003-candidate-workflows, TASK-C2-004-workflow-scoring, TASK-C2-005-method-modeling-parameter, TASK-C2-006-decision-to-taskgraph`
+
+Source reading anchors:
+- `01_总系统/07_科研决策核心对象字段字典.md` (DESIGN-DOC-0015, indexed_present): 科研决策核心对象字段字典
+  - line 3: 设计 (DESIGN-SEC-00370)
+  - line 5: 1. 是什么 (DESIGN-SEC-00371)
+  - line 9: 2. 为什么存在 (DESIGN-SEC-00372)
+  - line 13: 3. 核心对象 (DESIGN-SEC-00373)
+  - line 127: 4. 禁止项 (DESIGN-SEC-00374)
+  - line 135: 执行清单 (DESIGN-SEC-00375)
+  - line 142: 验收记录 (DESIGN-SEC-00376)
+- `02_控制与编排/10_科研调研_方案生成_方法参数决策层.md` (DESIGN-DOC-0025, indexed_present): 科研调研 方案生成 方法参数决策层
+  - line 3: 设计 (DESIGN-SEC-00625)
+  - line 5: 1. 是什么 (DESIGN-SEC-00626)
+  - line 15: 2. 为什么存在 (DESIGN-SEC-00627)
+  - line 22: 3. 负责什么 (DESIGN-SEC-00628)
+  - line 35: 4. 不负责什么 (DESIGN-SEC-00629)
+  - line 43: 5. 输入 (DESIGN-SEC-00630)
+  - line 55: 6. 输出 (DESIGN-SEC-00631)
+  - line 69: 7. 正式状态 (DESIGN-SEC-00632)
+  - plus 12 additional section task(s) in JSON
+- `02_控制与编排/11_候选科研路线生成_评分_选择规则.md` (DESIGN-DOC-0026, indexed_present): 候选科研路线生成 评分 选择规则
+  - line 3: 设计 (DESIGN-SEC-00645)
+  - line 5: 1. 是什么 (DESIGN-SEC-00646)
+  - line 9: 2. 为什么存在 (DESIGN-SEC-00647)
+  - line 13: 3. 负责什么 (DESIGN-SEC-00648)
+  - line 21: 4. 不负责什么 (DESIGN-SEC-00649)
+  - line 27: 5. 输入 (DESIGN-SEC-00650)
+  - line 37: 6. 输出 (DESIGN-SEC-00651)
+  - line 45: 7. 候选路线类型 (DESIGN-SEC-00652)
+  - plus 7 additional section task(s) in JSON
+- `04_共性子程序/11_任务驱动调研检索完整任务链.md` (DESIGN-DOC-0053, indexed_present): 任务驱动调研检索完整任务链
+  - line 3: 设计 (DESIGN-SEC-01337)
+  - line 5: 1. 是什么 (DESIGN-SEC-01338)
+  - line 9: 2. 为什么存在 (DESIGN-SEC-01339)
+  - line 13: 3. 负责什么 (DESIGN-SEC-01340)
+  - line 25: 4. 不负责什么 (DESIGN-SEC-01341)
+  - line 32: 5. 输入 (DESIGN-SEC-01342)
+  - line 41: 6. 输出 (DESIGN-SEC-01343)
+  - line 51: 7. 调研链步骤 (DESIGN-SEC-01344)
+  - plus 6 additional section task(s) in JSON
+- `07_附录/04_跨程序组合任务模板.md` (DESIGN-DOC-0116, indexed_present): 跨程序组合任务模板
+  - line 3: 设计 (DESIGN-SEC-02899)
+  - line 5: 1. VASP + Gaussian (DESIGN-SEC-02900)
+  - line 10: 2. VASP + MD (DESIGN-SEC-02901)
+  - line 15: 3. Gaussian + MD (DESIGN-SEC-02902)
+  - line 20: 4. ML + 任意计算 (DESIGN-SEC-02903)
+  - line 25: 补充：是什么 (DESIGN-SEC-02904)
+  - line 29: 补充：为什么存在 (DESIGN-SEC-02905)
+  - line 33: 补充：负责什么 (DESIGN-SEC-02906)
+  - plus 16 additional section task(s) in JSON
+
+Validation commands:
+- `uv run pytest packages/chem_compute_campaign/tests/test_research_decision.py -q`
+- `python tools/agent_task_queue.py build --write`
+- `python tools/verify_repo_contracts.py`
+
+Stop conditions:
+- `public_contract_change_without_registry_update`
+- `scientific_default_change_without_method_profile`
+- `authorization_or_real_compute_without_compute_record`
+- `legacy_or_oss_reuse_without_decision_record`
+
+### PLAN-B005 - Execution, gates, state machine, and package contracts
+
+- Status: `blocked_by_PLAN-B001`
+- Claim status: `blocked`
+- Depends on: `PLAN-B001, PLAN-B002`
+- Owner: `chem_compute_core,chem_compute_ops,chem_compute_cli`
+- Goal: Implement shared lifecycle, gates, side-effect controls, package fields, projections, and execution data contracts before deeper domain work.
+- Claim: `python tools/agent_task_queue.py claim --batch-id PLAN-B005 --write`
+- Complete: `python tools/agent_task_queue.py complete --batch-id PLAN-B005 --write`
+- Precision tasks: `none`
+
+Source reading anchors:
+- `02_控制与编排/01_常驻大脑层.md` (DESIGN-DOC-0016, indexed_present): 常驻大脑层
+  - line 3: 设计 (DESIGN-SEC-00377)
+  - line 5: 1. 是什么 (DESIGN-SEC-00378)
+  - line 9: 2. 为什么存在 (DESIGN-SEC-00379)
+  - line 15: 3. 负责什么 (DESIGN-SEC-00380)
+  - line 30: 4. 不负责什么 (DESIGN-SEC-00381)
+  - line 37: 5. 输入 (DESIGN-SEC-00382)
+  - line 45: 6. 输出 (DESIGN-SEC-00383)
+  - line 62: 7. 正式状态 (DESIGN-SEC-00384)
+  - plus 19 additional section task(s) in JSON
+- `02_控制与编排/02_任务中枢层.md` (DESIGN-DOC-0017, indexed_present): 任务中枢层
+  - line 3: 设计 (DESIGN-SEC-00404)
+  - line 5: 1. 是什么 (DESIGN-SEC-00405)
+  - line 9: 2. 为什么存在 (DESIGN-SEC-00406)
+  - line 14: 3. 负责什么 (DESIGN-SEC-00407)
+  - line 21: 4. 不负责什么 (DESIGN-SEC-00408)
+  - line 29: 5. 输入 (DESIGN-SEC-00409)
+  - line 42: 6. 输出 (DESIGN-SEC-00410)
+  - line 51: 7. 正式状态 (DESIGN-SEC-00411)
+  - plus 19 additional section task(s) in JSON
+- `02_控制与编排/03_能力注册层.md` (DESIGN-DOC-0018, indexed_present): 能力注册层
+  - line 3: 设计 (DESIGN-SEC-00431)
+  - line 5: 1. 是什么 (DESIGN-SEC-00432)
+  - line 9: 2. 为什么存在 (DESIGN-SEC-00433)
+  - line 14: 3. 负责什么 (DESIGN-SEC-00434)
+  - line 20: 4. 不负责什么 (DESIGN-SEC-00435)
+  - line 26: 5. 输入 (DESIGN-SEC-00436)
+  - line 34: 6. 输出 (DESIGN-SEC-00437)
+  - line 41: 7. 正式状态族 (DESIGN-SEC-00438)
+  - plus 18 additional section task(s) in JSON
+- `02_控制与编排/04_状态体系与状态解释体系.md` (DESIGN-DOC-0019, indexed_present): 状态体系与状态解释体系
+  - line 3: 设计 (DESIGN-SEC-00457)
+  - line 5: 1. 是什么 (DESIGN-SEC-00458)
+  - line 9: 2. 为什么存在 (DESIGN-SEC-00459)
+  - line 14: 3. 正式状态族 (DESIGN-SEC-00460)
+  - line 37: 4. 状态解释对象必须包含 (DESIGN-SEC-00461)
+  - line 51: 5. 负责什么 (DESIGN-SEC-00462)
+  - line 57: 6. 不负责什么 (DESIGN-SEC-00463)
+  - line 63: 7. 失败面 (DESIGN-SEC-00464)
+  - plus 19 additional section task(s) in JSON
+- `02_控制与编排/05_失败_恢复_重排_降级.md` (DESIGN-DOC-0020, indexed_present): 失败、恢复、重排、降级
+  - line 3: 设计 (DESIGN-SEC-00484)
+  - line 5: 1. 是什么 (DESIGN-SEC-00485)
+  - line 9: 2. 为什么存在 (DESIGN-SEC-00486)
+  - line 14: 3. 负责什么 (DESIGN-SEC-00487)
+  - line 22: 4. 不负责什么 (DESIGN-SEC-00488)
+  - line 27: 5. 失败族 (DESIGN-SEC-00489)
+  - line 41: 6. 恢复族 (DESIGN-SEC-00490)
+  - line 52: 7. 正式状态 (DESIGN-SEC-00491)
+  - plus 19 additional section task(s) in JSON
+- `02_控制与编排/06_修复与优化中心.md` (DESIGN-DOC-0021, indexed_present): 修复与优化中心
+  - line 3: 设计 (DESIGN-SEC-00511)
+  - line 5: 1. 是什么 (DESIGN-SEC-00512)
+  - line 9: 2. 为什么存在 (DESIGN-SEC-00513)
+  - line 14: 3. 负责什么 (DESIGN-SEC-00514)
+  - line 22: 4. 不负责什么 (DESIGN-SEC-00515)
+  - line 28: 5. 输入 (DESIGN-SEC-00516)
+  - line 36: 6. 输出 (DESIGN-SEC-00517)
+  - line 45: 7. 正式状态 (DESIGN-SEC-00518)
+  - plus 19 additional section task(s) in JSON
+- `02_控制与编排/07_正式状态机与状态转移规则.md` (DESIGN-DOC-0022, indexed_present): 正式状态机与状态转移规则
+  - line 3: 设计 (DESIGN-SEC-00538)
+  - line 5: 1. 是什么 (DESIGN-SEC-00539)
+  - line 9: 2. 总原则 (DESIGN-SEC-00540)
+  - line 16: 3. MissionState 状态机 (DESIGN-SEC-00541)
+  - line 42: 4. TaskGraphState 状态机 (DESIGN-SEC-00542)
+  - line 60: 5. NodeExecutionState 状态机 (DESIGN-SEC-00543)
+  - line 83: 6. CapabilityState 与 PromotionState (DESIGN-SEC-00544)
+  - line 100: 7. ApprovalState (DESIGN-SEC-00545)
+  - plus 24 additional section task(s) in JSON
+- `02_控制与编排/08_修复支线准入_沙箱_验证_回主线.md` (DESIGN-DOC-0023, indexed_present): 修复支线准入、沙箱、验证、回主线
+  - line 3: 设计 (DESIGN-SEC-00570)
+  - line 5: 1. 是什么 (DESIGN-SEC-00571)
+  - line 9: 2. RepairAdmission 输入 (DESIGN-SEC-00572)
+  - line 17: 3. RepairAdmission 最小字段 (DESIGN-SEC-00573)
+  - line 32: 4. 修复执行链 (DESIGN-SEC-00574)
+  - line 49: 5. reproduce 阶段要求 (DESIGN-SEC-00575)
+  - line 59: 6. patch 阶段要求 (DESIGN-SEC-00576)
+  - line 68: 7. 验证分层 (DESIGN-SEC-00577)
+  - plus 22 additional section task(s) in JSON
+- `02_控制与编排/09_capability_slice编排顺序总表.md` (DESIGN-DOC-0024, indexed_present): capability slice 编排顺序总表
+  - line 3: 设计 (DESIGN-SEC-00600)
+  - line 5: 1. 是什么 (DESIGN-SEC-00601)
+  - line 9: 2. 全局切片优先级 (DESIGN-SEC-00602)
+  - line 20: 3. 单领域切片顺序模板 (DESIGN-SEC-00603)
+  - line 38: 4. 明确不要先做 (DESIGN-SEC-00604)
+  - line 45: 5. 何时允许插队 (DESIGN-SEC-00605)
+  - line 51: 补充：为什么存在 (DESIGN-SEC-00606)
+  - line 55: 补充：负责什么 (DESIGN-SEC-00607)
+  - plus 17 additional section task(s) in JSON
+- `03_执行与数据/03_审批_门禁_权限_人工接管.md` (DESIGN-DOC-0029, indexed_present): 审批、门禁、权限、人工接管
+  - line 3: 设计 (DESIGN-SEC-00714)
+  - line 5: 1. 是什么 (DESIGN-SEC-00715)
+  - line 9: 2. 为什么存在 (DESIGN-SEC-00716)
+  - line 14: 3. 动作等级 (DESIGN-SEC-00717)
+  - line 24: 4. 负责什么 (DESIGN-SEC-00718)
+  - line 32: 5. 不负责什么 (DESIGN-SEC-00719)
+  - line 37: 6. 输入 (DESIGN-SEC-00720)
+  - line 45: 7. 输出 (DESIGN-SEC-00721)
+  - plus 20 additional section task(s) in JSON
+- `03_执行与数据/06_授权票据_审批记录_副作用字段规范.md` (DESIGN-DOC-0032, indexed_present): 授权票据、审批记录、副作用字段规范
+  - line 3: 设计 (DESIGN-SEC-00795)
+  - line 5: 1. SideEffectClass 基础枚举 (DESIGN-SEC-00796)
+  - line 17: 2. ApprovalRequest 最小字段 (DESIGN-SEC-00797)
+  - line 31: 3. ApprovalDecision 最小字段 (DESIGN-SEC-00798)
+  - line 44: 4. AuthorizationTicket 最小字段 (DESIGN-SEC-00799)
+  - line 58: 5. ResourceEnvelope 最小字段 (DESIGN-SEC-00800)
+  - line 72: 6. 副作用记录最小字段 (DESIGN-SEC-00801)
+  - line 88: 7. 字段级禁止项 (DESIGN-SEC-00802)
+  - plus 20 additional section task(s) in JSON
+- `03_执行与数据/07_执行包_收集包_证据包_报告包字段规范.md` (DESIGN-DOC-0033, indexed_present): 执行包、收集包、证据包、报告包字段规范
+  - line 3: 设计 (DESIGN-SEC-00823)
+  - line 5: 1. ExecutionPackage 最小字段 (DESIGN-SEC-00824)
+  - line 23: 2. CollectionPackage 最小字段 (DESIGN-SEC-00825)
+  - line 36: 3. EvidencePackage 最小字段 (DESIGN-SEC-00826)
+  - line 51: 4. ReportPackage 最小字段 (DESIGN-SEC-00827)
+  - line 65: 5. 包级禁止项 (DESIGN-SEC-00828)
+  - line 71: 6. Owner 映射 (DESIGN-SEC-00829)
+  - line 78: 补充：是什么 (DESIGN-SEC-00830)
+  - plus 19 additional section task(s) in JSON
+- `03_执行与数据/12_handoff包_review包_negative_result包字段规范.md` (DESIGN-DOC-0038, indexed_present): handoff包、review包、negative-result包字段规范
+  - line 3: 设计 (DESIGN-SEC-00959)
+  - line 5: 1. 是什么 (DESIGN-SEC-00960)
+  - line 9: 2. HandoffPackage (DESIGN-SEC-00961)
+  - line 29: 3. ReviewPackage (DESIGN-SEC-00962)
+  - line 48: 4. NegativeResultPackage (DESIGN-SEC-00963)
+  - line 67: 5. 禁止项 (DESIGN-SEC-00964)
+  - line 73: 6. Owner 映射 (DESIGN-SEC-00965)
+  - line 80: 补充：为什么存在 (DESIGN-SEC-00966)
+  - plus 19 additional section task(s) in JSON
+- `07_附录/01_状态族总表.md` (DESIGN-DOC-0113, indexed_present): 状态族总表
+  - line 3: 设计 (DESIGN-SEC-02833)
+  - line 5: 1. 是什么 (DESIGN-SEC-02834)
+  - line 9: 2. 为什么存在 (DESIGN-SEC-02835)
+  - line 14: 3. 负责什么 (DESIGN-SEC-02836)
+  - line 19: 4. 不负责什么 (DESIGN-SEC-02837)
+  - line 24: 5. 输入 (DESIGN-SEC-02838)
+  - line 28: 6. 输出 (DESIGN-SEC-02839)
+  - line 32: 7. authoritative state / refs (DESIGN-SEC-02840)
+  - plus 14 additional section task(s) in JSON
+- `07_附录/02_高风险动作族总表.md` (DESIGN-DOC-0114, indexed_present): 高风险动作族总表
+  - line 3: 设计 (DESIGN-SEC-02855)
+  - line 5: 1. 是什么 (DESIGN-SEC-02856)
+  - line 9: 2. 为什么存在 (DESIGN-SEC-02857)
+  - line 14: 3. 负责什么 (DESIGN-SEC-02858)
+  - line 19: 4. 不负责什么 (DESIGN-SEC-02859)
+  - line 24: 5. 输入 (DESIGN-SEC-02860)
+  - line 30: 6. 输出 (DESIGN-SEC-02861)
+  - line 35: 7. authoritative state / refs (DESIGN-SEC-02862)
+  - plus 14 additional section task(s) in JSON
+- `07_附录/03_证据等级_结果等级_发布资格矩阵.md` (DESIGN-DOC-0115, indexed_present): 证据等级、结果等级、发布资格矩阵
+  - line 3: 设计 (DESIGN-SEC-02877)
+  - line 5: 1. 是什么 (DESIGN-SEC-02878)
+  - line 9: 2. 为什么存在 (DESIGN-SEC-02879)
+  - line 14: 3. 负责什么 (DESIGN-SEC-02880)
+  - line 19: 4. 不负责什么 (DESIGN-SEC-02881)
+  - line 23: 5. 输入 (DESIGN-SEC-02882)
+  - line 29: 6. 输出 (DESIGN-SEC-02883)
+  - line 34: 7. authoritative state / refs (DESIGN-SEC-02884)
+  - plus 14 additional section task(s) in JSON
+- `07_附录/05_实施前必查清单.md` (DESIGN-DOC-0117, indexed_present): 实施前必查清单
+  - line 3: 设计 (DESIGN-SEC-02923)
+  - line 5: 1. 是什么 (DESIGN-SEC-02924)
+  - line 9: 2. 为什么存在 (DESIGN-SEC-02925)
+  - line 13: 3. 负责什么 (DESIGN-SEC-02926)
+  - line 18: 4. 不负责什么 (DESIGN-SEC-02927)
+  - line 22: 5. 输入 (DESIGN-SEC-02928)
+  - line 28: 6. 输出 (DESIGN-SEC-02929)
+  - line 32: 7. authoritative state / refs (DESIGN-SEC-02930)
+  - plus 14 additional section task(s) in JSON
+- `07_附录/06_状态转移矩阵.md` (DESIGN-DOC-0118, indexed_present): 状态转移矩阵
+  - line 3: 设计 (DESIGN-SEC-02945)
+  - line 5: 1. 是什么 (DESIGN-SEC-02946)
+  - line 9: 2. 为什么存在 (DESIGN-SEC-02947)
+  - line 13: 3. 负责什么 (DESIGN-SEC-02948)
+  - line 17: 4. 不负责什么 (DESIGN-SEC-02949)
+  - line 21: 5. 输入 (DESIGN-SEC-02950)
+  - line 25: 6. 输出 (DESIGN-SEC-02951)
+  - line 29: 7. authoritative state / refs (DESIGN-SEC-02952)
+  - plus 14 additional section task(s) in JSON
+- `07_附录/07_失败分类与恢复动作总表.md` (DESIGN-DOC-0119, indexed_present): 失败分类与恢复动作总表
+  - line 3: 设计 (DESIGN-SEC-02967)
+  - line 5: 1. 是什么 (DESIGN-SEC-02968)
+  - line 9: 2. 为什么存在 (DESIGN-SEC-02969)
+  - line 13: 3. 负责什么 (DESIGN-SEC-02970)
+  - line 18: 4. 不负责什么 (DESIGN-SEC-02971)
+  - line 22: 5. 输入 (DESIGN-SEC-02972)
+  - line 27: 6. 输出 (DESIGN-SEC-02973)
+  - line 32: 7. authoritative state / refs (DESIGN-SEC-02974)
+  - plus 14 additional section task(s) in JSON
+- `07_附录/08_授权与副作用票据模板.md` (DESIGN-DOC-0120, indexed_present): 授权与副作用票据模板
+  - line 3: 设计 (DESIGN-SEC-02989)
+  - line 5: ApprovalRequest 模板 (DESIGN-SEC-02990)
+  - line 20: AuthorizationTicket 模板 (DESIGN-SEC-02991)
+  - line 43: 补充：是什么 (DESIGN-SEC-02992)
+  - line 47: 补充：为什么存在 (DESIGN-SEC-02993)
+  - line 51: 补充：负责什么 (DESIGN-SEC-02994)
+  - line 56: 补充：不负责什么 (DESIGN-SEC-02995)
+  - line 61: 补充：输入 (DESIGN-SEC-02996)
+  - plus 16 additional section task(s) in JSON
+- plus 8 additional source document(s) in JSON
+
+Validation commands:
+- `python tools/agent_task_queue.py build --write`
+- `python tools/verify_repo_contracts.py`
+
+Stop conditions:
+- `public_contract_change_without_registry_update`
+- `scientific_default_change_without_method_profile`
+- `authorization_or_real_compute_without_compute_record`
+- `legacy_or_oss_reuse_without_decision_record`
+
+### PLAN-B006 - Common literature, structure, conversion, and reference-state capabilities
+
+- Status: `blocked_by_PLAN-B004`
+- Claim status: `blocked`
+- Depends on: `PLAN-B004, PLAN-B005`
+- Owner: `chem_compute_lit,chem_compute_knowledge,chem_compute_core`
+- Goal: Implement common cross-engine capabilities that domain engines depend on.
+- Claim: `python tools/agent_task_queue.py claim --batch-id PLAN-B006 --write`
+- Complete: `python tools/agent_task_queue.py complete --batch-id PLAN-B006 --write`
+- Precision tasks: `none`
+
+Source reading anchors:
+- `04_共性子程序/01_文献_外部源_知识子程序.md` (DESIGN-DOC-0043, indexed_present): 文献、外部源、知识子程序
+  - line 3: 设计 (DESIGN-SEC-01082)
+  - line 5: 1. 是什么 (DESIGN-SEC-01083)
+  - line 9: 2. 为什么存在 (DESIGN-SEC-01084)
+  - line 14: 3. 负责什么 (DESIGN-SEC-01085)
+  - line 24: 4. 不负责什么 (DESIGN-SEC-01086)
+  - line 30: 5. 输入 (DESIGN-SEC-01087)
+  - line 37: 6. 输出 (DESIGN-SEC-01088)
+  - line 46: 7. 状态 (DESIGN-SEC-01089)
+  - plus 19 additional section task(s) in JSON
+- `04_共性子程序/02_结构准备与结构转换子程序.md` (DESIGN-DOC-0044, indexed_present): 结构准备与结构转换子程序
+  - line 3: 设计 (DESIGN-SEC-01109)
+  - line 5: 1. 是什么 (DESIGN-SEC-01110)
+  - line 9: 2. 为什么存在 (DESIGN-SEC-01111)
+  - line 14: 3. 负责什么 (DESIGN-SEC-01112)
+  - line 23: 4. 不负责什么 (DESIGN-SEC-01113)
+  - line 28: 5. 输入 (DESIGN-SEC-01114)
+  - line 33: 6. 输出 (DESIGN-SEC-01115)
+  - line 41: 7. 状态 (DESIGN-SEC-01116)
+  - plus 19 additional section task(s) in JSON
+- `04_共性子程序/03_跨程序组合与参考态校准.md` (DESIGN-DOC-0045, indexed_present): 跨程序组合与参考态校准
+  - line 3: 设计 (DESIGN-SEC-01136)
+  - line 5: 1. 是什么 (DESIGN-SEC-01137)
+  - line 9: 2. 为什么存在 (DESIGN-SEC-01138)
+  - line 13: 3. 负责什么 (DESIGN-SEC-01139)
+  - line 21: 4. 不负责什么 (DESIGN-SEC-01140)
+  - line 26: 5. 输入 (DESIGN-SEC-01141)
+  - line 32: 6. 输出 (DESIGN-SEC-01142)
+  - line 38: 7. 状态 (DESIGN-SEC-01143)
+  - plus 17 additional section task(s) in JSON
+- `04_共性子程序/04_旧项目功能到新系统Owner映射表.md` (DESIGN-DOC-0046, indexed_present): 旧项目功能到新系统 Owner 映射表
+  - line 3: 设计 (DESIGN-SEC-01161)
+  - line 5: 1. 映射总表 (DESIGN-SEC-01162)
+  - line 20: 2. 明确禁止原样搬运 (DESIGN-SEC-01163)
+  - line 27: 3. 迁移判定规则 (DESIGN-SEC-01164)
+  - line 36: 补充：是什么 (DESIGN-SEC-01165)
+  - line 40: 补充：为什么存在 (DESIGN-SEC-01166)
+  - line 44: 补充：负责什么 (DESIGN-SEC-01167)
+  - line 49: 补充：不负责什么 (DESIGN-SEC-01168)
+  - plus 17 additional section task(s) in JSON
+- `04_共性子程序/05_来源包_知识包_资格边界字段规范.md` (DESIGN-DOC-0047, indexed_present): 来源包、知识包、资格边界字段规范
+  - line 3: 设计 (DESIGN-SEC-01186)
+  - line 5: 1. SourceRoutePackage (DESIGN-SEC-01187)
+  - line 17: 2. KnowledgeBindingPackage (DESIGN-SEC-01188)
+  - line 29: 3. 资格边界字段 (DESIGN-SEC-01189)
+  - line 40: 4. 禁止项 (DESIGN-SEC-01190)
+  - line 46: 补充：是什么 (DESIGN-SEC-01191)
+  - line 50: 补充：为什么存在 (DESIGN-SEC-01192)
+  - line 54: 补充：负责什么 (DESIGN-SEC-01193)
+  - plus 18 additional section task(s) in JSON
+- `04_共性子程序/06_结构对象_转换回执_拓扑审查字段规范.md` (DESIGN-DOC-0048, indexed_present): 结构对象、转换回执、拓扑审查字段规范
+  - line 3: 设计 (DESIGN-SEC-01212)
+  - line 5: 1. CanonicalStructure / CanonicalMolecule 最小字段 (DESIGN-SEC-01213)
+  - line 19: 2. ConversionReceipt 最小字段 (DESIGN-SEC-01214)
+  - line 31: 3. TopologyReviewPacket 最小字段 (DESIGN-SEC-01215)
+  - line 43: 4. 禁止项 (DESIGN-SEC-01216)
+  - line 49: 补充：是什么 (DESIGN-SEC-01217)
+  - line 53: 补充：为什么存在 (DESIGN-SEC-01218)
+  - line 57: 补充：负责什么 (DESIGN-SEC-01219)
+  - plus 16 additional section task(s) in JSON
+- `04_共性子程序/07_ReferenceState_单位_条件_一致性字段规范.md` (DESIGN-DOC-0049, indexed_present): ReferenceState、单位、条件、一致性字段规范
+  - line 3: 设计 (DESIGN-SEC-01236)
+  - line 5: 1. 是什么 (DESIGN-SEC-01237)
+  - line 9: 2. ReferenceState 最小字段 (DESIGN-SEC-01238)
+  - line 22: 3. ConsistencyCheck 最小字段 (DESIGN-SEC-01239)
+  - line 33: 4. 禁止项 (DESIGN-SEC-01240)
+  - line 39: 补充：为什么存在 (DESIGN-SEC-01241)
+  - line 43: 补充：负责什么 (DESIGN-SEC-01242)
+  - line 48: 补充：不负责什么 (DESIGN-SEC-01243)
+  - plus 17 additional section task(s) in JSON
+- `04_共性子程序/08_文献_外部源_知识完整任务链.md` (DESIGN-DOC-0050, indexed_present): 文献、外部源、知识完整任务链
+  - line 3: 设计 (DESIGN-SEC-01261)
+  - line 5: 1. 完整任务链 (DESIGN-SEC-01262)
+  - line 24: 2. 节点级表 (DESIGN-SEC-01263)
+  - line 39: 3. 失败分类 (DESIGN-SEC-01264)
+  - line 49: 4. 恢复动作 (DESIGN-SEC-01265)
+  - line 58: 5. 结果资格边界 (DESIGN-SEC-01266)
+  - line 64: 6. Owner 映射 (DESIGN-SEC-01267)
+  - line 71: 补充：是什么 (DESIGN-SEC-01268)
+  - plus 18 additional section task(s) in JSON
+- `04_共性子程序/09_结构准备_结构转换完整任务链.md` (DESIGN-DOC-0051, indexed_present): 结构准备、结构转换完整任务链
+  - line 3: 设计 (DESIGN-SEC-01287)
+  - line 5: 1. 完整任务链 (DESIGN-SEC-01288)
+  - line 19: 2. 节点级表 (DESIGN-SEC-01289)
+  - line 31: 3. 失败分类 (DESIGN-SEC-01290)
+  - line 40: 4. 恢复动作 (DESIGN-SEC-01291)
+  - line 49: 5. Owner 映射 (DESIGN-SEC-01292)
+  - line 57: 6. 结果资格边界 (DESIGN-SEC-01293)
+  - line 62: 补充：是什么 (DESIGN-SEC-01294)
+  - plus 18 additional section task(s) in JSON
+- `04_共性子程序/10_共性子程序capability_slice落地顺序.md` (DESIGN-DOC-0052, indexed_present): 共性子程序 capability slice 落地顺序
+  - line 3: 设计 (DESIGN-SEC-01313)
+  - line 5: 1. 是什么 (DESIGN-SEC-01314)
+  - line 9: 2. 推荐顺序 (DESIGN-SEC-01315)
+  - line 17: 3. 明确不要先做 (DESIGN-SEC-01316)
+  - line 24: 补充：为什么存在 (DESIGN-SEC-01317)
+  - line 28: 补充：负责什么 (DESIGN-SEC-01318)
+  - line 33: 补充：不负责什么 (DESIGN-SEC-01319)
+  - line 38: 补充：输入 (DESIGN-SEC-01320)
+  - plus 16 additional section task(s) in JSON
+
+Validation commands:
+- `python tools/agent_task_queue.py build --write`
+- `python tools/verify_repo_contracts.py`
+
+Stop conditions:
+- `public_contract_change_without_registry_update`
+- `scientific_default_change_without_method_profile`
+- `authorization_or_real_compute_without_compute_record`
+- `legacy_or_oss_reuse_without_decision_record`
+
+### PLAN-B007 - Domain preview intake for VASP, Gaussian, MD, and ML
+
+- Status: `blocked_by_PLAN-B004`
+- Claim status: `blocked`
+- Depends on: `PLAN-B004, PLAN-B005, PLAN-B006`
+- Owner: `chem_compute_vasp,chem_compute_gaussian,chem_compute_md,chem_compute_ml`
+- Goal: Expose local preview/intake capability for each domain without real compute.
+- Claim: `python tools/agent_task_queue.py claim --batch-id PLAN-B007 --write`
+- Complete: `python tools/agent_task_queue.py complete --batch-id PLAN-B007 --write`
+- Precision tasks: `TASK-011-ml-001, TASK-008-vasp-001, TASK-009-gaussian-001, TASK-010-md-001, TASK-012-vasp-002, TASK-004-campaign-001, TASK-005-lit-001, TASK-002-core-002`
+
+Source reading anchors:
+- `08_实施规格/04_SLICE_CARDS/SLICE-GAUSSIAN-001-route-preview.md` (DESIGN-DOC-0194, indexed_present): SLICE-GAUSSIAN-001 route preview
+  - line 3: 设计 (DESIGN-SEC-04021)
+  - line 5: 1. 是什么 (DESIGN-SEC-04022)
+  - line 9: 2. 为什么存在 (DESIGN-SEC-04023)
+  - line 13: 3. 负责什么 (DESIGN-SEC-04024)
+  - line 17: 4. 不负责什么 (DESIGN-SEC-04025)
+  - line 21: 5. 输入 (DESIGN-SEC-04026)
+  - line 27: 6. 输出 (DESIGN-SEC-04027)
+  - line 31: 7. authoritative state / refs (DESIGN-SEC-04028)
+  - plus 19 additional section task(s) in JSON
+- `08_实施规格/04_SLICE_CARDS/SLICE-MD-001-backend-preview.md` (DESIGN-DOC-0197, indexed_present): SLICE-MD-001 backend preview
+  - line 3: 设计 (DESIGN-SEC-04102)
+  - line 5: 1. 是什么 (DESIGN-SEC-04103)
+  - line 9: 2. 为什么存在 (DESIGN-SEC-04104)
+  - line 13: 3. 负责什么 (DESIGN-SEC-04105)
+  - line 17: 4. 不负责什么 (DESIGN-SEC-04106)
+  - line 21: 5. 输入 (DESIGN-SEC-04107)
+  - line 26: 6. 输出 (DESIGN-SEC-04108)
+  - line 30: 7. authoritative state / refs (DESIGN-SEC-04109)
+  - plus 19 additional section task(s) in JSON
+- `08_实施规格/04_SLICE_CARDS/SLICE-ML-001-dataset-freeze.md` (DESIGN-DOC-0198, indexed_present): SLICE-ML-001 dataset freeze
+  - line 3: 设计 (DESIGN-SEC-04129)
+  - line 5: 1. 是什么 (DESIGN-SEC-04130)
+  - line 9: 2. 为什么存在 (DESIGN-SEC-04131)
+  - line 13: 3. 负责什么 (DESIGN-SEC-04132)
+  - line 17: 4. 不负责什么 (DESIGN-SEC-04133)
+  - line 21: 5. 输入 (DESIGN-SEC-04134)
+  - line 26: 6. 输出 (DESIGN-SEC-04135)
+  - line 30: 7. authoritative state / refs (DESIGN-SEC-04136)
+  - plus 19 additional section task(s) in JSON
+- `08_实施规格/04_SLICE_CARDS/SLICE-VASP-001-task-family-intake.md` (DESIGN-DOC-0200, indexed_present): SLICE-VASP-001 task family intake
+  - line 3: 设计 (DESIGN-SEC-04183)
+  - line 5: 1. 是什么 (DESIGN-SEC-04184)
+  - line 9: 2. 为什么存在 (DESIGN-SEC-04185)
+  - line 13: 3. 负责什么 (DESIGN-SEC-04186)
+  - line 17: 4. 不负责什么 (DESIGN-SEC-04187)
+  - line 22: 5. 输入 (DESIGN-SEC-04188)
+  - line 26: 6. 输出 (DESIGN-SEC-04189)
+  - line 30: 7. authoritative state / refs (DESIGN-SEC-04190)
+  - plus 19 additional section task(s) in JSON
+- `08_实施规格/04_SLICE_CARDS/SLICE-VASP-002-input-preview-compile.md` (DESIGN-DOC-0201, indexed_present): SLICE-VASP-002 input preview compile
+  - line 3: 设计 (DESIGN-SEC-04210)
+  - line 5: 1. 是什么 (DESIGN-SEC-04211)
+  - line 9: 2. 为什么存在 (DESIGN-SEC-04212)
+  - line 13: 3. 负责什么 (DESIGN-SEC-04213)
+  - line 18: 4. 不负责什么 (DESIGN-SEC-04214)
+  - line 22: 5. 输入 (DESIGN-SEC-04215)
+  - line 28: 6. 输出 (DESIGN-SEC-04216)
+  - line 32: 7. authoritative state / refs (DESIGN-SEC-04217)
+  - plus 19 additional section task(s) in JSON
+- `08_实施规格/09_CODEX_SLICE_PROMPTS/PROMPT-SLICE-GAUSSIAN-001.md` (DESIGN-DOC-0210, indexed_present): PROMPT-SLICE-GAUSSIAN-001 — SLICE-GAUSSIAN-001 route preview
+  - line 5: 设计 (DESIGN-SEC-04281)
+  - line 7: 1. 是什么 (DESIGN-SEC-04282)
+  - line 11: 2. 为什么存在 (DESIGN-SEC-04283)
+  - line 16: 3. 负责什么 (DESIGN-SEC-04284)
+  - line 21: 4. 不负责什么 (DESIGN-SEC-04285)
+  - line 26: 执行清单 (DESIGN-SEC-04286)
+  - line 32: 可复制提示词 (DESIGN-SEC-04287)
+  - line 154: 验收记录 (DESIGN-SEC-04288)
+- `08_实施规格/09_CODEX_SLICE_PROMPTS/PROMPT-SLICE-MD-001.md` (DESIGN-DOC-0213, indexed_present): PROMPT-SLICE-MD-001 — SLICE-MD-001 backend preview
+  - line 5: 设计 (DESIGN-SEC-04305)
+  - line 7: 1. 是什么 (DESIGN-SEC-04306)
+  - line 11: 2. 为什么存在 (DESIGN-SEC-04307)
+  - line 16: 3. 负责什么 (DESIGN-SEC-04308)
+  - line 21: 4. 不负责什么 (DESIGN-SEC-04309)
+  - line 26: 执行清单 (DESIGN-SEC-04310)
+  - line 32: 可复制提示词 (DESIGN-SEC-04311)
+  - line 155: 验收记录 (DESIGN-SEC-04312)
+- `08_实施规格/09_CODEX_SLICE_PROMPTS/PROMPT-SLICE-ML-001.md` (DESIGN-DOC-0214, indexed_present): PROMPT-SLICE-ML-001 — SLICE-ML-001 dataset freeze
+  - line 5: 设计 (DESIGN-SEC-04313)
+  - line 7: 1. 是什么 (DESIGN-SEC-04314)
+  - line 11: 2. 为什么存在 (DESIGN-SEC-04315)
+  - line 16: 3. 负责什么 (DESIGN-SEC-04316)
+  - line 21: 4. 不负责什么 (DESIGN-SEC-04317)
+  - line 26: 执行清单 (DESIGN-SEC-04318)
+  - line 32: 可复制提示词 (DESIGN-SEC-04319)
+  - line 152: 验收记录 (DESIGN-SEC-04320)
+- `08_实施规格/09_CODEX_SLICE_PROMPTS/PROMPT-SLICE-VASP-001.md` (DESIGN-DOC-0216, indexed_present): PROMPT-SLICE-VASP-001 — SLICE-VASP-001 task family intake
+  - line 5: 设计 (DESIGN-SEC-04329)
+  - line 7: 1. 是什么 (DESIGN-SEC-04330)
+  - line 11: 2. 为什么存在 (DESIGN-SEC-04331)
+  - line 16: 3. 负责什么 (DESIGN-SEC-04332)
+  - line 21: 4. 不负责什么 (DESIGN-SEC-04333)
+  - line 26: 执行清单 (DESIGN-SEC-04334)
+  - line 32: 可复制提示词 (DESIGN-SEC-04335)
+  - line 153: 验收记录 (DESIGN-SEC-04336)
+- `08_实施规格/09_CODEX_SLICE_PROMPTS/PROMPT-SLICE-VASP-002.md` (DESIGN-DOC-0217, indexed_present): PROMPT-SLICE-VASP-002 — SLICE-VASP-002 input preview compile
+  - line 5: 设计 (DESIGN-SEC-04337)
+  - line 7: 1. 是什么 (DESIGN-SEC-04338)
+  - line 11: 2. 为什么存在 (DESIGN-SEC-04339)
+  - line 16: 3. 负责什么 (DESIGN-SEC-04340)
+  - line 21: 4. 不负责什么 (DESIGN-SEC-04341)
+  - line 26: 执行清单 (DESIGN-SEC-04342)
+  - line 32: 可复制提示词 (DESIGN-SEC-04343)
+  - line 153: 验收记录 (DESIGN-SEC-04344)
+
+Validation commands:
+- `uv run pytest packages/chem_compute_ml/tests/test_dataset_freeze.py -q`
+- `uv run pytest packages/chem_compute_vasp/tests/test_task_family_intake.py -q`
+- `uv run pytest packages/chem_compute_gaussian/tests/test_route_preview.py -q`
+- `uv run pytest packages/chem_compute_md/tests/test_backend_preview.py -q`
+- `uv run pytest packages/chem_compute_vasp/tests/test_input_preview_compile.py -q`
+- `uv run pytest packages/chem_compute_campaign/tests/test_mission_service.py -q`
+- `uv run pytest packages/chem_compute_lit/tests/test_source_route.py -q`
+- `uv run pytest packages/chem_compute_core/tests/test_authorization_ticket.py -q`
+
+Stop conditions:
+- `acceptance matrix entry missing`
+- `slice function signature missing`
+- `legacy anchor unresolved`
+- `OSS version/license verification required for dependency use`
+- `implementation attempts promotion or final success wording`
+- `implementation turns dataset freeze or model prediction into route selection, validation, or scientific claim without ResearchDecisionPackage`
+- `implementation accepts raw Mission, CLI JSON, web form, MCP output, or fixed VASP template without ResearchDecisionPackage refs`
+- `implementation accepts raw Mission, CLI JSON, web form, MCP output, or fixed Gaussian template without ResearchDecisionPackage refs`
+- `implementation accepts raw Mission, CLI JSON, web form, MCP output, or fixed MD template without ResearchDecisionPackage refs`
+- `implementation compiles final INCAR/KPOINTS/POSCAR/POTCAR roles without MethodDecision, ModelingDecision, and ParameterDecisionSet refs`
+- `public_contract_change_without_registry_update`
+- `scientific_default_change_without_method_profile`
+- plus 2 additional stop condition(s) in JSON
+
+### PLAN-B014 - Legacy and OSS decision map before deep domain extraction
+
+- Status: `blocked_by_PLAN-B002`
+- Claim status: `blocked`
+- Depends on: `PLAN-B002`
+- Owner: `cross_package`
+- Goal: Lock reuse decisions before domain-specific extraction or dependency adoption.
+- Claim: `python tools/agent_task_queue.py claim --batch-id PLAN-B014 --write`
+- Complete: `python tools/agent_task_queue.py complete --batch-id PLAN-B014 --write`
+- Precision tasks: `none`
+
+Source reading anchors:
+- `06_治理与参考/01_旧项目踩坑与新系统骨架禁忌.md` (DESIGN-DOC-0094, indexed_present): 旧项目踩坑与新系统骨架禁忌
+  - line 3: 设计 (DESIGN-SEC-02344)
+  - line 5: 1. 旧项目给出的结构性教训 (DESIGN-SEC-02345)
+  - line 12: 2. 新系统必须硬性避免 (DESIGN-SEC-02346)
+  - line 19: 3. 可安全吸收的东西 (DESIGN-SEC-02347)
+  - line 29: 4. 必须重写的东西 (DESIGN-SEC-02348)
+  - line 37: 补充：是什么 (DESIGN-SEC-02349)
+  - line 41: 补充：为什么存在 (DESIGN-SEC-02350)
+  - line 45: 补充：负责什么 (DESIGN-SEC-02351)
+  - plus 18 additional section task(s) in JSON
+- `06_治理与参考/02_开源参考架构与采用_拒绝理由.md` (DESIGN-DOC-0095, indexed_present): 开源参考架构与采用 / 拒绝理由
+  - line 3: 设计 (DESIGN-SEC-02370)
+  - line 5: 1. 直接采用或优先依赖 (DESIGN-SEC-02371)
+  - line 17: 2. 采纳其模式，但不整体接管 (DESIGN-SEC-02372)
+  - line 29: 3. 拒绝整体搬运的原因总表 (DESIGN-SEC-02373)
+  - line 36: 补充：是什么 (DESIGN-SEC-02374)
+  - line 40: 补充：为什么存在 (DESIGN-SEC-02375)
+  - line 44: 补充：负责什么 (DESIGN-SEC-02376)
+  - line 49: 补充：不负责什么 (DESIGN-SEC-02377)
+  - plus 17 additional section task(s) in JSON
+- `06_治理与参考/03_全局术语表与统一约束表.md` (DESIGN-DOC-0096, indexed_present): 全局术语表与统一约束表
+  - line 3: 设计 (DESIGN-SEC-02395)
+  - line 5: 1. 术语表 (DESIGN-SEC-02396)
+  - line 23: 2. 全局统一约束 (DESIGN-SEC-02397)
+  - line 37: 3. 统一禁止项 (DESIGN-SEC-02398)
+  - line 46: 补充：是什么 (DESIGN-SEC-02399)
+  - line 50: 补充：为什么存在 (DESIGN-SEC-02400)
+  - line 54: 补充：负责什么 (DESIGN-SEC-02401)
+  - line 59: 补充：不负责什么 (DESIGN-SEC-02402)
+  - plus 17 additional section task(s) in JSON
+- `06_治理与参考/04_OSS能力对照_采用方式_Owner矩阵.md` (DESIGN-DOC-0097, indexed_present): OSS能力对照、采用方式、Owner矩阵
+  - line 3: 设计 (DESIGN-SEC-02420)
+  - line 20: 1B. 不重复造轮子的硬规则 (DESIGN-SEC-02421)
+  - line 37: 补充：是什么 (DESIGN-SEC-02422)
+  - line 41: 补充：为什么存在 (DESIGN-SEC-02423)
+  - line 45: 补充：负责什么 (DESIGN-SEC-02424)
+  - line 50: 补充：不负责什么 (DESIGN-SEC-02425)
+  - line 55: 补充：输入 (DESIGN-SEC-02426)
+  - line 60: 补充：authoritative state / refs (DESIGN-SEC-02427)
+  - plus 14 additional section task(s) in JSON
+- `06_治理与参考/05_旧实现锚点到新设计文档对照表.md` (DESIGN-DOC-0098, indexed_present): 旧实现锚点到新设计文档对照表
+  - line 3: 设计 (DESIGN-SEC-02442)
+  - line 5: 1. 是什么 (DESIGN-SEC-02443)
+  - line 9: 2. 对照表 (DESIGN-SEC-02444)
+  - line 26: 3. 使用方式 (DESIGN-SEC-02445)
+  - line 30: 补充：为什么存在 (DESIGN-SEC-02446)
+  - line 34: 补充：负责什么 (DESIGN-SEC-02447)
+  - line 39: 补充：不负责什么 (DESIGN-SEC-02448)
+  - line 44: 补充：输入 (DESIGN-SEC-02449)
+  - plus 15 additional section task(s) in JSON
+- `06_治理与参考/06_当前新仓库_旧项目_OSS三方查阅顺序.md` (DESIGN-DOC-0099, indexed_present): 当前新仓库、旧项目、OSS 三方查阅顺序
+  - line 3: 设计 (DESIGN-SEC-02465)
+  - line 5: 1. 是什么 (DESIGN-SEC-02466)
+  - line 9: 2. 通用顺序 (DESIGN-SEC-02467)
+  - line 27: 3. VASP 能力查阅顺序 (DESIGN-SEC-02468)
+  - line 35: 4. Gaussian 能力查阅顺序 (DESIGN-SEC-02469)
+  - line 43: 5. MD 能力查阅顺序 (DESIGN-SEC-02470)
+  - line 51: 6. ML 能力查阅顺序 (DESIGN-SEC-02471)
+  - line 59: 补充：为什么存在 (DESIGN-SEC-02472)
+  - plus 18 additional section task(s) in JSON
+- `06_治理与参考/07_当前新仓库按包实施顺序.md` (DESIGN-DOC-0100, indexed_present): 当前新仓库按包实施顺序
+  - line 3: 设计 (DESIGN-SEC-02491)
+  - line 5: 1. 推荐顺序 (DESIGN-SEC-02492)
+  - line 15: 2. 为什么是这个顺序 (DESIGN-SEC-02493)
+  - line 23: 补充：是什么 (DESIGN-SEC-02494)
+  - line 27: 补充：为什么存在 (DESIGN-SEC-02495)
+  - line 31: 补充：负责什么 (DESIGN-SEC-02496)
+  - line 36: 补充：不负责什么 (DESIGN-SEC-02497)
+  - line 41: 补充：输出 (DESIGN-SEC-02498)
+  - plus 15 additional section task(s) in JSON
+- `06_治理与参考/08_共性能力实施来源地图.md` (DESIGN-DOC-0101, indexed_present): 共性能力实施来源地图
+  - line 3: 设计 (DESIGN-SEC-02514)
+  - line 5: 1. 是什么 (DESIGN-SEC-02515)
+  - line 9: 2. 为什么存在 (DESIGN-SEC-02516)
+  - line 14: 3. 负责什么 (DESIGN-SEC-02517)
+  - line 18: 4. 不负责什么 (DESIGN-SEC-02518)
+  - line 23: 5. 输入 (DESIGN-SEC-02519)
+  - line 29: 6. 输出 (DESIGN-SEC-02520)
+  - line 33: 7. authoritative state / refs (DESIGN-SEC-02521)
+  - plus 15 additional section task(s) in JSON
+- `06_治理与参考/09_VASP实施来源地图.md` (DESIGN-DOC-0102, indexed_present): VASP实施来源地图
+  - line 3: 设计 (DESIGN-SEC-02537)
+  - line 5: 1. 是什么 (DESIGN-SEC-02538)
+  - line 9: 2. 为什么存在 (DESIGN-SEC-02539)
+  - line 14: 3. 负责什么 (DESIGN-SEC-02540)
+  - line 18: 4. 不负责什么 (DESIGN-SEC-02541)
+  - line 22: 5. 输入 (DESIGN-SEC-02542)
+  - line 28: 6. 输出 (DESIGN-SEC-02543)
+  - line 32: 7. authoritative refs (DESIGN-SEC-02544)
+  - plus 23 additional section task(s) in JSON
+- `06_治理与参考/10_Gaussian实施来源地图.md` (DESIGN-DOC-0103, indexed_present): Gaussian实施来源地图
+  - line 3: 设计 (DESIGN-SEC-02568)
+  - line 5: 1. 是什么 (DESIGN-SEC-02569)
+  - line 9: 2. 为什么存在 (DESIGN-SEC-02570)
+  - line 13: 3. 负责什么 (DESIGN-SEC-02571)
+  - line 17: 4. 不负责什么 (DESIGN-SEC-02572)
+  - line 21: 5. 输入 (DESIGN-SEC-02573)
+  - line 27: 6. 输出 (DESIGN-SEC-02574)
+  - line 31: 7. authoritative refs (DESIGN-SEC-02575)
+  - plus 23 additional section task(s) in JSON
+- `06_治理与参考/11_MD实施来源地图.md` (DESIGN-DOC-0104, indexed_present): MD实施来源地图
+  - line 3: 设计 (DESIGN-SEC-02599)
+  - line 5: 1. 是什么 (DESIGN-SEC-02600)
+  - line 9: 2. 为什么存在 (DESIGN-SEC-02601)
+  - line 13: 3. 负责什么 (DESIGN-SEC-02602)
+  - line 17: 4. 不负责什么 (DESIGN-SEC-02603)
+  - line 21: 5. 输入 (DESIGN-SEC-02604)
+  - line 27: 6. 输出 (DESIGN-SEC-02605)
+  - line 31: 7. authoritative refs (DESIGN-SEC-02606)
+  - plus 23 additional section task(s) in JSON
+- `06_治理与参考/12_ML实施来源地图.md` (DESIGN-DOC-0105, indexed_present): ML实施来源地图
+  - line 3: 设计 (DESIGN-SEC-02630)
+  - line 5: 1. 是什么 (DESIGN-SEC-02631)
+  - line 9: 2. 为什么存在 (DESIGN-SEC-02632)
+  - line 13: 3. 负责什么 (DESIGN-SEC-02633)
+  - line 17: 4. 不负责什么 (DESIGN-SEC-02634)
+  - line 21: 5. 输入 (DESIGN-SEC-02635)
+  - line 27: 6. 输出 (DESIGN-SEC-02636)
+  - line 31: 7. authoritative refs (DESIGN-SEC-02637)
+  - plus 23 additional section task(s) in JSON
+- `06_治理与参考/13_新仓库与旧项目capability-slice对照矩阵.md` (DESIGN-DOC-0106, indexed_present): 新仓库与旧项目 capability-slice 对照矩阵
+  - line 3: 设计 (DESIGN-SEC-02661)
+  - line 5: 1. 是什么 (DESIGN-SEC-02662)
+  - line 9: 2. 为什么存在 (DESIGN-SEC-02663)
+  - line 13: 3. 对照矩阵 (DESIGN-SEC-02664)
+  - line 28: 4. 负责什么 (DESIGN-SEC-02665)
+  - line 32: 5. 不负责什么 (DESIGN-SEC-02666)
+  - line 36: 6. 输入 (DESIGN-SEC-02667)
+  - line 42: 7. 输出 (DESIGN-SEC-02668)
+  - plus 16 additional section task(s) in JSON
+- `06_治理与参考/14_gate_to_owner_实施矩阵.md` (DESIGN-DOC-0107, indexed_present): gate-to-owner 实施矩阵
+  - line 3: 设计 (DESIGN-SEC-02685)
+  - line 5: 1. 是什么 (DESIGN-SEC-02686)
+  - line 9: 2. 为什么存在 (DESIGN-SEC-02687)
+  - line 13: 3. 矩阵 (DESIGN-SEC-02688)
+  - line 29: 4. 禁止项 (DESIGN-SEC-02689)
+  - line 35: 5. 负责什么 (DESIGN-SEC-02690)
+  - line 39: 6. 不负责什么 (DESIGN-SEC-02691)
+  - line 43: 7. 输入 (DESIGN-SEC-02692)
+  - plus 17 additional section task(s) in JSON
+- `06_治理与参考/15_test_fixture_evidence落地矩阵.md` (DESIGN-DOC-0108, indexed_present): test、fixture、evidence 落地矩阵
+  - line 3: 设计 (DESIGN-SEC-02710)
+  - line 5: 1. 是什么 (DESIGN-SEC-02711)
+  - line 9: 2. 为什么存在 (DESIGN-SEC-02712)
+  - line 13: 3. 矩阵 (DESIGN-SEC-02713)
+  - line 27: 4. 禁止项 (DESIGN-SEC-02714)
+  - line 32: 5. 负责什么 (DESIGN-SEC-02715)
+  - line 36: 6. 不负责什么 (DESIGN-SEC-02716)
+  - line 40: 7. 输入 (DESIGN-SEC-02717)
+  - plus 17 additional section task(s) in JSON
+- `06_治理与参考/16_旧项目权威文档到新母本章节映射.md` (DESIGN-DOC-0109, indexed_present): 旧项目权威文档到新母本章节映射
+  - line 3: 设计 (DESIGN-SEC-02735)
+  - line 5: 1. 是什么 (DESIGN-SEC-02736)
+  - line 9: 2. 为什么存在 (DESIGN-SEC-02737)
+  - line 13: 3. 负责什么 (DESIGN-SEC-02738)
+  - line 17: 4. 不负责什么 (DESIGN-SEC-02739)
+  - line 21: 5. 输入 (DESIGN-SEC-02740)
+  - line 26: 6. 输出 (DESIGN-SEC-02741)
+  - line 30: 7. authoritative state / refs (DESIGN-SEC-02742)
+  - plus 16 additional section task(s) in JSON
+- `06_治理与参考/17_按包首个测试与fixture清单.md` (DESIGN-DOC-0110, indexed_present): 按包首个测试与 fixture 清单
+  - line 3: 设计 (DESIGN-SEC-02759)
+  - line 5: 1. 是什么 (DESIGN-SEC-02760)
+  - line 9: 2. 为什么存在 (DESIGN-SEC-02761)
+  - line 13: 3. 清单 (DESIGN-SEC-02762)
+  - line 28: 4. 负责什么 (DESIGN-SEC-02763)
+  - line 32: 5. 不负责什么 (DESIGN-SEC-02764)
+  - line 36: 6. 输入 (DESIGN-SEC-02765)
+  - line 40: 7. 输出 (DESIGN-SEC-02766)
+  - plus 16 additional section task(s) in JSON
+- `06_治理与参考/18_本机远端工具能力底图_2026-06-22.md` (DESIGN-DOC-0111, indexed_present): 本机远端工具能力底图 2026-06-22
+  - line 3: 设计 (DESIGN-SEC-02783)
+  - line 5: 1. 是什么 (DESIGN-SEC-02784)
+  - line 13: 2. 为什么存在 (DESIGN-SEC-02785)
+  - line 19: 3. 负责什么 (DESIGN-SEC-02786)
+  - line 27: 4. 不负责什么 (DESIGN-SEC-02787)
+  - line 34: 5. 输入 (DESIGN-SEC-02788)
+  - line 40: 6. 输出 (DESIGN-SEC-02789)
+  - line 46: 7. authoritative state / refs (DESIGN-SEC-02790)
+  - plus 17 additional section task(s) in JSON
+- `07_附录/10_旧项目功能迁移总表.md` (DESIGN-DOC-0152, indexed_present): 旧项目功能迁移总表
+  - line 3: 设计 (DESIGN-SEC-03057)
+  - line 5: 1. 是什么 (DESIGN-SEC-03058)
+  - line 9: 2. 为什么存在 (DESIGN-SEC-03059)
+  - line 13: 3. 负责什么 (DESIGN-SEC-03060)
+  - line 17: 4. 不负责什么 (DESIGN-SEC-03061)
+  - line 21: 5. 输入 (DESIGN-SEC-03062)
+  - line 25: 6. 输出 (DESIGN-SEC-03063)
+  - line 29: 7. authoritative state / refs (DESIGN-SEC-03064)
+  - plus 14 additional section task(s) in JSON
+- `07_附录/11_OSS采用_拒绝_Owner映射矩阵.md` (DESIGN-DOC-0153, indexed_present): OSS采用、拒绝、Owner映射矩阵
+  - line 3: 设计 (DESIGN-SEC-03079)
+  - line 5: 1. 是什么 (DESIGN-SEC-03080)
+  - line 9: 2. 为什么存在 (DESIGN-SEC-03081)
+  - line 13: 3. 负责什么 (DESIGN-SEC-03082)
+  - line 17: 4. 不负责什么 (DESIGN-SEC-03083)
+  - line 21: 5. 输入 (DESIGN-SEC-03084)
+  - line 25: 6. 输出 (DESIGN-SEC-03085)
+  - line 29: 7. authoritative state / refs (DESIGN-SEC-03086)
+  - plus 14 additional section task(s) in JSON
+- plus 2 additional source document(s) in JSON
+
+Validation commands:
+- `python tools/agent_task_queue.py build --write`
+- `python tools/verify_repo_contracts.py`
+
+Stop conditions:
+- `public_contract_change_without_registry_update`
+- `scientific_default_change_without_method_profile`
+- `authorization_or_real_compute_without_compute_record`
+- `legacy_or_oss_reuse_without_decision_record`
+
+### PLAN-B008 - VASP full domain implementation sequence
+
+- Status: `blocked_by_PLAN-B007`
+- Claim status: `blocked`
+- Depends on: `PLAN-B007, PLAN-B014`
+- Owner: `chem_compute_vasp`
+- Goal: Implement VASP task families, input preparation, execution preview, parsing, recovery, fixtures, and legacy/OSS mapping.
+- Claim: `python tools/agent_task_queue.py claim --batch-id PLAN-B008 --write`
+- Complete: `python tools/agent_task_queue.py complete --batch-id PLAN-B008 --write`
+- Precision tasks: `none`
+
+Source reading anchors:
+- `05_领域子程序/VASP子程序/00_VASP子程序总设计.md` (DESIGN-DOC-0084, indexed_present): VASP子程序总设计
+  - line 3: 设计 (DESIGN-SEC-02091)
+  - line 5: 1. 是什么 (DESIGN-SEC-02092)
+  - line 9: 2. 为什么存在 (DESIGN-SEC-02093)
+  - line 14: 3. 负责什么 (DESIGN-SEC-02094)
+  - line 24: 4. 不负责什么 (DESIGN-SEC-02095)
+  - line 30: 5. 输入 (DESIGN-SEC-02096)
+  - line 41: 6. 输出 (DESIGN-SEC-02097)
+  - line 50: 6B. 方法、建模、参数决策边界 (DESIGN-SEC-02098)
+  - plus 18 additional section task(s) in JSON
+- `05_领域子程序/VASP子程序/01_VASP任务族与任务入口.md` (DESIGN-DOC-0085, indexed_present): VASP任务族与任务入口
+  - line 3: 设计 (DESIGN-SEC-02117)
+  - line 5: 1. 可识别任务族 (DESIGN-SEC-02118)
+  - line 18: 2. 任务入口负责什么 (DESIGN-SEC-02119)
+  - line 25: 3. 任务入口不负责什么 (DESIGN-SEC-02120)
+  - line 31: 4. 输入 (DESIGN-SEC-02121)
+  - line 38: 5. 输出 (DESIGN-SEC-02122)
+  - line 45: 6. 状态 (DESIGN-SEC-02123)
+  - line 52: 7. 常见失败与恢复 (DESIGN-SEC-02124)
+  - plus 19 additional section task(s) in JSON
+- `05_领域子程序/VASP子程序/02_VASP结构准备_输入编译.md` (DESIGN-DOC-0086, indexed_present): VASP结构准备与输入编译
+  - line 3: 设计 (DESIGN-SEC-02144)
+  - line 5: 1. 负责什么 (DESIGN-SEC-02145)
+  - line 13: 2. 不负责什么 (DESIGN-SEC-02146)
+  - line 18: 3. 输入 (DESIGN-SEC-02147)
+  - line 25: 4. 输出 (DESIGN-SEC-02148)
+  - line 33: 5. 本地 / 远端分工 (DESIGN-SEC-02149)
+  - line 38: 6. 状态 (DESIGN-SEC-02150)
+  - line 46: 7. 常见失败面 (DESIGN-SEC-02151)
+  - plus 18 additional section task(s) in JSON
+- `05_领域子程序/VASP子程序/03_VASP执行_监控_结果流.md` (DESIGN-DOC-0087, indexed_present): VASP执行、监控、结果流
+  - line 3: 设计 (DESIGN-SEC-02170)
+  - line 5: 1. 负责什么 (DESIGN-SEC-02171)
+  - line 12: 2. 输入 (DESIGN-SEC-02172)
+  - line 18: 3. 输出 (DESIGN-SEC-02173)
+  - line 25: 4. 状态流 (DESIGN-SEC-02174)
+  - line 29: 5. 本地 / 远端分工 (DESIGN-SEC-02175)
+  - line 34: 6. 失败面 (DESIGN-SEC-02176)
+  - line 42: 7. 恢复面 (DESIGN-SEC-02177)
+  - plus 19 additional section task(s) in JSON
+- `05_领域子程序/VASP子程序/04_VASP后处理_资格边界_失败恢复.md` (DESIGN-DOC-0088, indexed_present): VASP后处理、资格边界、失败恢复
+  - line 3: 设计 (DESIGN-SEC-02197)
+  - line 5: 1. 负责什么 (DESIGN-SEC-02198)
+  - line 12: 2. 输入 (DESIGN-SEC-02199)
+  - line 19: 3. 输出 (DESIGN-SEC-02200)
+  - line 27: 4. 状态 (DESIGN-SEC-02201)
+  - line 36: 5. 资格边界 (DESIGN-SEC-02202)
+  - line 42: 6. 常见失败面 (DESIGN-SEC-02203)
+  - line 50: 7. 恢复面 (DESIGN-SEC-02204)
+  - plus 17 additional section task(s) in JSON
+- `05_领域子程序/VASP子程序/05_VASP完整任务链_节点输出与Owner映射.md` (DESIGN-DOC-0089, indexed_present): VASP完整任务链、节点输出与 Owner 映射
+  - line 3: 设计 (DESIGN-SEC-02222)
+  - line 5: 1. 完整任务链 (DESIGN-SEC-02223)
+  - line 30: 2. 节点级表 (DESIGN-SEC-02224)
+  - line 46: 3. 典型任务族细链 (DESIGN-SEC-02225)
+  - line 74: 4. 失败分类 (DESIGN-SEC-02226)
+  - line 86: 5. 结果资格边界 (DESIGN-SEC-02227)
+  - line 90: 补充：是什么 (DESIGN-SEC-02228)
+  - line 94: 补充：为什么存在 (DESIGN-SEC-02229)
+  - plus 17 additional section task(s) in JSON
+- `05_领域子程序/VASP子程序/06_VASP失败分类_恢复动作_结果资格矩阵.md` (DESIGN-DOC-0090, indexed_present): VASP失败分类、恢复动作、结果资格矩阵
+  - line 3: 设计 (DESIGN-SEC-02247)
+  - line 5: 1. 失败分类矩阵 (DESIGN-SEC-02248)
+  - line 19: 2. 恢复动作矩阵 (DESIGN-SEC-02249)
+  - line 27: 3. 结果资格矩阵 (DESIGN-SEC-02250)
+  - line 37: 补充：是什么 (DESIGN-SEC-02251)
+  - line 41: 补充：为什么存在 (DESIGN-SEC-02252)
+  - line 45: 补充：负责什么 (DESIGN-SEC-02253)
+  - line 50: 补充：不负责什么 (DESIGN-SEC-02254)
+  - plus 15 additional section task(s) in JSON
+- `05_领域子程序/VASP子程序/07_VASP在当前新仓库的实施落点与切片顺序.md` (DESIGN-DOC-0091, indexed_present): VASP在当前新仓库的实施落点与切片顺序
+  - line 3: 设计 (DESIGN-SEC-02270)
+  - line 5: 1. 当前新仓库目标落点 (DESIGN-SEC-02271)
+  - line 17: 2. capability slice 顺序 (DESIGN-SEC-02272)
+  - line 29: 补充：是什么 (DESIGN-SEC-02273)
+  - line 33: 补充：为什么存在 (DESIGN-SEC-02274)
+  - line 37: 补充：负责什么 (DESIGN-SEC-02275)
+  - line 42: 补充：不负责什么 (DESIGN-SEC-02276)
+  - line 47: 补充：输入 (DESIGN-SEC-02277)
+  - plus 16 additional section task(s) in JSON
+- `05_领域子程序/VASP子程序/08_VASP示例payload_票据_回执.md` (DESIGN-DOC-0092, indexed_present): VASP 示例 payload、票据、回执
+  - line 3: 设计 (DESIGN-SEC-02294)
+  - line 5: 1. Mission -> VASP task family 示例 (DESIGN-SEC-02295)
+  - line 15: 2. ExecutionPackage 示例 (DESIGN-SEC-02296)
+  - line 30: 3. NegativeResultPackage 示例 (DESIGN-SEC-02297)
+  - line 44: 补充：是什么 (DESIGN-SEC-02298)
+  - line 48: 补充：为什么存在 (DESIGN-SEC-02299)
+  - line 52: 补充：负责什么 (DESIGN-SEC-02300)
+  - line 57: 补充：不负责什么 (DESIGN-SEC-02301)
+  - plus 17 additional section task(s) in JSON
+- `05_领域子程序/VASP子程序/09_VASP旧功能到新模块逐项迁移表.md` (DESIGN-DOC-0093, indexed_present): VASP旧功能到新模块逐项迁移表
+  - line 3: 设计 (DESIGN-SEC-02319)
+  - line 5: 1. 是什么 (DESIGN-SEC-02320)
+  - line 9: 2. 为什么存在 (DESIGN-SEC-02321)
+  - line 13: 3. 负责什么 (DESIGN-SEC-02322)
+  - line 17: 4. 不负责什么 (DESIGN-SEC-02323)
+  - line 22: 5. 输入 (DESIGN-SEC-02324)
+  - line 27: 6. 输出 (DESIGN-SEC-02325)
+  - line 31: 7. authoritative state / refs (DESIGN-SEC-02326)
+  - plus 17 additional section task(s) in JSON
+- `07_附录/35_VASP吸附能端到端样例包.md` (DESIGN-DOC-0177, indexed_present): VASP 吸附能端到端样例包
+  - line 3: 设计 (DESIGN-SEC-03674)
+  - line 5: 1. 是什么 (DESIGN-SEC-03675)
+  - line 9: 2. 为什么存在 (DESIGN-SEC-03676)
+  - line 13: 3. 负责什么 (DESIGN-SEC-03677)
+  - line 17: 4. 不负责什么 (DESIGN-SEC-03678)
+  - line 21: 5. 输入 (DESIGN-SEC-03679)
+  - line 25: 6. 输出 (DESIGN-SEC-03680)
+  - line 29: 7. authoritative state / refs (DESIGN-SEC-03681)
+  - plus 22 additional section task(s) in JSON
+
+Validation commands:
+- `python tools/agent_task_queue.py build --write`
+- `python tools/verify_repo_contracts.py`
+
+Stop conditions:
+- `public_contract_change_without_registry_update`
+- `scientific_default_change_without_method_profile`
+- `authorization_or_real_compute_without_compute_record`
+- `legacy_or_oss_reuse_without_decision_record`
+
+### PLAN-B009 - Gaussian full domain implementation sequence
+
+- Status: `blocked_by_PLAN-B007`
+- Claim status: `blocked`
+- Depends on: `PLAN-B007, PLAN-B014`
+- Owner: `chem_compute_gaussian`
+- Goal: Implement Gaussian route preview, input preparation, execution preview, parsing, thermochemistry, recovery, fixtures, and legacy/OSS mapping.
+- Claim: `python tools/agent_task_queue.py claim --batch-id PLAN-B009 --write`
+- Complete: `python tools/agent_task_queue.py complete --batch-id PLAN-B009 --write`
+- Precision tasks: `none`
+
+Source reading anchors:
+- `05_领域子程序/Gaussian子程序/00_Gaussian子程序总设计.md` (DESIGN-DOC-0054, indexed_present): Gaussian子程序总设计
+  - line 3: 设计 (DESIGN-SEC-01351)
+  - line 5: 1. 是什么 (DESIGN-SEC-01352)
+  - line 9: 2. 负责什么 (DESIGN-SEC-01353)
+  - line 18: 3. 不负责什么 (DESIGN-SEC-01354)
+  - line 23: 4. 正式状态 (DESIGN-SEC-01355)
+  - line 32: 5. 关键输入/输出 (DESIGN-SEC-01356)
+  - line 37: 5B. 方法、建模、参数决策边界 (DESIGN-SEC-01357)
+  - line 46: 6. 关键资格边界 (DESIGN-SEC-01358)
+  - plus 17 additional section task(s) in JSON
+- `05_领域子程序/Gaussian子程序/01_Gaussian任务族与任务入口.md` (DESIGN-DOC-0055, indexed_present): Gaussian任务族与任务入口
+  - line 3: 设计 (DESIGN-SEC-01376)
+  - line 5: 1. 可识别任务族 (DESIGN-SEC-01377)
+  - line 17: 2. 任务入口负责什么 (DESIGN-SEC-01378)
+  - line 23: 3. 输入/输出 (DESIGN-SEC-01379)
+  - line 28: 4. 失败与恢复 (DESIGN-SEC-01380)
+  - line 33: 5. 局部结果与不可升级结果 (DESIGN-SEC-01381)
+  - line 37: 补充：是什么 (DESIGN-SEC-01382)
+  - line 41: 补充：为什么存在 (DESIGN-SEC-01383)
+  - plus 16 additional section task(s) in JSON
+- `05_领域子程序/Gaussian子程序/02_Gaussian分子准备_路由_输入编译.md` (DESIGN-DOC-0056, indexed_present): Gaussian分子准备、路由、输入编译
+  - line 3: 设计 (DESIGN-SEC-01400)
+  - line 5: 1. 负责什么 (DESIGN-SEC-01401)
+  - line 14: 2. 输入 (DESIGN-SEC-01402)
+  - line 21: 3. 输出 (DESIGN-SEC-01403)
+  - line 28: 4. 本地 / 远端分工 (DESIGN-SEC-01404)
+  - line 33: 5. 失败面 (DESIGN-SEC-01405)
+  - line 39: 6. 恢复面 (DESIGN-SEC-01406)
+  - line 45: 7. 资格边界 (DESIGN-SEC-01407)
+  - plus 18 additional section task(s) in JSON
+- `05_领域子程序/Gaussian子程序/03_Gaussian执行_监控_调度适配.md` (DESIGN-DOC-0057, indexed_present): Gaussian执行、监控、调度适配
+  - line 3: 设计 (DESIGN-SEC-01426)
+  - line 5: 1. 负责什么 (DESIGN-SEC-01427)
+  - line 12: 2. 输入 (DESIGN-SEC-01428)
+  - line 18: 3. 输出 (DESIGN-SEC-01429)
+  - line 25: 4. 状态流 (DESIGN-SEC-01430)
+  - line 29: 5. 失败面 (DESIGN-SEC-01431)
+  - line 36: 6. 恢复面 (DESIGN-SEC-01432)
+  - line 43: 7. 资格边界 (DESIGN-SEC-01433)
+  - plus 18 additional section task(s) in JSON
+- `05_领域子程序/Gaussian子程序/04_Gaussian解析_热化学_结果资格边界.md` (DESIGN-DOC-0058, indexed_present): Gaussian解析、热化学、结果资格边界
+  - line 3: 设计 (DESIGN-SEC-01452)
+  - line 5: 1. 负责什么 (DESIGN-SEC-01453)
+  - line 13: 2. 输入 (DESIGN-SEC-01454)
+  - line 19: 3. 输出 (DESIGN-SEC-01455)
+  - line 27: 4. 常见失败面 (DESIGN-SEC-01456)
+  - line 35: 5. 恢复面 (DESIGN-SEC-01457)
+  - line 41: 6. 资格边界 (DESIGN-SEC-01458)
+  - line 47: 7. 人工接管点 (DESIGN-SEC-01459)
+  - plus 16 additional section task(s) in JSON
+- `05_领域子程序/Gaussian子程序/05_Gaussian完整任务链_节点输出与Owner映射.md` (DESIGN-DOC-0059, indexed_present): Gaussian完整任务链、节点输出与 Owner 映射
+  - line 3: 设计 (DESIGN-SEC-01476)
+  - line 5: 1. 完整任务链 (DESIGN-SEC-01477)
+  - line 27: 2. 节点级表 (DESIGN-SEC-01478)
+  - line 42: 3. 典型任务族细链 (DESIGN-SEC-01479)
+  - line 67: 4. 失败分类 (DESIGN-SEC-01480)
+  - line 80: 5. 结果资格边界 (DESIGN-SEC-01481)
+  - line 85: 补充：是什么 (DESIGN-SEC-01482)
+  - line 89: 补充：为什么存在 (DESIGN-SEC-01483)
+  - plus 17 additional section task(s) in JSON
+- `05_领域子程序/Gaussian子程序/06_Gaussian失败分类_恢复动作_结果资格矩阵.md` (DESIGN-DOC-0060, indexed_present): Gaussian失败分类、恢复动作、结果资格矩阵
+  - line 3: 设计 (DESIGN-SEC-01501)
+  - line 5: 1. 失败分类矩阵 (DESIGN-SEC-01502)
+  - line 19: 2. 恢复动作矩阵 (DESIGN-SEC-01503)
+  - line 27: 3. 结果资格矩阵 (DESIGN-SEC-01504)
+  - line 37: 补充：是什么 (DESIGN-SEC-01505)
+  - line 41: 补充：为什么存在 (DESIGN-SEC-01506)
+  - line 45: 补充：负责什么 (DESIGN-SEC-01507)
+  - line 50: 补充：不负责什么 (DESIGN-SEC-01508)
+  - plus 17 additional section task(s) in JSON
+- `05_领域子程序/Gaussian子程序/07_Gaussian在当前新仓库的实施落点与切片顺序.md` (DESIGN-DOC-0061, indexed_present): Gaussian在当前新仓库的实施落点与切片顺序
+  - line 3: 设计 (DESIGN-SEC-01526)
+  - line 5: 1. 当前新仓库目标落点 (DESIGN-SEC-01527)
+  - line 17: 2. capability slice 顺序 (DESIGN-SEC-01528)
+  - line 29: 补充：是什么 (DESIGN-SEC-01529)
+  - line 33: 补充：为什么存在 (DESIGN-SEC-01530)
+  - line 37: 补充：负责什么 (DESIGN-SEC-01531)
+  - line 42: 补充：不负责什么 (DESIGN-SEC-01532)
+  - line 47: 补充：输入 (DESIGN-SEC-01533)
+  - plus 16 additional section task(s) in JSON
+- `05_领域子程序/Gaussian子程序/08_Gaussian示例payload_票据_回执.md` (DESIGN-DOC-0062, indexed_present): Gaussian 示例 payload、票据、回执
+  - line 3: 设计 (DESIGN-SEC-01550)
+  - line 5: 1. Mission -> Gaussian task family 示例 (DESIGN-SEC-01551)
+  - line 13: 2. ExecutionPackage 示例 (DESIGN-SEC-01552)
+  - line 27: 3. ReviewPackage 示例 (DESIGN-SEC-01553)
+  - line 38: 补充：是什么 (DESIGN-SEC-01554)
+  - line 42: 补充：为什么存在 (DESIGN-SEC-01555)
+  - line 46: 补充：负责什么 (DESIGN-SEC-01556)
+  - line 51: 补充：不负责什么 (DESIGN-SEC-01557)
+  - plus 17 additional section task(s) in JSON
+- `05_领域子程序/Gaussian子程序/09_Gaussian旧功能到新模块逐项迁移表.md` (DESIGN-DOC-0063, indexed_present): Gaussian旧功能到新模块逐项迁移表
+  - line 3: 设计 (DESIGN-SEC-01575)
+  - line 5: 1. 是什么 (DESIGN-SEC-01576)
+  - line 9: 2. 为什么存在 (DESIGN-SEC-01577)
+  - line 13: 3. 负责什么 (DESIGN-SEC-01578)
+  - line 17: 4. 不负责什么 (DESIGN-SEC-01579)
+  - line 21: 5. 输入 (DESIGN-SEC-01580)
+  - line 26: 6. 输出 (DESIGN-SEC-01581)
+  - line 30: 7. authoritative state / refs (DESIGN-SEC-01582)
+  - plus 17 additional section task(s) in JSON
+- `07_附录/36_Gaussian机理端到端样例包.md` (DESIGN-DOC-0178, indexed_present): Gaussian 机理端到端样例包
+  - line 3: 设计 (DESIGN-SEC-03704)
+  - line 5: 1. 是什么 (DESIGN-SEC-03705)
+  - line 9: 2. 为什么存在 (DESIGN-SEC-03706)
+  - line 13: 3. Mission 示例 (DESIGN-SEC-03707)
+  - line 24: 4. TaskGraph / Node 示例 (DESIGN-SEC-03708)
+  - line 36: 5. ExecutionPackage 示例 (DESIGN-SEC-03709)
+  - line 50: 6. ReviewPackage 示例 (DESIGN-SEC-03710)
+  - line 71: 7. ReleaseDecision 变体 (DESIGN-SEC-03711)
+  - plus 21 additional section task(s) in JSON
+
+Validation commands:
+- `python tools/agent_task_queue.py build --write`
+- `python tools/verify_repo_contracts.py`
+
+Stop conditions:
+- `public_contract_change_without_registry_update`
+- `scientific_default_change_without_method_profile`
+- `authorization_or_real_compute_without_compute_record`
+- `legacy_or_oss_reuse_without_decision_record`
+
+### PLAN-B010 - MD full domain implementation sequence
+
+- Status: `blocked_by_PLAN-B007`
+- Claim status: `blocked`
+- Depends on: `PLAN-B007, PLAN-B014`
+- Owner: `chem_compute_md`
+- Goal: Implement MD task families, backend selection, protocol compile, trajectory analysis, recovery, fixtures, and legacy/OSS mapping.
+- Claim: `python tools/agent_task_queue.py claim --batch-id PLAN-B010 --write`
+- Complete: `python tools/agent_task_queue.py complete --batch-id PLAN-B010 --write`
+- Precision tasks: `none`
+
+Source reading anchors:
+- `05_领域子程序/MD子程序/00_MD子程序总设计.md` (DESIGN-DOC-0064, indexed_present): MD子程序总设计
+  - line 3: 设计 (DESIGN-SEC-01600)
+  - line 5: 1. 是什么 (DESIGN-SEC-01601)
+  - line 9: 2. 负责什么 (DESIGN-SEC-01602)
+  - line 18: 3. 不负责什么 (DESIGN-SEC-01603)
+  - line 23: 4. 输入/输出 (DESIGN-SEC-01604)
+  - line 28: 4B. 方法、建模、参数决策边界 (DESIGN-SEC-01605)
+  - line 37: 5. 状态 (DESIGN-SEC-01606)
+  - line 47: 6. 旧项目与 OSS (DESIGN-SEC-01607)
+  - plus 16 additional section task(s) in JSON
+- `05_领域子程序/MD子程序/01_MD任务族与系统准备.md` (DESIGN-DOC-0065, indexed_present): MD任务族与系统准备
+  - line 3: 设计 (DESIGN-SEC-01624)
+  - line 5: 1. 可识别任务族 (DESIGN-SEC-01625)
+  - line 16: 2. 系统准备负责什么 (DESIGN-SEC-01626)
+  - line 22: 3. 失败与恢复 (DESIGN-SEC-01627)
+  - line 28: 4. 局部结果与不可升级结果 (DESIGN-SEC-01628)
+  - line 32: 补充：是什么 (DESIGN-SEC-01629)
+  - line 36: 补充：为什么存在 (DESIGN-SEC-01630)
+  - line 40: 补充：不负责什么 (DESIGN-SEC-01631)
+  - plus 15 additional section task(s) in JSON
+- `05_领域子程序/MD子程序/02_MD后端选择_输入编译.md` (DESIGN-DOC-0066, indexed_present): MD后端选择与输入编译
+  - line 3: 设计 (DESIGN-SEC-01647)
+  - line 5: 1. 负责什么 (DESIGN-SEC-01648)
+  - line 12: 2. 输入 (DESIGN-SEC-01649)
+  - line 18: 3. 输出 (DESIGN-SEC-01650)
+  - line 25: 4. 本地 / 远端分工 (DESIGN-SEC-01651)
+  - line 30: 5. 状态 (DESIGN-SEC-01652)
+  - line 37: 6. 失败面 (DESIGN-SEC-01653)
+  - line 43: 7. 恢复面 (DESIGN-SEC-01654)
+  - plus 19 additional section task(s) in JSON
+- `05_领域子程序/MD子程序/03_MD执行_轨迹分析_结果流.md` (DESIGN-DOC-0067, indexed_present): MD执行、轨迹分析、结果流
+  - line 3: 设计 (DESIGN-SEC-01674)
+  - line 5: 1. 负责什么 (DESIGN-SEC-01675)
+  - line 12: 2. 输入 (DESIGN-SEC-01676)
+  - line 17: 3. 输出 (DESIGN-SEC-01677)
+  - line 24: 4. 状态流 (DESIGN-SEC-01678)
+  - line 28: 5. 失败面 (DESIGN-SEC-01679)
+  - line 34: 6. 恢复面 (DESIGN-SEC-01680)
+  - line 40: 7. 资格边界 (DESIGN-SEC-01681)
+  - plus 18 additional section task(s) in JSON
+- `05_领域子程序/MD子程序/04_MD结果资格边界_失败恢复.md` (DESIGN-DOC-0068, indexed_present): MD结果资格边界与失败恢复
+  - line 3: 设计 (DESIGN-SEC-01700)
+  - line 5: 1. 负责什么 (DESIGN-SEC-01701)
+  - line 11: 2. 常见失败面 (DESIGN-SEC-01702)
+  - line 19: 3. 恢复面 (DESIGN-SEC-01703)
+  - line 27: 4. 资格边界 (DESIGN-SEC-01704)
+  - line 33: 5. 人工接管点 (DESIGN-SEC-01705)
+  - line 38: 6. 旧项目与 OSS (DESIGN-SEC-01706)
+  - line 43: 补充：是什么 (DESIGN-SEC-01707)
+  - plus 16 additional section task(s) in JSON
+- `05_领域子程序/MD子程序/05_MD完整任务链_节点输出与Owner映射.md` (DESIGN-DOC-0069, indexed_present): MD完整任务链、节点输出与 Owner 映射
+  - line 3: 设计 (DESIGN-SEC-01724)
+  - line 5: 1. 完整任务链 (DESIGN-SEC-01725)
+  - line 25: 2. 节点级表 (DESIGN-SEC-01726)
+  - line 41: 3. 失败分类 (DESIGN-SEC-01727)
+  - line 53: 4. 结果资格边界 (DESIGN-SEC-01728)
+  - line 59: 补充：是什么 (DESIGN-SEC-01729)
+  - line 63: 补充：为什么存在 (DESIGN-SEC-01730)
+  - line 67: 补充：负责什么 (DESIGN-SEC-01731)
+  - plus 16 additional section task(s) in JSON
+- `05_领域子程序/MD子程序/06_MD失败分类_恢复动作_结果资格矩阵.md` (DESIGN-DOC-0070, indexed_present): MD失败分类、恢复动作、结果资格矩阵
+  - line 3: 设计 (DESIGN-SEC-01748)
+  - line 5: 1. 失败分类矩阵 (DESIGN-SEC-01749)
+  - line 17: 2. 恢复动作矩阵 (DESIGN-SEC-01750)
+  - line 25: 3. 结果资格矩阵 (DESIGN-SEC-01751)
+  - line 35: 补充：是什么 (DESIGN-SEC-01752)
+  - line 39: 补充：为什么存在 (DESIGN-SEC-01753)
+  - line 43: 补充：负责什么 (DESIGN-SEC-01754)
+  - line 48: 补充：不负责什么 (DESIGN-SEC-01755)
+  - plus 16 additional section task(s) in JSON
+- `05_领域子程序/MD子程序/07_MD在当前新仓库的实施落点与切片顺序.md` (DESIGN-DOC-0071, indexed_present): MD在当前新仓库的实施落点与切片顺序
+  - line 3: 设计 (DESIGN-SEC-01772)
+  - line 5: 1. 当前新仓库目标落点 (DESIGN-SEC-01773)
+  - line 17: 2. capability slice 顺序 (DESIGN-SEC-01774)
+  - line 28: 补充：是什么 (DESIGN-SEC-01775)
+  - line 32: 补充：为什么存在 (DESIGN-SEC-01776)
+  - line 36: 补充：负责什么 (DESIGN-SEC-01777)
+  - line 41: 补充：不负责什么 (DESIGN-SEC-01778)
+  - line 46: 补充：输入 (DESIGN-SEC-01779)
+  - plus 16 additional section task(s) in JSON
+- `05_领域子程序/MD子程序/08_MD示例payload_票据_回执.md` (DESIGN-DOC-0072, indexed_present): MD 示例 payload、票据、回执
+  - line 3: 设计 (DESIGN-SEC-01796)
+  - line 5: 1. Mission -> MD task family 示例 (DESIGN-SEC-01797)
+  - line 13: 2. AuthorizationTicket 示例 (DESIGN-SEC-01798)
+  - line 26: 3. NegativeResultPackage 示例 (DESIGN-SEC-01799)
+  - line 38: 补充：是什么 (DESIGN-SEC-01800)
+  - line 42: 补充：为什么存在 (DESIGN-SEC-01801)
+  - line 46: 补充：负责什么 (DESIGN-SEC-01802)
+  - line 51: 补充：不负责什么 (DESIGN-SEC-01803)
+  - plus 17 additional section task(s) in JSON
+- `05_领域子程序/MD子程序/09_MD旧功能到新模块逐项迁移表.md` (DESIGN-DOC-0073, indexed_present): MD旧功能到新模块逐项迁移表
+  - line 3: 设计 (DESIGN-SEC-01821)
+  - line 5: 1. 是什么 (DESIGN-SEC-01822)
+  - line 9: 2. 为什么存在 (DESIGN-SEC-01823)
+  - line 13: 3. 负责什么 (DESIGN-SEC-01824)
+  - line 17: 4. 不负责什么 (DESIGN-SEC-01825)
+  - line 21: 5. 输入 (DESIGN-SEC-01826)
+  - line 26: 6. 输出 (DESIGN-SEC-01827)
+  - line 30: 7. authoritative state / refs (DESIGN-SEC-01828)
+  - plus 17 additional section task(s) in JSON
+- `07_附录/37_MD扩散系数端到端样例包.md` (DESIGN-DOC-0179, indexed_present): MD 扩散系数端到端样例包
+  - line 3: 设计 (DESIGN-SEC-03733)
+  - line 5: 1. 是什么 (DESIGN-SEC-03734)
+  - line 9: 2. 为什么存在 (DESIGN-SEC-03735)
+  - line 13: 3. Mission 示例 (DESIGN-SEC-03736)
+  - line 24: 4. ExecutionPackage 示例 (DESIGN-SEC-03737)
+  - line 38: 5. EvidencePackage 示例 (DESIGN-SEC-03738)
+  - line 56: 6. NegativeResult 变体 (DESIGN-SEC-03739)
+  - line 67: 7. 常见失败面 (DESIGN-SEC-03740)
+  - plus 20 additional section task(s) in JSON
+
+Validation commands:
+- `python tools/agent_task_queue.py build --write`
+- `python tools/verify_repo_contracts.py`
+
+Stop conditions:
+- `public_contract_change_without_registry_update`
+- `scientific_default_change_without_method_profile`
+- `authorization_or_real_compute_without_compute_record`
+- `legacy_or_oss_reuse_without_decision_record`
+
+### PLAN-B011 - ML full domain implementation sequence
+
+- Status: `blocked_by_PLAN-B007`
+- Claim status: `blocked`
+- Depends on: `PLAN-B007, PLAN-B014`
+- Owner: `chem_compute_ml`
+- Goal: Implement ML input objects, dataset freeze, feature/training/evaluation preview, active learning bridge, recovery, fixtures, and legacy/OSS mapping.
+- Claim: `python tools/agent_task_queue.py claim --batch-id PLAN-B011 --write`
+- Complete: `python tools/agent_task_queue.py complete --batch-id PLAN-B011 --write`
+- Precision tasks: `none`
+
+Source reading anchors:
+- `05_领域子程序/ML子程序/00_ML子程序总设计.md` (DESIGN-DOC-0074, indexed_present): ML子程序总设计
+  - line 3: 设计 (DESIGN-SEC-01846)
+  - line 5: 1. 是什么 (DESIGN-SEC-01847)
+  - line 9: 2. 为什么存在 (DESIGN-SEC-01848)
+  - line 13: 3. 负责什么 (DESIGN-SEC-01849)
+  - line 22: 4. 不负责什么 (DESIGN-SEC-01850)
+  - line 27: 5. 输入/输出 (DESIGN-SEC-01851)
+  - line 32: 5B. 方法、建模、参数决策边界 (DESIGN-SEC-01852)
+  - line 41: 6. 状态 (DESIGN-SEC-01853)
+  - plus 16 additional section task(s) in JSON
+- `05_领域子程序/ML子程序/01_ML任务族与输入对象.md` (DESIGN-DOC-0075, indexed_present): ML任务族与输入对象
+  - line 3: 设计 (DESIGN-SEC-01870)
+  - line 5: 1. 可识别任务族 (DESIGN-SEC-01871)
+  - line 17: 2. 正式输入对象 (DESIGN-SEC-01872)
+  - line 27: 3. 失败与恢复 (DESIGN-SEC-01873)
+  - line 33: 4. 局部结果与不可升级结果 (DESIGN-SEC-01874)
+  - line 38: 补充：是什么 (DESIGN-SEC-01875)
+  - line 42: 补充：为什么存在 (DESIGN-SEC-01876)
+  - line 46: 补充：负责什么 (DESIGN-SEC-01877)
+  - plus 16 additional section task(s) in JSON
+- `05_领域子程序/ML子程序/02_ML数据_特征_训练评估编译.md` (DESIGN-DOC-0076, indexed_present): ML数据、特征、训练评估编译
+  - line 3: 设计 (DESIGN-SEC-01894)
+  - line 5: 1. 负责什么 (DESIGN-SEC-01895)
+  - line 13: 2. 输入 (DESIGN-SEC-01896)
+  - line 21: 3. 输出 (DESIGN-SEC-01897)
+  - line 29: 4. 状态 (DESIGN-SEC-01898)
+  - line 37: 5. 失败面 (DESIGN-SEC-01899)
+  - line 44: 6. 恢复面 (DESIGN-SEC-01900)
+  - line 50: 7. 资格边界 (DESIGN-SEC-01901)
+  - plus 18 additional section task(s) in JSON
+- `05_领域子程序/ML子程序/03_ML注册_主动学习_外部评估桥.md` (DESIGN-DOC-0077, indexed_present): ML注册、主动学习、外部评估桥
+  - line 3: 设计 (DESIGN-SEC-01920)
+  - line 5: 1. 负责什么 (DESIGN-SEC-01921)
+  - line 12: 2. 输入 (DESIGN-SEC-01922)
+  - line 19: 3. 输出 (DESIGN-SEC-01923)
+  - line 26: 4. 状态 (DESIGN-SEC-01924)
+  - line 34: 5. 失败面 (DESIGN-SEC-01925)
+  - line 40: 6. 恢复面 (DESIGN-SEC-01926)
+  - line 46: 7. 资格边界 (DESIGN-SEC-01927)
+  - plus 18 additional section task(s) in JSON
+- `05_领域子程序/ML子程序/04_ML结果资格边界_失败恢复.md` (DESIGN-DOC-0078, indexed_present): ML结果资格边界与失败恢复
+  - line 3: 设计 (DESIGN-SEC-01946)
+  - line 5: 1. 负责什么 (DESIGN-SEC-01947)
+  - line 10: 2. 资格边界 (DESIGN-SEC-01948)
+  - line 18: 3. 常见失败面 (DESIGN-SEC-01949)
+  - line 26: 4. 恢复面 (DESIGN-SEC-01950)
+  - line 33: 5. 人工接管点 (DESIGN-SEC-01951)
+  - line 38: 6. 旧项目与 OSS (DESIGN-SEC-01952)
+  - line 43: 补充：是什么 (DESIGN-SEC-01953)
+  - plus 15 additional section task(s) in JSON
+- `05_领域子程序/ML子程序/05_ML完整任务链_节点输出与Owner映射.md` (DESIGN-DOC-0079, indexed_present): ML完整任务链、节点输出与 Owner 映射
+  - line 3: 设计 (DESIGN-SEC-01969)
+  - line 5: 1. 完整任务链 (DESIGN-SEC-01970)
+  - line 23: 2. 节点级表 (DESIGN-SEC-01971)
+  - line 38: 3. 失败分类 (DESIGN-SEC-01972)
+  - line 50: 4. 结果资格边界 (DESIGN-SEC-01973)
+  - line 57: 补充：是什么 (DESIGN-SEC-01974)
+  - line 61: 补充：为什么存在 (DESIGN-SEC-01975)
+  - line 65: 补充：负责什么 (DESIGN-SEC-01976)
+  - plus 16 additional section task(s) in JSON
+- `05_领域子程序/ML子程序/06_ML失败分类_恢复动作_结果资格矩阵.md` (DESIGN-DOC-0080, indexed_present): ML失败分类、恢复动作、结果资格矩阵
+  - line 3: 设计 (DESIGN-SEC-01993)
+  - line 5: 1. 失败分类矩阵 (DESIGN-SEC-01994)
+  - line 19: 2. 恢复动作矩阵 (DESIGN-SEC-01995)
+  - line 27: 3. 结果资格矩阵 (DESIGN-SEC-01996)
+  - line 38: 补充：是什么 (DESIGN-SEC-01997)
+  - line 42: 补充：为什么存在 (DESIGN-SEC-01998)
+  - line 46: 补充：负责什么 (DESIGN-SEC-01999)
+  - line 51: 补充：不负责什么 (DESIGN-SEC-02000)
+  - plus 16 additional section task(s) in JSON
+- `05_领域子程序/ML子程序/07_ML在当前新仓库的实施落点与切片顺序.md` (DESIGN-DOC-0081, indexed_present): ML在当前新仓库的实施落点与切片顺序
+  - line 3: 设计 (DESIGN-SEC-02017)
+  - line 5: 1. 当前新仓库目标落点 (DESIGN-SEC-02018)
+  - line 17: 2. capability slice 顺序 (DESIGN-SEC-02019)
+  - line 28: 补充：是什么 (DESIGN-SEC-02020)
+  - line 32: 补充：为什么存在 (DESIGN-SEC-02021)
+  - line 36: 补充：负责什么 (DESIGN-SEC-02022)
+  - line 41: 补充：不负责什么 (DESIGN-SEC-02023)
+  - line 46: 补充：输入 (DESIGN-SEC-02024)
+  - plus 16 additional section task(s) in JSON
+- `05_领域子程序/ML子程序/08_ML示例payload_票据_回执.md` (DESIGN-DOC-0082, indexed_present): ML 示例 payload、票据、回执
+  - line 3: 设计 (DESIGN-SEC-02041)
+  - line 5: 1. ResearchQuestion -> ML task family 示例 (DESIGN-SEC-02042)
+  - line 13: 2. EvidencePackage 示例 (DESIGN-SEC-02043)
+  - line 27: 3. ActionProposal 示例 (DESIGN-SEC-02044)
+  - line 36: 补充：是什么 (DESIGN-SEC-02045)
+  - line 40: 补充：为什么存在 (DESIGN-SEC-02046)
+  - line 44: 补充：负责什么 (DESIGN-SEC-02047)
+  - line 49: 补充：不负责什么 (DESIGN-SEC-02048)
+  - plus 17 additional section task(s) in JSON
+- `05_领域子程序/ML子程序/09_ML旧功能到新模块逐项迁移表.md` (DESIGN-DOC-0083, indexed_present): ML旧功能到新模块逐项迁移表
+  - line 3: 设计 (DESIGN-SEC-02066)
+  - line 5: 1. 是什么 (DESIGN-SEC-02067)
+  - line 9: 2. 为什么存在 (DESIGN-SEC-02068)
+  - line 13: 3. 负责什么 (DESIGN-SEC-02069)
+  - line 17: 4. 不负责什么 (DESIGN-SEC-02070)
+  - line 21: 5. 输入 (DESIGN-SEC-02071)
+  - line 26: 6. 输出 (DESIGN-SEC-02072)
+  - line 30: 7. authoritative state / refs (DESIGN-SEC-02073)
+  - plus 17 additional section task(s) in JSON
+- `07_附录/38_ML筛选与外部评估端到端样例包.md` (DESIGN-DOC-0180, indexed_present): ML 筛选与外部评估端到端样例包
+  - line 3: 设计 (DESIGN-SEC-03761)
+  - line 5: 1. 是什么 (DESIGN-SEC-03762)
+  - line 9: 2. 为什么存在 (DESIGN-SEC-03763)
+  - line 13: 3. ResearchQuestion 示例 (DESIGN-SEC-03764)
+  - line 20: 4. EvidencePackage 示例 (DESIGN-SEC-03765)
+  - line 38: 5. ActionProposal 示例 (DESIGN-SEC-03766)
+  - line 47: 6. HandoffPackage 示例 (DESIGN-SEC-03767)
+  - line 65: 7. 常见失败面 (DESIGN-SEC-03768)
+  - plus 20 additional section task(s) in JSON
+
+Validation commands:
+- `python tools/agent_task_queue.py build --write`
+- `python tools/verify_repo_contracts.py`
+
+Stop conditions:
+- `public_contract_change_without_registry_update`
+- `scientific_default_change_without_method_profile`
+- `authorization_or_real_compute_without_compute_record`
+- `legacy_or_oss_reuse_without_decision_record`
+
+### PLAN-B012 - Interfaces, reports, projections, CLI, Web/API, and result wording
+
+- Status: `blocked_by_PLAN-B005`
+- Claim status: `blocked`
+- Depends on: `PLAN-B005, PLAN-B007`
+- Owner: `chem_compute_cli,cross_package`
+- Goal: Expose implemented capabilities through CLI/API/projection/report surfaces without bypassing authoritative refs.
+- Claim: `python tools/agent_task_queue.py claim --batch-id PLAN-B012 --write`
+- Complete: `python tools/agent_task_queue.py complete --batch-id PLAN-B012 --write`
+- Precision tasks: `none`
+
+Source reading anchors:
+- `03_执行与数据/04_网页与服务接口层.md` (DESIGN-DOC-0030, indexed_present): 网页与服务接口层
+  - line 3: 设计 (DESIGN-SEC-00742)
+  - line 5: 1. 是什么 (DESIGN-SEC-00743)
+  - line 9: 2. 为什么存在 (DESIGN-SEC-00744)
+  - line 14: 3. 负责什么 (DESIGN-SEC-00745)
+  - line 22: 4. 不负责什么 (DESIGN-SEC-00746)
+  - line 28: 5. 输入 (DESIGN-SEC-00747)
+  - line 35: 6. 输出 (DESIGN-SEC-00748)
+  - line 43: 7. 接口分层 (DESIGN-SEC-00749)
+  - plus 19 additional section task(s) in JSON
+- `03_执行与数据/05_报告_展示_结果资格边界.md` (DESIGN-DOC-0031, indexed_present): 报告、展示、结果资格边界
+  - line 3: 设计 (DESIGN-SEC-00769)
+  - line 5: 1. 是什么 (DESIGN-SEC-00770)
+  - line 9: 2. 为什么存在 (DESIGN-SEC-00771)
+  - line 14: 3. 报告类型 (DESIGN-SEC-00772)
+  - line 24: 4. 负责什么 (DESIGN-SEC-00773)
+  - line 31: 5. 不负责什么 (DESIGN-SEC-00774)
+  - line 36: 6. 输入 (DESIGN-SEC-00775)
+  - line 44: 7. 输出 (DESIGN-SEC-00776)
+  - plus 18 additional section task(s) in JSON
+- `03_执行与数据/08_统一接口DTO与投影字段规范.md` (DESIGN-DOC-0034, indexed_present): 统一接口 DTO 与投影字段规范
+  - line 3: 设计 (DESIGN-SEC-00850)
+  - line 5: 1. `MissionProjectionDTO` (DESIGN-SEC-00851)
+  - line 19: 2. `NodeProjectionDTO` (DESIGN-SEC-00852)
+  - line 32: 3. `ApprovalRequestDTO` (DESIGN-SEC-00853)
+  - line 43: 4. `ActionSubmissionDTO` (DESIGN-SEC-00854)
+  - line 52: 5. `ReportProjectionDTO` (DESIGN-SEC-00855)
+  - line 63: 6. DTO级显示规则 (DESIGN-SEC-00856)
+  - line 69: 7. 入口层禁止项 (DESIGN-SEC-00857)
+  - plus 22 additional section task(s) in JSON
+- `03_执行与数据/09_入口动作映射_Web_API_CLI_Chat.md` (DESIGN-DOC-0035, indexed_present): 入口动作映射：Web / API / CLI / Chat
+  - line 3: 设计 (DESIGN-SEC-00880)
+  - line 5: 1. 是什么 (DESIGN-SEC-00881)
+  - line 9: 2. 统一动作表 (DESIGN-SEC-00882)
+  - line 21: 3. 入口层禁止动作 (DESIGN-SEC-00883)
+  - line 28: 4. 请求模板映射 (DESIGN-SEC-00884)
+  - line 34: 5. 结果资格边界 (DESIGN-SEC-00885)
+  - line 39: 补充：为什么存在 (DESIGN-SEC-00886)
+  - line 43: 补充：负责什么 (DESIGN-SEC-00887)
+  - plus 18 additional section task(s) in JSON
+- `03_执行与数据/13_chem-compute命令族目标映射.md` (DESIGN-DOC-0039, indexed_present): chem-compute 命令族目标映射
+  - line 3: 设计 (DESIGN-SEC-00986)
+  - line 5: 1. 是什么 (DESIGN-SEC-00987)
+  - line 9: 2. 为什么存在 (DESIGN-SEC-00988)
+  - line 14: 3. 命令族映射表 (DESIGN-SEC-00989)
+  - line 26: 4. 禁止项 (DESIGN-SEC-00990)
+  - line 31: 补充：负责什么 (DESIGN-SEC-00991)
+  - line 36: 补充：不负责什么 (DESIGN-SEC-00992)
+  - line 41: 补充：输入 (DESIGN-SEC-00993)
+  - plus 16 additional section task(s) in JSON
+- `03_执行与数据/14_Web_API端点族目标映射.md` (DESIGN-DOC-0040, indexed_present): Web / API 端点族目标映射
+  - line 3: 设计 (DESIGN-SEC-01010)
+  - line 5: 1. 是什么 (DESIGN-SEC-01011)
+  - line 9: 2. 端点族映射表 (DESIGN-SEC-01012)
+  - line 20: 3. 禁止项 (DESIGN-SEC-01013)
+  - line 25: 补充：为什么存在 (DESIGN-SEC-01014)
+  - line 29: 补充：负责什么 (DESIGN-SEC-01015)
+  - line 34: 补充：不负责什么 (DESIGN-SEC-01016)
+  - line 39: 补充：输入 (DESIGN-SEC-01017)
+  - plus 16 additional section task(s) in JSON
+- `03_执行与数据/16_Projection字段到authoritative_refs映射.md` (DESIGN-DOC-0042, indexed_present): Projection 字段到 authoritative refs 映射
+  - line 3: 设计 (DESIGN-SEC-01058)
+  - line 5: 1. 是什么 (DESIGN-SEC-01059)
+  - line 9: 2. 为什么存在 (DESIGN-SEC-01060)
+  - line 13: 3. 负责什么 (DESIGN-SEC-01061)
+  - line 17: 4. 不负责什么 (DESIGN-SEC-01062)
+  - line 22: 5. 输入 (DESIGN-SEC-01063)
+  - line 27: 6. 输出 (DESIGN-SEC-01064)
+  - line 31: 7. authoritative state / refs (DESIGN-SEC-01065)
+  - plus 16 additional section task(s) in JSON
+- `07_附录/14_可选能力参与状态显示规范.md` (DESIGN-DOC-0156, indexed_present): 可选能力参与状态显示规范
+  - line 3: 设计 (DESIGN-SEC-03148)
+  - line 5: 1. 是什么 (DESIGN-SEC-03149)
+  - line 9: 2. 为什么存在 (DESIGN-SEC-03150)
+  - line 14: 3. 负责什么 (DESIGN-SEC-03151)
+  - line 19: 4. 不负责什么 (DESIGN-SEC-03152)
+  - line 24: 5. 输入 (DESIGN-SEC-03153)
+  - line 29: 6. 输出 (DESIGN-SEC-03154)
+  - line 33: 7. authoritative state / refs (DESIGN-SEC-03155)
+  - plus 16 additional section task(s) in JSON
+- `07_附录/17_API动作_请求_响应模板.md` (DESIGN-DOC-0159, indexed_present): API动作请求与响应模板
+  - line 3: 设计 (DESIGN-SEC-03221)
+  - line 5: 1. Mission 创建请求 (DESIGN-SEC-03222)
+  - line 17: 2. Approval 提交请求 (DESIGN-SEC-03223)
+  - line 27: 3. Status Projection 响应 (DESIGN-SEC-03224)
+  - line 38: 补充：是什么 (DESIGN-SEC-03225)
+  - line 42: 补充：为什么存在 (DESIGN-SEC-03226)
+  - line 46: 补充：负责什么 (DESIGN-SEC-03227)
+  - line 51: 补充：不负责什么 (DESIGN-SEC-03228)
+  - plus 17 additional section task(s) in JSON
+- `07_附录/39_结果文案等级与禁止措辞模板.md` (DESIGN-DOC-0181, indexed_present): 结果文案等级与禁止措辞模板
+  - line 3: 设计 (DESIGN-SEC-03789)
+  - line 5: 1. 是什么 (DESIGN-SEC-03790)
+  - line 9: 2. 为什么存在 (DESIGN-SEC-03791)
+  - line 13: 3. 等级模板 (DESIGN-SEC-03792)
+  - line 24: 4. 负责什么 (DESIGN-SEC-03793)
+  - line 28: 5. 不负责什么 (DESIGN-SEC-03794)
+  - line 32: 6. 输入 (DESIGN-SEC-03795)
+  - line 36: 7. 输出 (DESIGN-SEC-03796)
+  - plus 16 additional section task(s) in JSON
+- `07_附录/41_negative_result文案与结构模板.md` (DESIGN-DOC-0183, indexed_present): negative result 文案与结构模板
+  - line 3: 设计 (DESIGN-SEC-03838)
+  - line 5: 1. 模板 (DESIGN-SEC-03839)
+  - line 17: 2. 负责什么 (DESIGN-SEC-03840)
+  - line 21: 3. 不负责什么 (DESIGN-SEC-03841)
+  - line 25: 4. 输入 (DESIGN-SEC-03842)
+  - line 29: 5. 输出 (DESIGN-SEC-03843)
+  - line 33: 6. authoritative state / refs (DESIGN-SEC-03844)
+  - line 37: 7. 正式状态族 (DESIGN-SEC-03845)
+  - plus 16 additional section task(s) in JSON
+- `07_附录/42_projection样例与资格标签示例.md` (DESIGN-DOC-0184, indexed_present): projection 样例与资格标签示例
+  - line 3: 设计 (DESIGN-SEC-03862)
+  - line 5: 1. MissionProjectionDTO 示例 (DESIGN-SEC-03863)
+  - line 20: 2. ReportProjectionDTO 示例 (DESIGN-SEC-03864)
+  - line 34: 3. 负责什么 (DESIGN-SEC-03865)
+  - line 38: 4. 不负责什么 (DESIGN-SEC-03866)
+  - line 42: 5. 输入 (DESIGN-SEC-03867)
+  - line 47: 6. 输出 (DESIGN-SEC-03868)
+  - line 51: 7. authoritative state / refs (DESIGN-SEC-03869)
+  - plus 17 additional section task(s) in JSON
+
+Validation commands:
+- `python tools/agent_task_queue.py build --write`
+- `python tools/verify_repo_contracts.py`
+
+Stop conditions:
+- `public_contract_change_without_registry_update`
+- `scientific_default_change_without_method_profile`
+- `authorization_or_real_compute_without_compute_record`
+- `legacy_or_oss_reuse_without_decision_record`
+
+### PLAN-B013 - Storage, event replay, lifecycle, and long-running operations
+
+- Status: `blocked_by_PLAN-B005`
+- Claim status: `blocked`
+- Depends on: `PLAN-B005, PLAN-B012`
+- Owner: `chem_compute_core,chem_compute_ops`
+- Goal: Add durable storage/event/lifecycle behavior only after local contracts and interfaces are stable.
+- Claim: `python tools/agent_task_queue.py claim --batch-id PLAN-B013 --write`
+- Complete: `python tools/agent_task_queue.py complete --batch-id PLAN-B013 --write`
+- Precision tasks: `none`
+
+Source reading anchors:
+- `01_总系统/02_长期运行后台系统总流程.md` (DESIGN-DOC-0010, indexed_present): 长期运行后台系统总流程
+  - line 3: 设计 (DESIGN-SEC-00230)
+  - line 5: 1. 系统运行方式 (DESIGN-SEC-00231)
+  - line 21: 2. 核心后台进程族 (DESIGN-SEC-00232)
+  - line 34: 3. 长期运行特性 (DESIGN-SEC-00233)
+  - line 41: 4. 本地与远端的分工 (DESIGN-SEC-00234)
+  - line 63: 5. 后台与前台的分离 (DESIGN-SEC-00235)
+  - line 81: 6. 持久化原则 (DESIGN-SEC-00236)
+  - line 88: 7. 适合查 OSS 的部位 (DESIGN-SEC-00237)
+  - plus 19 additional section task(s) in JSON
+- `03_执行与数据/01_执行层.md` (DESIGN-DOC-0027, indexed_present): 执行层
+  - line 3: 设计 (DESIGN-SEC-00660)
+  - line 5: 1. 是什么 (DESIGN-SEC-00661)
+  - line 9: 2. 为什么存在 (DESIGN-SEC-00662)
+  - line 14: 3. 负责什么 (DESIGN-SEC-00663)
+  - line 23: 4. 不负责什么 (DESIGN-SEC-00664)
+  - line 29: 5. 输入 (DESIGN-SEC-00665)
+  - line 36: 6. 输出 (DESIGN-SEC-00666)
+  - line 43: 7. 本地/远端分工 (DESIGN-SEC-00667)
+  - plus 19 additional section task(s) in JSON
+- `03_执行与数据/02_结果_证据_历史层.md` (DESIGN-DOC-0028, indexed_present): 结果、证据、历史层
+  - line 3: 设计 (DESIGN-SEC-00687)
+  - line 5: 1. 是什么 (DESIGN-SEC-00688)
+  - line 9: 2. 为什么存在 (DESIGN-SEC-00689)
+  - line 14: 3. 负责什么 (DESIGN-SEC-00690)
+  - line 23: 4. 不负责什么 (DESIGN-SEC-00691)
+  - line 29: 5. 输入 (DESIGN-SEC-00692)
+  - line 37: 6. 输出 (DESIGN-SEC-00693)
+  - line 48: 7. 正式状态 (DESIGN-SEC-00694)
+  - plus 19 additional section task(s) in JSON
+- `03_执行与数据/10_事件总线_队列主题_重放策略.md` (DESIGN-DOC-0036, indexed_present): 事件总线、队列主题、重放策略
+  - line 3: 设计 (DESIGN-SEC-00906)
+  - line 5: 1. 是什么 (DESIGN-SEC-00907)
+  - line 9: 2. 为什么存在 (DESIGN-SEC-00908)
+  - line 14: 3. Stream / Topic 建议 (DESIGN-SEC-00909)
+  - line 28: 4. Consumer 建议 (DESIGN-SEC-00910)
+  - line 41: 5. 重放策略 (DESIGN-SEC-00911)
+  - line 47: 6. 禁止项 (DESIGN-SEC-00912)
+  - line 52: 7. Owner 映射 (DESIGN-SEC-00913)
+  - plus 18 additional section task(s) in JSON
+- `03_执行与数据/11_对象存储_元数据库_向量索引落点规则.md` (DESIGN-DOC-0037, indexed_present): 对象存储、元数据库、向量索引落点规则
+  - line 3: 设计 (DESIGN-SEC-00932)
+  - line 5: 1. PostgreSQL 必须存什么 (DESIGN-SEC-00933)
+  - line 14: 2. MinIO/S3 必须存什么 (DESIGN-SEC-00934)
+  - line 25: 3. Qdrant 必须存什么 (DESIGN-SEC-00935)
+  - line 31: 4. 明确不该放错层的内容 (DESIGN-SEC-00936)
+  - line 37: 5. 回建原则 (DESIGN-SEC-00937)
+  - line 43: 补充：是什么 (DESIGN-SEC-00938)
+  - line 47: 补充：为什么存在 (DESIGN-SEC-00939)
+  - plus 19 additional section task(s) in JSON
+- `03_执行与数据/15_端到端对象生命周期总表.md` (DESIGN-DOC-0041, indexed_present): 端到端对象生命周期总表
+  - line 3: 设计 (DESIGN-SEC-01034)
+  - line 5: 1. 是什么 (DESIGN-SEC-01035)
+  - line 9: 2. 生命周期总表 (DESIGN-SEC-01036)
+  - line 21: 3. 负责什么 (DESIGN-SEC-01037)
+  - line 25: 4. 不负责什么 (DESIGN-SEC-01038)
+  - line 29: 5. 输入 (DESIGN-SEC-01039)
+  - line 33: 6. 输出 (DESIGN-SEC-01040)
+  - line 37: 7. authoritative state / refs (DESIGN-SEC-01041)
+  - plus 16 additional section task(s) in JSON
+- `07_附录/18_典型端到端场景详链.md` (DESIGN-DOC-0160, indexed_present): 典型端到端场景详链
+  - line 3: 设计 (DESIGN-SEC-03246)
+  - line 5: 1. VASP 吸附能场景 (DESIGN-SEC-03247)
+  - line 21: 2. Gaussian 机理场景 (DESIGN-SEC-03248)
+  - line 37: 3. MD 扩散系数场景 (DESIGN-SEC-03249)
+  - line 51: 4. ML 高通量筛选场景 (DESIGN-SEC-03250)
+  - line 64: 补充：是什么 (DESIGN-SEC-03251)
+  - line 68: 补充：为什么存在 (DESIGN-SEC-03252)
+  - line 72: 补充：负责什么 (DESIGN-SEC-03253)
+  - plus 18 additional section task(s) in JSON
+
+Validation commands:
+- `python tools/agent_task_queue.py build --write`
+- `python tools/verify_repo_contracts.py`
+
+Stop conditions:
+- `public_contract_change_without_registry_update`
+- `scientific_default_change_without_method_profile`
+- `authorization_or_real_compute_without_compute_record`
+- `legacy_or_oss_reuse_without_decision_record`
+
+### PLAN-B015 - Fixtures, examples, payload libraries, and acceptance packs
+
+- Status: `blocked_by_domain_batches`
+- Claim status: `blocked`
+- Depends on: `PLAN-B008, PLAN-B009, PLAN-B010, PLAN-B011, PLAN-B012`
+- Owner: `cross_package`
+- Goal: Materialize example payloads and fixture packs after their owner contracts exist.
+- Claim: `python tools/agent_task_queue.py claim --batch-id PLAN-B015 --write`
+- Complete: `python tools/agent_task_queue.py complete --batch-id PLAN-B015 --write`
+- Precision tasks: `TASK-001-core-001, TASK-002-core-002, TASK-003-core-003, TASK-004-campaign-001, TASK-005-lit-001, TASK-006-ops-001, TASK-007-know-001, TASK-011-ml-001, TASK-008-vasp-001, TASK-009-gaussian-001, TASK-010-md-001, TASK-012-vasp-002`
+
+Source reading anchors:
+- `07_附录/19_示例payload库索引.md` (DESIGN-DOC-0161, indexed_present): 示例 payload 库索引
+  - line 3: 设计 (DESIGN-SEC-03272)
+  - line 5: 1. 是什么 (DESIGN-SEC-03273)
+  - line 9: 2. 为什么存在 (DESIGN-SEC-03274)
+  - line 13: 3. 负责什么 (DESIGN-SEC-03275)
+  - line 17: 4. 不负责什么 (DESIGN-SEC-03276)
+  - line 21: 5. 输入 (DESIGN-SEC-03277)
+  - line 25: 6. 输出 (DESIGN-SEC-03278)
+  - line 29: 7. authoritative state / refs (DESIGN-SEC-03279)
+  - plus 16 additional section task(s) in JSON
+- `07_附录/20_ExecutionPackage_CollectionPackage示例.md` (DESIGN-DOC-0162, indexed_present): ExecutionPackage 与 CollectionPackage 示例
+  - line 3: 设计 (DESIGN-SEC-03296)
+  - line 5: 1. 是什么 (DESIGN-SEC-03297)
+  - line 9: 2. 为什么存在 (DESIGN-SEC-03298)
+  - line 13: 3. ExecutionPackage 示例 (DESIGN-SEC-03299)
+  - line 41: 4. CollectionPackage 示例 (DESIGN-SEC-03300)
+  - line 64: 5. 负责什么 (DESIGN-SEC-03301)
+  - line 68: 6. 不负责什么 (DESIGN-SEC-03302)
+  - line 72: 7. 输入 (DESIGN-SEC-03303)
+  - plus 18 additional section task(s) in JSON
+- `07_附录/21_EvidencePackage_ReportPackage示例.md` (DESIGN-DOC-0163, indexed_present): EvidencePackage 与 ReportPackage 示例
+  - line 3: 设计 (DESIGN-SEC-03322)
+  - line 5: 1. EvidencePackage 示例 (DESIGN-SEC-03323)
+  - line 27: 2. ReportPackage 示例 (DESIGN-SEC-03324)
+  - line 47: 3. 负责什么 (DESIGN-SEC-03325)
+  - line 51: 4. 不负责什么 (DESIGN-SEC-03326)
+  - line 55: 5. 输入 (DESIGN-SEC-03327)
+  - line 59: 6. 输出 (DESIGN-SEC-03328)
+  - line 63: 7. authoritative refs (DESIGN-SEC-03329)
+  - plus 18 additional section task(s) in JSON
+- `07_附录/22_HandoffPackage_ReviewPackage_NegativeResultPackage示例.md` (DESIGN-DOC-0164, indexed_present): HandoffPackage、ReviewPackage、NegativeResultPackage 示例
+  - line 3: 设计 (DESIGN-SEC-03348)
+  - line 5: 1. HandoffPackage 示例 (DESIGN-SEC-03349)
+  - line 24: 2. ReviewPackage 示例 (DESIGN-SEC-03350)
+  - line 43: 3. NegativeResultPackage 示例 (DESIGN-SEC-03351)
+  - line 62: 4. 负责什么 (DESIGN-SEC-03352)
+  - line 66: 5. 不负责什么 (DESIGN-SEC-03353)
+  - line 70: 6. 输入 (DESIGN-SEC-03354)
+  - line 74: 7. 输出 (DESIGN-SEC-03355)
+  - plus 19 additional section task(s) in JSON
+- `07_附录/24_状态事件示例库.md` (DESIGN-DOC-0166, indexed_present): 状态事件示例库
+  - line 3: 设计 (DESIGN-SEC-03400)
+  - line 5: 1. 是什么 (DESIGN-SEC-03401)
+  - line 9: 2. `mission.planned` 示例 (DESIGN-SEC-03402)
+  - line 23: 3. `node.submitted` 示例 (DESIGN-SEC-03403)
+  - line 38: 4. `repair.reentry_approved` 示例 (DESIGN-SEC-03404)
+  - line 53: 5. 负责什么 (DESIGN-SEC-03405)
+  - line 57: 6. 不负责什么 (DESIGN-SEC-03406)
+  - line 61: 7. 输入 (DESIGN-SEC-03407)
+  - plus 18 additional section task(s) in JSON
+- `07_附录/25_审批拒绝_降级_回主线样例库.md` (DESIGN-DOC-0167, indexed_present): 审批拒绝、降级、回主线样例库
+  - line 3: 设计 (DESIGN-SEC-03426)
+  - line 5: 1. `approval denied -> degrade to preview` 示例 (DESIGN-SEC-03427)
+  - line 18: 2. `repair reentry approved` 示例 (DESIGN-SEC-03428)
+  - line 28: 3. 负责什么 (DESIGN-SEC-03429)
+  - line 32: 4. 不负责什么 (DESIGN-SEC-03430)
+  - line 36: 5. 输入 (DESIGN-SEC-03431)
+  - line 40: 6. 输出 (DESIGN-SEC-03432)
+  - line 44: 7. authoritative state / refs (DESIGN-SEC-03433)
+  - plus 17 additional section task(s) in JSON
+- `07_附录/28_ApprovalDecision_AuthorizationTicket示例.md` (DESIGN-DOC-0170, indexed_present): ApprovalDecision 与 AuthorizationTicket 示例
+  - line 3: 设计 (DESIGN-SEC-03499)
+  - line 5: 1. ApprovalDecision 示例 (DESIGN-SEC-03500)
+  - line 22: 2. AuthorizationTicket 示例 (DESIGN-SEC-03501)
+  - line 46: 3. 负责什么 (DESIGN-SEC-03502)
+  - line 50: 4. 不负责什么 (DESIGN-SEC-03503)
+  - line 54: 5. 输入 (DESIGN-SEC-03504)
+  - line 58: 6. 输出 (DESIGN-SEC-03505)
+  - line 62: 7. authoritative state / refs (DESIGN-SEC-03506)
+  - plus 17 additional section task(s) in JSON
+- `07_附录/29_SourceRoutePackage_KnowledgeBindingPackage示例.md` (DESIGN-DOC-0171, indexed_present): SourceRoutePackage 与 KnowledgeBindingPackage 示例
+  - line 3: 设计 (DESIGN-SEC-03524)
+  - line 5: 1. SourceRoutePackage 示例 (DESIGN-SEC-03525)
+  - line 19: 2. KnowledgeBindingPackage 示例 (DESIGN-SEC-03526)
+  - line 36: 3. 负责什么 (DESIGN-SEC-03527)
+  - line 40: 4. 不负责什么 (DESIGN-SEC-03528)
+  - line 44: 5. 输入 (DESIGN-SEC-03529)
+  - line 48: 6. 输出 (DESIGN-SEC-03530)
+  - line 52: 7. authoritative state / refs (DESIGN-SEC-03531)
+  - plus 17 additional section task(s) in JSON
+- `07_附录/30_ConversionReceipt_ReferenceState_ConsistencyCheck示例.md` (DESIGN-DOC-0172, indexed_present): ConversionReceipt、ReferenceState、ConsistencyCheck 示例
+  - line 3: 设计 (DESIGN-SEC-03549)
+  - line 5: 1. ConversionReceipt 示例 (DESIGN-SEC-03550)
+  - line 18: 2. ReferenceState 示例 (DESIGN-SEC-03551)
+  - line 34: 3. ConsistencyCheck 示例 (DESIGN-SEC-03552)
+  - line 48: 4. 负责什么 (DESIGN-SEC-03553)
+  - line 52: 5. 不负责什么 (DESIGN-SEC-03554)
+  - line 56: 6. 输入 (DESIGN-SEC-03555)
+  - line 60: 7. 输出 (DESIGN-SEC-03556)
+  - plus 18 additional section task(s) in JSON
+- `07_附录/31_ReviewDecision_ReleaseDecision示例.md` (DESIGN-DOC-0173, indexed_present): ReviewDecision 与 ReleaseDecision 示例
+  - line 3: 设计 (DESIGN-SEC-03575)
+  - line 5: 1. ReviewDecision 示例 (DESIGN-SEC-03576)
+  - line 18: 2. ReleaseDecision 示例 (DESIGN-SEC-03577)
+  - line 31: 3. 负责什么 (DESIGN-SEC-03578)
+  - line 35: 4. 不负责什么 (DESIGN-SEC-03579)
+  - line 39: 5. 输入 (DESIGN-SEC-03580)
+  - line 43: 6. 输出 (DESIGN-SEC-03581)
+  - line 47: 7. authoritative state / refs (DESIGN-SEC-03582)
+  - plus 17 additional section task(s) in JSON
+- `07_附录/33_RepairAdmission_Reentry_CapabilityRestore示例.md` (DESIGN-DOC-0175, indexed_present): RepairAdmission、Reentry、CapabilityRestore 示例
+  - line 3: 设计 (DESIGN-SEC-03624)
+  - line 5: 1. RepairAdmissionRecord 示例 (DESIGN-SEC-03625)
+  - line 25: 2. CapabilityRestoreDecision 示例 (DESIGN-SEC-03626)
+  - line 40: 3. ReentryDecision 示例 (DESIGN-SEC-03627)
+  - line 52: 4. 负责什么 (DESIGN-SEC-03628)
+  - line 56: 5. 不负责什么 (DESIGN-SEC-03629)
+  - line 60: 6. 输入 (DESIGN-SEC-03630)
+  - line 64: 7. 输出 (DESIGN-SEC-03631)
+  - plus 18 additional section task(s) in JSON
+- `07_附录/34_常见错误实现模式与纠偏样例.md` (DESIGN-DOC-0176, indexed_present): 常见错误实现模式与纠偏样例
+  - line 3: 设计 (DESIGN-SEC-03650)
+  - line 5: 1. 是什么 (DESIGN-SEC-03651)
+  - line 9: 2. 为什么存在 (DESIGN-SEC-03652)
+  - line 13: 3. 反模式与纠偏 (DESIGN-SEC-03653)
+  - line 24: 4. 负责什么 (DESIGN-SEC-03654)
+  - line 28: 5. 不负责什么 (DESIGN-SEC-03655)
+  - line 32: 6. 输入 (DESIGN-SEC-03656)
+  - line 36: 7. 输出 (DESIGN-SEC-03657)
+  - plus 16 additional section task(s) in JSON
+- `07_附录/40_合法引用关系示例.md` (DESIGN-DOC-0182, indexed_present): 合法引用关系示例
+  - line 3: 设计 (DESIGN-SEC-03813)
+  - line 5: 1. Mission -> Campaign -> TaskGraph 示例 (DESIGN-SEC-03814)
+  - line 21: 2. Evidence -> Claim 示例 (DESIGN-SEC-03815)
+  - line 35: 3. 负责什么 (DESIGN-SEC-03816)
+  - line 39: 4. 不负责什么 (DESIGN-SEC-03817)
+  - line 43: 5. 输入 (DESIGN-SEC-03818)
+  - line 47: 6. 输出 (DESIGN-SEC-03819)
+  - line 51: 7. authoritative state / refs (DESIGN-SEC-03820)
+  - plus 17 additional section task(s) in JSON
+- `08_实施规格/07_ACCEPTANCE_TEST_MATRIX.yaml` (DESIGN-DOC-0204, indexed_present): 07_ACCEPTANCE_TEST_MATRIX
+
+Validation commands:
+- `uv run pytest packages/chem_compute_core/tests/test_authoritative_state_models.py -q`
+- `uv run pytest packages/chem_compute_core/tests/test_authorization_ticket.py -q`
+- `uv run pytest packages/chem_compute_core/tests/test_artifact_provenance_receipt.py -q`
+- `uv run pytest packages/chem_compute_campaign/tests/test_mission_service.py -q`
+- `uv run pytest packages/chem_compute_lit/tests/test_source_route.py -q`
+- `uv run pytest packages/chem_compute_ops/tests/test_repair_admission.py -q`
+- `uv run pytest packages/chem_compute_knowledge/tests/test_evidence_and_claim_basics.py -q`
+- `uv run pytest packages/chem_compute_ml/tests/test_dataset_freeze.py -q`
+- `uv run pytest packages/chem_compute_vasp/tests/test_task_family_intake.py -q`
+- `uv run pytest packages/chem_compute_gaussian/tests/test_route_preview.py -q`
+- `uv run pytest packages/chem_compute_md/tests/test_backend_preview.py -q`
+- `uv run pytest packages/chem_compute_vasp/tests/test_input_preview_compile.py -q`
+
+Stop conditions:
+- `acceptance matrix entry missing`
+- `slice function signature missing`
+- `legacy anchor unresolved`
+- `OSS version/license verification required for dependency use`
+- `implementation attempts promotion or final success wording`
+- `implementation turns dataset freeze or model prediction into route selection, validation, or scientific claim without ResearchDecisionPackage`
+- `implementation accepts raw Mission, CLI JSON, web form, MCP output, or fixed VASP template without ResearchDecisionPackage refs`
+- `implementation accepts raw Mission, CLI JSON, web form, MCP output, or fixed Gaussian template without ResearchDecisionPackage refs`
+- `implementation accepts raw Mission, CLI JSON, web form, MCP output, or fixed MD template without ResearchDecisionPackage refs`
+- `implementation compiles final INCAR/KPOINTS/POSCAR/POTCAR roles without MethodDecision, ModelingDecision, and ParameterDecisionSet refs`
+- `public_contract_change_without_registry_update`
+- `scientific_default_change_without_method_profile`
+- plus 2 additional stop condition(s) in JSON
+
+### PLAN-B016 - Audit artifacts, raw inventories, indexed-missing reconciliation, and maintenance
+
+- Status: `blocked_until_mainline_stable`
+- Claim status: `blocked`
+- Depends on: `PLAN-B001, PLAN-B014`
+- Owner: `cross_package`
+- Goal: Reconcile raw audits and stale index entries after implementation paths are stable.
+- Claim: `python tools/agent_task_queue.py claim --batch-id PLAN-B016 --write`
+- Complete: `python tools/agent_task_queue.py complete --batch-id PLAN-B016 --write`
+- Precision tasks: `TASK-001-core-001, TASK-002-core-002, TASK-003-core-003, TASK-004-campaign-001, TASK-005-lit-001, TASK-006-ops-001, TASK-007-know-001, TASK-011-ml-001, TASK-008-vasp-001, TASK-009-gaussian-001, TASK-010-md-001, TASK-012-vasp-002`
+
+Source reading anchors:
+- `07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/MCP_DEPENDENCY_DELTA_2026-06-23.json` (DESIGN-DOC-0121, indexed_missing): DEPENDENCY DELTA 2026-06-23
+- `07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/MCP_DEPENDENCY_DELTA_2026-06-23.md` (DESIGN-DOC-0122, indexed_present): DEPENDENCY DELTA 2026-06-23
+  - line 5: lmdb 2.2.1 (DESIGN-SEC-03013)
+- `07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/MCP_DEPENDENCY_DELTA_2026-06-27.json` (DESIGN-DOC-0123, indexed_missing): DEPENDENCY DELTA 2026-06-27
+- `07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/MCP_DEPENDENCY_DELTA_2026-06-27.md` (DESIGN-DOC-0124, indexed_present): DEPENDENCY DELTA 2026-06-27
+  - line 5: pyprocar dedicated env (DESIGN-SEC-03014)
+  - line 13: main-python note (DESIGN-SEC-03015)
+  - line 21: MiKTeX (DESIGN-SEC-03016)
+  - line 27: main-python cclib (DESIGN-SEC-03017)
+  - line 35: main-python Open Babel Python binding (DESIGN-SEC-03018)
+  - line 44: yzw-cluster Gaussian utility smoke (DESIGN-SEC-03019)
+  - line 52: main-python Gaussian/QC light helpers (DESIGN-SEC-03020)
+  - line 60: optking dedicated QC env (DESIGN-SEC-03021)
+- `07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/TOOL_AUDIT.md` (DESIGN-DOC-0125, indexed_present): tool audit raw: TOOL_AUDIT.md
+  - line 8: How To Use This Document (DESIGN-SEC-03022)
+  - line 12: High-Level Summary (DESIGN-SEC-03023)
+  - line 25: Command Entry Points (DESIGN-SEC-03024)
+  - line 70: D Drive Chemistry Tools (DESIGN-SEC-03025)
+  - line 105: Python Environments (DESIGN-SEC-03026)
+  - line 132: Language Runtimes (DESIGN-SEC-03027)
+  - line 148: WSL Ubuntu (DESIGN-SEC-03028)
+  - line 171: Codex Skills, Plugins, MCP, Apps (DESIGN-SEC-03029)
+  - plus 5 additional section task(s) in JSON
+- `07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/chem-tools-bin.json` (DESIGN-DOC-0126, indexed_missing): tool audit raw: chem-tools-bin.json
+- `07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/chem-tools-inventory.json` (DESIGN-DOC-0127, indexed_missing): tool audit raw: chem-tools-inventory.json
+- `07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/cluster-yzw-audit.txt` (DESIGN-DOC-0128, indexed_missing): tool audit raw: cluster-yzw-audit.txt
+- `07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/codex-config-files.json` (DESIGN-DOC-0129, indexed_missing): tool audit raw: codex-config-files.json
+- `07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/codex-plugin-cache.json` (DESIGN-DOC-0130, indexed_missing): tool audit raw: codex-plugin-cache.json
+- `07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/codex-roots.json` (DESIGN-DOC-0131, indexed_missing): tool audit raw: codex-roots.json
+- `07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/codex-skills.json` (DESIGN-DOC-0132, indexed_missing): tool audit raw: codex-skills.json
+- `07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/language-runtime-versions.json` (DESIGN-DOC-0133, indexed_missing): tool audit raw: language-runtime-versions.json
+- `07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/python-envs-summary.json` (DESIGN-DOC-0134, indexed_missing): tool audit raw: python-envs-summary.json
+- `07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/python-envs-summary.txt` (DESIGN-DOC-0135, indexed_missing): tool audit raw: python-envs-summary.txt
+- `07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/python-freeze-main-python.txt` (DESIGN-DOC-0136, indexed_missing): tool audit raw: python-freeze-main-python.txt
+- `07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/python-packages-main-python.json` (DESIGN-DOC-0137, indexed_missing): tool audit raw: python-packages-main-python.json
+- `07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/windows-app-paths.json` (DESIGN-DOC-0138, indexed_missing): tool audit raw: windows-app-paths.json
+- `07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/windows-application-entrypoints-focused.json` (DESIGN-DOC-0139, indexed_missing): tool audit raw: windows-application-entrypoints-focused.json
+- `07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/windows-application-entrypoints-summary.json` (DESIGN-DOC-0140, indexed_missing): tool audit raw: windows-application-entrypoints-summary.json
+- plus 14 additional source document(s) in JSON
+
+Validation commands:
+- `uv run pytest packages/chem_compute_core/tests/test_authoritative_state_models.py -q`
+- `uv run pytest packages/chem_compute_core/tests/test_authorization_ticket.py -q`
+- `uv run pytest packages/chem_compute_core/tests/test_artifact_provenance_receipt.py -q`
+- `uv run pytest packages/chem_compute_campaign/tests/test_mission_service.py -q`
+- `uv run pytest packages/chem_compute_lit/tests/test_source_route.py -q`
+- `uv run pytest packages/chem_compute_ops/tests/test_repair_admission.py -q`
+- `uv run pytest packages/chem_compute_knowledge/tests/test_evidence_and_claim_basics.py -q`
+- `uv run pytest packages/chem_compute_ml/tests/test_dataset_freeze.py -q`
+- `uv run pytest packages/chem_compute_vasp/tests/test_task_family_intake.py -q`
+- `uv run pytest packages/chem_compute_gaussian/tests/test_route_preview.py -q`
+- `uv run pytest packages/chem_compute_md/tests/test_backend_preview.py -q`
+- `uv run pytest packages/chem_compute_vasp/tests/test_input_preview_compile.py -q`
+
+Stop conditions:
+- `acceptance matrix entry missing`
+- `slice function signature missing`
+- `legacy anchor unresolved`
+- `OSS version/license verification required for dependency use`
+- `implementation attempts promotion or final success wording`
+- `implementation turns dataset freeze or model prediction into route selection, validation, or scientific claim without ResearchDecisionPackage`
+- `implementation accepts raw Mission, CLI JSON, web form, MCP output, or fixed VASP template without ResearchDecisionPackage refs`
+- `implementation accepts raw Mission, CLI JSON, web form, MCP output, or fixed Gaussian template without ResearchDecisionPackage refs`
+- `implementation accepts raw Mission, CLI JSON, web form, MCP output, or fixed MD template without ResearchDecisionPackage refs`
+- `implementation compiles final INCAR/KPOINTS/POSCAR/POTCAR roles without MethodDecision, ModelingDecision, and ParameterDecisionSet refs`
+- `public_contract_change_without_registry_update`
+- `scientific_default_change_without_method_profile`
+- plus 2 additional stop condition(s) in JSON

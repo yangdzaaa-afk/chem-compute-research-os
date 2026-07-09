@@ -16,6 +16,20 @@ OUTPUT_MD = ROOT / "docs" / "execution" / "AGENT_TASK_QUEUE.md"
 OUTPUT_JSON = ROOT / "docs" / "execution" / "AGENT_TASK_QUEUE.json"
 FULL_OUTPUT_MD = ROOT / "docs" / "execution" / "AGENT_FULL_IMPLEMENTATION_TASKS.md"
 FULL_OUTPUT_JSON = ROOT / "docs" / "execution" / "AGENT_FULL_IMPLEMENTATION_TASKS.json"
+EXECUTION_BATCHES_MD = ROOT / "docs" / "execution" / "AGENT_EXECUTION_BATCHES.md"
+EXECUTION_BATCHES_JSON = ROOT / "docs" / "execution" / "AGENT_EXECUTION_BATCHES.json"
+EXECUTION_PLAN_MD = ROOT / "docs" / "execution" / "AGENT_EXECUTION_PLAN.md"
+EXECUTION_PLAN_JSON = ROOT / "docs" / "execution" / "AGENT_EXECUTION_PLAN.json"
+CLAIMED_BATCH_MD = ROOT / "docs" / "execution" / "AGENT_CLAIMED_BATCH.md"
+CLAIMED_BATCH_JSON = ROOT / "docs" / "execution" / "AGENT_CLAIMED_BATCH.json"
+PLAN_STATE_FIELDS = (
+    "status",
+    "claim_status",
+    "claimed_by",
+    "claimed_at",
+    "completed_by",
+    "completed_at",
+)
 
 DONE_STATUSES = {
     "completed",
@@ -31,6 +45,24 @@ TODO_STATUSES = {
     "integration_ready",
     "closed_loop_verification_ready",
     "in_progress",
+}
+
+OWNER_TARGET_HINTS = {
+    "chem_compute_core": ["packages/chem_compute_core/src/chem_compute_core/"],
+    "chem_compute_campaign": ["packages/chem_compute_campaign/src/chem_compute_campaign/"],
+    "chem_compute_lit": ["packages/chem_compute_lit/src/chem_compute_lit/"],
+    "chem_compute_knowledge": ["packages/chem_compute_knowledge/src/chem_compute_knowledge/"],
+    "chem_compute_lit/chem_compute_knowledge": [
+        "packages/chem_compute_lit/src/chem_compute_lit/",
+        "packages/chem_compute_knowledge/src/chem_compute_knowledge/",
+    ],
+    "chem_compute_ops": ["packages/chem_compute_ops/src/chem_compute_ops/"],
+    "chem_compute_cli": ["packages/chem_compute_cli/src/chem_compute_cli/"],
+    "chem_compute_vasp": ["packages/chem_compute_vasp/src/chem_compute_vasp/"],
+    "chem_compute_gaussian": ["packages/chem_compute_gaussian/src/chem_compute_gaussian/"],
+    "chem_compute_md": ["packages/chem_compute_md/src/chem_compute_md/"],
+    "chem_compute_ml": ["packages/chem_compute_ml/src/chem_compute_ml/"],
+    "cross_package": ["docs/execution/", "packages/"],
 }
 
 
@@ -246,6 +278,8 @@ def related_precision_tasks(
     doc: dict[str, Any],
     precision_tasks: list[dict[str, Any]],
 ) -> list[dict[str, Any]]:
+    if doc.get("disable_related_precision"):
+        return []
     capabilities = set(text_list(doc.get("capability_refs")))
     slices = set(text_list(doc.get("slice_refs")))
     path = str(doc.get("path") or "")
@@ -352,6 +386,854 @@ def build_full_payload(
         "document_tasks": document_tasks,
         "section_tasks": section_tasks,
     }
+
+
+def unique_strings(values: list[str]) -> list[str]:
+    result: list[str] = []
+    seen: set[str] = set()
+    for value in values:
+        if value and value not in seen:
+            result.append(value)
+            seen.add(value)
+    return result
+
+
+def priority_rank(priority: str) -> int:
+    match = re.match(r"P(\d+)", priority)
+    if match:
+        return int(match.group(1))
+    return 9
+
+
+def suggested_targets_for_docs(docs: list[dict[str, Any]], precision_tasks: list[dict[str, Any]]) -> list[str]:
+    by_id = {task["task_id"]: task for task in precision_tasks}
+    targets: list[str] = []
+    for doc in docs:
+        if not doc.get("disable_related_precision"):
+            for task_id in doc.get("related_precision_tasks", []):
+                targets.extend(by_id.get(task_id, {}).get("target_files", []))
+        owner = str(doc.get("owner") or "")
+        targets.extend(OWNER_TARGET_HINTS.get(owner, []))
+    return unique_strings(targets)
+
+
+def validation_for_docs(docs: list[dict[str, Any]], precision_tasks: list[dict[str, Any]]) -> list[str]:
+    by_id = {task["task_id"]: task for task in precision_tasks}
+    commands: list[str] = []
+    for doc in docs:
+        if doc.get("disable_related_precision"):
+            continue
+        for task_id in doc.get("related_precision_tasks", []):
+            command = by_id.get(task_id, {}).get("required_command")
+            if command:
+                commands.append(str(command))
+    if not commands:
+        commands.append("python tools/agent_task_queue.py build --write")
+        commands.append("python tools/verify_repo_contracts.py")
+    return unique_strings(commands)
+
+
+def chunked(items: list[dict[str, Any]], size: int) -> list[list[dict[str, Any]]]:
+    return [items[index : index + size] for index in range(0, len(items), size)]
+
+
+def build_execution_batches(full_payload: dict[str, Any], *, batch_size: int) -> dict[str, Any]:
+    precision_tasks = list(full_payload["precision_tasks"])
+    section_tasks = list(full_payload["section_tasks"])
+    sections_by_parent: dict[str, list[dict[str, Any]]] = {}
+    for section in section_tasks:
+        sections_by_parent.setdefault(section["parent_task_id"], []).append(section)
+
+    batches: list[dict[str, Any]] = []
+    precision_groups: dict[int, list[dict[str, Any]]] = {}
+    for task in precision_tasks:
+        if task["status_bucket"] == "done":
+            continue
+        precision_groups.setdefault(int(task["batch_group"]), []).append(task)
+    for group in sorted(precision_groups):
+        tasks = precision_groups[group]
+        ready = all(task["dependency_ready"] for task in tasks)
+        batches.append(
+            {
+                "batch_id": f"EXEC-PRECISION-{group:03d}",
+                "batch_kind": "precision_implementation",
+                "status": "available" if ready else "blocked_by_dependency",
+                "owner": ",".join(unique_strings([task["owner_package"] for task in tasks])),
+                "priority": "P0",
+                "layer": "08_实施规格",
+                "action": "implement_precision_queue_items",
+                "source_precision_tasks": [task["task_id"] for task in tasks],
+                "source_document_tasks": [],
+                "source_section_tasks": [],
+                "source_paths": unique_strings([task["slice_card"] for task in tasks if task["slice_card"]]),
+                "target_files": unique_strings([target for task in tasks for target in task["target_files"]]),
+                "validation_commands": unique_strings(
+                    [task["required_command"] for task in tasks if task["required_command"]]
+                ),
+                "acceptance": "all precision queue tests pass and generated task tables refresh cleanly",
+                "stop_conditions": unique_strings(
+                    [condition for task in tasks for condition in task["stop_conditions"]]
+                ),
+                "claim_status": "available" if ready else "blocked",
+                "claim_command": f"python tools/agent_task_queue.py claim --batch-id EXEC-PRECISION-{group:03d} --write",
+            }
+        )
+
+    doc_tasks = sorted(
+        full_payload["document_tasks"],
+        key=lambda item: (
+            priority_rank(str(item.get("priority", "P9"))),
+            str(item.get("layer", "")),
+            str(item.get("owner", "")),
+            str(item.get("action", "")),
+            str(item.get("task_id", "")),
+        ),
+    )
+    grouped_docs: dict[tuple[str, str, str, str, str], list[dict[str, Any]]] = {}
+    for doc in doc_tasks:
+        key = (
+            str(doc.get("priority", "P2")),
+            str(doc.get("layer", "")),
+            str(doc.get("owner", "")),
+            str(doc.get("action", "")),
+            str(doc.get("source_state", "")),
+        )
+        grouped_docs.setdefault(key, []).append(doc)
+
+    promoted_index = 1
+    for key in sorted(
+        grouped_docs,
+        key=lambda item: (priority_rank(item[0]), item[1], item[2], item[3], item[4]),
+    ):
+        docs = grouped_docs[key]
+        for group_docs in chunked(docs, batch_size):
+            section_ids = [
+                section["task_id"]
+                for doc in group_docs
+                for section in sections_by_parent.get(doc["task_id"], [])
+            ]
+            source_state = key[4]
+            status = "available" if source_state != "indexed_missing" else "blocked_missing_source_doc"
+            batches.append(
+                {
+                    "batch_id": f"EXEC-DESIGN-{promoted_index:04d}",
+                    "batch_kind": "promoted_design_backlog",
+                    "status": status,
+                    "owner": key[2],
+                    "priority": key[0],
+                    "layer": key[1],
+                    "action": key[3],
+                    "source_precision_tasks": unique_strings(
+                        [
+                            task_id
+                            for doc in group_docs
+                            for task_id in doc.get("related_precision_tasks", [])
+                        ]
+                    ),
+                    "source_document_tasks": [doc["task_id"] for doc in group_docs],
+                    "source_section_tasks": section_ids,
+                    "source_paths": [doc["source_path"] for doc in group_docs],
+                    "target_files": suggested_targets_for_docs(group_docs, precision_tasks),
+                    "validation_commands": validation_for_docs(group_docs, precision_tasks),
+                    "acceptance": (
+                        "source documents are implemented, verified, or promoted into "
+                        "precision queue items with focused validation"
+                    ),
+                    "stop_conditions": unique_strings(
+                        [condition for doc in group_docs for condition in doc["stop_conditions"]]
+                    ),
+                    "claim_status": "available" if status == "available" else "blocked",
+                    "claim_command": f"python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-{promoted_index:04d} --write",
+                }
+            )
+            promoted_index += 1
+
+    available = [batch for batch in batches if batch["claim_status"] == "available"]
+    return {
+        "generated_at": datetime.now(UTC).replace(microsecond=0).isoformat(),
+        "batch_count": len(batches),
+        "available_batch_count": len(available),
+        "blocked_batch_count": len(batches) - len(available),
+        "source_document_task_count": full_payload["document_task_count"],
+        "source_section_task_count": full_payload["section_task_count"],
+        "source_precision_task_count": full_payload["precision_task_count"],
+        "next_available_batch_id": available[0]["batch_id"] if available else "",
+        "batches": batches,
+    }
+
+
+def select_claim_batch(execution_payload: dict[str, Any], batch_id: str | None) -> dict[str, Any]:
+    batches = execution_payload["batches"]
+    if batch_id:
+        for batch in batches:
+            if batch["batch_id"] == batch_id:
+                return batch
+        raise ValueError(f"batch not found: {batch_id}")
+    for batch in batches:
+        if batch["claim_status"] == "available":
+            return batch
+    raise ValueError("no available execution batch")
+
+
+MANUAL_PLAN_BATCHES = [
+    {
+        "batch_id": "PLAN-B000",
+        "title": "Design constraints and generated backlog preflight",
+        "phase": "P0_preflight",
+        "status": "reference_ready",
+        "depends_on": [],
+        "precision_ids": [],
+        "path_prefixes": [
+            "README_从这里开始",
+            "00_总览/",
+            "DOC_INDEX.yaml",
+            "08_实施规格/08_CODEX_IMPLEMENTATION_PROMPT_TEMPLATE.md",
+            "08_实施规格/README_实施规格层说明.md",
+            "ChemCompute_全程序落地超级执行清单.md",
+        ],
+        "disable_related_precision": True,
+        "disable_suggested_targets": True,
+        "target_files": ["docs/execution/", "tools/agent_task_queue.py"],
+        "owner": "cross_package",
+        "goal": "Keep global constraints, pitfalls, and generated task tables visible before implementation.",
+    },
+    {
+        "batch_id": "PLAN-B001",
+        "title": "Core state models and authorization foundation",
+        "phase": "P1_core_foundation",
+        "status": "available",
+        "depends_on": [],
+        "precision_ids": ["TASK-001-core-001", "TASK-002-core-002"],
+        "doc_ids": [
+            "DESIGN-DOC-0009",
+            "DESIGN-DOC-0011",
+            "DESIGN-DOC-0012",
+            "DESIGN-DOC-0013",
+            "DESIGN-DOC-0014",
+            "DESIGN-DOC-0158",
+            "DESIGN-DOC-0186",
+            "DESIGN-DOC-0187",
+            "DESIGN-DOC-0188",
+            "DESIGN-DOC-0189",
+            "DESIGN-DOC-0191",
+            "DESIGN-DOC-0192",
+            "DESIGN-DOC-0207",
+            "DESIGN-DOC-0208",
+        ],
+        "owner": "chem_compute_core",
+        "goal": "Implement authoritative state DTOs and approval/authorization ticket models first.",
+    },
+    {
+        "batch_id": "PLAN-B002",
+        "title": "Artifact provenance, mission service, source quality, and repair admission",
+        "phase": "P2_core_services",
+        "status": "blocked_by_PLAN-B001",
+        "depends_on": ["PLAN-B001"],
+        "precision_ids": ["TASK-003-core-003", "TASK-004-campaign-001", "TASK-005-lit-001", "TASK-006-ops-001"],
+        "doc_ids": ["DESIGN-DOC-0190", "DESIGN-DOC-0193", "DESIGN-DOC-0196", "DESIGN-DOC-0199", "DESIGN-DOC-0206", "DESIGN-DOC-0209", "DESIGN-DOC-0212", "DESIGN-DOC-0215"],
+        "owner": "chem_compute_core,chem_compute_campaign,chem_compute_lit,chem_compute_ops",
+        "goal": "Close the first cross-package local evidence path after state and authorization exist.",
+    },
+    {
+        "batch_id": "PLAN-B003",
+        "title": "Knowledge evidence and claim basics",
+        "phase": "P3_knowledge_seed",
+        "status": "blocked_by_PLAN-B002",
+        "depends_on": ["PLAN-B002"],
+        "precision_ids": ["TASK-007-know-001"],
+        "doc_ids": ["DESIGN-DOC-0112", "DESIGN-DOC-0195", "DESIGN-DOC-0211"],
+        "owner": "chem_compute_knowledge",
+        "goal": "Bind local evidence and draft claims without releasing scientific claims.",
+    },
+    {
+        "batch_id": "PLAN-B004",
+        "title": "Research decision chain and taskgraph gate",
+        "phase": "P4_research_decision",
+        "status": "blocked_by_PLAN-B002",
+        "depends_on": ["PLAN-B002", "PLAN-B003"],
+        "precision_ids": [
+            "TASK-C2-001-research-question",
+            "TASK-C2-002-research-context",
+            "TASK-C2-003-candidate-workflows",
+            "TASK-C2-004-workflow-scoring",
+            "TASK-C2-005-method-modeling-parameter",
+            "TASK-C2-006-decision-to-taskgraph",
+        ],
+        "doc_ids": [
+            "DESIGN-DOC-0015",
+            "DESIGN-DOC-0025",
+            "DESIGN-DOC-0026",
+            "DESIGN-DOC-0053",
+            "DESIGN-DOC-0116",
+        ],
+        "owner": "chem_compute_campaign",
+        "goal": "Create the required ResearchDecisionPackage path before domain final input or real execution.",
+    },
+    {
+        "batch_id": "PLAN-B005",
+        "title": "Execution, gates, state machine, and package contracts",
+        "phase": "P5_execution_contracts",
+        "status": "blocked_by_PLAN-B001",
+        "depends_on": ["PLAN-B001", "PLAN-B002"],
+        "doc_ids": [
+            "DESIGN-DOC-0016",
+            "DESIGN-DOC-0017",
+            "DESIGN-DOC-0018",
+            "DESIGN-DOC-0019",
+            "DESIGN-DOC-0020",
+            "DESIGN-DOC-0021",
+            "DESIGN-DOC-0022",
+            "DESIGN-DOC-0023",
+            "DESIGN-DOC-0024",
+            "DESIGN-DOC-0029",
+            "DESIGN-DOC-0032",
+            "DESIGN-DOC-0033",
+            "DESIGN-DOC-0038",
+            "DESIGN-DOC-0113",
+            "DESIGN-DOC-0114",
+            "DESIGN-DOC-0115",
+            "DESIGN-DOC-0117",
+            "DESIGN-DOC-0118",
+            "DESIGN-DOC-0119",
+            "DESIGN-DOC-0120",
+            "DESIGN-DOC-0151",
+            "DESIGN-DOC-0154",
+            "DESIGN-DOC-0155",
+            "DESIGN-DOC-0157",
+            "DESIGN-DOC-0165",
+            "DESIGN-DOC-0168",
+            "DESIGN-DOC-0169",
+            "DESIGN-DOC-0174",
+        ],
+        "owner": "chem_compute_core,chem_compute_ops,chem_compute_cli",
+        "goal": "Implement shared lifecycle, gates, side-effect controls, package fields, projections, and execution data contracts before deeper domain work.",
+    },
+    {
+        "batch_id": "PLAN-B006",
+        "title": "Common literature, structure, conversion, and reference-state capabilities",
+        "phase": "P6_common_capabilities",
+        "status": "blocked_by_PLAN-B004",
+        "depends_on": ["PLAN-B004", "PLAN-B005"],
+        "layer_prefixes": ["04_共性子程序/"],
+        "exclude_doc_ids": ["DESIGN-DOC-0053"],
+        "owner": "chem_compute_lit,chem_compute_knowledge,chem_compute_core",
+        "goal": "Implement common cross-engine capabilities that domain engines depend on.",
+    },
+    {
+        "batch_id": "PLAN-B007",
+        "title": "Domain preview intake for VASP, Gaussian, MD, and ML",
+        "phase": "P7_domain_preview",
+        "status": "blocked_by_PLAN-B004",
+        "depends_on": ["PLAN-B004", "PLAN-B005", "PLAN-B006"],
+        "precision_ids": ["TASK-011-ml-001", "TASK-008-vasp-001", "TASK-009-gaussian-001", "TASK-010-md-001", "TASK-012-vasp-002"],
+        "doc_ids": ["DESIGN-DOC-0194", "DESIGN-DOC-0197", "DESIGN-DOC-0198", "DESIGN-DOC-0200", "DESIGN-DOC-0201", "DESIGN-DOC-0210", "DESIGN-DOC-0213", "DESIGN-DOC-0214", "DESIGN-DOC-0216", "DESIGN-DOC-0217"],
+        "owner": "chem_compute_vasp,chem_compute_gaussian,chem_compute_md,chem_compute_ml",
+        "goal": "Expose local preview/intake capability for each domain without real compute.",
+    },
+    {
+        "batch_id": "PLAN-B014",
+        "title": "Legacy and OSS decision map before deep domain extraction",
+        "phase": "P8_reuse_governance",
+        "status": "blocked_by_PLAN-B002",
+        "depends_on": ["PLAN-B002"],
+        "path_prefixes": ["06_治理与参考/", "08_实施规格/05_LEGACY", "08_实施规格/06_OSS"],
+        "doc_ids": ["DESIGN-DOC-0152", "DESIGN-DOC-0153"],
+        "exclude_doc_ids": ["DESIGN-DOC-0112"],
+        "disable_related_precision": True,
+        "disable_suggested_targets": True,
+        "target_files": [
+            "docs/execution/OSS_REUSE_LEDGER.md",
+            "docs/execution/LEGACY_REUSE_LEDGER.md",
+            "docs/execution/SOURCE_REGISTRY.md",
+        ],
+        "owner": "cross_package",
+        "goal": "Lock reuse decisions before domain-specific extraction or dependency adoption.",
+    },
+    {
+        "batch_id": "PLAN-B008",
+        "title": "VASP full domain implementation sequence",
+        "phase": "P9_vasp_domain",
+        "status": "blocked_by_PLAN-B007",
+        "depends_on": ["PLAN-B007", "PLAN-B014"],
+        "path_prefixes": ["05_领域子程序/VASP子程序/", "07_附录/35_VASP"],
+        "owner": "chem_compute_vasp",
+        "goal": "Implement VASP task families, input preparation, execution preview, parsing, recovery, fixtures, and legacy/OSS mapping.",
+    },
+    {
+        "batch_id": "PLAN-B009",
+        "title": "Gaussian full domain implementation sequence",
+        "phase": "P10_gaussian_domain",
+        "status": "blocked_by_PLAN-B007",
+        "depends_on": ["PLAN-B007", "PLAN-B014"],
+        "path_prefixes": ["05_领域子程序/Gaussian子程序/", "07_附录/36_Gaussian"],
+        "owner": "chem_compute_gaussian",
+        "goal": "Implement Gaussian route preview, input preparation, execution preview, parsing, thermochemistry, recovery, fixtures, and legacy/OSS mapping.",
+    },
+    {
+        "batch_id": "PLAN-B010",
+        "title": "MD full domain implementation sequence",
+        "phase": "P11_md_domain",
+        "status": "blocked_by_PLAN-B007",
+        "depends_on": ["PLAN-B007", "PLAN-B014"],
+        "path_prefixes": ["05_领域子程序/MD子程序/", "07_附录/37_MD"],
+        "owner": "chem_compute_md",
+        "goal": "Implement MD task families, backend selection, protocol compile, trajectory analysis, recovery, fixtures, and legacy/OSS mapping.",
+    },
+    {
+        "batch_id": "PLAN-B011",
+        "title": "ML full domain implementation sequence",
+        "phase": "P12_ml_domain",
+        "status": "blocked_by_PLAN-B007",
+        "depends_on": ["PLAN-B007", "PLAN-B014"],
+        "path_prefixes": ["05_领域子程序/ML子程序/", "07_附录/38_ML"],
+        "owner": "chem_compute_ml",
+        "goal": "Implement ML input objects, dataset freeze, feature/training/evaluation preview, active learning bridge, recovery, fixtures, and legacy/OSS mapping.",
+    },
+    {
+        "batch_id": "PLAN-B012",
+        "title": "Interfaces, reports, projections, CLI, Web/API, and result wording",
+        "phase": "P13_interfaces_reports",
+        "status": "blocked_by_PLAN-B005",
+        "depends_on": ["PLAN-B005", "PLAN-B007"],
+        "doc_ids": [
+            "DESIGN-DOC-0030",
+            "DESIGN-DOC-0031",
+            "DESIGN-DOC-0034",
+            "DESIGN-DOC-0035",
+            "DESIGN-DOC-0039",
+            "DESIGN-DOC-0040",
+            "DESIGN-DOC-0042",
+            "DESIGN-DOC-0156",
+            "DESIGN-DOC-0159",
+            "DESIGN-DOC-0181",
+            "DESIGN-DOC-0183",
+            "DESIGN-DOC-0184",
+        ],
+        "owner": "chem_compute_cli,cross_package",
+        "goal": "Expose implemented capabilities through CLI/API/projection/report surfaces without bypassing authoritative refs.",
+    },
+    {
+        "batch_id": "PLAN-B013",
+        "title": "Storage, event replay, lifecycle, and long-running operations",
+        "phase": "P14_operations_storage",
+        "status": "blocked_by_PLAN-B005",
+        "depends_on": ["PLAN-B005", "PLAN-B012"],
+        "doc_ids": [
+            "DESIGN-DOC-0010",
+            "DESIGN-DOC-0027",
+            "DESIGN-DOC-0028",
+            "DESIGN-DOC-0036",
+            "DESIGN-DOC-0037",
+            "DESIGN-DOC-0041",
+            "DESIGN-DOC-0160",
+        ],
+        "owner": "chem_compute_core,chem_compute_ops",
+        "goal": "Add durable storage/event/lifecycle behavior only after local contracts and interfaces are stable.",
+    },
+    {
+        "batch_id": "PLAN-B015",
+        "title": "Fixtures, examples, payload libraries, and acceptance packs",
+        "phase": "P15_fixtures_examples",
+        "status": "blocked_by_domain_batches",
+        "depends_on": ["PLAN-B008", "PLAN-B009", "PLAN-B010", "PLAN-B011", "PLAN-B012"],
+        "path_prefixes": ["07_附录/19_", "07_附录/20_", "07_附录/21_", "07_附录/22_", "07_附录/24_", "07_附录/25_", "07_附录/28_", "07_附录/29_", "07_附录/30_", "07_附录/31_", "07_附录/33_", "07_附录/34_", "07_附录/40_"],
+        "doc_ids": ["DESIGN-DOC-0204"],
+        "owner": "cross_package",
+        "goal": "Materialize example payloads and fixture packs after their owner contracts exist.",
+    },
+    {
+        "batch_id": "PLAN-B016",
+        "title": "Audit artifacts, raw inventories, indexed-missing reconciliation, and maintenance",
+        "phase": "P16_maintenance_reconciliation",
+        "status": "blocked_until_mainline_stable",
+        "depends_on": ["PLAN-B001", "PLAN-B014"],
+        "path_prefixes": ["07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/", "08_实施规格/VERSION_DRIFT", "08_实施规格/00_SPEC_INDEX", "08_实施规格/IMPLEMENTATION_QUEUE", "08_实施规格/09_ENHANCEMENT"],
+        "owner": "cross_package",
+        "goal": "Reconcile raw audits and stale index entries after implementation paths are stable.",
+    },
+]
+
+
+def docs_by_id(full_payload: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    return {task["task_id"]: task for task in full_payload["document_tasks"]}
+
+
+def sections_by_parent(full_payload: dict[str, Any]) -> dict[str, list[dict[str, Any]]]:
+    result: dict[str, list[dict[str, Any]]] = {}
+    for section in full_payload["section_tasks"]:
+        result.setdefault(section["parent_task_id"], []).append(section)
+    return result
+
+
+def precision_by_id(full_payload: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    return {task["task_id"]: task for task in full_payload["precision_tasks"]}
+
+
+def document_matches_selector(doc: dict[str, Any], selector: dict[str, Any]) -> bool:
+    source_path = str(doc.get("source_path", ""))
+    if doc["task_id"] in selector.get("exclude_doc_ids", []):
+        return False
+    for prefix in selector.get("exclude_path_prefixes", []):
+        if source_path.startswith(prefix):
+            return False
+    if doc["task_id"] in selector.get("doc_ids", []):
+        return True
+    for prefix in selector.get("path_prefixes", []):
+        if source_path.startswith(prefix):
+            return True
+    for prefix in selector.get("layer_prefixes", []):
+        if source_path.startswith(prefix):
+            return True
+    return False
+
+
+def enrich_plan_batch(
+    selector: dict[str, Any],
+    full_payload: dict[str, Any],
+) -> dict[str, Any]:
+    doc_lookup = docs_by_id(full_payload)
+    section_lookup = sections_by_parent(full_payload)
+    precision_lookup = precision_by_id(full_payload)
+
+    docs = [
+        doc for doc in full_payload["document_tasks"] if document_matches_selector(doc, selector)
+    ]
+    explicit_doc_ids = selector.get("doc_ids", [])
+    for doc_id in explicit_doc_ids:
+        if doc_id in doc_lookup and doc_lookup[doc_id] not in docs:
+            docs.append(doc_lookup[doc_id])
+    docs = sorted(docs, key=lambda doc: doc["task_id"])
+
+    precision_tasks = [
+        precision_lookup[task_id]
+        for task_id in selector.get("precision_ids", [])
+        if task_id in precision_lookup
+    ]
+    if selector.get("disable_related_precision"):
+        docs = [dict(doc, disable_related_precision=True) for doc in docs]
+
+    related_precision_ids = unique_strings(
+        [
+            task_id
+            for doc in docs
+            if not doc.get("disable_related_precision")
+            for task_id in doc.get("related_precision_tasks", [])
+        ]
+    )
+    for task_id in related_precision_ids:
+        if task_id in precision_lookup and precision_lookup[task_id] not in precision_tasks:
+            precision_tasks.append(precision_lookup[task_id])
+
+    evidence_refs: list[dict[str, Any]] = []
+    section_ids: list[str] = []
+    for doc in docs:
+        sections = section_lookup.get(doc["task_id"], [])
+        selected_sections = sections[:8]
+        section_ids.extend(section["task_id"] for section in sections)
+        evidence_refs.append(
+            {
+                "document_task_id": doc["task_id"],
+                "source_path": doc["source_path"],
+                "source_state": doc["source_state"],
+                "title": doc["title"],
+                "section_task_count": len(sections),
+                "read_sections_first": [
+                    {
+                        "section_task_id": section["task_id"],
+                        "line": section["line"],
+                        "level": section["level"],
+                        "title": section["title"],
+                    }
+                    for section in selected_sections
+                ],
+            }
+        )
+
+    target_files = unique_strings(
+        selector.get("target_files", [])
+        + [
+            target
+            for task in precision_tasks
+            for target in task.get("target_files", [])
+        ]
+        + (
+            []
+            if selector.get("disable_suggested_targets")
+            else suggested_targets_for_docs(docs, full_payload["precision_tasks"])
+        )
+    )
+    validation_commands = unique_strings(
+        [
+            command
+            for task in precision_tasks
+            for command in [task.get("required_command", "")]
+            if command
+        ]
+        + validation_for_docs(docs, full_payload["precision_tasks"])
+    )
+    stop_conditions = unique_strings(
+        [condition for task in precision_tasks for condition in task.get("stop_conditions", [])]
+        + [condition for doc in docs for condition in doc.get("stop_conditions", [])]
+    )
+
+    return {
+        "batch_id": selector["batch_id"],
+        "title": selector["title"],
+        "phase": selector["phase"],
+        "status": selector["status"],
+        "claim_status": "available" if selector["status"] == "available" else "blocked",
+        "claimed_by": "",
+        "claimed_at": "",
+        "completed_by": "",
+        "completed_at": "",
+        "depends_on": selector.get("depends_on", []),
+        "parallel_with": selector.get("parallel_with", []),
+        "owner": selector["owner"],
+        "goal": selector["goal"],
+        "source_precision_tasks": [task["task_id"] for task in precision_tasks],
+        "source_document_tasks": [doc["task_id"] for doc in docs],
+        "source_section_tasks": section_ids,
+        "source_paths": [doc["source_path"] for doc in docs],
+        "evidence_refs": evidence_refs,
+        "target_files": target_files,
+        "validation_commands": validation_commands,
+        "acceptance": "finish batch goal, update exact batch status, and pass listed validation commands",
+        "stop_conditions": stop_conditions,
+        "claim_command": f"python tools/agent_task_queue.py claim --batch-id {selector['batch_id']} --write",
+        "complete_command": f"python tools/agent_task_queue.py complete --batch-id {selector['batch_id']} --write",
+    }
+
+
+def build_manual_plan(full_payload: dict[str, Any]) -> dict[str, Any]:
+    batches = [enrich_plan_batch(selector, full_payload) for selector in MANUAL_PLAN_BATCHES]
+    plan = {
+        "generated_at": datetime.now(UTC).replace(microsecond=0).isoformat(),
+        "plan_kind": "manual_dependency_ordered_execution_plan",
+        "design_document_task_count": full_payload["document_task_count"],
+        "design_section_task_count": full_payload["section_task_count"],
+        "precision_task_count": full_payload["precision_task_count"],
+        "batch_count": len(batches),
+        "batches": batches,
+    }
+    apply_existing_plan_state(plan)
+    refresh_plan_status(plan)
+    plan["coverage"] = compute_plan_coverage(plan, full_payload)
+    validate_plan_coverage(plan)
+    return plan
+
+
+def load_existing_plan_state() -> dict[str, dict[str, str]]:
+    if not EXECUTION_PLAN_JSON.exists():
+        return {}
+    try:
+        existing = json.loads(EXECUTION_PLAN_JSON.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {}
+    state: dict[str, dict[str, str]] = {}
+    for batch in existing.get("batches", []):
+        batch_id = batch.get("batch_id")
+        if not batch_id:
+            continue
+        state[batch_id] = {
+            field: str(batch.get(field, ""))
+            for field in PLAN_STATE_FIELDS
+            if batch.get(field, "") not in ("", None)
+        }
+    return state
+
+
+def apply_existing_plan_state(plan: dict[str, Any]) -> None:
+    existing_state = load_existing_plan_state()
+    if not existing_state:
+        return
+    for batch in plan["batches"]:
+        state = existing_state.get(batch["batch_id"], {})
+        for field in PLAN_STATE_FIELDS:
+            if field in state:
+                batch[field] = state[field]
+
+
+def refresh_plan_status(plan: dict[str, Any]) -> None:
+    completed = {
+        batch["batch_id"]
+        for batch in plan["batches"]
+        if batch.get("claim_status") == "completed" or batch.get("status") == "completed"
+    }
+    for batch in plan["batches"]:
+        if batch.get("claim_status") in {"claimed", "completed"}:
+            continue
+        if batch.get("status") == "reference_ready":
+            batch["claim_status"] = "reference"
+            continue
+        dependencies = batch.get("depends_on", [])
+        if dependencies and all(dependency in completed for dependency in dependencies):
+            batch["status"] = "available"
+            batch["claim_status"] = "available"
+        elif not dependencies and batch.get("status") == "available":
+            batch["claim_status"] = "available"
+        else:
+            batch["claim_status"] = "blocked"
+    plan["available_batch_ids"] = [
+        batch["batch_id"] for batch in plan["batches"] if batch["claim_status"] == "available"
+    ]
+    plan["blocked_batch_ids"] = [
+        batch["batch_id"] for batch in plan["batches"] if batch["claim_status"] == "blocked"
+    ]
+    plan["reference_batch_ids"] = [
+        batch["batch_id"] for batch in plan["batches"] if batch["claim_status"] == "reference"
+    ]
+    plan["claimed_batch_ids"] = [
+        batch["batch_id"] for batch in plan["batches"] if batch["claim_status"] == "claimed"
+    ]
+    plan["completed_batch_ids"] = [
+        batch["batch_id"] for batch in plan["batches"] if batch["claim_status"] == "completed"
+    ]
+
+
+def count_assignments(batches: list[dict[str, Any]], field: str) -> dict[str, int]:
+    counts: dict[str, int] = {}
+    for batch in batches:
+        for task_id in batch.get(field, []):
+            counts[task_id] = counts.get(task_id, 0) + 1
+    return counts
+
+
+def compute_plan_coverage(plan: dict[str, Any], full_payload: dict[str, Any]) -> dict[str, Any]:
+    document_counts = count_assignments(plan["batches"], "source_document_tasks")
+    section_counts = count_assignments(plan["batches"], "source_section_tasks")
+    expected_doc_ids = {task["task_id"] for task in full_payload["document_tasks"]}
+    expected_section_ids = {task["task_id"] for task in full_payload["section_tasks"]}
+    assigned_doc_ids = set(document_counts)
+    assigned_section_ids = set(section_counts)
+    missing_docs = sorted(expected_doc_ids - assigned_doc_ids)
+    missing_sections = sorted(expected_section_ids - assigned_section_ids)
+    duplicate_docs = sorted(task_id for task_id, count in document_counts.items() if count > 1)
+    duplicate_sections = sorted(task_id for task_id, count in section_counts.items() if count > 1)
+    return {
+        "assigned_document_task_count": len(assigned_doc_ids),
+        "assigned_section_task_count": len(assigned_section_ids),
+        "missing_document_task_count": len(missing_docs),
+        "missing_section_task_count": len(missing_sections),
+        "duplicate_document_task_count": len(duplicate_docs),
+        "duplicate_section_task_count": len(duplicate_sections),
+        "missing_document_tasks": missing_docs,
+        "missing_section_tasks": missing_sections,
+        "duplicate_document_tasks": duplicate_docs,
+        "duplicate_section_tasks": duplicate_sections,
+    }
+
+
+def validate_plan_coverage(plan: dict[str, Any]) -> None:
+    coverage = plan["coverage"]
+    problems = []
+    if coverage["missing_document_task_count"]:
+        problems.append(f"missing document tasks: {coverage['missing_document_tasks'][:10]}")
+    if coverage["missing_section_task_count"]:
+        problems.append(f"missing section tasks: {coverage['missing_section_tasks'][:10]}")
+    if coverage["duplicate_document_task_count"]:
+        problems.append(f"duplicate document tasks: {coverage['duplicate_document_tasks'][:10]}")
+    if coverage["duplicate_section_task_count"]:
+        problems.append(f"duplicate section tasks: {coverage['duplicate_section_tasks'][:10]}")
+    if problems:
+        raise ValueError("manual execution plan coverage is incomplete: " + "; ".join(problems))
+
+
+def render_execution_plan(plan: dict[str, Any]) -> str:
+    lines = [
+        "# Agent Execution Plan",
+        "",
+        "This is the manually ordered execution plan for agents. Use it to claim batches, read source design sections by exact path and line, work in parallel only where dependencies allow, and mark completion after validation.",
+        "",
+        f"- Generated: `{plan['generated_at']}`",
+        f"- Precision tasks: `{plan['precision_task_count']}`",
+        f"- Design document tasks: `{plan['design_document_task_count']}`",
+        f"- Design section tasks: `{plan['design_section_task_count']}`",
+        f"- Batches: `{plan['batch_count']}`",
+        f"- Available now: `{', '.join(plan['available_batch_ids'])}`",
+        f"- Reference batches: `{', '.join(plan.get('reference_batch_ids', []))}`",
+        f"- Claimed batches: `{', '.join(plan.get('claimed_batch_ids', [])) or 'none'}`",
+        f"- Completed batches: `{', '.join(plan.get('completed_batch_ids', [])) or 'none'}`",
+        f"- Assigned design documents: `{plan['coverage']['assigned_document_task_count']} / {plan['design_document_task_count']}`",
+        f"- Assigned design sections: `{plan['coverage']['assigned_section_task_count']} / {plan['design_section_task_count']}`",
+        f"- Missing documents: `{plan['coverage']['missing_document_task_count']}`",
+        f"- Missing sections: `{plan['coverage']['missing_section_task_count']}`",
+        f"- Duplicate documents: `{plan['coverage']['duplicate_document_task_count']}`",
+        f"- Duplicate sections: `{plan['coverage']['duplicate_section_task_count']}`",
+        "",
+        "## Ordered Batches",
+        "",
+        "| Batch | Phase | Status | Depends On | Owner | Goal | Source Docs | Source Sections | Targets | Validation |",
+        "|---|---|---|---|---|---|---:|---:|---|---|",
+    ]
+    for batch in plan["batches"]:
+        lines.append(
+            "| "
+            + " | ".join(
+                [
+                    md_cell(batch["batch_id"]),
+                    md_cell(batch["phase"]),
+                    md_cell(batch["status"]),
+                    md_cell(batch["depends_on"]),
+                    md_cell(batch["owner"], limit=140),
+                    md_cell(batch["goal"], limit=220),
+                    md_cell(len(batch["source_document_tasks"])),
+                    md_cell(len(batch["source_section_tasks"])),
+                    md_cell(batch["target_files"], limit=180),
+                    md_cell(batch["validation_commands"], limit=220),
+                ]
+            )
+            + " |"
+        )
+
+    lines.extend(["", "## Batch Details", ""])
+    for batch in plan["batches"]:
+        lines.extend(
+            [
+                f"### {batch['batch_id']} - {batch['title']}",
+                "",
+                f"- Status: `{batch['status']}`",
+                f"- Claim status: `{batch['claim_status']}`",
+                f"- Depends on: `{', '.join(batch['depends_on']) if batch['depends_on'] else 'none'}`",
+                f"- Owner: `{batch['owner']}`",
+                f"- Goal: {batch['goal']}",
+                f"- Claim: `{batch['claim_command']}`",
+                f"- Complete: `{batch['complete_command']}`",
+                f"- Precision tasks: `{', '.join(batch['source_precision_tasks']) if batch['source_precision_tasks'] else 'none'}`",
+                "",
+                "Source reading anchors:",
+            ]
+        )
+        if not batch["evidence_refs"]:
+            lines.append("- none")
+        for ref in batch["evidence_refs"][:20]:
+            lines.append(
+                f"- `{ref['source_path']}` ({ref['document_task_id']}, {ref['source_state']}): {ref['title']}"
+            )
+            for section in ref["read_sections_first"]:
+                lines.append(
+                    f"  - line {section['line']}: {section['title']} ({section['section_task_id']})"
+                )
+            if ref["section_task_count"] > len(ref["read_sections_first"]):
+                lines.append(
+                    f"  - plus {ref['section_task_count'] - len(ref['read_sections_first'])} additional section task(s) in JSON"
+                )
+        if len(batch["evidence_refs"]) > 20:
+            lines.append(f"- plus {len(batch['evidence_refs']) - 20} additional source document(s) in JSON")
+        lines.extend(
+            [
+                "",
+                "Validation commands:",
+            ]
+        )
+        for command in batch["validation_commands"]:
+            lines.append(f"- `{command}`")
+        lines.extend(["", "Stop conditions:"])
+        for condition in batch["stop_conditions"][:12]:
+            lines.append(f"- `{condition}`")
+        if len(batch["stop_conditions"]) > 12:
+            lines.append(f"- plus {len(batch['stop_conditions']) - 12} additional stop condition(s) in JSON")
+        lines.append("")
+    return "\n".join(lines)
 
 
 def select_next_batch(tasks: list[dict[str, Any]], *, batch_size: int) -> dict[str, Any]:
@@ -565,6 +1447,44 @@ def render_full_table(payload: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
+def render_execution_batches(payload: dict[str, Any]) -> str:
+    lines = [
+        "# Agent Execution Batches",
+        "",
+        "This generated file groups the full design backlog into coarse executable batches. The manually ordered plan in `AGENT_EXECUTION_PLAN.md` is authoritative for execution order.",
+        "",
+        f"- Generated: `{payload['generated_at']}`",
+        f"- Batches: `{payload['batch_count']}`",
+        f"- Available: `{payload['available_batch_count']}`",
+        f"- Blocked: `{payload['blocked_batch_count']}`",
+        f"- Next available: `{payload['next_available_batch_id']}`",
+        "",
+        "| Batch | Kind | Status | Owner | Priority | Layer | Action | Docs | Sections | Targets |",
+        "|---|---|---|---|---|---|---|---:|---:|---|",
+    ]
+    for batch in payload["batches"]:
+        lines.append(
+            "| "
+            + " | ".join(
+                [
+                    md_cell(batch["batch_id"]),
+                    md_cell(batch["batch_kind"]),
+                    md_cell(batch["status"]),
+                    md_cell(batch["owner"], limit=120),
+                    md_cell(batch["priority"]),
+                    md_cell(batch["layer"], limit=120),
+                    md_cell(batch["action"], limit=90),
+                    md_cell(len(batch["source_document_tasks"])),
+                    md_cell(len(batch["source_section_tasks"])),
+                    md_cell(batch["target_files"], limit=180),
+                ]
+            )
+            + " |"
+        )
+    lines.append("")
+    return "\n".join(lines)
+
+
 def build_payload(design_root: Path, *, batch_size: int) -> dict[str, Any]:
     queue = load_design_queue(design_root)
     tasks = compile_tasks(queue)
@@ -578,7 +1498,12 @@ def build_payload(design_root: Path, *, batch_size: int) -> dict[str, Any]:
     }
 
 
-def write_outputs(payload: dict[str, Any], full_payload: dict[str, Any] | None = None) -> None:
+def write_outputs(
+    payload: dict[str, Any],
+    full_payload: dict[str, Any] | None = None,
+    execution_payload: dict[str, Any] | None = None,
+    plan_payload: dict[str, Any] | None = None,
+) -> None:
     with OUTPUT_JSON.open("w", encoding="utf-8", newline="\n") as fh:
         fh.write(json.dumps(payload, ensure_ascii=False, indent=2) + "\n")
     with OUTPUT_MD.open("w", encoding="utf-8", newline="\n") as fh:
@@ -588,6 +1513,66 @@ def write_outputs(payload: dict[str, Any], full_payload: dict[str, Any] | None =
             fh.write(json.dumps(full_payload, ensure_ascii=False, indent=2) + "\n")
         with FULL_OUTPUT_MD.open("w", encoding="utf-8", newline="\n") as fh:
             fh.write(render_full_table(full_payload))
+    if execution_payload is not None:
+        with EXECUTION_BATCHES_JSON.open("w", encoding="utf-8", newline="\n") as fh:
+            fh.write(json.dumps(execution_payload, ensure_ascii=False, indent=2) + "\n")
+        with EXECUTION_BATCHES_MD.open("w", encoding="utf-8", newline="\n") as fh:
+            fh.write(render_execution_batches(execution_payload))
+    if plan_payload is not None:
+        with EXECUTION_PLAN_JSON.open("w", encoding="utf-8", newline="\n") as fh:
+            fh.write(json.dumps(plan_payload, ensure_ascii=False, indent=2) + "\n")
+        with EXECUTION_PLAN_MD.open("w", encoding="utf-8", newline="\n") as fh:
+            fh.write(render_execution_plan(plan_payload))
+
+
+def mark_batch_state(batch: dict[str, Any], *, completed: bool, timestamp: str) -> dict[str, Any]:
+    marked = dict(batch)
+    if completed:
+        marked["status"] = "completed"
+        marked["claim_status"] = "completed"
+        marked["completed_at"] = timestamp
+    else:
+        marked["status"] = "claimed"
+        marked["claim_status"] = "claimed"
+        marked["claimed_at"] = timestamp
+    return marked
+
+
+def update_plan_batch_state(plan: dict[str, Any], batch_id: str, *, completed: bool) -> dict[str, Any]:
+    now = datetime.now(UTC).replace(microsecond=0).isoformat()
+    for index, batch in enumerate(plan["batches"]):
+        if batch["batch_id"] != batch_id:
+            continue
+        marked = mark_batch_state(batch, completed=completed, timestamp=now)
+        plan["batches"][index] = marked
+        refresh_plan_status(plan)
+        return marked
+    raise ValueError(f"batch not found: {batch_id}")
+
+
+def write_claimed_batch(batch: dict[str, Any]) -> None:
+    with CLAIMED_BATCH_JSON.open("w", encoding="utf-8", newline="\n") as fh:
+        fh.write(json.dumps(batch, ensure_ascii=False, indent=2) + "\n")
+    lines = [
+        f"# Claimed Batch {batch['batch_id']}",
+        "",
+        f"- Status: `{batch['status']}`",
+        f"- Owner: `{batch['owner']}`",
+        f"- Goal: {batch['goal']}",
+        f"- Depends on: `{', '.join(batch['depends_on']) if batch['depends_on'] else 'none'}`",
+        "",
+        "## Source Anchors",
+        "",
+    ]
+    for ref in batch.get("evidence_refs", [])[:20]:
+        lines.append(f"- `{ref['source_path']}` ({ref['document_task_id']}): {ref['title']}")
+        for section in ref.get("read_sections_first", []):
+            lines.append(f"  - line {section['line']}: {section['title']}")
+    lines.extend(["", "## Validation", ""])
+    for command in batch.get("validation_commands", []):
+        lines.append(f"- `{command}`")
+    with CLAIMED_BATCH_MD.open("w", encoding="utf-8", newline="\n") as fh:
+        fh.write("\n".join(lines) + "\n")
 
 
 def print_next_batch(payload: dict[str, Any], *, as_json: bool) -> None:
@@ -610,22 +1595,25 @@ def main() -> int:
     parser = argparse.ArgumentParser(
         description="Build and read the batch-first agent task queue from design specs."
     )
-    parser.add_argument("command", choices=["build", "next", "full"])
+    parser.add_argument("command", choices=["build", "next", "full", "batches", "plan", "claim", "complete"])
     parser.add_argument("--design-root", type=Path, default=DEFAULT_DESIGN_ROOT)
     parser.add_argument("--batch-size", type=int, default=6)
     parser.add_argument("--write", action="store_true", help="write generated queue files")
     parser.add_argument("--json", action="store_true", help="print JSON for the next batch")
+    parser.add_argument("--batch-id", help="Execution plan batch ID to claim or complete.")
     args = parser.parse_args()
 
     payload = build_payload(args.design_root, batch_size=args.batch_size)
     full_payload = build_full_payload(args.design_root, payload["tasks"])
+    execution_payload = build_execution_batches(full_payload, batch_size=args.batch_size)
+    plan_payload = build_manual_plan(full_payload)
     if args.write or args.command == "build":
-        write_outputs(payload, full_payload)
+        write_outputs(payload, full_payload, execution_payload, plan_payload)
     if args.command == "next":
         print_next_batch(payload, as_json=args.json)
     elif args.command == "full":
         if args.write:
-            write_outputs(payload, full_payload)
+            write_outputs(payload, full_payload, execution_payload, plan_payload)
         if args.json:
             print(json.dumps(full_payload, ensure_ascii=False, indent=2))
         else:
@@ -633,11 +1621,56 @@ def main() -> int:
             print(f"document_tasks: {full_payload['document_task_count']}")
             print(f"section_tasks: {full_payload['section_task_count']}")
             print(f"wrote {FULL_OUTPUT_MD if args.write else '(use --write to write markdown)'}")
+    elif args.command == "batches":
+        if args.write:
+            write_outputs(payload, full_payload, execution_payload, plan_payload)
+        if args.json:
+            print(json.dumps(execution_payload, ensure_ascii=False, indent=2))
+        else:
+            print(f"batches: {execution_payload['batch_count']}")
+            print(f"available: {execution_payload['available_batch_count']}")
+            print(f"next_available: {execution_payload['next_available_batch_id']}")
+            print(f"wrote {EXECUTION_BATCHES_MD if args.write else '(use --write to write markdown)'}")
+    elif args.command == "plan":
+        if args.write:
+            write_outputs(payload, full_payload, execution_payload, plan_payload)
+        if args.json:
+            print(json.dumps(plan_payload, ensure_ascii=False, indent=2))
+        else:
+            print(f"plan_batches: {plan_payload['batch_count']}")
+            print(f"available: {', '.join(plan_payload['available_batch_ids'])}")
+            print(f"wrote {EXECUTION_PLAN_MD if args.write else '(use --write to write markdown)'}")
+    elif args.command in {"claim", "complete"}:
+        batch = select_claim_batch(plan_payload, args.batch_id)
+        if args.command == "claim" and batch["claim_status"] != "available":
+            raise ValueError(
+                f"batch is not available to claim: {batch['batch_id']} ({batch['claim_status']})"
+            )
+        if args.command == "complete" and batch["claim_status"] not in {"claimed", "available"}:
+            raise ValueError(
+                f"batch is not ready to complete: {batch['batch_id']} ({batch['claim_status']})"
+            )
+        batch = update_plan_batch_state(
+            plan_payload,
+            batch["batch_id"],
+            completed=args.command == "complete",
+        )
+        write_outputs(payload, full_payload, execution_payload, plan_payload)
+        write_claimed_batch(batch)
+        print(f"{args.command}ed {batch['batch_id']}")
+        print(f"updated {EXECUTION_PLAN_MD}")
+        print(f"updated {EXECUTION_PLAN_JSON}")
+        print(f"wrote {CLAIMED_BATCH_MD}")
+        print(f"wrote {CLAIMED_BATCH_JSON}")
     else:
         print(f"wrote {OUTPUT_MD}")
         print(f"wrote {OUTPUT_JSON}")
         print(f"wrote {FULL_OUTPUT_MD}")
         print(f"wrote {FULL_OUTPUT_JSON}")
+        print(f"wrote {EXECUTION_BATCHES_MD}")
+        print(f"wrote {EXECUTION_BATCHES_JSON}")
+        print(f"wrote {EXECUTION_PLAN_MD}")
+        print(f"wrote {EXECUTION_PLAN_JSON}")
         print(f"next_batch_reason: {payload['next_batch']['reason']}")
     return 0
 

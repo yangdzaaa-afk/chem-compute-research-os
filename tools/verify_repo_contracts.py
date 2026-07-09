@@ -363,9 +363,48 @@ def check_execution_routing_contracts() -> None:
         "docs/execution/AGENT_TASK_QUEUE.json",
         "docs/execution/AGENT_FULL_IMPLEMENTATION_TASKS.md",
         "docs/execution/AGENT_FULL_IMPLEMENTATION_TASKS.json",
+        "docs/execution/AGENT_EXECUTION_BATCHES.md",
+        "docs/execution/AGENT_EXECUTION_BATCHES.json",
+        "docs/execution/AGENT_EXECUTION_PLAN.md",
+        "docs/execution/AGENT_EXECUTION_PLAN.json",
     ]:
         if not (ROOT / rel).exists():
             fail(f"Batch-first agent task queue artifact missing: {rel}")
+
+    plan = json.loads(
+        (ROOT / "docs" / "execution" / "AGENT_EXECUTION_PLAN.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    coverage = plan.get("coverage", {})
+    for field in [
+        "missing_document_task_count",
+        "missing_section_task_count",
+        "duplicate_document_task_count",
+        "duplicate_section_task_count",
+    ]:
+        if coverage.get(field) != 0:
+            fail(f"Agent execution plan coverage is not closed: {field}={coverage.get(field)}")
+    if coverage.get("assigned_document_task_count") != plan.get("design_document_task_count"):
+        fail("Agent execution plan does not assign every design document")
+    if coverage.get("assigned_section_task_count") != plan.get("design_section_task_count"):
+        fail("Agent execution plan does not assign every design section")
+    for batch in plan.get("batches", []):
+        for field in [
+            "batch_id",
+            "depends_on",
+            "source_document_tasks",
+            "source_section_tasks",
+            "evidence_refs",
+            "claim_command",
+            "complete_command",
+        ]:
+            if field not in batch:
+                fail(f"Agent execution plan batch missing field {field}: {batch.get('batch_id')}")
+        if not batch["source_document_tasks"]:
+            fail(f"Agent execution plan batch has no source documents: {batch['batch_id']}")
+        if not batch["source_section_tasks"]:
+            fail(f"Agent execution plan batch has no source sections: {batch['batch_id']}")
 
     for status in ["candidate", "ready", "in_progress", "blocked", "completed"]:
         if f"`{status}`" not in task_registry:
