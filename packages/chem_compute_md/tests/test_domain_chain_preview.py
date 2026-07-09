@@ -1,0 +1,237 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any
+
+from chem_compute_core.contracts import (
+    ArtifactReceipt,
+    ArtifactRole,
+    FailureRecord,
+    GateStatus,
+    ScientificSystem,
+    SystemKind,
+    TopologyReviewPacket,
+)
+
+import chem_compute_md as md
+
+BACKEND_FIXTURE_PATH = (
+    Path(__file__).resolve().parents[3]
+    / "fixtures"
+    / "md"
+    / "diffusion_backend_preview_request.json"
+)
+METRICS_FIXTURE_PATH = Path(__file__).parent / "fixtures" / "md_diffusion_metrics.json"
+
+
+def _backend_fixture_payload() -> dict[str, Any]:
+    return json.loads(BACKEND_FIXTURE_PATH.read_text(encoding="utf-8"))
+
+
+def _metrics_fixture_payload() -> dict[str, Any]:
+    return json.loads(METRICS_FIXTURE_PATH.read_text(encoding="utf-8"))
+
+
+def _backend_preview() -> md.MdBackendPreview:
+    return md.preview_md_backend(
+        md.MdBackendPreviewRequest.model_validate(_backend_fixture_payload())
+    )
+
+
+def _scientific_system() -> ScientificSystem:
+    return ScientificSystem(
+        system_id="system.md.li-electrolyte.fixture",
+        kind=SystemKind.OTHER,
+        composition="LiPF6 in EC/DMC",
+        metadata={
+            "components": ["Li+", "PF6-", "EC", "DMC"],
+            "box": "periodic_solution_fixture",
+        },
+    )
+
+
+def _topology_review() -> TopologyReviewPacket:
+    return TopologyReviewPacket(
+        topology_review_packet_id="topology-review.md.diffusion.fixture",
+        system_ref=_scientific_system().ref(),
+        charge_balance_status=GateStatus.PASS,
+        parameterization_status=GateStatus.PASS,
+        human_review_required=False,
+        metadata={
+            "force_field_ref": "forcefield.md.opls.fixture",
+            "water_model": "none",
+        },
+    )
+
+
+def _system_preview() -> md.MdSystemPreparationPreview:
+    backend_preview = _backend_preview()
+    return md.prepare_md_system_preview(
+        md.MdSystemPreparationRequest(
+            request_id="md-system.diffusion.fixture",
+            research_decision_package_ref=backend_preview.research_decision_package_ref,
+            task_graph_ref=backend_preview.task_graph_ref,
+            task_node_ref="node.md.system.fixture",
+            task_family_decision="diffusion",
+            scientific_system=_scientific_system(),
+            topology_review_packet=_topology_review(),
+            force_field_ref="forcefield.md.opls.fixture",
+            system_asset_refs=[
+                "artifact.fixture.md.system.pdb",
+                "artifact.fixture.md.system.top",
+            ],
+            analysis_target="Li+",
+            source_refs=["DESIGN-DOC-0065", "PLAN-B010"],
+        )
+    )
+
+
+def _protocol_preview() -> md.MdProtocolPreviewPackage:
+    return md.compile_md_protocol_preview(
+        md.MdProtocolPreviewRequest(
+            request_id="md-protocol.diffusion.fixture",
+            system_preparation_preview=_system_preview(),
+            backend_preview=_backend_preview(),
+            force_field_ref="forcefield.md.opls.fixture",
+            ensemble="NVT",
+            temperature_k=298.15,
+            timestep_fs=2.0,
+            duration_ps=50.0,
+            analysis_targets=["msd_li"],
+            source_refs=["DESIGN-DOC-0066", "PLAN-B010"],
+        )
+    )
+
+
+def test_md_system_preparation_preview_keeps_system_local_and_not_simulation_ready() -> None:
+    preview = _system_preview()
+    dumped = preview.model_dump(mode="json")
+
+    assert isinstance(preview, md.MdSystemPreparationPreview)
+    assert preview.preview_id == "md-system.diffusion.fixture.preview"
+    assert preview.system_ref == "system.md.li-electrolyte.fixture"
+    assert preview.task_family == "diffusion"
+    assert preview.planned_system_roles == [
+        "solution_system",
+        "force_field_bound",
+        "diffusion_analysis_target",
+    ]
+    assert preview.topology_complete is True
+    assert preview.system_asset_ready is True
+    assert preview.simulation_ready is False
+    assert preview.writes_files is False
+    assert preview.creates_run_directory is False
+    assert preview.final_system_approved is False
+    assert preview.rejected_remote_execution is True
+    assert preview.evidence_level == "dry_run"
+    assert preview.qualification_ceiling == "fixture_validated_only"
+    assert "run_handle" not in dumped
+    assert "scientific_conclusion" not in dumped
+    assert "accepted_claim" not in dumped
+
+
+def test_md_protocol_preflight_and_execution_preview_block_materialization_and_submit() -> None:
+    protocol = _protocol_preview()
+    preflight = md.evaluate_md_local_preflight(protocol)
+    execution_preview = md.build_md_execution_preview(preflight)
+    dumped = execution_preview.model_dump(mode="json")
+
+    assert isinstance(protocol, md.MdProtocolPreviewPackage)
+    assert protocol.protocol_preview_id == "md-protocol.diffusion.fixture.preview"
+    assert protocol.selected_backend == "openmm"
+    assert protocol.materialization_preview_ready is True
+    assert protocol.authorized_materialization_ready is False
+    assert protocol.execution_blocked is True
+    assert protocol.writes_files is False
+    assert protocol.creates_run_directory is False
+    assert protocol.final_protocol_approved is False
+    assert protocol.command_manifest == [
+        "blocked: MD protocol preview for md-protocol.diffusion.fixture",
+        "blocked: no materialization without final protocol approval",
+        "blocked: no runner dispatch without real compute authorization",
+    ]
+    assert "selected openmm from candidate_backends" in protocol.backend_decision_reasons
+
+    assert isinstance(preflight, md.MdLocalPreflightPackage)
+    assert preflight.preflight_passed is False
+    assert preflight.ready_for_authorization is False
+    assert preflight.runner_dispatch_permitted is False
+    assert preflight.filesystem_materialized is False
+    assert preflight.final_protocol_approved is False
+    assert [gate.status for gate in preflight.gates] == [
+        GateStatus.PASS,
+        GateStatus.PASS,
+        GateStatus.BLOCKED,
+        GateStatus.BLOCKED,
+    ]
+    assert "final_protocol_approval_required_before_materialization" in preflight.blockers
+    assert "real_compute_authorization_required_before_submit" in preflight.blockers
+
+    assert isinstance(execution_preview, md.MdExecutionPreview)
+    assert execution_preview.scheduler_submit_permitted is False
+    assert execution_preview.remote_mutation_permitted is False
+    assert execution_preview.runner_dispatch_permitted is False
+    assert execution_preview.rejected_remote_execution is True
+    assert execution_preview.expected_artifact_roles == [
+        "topology",
+        "trajectory",
+        "energy_log",
+        "checkpoint",
+        "metrics_summary",
+    ]
+    assert any("blocked" in item for item in execution_preview.command_preview)
+    assert "external_id" not in dumped
+    assert "run_handle" not in dumped
+
+
+def test_md_trajectory_analysis_and_recovery_stay_fixture_bound() -> None:
+    artifact = ArtifactReceipt(
+        artifact_id="artifact.fixture.md.metrics.diffusion",
+        uri=f"fixture://{METRICS_FIXTURE_PATH.name}",
+        sha256="d" * 64,
+        byte_size=METRICS_FIXTURE_PATH.stat().st_size,
+        media_type="application/json",
+        role=ArtifactRole.RAW_OUTPUT,
+        producing_run_id="run.fixture.md.diffusion",
+    )
+
+    indexed = md.index_md_trajectory_fixture(
+        task_id="task.md.diffusion.fixture",
+        artifact=artifact,
+        metrics_payload=_metrics_fixture_payload(),
+    )
+    analysis = md.analyze_md_diffusion_metrics(indexed.parsed_result)
+    recovery = md.classify_md_failure(
+        FailureRecord(
+            run_id="run.fixture.md.diffusion",
+            failure_type="sampling_insufficient",
+            message="Fixture trajectory is too short for statistical diffusion claims.",
+            evidence_refs=[indexed.trajectory_quality_gate.gate_id],
+        )
+    )
+
+    assert isinstance(indexed, md.MdTrajectoryIndexPackage)
+    assert indexed.trajectory_quality_gate.status == GateStatus.PASS
+    assert indexed.parsed_result.data["frame_count"] == 120
+    assert indexed.parsed_result.data["analysis_target"] == "Li+"
+    assert indexed.evidence_record.level == "parser_replay"
+    assert indexed.claim_eligibility_ceiling == "engineering_validation"
+    assert indexed.rejected_scientific_claims == [
+        "final_diffusion_coefficient",
+        "transport_property_publication",
+        "published_scientific_conclusion",
+    ]
+
+    assert analysis.summary["claim_eligibility_ceiling"] == "engineering_validation"
+    assert analysis.summary["diffusion_coefficient_candidate_cm2_s"] == 2.1e-06
+    assert analysis.gate_results[0].status == GateStatus.BLOCKED
+    assert "authorized_real_compute_required" in analysis.gate_results[0].blockers
+    assert "statistical_sampling_required" in analysis.gate_results[0].blockers
+    assert "reference_state_required" in analysis.gate_results[0].blockers
+
+    assert recovery.recoverable is True
+    assert recovery.strategy == "md_recovery_review_required"
+    assert recovery.gate_result is not None
+    assert recovery.gate_result.status == GateStatus.BLOCKED
+    assert "increase_sampling_or_replicates_after_authorization" in recovery.actions

@@ -1,94 +1,94 @@
-# Claimed Batch PLAN-B009
+# Claimed Batch PLAN-B010
 
 - Status: `completed`
-- Owner: `chem_compute_gaussian`
-- Goal: Implement Gaussian route preview, input preparation, execution preview, parsing, thermochemistry, recovery, fixtures, and legacy/OSS mapping.
+- Owner: `chem_compute_md`
+- Goal: Implement MD task families, backend selection, protocol compile, trajectory analysis, recovery, fixtures, and legacy/OSS mapping.
 - Depends on: `PLAN-B007, PLAN-B014`
 
 ## Source Anchors
 
-- `05_领域子程序/Gaussian子程序/00_Gaussian子程序总设计.md` (DESIGN-DOC-0054): Gaussian子程序总设计
+- `05_领域子程序/MD子程序/00_MD子程序总设计.md` (DESIGN-DOC-0064): MD子程序总设计
   - line 3: 设计
   - line 5: 1. 是什么
   - line 9: 2. 负责什么
   - line 18: 3. 不负责什么
-  - line 23: 4. 正式状态
-  - line 32: 5. 关键输入/输出
-  - line 37: 5B. 方法、建模、参数决策边界
-  - line 46: 6. 关键资格边界
-- `05_领域子程序/Gaussian子程序/01_Gaussian任务族与任务入口.md` (DESIGN-DOC-0055): Gaussian任务族与任务入口
+  - line 23: 4. 输入/输出
+  - line 28: 4B. 方法、建模、参数决策边界
+  - line 37: 5. 状态
+  - line 47: 6. 旧项目与 OSS
+- `05_领域子程序/MD子程序/01_MD任务族与系统准备.md` (DESIGN-DOC-0065): MD任务族与系统准备
   - line 3: 设计
   - line 5: 1. 可识别任务族
-  - line 17: 2. 任务入口负责什么
-  - line 23: 3. 输入/输出
-  - line 28: 4. 失败与恢复
-  - line 33: 5. 局部结果与不可升级结果
-  - line 37: 补充：是什么
-  - line 41: 补充：为什么存在
-- `05_领域子程序/Gaussian子程序/02_Gaussian分子准备_路由_输入编译.md` (DESIGN-DOC-0056): Gaussian分子准备、路由、输入编译
-  - line 3: 设计
-  - line 5: 1. 负责什么
-  - line 14: 2. 输入
-  - line 21: 3. 输出
-  - line 28: 4. 本地 / 远端分工
-  - line 33: 5. 失败面
-  - line 39: 6. 恢复面
-  - line 45: 7. 资格边界
-- `05_领域子程序/Gaussian子程序/03_Gaussian执行_监控_调度适配.md` (DESIGN-DOC-0057): Gaussian执行、监控、调度适配
+  - line 16: 2. 系统准备负责什么
+  - line 22: 3. 失败与恢复
+  - line 28: 4. 局部结果与不可升级结果
+  - line 32: 补充：是什么
+  - line 36: 补充：为什么存在
+  - line 40: 补充：不负责什么
+- `05_领域子程序/MD子程序/02_MD后端选择_输入编译.md` (DESIGN-DOC-0066): MD后端选择与输入编译
   - line 3: 设计
   - line 5: 1. 负责什么
   - line 12: 2. 输入
   - line 18: 3. 输出
-  - line 25: 4. 状态流
-  - line 29: 5. 失败面
-  - line 36: 6. 恢复面
-  - line 43: 7. 资格边界
-- `05_领域子程序/Gaussian子程序/04_Gaussian解析_热化学_结果资格边界.md` (DESIGN-DOC-0058): Gaussian解析、热化学、结果资格边界
+  - line 25: 4. 本地 / 远端分工
+  - line 30: 5. 状态
+  - line 37: 6. 失败面
+  - line 43: 7. 恢复面
+- `05_领域子程序/MD子程序/03_MD执行_轨迹分析_结果流.md` (DESIGN-DOC-0067): MD执行、轨迹分析、结果流
   - line 3: 设计
   - line 5: 1. 负责什么
-  - line 13: 2. 输入
-  - line 19: 3. 输出
-  - line 27: 4. 常见失败面
-  - line 35: 5. 恢复面
-  - line 41: 6. 资格边界
-  - line 47: 7. 人工接管点
-- `05_领域子程序/Gaussian子程序/05_Gaussian完整任务链_节点输出与Owner映射.md` (DESIGN-DOC-0059): Gaussian完整任务链、节点输出与 Owner 映射
+  - line 12: 2. 输入
+  - line 17: 3. 输出
+  - line 24: 4. 状态流
+  - line 28: 5. 失败面
+  - line 34: 6. 恢复面
+  - line 40: 7. 资格边界
+- `05_领域子程序/MD子程序/04_MD结果资格边界_失败恢复.md` (DESIGN-DOC-0068): MD结果资格边界与失败恢复
+  - line 3: 设计
+  - line 5: 1. 负责什么
+  - line 11: 2. 常见失败面
+  - line 19: 3. 恢复面
+  - line 27: 4. 资格边界
+  - line 33: 5. 人工接管点
+  - line 38: 6. 旧项目与 OSS
+  - line 43: 补充：是什么
+- `05_领域子程序/MD子程序/05_MD完整任务链_节点输出与Owner映射.md` (DESIGN-DOC-0069): MD完整任务链、节点输出与 Owner 映射
   - line 3: 设计
   - line 5: 1. 完整任务链
-  - line 27: 2. 节点级表
-  - line 42: 3. 典型任务族细链
-  - line 67: 4. 失败分类
-  - line 80: 5. 结果资格边界
-  - line 85: 补充：是什么
-  - line 89: 补充：为什么存在
-- `05_领域子程序/Gaussian子程序/06_Gaussian失败分类_恢复动作_结果资格矩阵.md` (DESIGN-DOC-0060): Gaussian失败分类、恢复动作、结果资格矩阵
+  - line 25: 2. 节点级表
+  - line 41: 3. 失败分类
+  - line 53: 4. 结果资格边界
+  - line 59: 补充：是什么
+  - line 63: 补充：为什么存在
+  - line 67: 补充：负责什么
+- `05_领域子程序/MD子程序/06_MD失败分类_恢复动作_结果资格矩阵.md` (DESIGN-DOC-0070): MD失败分类、恢复动作、结果资格矩阵
   - line 3: 设计
   - line 5: 1. 失败分类矩阵
-  - line 19: 2. 恢复动作矩阵
-  - line 27: 3. 结果资格矩阵
-  - line 37: 补充：是什么
-  - line 41: 补充：为什么存在
-  - line 45: 补充：负责什么
-  - line 50: 补充：不负责什么
-- `05_领域子程序/Gaussian子程序/07_Gaussian在当前新仓库的实施落点与切片顺序.md` (DESIGN-DOC-0061): Gaussian在当前新仓库的实施落点与切片顺序
+  - line 17: 2. 恢复动作矩阵
+  - line 25: 3. 结果资格矩阵
+  - line 35: 补充：是什么
+  - line 39: 补充：为什么存在
+  - line 43: 补充：负责什么
+  - line 48: 补充：不负责什么
+- `05_领域子程序/MD子程序/07_MD在当前新仓库的实施落点与切片顺序.md` (DESIGN-DOC-0071): MD在当前新仓库的实施落点与切片顺序
   - line 3: 设计
   - line 5: 1. 当前新仓库目标落点
   - line 17: 2. capability slice 顺序
-  - line 29: 补充：是什么
-  - line 33: 补充：为什么存在
-  - line 37: 补充：负责什么
-  - line 42: 补充：不负责什么
-  - line 47: 补充：输入
-- `05_领域子程序/Gaussian子程序/08_Gaussian示例payload_票据_回执.md` (DESIGN-DOC-0062): Gaussian 示例 payload、票据、回执
+  - line 28: 补充：是什么
+  - line 32: 补充：为什么存在
+  - line 36: 补充：负责什么
+  - line 41: 补充：不负责什么
+  - line 46: 补充：输入
+- `05_领域子程序/MD子程序/08_MD示例payload_票据_回执.md` (DESIGN-DOC-0072): MD 示例 payload、票据、回执
   - line 3: 设计
-  - line 5: 1. Mission -> Gaussian task family 示例
-  - line 13: 2. ExecutionPackage 示例
-  - line 27: 3. ReviewPackage 示例
+  - line 5: 1. Mission -> MD task family 示例
+  - line 13: 2. AuthorizationTicket 示例
+  - line 26: 3. NegativeResultPackage 示例
   - line 38: 补充：是什么
   - line 42: 补充：为什么存在
   - line 46: 补充：负责什么
   - line 51: 补充：不负责什么
-- `05_领域子程序/Gaussian子程序/09_Gaussian旧功能到新模块逐项迁移表.md` (DESIGN-DOC-0063): Gaussian旧功能到新模块逐项迁移表
+- `05_领域子程序/MD子程序/09_MD旧功能到新模块逐项迁移表.md` (DESIGN-DOC-0073): MD旧功能到新模块逐项迁移表
   - line 3: 设计
   - line 5: 1. 是什么
   - line 9: 2. 为什么存在
@@ -97,15 +97,15 @@
   - line 21: 5. 输入
   - line 26: 6. 输出
   - line 30: 7. authoritative state / refs
-- `07_附录/36_Gaussian机理端到端样例包.md` (DESIGN-DOC-0178): Gaussian 机理端到端样例包
+- `07_附录/37_MD扩散系数端到端样例包.md` (DESIGN-DOC-0179): MD 扩散系数端到端样例包
   - line 3: 设计
   - line 5: 1. 是什么
   - line 9: 2. 为什么存在
   - line 13: 3. Mission 示例
-  - line 24: 4. TaskGraph / Node 示例
-  - line 36: 5. ExecutionPackage 示例
-  - line 50: 6. ReviewPackage 示例
-  - line 71: 7. ReleaseDecision 变体
+  - line 24: 4. ExecutionPackage 示例
+  - line 38: 5. EvidencePackage 示例
+  - line 56: 6. NegativeResult 变体
+  - line 67: 7. 常见失败面
 
 ## Validation
 
