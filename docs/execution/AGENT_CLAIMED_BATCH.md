@@ -1,120 +1,75 @@
-# Claimed Batch PLAN-B012
+# Claimed Batch PLAN-B013
 
 - Status: `completed`
-- Owner: `chem_compute_cli,cross_package`
-- Goal: Expose implemented capabilities through CLI/API/projection/report surfaces without bypassing authoritative refs.
-- Depends on: `PLAN-B005, PLAN-B007`
+- Owner: `chem_compute_core,chem_compute_ops`
+- Goal: Add durable storage/event/lifecycle behavior only after local contracts and interfaces are stable.
+- Depends on: `PLAN-B005, PLAN-B012`
 
 ## Source Anchors
 
-- `03_执行与数据/04_网页与服务接口层.md` (DESIGN-DOC-0030): 网页与服务接口层
+- `01_总系统/02_长期运行后台系统总流程.md` (DESIGN-DOC-0010): 长期运行后台系统总流程
+  - line 3: 设计
+  - line 5: 1. 系统运行方式
+  - line 21: 2. 核心后台进程族
+  - line 34: 3. 长期运行特性
+  - line 41: 4. 本地与远端的分工
+  - line 63: 5. 后台与前台的分离
+  - line 81: 6. 持久化原则
+  - line 88: 7. 适合查 OSS 的部位
+- `03_执行与数据/01_执行层.md` (DESIGN-DOC-0027): 执行层
   - line 3: 设计
   - line 5: 1. 是什么
   - line 9: 2. 为什么存在
   - line 14: 3. 负责什么
-  - line 22: 4. 不负责什么
-  - line 28: 5. 输入
-  - line 35: 6. 输出
-  - line 43: 7. 接口分层
-- `03_执行与数据/05_报告_展示_结果资格边界.md` (DESIGN-DOC-0031): 报告、展示、结果资格边界
-  - line 3: 设计
-  - line 5: 1. 是什么
-  - line 9: 2. 为什么存在
-  - line 14: 3. 报告类型
-  - line 24: 4. 负责什么
-  - line 31: 5. 不负责什么
-  - line 36: 6. 输入
-  - line 44: 7. 输出
-- `03_执行与数据/08_统一接口DTO与投影字段规范.md` (DESIGN-DOC-0034): 统一接口 DTO 与投影字段规范
-  - line 3: 设计
-  - line 5: 1. `MissionProjectionDTO`
-  - line 19: 2. `NodeProjectionDTO`
-  - line 32: 3. `ApprovalRequestDTO`
-  - line 43: 4. `ActionSubmissionDTO`
-  - line 52: 5. `ReportProjectionDTO`
-  - line 63: 6. DTO级显示规则
-  - line 69: 7. 入口层禁止项
-- `03_执行与数据/09_入口动作映射_Web_API_CLI_Chat.md` (DESIGN-DOC-0035): 入口动作映射：Web / API / CLI / Chat
-  - line 3: 设计
-  - line 5: 1. 是什么
-  - line 9: 2. 统一动作表
-  - line 21: 3. 入口层禁止动作
-  - line 28: 4. 请求模板映射
-  - line 34: 5. 结果资格边界
-  - line 39: 补充：为什么存在
-  - line 43: 补充：负责什么
-- `03_执行与数据/13_chem-compute命令族目标映射.md` (DESIGN-DOC-0039): chem-compute 命令族目标映射
-  - line 3: 设计
-  - line 5: 1. 是什么
-  - line 9: 2. 为什么存在
-  - line 14: 3. 命令族映射表
-  - line 26: 4. 禁止项
-  - line 31: 补充：负责什么
-  - line 36: 补充：不负责什么
-  - line 41: 补充：输入
-- `03_执行与数据/14_Web_API端点族目标映射.md` (DESIGN-DOC-0040): Web / API 端点族目标映射
-  - line 3: 设计
-  - line 5: 1. 是什么
-  - line 9: 2. 端点族映射表
-  - line 20: 3. 禁止项
-  - line 25: 补充：为什么存在
-  - line 29: 补充：负责什么
-  - line 34: 补充：不负责什么
-  - line 39: 补充：输入
-- `03_执行与数据/16_Projection字段到authoritative_refs映射.md` (DESIGN-DOC-0042): Projection 字段到 authoritative refs 映射
-  - line 3: 设计
-  - line 5: 1. 是什么
-  - line 9: 2. 为什么存在
-  - line 13: 3. 负责什么
-  - line 17: 4. 不负责什么
-  - line 22: 5. 输入
-  - line 27: 6. 输出
-  - line 31: 7. authoritative state / refs
-- `07_附录/14_可选能力参与状态显示规范.md` (DESIGN-DOC-0156): 可选能力参与状态显示规范
+  - line 23: 4. 不负责什么
+  - line 29: 5. 输入
+  - line 36: 6. 输出
+  - line 43: 7. 本地/远端分工
+- `03_执行与数据/02_结果_证据_历史层.md` (DESIGN-DOC-0028): 结果、证据、历史层
   - line 3: 设计
   - line 5: 1. 是什么
   - line 9: 2. 为什么存在
   - line 14: 3. 负责什么
-  - line 19: 4. 不负责什么
-  - line 24: 5. 输入
-  - line 29: 6. 输出
-  - line 33: 7. authoritative state / refs
-- `07_附录/17_API动作_请求_响应模板.md` (DESIGN-DOC-0159): API动作请求与响应模板
-  - line 3: 设计
-  - line 5: 1. Mission 创建请求
-  - line 17: 2. Approval 提交请求
-  - line 27: 3. Status Projection 响应
-  - line 38: 补充：是什么
-  - line 42: 补充：为什么存在
-  - line 46: 补充：负责什么
-  - line 51: 补充：不负责什么
-- `07_附录/39_结果文案等级与禁止措辞模板.md` (DESIGN-DOC-0181): 结果文案等级与禁止措辞模板
+  - line 23: 4. 不负责什么
+  - line 29: 5. 输入
+  - line 37: 6. 输出
+  - line 48: 7. 正式状态
+- `03_执行与数据/10_事件总线_队列主题_重放策略.md` (DESIGN-DOC-0036): 事件总线、队列主题、重放策略
   - line 3: 设计
   - line 5: 1. 是什么
   - line 9: 2. 为什么存在
-  - line 13: 3. 等级模板
-  - line 24: 4. 负责什么
-  - line 28: 5. 不负责什么
-  - line 32: 6. 输入
-  - line 36: 7. 输出
-- `07_附录/41_negative_result文案与结构模板.md` (DESIGN-DOC-0183): negative result 文案与结构模板
+  - line 14: 3. Stream / Topic 建议
+  - line 28: 4. Consumer 建议
+  - line 41: 5. 重放策略
+  - line 47: 6. 禁止项
+  - line 52: 7. Owner 映射
+- `03_执行与数据/11_对象存储_元数据库_向量索引落点规则.md` (DESIGN-DOC-0037): 对象存储、元数据库、向量索引落点规则
   - line 3: 设计
-  - line 5: 1. 模板
-  - line 17: 2. 负责什么
-  - line 21: 3. 不负责什么
-  - line 25: 4. 输入
-  - line 29: 5. 输出
-  - line 33: 6. authoritative state / refs
-  - line 37: 7. 正式状态族
-- `07_附录/42_projection样例与资格标签示例.md` (DESIGN-DOC-0184): projection 样例与资格标签示例
+  - line 5: 1. PostgreSQL 必须存什么
+  - line 14: 2. MinIO/S3 必须存什么
+  - line 25: 3. Qdrant 必须存什么
+  - line 31: 4. 明确不该放错层的内容
+  - line 37: 5. 回建原则
+  - line 43: 补充：是什么
+  - line 47: 补充：为什么存在
+- `03_执行与数据/15_端到端对象生命周期总表.md` (DESIGN-DOC-0041): 端到端对象生命周期总表
   - line 3: 设计
-  - line 5: 1. MissionProjectionDTO 示例
-  - line 20: 2. ReportProjectionDTO 示例
-  - line 34: 3. 负责什么
-  - line 38: 4. 不负责什么
-  - line 42: 5. 输入
-  - line 47: 6. 输出
-  - line 51: 7. authoritative state / refs
+  - line 5: 1. 是什么
+  - line 9: 2. 生命周期总表
+  - line 21: 3. 负责什么
+  - line 25: 4. 不负责什么
+  - line 29: 5. 输入
+  - line 33: 6. 输出
+  - line 37: 7. authoritative state / refs
+- `07_附录/18_典型端到端场景详链.md` (DESIGN-DOC-0160): 典型端到端场景详链
+  - line 3: 设计
+  - line 5: 1. VASP 吸附能场景
+  - line 21: 2. Gaussian 机理场景
+  - line 37: 3. MD 扩散系数场景
+  - line 51: 4. ML 高通量筛选场景
+  - line 64: 补充：是什么
+  - line 68: 补充：为什么存在
+  - line 72: 补充：负责什么
 
 ## Validation
 

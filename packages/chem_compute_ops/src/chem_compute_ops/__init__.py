@@ -1,5 +1,10 @@
 """Ops, health, deployment, runner profiles."""
 
+from chem_compute_ops.event_replay import (
+    EventReplayPlanModel,
+    EventReplayRequest,
+    build_event_replay_plan,
+)
 from chem_compute_ops.projection_surface import (
     build_projection_surface_from_dry_run_payload,
 )
@@ -19,6 +24,8 @@ from chem_compute_ops.task_center import (
 )
 
 __all__ = [
+    "EventReplayPlanModel",
+    "EventReplayRequest",
     "LocalExecutionReadinessPackageModel",
     "TaskCenterAdmissionRecordModel",
     "TaskCenterAdmissionRequest",
@@ -26,6 +33,7 @@ __all__ = [
     "__version__",
     "admit_repair_branch",
     "admit_task_graph_to_task_center",
+    "build_event_replay_plan",
     "build_local_execution_readiness_package",
     "build_projection_surface_from_dry_run_payload",
     "explain_task_center_admission_state",

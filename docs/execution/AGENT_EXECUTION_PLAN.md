@@ -2,15 +2,15 @@
 
 This is the manually ordered execution plan for agents. Use it to claim batches, read source design sections by exact path and line, work in parallel only where dependencies allow, and mark completion after validation.
 
-- Generated: `2026-07-09T18:54:54+00:00`
+- Generated: `2026-07-09T19:31:13+00:00`
 - Precision tasks: `18`
 - Design document tasks: `224`
 - Design section tasks: `4398`
 - Batches: `17`
-- Available now: `PLAN-B013, PLAN-B015, PLAN-B016`
+- Available now: `PLAN-B015, PLAN-B016`
 - Reference batches: `PLAN-B000`
 - Claimed batches: `none`
-- Completed batches: `PLAN-B001, PLAN-B002, PLAN-B003, PLAN-B004, PLAN-B005, PLAN-B006, PLAN-B007, PLAN-B014, PLAN-B008, PLAN-B009, PLAN-B010, PLAN-B011, PLAN-B012`
+- Completed batches: `PLAN-B001, PLAN-B002, PLAN-B003, PLAN-B004, PLAN-B005, PLAN-B006, PLAN-B007, PLAN-B014, PLAN-B008, PLAN-B009, PLAN-B010, PLAN-B011, PLAN-B012, PLAN-B013`
 - Assigned design documents: `224 / 224`
 - Assigned design sections: `4398 / 4398`
 - Missing documents: `0`
@@ -36,7 +36,7 @@ This is the manually ordered execution plan for agents. Use it to claim batches,
 | PLAN-B010 | P11_md_domain | completed | PLAN-B007<br>PLAN-B014 | chem_compute_md | Implement MD task families, backend selection, protocol compile, trajectory analysis, recovery, fixtures, and legacy/OSS mapping. | 11 | 274 | packages/chem_compute_md/src/chem_compute_md/<br>docs/execution/<br>packages/ | python tools/agent_task_queue.py build --write<br>python tools/verify_repo_contracts.py |
 | PLAN-B011 | P12_ml_domain | completed | PLAN-B007<br>PLAN-B014 | chem_compute_ml | Implement ML input objects, dataset freeze, feature/training/evaluation preview, active learning bridge, recovery, fixtures, and legacy/OSS mapping. | 11 | 273 | packages/chem_compute_ml/src/chem_compute_ml/ | python tools/agent_task_queue.py build --write<br>python tools/verify_repo_contracts.py |
 | PLAN-B012 | P13_interfaces_reports | completed | PLAN-B005<br>PLAN-B007 | chem_compute_cli,cross_package | Expose implemented capabilities through CLI/API/projection/report surfaces without bypassing authoritative refs. | 12 | 303 | docs/execution/<br>packages/<br>packages/chem_compute_cli/src/chem_compute_cli/ | python tools/agent_task_queue.py build --write<br>python tools/verify_repo_contracts.py |
-| PLAN-B013 | P14_operations_storage | available | PLAN-B005<br>PLAN-B012 | chem_compute_core,chem_compute_ops | Add durable storage/event/lifecycle behavior only after local contracts and interfaces are stable. | 7 | 184 | docs/execution/<br>packages/ | python tools/agent_task_queue.py build --write<br>python tools/verify_repo_contracts.py |
+| PLAN-B013 | P14_operations_storage | completed | PLAN-B005<br>PLAN-B012 | chem_compute_core,chem_compute_ops | Add durable storage/event/lifecycle behavior only after local contracts and interfaces are stable. | 7 | 184 | docs/execution/<br>packages/ | python tools/agent_task_queue.py build --write<br>python tools/verify_repo_contracts.py |
 | PLAN-B015 | P15_fixtures_examples | available | PLAN-B008<br>PLAN-B009<br>PLAN-B010<br>PLAN-B011<br>PLAN-B012 | cross_package | Materialize example payloads and fixture packs after their owner contracts exist. | 14 | 330 | packages/chem_compute_core/src/chem_compute_core/models_state.py<br>packages/chem_compute_campaign/src/chem_compute_campaign/models.py<br>packages/chem_compute_campaign/src/chem... | uv run pytest packages/chem_compute_core/tests/test_authoritative_state_models.py -q<br>uv run pytest packages/chem_compute_core/tests/test_authorization_ticket.py -q<br>uv run pytest packages/chem_compute_core/tests/... |
 | PLAN-B016 | P16_maintenance_reconciliation | available | PLAN-B001<br>PLAN-B014 | cross_package | Reconcile raw audits and stale index entries after implementation paths are stable. | 34 | 38 | packages/chem_compute_core/src/chem_compute_core/models_state.py<br>packages/chem_compute_campaign/src/chem_compute_campaign/models.py<br>packages/chem_compute_campaign/src/chem... | uv run pytest packages/chem_compute_core/tests/test_authoritative_state_models.py -q<br>uv run pytest packages/chem_compute_core/tests/test_authorization_ticket.py -q<br>uv run pytest packages/chem_compute_core/tests/... |
 
@@ -1948,8 +1948,8 @@ Stop conditions:
 
 ### PLAN-B013 - Storage, event replay, lifecycle, and long-running operations
 
-- Status: `available`
-- Claim status: `available`
+- Status: `completed`
+- Claim status: `completed`
 - Depends on: `PLAN-B005, PLAN-B012`
 - Owner: `chem_compute_core,chem_compute_ops`
 - Goal: Add durable storage/event/lifecycle behavior only after local contracts and interfaces are stable.

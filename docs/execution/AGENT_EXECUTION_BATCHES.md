@@ -2,7 +2,7 @@
 
 This generated file groups the full design backlog into coarse executable batches. The manually ordered plan in `AGENT_EXECUTION_PLAN.md` is authoritative for execution order.
 
-- Generated: `2026-07-09T18:54:54+00:00`
+- Generated: `2026-07-09T19:31:13+00:00`
 - Batches: `96`
 - Available: `86`
 - Blocked: `10`
