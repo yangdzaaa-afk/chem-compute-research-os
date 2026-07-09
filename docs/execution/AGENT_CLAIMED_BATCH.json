@@ -1,291 +1,424 @@
 {
-  "batch_id": "PLAN-B003",
-  "title": "Knowledge evidence and claim basics",
-  "phase": "P3_knowledge_seed",
+  "batch_id": "PLAN-B004",
+  "title": "Research decision chain and taskgraph gate",
+  "phase": "P4_research_decision",
   "status": "completed",
   "claim_status": "completed",
   "claimed_by": "",
-  "claimed_at": "2026-07-09T15:25:00+00:00",
+  "claimed_at": "2026-07-09T15:33:31+00:00",
   "completed_by": "",
-  "completed_at": "2026-07-09T15:30:15+00:00",
+  "completed_at": "2026-07-09T15:38:01+00:00",
   "depends_on": [
-    "PLAN-B002"
+    "PLAN-B002",
+    "PLAN-B003"
   ],
   "parallel_with": [],
-  "owner": "chem_compute_knowledge",
-  "goal": "Bind local evidence and draft claims without releasing scientific claims.",
+  "owner": "chem_compute_campaign",
+  "goal": "Create the required ResearchDecisionPackage path before domain final input or real execution.",
   "source_precision_tasks": [
-    "TASK-007-know-001",
-    "TASK-003-core-003"
+    "TASK-C2-001-research-question",
+    "TASK-C2-002-research-context",
+    "TASK-C2-003-candidate-workflows",
+    "TASK-C2-004-workflow-scoring",
+    "TASK-C2-005-method-modeling-parameter",
+    "TASK-C2-006-decision-to-taskgraph"
   ],
   "source_document_tasks": [
-    "DESIGN-DOC-0112",
-    "DESIGN-DOC-0195",
-    "DESIGN-DOC-0211"
+    "DESIGN-DOC-0015",
+    "DESIGN-DOC-0025",
+    "DESIGN-DOC-0026",
+    "DESIGN-DOC-0053",
+    "DESIGN-DOC-0116"
   ],
   "source_section_tasks": [
-    "DESIGN-SEC-02808",
-    "DESIGN-SEC-02809",
-    "DESIGN-SEC-02810",
-    "DESIGN-SEC-02811",
-    "DESIGN-SEC-02812",
-    "DESIGN-SEC-02813",
-    "DESIGN-SEC-02814",
-    "DESIGN-SEC-02815",
-    "DESIGN-SEC-02816",
-    "DESIGN-SEC-02817",
-    "DESIGN-SEC-02818",
-    "DESIGN-SEC-02819",
-    "DESIGN-SEC-02820",
-    "DESIGN-SEC-02821",
-    "DESIGN-SEC-02822",
-    "DESIGN-SEC-02823",
-    "DESIGN-SEC-02824",
-    "DESIGN-SEC-02825",
-    "DESIGN-SEC-02826",
-    "DESIGN-SEC-02827",
-    "DESIGN-SEC-02828",
-    "DESIGN-SEC-02829",
-    "DESIGN-SEC-02830",
-    "DESIGN-SEC-02831",
-    "DESIGN-SEC-02832",
-    "DESIGN-SEC-04048",
-    "DESIGN-SEC-04049",
-    "DESIGN-SEC-04050",
-    "DESIGN-SEC-04051",
-    "DESIGN-SEC-04052",
-    "DESIGN-SEC-04053",
-    "DESIGN-SEC-04054",
-    "DESIGN-SEC-04055",
-    "DESIGN-SEC-04056",
-    "DESIGN-SEC-04057",
-    "DESIGN-SEC-04058",
-    "DESIGN-SEC-04059",
-    "DESIGN-SEC-04060",
-    "DESIGN-SEC-04061",
-    "DESIGN-SEC-04062",
-    "DESIGN-SEC-04063",
-    "DESIGN-SEC-04064",
-    "DESIGN-SEC-04065",
-    "DESIGN-SEC-04066",
-    "DESIGN-SEC-04067",
-    "DESIGN-SEC-04068",
-    "DESIGN-SEC-04069",
-    "DESIGN-SEC-04070",
-    "DESIGN-SEC-04071",
-    "DESIGN-SEC-04072",
-    "DESIGN-SEC-04073",
-    "DESIGN-SEC-04074",
-    "DESIGN-SEC-04289",
-    "DESIGN-SEC-04290",
-    "DESIGN-SEC-04291",
-    "DESIGN-SEC-04292",
-    "DESIGN-SEC-04293",
-    "DESIGN-SEC-04294",
-    "DESIGN-SEC-04295",
-    "DESIGN-SEC-04296"
+    "DESIGN-SEC-00370",
+    "DESIGN-SEC-00371",
+    "DESIGN-SEC-00372",
+    "DESIGN-SEC-00373",
+    "DESIGN-SEC-00374",
+    "DESIGN-SEC-00375",
+    "DESIGN-SEC-00376",
+    "DESIGN-SEC-00625",
+    "DESIGN-SEC-00626",
+    "DESIGN-SEC-00627",
+    "DESIGN-SEC-00628",
+    "DESIGN-SEC-00629",
+    "DESIGN-SEC-00630",
+    "DESIGN-SEC-00631",
+    "DESIGN-SEC-00632",
+    "DESIGN-SEC-00633",
+    "DESIGN-SEC-00634",
+    "DESIGN-SEC-00635",
+    "DESIGN-SEC-00636",
+    "DESIGN-SEC-00637",
+    "DESIGN-SEC-00638",
+    "DESIGN-SEC-00639",
+    "DESIGN-SEC-00640",
+    "DESIGN-SEC-00641",
+    "DESIGN-SEC-00642",
+    "DESIGN-SEC-00643",
+    "DESIGN-SEC-00644",
+    "DESIGN-SEC-00645",
+    "DESIGN-SEC-00646",
+    "DESIGN-SEC-00647",
+    "DESIGN-SEC-00648",
+    "DESIGN-SEC-00649",
+    "DESIGN-SEC-00650",
+    "DESIGN-SEC-00651",
+    "DESIGN-SEC-00652",
+    "DESIGN-SEC-00653",
+    "DESIGN-SEC-00654",
+    "DESIGN-SEC-00655",
+    "DESIGN-SEC-00656",
+    "DESIGN-SEC-00657",
+    "DESIGN-SEC-00658",
+    "DESIGN-SEC-00659",
+    "DESIGN-SEC-01337",
+    "DESIGN-SEC-01338",
+    "DESIGN-SEC-01339",
+    "DESIGN-SEC-01340",
+    "DESIGN-SEC-01341",
+    "DESIGN-SEC-01342",
+    "DESIGN-SEC-01343",
+    "DESIGN-SEC-01344",
+    "DESIGN-SEC-01345",
+    "DESIGN-SEC-01346",
+    "DESIGN-SEC-01347",
+    "DESIGN-SEC-01348",
+    "DESIGN-SEC-01349",
+    "DESIGN-SEC-01350",
+    "DESIGN-SEC-02899",
+    "DESIGN-SEC-02900",
+    "DESIGN-SEC-02901",
+    "DESIGN-SEC-02902",
+    "DESIGN-SEC-02903",
+    "DESIGN-SEC-02904",
+    "DESIGN-SEC-02905",
+    "DESIGN-SEC-02906",
+    "DESIGN-SEC-02907",
+    "DESIGN-SEC-02908",
+    "DESIGN-SEC-02909",
+    "DESIGN-SEC-02910",
+    "DESIGN-SEC-02911",
+    "DESIGN-SEC-02912",
+    "DESIGN-SEC-02913",
+    "DESIGN-SEC-02914",
+    "DESIGN-SEC-02915",
+    "DESIGN-SEC-02916",
+    "DESIGN-SEC-02917",
+    "DESIGN-SEC-02918",
+    "DESIGN-SEC-02919",
+    "DESIGN-SEC-02920",
+    "DESIGN-SEC-02921",
+    "DESIGN-SEC-02922"
   ],
   "source_paths": [
-    "06_治理与参考/19_知识库向量索引后端_SiliconFlow_Qwen3VL_2026-06-22.md",
-    "08_实施规格/04_SLICE_CARDS/SLICE-KNOW-001-evidence-and-claim-basics.md",
-    "08_实施规格/09_CODEX_SLICE_PROMPTS/PROMPT-SLICE-KNOW-001.md"
+    "01_总系统/07_科研决策核心对象字段字典.md",
+    "02_控制与编排/10_科研调研_方案生成_方法参数决策层.md",
+    "02_控制与编排/11_候选科研路线生成_评分_选择规则.md",
+    "04_共性子程序/11_任务驱动调研检索完整任务链.md",
+    "07_附录/04_跨程序组合任务模板.md"
   ],
   "evidence_refs": [
     {
-      "document_task_id": "DESIGN-DOC-0112",
-      "source_path": "06_治理与参考/19_知识库向量索引后端_SiliconFlow_Qwen3VL_2026-06-22.md",
+      "document_task_id": "DESIGN-DOC-0015",
+      "source_path": "01_总系统/07_科研决策核心对象字段字典.md",
       "source_state": "indexed_present",
-      "title": "知识库向量索引后端 SiliconFlow Qwen3VL 2026-06-22",
-      "section_task_count": 25,
+      "title": "科研决策核心对象字段字典",
+      "section_task_count": 7,
       "read_sections_first": [
         {
-          "section_task_id": "DESIGN-SEC-02808",
+          "section_task_id": "DESIGN-SEC-00370",
           "line": 3,
           "level": 2,
           "title": "设计"
         },
         {
-          "section_task_id": "DESIGN-SEC-02809",
+          "section_task_id": "DESIGN-SEC-00371",
           "line": 5,
           "level": 3,
           "title": "1. 是什么"
         },
         {
-          "section_task_id": "DESIGN-SEC-02810",
-          "line": 14,
-          "level": 3,
-          "title": "2. 为什么存在"
-        },
-        {
-          "section_task_id": "DESIGN-SEC-02811",
-          "line": 20,
-          "level": 3,
-          "title": "3. 负责什么"
-        },
-        {
-          "section_task_id": "DESIGN-SEC-02812",
-          "line": 27,
-          "level": 3,
-          "title": "4. 不负责什么"
-        },
-        {
-          "section_task_id": "DESIGN-SEC-02813",
-          "line": 34,
-          "level": 3,
-          "title": "5. 输入"
-        },
-        {
-          "section_task_id": "DESIGN-SEC-02814",
-          "line": 41,
-          "level": 3,
-          "title": "6. 输出"
-        },
-        {
-          "section_task_id": "DESIGN-SEC-02815",
-          "line": 47,
-          "level": 3,
-          "title": "7. authoritative state / refs"
-        }
-      ]
-    },
-    {
-      "document_task_id": "DESIGN-DOC-0195",
-      "source_path": "08_实施规格/04_SLICE_CARDS/SLICE-KNOW-001-evidence-and-claim-basics.md",
-      "source_state": "indexed_present",
-      "title": "SLICE-KNOW-001 evidence and claim basics",
-      "section_task_count": 27,
-      "read_sections_first": [
-        {
-          "section_task_id": "DESIGN-SEC-04048",
-          "line": 3,
-          "level": 2,
-          "title": "设计"
-        },
-        {
-          "section_task_id": "DESIGN-SEC-04049",
-          "line": 5,
-          "level": 3,
-          "title": "1. 是什么"
-        },
-        {
-          "section_task_id": "DESIGN-SEC-04050",
+          "section_task_id": "DESIGN-SEC-00372",
           "line": 9,
           "level": 3,
           "title": "2. 为什么存在"
         },
         {
-          "section_task_id": "DESIGN-SEC-04051",
+          "section_task_id": "DESIGN-SEC-00373",
+          "line": 13,
+          "level": 3,
+          "title": "3. 核心对象"
+        },
+        {
+          "section_task_id": "DESIGN-SEC-00374",
+          "line": 127,
+          "level": 3,
+          "title": "4. 禁止项"
+        },
+        {
+          "section_task_id": "DESIGN-SEC-00375",
+          "line": 135,
+          "level": 2,
+          "title": "执行清单"
+        },
+        {
+          "section_task_id": "DESIGN-SEC-00376",
+          "line": 142,
+          "level": 2,
+          "title": "验收记录"
+        }
+      ]
+    },
+    {
+      "document_task_id": "DESIGN-DOC-0025",
+      "source_path": "02_控制与编排/10_科研调研_方案生成_方法参数决策层.md",
+      "source_state": "indexed_present",
+      "title": "科研调研 方案生成 方法参数决策层",
+      "section_task_count": 20,
+      "read_sections_first": [
+        {
+          "section_task_id": "DESIGN-SEC-00625",
+          "line": 3,
+          "level": 2,
+          "title": "设计"
+        },
+        {
+          "section_task_id": "DESIGN-SEC-00626",
+          "line": 5,
+          "level": 3,
+          "title": "1. 是什么"
+        },
+        {
+          "section_task_id": "DESIGN-SEC-00627",
+          "line": 15,
+          "level": 3,
+          "title": "2. 为什么存在"
+        },
+        {
+          "section_task_id": "DESIGN-SEC-00628",
+          "line": 22,
+          "level": 3,
+          "title": "3. 负责什么"
+        },
+        {
+          "section_task_id": "DESIGN-SEC-00629",
+          "line": 35,
+          "level": 3,
+          "title": "4. 不负责什么"
+        },
+        {
+          "section_task_id": "DESIGN-SEC-00630",
+          "line": 43,
+          "level": 3,
+          "title": "5. 输入"
+        },
+        {
+          "section_task_id": "DESIGN-SEC-00631",
+          "line": 55,
+          "level": 3,
+          "title": "6. 输出"
+        },
+        {
+          "section_task_id": "DESIGN-SEC-00632",
+          "line": 69,
+          "level": 3,
+          "title": "7. 正式状态"
+        }
+      ]
+    },
+    {
+      "document_task_id": "DESIGN-DOC-0026",
+      "source_path": "02_控制与编排/11_候选科研路线生成_评分_选择规则.md",
+      "source_state": "indexed_present",
+      "title": "候选科研路线生成 评分 选择规则",
+      "section_task_count": 15,
+      "read_sections_first": [
+        {
+          "section_task_id": "DESIGN-SEC-00645",
+          "line": 3,
+          "level": 2,
+          "title": "设计"
+        },
+        {
+          "section_task_id": "DESIGN-SEC-00646",
+          "line": 5,
+          "level": 3,
+          "title": "1. 是什么"
+        },
+        {
+          "section_task_id": "DESIGN-SEC-00647",
+          "line": 9,
+          "level": 3,
+          "title": "2. 为什么存在"
+        },
+        {
+          "section_task_id": "DESIGN-SEC-00648",
           "line": 13,
           "level": 3,
           "title": "3. 负责什么"
         },
         {
-          "section_task_id": "DESIGN-SEC-04052",
-          "line": 18,
-          "level": 3,
-          "title": "4. 不负责什么"
-        },
-        {
-          "section_task_id": "DESIGN-SEC-04053",
-          "line": 22,
-          "level": 3,
-          "title": "5. 输入"
-        },
-        {
-          "section_task_id": "DESIGN-SEC-04054",
-          "line": 27,
-          "level": 3,
-          "title": "6. 输出"
-        },
-        {
-          "section_task_id": "DESIGN-SEC-04055",
-          "line": 31,
-          "level": 3,
-          "title": "7. authoritative state / refs"
-        }
-      ]
-    },
-    {
-      "document_task_id": "DESIGN-DOC-0211",
-      "source_path": "08_实施规格/09_CODEX_SLICE_PROMPTS/PROMPT-SLICE-KNOW-001.md",
-      "source_state": "indexed_present",
-      "title": "PROMPT-SLICE-KNOW-001 — SLICE-KNOW-001 evidence and claim basics",
-      "section_task_count": 8,
-      "read_sections_first": [
-        {
-          "section_task_id": "DESIGN-SEC-04289",
-          "line": 5,
-          "level": 2,
-          "title": "设计"
-        },
-        {
-          "section_task_id": "DESIGN-SEC-04290",
-          "line": 7,
-          "level": 3,
-          "title": "1. 是什么"
-        },
-        {
-          "section_task_id": "DESIGN-SEC-04291",
-          "line": 11,
-          "level": 3,
-          "title": "2. 为什么存在"
-        },
-        {
-          "section_task_id": "DESIGN-SEC-04292",
-          "line": 16,
-          "level": 3,
-          "title": "3. 负责什么"
-        },
-        {
-          "section_task_id": "DESIGN-SEC-04293",
+          "section_task_id": "DESIGN-SEC-00649",
           "line": 21,
           "level": 3,
           "title": "4. 不负责什么"
         },
         {
-          "section_task_id": "DESIGN-SEC-04294",
-          "line": 26,
-          "level": 2,
-          "title": "执行清单"
+          "section_task_id": "DESIGN-SEC-00650",
+          "line": 27,
+          "level": 3,
+          "title": "5. 输入"
         },
         {
-          "section_task_id": "DESIGN-SEC-04295",
+          "section_task_id": "DESIGN-SEC-00651",
+          "line": 37,
+          "level": 3,
+          "title": "6. 输出"
+        },
+        {
+          "section_task_id": "DESIGN-SEC-00652",
+          "line": 45,
+          "level": 3,
+          "title": "7. 候选路线类型"
+        }
+      ]
+    },
+    {
+      "document_task_id": "DESIGN-DOC-0053",
+      "source_path": "04_共性子程序/11_任务驱动调研检索完整任务链.md",
+      "source_state": "indexed_present",
+      "title": "任务驱动调研检索完整任务链",
+      "section_task_count": 14,
+      "read_sections_first": [
+        {
+          "section_task_id": "DESIGN-SEC-01337",
+          "line": 3,
+          "level": 2,
+          "title": "设计"
+        },
+        {
+          "section_task_id": "DESIGN-SEC-01338",
+          "line": 5,
+          "level": 3,
+          "title": "1. 是什么"
+        },
+        {
+          "section_task_id": "DESIGN-SEC-01339",
+          "line": 9,
+          "level": 3,
+          "title": "2. 为什么存在"
+        },
+        {
+          "section_task_id": "DESIGN-SEC-01340",
+          "line": 13,
+          "level": 3,
+          "title": "3. 负责什么"
+        },
+        {
+          "section_task_id": "DESIGN-SEC-01341",
+          "line": 25,
+          "level": 3,
+          "title": "4. 不负责什么"
+        },
+        {
+          "section_task_id": "DESIGN-SEC-01342",
           "line": 32,
-          "level": 2,
-          "title": "可复制提示词"
+          "level": 3,
+          "title": "5. 输入"
         },
         {
-          "section_task_id": "DESIGN-SEC-04296",
-          "line": 160,
+          "section_task_id": "DESIGN-SEC-01343",
+          "line": 41,
+          "level": 3,
+          "title": "6. 输出"
+        },
+        {
+          "section_task_id": "DESIGN-SEC-01344",
+          "line": 51,
+          "level": 3,
+          "title": "7. 调研链步骤"
+        }
+      ]
+    },
+    {
+      "document_task_id": "DESIGN-DOC-0116",
+      "source_path": "07_附录/04_跨程序组合任务模板.md",
+      "source_state": "indexed_present",
+      "title": "跨程序组合任务模板",
+      "section_task_count": 24,
+      "read_sections_first": [
+        {
+          "section_task_id": "DESIGN-SEC-02899",
+          "line": 3,
           "level": 2,
-          "title": "验收记录"
+          "title": "设计"
+        },
+        {
+          "section_task_id": "DESIGN-SEC-02900",
+          "line": 5,
+          "level": 3,
+          "title": "1. VASP + Gaussian"
+        },
+        {
+          "section_task_id": "DESIGN-SEC-02901",
+          "line": 10,
+          "level": 3,
+          "title": "2. VASP + MD"
+        },
+        {
+          "section_task_id": "DESIGN-SEC-02902",
+          "line": 15,
+          "level": 3,
+          "title": "3. Gaussian + MD"
+        },
+        {
+          "section_task_id": "DESIGN-SEC-02903",
+          "line": 20,
+          "level": 3,
+          "title": "4. ML + 任意计算"
+        },
+        {
+          "section_task_id": "DESIGN-SEC-02904",
+          "line": 25,
+          "level": 3,
+          "title": "补充：是什么"
+        },
+        {
+          "section_task_id": "DESIGN-SEC-02905",
+          "line": 29,
+          "level": 3,
+          "title": "补充：为什么存在"
+        },
+        {
+          "section_task_id": "DESIGN-SEC-02906",
+          "line": 33,
+          "level": 3,
+          "title": "补充：负责什么"
         }
       ]
     }
   ],
   "target_files": [
-    "packages/chem_compute_knowledge/src/chem_compute_knowledge/evidence_service.py",
-    "packages/chem_compute_knowledge/src/chem_compute_knowledge/claim_service.py",
-    "packages/chem_compute_core/src/chem_compute_core/artifact_provenance.py",
-    "packages/chem_compute_core/src/chem_compute_core/provenance_events.py",
-    "packages/chem_compute_knowledge/src/chem_compute_knowledge/"
+    "packages/chem_compute_campaign/src/chem_compute_campaign/research_decision.py",
+    "packages/chem_compute_campaign/src/chem_compute_campaign/task_graph.py",
+    "packages/chem_compute_campaign/src/chem_compute_campaign/",
+    "docs/execution/",
+    "packages/"
   ],
   "validation_commands": [
-    "uv run pytest packages/chem_compute_knowledge/tests/test_evidence_and_claim_basics.py -q",
-    "uv run pytest packages/chem_compute_core/tests/test_artifact_provenance_receipt.py -q"
+    "uv run pytest packages/chem_compute_campaign/tests/test_research_decision.py -q",
+    "python tools/agent_task_queue.py build --write",
+    "python tools/verify_repo_contracts.py"
   ],
   "acceptance": "finish batch goal, update exact batch status, and pass listed validation commands",
   "stop_conditions": [
-    "acceptance matrix entry missing",
-    "slice function signature missing",
-    "legacy anchor unresolved",
-    "OSS version/license verification required for dependency use",
-    "implementation attempts promotion or final success wording",
     "public_contract_change_without_registry_update",
     "scientific_default_change_without_method_profile",
     "authorization_or_real_compute_without_compute_record",
     "legacy_or_oss_reuse_without_decision_record"
   ],
-  "claim_command": "python tools/agent_task_queue.py claim --batch-id PLAN-B003 --write",
-  "complete_command": "python tools/agent_task_queue.py complete --batch-id PLAN-B003 --write"
+  "claim_command": "python tools/agent_task_queue.py claim --batch-id PLAN-B004 --write",
+  "complete_command": "python tools/agent_task_queue.py complete --batch-id PLAN-B004 --write"
 }
