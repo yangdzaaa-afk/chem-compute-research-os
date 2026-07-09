@@ -849,6 +849,63 @@ def test_remote_transfer_gaussian_collects_nested_attempt_outputs_and_stages_pre
         process.kill()
 
 
+def test_remote_stage_gaussian_bundle_requires_authorization_before_remote_write(
+    monkeypatch: Any, tmp_path: Path
+) -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    import chem_mcp_server
+
+    bundle = tmp_path / "bundle"
+    bundle.mkdir()
+    (bundle / "h2.gjf").write_text(
+        "%nprocshared=1\n%mem=1GB\n#p hf/sto-3g sp\n\nh2\n\n0 1\nH 0 0 0\nH 0 0 0.74\n\n",
+        encoding="utf-8",
+    )
+    remote_calls: list[dict[str, Any]] = []
+
+    def fake_resolve_remote_shell_path(
+        target: str | None, path: str, *, timeout_seconds: int
+    ) -> dict[str, Any]:
+        remote_calls.append({"tool": "resolve_remote_shell_path", "path": path})
+        return {"status": "completed", "path": path}
+
+    def fake_run_remote_process(**kwargs: Any) -> dict[str, Any]:
+        remote_calls.append({"tool": kwargs["tool_id"], "command": kwargs["remote_command"]})
+        return {
+            "status": "completed",
+            "stdout": "",
+            "stderr": "",
+            "exit_code": 0,
+            "tool_id": kwargs["tool_id"],
+        }
+
+    def fake_remote_transfer_put(arguments: dict[str, Any]) -> dict[str, Any]:
+        remote_calls.append({"tool": "remote_transfer_put", "remote_path": arguments["remote_path"]})
+        return {"status": "completed", "remote_path": arguments["remote_path"]}
+
+    monkeypatch.setattr(
+        chem_mcp_server, "resolve_remote_shell_path", fake_resolve_remote_shell_path
+    )
+    monkeypatch.setattr(chem_mcp_server, "run_remote_process", fake_run_remote_process)
+    monkeypatch.setattr(chem_mcp_server, "remote_transfer_put", fake_remote_transfer_put)
+
+    payload = chem_mcp_server.remote_stage_gaussian_bundle(
+        {
+            "backend": "remote",
+            "target": "default",
+            "local_bundle_dir": str(bundle),
+            "remote_workdir": "/home/gengzi/yzw/gaussian/projects/mcp_real_smoke/input",
+            "manifest_path": str(tmp_path / "stage_manifest.json"),
+        }
+    )
+
+    assert payload["status"] == "BLOCK"
+    assert "authorization_ticket_required" in payload["blockers"]
+    assert payload["authorization"]["status"] == "missing"
+    assert remote_calls == []
+    assert payload["can_promote_to_success"] is False
+
+
 def test_remote_collect_gaussian_outputs_expands_default_remote_globs(
     monkeypatch: Any, tmp_path: Path
 ) -> None:

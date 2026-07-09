@@ -165,7 +165,7 @@ def render_gaussian_input(kind: str, arguments: JsonDict) -> RenderedInput:
             extras.append(value)
     for extra in extras:
         lines.extend(["", extra.strip(), ""])
-    return RenderedInput(text="\n".join(lines).rstrip() + "\n", route=route, title=title)
+    return RenderedInput(text="\n".join(lines).rstrip() + "\n\n", route=route, title=title)
 
 
 def write_gaussian_input(kind: str, arguments: JsonDict) -> JsonDict:

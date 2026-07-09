@@ -5617,6 +5617,8 @@ def remote_transfer_tools() -> list[ToolSpec]:
                     "remote_workdir": {"type": "string"},
                     "manifest_path": {"type": "string"},
                     "recursive": {"type": "boolean"},
+                    "authorization_ticket": {"type": "string"},
+                    "authorization_ticket_path": {"type": "string"},
                     "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 7200},
                 },
                 required=["local_bundle_dir", "remote_workdir"],
@@ -9818,6 +9820,18 @@ def remote_stage_gaussian_bundle(arguments: JsonDict) -> JsonDict:
             status="ok",
             side_effect_level="P3_remote_file_write",
         )
+    authorization = validate_gaussian_authorization(arguments, action="stage_gaussian_bundle")
+    if authorization.get("status") != "authorized":
+        return gaussian_remote_boundary(
+            {
+                "blockers": ["authorization_ticket_required"],
+                "authorization": authorization,
+                "local_bundle_dir": str(source),
+                "remote_workdir": remote_workdir,
+            },
+            status="BLOCK",
+            side_effect_level="P3_remote_file_write",
+        )
     with tempfile.TemporaryDirectory(prefix="chem_compute_gaussian_stage_") as temp_dir:
         archive_path = Path(temp_dir) / "gaussian_bundle.tgz"
         with tarfile.open(archive_path, "w:gz") as archive:
@@ -9884,6 +9898,7 @@ def remote_stage_gaussian_bundle(arguments: JsonDict) -> JsonDict:
         "mkdir_status": mkdir_result.get("status"),
         "put_status": put_result.get("status"),
         "unpack_status": unpack_result.get("status"),
+        "authorization": authorization,
     }
     manifest_path.parent.mkdir(parents=True, exist_ok=True)
     write_text_lf(manifest_path, json.dumps(manifest, indent=2))
