@@ -1,17 +1,59 @@
 """Gaussian engine plugin package."""
 
+from chem_compute_gaussian.execution_preview import (
+    GaussianExecutionPreview,
+    build_gaussian_execution_preview,
+)
+from chem_compute_gaussian.input_preview import (
+    GaussianInputPreviewPackage,
+    build_gaussian_input_preview,
+)
+from chem_compute_gaussian.molecule_ops import (
+    GaussianBoundaryError,
+    GaussianForbiddenSideEffectError,
+    GaussianMoleculePreview,
+    GaussianMoleculePreviewRequest,
+    GaussianQualificationBoundaryError,
+    build_gaussian_molecule_preview,
+)
+from chem_compute_gaussian.parse import (
+    GaussianParsedOutputPackage,
+    parse_gaussian_log_fixture,
+)
+from chem_compute_gaussian.preflight import (
+    GaussianLocalPreflightPackage,
+    evaluate_gaussian_local_preflight,
+)
+from chem_compute_gaussian.recovery import classify_gaussian_failure
 from chem_compute_gaussian.route_compile import (
     GaussianJobType,
     GaussianRoutePreview,
     GaussianRoutePreviewRequest,
     compile_gaussian_route_preview,
 )
+from chem_compute_gaussian.thermochemistry import analyze_gaussian_thermochemistry
 
 __all__ = [
+    "GaussianBoundaryError",
+    "GaussianExecutionPreview",
+    "GaussianForbiddenSideEffectError",
+    "GaussianInputPreviewPackage",
     "GaussianJobType",
+    "GaussianLocalPreflightPackage",
+    "GaussianMoleculePreview",
+    "GaussianMoleculePreviewRequest",
+    "GaussianParsedOutputPackage",
+    "GaussianQualificationBoundaryError",
     "GaussianRoutePreview",
     "GaussianRoutePreviewRequest",
     "__version__",
+    "analyze_gaussian_thermochemistry",
+    "build_gaussian_execution_preview",
+    "build_gaussian_input_preview",
+    "build_gaussian_molecule_preview",
+    "classify_gaussian_failure",
     "compile_gaussian_route_preview",
+    "evaluate_gaussian_local_preflight",
+    "parse_gaussian_log_fixture",
 ]
 __version__ = "0.1.0"

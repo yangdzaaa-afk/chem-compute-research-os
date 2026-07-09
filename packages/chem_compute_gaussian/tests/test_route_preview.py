@@ -56,7 +56,31 @@ def test_gaussian_route_preview_requires_research_decision_ref() -> None:
 
 
 def test_gaussian_route_preview_rejects_unknown_job_type() -> None:
-    payload = _fixture() | {"job_type": "irc"}
+    payload = _fixture() | {"job_type": "unsupported_job"}
 
     with pytest.raises(ValidationError, match="job_type"):
         GaussianRoutePreviewRequest(**payload)
+
+
+@pytest.mark.parametrize(
+    ("job_type", "keywords"),
+    [
+        ("irc", "irc=(calcfc,forward,reverse)"),
+        ("ts", "opt=(ts,calcfc,noeigentest) freq"),
+    ],
+)
+def test_gaussian_route_preview_supports_mechanism_task_families(
+    job_type: str,
+    keywords: str,
+) -> None:
+    payload = _fixture() | {
+        "request_id": f"gaussian-route.{job_type}.fixture",
+        "job_type": job_type,
+    }
+
+    preview = compile_gaussian_route_preview(GaussianRoutePreviewRequest(**payload))
+
+    assert preview.job_type == job_type
+    assert preview.route_lines == [
+        f"# method.gaussian.b3lyp.fixture/basis.6-31g-star.fixture {keywords}"
+    ]

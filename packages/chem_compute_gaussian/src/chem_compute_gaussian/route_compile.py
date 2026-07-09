@@ -10,6 +10,18 @@ class GaussianJobType(StrEnum):
     FREQ = "freq"
     OPT_FREQ = "opt_freq"
     SP = "sp"
+    IRC = "irc"
+    TS = "ts"
+
+
+_JOB_KEYWORDS: dict[GaussianJobType, str] = {
+    GaussianJobType.OPT: "opt",
+    GaussianJobType.FREQ: "freq",
+    GaussianJobType.OPT_FREQ: "opt freq",
+    GaussianJobType.SP: "sp",
+    GaussianJobType.IRC: "irc=(calcfc,forward,reverse)",
+    GaussianJobType.TS: "opt=(ts,calcfc,noeigentest) freq",
+}
 
 
 class GaussianRoutePreviewRequest(BaseModel):
@@ -62,7 +74,7 @@ class GaussianRoutePreview(BaseModel):
 def compile_gaussian_route_preview(
     request: GaussianRoutePreviewRequest,
 ) -> GaussianRoutePreview:
-    job_keywords = " ".join(request.job_type.value.split("_"))
+    job_keywords = _JOB_KEYWORDS[request.job_type]
     return GaussianRoutePreview(
         preview_id=f"{request.request_id}.preview",
         request_id=request.request_id,
