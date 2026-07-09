@@ -5181,6 +5181,8 @@ def remote_cluster_tools() -> list[ToolSpec]:
                     "local_bundle_dir": {"type": "string"},
                     "remote_workdir": {"type": "string"},
                     "manifest_path": {"type": "string"},
+                    "authorization_ticket": {"type": "string"},
+                    "authorization_ticket_path": {"type": "string"},
                     "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 7200},
                 },
                 required=["local_bundle_dir", "remote_workdir"],
@@ -5443,6 +5445,8 @@ def remote_cluster_tools() -> list[ToolSpec]:
                     "artifact_names": {"type": "array", "items": {"type": "string"}},
                     "dry_run": {"type": "boolean"},
                     "remote_temp_dir": {"type": "string"},
+                    "authorization_ticket": {"type": "string"},
+                    "authorization_ticket_path": {"type": "string"},
                     "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 7200},
                 },
                 required=["remote_workdir", "local_dir"],
@@ -5583,6 +5587,8 @@ def remote_transfer_tools() -> list[ToolSpec]:
                     "artifact_names": {"type": "array", "items": {"type": "string"}},
                     "dry_run": {"type": "boolean"},
                     "remote_temp_dir": {"type": "string"},
+                    "authorization_ticket": {"type": "string"},
+                    "authorization_ticket_path": {"type": "string"},
                     "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 7200},
                 },
                 required=["remote_workdir", "local_dir"],
@@ -6122,6 +6128,18 @@ def remote_stage_vasp_input_bundle(arguments: JsonDict) -> JsonDict:
             "remote_workdir": str(destination),
             "manifest_path": str(manifest_path),
             "files": staged,
+        }
+    authorization = validate_remote_authorization(arguments, action="stage_vasp_input_bundle")
+    if authorization.get("status") != "authorized":
+        return {
+            "status": "BLOCK",
+            "backend": backend,
+            "local_bundle_dir": str(source),
+            "remote_workdir": remote_workdir,
+            "blockers": ["authorization_ticket_required"],
+            "authorization": authorization,
+            "side_effect_level": "P3_remote_file_write",
+            "can_promote_to_success": False,
         }
     staged_files = [name for name in names if (source / name).exists()]
     with tempfile.TemporaryDirectory(prefix="chem_compute_stage_") as temp_dir:
@@ -9558,6 +9576,19 @@ def remote_collect_vasp_artifacts(arguments: JsonDict) -> JsonDict:
             "WAVECAR",
         ]
     ]
+    if backend != "local" and not bool(arguments.get("dry_run")):
+        authorization = validate_remote_authorization(arguments, action="collect_vasp_artifacts")
+        if authorization.get("status") != "authorized":
+            return {
+                "status": "BLOCK",
+                "backend": backend,
+                "remote_workdir": remote_workdir,
+                "local_dir": str(local_dir),
+                "blockers": ["authorization_ticket_required"],
+                "authorization": authorization,
+                "side_effect_level": "P4_remote_file_write",
+                "can_promote_to_success": False,
+            }
     local_dir.mkdir(parents=True, exist_ok=True)
     if backend == "local":
         source = Path(remote_workdir).resolve()

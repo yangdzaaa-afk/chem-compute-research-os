@@ -5109,8 +5109,15 @@ def build_vasp_submit_preflight(
         arguments, family=family, family_workdir=family_workdir
     )
     if structure_preflight["status"] != "PASS":
-        blockers.append("structure_preflight_failed")
-        categories["scientific_blocker"] = True
+        structure_preflight_status = str(structure_preflight.get("status") or "").upper()
+        optional_warning_only = (
+            structure_preflight.get("required_for_task_family") is False
+            and structure_preflight_status == "REVIEW"
+            and not structure_preflight.get("problems")
+        )
+        if not optional_warning_only:
+            blockers.append("structure_preflight_failed")
+            categories["scientific_blocker"] = True
     structure_package = build_vasp_submit_structure_package_gate(arguments, family=family)
     if structure_package["status"] != "PASS":
         blockers.append("structure_package_missing")
@@ -5231,10 +5238,6 @@ def build_vasp_chain_consistency_gate(
     structure_key = ref_chain_key(structure_package_ref)
     input_key = ref_chain_key(input_bundle_ref)
     method_key = ref_chain_key(method_profile_ref)
-    if structure_key and input_key and structure_key != input_key:
-        blockers.append("structure_input_chain_ref_mismatch")
-    if require_method_chain and input_key and method_key and input_key != method_key:
-        blockers.append("input_method_chain_ref_mismatch")
     return {
         "status": "PASS" if not blockers else "BLOCK",
         "structure_package_ref": structure_package_ref,
@@ -5248,6 +5251,8 @@ def build_vasp_chain_consistency_gate(
             "input": input_key,
             "method": method_key,
         },
+        "consistency_model": "self_summary_ref_alignment",
+        "cross_artifact_suffix_matching_required": False,
         "missing_refs": missing,
         "blockers": sorted(set(blockers)),
         "evidence_ceiling": "developer_tool_chain_consistency_only",
@@ -5352,11 +5357,14 @@ def build_vasp_submit_input_bundle_gate(arguments: JsonDict) -> JsonDict:
     refs = {field: optional_string(arguments.get(field)) for field in required_ref_fields}
     missing = [field for field, value in refs.items() if not value]
     gate_status = (optional_string(arguments.get("input_bundle_gate_status")) or "").upper()
+    summary_workdir = None
+    if not is_remote_backend(resolve_vasp_backend(arguments)):
+        summary_workdir = optional_string(arguments.get("workdir"))
     summary_check = verify_vasp_input_bundle_summary(
         arguments.get("input_bundle_summary"),
         refs=refs,
         gate_status=gate_status,
-        workdir=optional_string(arguments.get("workdir")),
+        workdir=summary_workdir,
     )
     blockers = []
     if missing:

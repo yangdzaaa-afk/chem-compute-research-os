@@ -242,6 +242,93 @@ def test_vasp_neb_reason_coverage_requires_images_and_climb_reasons() -> None:
     assert payload["missing_parameters"] == ["IMAGES", "LCLIMB"]
 
 
+def test_vasp_chain_consistency_accepts_independent_generated_refs() -> None:
+    vasp = import_vasp_server()
+
+    payload = vasp.build_vasp_chain_consistency_gate(
+        structure_package_ref="structure-package:06205236714accf8",
+        input_bundle_ref="input-bundle:690dff144ea44096",
+        method_profile_ref="method-decision:task-0142-si-smoke",
+        structure_package_summary={
+            "structure_package_ref": "structure-package:06205236714accf8",
+        },
+        input_bundle_summary={
+            "input_bundle_ref": "input-bundle:690dff144ea44096",
+        },
+        mismatch_prefix="submit_chain",
+    )
+
+    assert payload["status"] == "PASS"
+    assert payload["blockers"] == []
+    assert payload["chain_keys"]["structure"] != payload["chain_keys"]["input"]
+    assert payload["cross_artifact_suffix_matching_required"] is False
+
+
+def test_vasp_remote_input_bundle_gate_does_not_treat_remote_workdir_as_local() -> None:
+    vasp = import_vasp_server()
+
+    payload = vasp.build_vasp_submit_input_bundle_gate(
+        {
+            "backend": "remote",
+            "workdir": "/home/gengzi/yzw/vasp/projects/task_0142/si_static_smoke",
+            **vasp_submit_input_bundle_refs("remote-smoke"),
+        }
+    )
+
+    assert payload["status"] == "PASS"
+    assert payload["summary_verified"] is True
+    assert payload["summary_blockers"] == []
+
+
+def test_relax_submit_allows_optional_structure_preflight_review_without_problems(
+    tmp_path: Path,
+) -> None:
+    vasp = import_vasp_server()
+    workdir = tmp_path / "campaign" / "si_relax_smoke"
+    write_minimal_vasp_input_set(workdir)
+    (workdir / "INCAR").write_text(
+        "\n".join(
+            [
+                "ENCUT=400",
+                "EDIFF=1E-5",
+                "EDIFFG=-0.03",
+                "IBRION=2",
+                "ISIF=2",
+                "ISMEAR=0",
+                "SIGMA=0.05",
+                "NSW=1",
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+    payload = vasp.submit_canonical_vasp_task(
+        {
+            "workdir": str(workdir),
+            "task_family": "relax",
+            "logical_task_id": "si_relax_smoke",
+            "manual_reproduction_mode": True,
+            "manual_parameter_source_ref": "manual-source:relax-smoke",
+            "manual_user_parameter_ref": "manual-parameter-set:relax-smoke",
+            "manual_reproduction_qualification_ceiling": "operator_smoke_only",
+            "manual_reproduction_forbid_auto_upgrade": True,
+            **vasp_submit_structure_package_refs("relax-smoke", task_family="relax"),
+            **vasp_submit_input_bundle_refs("relax-smoke", workdir=workdir),
+            "authorized_nodes": ["cn5"],
+            "fixture_sinfo_stdout": "cn5|idle|64|0/64/0/64|\n",
+        }
+    )
+
+    assert payload["status"] == "BLOCK"
+    assert payload["blockers"] == ["authorization_ticket_required"]
+    preflight = payload["preflight"]
+    assert preflight["status"] == "PASS"
+    assert "structure_preflight_failed" not in preflight["blockers"]
+    assert preflight["structure_preflight"]["status"] == "REVIEW"
+    assert preflight["structure_preflight"]["required_for_task_family"] is False
+    assert preflight["structure_preflight"]["problems"] == []
+
+
 def test_vasp_mcp_parses_oszicar(tmp_path: Path) -> None:
     oszicar = tmp_path / "OSZICAR"
     oszicar.write_text(
@@ -1858,7 +1945,7 @@ def test_submit_canonical_vasp_task_writes_chdir_submission_and_provenance(
         process.kill()
 
 
-def test_submit_canonical_vasp_task_blocks_mismatched_submit_chain_refs(
+def test_submit_canonical_vasp_task_blocks_mismatched_submit_summary_refs(
     tmp_path: Path,
 ) -> None:
     parent = tmp_path / "campaign" / "ads_relax"
@@ -1870,6 +1957,10 @@ def test_submit_canonical_vasp_task_blocks_mismatched_submit_chain_refs(
         logical_task_id="ads_static",
         parent_workdir=parent,
     )
+    structure_refs = vasp_submit_structure_package_refs("ads-static")
+    structure_summary = dict(structure_refs["structure_package_summary"])
+    structure_summary["structure_package_ref"] = "structure-package:other-structure"
+    structure_refs["structure_package_summary"] = structure_summary
     process = start_mcp_server("vasp")
     try:
         initialize_mcp(process)
@@ -1888,7 +1979,7 @@ def test_submit_canonical_vasp_task_blocks_mismatched_submit_chain_refs(
                 "method_decision_ref": "method-decision:ads-static",
                 "modeling_decision_ref": "modeling-decision:ads-static",
                 "parameter_decision_set_ref": "parameter-decision-set:ads-static",
-                **vasp_submit_structure_package_refs("wrong-structure"),
+                **structure_refs,
                 **vasp_submit_input_bundle_refs("ads-static", workdir=static),
                 "authorized_nodes": ["cn7"],
                 "fixture_sinfo_stdout": "cn7|idle|52|0/0/52/52|\n",
@@ -1903,7 +1994,7 @@ def test_submit_canonical_vasp_task_blocks_mismatched_submit_chain_refs(
         assert "submit_chain_consistency_failed" in payload["preflight"]["blockers"]
         chain = payload["preflight"]["submit_chain_consistency"]
         assert chain["status"] == "BLOCK"
-        assert "structure_input_chain_ref_mismatch" in chain["blockers"]
+        assert "structure_package_ref_mismatch" in chain["blockers"]
     finally:
         process.kill()
 

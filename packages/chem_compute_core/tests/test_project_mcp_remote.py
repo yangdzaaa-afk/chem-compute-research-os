@@ -654,6 +654,82 @@ def test_remote_vasp_progress_preserves_full_structured_stdout() -> None:
     assert progress["tasks"][0]["files"]["OUTCAR"]["size"] == 1
 
 
+def test_remote_stage_vasp_input_bundle_requires_authorization_before_remote_write(
+    monkeypatch: Any, tmp_path: Path
+) -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    import chem_mcp_server
+
+    input_dir = tmp_path / "input"
+    write_minimal_vasp_input_set(input_dir)
+    remote_calls: list[dict[str, Any]] = []
+
+    def fake_run_remote_process(**kwargs: Any) -> dict[str, Any]:
+        remote_calls.append({"tool": kwargs["tool_id"], "command": kwargs["remote_command"]})
+        return {"status": "completed", "stdout": "", "stderr": "", "exit_code": 0}
+
+    def fake_remote_transfer_put(arguments: dict[str, Any]) -> dict[str, Any]:
+        remote_calls.append({"tool": "remote_transfer_put", "remote_path": arguments["remote_path"]})
+        return {"status": "completed", "remote_path": arguments["remote_path"]}
+
+    monkeypatch.setattr(chem_mcp_server, "run_remote_process", fake_run_remote_process)
+    monkeypatch.setattr(chem_mcp_server, "remote_transfer_put", fake_remote_transfer_put)
+
+    payload = chem_mcp_server.remote_stage_vasp_input_bundle(
+        {
+            "backend": "remote",
+            "target": "default",
+            "local_bundle_dir": str(input_dir),
+            "remote_workdir": "/home/gengzi/yzw/vasp/projects/mcp_real_smoke/input",
+            "manifest_path": str(tmp_path / "stage_manifest.json"),
+        }
+    )
+
+    assert payload["status"] == "BLOCK"
+    assert "authorization_ticket_required" in payload["blockers"]
+    assert payload["authorization"]["status"] == "missing"
+    assert remote_calls == []
+    assert payload["can_promote_to_success"] is False
+
+
+def test_remote_collect_vasp_artifacts_requires_authorization_before_remote_write(
+    monkeypatch: Any, tmp_path: Path
+) -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    import chem_mcp_server
+
+    remote_calls: list[dict[str, Any]] = []
+
+    def fake_run_remote_process(**kwargs: Any) -> dict[str, Any]:
+        remote_calls.append({"tool": kwargs["tool_id"], "command": kwargs["remote_command"]})
+        return {"status": "completed", "stdout": "OUTCAR\n", "stderr": "", "exit_code": 0}
+
+    def fake_remote_transfer_get(arguments: dict[str, Any]) -> dict[str, Any]:
+        remote_calls.append({"tool": "remote_transfer_get", "remote_path": arguments["remote_path"]})
+        return {"status": "completed", "local_path": arguments["local_path"]}
+
+    monkeypatch.setattr(chem_mcp_server, "run_remote_process", fake_run_remote_process)
+    monkeypatch.setattr(chem_mcp_server, "remote_transfer_get", fake_remote_transfer_get)
+
+    local_dir = tmp_path / "collected"
+    payload = chem_mcp_server.remote_collect_vasp_artifacts(
+        {
+            "backend": "remote",
+            "target": "default",
+            "remote_workdir": "/home/gengzi/yzw/vasp/projects/mcp_real_smoke/output",
+            "local_dir": str(local_dir),
+            "artifact_names": ["OUTCAR", "OSZICAR"],
+        }
+    )
+
+    assert payload["status"] == "BLOCK"
+    assert "authorization_ticket_required" in payload["blockers"]
+    assert payload["authorization"]["status"] == "missing"
+    assert remote_calls == []
+    assert not local_dir.exists()
+    assert payload["can_promote_to_success"] is False
+
+
 def test_remote_cluster_and_transfer_required_tools_run_locally(tmp_path: Path) -> None:
     input_dir = tmp_path / "input"
     write_minimal_vasp_input_set(input_dir)
