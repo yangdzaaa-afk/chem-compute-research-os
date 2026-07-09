@@ -14,7 +14,7 @@ This registry is the single source of truth for implementation sequencing, task 
 ## Do not use for
 
 - Detailed design prose. Use the relevant contract doc or ADR.
-- Execution evidence. Use `TASK_LOG.md`, `PR_LEDGER.md`, and `TEST_EVIDENCE.md`.
+- Execution evidence for ledgered `L2`/`L3` work. Use `TASK_LOG.md`, `PR_LEDGER.md`, and `TEST_EVIDENCE.md`.
 - Historical discussion. Use ADRs, decision log, and PR history.
 
 ## Task Status Model
@@ -25,11 +25,11 @@ This registry is the single source of truth for implementation sequencing, task 
 | `ready` | Scope, required reading, completion standard, and verification are clear. |
 | `in_progress` | Actively being changed in the current branch. |
 | `blocked` | Cannot proceed without external input, dependency, or explicit decision. |
-| `completed` | Merged or committed with required ledgers and verification evidence. |
+| `completed` | Merged or committed with the required closeout evidence for its protocol tier. |
 | `deferred` | Valid task, intentionally postponed. |
 | `rejected` | Not part of the target plan. |
 
-`completed` means the task was executed and ledgered.
+`completed` means the task was executed with the required closeout evidence for its protocol tier.
 `completed` does not mean the produced capability is promoted or safe to use as a downstream dependency.
 
 ## Capability-Gated Admission Fields
@@ -48,7 +48,7 @@ Historical task status is not enough to determine readiness. Each future ready o
 
 ## Execution Rules
 
-- Each implementation task or capability milestone batch must have exactly one registry row before or during execution.
+- Each `L2_capability_slice`, `L3_real_compute_or_infra`, or capability milestone batch must have exactly one registry row before or during execution. `L0_trivial` and fast-lane `L1_repair` changes do not need task rows unless they escalate or the operator asks for one.
 - Use the protocol level from `docs/03_CODEX_EXECUTION_PROTOCOL.md`: `L0_trivial`, `L1_repair`, `L2_capability_slice`, or `L3_real_compute_or_infra`.
 - Each `L2_capability_slice` or `L3_real_compute_or_infra` ready task must include a required reading pack.
 - Each `L2_capability_slice` or `L3_real_compute_or_infra` ready or active task must have a Task Readiness Report or equivalent task note with dependency gate, closure gate, mock debt gate, mainline eligibility, and allowed action mode.
@@ -56,7 +56,7 @@ Historical task status is not enough to determine readiness. Each future ready o
 - The required reading pack should be the smallest sufficient set; do not default to reading every architecture document.
 - Long-lived architecture decisions go to ADRs, not this registry.
 - Current status belongs here, not in chat logs or scattered documents.
-- After completion, summarize the task or batch outcome in `TASK_LOG.md` and keep this registry row concise.
+- After `L2`/`L3` completion, summarize the task or batch outcome in `TASK_LOG.md` and keep this registry row concise. For small `L0`/`L1` work, keep evidence in the commit message and final report unless escalation conditions require ledger records.
 
 ## Capability Milestone Batch Rules
 
@@ -83,6 +83,7 @@ Do not start broad MCP completeness work, UI/API/report projection, engine expan
 ## Capability-Slice Selection Rules
 
 - Prefer tasks that advance a real parser, renderer, validator, provider, runner, campaign, knowledge, CLI/API, fixture replay, dry-run evidence, or authorized compute capability.
+- When a target design already exists, select design-backed fill-in batches by default: map the design gap, current abstractions, reusable official/OSS behavior, and relevant legacy references, then implement the largest safe batch with one observable acceptance path.
 - Do not select standalone receipt-field, metadata-alignment, ledger-wording, rename, or process-doc tasks unless they block a capability acceptance test.
 - If a field, registry row, or ledger entry is needed for observability, include it in the capability task instead of opening a separate task.
 - A valid capability task or batch should have a concrete fixture/replay/dry-run/mock/authorized-compute acceptance path, an internal object or adapter output, an evidence/provenance/gate/CLI/API observable result, and focused checkpoint validation plus one batch closeout validation.

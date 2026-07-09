@@ -33,13 +33,15 @@ Status synchronization rule: when files disagree, use `TASK_REGISTRY.md` for tas
 
 ## Minimum Batch / PR Updates
 
-Every capability batch or PR/change must update:
+Every `L2_capability_slice`, `L3_real_compute_or_infra`, capability milestone batch, or PR/stage closeout must update one closeout record set:
 
 - `TASK_REGISTRY.md`
 - `CAPABILITY_REGISTRY.md` when capability maturity, dependency usability, or promotion classification changes
 - `TASK_LOG.md`
 - `PR_LEDGER.md`
 - `TEST_EVIDENCE.md`
+
+For `L0_trivial`, fast-lane `L1_repair`, small-source, fixture-only, prompt-only, and operator-directed process-rule changes, do not add task rows or ledger rows by default. Record the focused verification in the commit message and final report unless the change performs real side effects, changes public contracts, changes authorization/security behavior, changes scientific defaults, changes capability maturity, participates in PR/stage closeout, or the operator explicitly asks for ledger records.
 
 Batch-internal checkpoints do not require separate `TASK_LOG.md`, `PR_LEDGER.md`, or `TEST_EVIDENCE.md` rows unless they are independently committed, change capability maturity, trigger real compute, or change public contracts. Record checkpoint results in the batch closeout summary and cite the actual focused commands in the batch evidence row.
 

@@ -445,7 +445,7 @@ def check_capability_gated_task_admission_contracts() -> None:
             fail(f"Capability-gated protocol section missing: {marker}")
 
     for marker in [
-        "completed` means the task was executed and ledgered",
+        "completed` means the task was executed with the required closeout evidence for its protocol tier",
         "does not mean the produced capability is promoted",
         "Allowed action mode",
         "mainline eligibility",

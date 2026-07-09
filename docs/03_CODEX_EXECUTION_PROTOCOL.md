@@ -239,6 +239,17 @@ Batch mode is not allowed when any checkpoint independently changes a public con
 
 Batch-internal checkpoints are feedback units, not task, ledger, or commit units. They should each name the local risk, expected behavior change, focused assertion, and rollback or split condition. If a checkpoint fails twice for different causes, expands beyond the batch's declared scope, or reveals a new dominant risk, stop batch execution and split the remaining work into a new task or batch.
 
+### Design-Backed Fill-In Mode
+
+When a task is covered by already-written target design, Codex should implement against that design instead of repeatedly proving that the design exists. Use the design documents, task row, and architecture route to identify missing implementation surfaces, then choose the largest safe batch that can be verified through one observable capability result. The pre-implementation research pass should cover:
+
+- the authoritative design route and acceptance target;
+- existing Chem Compute abstractions and package boundaries;
+- mature official or open-source behavior when semantics, formats, protocols, or dependencies are involved;
+- legacy behavior references only when they reduce implementation risk or fixture ambiguity.
+
+The research pass must produce implementation choices, file surfaces, and focused validation commands. It should not create standalone process documents, extra task rows, or ledger entries. Use read-only subagents for broad investigation when that is faster. Split the work only for public contract changes, scientific defaults, authorization/security behavior, real compute or remote mutation, dependency adoption, capability promotion, or unrelated dominant risks.
+
 Default implementation priority is:
 
 1. Research-decision chain: `ResearchQuestion`, `ResearchContextPackage`, `CandidateWorkflowSet`, `WorkflowScoreMatrix`, `MethodDecision`, `ModelingDecision`, `ParameterDecisionSet`, and `ResearchDecisionPackage`.
@@ -299,7 +310,9 @@ Design-tree synchronization should be tiered:
 
 | Change type | Required decision record |
 |---|---|
-| Routine reversible implementation | Task registry row, task log, PR ledger, test evidence |
+| L0 trivial change, operator-process rule, or prompt/doc hygiene with no product impact | Commit message and final report evidence only, unless requested by the operator |
+| L1 focused repair inside one existing behavior path | Commit message and final report evidence by default; task registry or ledgers only when public contracts, capability maturity, scientific defaults, authorization/security behavior, real side effects, PR/stage closeout, or operator request require them |
+| L2 routine capability slice or milestone batch | One task registry row, one closeout task log, one PR ledger row, and one test evidence row at the task or batch boundary |
 | Dependency selection or official SDK choice | OSS reuse ledger and external dependency registry when dependency changes |
 | Legacy extraction, adaptation, or rejection | Legacy reuse ledger |
 | New shared core contract or ownership boundary | ADR plus component/interface registry |
@@ -308,13 +321,24 @@ Design-tree synchronization should be tiered:
 
 ## Required Ledger Updates
 
-Every PR/change must update at least:
+Ledger updates are tiered. They are required once for each `L2_capability_slice`, `L3_real_compute_or_infra`, capability milestone batch, or PR/stage closeout. They are not required for `L0_trivial`, fast-lane `L1_repair`, small-source, fixture-only, prompt-only, or operator-directed process-rule changes unless one of the escalation conditions below applies.
+
+The default `L2`/`L3` closeout set is:
 
 - `docs/execution/TASK_LOG.md`
 - `docs/execution/PR_LEDGER.md`
 - `docs/execution/TEST_EVIDENCE.md`
 
-Depending on the task, also update:
+For `L0`/small `L1` work, put the verification command and result in the commit message and final report instead of adding ledger rows. Escalate to the default closeout set only when the change:
+
+- performs real side effects;
+- changes a public contract, capability maturity, authorization/security behavior, or scientific default;
+- changes or adopts an external dependency;
+- extracts, adapts, or rejects legacy code as part of the implementation path;
+- is part of a PR/stage closeout; or
+- is explicitly requested by the operator.
+
+Depending on the escalated task, also update:
 
 - `docs/execution/TASK_REGISTRY.md`
 - `COMPONENT_REGISTRY.md`
