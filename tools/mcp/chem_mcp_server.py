@@ -1068,6 +1068,13 @@ def chem_compute_real_run_plan(arguments: JsonDict) -> JsonDict:
                 "side_effect": "none",
             },
             {
+                "step": "result_qualification",
+                "server": "gaussian",
+                "tool": "gaussian_gate_minimum",
+                "purpose": "separate normal termination and parser success from scientific gate status",
+                "side_effect": "none",
+            },
+            {
                 "step": "execution_record",
                 "server": "authorization",
                 "tool": "authorization_record_execution",

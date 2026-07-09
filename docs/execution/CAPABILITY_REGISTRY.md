@@ -683,13 +683,13 @@ Promotion is stricter than task completion.
 - promotion_level: `candidate`
 - validation_level: `integration`
 - closure_level: `MCP_pre_submit_planning_gate_candidate`
-- provides: developer-tool planning and pre-submit gates that list the required VASP/Gaussian real-run sequence without executing side effects, block missing critical VASP/Gaussian parameter reasons, and block VASP NEB endpoint inconsistencies before submit-style use.
+- provides: developer-tool planning and pre-submit gates that list the required VASP/Gaussian real-run sequence without executing side effects, explicitly place Gaussian result qualification after parsing and before execution recording, block missing critical VASP/Gaussian parameter reasons, and block VASP NEB endpoint inconsistencies before submit-style use.
 - requires: `chem-compute` router, `chem-vasp` and `chem-gaussian` MCP runtimes, local POSCAR parsing for NEB endpoints, decision-source refs or manual reproduction contracts for parameter-reason coverage, and installed-router smoke after MCP source changes.
 - consumes: VASP INCAR/task-family/parameter-reason payloads, VASP NEB endpoint POSCAR paths and image settings, Gaussian route/link0/charge/multiplicity/task-family/parameter-reason payloads, and router real-run plan requests.
 - downstream_consumers: future operator runbook skills, future authorized VASP/Gaussian submit orchestration, future lifecycle facade tools, and future real-compute smoke validation.
 - contracts: `chem_compute_real_run_plan`, `vasp_parameter_reason_coverage`, `vasp_neb_input_consistency_gate`, `gaussian_parameter_reason_coverage`
 - fixtures: focused MCP tests in `packages/chem_compute_core/tests/test_project_mcp_router.py`, `packages/chem_compute_core/tests/test_project_mcp_vasp_inputs.py`, `packages/chem_compute_core/tests/test_project_mcp_vasp_family.py`, and `packages/chem_compute_core/tests/test_project_mcp_gaussian.py`; installed `chem_compute_call_tool` router smoke.
-- evidence_refs: task row `TASK-0114`, `TEST-0531`, `TEST-0532`, `INIT-0158`
+- evidence_refs: task rows `TASK-0114`, `TASK-0140`, `TEST-0531`, `TEST-0532`, `TEST-0577`, `INIT-0158`, `INIT-0184`
 - mock_dependencies:
   - local POSCAR endpoint fixtures for NEB checks
 - dry_run_dependencies:
@@ -697,7 +697,7 @@ Promotion is stricter than task completion.
 - real_dependencies:
   - persistent decision/source/structure/input/authorization/result ref resolution, final input approval, POTCAR policy completion, unified lifecycle submission facade, compute run registry binding, artifact/provenance/evidence persistence, authorized SSH/SLURM real submit, result qualification on real outputs, and accepted scientific validation remain missing
 - known_limitations:
-  - real-run planning is a write-free checklist and does not execute submit/status/collect/parse actions
+  - real-run planning is a write-free checklist and does not execute submit/status/collect/parse/qualification actions
   - parameter-reason gates check coverage and stated source mode only; they do not decide scientific correctness or replace a persistent `ParameterDecisionSet`
   - NEB endpoint checks cover atom count, species order/count, image consistency, and common warnings; they do not generate NEB paths, run IDPP, validate barriers, or approve final inputs
   - installed-router smoke proves local MCP availability only; it does not prove real cluster execution
@@ -706,7 +706,7 @@ Promotion is stricter than task completion.
   - blocked from internal or production promotion until persistent object resolution, final-input approval, authorization/run registry binding, full lifecycle execution, real compute validation, result qualification, and accepted scientific validation exist
 - rollback_policy:
   - remove the router real-run plan tool, VASP/Gaussian parameter-reason tools, VASP NEB endpoint gate, focused tests, README notes, and `TASK-0114` ledger rows
-- last_verified: `2026-07-08`
+- last_verified: `2026-07-09`
 
 ### capability.mcp.real_run_lifecycle_facade
 
@@ -1574,3 +1574,11 @@ Promotion is stricter than task completion.
 - dependency_gate_result: pass for reusing the existing router lifecycle boundary payloads, authorization execution-record delegation, and no-promotion fields; fail for real compute, remote mutation in tests, persistent artifact/ref stores, final input approval, authorization-store replacement, evidence packet construction, claim release, scientific acceptance, or capability promotion.
 - closure_gate_result: `capability.mcp.real_run_lifecycle_facade` now blocks execute-mode execution records before writing when scheduler job id, artifact ids, or outcome/return-code evidence is missing; successful records preserve those facts.
 - downstream_usability: usable for operator-facing MCP lifecycle inspection and no-real-compute execution-record blocker propagation; not compute-run registry completeness proof, not artifact-store ingestion, not authorized real compute proof, not publication readiness, not claim release, not final input approval, not real-run completion proof, and not capability promotion.
+
+### TASK-0140 MCP real-run Gaussian plan qualification step snapshot
+
+- completed_at: `2026-07-09`
+- evidence_base: `TASK_REGISTRY.md`, `ChemCompute_MCP_Optimization_Analysis.md`, real-compute runbook skills, existing router real-run plan, existing Gaussian gate surface, RED focused Gaussian plan test, adjacent real-run plan selector, Ruff, MCP compileall, installer sync, installed-runtime smoke, repo contracts, task context, and diff check.
+- dependency_gate_result: pass for reusing the existing router plan payload, Gaussian gate tool naming, and no-promotion fields; fail for real compute, remote mutation in tests, persistent artifact/ref stores, final input approval, authorization-store replacement, evidence packet construction, claim release, scientific acceptance, or capability promotion.
+- closure_gate_result: `capability.mcp.real_run_planning_parameter_gates` now lists Gaussian result qualification after parsing and before execution recording, so parser or normal-termination status is not the planned lifecycle endpoint.
+- downstream_usability: usable for operator-facing MCP lifecycle inspection and no-real-compute runbook planning; not parser evidence proof, not result qualification on real outputs, not compute-run registry completeness proof, not publication readiness, not claim release, not final input approval, not real-run completion proof, and not capability promotion.

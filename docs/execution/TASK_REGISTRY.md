@@ -244,6 +244,7 @@ Capability maturity and downstream usability are tracked in `docs/execution/CAPA
 | TASK-0137 | MCP real-run Gaussian preflight remote-environment gate | assistant | completed | MCP-real-run-gaussian-preflight-environment | mcp-integration, router, gaussian, preflight-gate, remote-environment, authorization, evidence-boundary | no real compute; local fixture/MCP smoke only | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, OSS_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0181`; the real-run Gaussian preflight facade now requires authorization before remote module/scratch environment checks and, when authorized, combines submit-readiness with module and scratch checks before reporting preflight `ok`. This is not full MCP final completion: no persistent artifact store, final input approval, real Gaussian run, remote SSH validation, remote scheduler submission, evidence packet construction, claim release, scientific acceptance, or capability promotion was added. |
 | TASK-0138 | MCP real-run qualification input-evidence gate | assistant | completed | MCP-real-run-qualification-evidence-boundary | mcp-integration, router, vasp, gaussian, qualify-gate, parser-collect-boundary, evidence-boundary | no real compute; local fixture/MCP smoke only | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, OSS_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0182`; the real-run qualification facade now blocks execute-mode result qualification when no collected output evidence, parsed result reference, log/path input, or explicit gate input is present, before delegating to engine result gates. This is not full MCP final completion: no persistent artifact store, final input approval, real VASP/Gaussian run, remote SSH validation, remote scheduler submission, evidence packet construction, claim release, scientific acceptance, or capability promotion was added. |
 | TASK-0139 | MCP real-run execution-record evidence gate | assistant | completed | MCP-real-run-record-evidence-boundary | mcp-integration, router, authorization, record-gate, job-artifact-outcome-boundary, evidence-boundary | no real compute; local fixture/MCP smoke only | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, OSS_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0183`; the real-run record facade now blocks execute-mode execution records without scheduler job id, artifact ids, and outcome or return-code evidence before writing authorization execution records. This is not full MCP final completion: no persistent artifact store, final input approval, real VASP/Gaussian run, remote SSH validation, remote scheduler submission, evidence packet construction, claim release, scientific acceptance, or capability promotion was added. |
+| TASK-0140 | MCP real-run Gaussian plan qualification step | assistant | completed | MCP-real-run-plan-qualification-boundary | mcp-integration, router, gaussian, lifecycle-plan, qualification-boundary | no real compute; local fixture/MCP smoke only | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, TASK_REGISTRY, CAPABILITY_REGISTRY, OSS_REUSE_LEDGER, RISK_REGISTER | Completed in `INIT-0184`; the real-run Gaussian operator plan now lists result qualification after parsing and before execution recording, so normal termination or parser success is not presented as the end of the lifecycle. This is not full MCP final completion: no persistent artifact store, final input approval, real VASP/Gaussian run, remote SSH validation, remote scheduler submission, evidence packet construction, claim release, scientific acceptance, or capability promotion was added. |
 | TASK-C2-001 | Implement ResearchQuestion intake gate | assistant | completed | C2 | research-decision, campaign, workflow-planning | no | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, EXTERNAL_DEPENDENCY_REGISTRY | Completed in `INIT-0068`; campaign now exposes `ResearchQuestionModel` and `build_research_question_from_mission`, with fixture coverage for adsorption, diffusion, thermochemistry, defect stability, ML screening, and ambiguity blocking before any executable TaskGraph or final domain input. |
 | TASK-LIT-001 | Add fixture-level source route and quality gate | assistant | completed | C2 | literature, source-governance, evidence-boundary | no live provider | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER | Completed in `INIT-0069`; lit now exposes `SourceRoutePackage`, `SourceQualityGate`, `build_source_route_package`, and `evaluate_source_quality_gate` so background-only sources are rejected as parameter evidence before C2 context packaging. |
 | TASK-C2-002 | Implement ResearchContextPackage source/tool evidence gate | assistant | completed | C2 | research-decision, literature, legacy-reuse, tool-audit | no live provider by default; live metadata smoke only when task authorizes it | TASK_LOG, PR_LEDGER, TEST_EVIDENCE, CAPABILITY_REGISTRY, COMPONENT_REGISTRY, INTERFACE_REGISTRY, OSS_REUSE_LEDGER, LEGACY_REUSE_LEDGER | Completed in `INIT-0070`; campaign now exposes `SourceNeedSet`, `ResearchContextPackageModel`, `infer_source_needs_for_research_question`, and `build_research_context_package`, separating background/method/parameter evidence and blocking method/parameter gaps before candidate workflows. |
@@ -5797,6 +5798,49 @@ Verification:
 - Installed runtime direct-call smoke for Gaussian preflight no-ticket blocker.
 - `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\verify_repo_contracts.py`
 - `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\start_task_context.py --task-id TASK-0137 --skip-code-graph-update --skip-serena-refresh --include-git-status`
+- `git diff --check`
+
+Risk gate:
+
+- Stop if the repair requires SSH, SLURM, remote mutation, real VASP/Gaussian execution, final input approval, persistent artifact/ref stores, evidence packet construction, claim release, or scientific success promotion.
+
+### TASK-0140 MCP real-run Gaussian plan qualification step
+
+- `AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/03_CODEX_EXECUTION_PROTOCOL.md`
+- `docs/12_VALIDATION_AND_GATE_CONTRACT.md`
+- `docs/14_REAL_COMPUTE_AUTHORIZATION.md`
+- `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+- `tools/mcp/README.md`
+- `C:\Users\yangz\.codex\attachments\3ebe305e-6412-4ce0-b26a-b3ae416ef231\goal-objective.md`
+- `D:\SYSTEM\Desktop\ChemCompute_MCP_GitHub_References\ChemCompute_MCP_Optimization_Analysis.md`
+
+Readiness note:
+
+- Task type: `L1_repair` for a focused MCP router lifecycle-plan repair after `TASK-0139`.
+- Dependency gate: pass for reusing the existing router real-run plan, Gaussian gate tools, real-compute runbook boundary rules, and no-promotion fields; fail for real compute, remote mutation in tests, persistent artifact/ref stores, final input approval, evidence packet construction, claim release, scientific acceptance, or capability promotion.
+- Closure gate: improves the operator-facing Gaussian lifecycle plan by forcing the plan to show result qualification after parsing and before execution recording.
+- Mock/dry-run debt gate: MCP subprocess plan tests and installed-router smoke only; this does not replace authorized real compute, parser evidence on real outputs, result qualification on real outputs, evidence packet construction, or capability promotion.
+- Allowed action mode: `repair_allowed`.
+
+Completion standard:
+
+- `chem_compute_real_run_plan` for Gaussian lists `result_qualification` after `parse` and before `execution_record`.
+- The qualification step points at the existing Gaussian gate surface and states that normal termination/parser success are separate from scientific gate status.
+- VASP plan ordering and no-promotion boundary fields remain unchanged.
+- No remote read, remote scheduler submission, artifact transfer, final input approval, evidence packet construction, claim release, scientific acceptance, or capability promotion is added.
+
+Verification:
+
+- RED/GREEN focused router Gaussian real-run plan test.
+- Adjacent real-run plan selector.
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m ruff check tools\mcp\chem_mcp_server.py packages\chem_compute_core\tests\test_project_mcp_router.py`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m compileall tools\mcp`
+- `powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools\mcp\install_local_codex_mcp.ps1 -RepoRoot D:\SYSTEM\Desktop\chem_compute_codex_workspace -UpdateConfig -ConfigProfile router`
+- Installed runtime direct-call smoke for Gaussian real-run plan ordering.
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\verify_repo_contracts.py`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\start_task_context.py --task-id TASK-0140 --skip-code-graph-update --skip-serena-refresh --include-git-status`
 - `git diff --check`
 
 Risk gate:

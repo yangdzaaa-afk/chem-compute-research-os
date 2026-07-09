@@ -664,7 +664,10 @@ def test_compute_router_real_run_plan_lists_required_gaussian_sequence() -> None
         ]
         assert "submit" in step_names
         assert "parse" in step_names
+        assert "result_qualification" in step_names
         assert "execution_record" in step_names
+        assert step_names.index("parse") < step_names.index("result_qualification")
+        assert step_names.index("result_qualification") < step_names.index("execution_record")
         assert "cancel_if_needed" in step_names
         assert payload["side_effects_executed"] is False
         assert payload["scheduler_completed_is_scientific_success"] is False
