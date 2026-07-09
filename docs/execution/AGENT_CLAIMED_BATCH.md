@@ -1,77 +1,142 @@
-# Claimed Batch PLAN-B013
+# Claimed Batch PLAN-B015
 
 - Status: `completed`
-- Owner: `chem_compute_core,chem_compute_ops`
-- Goal: Add durable storage/event/lifecycle behavior only after local contracts and interfaces are stable.
-- Depends on: `PLAN-B005, PLAN-B012`
+- Owner: `cross_package`
+- Goal: Materialize example payloads and fixture packs after their owner contracts exist.
+- Depends on: `PLAN-B008, PLAN-B009, PLAN-B010, PLAN-B011, PLAN-B012`
 
 ## Source Anchors
 
-- `01_总系统/02_长期运行后台系统总流程.md` (DESIGN-DOC-0010): 长期运行后台系统总流程
-  - line 3: 设计
-  - line 5: 1. 系统运行方式
-  - line 21: 2. 核心后台进程族
-  - line 34: 3. 长期运行特性
-  - line 41: 4. 本地与远端的分工
-  - line 63: 5. 后台与前台的分离
-  - line 81: 6. 持久化原则
-  - line 88: 7. 适合查 OSS 的部位
-- `03_执行与数据/01_执行层.md` (DESIGN-DOC-0027): 执行层
+- `07_附录/19_示例payload库索引.md` (DESIGN-DOC-0161): 示例 payload 库索引
   - line 3: 设计
   - line 5: 1. 是什么
   - line 9: 2. 为什么存在
-  - line 14: 3. 负责什么
-  - line 23: 4. 不负责什么
-  - line 29: 5. 输入
-  - line 36: 6. 输出
-  - line 43: 7. 本地/远端分工
-- `03_执行与数据/02_结果_证据_历史层.md` (DESIGN-DOC-0028): 结果、证据、历史层
+  - line 13: 3. 负责什么
+  - line 17: 4. 不负责什么
+  - line 21: 5. 输入
+  - line 25: 6. 输出
+  - line 29: 7. authoritative state / refs
+- `07_附录/20_ExecutionPackage_CollectionPackage示例.md` (DESIGN-DOC-0162): ExecutionPackage 与 CollectionPackage 示例
   - line 3: 设计
   - line 5: 1. 是什么
   - line 9: 2. 为什么存在
-  - line 14: 3. 负责什么
-  - line 23: 4. 不负责什么
-  - line 29: 5. 输入
-  - line 37: 6. 输出
-  - line 48: 7. 正式状态
-- `03_执行与数据/10_事件总线_队列主题_重放策略.md` (DESIGN-DOC-0036): 事件总线、队列主题、重放策略
+  - line 13: 3. ExecutionPackage 示例
+  - line 41: 4. CollectionPackage 示例
+  - line 64: 5. 负责什么
+  - line 68: 6. 不负责什么
+  - line 72: 7. 输入
+- `07_附录/21_EvidencePackage_ReportPackage示例.md` (DESIGN-DOC-0163): EvidencePackage 与 ReportPackage 示例
+  - line 3: 设计
+  - line 5: 1. EvidencePackage 示例
+  - line 27: 2. ReportPackage 示例
+  - line 47: 3. 负责什么
+  - line 51: 4. 不负责什么
+  - line 55: 5. 输入
+  - line 59: 6. 输出
+  - line 63: 7. authoritative refs
+- `07_附录/22_HandoffPackage_ReviewPackage_NegativeResultPackage示例.md` (DESIGN-DOC-0164): HandoffPackage、ReviewPackage、NegativeResultPackage 示例
+  - line 3: 设计
+  - line 5: 1. HandoffPackage 示例
+  - line 24: 2. ReviewPackage 示例
+  - line 43: 3. NegativeResultPackage 示例
+  - line 62: 4. 负责什么
+  - line 66: 5. 不负责什么
+  - line 70: 6. 输入
+  - line 74: 7. 输出
+- `07_附录/24_状态事件示例库.md` (DESIGN-DOC-0166): 状态事件示例库
+  - line 3: 设计
+  - line 5: 1. 是什么
+  - line 9: 2. `mission.planned` 示例
+  - line 23: 3. `node.submitted` 示例
+  - line 38: 4. `repair.reentry_approved` 示例
+  - line 53: 5. 负责什么
+  - line 57: 6. 不负责什么
+  - line 61: 7. 输入
+- `07_附录/25_审批拒绝_降级_回主线样例库.md` (DESIGN-DOC-0167): 审批拒绝、降级、回主线样例库
+  - line 3: 设计
+  - line 5: 1. `approval denied -> degrade to preview` 示例
+  - line 18: 2. `repair reentry approved` 示例
+  - line 28: 3. 负责什么
+  - line 32: 4. 不负责什么
+  - line 36: 5. 输入
+  - line 40: 6. 输出
+  - line 44: 7. authoritative state / refs
+- `07_附录/28_ApprovalDecision_AuthorizationTicket示例.md` (DESIGN-DOC-0170): ApprovalDecision 与 AuthorizationTicket 示例
+  - line 3: 设计
+  - line 5: 1. ApprovalDecision 示例
+  - line 22: 2. AuthorizationTicket 示例
+  - line 46: 3. 负责什么
+  - line 50: 4. 不负责什么
+  - line 54: 5. 输入
+  - line 58: 6. 输出
+  - line 62: 7. authoritative state / refs
+- `07_附录/29_SourceRoutePackage_KnowledgeBindingPackage示例.md` (DESIGN-DOC-0171): SourceRoutePackage 与 KnowledgeBindingPackage 示例
+  - line 3: 设计
+  - line 5: 1. SourceRoutePackage 示例
+  - line 19: 2. KnowledgeBindingPackage 示例
+  - line 36: 3. 负责什么
+  - line 40: 4. 不负责什么
+  - line 44: 5. 输入
+  - line 48: 6. 输出
+  - line 52: 7. authoritative state / refs
+- `07_附录/30_ConversionReceipt_ReferenceState_ConsistencyCheck示例.md` (DESIGN-DOC-0172): ConversionReceipt、ReferenceState、ConsistencyCheck 示例
+  - line 3: 设计
+  - line 5: 1. ConversionReceipt 示例
+  - line 18: 2. ReferenceState 示例
+  - line 34: 3. ConsistencyCheck 示例
+  - line 48: 4. 负责什么
+  - line 52: 5. 不负责什么
+  - line 56: 6. 输入
+  - line 60: 7. 输出
+- `07_附录/31_ReviewDecision_ReleaseDecision示例.md` (DESIGN-DOC-0173): ReviewDecision 与 ReleaseDecision 示例
+  - line 3: 设计
+  - line 5: 1. ReviewDecision 示例
+  - line 18: 2. ReleaseDecision 示例
+  - line 31: 3. 负责什么
+  - line 35: 4. 不负责什么
+  - line 39: 5. 输入
+  - line 43: 6. 输出
+  - line 47: 7. authoritative state / refs
+- `07_附录/33_RepairAdmission_Reentry_CapabilityRestore示例.md` (DESIGN-DOC-0175): RepairAdmission、Reentry、CapabilityRestore 示例
+  - line 3: 设计
+  - line 5: 1. RepairAdmissionRecord 示例
+  - line 25: 2. CapabilityRestoreDecision 示例
+  - line 40: 3. ReentryDecision 示例
+  - line 52: 4. 负责什么
+  - line 56: 5. 不负责什么
+  - line 60: 6. 输入
+  - line 64: 7. 输出
+- `07_附录/34_常见错误实现模式与纠偏样例.md` (DESIGN-DOC-0176): 常见错误实现模式与纠偏样例
   - line 3: 设计
   - line 5: 1. 是什么
   - line 9: 2. 为什么存在
-  - line 14: 3. Stream / Topic 建议
-  - line 28: 4. Consumer 建议
-  - line 41: 5. 重放策略
-  - line 47: 6. 禁止项
-  - line 52: 7. Owner 映射
-- `03_执行与数据/11_对象存储_元数据库_向量索引落点规则.md` (DESIGN-DOC-0037): 对象存储、元数据库、向量索引落点规则
+  - line 13: 3. 反模式与纠偏
+  - line 24: 4. 负责什么
+  - line 28: 5. 不负责什么
+  - line 32: 6. 输入
+  - line 36: 7. 输出
+- `07_附录/40_合法引用关系示例.md` (DESIGN-DOC-0182): 合法引用关系示例
   - line 3: 设计
-  - line 5: 1. PostgreSQL 必须存什么
-  - line 14: 2. MinIO/S3 必须存什么
-  - line 25: 3. Qdrant 必须存什么
-  - line 31: 4. 明确不该放错层的内容
-  - line 37: 5. 回建原则
-  - line 43: 补充：是什么
-  - line 47: 补充：为什么存在
-- `03_执行与数据/15_端到端对象生命周期总表.md` (DESIGN-DOC-0041): 端到端对象生命周期总表
-  - line 3: 设计
-  - line 5: 1. 是什么
-  - line 9: 2. 生命周期总表
-  - line 21: 3. 负责什么
-  - line 25: 4. 不负责什么
-  - line 29: 5. 输入
-  - line 33: 6. 输出
-  - line 37: 7. authoritative state / refs
-- `07_附录/18_典型端到端场景详链.md` (DESIGN-DOC-0160): 典型端到端场景详链
-  - line 3: 设计
-  - line 5: 1. VASP 吸附能场景
-  - line 21: 2. Gaussian 机理场景
-  - line 37: 3. MD 扩散系数场景
-  - line 51: 4. ML 高通量筛选场景
-  - line 64: 补充：是什么
-  - line 68: 补充：为什么存在
-  - line 72: 补充：负责什么
+  - line 5: 1. Mission -> Campaign -> TaskGraph 示例
+  - line 21: 2. Evidence -> Claim 示例
+  - line 35: 3. 负责什么
+  - line 39: 4. 不负责什么
+  - line 43: 5. 输入
+  - line 47: 6. 输出
+  - line 51: 7. authoritative state / refs
+- `08_实施规格/07_ACCEPTANCE_TEST_MATRIX.yaml` (DESIGN-DOC-0204): 07_ACCEPTANCE_TEST_MATRIX
 
 ## Validation
 
-- `python tools/agent_task_queue.py build --write`
-- `python tools/verify_repo_contracts.py`
+- `uv run pytest packages/chem_compute_core/tests/test_authoritative_state_models.py -q`
+- `uv run pytest packages/chem_compute_core/tests/test_authorization_ticket.py -q`
+- `uv run pytest packages/chem_compute_core/tests/test_artifact_provenance_receipt.py -q`
+- `uv run pytest packages/chem_compute_campaign/tests/test_mission_service.py -q`
+- `uv run pytest packages/chem_compute_lit/tests/test_source_route.py -q`
+- `uv run pytest packages/chem_compute_ops/tests/test_repair_admission.py -q`
+- `uv run pytest packages/chem_compute_knowledge/tests/test_evidence_and_claim_basics.py -q`
+- `uv run pytest packages/chem_compute_ml/tests/test_dataset_freeze.py -q`
+- `uv run pytest packages/chem_compute_vasp/tests/test_task_family_intake.py -q`
+- `uv run pytest packages/chem_compute_gaussian/tests/test_route_preview.py -q`
+- `uv run pytest packages/chem_compute_md/tests/test_backend_preview.py -q`
+- `uv run pytest packages/chem_compute_vasp/tests/test_input_preview_compile.py -q`

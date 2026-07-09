@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-07-09T19:31:13+00:00",
+  "generated_at": "2026-07-09T19:43:11+00:00",
   "plan_kind": "manual_dependency_ordered_execution_plan",
   "design_document_task_count": 224,
   "design_section_task_count": 4398,
@@ -14868,12 +14868,12 @@
       "batch_id": "PLAN-B015",
       "title": "Fixtures, examples, payload libraries, and acceptance packs",
       "phase": "P15_fixtures_examples",
-      "status": "available",
-      "claim_status": "available",
+      "status": "completed",
+      "claim_status": "completed",
       "claimed_by": "",
-      "claimed_at": "",
+      "claimed_at": "2026-07-09T19:34:06+00:00",
       "completed_by": "",
-      "completed_at": "",
+      "completed_at": "2026-07-09T19:42:57+00:00",
       "depends_on": [
         "PLAN-B008",
         "PLAN-B009",
@@ -16739,7 +16739,6 @@
     }
   ],
   "available_batch_ids": [
-    "PLAN-B015",
     "PLAN-B016"
   ],
   "blocked_batch_ids": [],
@@ -16761,7 +16760,8 @@
     "PLAN-B010",
     "PLAN-B011",
     "PLAN-B012",
-    "PLAN-B013"
+    "PLAN-B013",
+    "PLAN-B015"
   ],
   "coverage": {
     "assigned_document_task_count": 224,
