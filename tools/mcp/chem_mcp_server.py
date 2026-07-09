@@ -566,10 +566,15 @@ def compute_router_tools() -> list[ToolSpec]:
                     "run_id": {"type": "string"},
                     "command": {"type": "string"},
                     "status": {"type": "string"},
+                    "job_id": {"type": "string"},
+                    "job_ids": {"type": "array", "items": {"type": "string"}},
                     "return_code": {"type": "integer"},
                     "stdout_summary": {"type": "string"},
                     "stderr_summary": {"type": "string"},
                     "artifact_ids": {"type": "array", "items": {"type": "string"}},
+                    "outcome_summary": {"type": "string"},
+                    "resource_usage_summary": {"type": "string"},
+                    "qualification_status": {"type": "string"},
                     "append_registry": {"type": "boolean"},
                     "execute": {"type": "boolean"},
                 },
@@ -2635,10 +2640,15 @@ def chem_compute_real_run_record(arguments: JsonDict) -> JsonDict:
             "run_id",
             "command",
             "status",
+            "job_id",
+            "job_ids",
             "return_code",
             "stdout_summary",
             "stderr_summary",
             "artifact_ids",
+            "outcome_summary",
+            "resource_usage_summary",
+            "qualification_status",
             "append_registry",
         ]
         if key in arguments and arguments[key] is not None
@@ -2658,6 +2668,35 @@ def chem_compute_real_run_record(arguments: JsonDict) -> JsonDict:
             target_tool=target_tool,
             status="BLOCK",
             extra={"blockers": ["record_required_fields_missing"], "missing_fields": missing},
+        )
+    missing_evidence = []
+    job_ids = [str(item) for item in target_args.get("job_ids") or []]
+    if optional_string(target_args.get("job_id")):
+        job_ids.append(str(target_args["job_id"]))
+    if not job_ids:
+        missing_evidence.append("job_id_or_job_ids")
+    if not [str(item) for item in target_args.get("artifact_ids") or []]:
+        missing_evidence.append("artifact_ids")
+    if (
+        target_args.get("return_code") is None
+        and not optional_string(target_args.get("outcome_summary"))
+        and not optional_string(target_args.get("qualification_status"))
+    ):
+        missing_evidence.append("outcome_summary_or_return_code")
+    if arguments.get("execute") is True and missing_evidence:
+        return lifecycle_planned_response(
+            engine=engine,
+            action="record",
+            target_tool=target_tool,
+            status="BLOCK",
+            extra={
+                "blockers": ["record_required_evidence_missing"],
+                "missing_evidence": missing_evidence,
+                "record_side_effect_executed": False,
+                "remote_or_scheduler_side_effects_executed": False,
+                "record_is_claim_evidence": False,
+                "claim_release_performed": False,
+            },
         )
     if arguments.get("execute") is not True:
         return lifecycle_planned_response(

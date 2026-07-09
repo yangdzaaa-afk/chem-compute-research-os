@@ -1624,8 +1624,11 @@ def test_compute_router_record_and_cancel_facades_preserve_boundaries(
         "run_id": "run-1",
         "command": "sbatch vasp.slurm",
         "status": "completed",
+        "job_id": "12345",
         "return_code": 0,
         "artifact_ids": ["outcar.sha256:test"],
+        "outcome_summary": "scheduler completed and artifacts collected",
+        "resource_usage_summary": "elapsed=00:05:00 nodes=1",
     }
     record_plan = mcp_server.chem_compute_real_run_record(record_args)
     assert record_plan["status"] == "planned"
@@ -1645,7 +1648,11 @@ def test_compute_router_record_and_cancel_facades_preserve_boundaries(
     record_path = Path(record["result"]["record_path"])
     assert record_path.exists()
     lines = record_path.read_text(encoding="utf-8").splitlines()
-    assert json.loads(lines[-1])["run_id"] == "run-1"
+    record_line = json.loads(lines[-1])
+    assert record_line["run_id"] == "run-1"
+    assert record_line["job_id"] == "12345"
+    assert record_line["artifact_ids"] == ["outcar.sha256:test"]
+    assert record_line["outcome_summary"] == "scheduler completed and artifacts collected"
 
     missing_ticket_record = mcp_server.chem_compute_real_run_record(
         record_args | {"ticket_path": str(tmp_path / "missing-auth.yaml"), "execute": True}
@@ -1699,6 +1706,37 @@ def test_compute_router_record_and_cancel_facades_preserve_boundaries(
     assert gaussian_cancel_missing_ticket_path["mutating_side_effects_executed"] is False
     assert gaussian_cancel_missing_ticket_path["remote_scheduler_mutation_executed"] is False
     assert gaussian_cancel_missing_ticket_path["can_promote_to_success"] is False
+
+
+def test_compute_router_real_run_record_requires_job_artifact_and_outcome_before_write(
+    tmp_path: Path,
+) -> None:
+    mcp_server = load_chem_mcp_server()
+    ticket_path = tmp_path / "auth.test.yaml"
+    ticket_path.write_text("authorization_id: auth.test\n", encoding="utf-8")
+
+    incomplete_record = mcp_server.chem_compute_real_run_record(
+        {
+            "engine": "vasp",
+            "ticket_path": str(ticket_path),
+            "run_id": "run-without-job-artifacts",
+            "command": "sbatch vasp.slurm",
+            "status": "completed",
+            "execute": True,
+        }
+    )
+
+    assert incomplete_record["status"] == "BLOCK"
+    assert "record_required_evidence_missing" in incomplete_record["blockers"]
+    assert set(incomplete_record["missing_evidence"]) == {
+        "job_id_or_job_ids",
+        "artifact_ids",
+        "outcome_summary_or_return_code",
+    }
+    assert incomplete_record["record_side_effect_executed"] is False
+    assert incomplete_record["record_is_claim_evidence"] is False
+    assert incomplete_record["can_promote_to_success"] is False
+    assert not ticket_path.with_suffix(".execution.jsonl").exists()
 
 
 def test_compute_router_recommends_engine_settings_with_search_plan(
