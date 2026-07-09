@@ -40,26 +40,26 @@ $repo = "D:\SYSTEM\Desktop\chem_compute_codex_workspace"
 
 The installer copies the MCP runtime to `C:\Users\<you>\.codex\mcp\chem-compute-project-mcp` and generates fast-start wrapper entrypoints in `C:\Users\<you>\.codex\mcp`. The project remains the source of truth for development; the local Codex directory is an install copy.
 
-By default, `-UpdateConfig` uses `-ConfigProfile full`: Codex registers the individual domain MCP servers directly and does not register the `chem-compute` router. This keeps the runtime state predictable for agents that expect namespaces such as `chem_vasp`, `chem_remote_cluster`, and `chem_gaussian`.
+By design, the recommended Codex Desktop registration is `-ConfigProfile router`: Codex registers only the lightweight `chem-compute` router MCP. The router is the stable operator entrypoint for Chem Compute MCP work; it keeps the active Codex tool surface small while routing to domain MCP tools through governed calls.
 
 Codex starts each registered MCP server with the Python selected by `-ProtocolPython`, falling back to `B:\Chem_Compute\.venv-main\Scripts\python.exe`, and `startup_timeout_sec = 120`. The generated `chem-*.ps1` wrappers use `CHEM_COMPUTE_PROTOCOL_PYTHON`, then the installed `-ProtocolPython` value, then the B-drive main environment fallback. This only stabilizes the MCP protocol process. Scientific backends still reuse the audited B-drive capability environments and wrappers, for example main-python, `md-post`, `defects`, `pyprocar`, WSL wrappers, Windows wrappers, and remote modules. Do not duplicate heavy scientific dependencies into the protocol Python just because an MCP tool calls them.
 
-Use `-ConfigProfile router` only when you intentionally want Codex to expose just the lightweight `chem-compute` router MCP:
+Use the router profile for normal local installation:
 
 ```powershell
 $repo = "D:\SYSTEM\Desktop\chem_compute_codex_workspace"
 & "$repo\tools\mcp\install_local_codex_mcp.ps1" -RepoRoot $repo -UpdateConfig -ConfigProfile router
 ```
 
-Use `-ConfigProfile hybrid` only for diagnostics when you intentionally need both the router and every individual domain MCP server exposed at the same time.
+Use `-ConfigProfile full` or `-ConfigProfile hybrid` only for diagnostics or development sessions that intentionally need every individual domain MCP server exposed directly. Do not treat those profiles as the default production/operator registration.
 
 Run `uv sync --all-packages --all-extras --dev` before installation in a fresh clone so the official `mcp` SDK and test dependencies are available.
 
 Run the installer again after changing files under `tools/mcp/`, otherwise Codex will keep using the older installed copy.
 
-The installer rewrites only the Chem Compute MCP entries it manages in `C:\Users\<you>\.codex\config.toml`; unrelated MCP entries such as Firecrawl, Serena, paper search, and patent search are preserved. It currently installs wrappers for these MCP server names, but the default full profile configures only the individual domain servers:
+The installer rewrites only the Chem Compute MCP entries it manages in `C:\Users\<you>\.codex\config.toml`; unrelated MCP entries such as Firecrawl, Serena, paper search, and patent search are preserved. It currently installs wrappers for these MCP server names, but the recommended router profile configures only the `chem-compute` router:
 
-- `chem-compute` router wrapper, configured only by `-ConfigProfile router` or `-ConfigProfile hybrid`
+- `chem-compute` router wrapper, configured by the recommended `-ConfigProfile router` profile and by `-ConfigProfile hybrid`
 - `chem-design-kb`
 - `chem-legacy-reuse`
 - `chem-local-runtime`
