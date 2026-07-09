@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-07-09T15:06:31+00:00",
+  "generated_at": "2026-07-09T15:21:31+00:00",
   "plan_kind": "manual_dependency_ordered_execution_plan",
   "design_document_task_count": 224,
   "design_section_task_count": 4398,
@@ -2006,12 +2006,12 @@
       "batch_id": "PLAN-B002",
       "title": "Artifact provenance, mission service, source quality, and repair admission",
       "phase": "P2_core_services",
-      "status": "available",
-      "claim_status": "available",
+      "status": "completed",
+      "claim_status": "completed",
       "claimed_by": "",
-      "claimed_at": "",
+      "claimed_at": "2026-07-09T15:13:19+00:00",
       "completed_by": "",
-      "completed_at": "",
+      "completed_at": "2026-07-09T15:21:31+00:00",
       "depends_on": [
         "PLAN-B001"
       ],
@@ -2690,8 +2690,8 @@
       "batch_id": "PLAN-B003",
       "title": "Knowledge evidence and claim basics",
       "phase": "P3_knowledge_seed",
-      "status": "blocked_by_PLAN-B002",
-      "claim_status": "blocked",
+      "status": "available",
+      "claim_status": "available",
       "claimed_by": "",
       "claimed_at": "",
       "completed_by": "",
@@ -3405,8 +3405,8 @@
       "batch_id": "PLAN-B005",
       "title": "Execution, gates, state machine, and package contracts",
       "phase": "P5_execution_contracts",
-      "status": "blocked_by_PLAN-B001",
-      "claim_status": "blocked",
+      "status": "available",
+      "claim_status": "available",
       "claimed_by": "",
       "claimed_at": "",
       "completed_by": "",
@@ -7541,8 +7541,8 @@
       "batch_id": "PLAN-B014",
       "title": "Legacy and OSS decision map before deep domain extraction",
       "phase": "P8_reuse_governance",
-      "status": "blocked_by_PLAN-B002",
-      "claim_status": "blocked",
+      "status": "available",
+      "claim_status": "available",
       "claimed_by": "",
       "claimed_at": "",
       "completed_by": "",
@@ -16739,15 +16739,14 @@
     }
   ],
   "available_batch_ids": [
-    "PLAN-B002"
+    "PLAN-B003",
+    "PLAN-B005",
+    "PLAN-B014"
   ],
   "blocked_batch_ids": [
-    "PLAN-B003",
     "PLAN-B004",
-    "PLAN-B005",
     "PLAN-B006",
     "PLAN-B007",
-    "PLAN-B014",
     "PLAN-B008",
     "PLAN-B009",
     "PLAN-B010",
@@ -16762,7 +16761,8 @@
   ],
   "claimed_batch_ids": [],
   "completed_batch_ids": [
-    "PLAN-B001"
+    "PLAN-B001",
+    "PLAN-B002"
   ],
   "coverage": {
     "assigned_document_task_count": 224,
