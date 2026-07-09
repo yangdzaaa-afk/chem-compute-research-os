@@ -1,5 +1,10 @@
 """VASP engine plugin package."""
 
+from chem_compute_vasp.analyze import analyze_vasp_parsed_result
+from chem_compute_vasp.execution_preview import (
+    VaspExecutionPreview,
+    build_vasp_execution_preview,
+)
 from chem_compute_vasp.input_compile import (
     VaspFinalInputMaterializationPreflight,
     VaspInputMaterializationAuthorizationPreview,
@@ -13,7 +18,18 @@ from chem_compute_vasp.input_compile import (
     evaluate_vasp_input_materialization_readiness,
     preview_vasp_input_materialization_authorization,
 )
+from chem_compute_vasp.parse import VaspParsedOutputPackage, parse_vasp_oszicar_fixture
 from chem_compute_vasp.plugin import VASP_DRY_RUN_METHOD_PROFILE, VaspEngine, create_vasp_engine
+from chem_compute_vasp.preflight import (
+    VaspLocalPreflightPackage,
+    evaluate_vasp_local_preflight,
+)
+from chem_compute_vasp.recovery import classify_vasp_failure
+from chem_compute_vasp.structure_ops import (
+    VaspStructurePreview,
+    VaspStructurePreviewRequest,
+    build_vasp_structure_preview,
+)
 from chem_compute_vasp.task_families import (
     ForbiddenSideEffectError,
     QualificationBoundaryError,
@@ -28,22 +44,33 @@ __all__ = [
     "ForbiddenSideEffectError",
     "QualificationBoundaryError",
     "VaspEngine",
+    "VaspExecutionPreview",
     "VaspFinalInputMaterializationPreflight",
     "VaspInputMaterializationAuthorizationPreview",
     "VaspInputMaterializationReadiness",
     "VaspInputPreviewReceipt",
     "VaspInputPreviewRequest",
     "VaspInputTextPreview",
+    "VaspLocalPreflightPackage",
+    "VaspParsedOutputPackage",
+    "VaspStructurePreview",
+    "VaspStructurePreviewRequest",
     "VaspTaskFamily",
     "VaspTaskFamilyDecision",
     "VaspTaskFamilyIntakeRequest",
     "__version__",
+    "analyze_vasp_parsed_result",
+    "build_vasp_execution_preview",
     "build_vasp_final_input_materialization_preflight",
     "build_vasp_preview_materialized_input_bundle",
+    "build_vasp_structure_preview",
+    "classify_vasp_failure",
     "classify_vasp_task_family",
     "compile_vasp_input_preview",
     "create_vasp_engine",
     "evaluate_vasp_input_materialization_readiness",
+    "evaluate_vasp_local_preflight",
+    "parse_vasp_oszicar_fixture",
     "preview_vasp_input_materialization_authorization",
 ]
 __version__ = "0.1.0"

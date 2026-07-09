@@ -2,15 +2,15 @@
 
 This is the manually ordered execution plan for agents. Use it to claim batches, read source design sections by exact path and line, work in parallel only where dependencies allow, and mark completion after validation.
 
-- Generated: `2026-07-09T16:47:51+00:00`
+- Generated: `2026-07-09T17:10:06+00:00`
 - Precision tasks: `18`
 - Design document tasks: `224`
 - Design section tasks: `4398`
 - Batches: `17`
-- Available now: `PLAN-B008, PLAN-B009, PLAN-B010, PLAN-B011, PLAN-B012, PLAN-B016`
+- Available now: `PLAN-B009, PLAN-B010, PLAN-B011, PLAN-B012, PLAN-B016`
 - Reference batches: `PLAN-B000`
 - Claimed batches: `none`
-- Completed batches: `PLAN-B001, PLAN-B002, PLAN-B003, PLAN-B004, PLAN-B005, PLAN-B006, PLAN-B007, PLAN-B014`
+- Completed batches: `PLAN-B001, PLAN-B002, PLAN-B003, PLAN-B004, PLAN-B005, PLAN-B006, PLAN-B007, PLAN-B014, PLAN-B008`
 - Assigned design documents: `224 / 224`
 - Assigned design sections: `4398 / 4398`
 - Missing documents: `0`
@@ -31,7 +31,7 @@ This is the manually ordered execution plan for agents. Use it to claim batches,
 | PLAN-B006 | P6_common_capabilities | completed | PLAN-B004<br>PLAN-B005 | chem_compute_lit,chem_compute_knowledge,chem_compute_core | Implement common cross-engine capabilities that domain engines depend on. | 10 | 255 |  | python tools/agent_task_queue.py build --write<br>python tools/verify_repo_contracts.py |
 | PLAN-B007 | P7_domain_preview | completed | PLAN-B004<br>PLAN-B005<br>PLAN-B006 | chem_compute_vasp,chem_compute_gaussian,chem_compute_md,chem_compute_ml | Expose local preview/intake capability for each domain without real compute. | 10 | 175 | packages/chem_compute_ml/src/chem_compute_ml/dataset_ops.py<br>packages/chem_compute_vasp/src/chem_compute_vasp/task_families.py<br>packages/chem_compute_gaussian/src/chem_compu... | uv run pytest packages/chem_compute_ml/tests/test_dataset_freeze.py -q<br>uv run pytest packages/chem_compute_vasp/tests/test_task_family_intake.py -q<br>uv run pytest packages/chem_compute_gaussian/tests/test_route_p... |
 | PLAN-B014 | P8_reuse_governance | completed | PLAN-B002 | cross_package | Lock reuse decisions before domain-specific extraction or dependency adoption. | 22 | 508 | docs/execution/OSS_REUSE_LEDGER.md<br>docs/execution/LEGACY_REUSE_LEDGER.md<br>docs/execution/SOURCE_REGISTRY.md | python tools/agent_task_queue.py build --write<br>python tools/verify_repo_contracts.py |
-| PLAN-B008 | P9_vasp_domain | available | PLAN-B007<br>PLAN-B014 | chem_compute_vasp | Implement VASP task families, input preparation, execution preview, parsing, recovery, fixtures, and legacy/OSS mapping. | 11 | 283 | packages/chem_compute_vasp/src/chem_compute_vasp/ | python tools/agent_task_queue.py build --write<br>python tools/verify_repo_contracts.py |
+| PLAN-B008 | P9_vasp_domain | completed | PLAN-B007<br>PLAN-B014 | chem_compute_vasp | Implement VASP task families, input preparation, execution preview, parsing, recovery, fixtures, and legacy/OSS mapping. | 11 | 283 | packages/chem_compute_vasp/src/chem_compute_vasp/ | python tools/agent_task_queue.py build --write<br>python tools/verify_repo_contracts.py |
 | PLAN-B009 | P10_gaussian_domain | available | PLAN-B007<br>PLAN-B014 | chem_compute_gaussian | Implement Gaussian route preview, input preparation, execution preview, parsing, thermochemistry, recovery, fixtures, and legacy/OSS mapping. | 11 | 278 | packages/chem_compute_gaussian/src/chem_compute_gaussian/ | python tools/agent_task_queue.py build --write<br>python tools/verify_repo_contracts.py |
 | PLAN-B010 | P11_md_domain | available | PLAN-B007<br>PLAN-B014 | chem_compute_md | Implement MD task families, backend selection, protocol compile, trajectory analysis, recovery, fixtures, and legacy/OSS mapping. | 11 | 274 | packages/chem_compute_md/src/chem_compute_md/<br>docs/execution/<br>packages/ | python tools/agent_task_queue.py build --write<br>python tools/verify_repo_contracts.py |
 | PLAN-B011 | P12_ml_domain | available | PLAN-B007<br>PLAN-B014 | chem_compute_ml | Implement ML input objects, dataset freeze, feature/training/evaluation preview, active learning bridge, recovery, fixtures, and legacy/OSS mapping. | 11 | 273 | packages/chem_compute_ml/src/chem_compute_ml/ | python tools/agent_task_queue.py build --write<br>python tools/verify_repo_contracts.py |
@@ -1273,8 +1273,8 @@ Stop conditions:
 
 ### PLAN-B008 - VASP full domain implementation sequence
 
-- Status: `available`
-- Claim status: `available`
+- Status: `completed`
+- Claim status: `completed`
 - Depends on: `PLAN-B007, PLAN-B014`
 - Owner: `chem_compute_vasp`
 - Goal: Implement VASP task families, input preparation, execution preview, parsing, recovery, fixtures, and legacy/OSS mapping.

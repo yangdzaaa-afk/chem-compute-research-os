@@ -1,184 +1,103 @@
-# Claimed Batch PLAN-B014
+# Claimed Batch PLAN-B008
 
 - Status: `completed`
-- Owner: `cross_package`
-- Goal: Lock reuse decisions before domain-specific extraction or dependency adoption.
-- Depends on: `PLAN-B002`
+- Owner: `chem_compute_vasp`
+- Goal: Implement VASP task families, input preparation, execution preview, parsing, recovery, fixtures, and legacy/OSS mapping.
+- Depends on: `PLAN-B007, PLAN-B014`
 
 ## Source Anchors
 
-- `06_治理与参考/01_旧项目踩坑与新系统骨架禁忌.md` (DESIGN-DOC-0094): 旧项目踩坑与新系统骨架禁忌
+- `05_领域子程序/VASP子程序/00_VASP子程序总设计.md` (DESIGN-DOC-0084): VASP子程序总设计
   - line 3: 设计
-  - line 5: 1. 旧项目给出的结构性教训
-  - line 12: 2. 新系统必须硬性避免
-  - line 19: 3. 可安全吸收的东西
-  - line 29: 4. 必须重写的东西
-  - line 37: 补充：是什么
-  - line 41: 补充：为什么存在
-  - line 45: 补充：负责什么
-- `06_治理与参考/02_开源参考架构与采用_拒绝理由.md` (DESIGN-DOC-0095): 开源参考架构与采用 / 拒绝理由
+  - line 5: 1. 是什么
+  - line 9: 2. 为什么存在
+  - line 14: 3. 负责什么
+  - line 24: 4. 不负责什么
+  - line 30: 5. 输入
+  - line 41: 6. 输出
+  - line 50: 6B. 方法、建模、参数决策边界
+- `05_领域子程序/VASP子程序/01_VASP任务族与任务入口.md` (DESIGN-DOC-0085): VASP任务族与任务入口
   - line 3: 设计
-  - line 5: 1. 直接采用或优先依赖
-  - line 17: 2. 采纳其模式，但不整体接管
-  - line 29: 3. 拒绝整体搬运的原因总表
-  - line 36: 补充：是什么
-  - line 40: 补充：为什么存在
-  - line 44: 补充：负责什么
-  - line 49: 补充：不负责什么
-- `06_治理与参考/03_全局术语表与统一约束表.md` (DESIGN-DOC-0096): 全局术语表与统一约束表
+  - line 5: 1. 可识别任务族
+  - line 18: 2. 任务入口负责什么
+  - line 25: 3. 任务入口不负责什么
+  - line 31: 4. 输入
+  - line 38: 5. 输出
+  - line 45: 6. 状态
+  - line 52: 7. 常见失败与恢复
+- `05_领域子程序/VASP子程序/02_VASP结构准备_输入编译.md` (DESIGN-DOC-0086): VASP结构准备与输入编译
   - line 3: 设计
-  - line 5: 1. 术语表
-  - line 23: 2. 全局统一约束
-  - line 37: 3. 统一禁止项
-  - line 46: 补充：是什么
-  - line 50: 补充：为什么存在
-  - line 54: 补充：负责什么
-  - line 59: 补充：不负责什么
-- `06_治理与参考/04_OSS能力对照_采用方式_Owner矩阵.md` (DESIGN-DOC-0097): OSS能力对照、采用方式、Owner矩阵
+  - line 5: 1. 负责什么
+  - line 13: 2. 不负责什么
+  - line 18: 3. 输入
+  - line 25: 4. 输出
+  - line 33: 5. 本地 / 远端分工
+  - line 38: 6. 状态
+  - line 46: 7. 常见失败面
+- `05_领域子程序/VASP子程序/03_VASP执行_监控_结果流.md` (DESIGN-DOC-0087): VASP执行、监控、结果流
   - line 3: 设计
-  - line 20: 1B. 不重复造轮子的硬规则
+  - line 5: 1. 负责什么
+  - line 12: 2. 输入
+  - line 18: 3. 输出
+  - line 25: 4. 状态流
+  - line 29: 5. 本地 / 远端分工
+  - line 34: 6. 失败面
+  - line 42: 7. 恢复面
+- `05_领域子程序/VASP子程序/04_VASP后处理_资格边界_失败恢复.md` (DESIGN-DOC-0088): VASP后处理、资格边界、失败恢复
+  - line 3: 设计
+  - line 5: 1. 负责什么
+  - line 12: 2. 输入
+  - line 19: 3. 输出
+  - line 27: 4. 状态
+  - line 36: 5. 资格边界
+  - line 42: 6. 常见失败面
+  - line 50: 7. 恢复面
+- `05_领域子程序/VASP子程序/05_VASP完整任务链_节点输出与Owner映射.md` (DESIGN-DOC-0089): VASP完整任务链、节点输出与 Owner 映射
+  - line 3: 设计
+  - line 5: 1. 完整任务链
+  - line 30: 2. 节点级表
+  - line 46: 3. 典型任务族细链
+  - line 74: 4. 失败分类
+  - line 86: 5. 结果资格边界
+  - line 90: 补充：是什么
+  - line 94: 补充：为什么存在
+- `05_领域子程序/VASP子程序/06_VASP失败分类_恢复动作_结果资格矩阵.md` (DESIGN-DOC-0090): VASP失败分类、恢复动作、结果资格矩阵
+  - line 3: 设计
+  - line 5: 1. 失败分类矩阵
+  - line 19: 2. 恢复动作矩阵
+  - line 27: 3. 结果资格矩阵
   - line 37: 补充：是什么
   - line 41: 补充：为什么存在
   - line 45: 补充：负责什么
   - line 50: 补充：不负责什么
-  - line 55: 补充：输入
-  - line 60: 补充：authoritative state / refs
-- `06_治理与参考/05_旧实现锚点到新设计文档对照表.md` (DESIGN-DOC-0098): 旧实现锚点到新设计文档对照表
+- `05_领域子程序/VASP子程序/07_VASP在当前新仓库的实施落点与切片顺序.md` (DESIGN-DOC-0091): VASP在当前新仓库的实施落点与切片顺序
   - line 3: 设计
-  - line 5: 1. 是什么
-  - line 9: 2. 对照表
-  - line 26: 3. 使用方式
-  - line 30: 补充：为什么存在
-  - line 34: 补充：负责什么
-  - line 39: 补充：不负责什么
-  - line 44: 补充：输入
-- `06_治理与参考/06_当前新仓库_旧项目_OSS三方查阅顺序.md` (DESIGN-DOC-0099): 当前新仓库、旧项目、OSS 三方查阅顺序
+  - line 5: 1. 当前新仓库目标落点
+  - line 17: 2. capability slice 顺序
+  - line 29: 补充：是什么
+  - line 33: 补充：为什么存在
+  - line 37: 补充：负责什么
+  - line 42: 补充：不负责什么
+  - line 47: 补充：输入
+- `05_领域子程序/VASP子程序/08_VASP示例payload_票据_回执.md` (DESIGN-DOC-0092): VASP 示例 payload、票据、回执
   - line 3: 设计
-  - line 5: 1. 是什么
-  - line 9: 2. 通用顺序
-  - line 27: 3. VASP 能力查阅顺序
-  - line 35: 4. Gaussian 能力查阅顺序
-  - line 43: 5. MD 能力查阅顺序
-  - line 51: 6. ML 能力查阅顺序
-  - line 59: 补充：为什么存在
-- `06_治理与参考/07_当前新仓库按包实施顺序.md` (DESIGN-DOC-0100): 当前新仓库按包实施顺序
-  - line 3: 设计
-  - line 5: 1. 推荐顺序
-  - line 15: 2. 为什么是这个顺序
-  - line 23: 补充：是什么
-  - line 27: 补充：为什么存在
-  - line 31: 补充：负责什么
-  - line 36: 补充：不负责什么
-  - line 41: 补充：输出
-- `06_治理与参考/08_共性能力实施来源地图.md` (DESIGN-DOC-0101): 共性能力实施来源地图
+  - line 5: 1. Mission -> VASP task family 示例
+  - line 15: 2. ExecutionPackage 示例
+  - line 30: 3. NegativeResultPackage 示例
+  - line 44: 补充：是什么
+  - line 48: 补充：为什么存在
+  - line 52: 补充：负责什么
+  - line 57: 补充：不负责什么
+- `05_领域子程序/VASP子程序/09_VASP旧功能到新模块逐项迁移表.md` (DESIGN-DOC-0093): VASP旧功能到新模块逐项迁移表
   - line 3: 设计
   - line 5: 1. 是什么
   - line 9: 2. 为什么存在
-  - line 14: 3. 负责什么
-  - line 18: 4. 不负责什么
-  - line 23: 5. 输入
-  - line 29: 6. 输出
-  - line 33: 7. authoritative state / refs
-- `06_治理与参考/09_VASP实施来源地图.md` (DESIGN-DOC-0102): VASP实施来源地图
-  - line 3: 设计
-  - line 5: 1. 是什么
-  - line 9: 2. 为什么存在
-  - line 14: 3. 负责什么
-  - line 18: 4. 不负责什么
+  - line 13: 3. 负责什么
+  - line 17: 4. 不负责什么
   - line 22: 5. 输入
-  - line 28: 6. 输出
-  - line 32: 7. authoritative refs
-- `06_治理与参考/10_Gaussian实施来源地图.md` (DESIGN-DOC-0103): Gaussian实施来源地图
-  - line 3: 设计
-  - line 5: 1. 是什么
-  - line 9: 2. 为什么存在
-  - line 13: 3. 负责什么
-  - line 17: 4. 不负责什么
-  - line 21: 5. 输入
   - line 27: 6. 输出
-  - line 31: 7. authoritative refs
-- `06_治理与参考/11_MD实施来源地图.md` (DESIGN-DOC-0104): MD实施来源地图
-  - line 3: 设计
-  - line 5: 1. 是什么
-  - line 9: 2. 为什么存在
-  - line 13: 3. 负责什么
-  - line 17: 4. 不负责什么
-  - line 21: 5. 输入
-  - line 27: 6. 输出
-  - line 31: 7. authoritative refs
-- `06_治理与参考/12_ML实施来源地图.md` (DESIGN-DOC-0105): ML实施来源地图
-  - line 3: 设计
-  - line 5: 1. 是什么
-  - line 9: 2. 为什么存在
-  - line 13: 3. 负责什么
-  - line 17: 4. 不负责什么
-  - line 21: 5. 输入
-  - line 27: 6. 输出
-  - line 31: 7. authoritative refs
-- `06_治理与参考/13_新仓库与旧项目capability-slice对照矩阵.md` (DESIGN-DOC-0106): 新仓库与旧项目 capability-slice 对照矩阵
-  - line 3: 设计
-  - line 5: 1. 是什么
-  - line 9: 2. 为什么存在
-  - line 13: 3. 对照矩阵
-  - line 28: 4. 负责什么
-  - line 32: 5. 不负责什么
-  - line 36: 6. 输入
-  - line 42: 7. 输出
-- `06_治理与参考/14_gate_to_owner_实施矩阵.md` (DESIGN-DOC-0107): gate-to-owner 实施矩阵
-  - line 3: 设计
-  - line 5: 1. 是什么
-  - line 9: 2. 为什么存在
-  - line 13: 3. 矩阵
-  - line 29: 4. 禁止项
-  - line 35: 5. 负责什么
-  - line 39: 6. 不负责什么
-  - line 43: 7. 输入
-- `06_治理与参考/15_test_fixture_evidence落地矩阵.md` (DESIGN-DOC-0108): test、fixture、evidence 落地矩阵
-  - line 3: 设计
-  - line 5: 1. 是什么
-  - line 9: 2. 为什么存在
-  - line 13: 3. 矩阵
-  - line 27: 4. 禁止项
-  - line 32: 5. 负责什么
-  - line 36: 6. 不负责什么
-  - line 40: 7. 输入
-- `06_治理与参考/16_旧项目权威文档到新母本章节映射.md` (DESIGN-DOC-0109): 旧项目权威文档到新母本章节映射
-  - line 3: 设计
-  - line 5: 1. 是什么
-  - line 9: 2. 为什么存在
-  - line 13: 3. 负责什么
-  - line 17: 4. 不负责什么
-  - line 21: 5. 输入
-  - line 26: 6. 输出
-  - line 30: 7. authoritative state / refs
-- `06_治理与参考/17_按包首个测试与fixture清单.md` (DESIGN-DOC-0110): 按包首个测试与 fixture 清单
-  - line 3: 设计
-  - line 5: 1. 是什么
-  - line 9: 2. 为什么存在
-  - line 13: 3. 清单
-  - line 28: 4. 负责什么
-  - line 32: 5. 不负责什么
-  - line 36: 6. 输入
-  - line 40: 7. 输出
-- `06_治理与参考/18_本机远端工具能力底图_2026-06-22.md` (DESIGN-DOC-0111): 本机远端工具能力底图 2026-06-22
-  - line 3: 设计
-  - line 5: 1. 是什么
-  - line 13: 2. 为什么存在
-  - line 19: 3. 负责什么
-  - line 27: 4. 不负责什么
-  - line 34: 5. 输入
-  - line 40: 6. 输出
-  - line 46: 7. authoritative state / refs
-- `07_附录/10_旧项目功能迁移总表.md` (DESIGN-DOC-0152): 旧项目功能迁移总表
-  - line 3: 设计
-  - line 5: 1. 是什么
-  - line 9: 2. 为什么存在
-  - line 13: 3. 负责什么
-  - line 17: 4. 不负责什么
-  - line 21: 5. 输入
-  - line 25: 6. 输出
-  - line 29: 7. authoritative state / refs
-- `07_附录/11_OSS采用_拒绝_Owner映射矩阵.md` (DESIGN-DOC-0153): OSS采用、拒绝、Owner映射矩阵
+  - line 31: 7. authoritative state / refs
+- `07_附录/35_VASP吸附能端到端样例包.md` (DESIGN-DOC-0177): VASP 吸附能端到端样例包
   - line 3: 设计
   - line 5: 1. 是什么
   - line 9: 2. 为什么存在
