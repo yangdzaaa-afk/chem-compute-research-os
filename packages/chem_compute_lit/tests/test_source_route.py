@@ -30,8 +30,14 @@ def test_build_source_route_package_records_candidates_and_no_claim_boundary() -
 
     assert isinstance(package, SourceRoutePackage)
     assert package.route_id == "source-route.co2.adsorption"
+    assert package.source_route_package_id == "source-route.co2.adsorption"
     assert package.research_question_ref == "rq.mission.adsorption.co2.ni111"
+    assert package.query_context_ref == "rq.mission.adsorption.co2.ni111"
     assert package.provider_candidates == ["provider.crossref", "provider.openalex"]
+    assert package.selected_provider_ref == "provider.crossref"
+    assert package.entitlement_required is False
+    assert package.quality_policy_ref == "source-quality.default"
+    assert package.output_kind == "source_route_package"
     assert [candidate["source_ref"] for candidate in package.source_candidates] == [
         "doi:10.1038/s41929-023-01008-0",
         "doi:10.1021/example-editorial",

@@ -1,192 +1,102 @@
-# Claimed Batch PLAN-B005
+# Claimed Batch PLAN-B006
 
 - Status: `completed`
-- Owner: `chem_compute_core,chem_compute_ops,chem_compute_cli`
-- Goal: Implement shared lifecycle, gates, side-effect controls, package fields, projections, and execution data contracts before deeper domain work.
-- Depends on: `PLAN-B001, PLAN-B002`
+- Owner: `chem_compute_lit,chem_compute_knowledge,chem_compute_core`
+- Goal: Implement common cross-engine capabilities that domain engines depend on.
+- Depends on: `PLAN-B004, PLAN-B005`
 
 ## Source Anchors
 
-- `02_控制与编排/01_常驻大脑层.md` (DESIGN-DOC-0016): 常驻大脑层
-  - line 3: 设计
-  - line 5: 1. 是什么
-  - line 9: 2. 为什么存在
-  - line 15: 3. 负责什么
-  - line 30: 4. 不负责什么
-  - line 37: 5. 输入
-  - line 45: 6. 输出
-  - line 62: 7. 正式状态
-- `02_控制与编排/02_任务中枢层.md` (DESIGN-DOC-0017): 任务中枢层
+- `04_共性子程序/01_文献_外部源_知识子程序.md` (DESIGN-DOC-0043): 文献、外部源、知识子程序
   - line 3: 设计
   - line 5: 1. 是什么
   - line 9: 2. 为什么存在
   - line 14: 3. 负责什么
-  - line 21: 4. 不负责什么
-  - line 29: 5. 输入
-  - line 42: 6. 输出
-  - line 51: 7. 正式状态
-- `02_控制与编排/03_能力注册层.md` (DESIGN-DOC-0018): 能力注册层
+  - line 24: 4. 不负责什么
+  - line 30: 5. 输入
+  - line 37: 6. 输出
+  - line 46: 7. 状态
+- `04_共性子程序/02_结构准备与结构转换子程序.md` (DESIGN-DOC-0044): 结构准备与结构转换子程序
   - line 3: 设计
   - line 5: 1. 是什么
   - line 9: 2. 为什么存在
   - line 14: 3. 负责什么
-  - line 20: 4. 不负责什么
-  - line 26: 5. 输入
-  - line 34: 6. 输出
-  - line 41: 7. 正式状态族
-- `02_控制与编排/04_状态体系与状态解释体系.md` (DESIGN-DOC-0019): 状态体系与状态解释体系
-  - line 3: 设计
-  - line 5: 1. 是什么
-  - line 9: 2. 为什么存在
-  - line 14: 3. 正式状态族
-  - line 37: 4. 状态解释对象必须包含
-  - line 51: 5. 负责什么
-  - line 57: 6. 不负责什么
-  - line 63: 7. 失败面
-- `02_控制与编排/05_失败_恢复_重排_降级.md` (DESIGN-DOC-0020): 失败、恢复、重排、降级
-  - line 3: 设计
-  - line 5: 1. 是什么
-  - line 9: 2. 为什么存在
-  - line 14: 3. 负责什么
-  - line 22: 4. 不负责什么
-  - line 27: 5. 失败族
-  - line 41: 6. 恢复族
-  - line 52: 7. 正式状态
-- `02_控制与编排/06_修复与优化中心.md` (DESIGN-DOC-0021): 修复与优化中心
-  - line 3: 设计
-  - line 5: 1. 是什么
-  - line 9: 2. 为什么存在
-  - line 14: 3. 负责什么
-  - line 22: 4. 不负责什么
+  - line 23: 4. 不负责什么
   - line 28: 5. 输入
-  - line 36: 6. 输出
-  - line 45: 7. 正式状态
-- `02_控制与编排/07_正式状态机与状态转移规则.md` (DESIGN-DOC-0022): 正式状态机与状态转移规则
-  - line 3: 设计
-  - line 5: 1. 是什么
-  - line 9: 2. 总原则
-  - line 16: 3. MissionState 状态机
-  - line 42: 4. TaskGraphState 状态机
-  - line 60: 5. NodeExecutionState 状态机
-  - line 83: 6. CapabilityState 与 PromotionState
-  - line 100: 7. ApprovalState
-- `02_控制与编排/08_修复支线准入_沙箱_验证_回主线.md` (DESIGN-DOC-0023): 修复支线准入、沙箱、验证、回主线
-  - line 3: 设计
-  - line 5: 1. 是什么
-  - line 9: 2. RepairAdmission 输入
-  - line 17: 3. RepairAdmission 最小字段
-  - line 32: 4. 修复执行链
-  - line 49: 5. reproduce 阶段要求
-  - line 59: 6. patch 阶段要求
-  - line 68: 7. 验证分层
-- `02_控制与编排/09_capability_slice编排顺序总表.md` (DESIGN-DOC-0024): capability slice 编排顺序总表
-  - line 3: 设计
-  - line 5: 1. 是什么
-  - line 9: 2. 全局切片优先级
-  - line 20: 3. 单领域切片顺序模板
-  - line 38: 4. 明确不要先做
-  - line 45: 5. 何时允许插队
-  - line 51: 补充：为什么存在
-  - line 55: 补充：负责什么
-- `03_执行与数据/03_审批_门禁_权限_人工接管.md` (DESIGN-DOC-0029): 审批、门禁、权限、人工接管
-  - line 3: 设计
-  - line 5: 1. 是什么
-  - line 9: 2. 为什么存在
-  - line 14: 3. 动作等级
-  - line 24: 4. 负责什么
-  - line 32: 5. 不负责什么
-  - line 37: 6. 输入
-  - line 45: 7. 输出
-- `03_执行与数据/06_授权票据_审批记录_副作用字段规范.md` (DESIGN-DOC-0032): 授权票据、审批记录、副作用字段规范
-  - line 3: 设计
-  - line 5: 1. SideEffectClass 基础枚举
-  - line 17: 2. ApprovalRequest 最小字段
-  - line 31: 3. ApprovalDecision 最小字段
-  - line 44: 4. AuthorizationTicket 最小字段
-  - line 58: 5. ResourceEnvelope 最小字段
-  - line 72: 6. 副作用记录最小字段
-  - line 88: 7. 字段级禁止项
-- `03_执行与数据/07_执行包_收集包_证据包_报告包字段规范.md` (DESIGN-DOC-0033): 执行包、收集包、证据包、报告包字段规范
-  - line 3: 设计
-  - line 5: 1. ExecutionPackage 最小字段
-  - line 23: 2. CollectionPackage 最小字段
-  - line 36: 3. EvidencePackage 最小字段
-  - line 51: 4. ReportPackage 最小字段
-  - line 65: 5. 包级禁止项
-  - line 71: 6. Owner 映射
-  - line 78: 补充：是什么
-- `03_执行与数据/12_handoff包_review包_negative_result包字段规范.md` (DESIGN-DOC-0038): handoff包、review包、negative-result包字段规范
-  - line 3: 设计
-  - line 5: 1. 是什么
-  - line 9: 2. HandoffPackage
-  - line 29: 3. ReviewPackage
-  - line 48: 4. NegativeResultPackage
-  - line 67: 5. 禁止项
-  - line 73: 6. Owner 映射
-  - line 80: 补充：为什么存在
-- `07_附录/01_状态族总表.md` (DESIGN-DOC-0113): 状态族总表
-  - line 3: 设计
-  - line 5: 1. 是什么
-  - line 9: 2. 为什么存在
-  - line 14: 3. 负责什么
-  - line 19: 4. 不负责什么
-  - line 24: 5. 输入
-  - line 28: 6. 输出
-  - line 32: 7. authoritative state / refs
-- `07_附录/02_高风险动作族总表.md` (DESIGN-DOC-0114): 高风险动作族总表
-  - line 3: 设计
-  - line 5: 1. 是什么
-  - line 9: 2. 为什么存在
-  - line 14: 3. 负责什么
-  - line 19: 4. 不负责什么
-  - line 24: 5. 输入
-  - line 30: 6. 输出
-  - line 35: 7. authoritative state / refs
-- `07_附录/03_证据等级_结果等级_发布资格矩阵.md` (DESIGN-DOC-0115): 证据等级、结果等级、发布资格矩阵
-  - line 3: 设计
-  - line 5: 1. 是什么
-  - line 9: 2. 为什么存在
-  - line 14: 3. 负责什么
-  - line 19: 4. 不负责什么
-  - line 23: 5. 输入
-  - line 29: 6. 输出
-  - line 34: 7. authoritative state / refs
-- `07_附录/05_实施前必查清单.md` (DESIGN-DOC-0117): 实施前必查清单
+  - line 33: 6. 输出
+  - line 41: 7. 状态
+- `04_共性子程序/03_跨程序组合与参考态校准.md` (DESIGN-DOC-0045): 跨程序组合与参考态校准
   - line 3: 设计
   - line 5: 1. 是什么
   - line 9: 2. 为什么存在
   - line 13: 3. 负责什么
-  - line 18: 4. 不负责什么
-  - line 22: 5. 输入
-  - line 28: 6. 输出
-  - line 32: 7. authoritative state / refs
-- `07_附录/06_状态转移矩阵.md` (DESIGN-DOC-0118): 状态转移矩阵
+  - line 21: 4. 不负责什么
+  - line 26: 5. 输入
+  - line 32: 6. 输出
+  - line 38: 7. 状态
+- `04_共性子程序/04_旧项目功能到新系统Owner映射表.md` (DESIGN-DOC-0046): 旧项目功能到新系统 Owner 映射表
+  - line 3: 设计
+  - line 5: 1. 映射总表
+  - line 20: 2. 明确禁止原样搬运
+  - line 27: 3. 迁移判定规则
+  - line 36: 补充：是什么
+  - line 40: 补充：为什么存在
+  - line 44: 补充：负责什么
+  - line 49: 补充：不负责什么
+- `04_共性子程序/05_来源包_知识包_资格边界字段规范.md` (DESIGN-DOC-0047): 来源包、知识包、资格边界字段规范
+  - line 3: 设计
+  - line 5: 1. SourceRoutePackage
+  - line 17: 2. KnowledgeBindingPackage
+  - line 29: 3. 资格边界字段
+  - line 40: 4. 禁止项
+  - line 46: 补充：是什么
+  - line 50: 补充：为什么存在
+  - line 54: 补充：负责什么
+- `04_共性子程序/06_结构对象_转换回执_拓扑审查字段规范.md` (DESIGN-DOC-0048): 结构对象、转换回执、拓扑审查字段规范
+  - line 3: 设计
+  - line 5: 1. CanonicalStructure / CanonicalMolecule 最小字段
+  - line 19: 2. ConversionReceipt 最小字段
+  - line 31: 3. TopologyReviewPacket 最小字段
+  - line 43: 4. 禁止项
+  - line 49: 补充：是什么
+  - line 53: 补充：为什么存在
+  - line 57: 补充：负责什么
+- `04_共性子程序/07_ReferenceState_单位_条件_一致性字段规范.md` (DESIGN-DOC-0049): ReferenceState、单位、条件、一致性字段规范
   - line 3: 设计
   - line 5: 1. 是什么
-  - line 9: 2. 为什么存在
-  - line 13: 3. 负责什么
-  - line 17: 4. 不负责什么
-  - line 21: 5. 输入
-  - line 25: 6. 输出
-  - line 29: 7. authoritative state / refs
-- `07_附录/07_失败分类与恢复动作总表.md` (DESIGN-DOC-0119): 失败分类与恢复动作总表
+  - line 9: 2. ReferenceState 最小字段
+  - line 22: 3. ConsistencyCheck 最小字段
+  - line 33: 4. 禁止项
+  - line 39: 补充：为什么存在
+  - line 43: 补充：负责什么
+  - line 48: 补充：不负责什么
+- `04_共性子程序/08_文献_外部源_知识完整任务链.md` (DESIGN-DOC-0050): 文献、外部源、知识完整任务链
+  - line 3: 设计
+  - line 5: 1. 完整任务链
+  - line 24: 2. 节点级表
+  - line 39: 3. 失败分类
+  - line 49: 4. 恢复动作
+  - line 58: 5. 结果资格边界
+  - line 64: 6. Owner 映射
+  - line 71: 补充：是什么
+- `04_共性子程序/09_结构准备_结构转换完整任务链.md` (DESIGN-DOC-0051): 结构准备、结构转换完整任务链
+  - line 3: 设计
+  - line 5: 1. 完整任务链
+  - line 19: 2. 节点级表
+  - line 31: 3. 失败分类
+  - line 40: 4. 恢复动作
+  - line 49: 5. Owner 映射
+  - line 57: 6. 结果资格边界
+  - line 62: 补充：是什么
+- `04_共性子程序/10_共性子程序capability_slice落地顺序.md` (DESIGN-DOC-0052): 共性子程序 capability slice 落地顺序
   - line 3: 设计
   - line 5: 1. 是什么
-  - line 9: 2. 为什么存在
-  - line 13: 3. 负责什么
-  - line 18: 4. 不负责什么
-  - line 22: 5. 输入
-  - line 27: 6. 输出
-  - line 32: 7. authoritative state / refs
-- `07_附录/08_授权与副作用票据模板.md` (DESIGN-DOC-0120): 授权与副作用票据模板
-  - line 3: 设计
-  - line 5: ApprovalRequest 模板
-  - line 20: AuthorizationTicket 模板
-  - line 43: 补充：是什么
-  - line 47: 补充：为什么存在
-  - line 51: 补充：负责什么
-  - line 56: 补充：不负责什么
-  - line 61: 补充：输入
+  - line 9: 2. 推荐顺序
+  - line 17: 3. 明确不要先做
+  - line 24: 补充：为什么存在
+  - line 28: 补充：负责什么
+  - line 33: 补充：不负责什么
+  - line 38: 补充：输入
 
 ## Validation
 

@@ -1,8 +1,12 @@
 import pytest
 from chem_compute_core.contracts import (
     ArtifactRole,
+    CanonicalMolecule,
+    CanonicalStructure,
     ClaimEligibility,
     CollectionPackage,
+    ConsistencyCheck,
+    ConversionReceipt,
     DomainRef,
     EvidenceLevel,
     EvidencePackage,
@@ -11,6 +15,7 @@ from chem_compute_core.contracts import (
     GateStatus,
     HandoffKind,
     HandoffPackage,
+    KnowledgeBindingPackage,
     NegativeResultKind,
     NegativeResultPackage,
     ReportLevel,
@@ -18,6 +23,7 @@ from chem_compute_core.contracts import (
     ReviewKind,
     ReviewPackage,
     Severity,
+    TopologyReviewPacket,
 )
 from chem_compute_core.plugin import PluginRegistry
 from pydantic import ValidationError
@@ -158,3 +164,132 @@ def test_package_contracts_are_exported_from_core_package() -> None:
     assert core.HandoffPackage is HandoffPackage
     assert core.ReviewPackage is ReviewPackage
     assert core.NegativeResultPackage is NegativeResultPackage
+
+
+def test_knowledge_binding_package_preserves_source_and_claim_boundaries() -> None:
+    binding = KnowledgeBindingPackage(
+        knowledge_binding_package_id="knowledge.binding.primary.001",
+        source_record_refs=[_ref("source.record.primary.001", "source_record")],
+        document_artifact_refs=[_ref("artifact.paper.pdf", "artifact")],
+        chunk_refs=[_ref("chunk.paper.methods", "knowledge_chunk")],
+        normalized_entity_refs=[_ref("entity.co2", "normalized_entity")],
+        evidence_candidate_refs=[_ref("evidence.candidate.primary", "evidence_candidate")],
+        writeback_scope="local_knowledge_index_only",
+        source_type="primary_research",
+        source_quality_gate_status=GateStatus.PASS,
+        evidence_level=EvidenceLevel.PRIMARY_LITERATURE,
+        claim_eligibility_ceiling=ClaimEligibility.ACCEPTED_CLAIM,
+        limitations=["literature evidence still requires method/profile review"],
+        can_support_accepted_claim=True,
+    )
+
+    assert binding.ref().ref_type == "knowledge_binding_package"
+
+    with pytest.raises(ValidationError, match="can_support_accepted_claim"):
+        KnowledgeBindingPackage(
+            knowledge_binding_package_id="knowledge.binding.background.001",
+            source_record_refs=[_ref("source.record.review.001", "source_record")],
+            document_artifact_refs=[_ref("artifact.review.pdf", "artifact")],
+            chunk_refs=[_ref("chunk.review.summary", "knowledge_chunk")],
+            normalized_entity_refs=[_ref("entity.co2", "normalized_entity")],
+            evidence_candidate_refs=[_ref("evidence.candidate.review", "evidence_candidate")],
+            writeback_scope="local_knowledge_index_only",
+            source_type="review",
+            source_quality_gate_status=GateStatus.WARN,
+            evidence_level=EvidenceLevel.LITERATURE_BACKGROUND,
+            claim_eligibility_ceiling=ClaimEligibility.BACKGROUND_ONLY,
+            limitations=["background-only source"],
+            can_support_accepted_claim=True,
+        )
+
+
+def test_canonical_structure_conversion_and_topology_contracts_block_partial_inputs() -> None:
+    structure = CanonicalStructure(
+        canonical_object_id="canonical.structure.ni111.001",
+        source_artifact_ref=_ref("artifact.poscar.ni111", "artifact"),
+        representation_kind="periodic_structure",
+        element_symbols=["Ni"],
+        coordinate_ref=_ref("coords.ni111.cartesian", "coordinate_set"),
+        cell_ref=_ref("cell.ni111", "cell"),
+        charge=0,
+        spin_multiplicity=1,
+        provenance_refs=[_ref("provenance.structure.import", "provenance_event")],
+    )
+    molecule = CanonicalMolecule(
+        canonical_object_id="canonical.molecule.co2.001",
+        source_artifact_ref=_ref("artifact.xyz.co2", "artifact"),
+        representation_kind="molecule",
+        element_symbols=["C", "O", "O"],
+        coordinate_ref=_ref("coords.co2.cartesian", "coordinate_set"),
+        charge=0,
+        spin_multiplicity=1,
+        provenance_refs=[_ref("provenance.molecule.import", "provenance_event")],
+    )
+    receipt = ConversionReceipt(
+        conversion_receipt_id="conversion.receipt.xyz-to-canonical.001",
+        input_object_ref=_ref("artifact.xyz.co2", "artifact"),
+        output_object_ref=molecule.ref(),
+        conversion_rule_ref=_ref("conversion.rule.xyz-canonical", "conversion_rule"),
+        unit_transformation_refs=[_ref("unit.angstrom", "unit_transformation")],
+        information_loss=["bond order inferred, not source-provided"],
+        warnings=["formal charge came from route context"],
+    )
+    topology = TopologyReviewPacket(
+        topology_review_packet_id="topology.review.co2.001",
+        system_ref=molecule.ref(),
+        missing_atoms=[],
+        missing_bonds=["C-O bond order"],
+        charge_balance_status=GateStatus.WARN,
+        parameterization_status=GateStatus.BLOCKED,
+        human_review_required=True,
+        blockers=["missing bond order blocks direct engine input"],
+    )
+
+    assert structure.ref().ref_type == "canonical_structure"
+    assert receipt.output_object_ref == molecule.ref()
+    assert topology.ref().ref_type == "topology_review_packet"
+
+    with pytest.raises(ValidationError):
+        CanonicalMolecule(
+            canonical_object_id="canonical.molecule.invalid",
+            source_artifact_ref=_ref("artifact.xyz.invalid", "artifact"),
+            representation_kind="molecule",
+            element_symbols=["H"],
+            coordinate_ref=_ref("coords.invalid", "coordinate_set"),
+            charge=0,
+            provenance_refs=[_ref("provenance.invalid", "provenance_event")],
+        )
+
+
+def test_consistency_check_requires_reference_state_and_unit_conversion_refs() -> None:
+    check = ConsistencyCheck(
+        consistency_check_id="consistency.energy.compare.001",
+        input_refs=[
+            _ref("analysis.vasp.energy", "analysis_result"),
+            _ref("analysis.gaussian.energy", "analysis_result"),
+        ],
+        reference_state_ref=_ref("reference.state.energy.zero.001", "reference_state"),
+        unit_conversion_refs=[_ref("unit.hartree-to-ev", "unit_transformation")],
+        status=GateStatus.BLOCKED,
+        blockers=["reference state mismatch blocks direct comparison"],
+    )
+
+    assert check.ref().ref_type == "consistency_check"
+
+    with pytest.raises(ValidationError, match="unit_conversion_refs"):
+        ConsistencyCheck(
+            consistency_check_id="consistency.energy.invalid",
+            input_refs=[_ref("analysis.vasp.energy", "analysis_result")],
+            reference_state_ref=_ref("reference.state.energy.zero.001", "reference_state"),
+            unit_conversion_refs=[],
+            status=GateStatus.PASS,
+        )
+
+
+def test_common_capability_contracts_are_exported_from_core_package() -> None:
+    assert core.KnowledgeBindingPackage is KnowledgeBindingPackage
+    assert core.CanonicalStructure is CanonicalStructure
+    assert core.CanonicalMolecule is CanonicalMolecule
+    assert core.ConversionReceipt is ConversionReceipt
+    assert core.TopologyReviewPacket is TopologyReviewPacket
+    assert core.ConsistencyCheck is ConsistencyCheck

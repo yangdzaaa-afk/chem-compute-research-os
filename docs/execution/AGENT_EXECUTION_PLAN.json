@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-07-09T15:58:53+00:00",
+  "generated_at": "2026-07-09T16:21:57+00:00",
   "plan_kind": "manual_dependency_ordered_execution_plan",
   "design_document_task_count": 224,
   "design_section_task_count": 4398,
@@ -5806,12 +5806,12 @@
       "batch_id": "PLAN-B006",
       "title": "Common literature, structure, conversion, and reference-state capabilities",
       "phase": "P6_common_capabilities",
-      "status": "available",
-      "claim_status": "available",
+      "status": "completed",
+      "claim_status": "completed",
       "claimed_by": "",
-      "claimed_at": "",
+      "claimed_at": "2026-07-09T16:02:38+00:00",
       "completed_by": "",
-      "completed_at": "",
+      "completed_at": "2026-07-09T16:21:57+00:00",
       "depends_on": [
         "PLAN-B004",
         "PLAN-B005"
@@ -6692,8 +6692,8 @@
       "batch_id": "PLAN-B007",
       "title": "Domain preview intake for VASP, Gaussian, MD, and ML",
       "phase": "P7_domain_preview",
-      "status": "blocked_by_PLAN-B004",
-      "claim_status": "blocked",
+      "status": "available",
+      "claim_status": "available",
       "claimed_by": "",
       "claimed_at": "",
       "completed_by": "",
@@ -7541,10 +7541,10 @@
       "batch_id": "PLAN-B014",
       "title": "Legacy and OSS decision map before deep domain extraction",
       "phase": "P8_reuse_governance",
-      "status": "available",
-      "claim_status": "available",
+      "status": "claimed",
+      "claim_status": "claimed",
       "claimed_by": "",
-      "claimed_at": "",
+      "claimed_at": "2026-07-09T16:05:35+00:00",
       "completed_by": "",
       "completed_at": "",
       "depends_on": [
@@ -16739,11 +16739,9 @@
     }
   ],
   "available_batch_ids": [
-    "PLAN-B006",
-    "PLAN-B014"
+    "PLAN-B007"
   ],
   "blocked_batch_ids": [
-    "PLAN-B007",
     "PLAN-B008",
     "PLAN-B009",
     "PLAN-B010",
@@ -16756,13 +16754,16 @@
   "reference_batch_ids": [
     "PLAN-B000"
   ],
-  "claimed_batch_ids": [],
+  "claimed_batch_ids": [
+    "PLAN-B014"
+  ],
   "completed_batch_ids": [
     "PLAN-B001",
     "PLAN-B002",
     "PLAN-B003",
     "PLAN-B004",
-    "PLAN-B005"
+    "PLAN-B005",
+    "PLAN-B006"
   ],
   "coverage": {
     "assigned_document_task_count": 224,

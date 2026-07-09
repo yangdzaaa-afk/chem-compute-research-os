@@ -43,10 +43,16 @@ class SourceRouteRequest(BaseModel):
 class SourceRoutePackage(BaseModel):
     model_config = ConfigDict(frozen=True)
 
+    source_route_package_id: str
     route_id: str
+    query_context_ref: str
     research_question_ref: str
     query_intent: str
     provider_candidates: list[str]
+    selected_provider_ref: str
+    entitlement_required: bool = False
+    quality_policy_ref: str = "source-quality.default"
+    output_kind: str = "source_route_package"
     source_candidates: list[dict[str, object]]
     tool_capability_refs: list[str] = Field(default_factory=list)
     old_project_refs: list[str] = Field(default_factory=list)
@@ -56,12 +62,40 @@ class SourceRoutePackage(BaseModel):
         default_factory=lambda: list(FORBIDDEN_SOURCE_ROUTE_OUTPUTS)
     )
 
+    @model_validator(mode="before")
+    @classmethod
+    def _populate_design_fields(cls, data: Any) -> Any:
+        if not isinstance(data, Mapping):
+            return data
+        payload = dict(data)
+        route_id = payload.get("route_id") or payload.get("source_route_package_id")
+        if route_id is not None:
+            payload.setdefault("route_id", route_id)
+            payload.setdefault("source_route_package_id", route_id)
+        query_context_ref = payload.get("query_context_ref") or payload.get(
+            "research_question_ref"
+        )
+        if query_context_ref is not None:
+            payload.setdefault("query_context_ref", query_context_ref)
+            payload.setdefault("research_question_ref", query_context_ref)
+        provider_candidates = payload.get("provider_candidates") or []
+        if provider_candidates and "selected_provider_ref" not in payload:
+            payload["selected_provider_ref"] = provider_candidates[0]
+        return payload
+
     @model_validator(mode="after")
     def _validate_package(self) -> SourceRoutePackage:
+        _require_non_empty(self.source_route_package_id, "source_route_package_id")
         _require_non_empty(self.route_id, "route_id")
+        _require_non_empty(self.query_context_ref, "query_context_ref")
         _require_non_empty(self.research_question_ref, "research_question_ref")
         _require_non_empty(self.query_intent, "query_intent")
         _require_non_empty_list(self.provider_candidates, "provider_candidates")
+        _require_non_empty(self.selected_provider_ref, "selected_provider_ref")
+        if self.selected_provider_ref not in self.provider_candidates:
+            raise ValueError("selected_provider_ref must be one of provider_candidates")
+        _require_non_empty(self.quality_policy_ref, "quality_policy_ref")
+        _require_non_empty(self.output_kind, "output_kind")
         if not self.source_candidates:
             raise ValueError("source_candidates must be non-empty")
         for index, candidate in enumerate(self.source_candidates):

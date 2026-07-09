@@ -550,11 +550,154 @@ class ReferenceState(BaseModel):
     evidence_ledger_ref: DomainRef
     claim_release_policy_ref: DomainRef
     method_profile_refs: list[MethodProfileRef] = Field(default_factory=list)
+    source_object_ref: DomainRef | None = None
+    reference_value: Quantity | None = None
+    unit_system: str | None = None
+    condition_refs: list[DomainRef] = Field(default_factory=list)
+    condition_summary: dict[str, Any] = Field(default_factory=dict)
+    consistency_policy_ref: DomainRef | None = None
     captured_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
     metadata: dict[str, Any] = Field(default_factory=dict)
 
     def ref(self) -> DomainRef:
         return DomainRef(ref_id=self.reference_state_id, ref_type="reference_state")
+
+
+class KnowledgeBindingPackage(BaseModel):
+    knowledge_binding_package_id: str = Field(min_length=1)
+    source_record_refs: list[DomainRef] = Field(min_length=1)
+    document_artifact_refs: list[DomainRef] = Field(min_length=1)
+    chunk_refs: list[DomainRef] = Field(default_factory=list)
+    normalized_entity_refs: list[DomainRef] = Field(default_factory=list)
+    evidence_candidate_refs: list[DomainRef] = Field(default_factory=list)
+    writeback_scope: str = Field(min_length=1)
+    source_type: str = Field(min_length=1)
+    source_quality_gate_status: GateStatus
+    evidence_level: EvidenceLevel
+    claim_eligibility_ceiling: ClaimEligibility
+    limitations: list[str] = Field(min_length=1)
+    can_support_accepted_claim: bool = False
+    metadata: dict[str, Any] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def enforce_claim_boundary(self) -> KnowledgeBindingPackage:
+        ceiling = EVIDENCE_LEVEL_CEILING[self.evidence_level]
+        if ELIGIBILITY_RANK[self.claim_eligibility_ceiling] > ELIGIBILITY_RANK[ceiling]:
+            raise ValueError(
+                f"{self.evidence_level} evidence cannot support "
+                f"{self.claim_eligibility_ceiling} claims"
+            )
+        if self.can_support_accepted_claim:
+            if (
+                ELIGIBILITY_RANK[self.claim_eligibility_ceiling]
+                < ELIGIBILITY_RANK[ClaimEligibility.ACCEPTED_CLAIM]
+            ):
+                raise ValueError(
+                    "can_support_accepted_claim requires accepted_claim or stronger eligibility"
+                )
+            if self.source_quality_gate_status != GateStatus.PASS:
+                raise ValueError("can_support_accepted_claim requires a passing source gate")
+        return self
+
+    def ref(self) -> DomainRef:
+        return DomainRef(
+            ref_id=self.knowledge_binding_package_id,
+            ref_type="knowledge_binding_package",
+        )
+
+
+class CanonicalStructure(BaseModel):
+    canonical_object_id: str = Field(min_length=1)
+    source_artifact_ref: DomainRef
+    representation_kind: str = Field(min_length=1)
+    element_symbols: list[str] = Field(min_length=1)
+    coordinate_ref: DomainRef
+    cell_ref: DomainRef | None = None
+    charge: int
+    spin_multiplicity: int = Field(ge=1)
+    provenance_refs: list[DomainRef] = Field(min_length=1)
+    limitations: list[str] = Field(default_factory=list)
+    metadata: dict[str, Any] = Field(default_factory=dict)
+
+    def ref(self) -> DomainRef:
+        return DomainRef(ref_id=self.canonical_object_id, ref_type="canonical_structure")
+
+
+class CanonicalMolecule(CanonicalStructure):
+    def ref(self) -> DomainRef:
+        return DomainRef(ref_id=self.canonical_object_id, ref_type="canonical_molecule")
+
+
+class ConversionReceipt(BaseModel):
+    conversion_receipt_id: str = Field(min_length=1)
+    input_object_ref: DomainRef
+    output_object_ref: DomainRef
+    conversion_rule_ref: DomainRef
+    unit_transformation_refs: list[DomainRef] = Field(min_length=1)
+    information_loss: list[str] = Field(default_factory=list)
+    warnings: list[str] = Field(default_factory=list)
+    provenance_refs: list[DomainRef] = Field(default_factory=list)
+    metadata: dict[str, Any] = Field(default_factory=dict)
+
+    def ref(self) -> DomainRef:
+        return DomainRef(ref_id=self.conversion_receipt_id, ref_type="conversion_receipt")
+
+
+class TopologyReviewPacket(BaseModel):
+    topology_review_packet_id: str = Field(min_length=1)
+    system_ref: DomainRef
+    missing_atoms: list[str] = Field(default_factory=list)
+    missing_bonds: list[str] = Field(default_factory=list)
+    charge_balance_status: GateStatus
+    parameterization_status: GateStatus
+    human_review_required: bool
+    blockers: list[str] = Field(default_factory=list)
+    warnings: list[str] = Field(default_factory=list)
+    metadata: dict[str, Any] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def enforce_review_boundary(self) -> TopologyReviewPacket:
+        blocked_statuses = {GateStatus.FAIL, GateStatus.BLOCKED}
+        has_topology_gap = (
+            bool(self.missing_atoms)
+            or bool(self.missing_bonds)
+            or self.charge_balance_status in blocked_statuses
+            or self.parameterization_status in blocked_statuses
+        )
+        if has_topology_gap and not self.human_review_required:
+            raise ValueError("topology gaps require human_review_required")
+        if (
+            self.charge_balance_status in blocked_statuses
+            or self.parameterization_status in blocked_statuses
+        ) and not self.blockers:
+            raise ValueError("blocked topology reviews require blockers")
+        return self
+
+    def ref(self) -> DomainRef:
+        return DomainRef(
+            ref_id=self.topology_review_packet_id,
+            ref_type="topology_review_packet",
+        )
+
+
+class ConsistencyCheck(BaseModel):
+    consistency_check_id: str = Field(min_length=1)
+    input_refs: list[DomainRef] = Field(min_length=1)
+    reference_state_ref: DomainRef
+    unit_conversion_refs: list[DomainRef] = Field(min_length=1)
+    status: GateStatus
+    blockers: list[str] = Field(default_factory=list)
+    warnings: list[str] = Field(default_factory=list)
+    metadata: dict[str, Any] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def enforce_blocked_status_reason(self) -> ConsistencyCheck:
+        if self.status in {GateStatus.FAIL, GateStatus.BLOCKED} and not self.blockers:
+            raise ValueError("blocked consistency checks require blockers")
+        return self
+
+    def ref(self) -> DomainRef:
+        return DomainRef(ref_id=self.consistency_check_id, ref_type="consistency_check")
 
 
 class GateResult(BaseModel):
