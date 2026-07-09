@@ -1,104 +1,110 @@
-# Claimed Batch PLAN-B006
+# Claimed Batch PLAN-B007
 
 - Status: `completed`
-- Owner: `chem_compute_lit,chem_compute_knowledge,chem_compute_core`
-- Goal: Implement common cross-engine capabilities that domain engines depend on.
-- Depends on: `PLAN-B004, PLAN-B005`
+- Owner: `chem_compute_vasp,chem_compute_gaussian,chem_compute_md,chem_compute_ml`
+- Goal: Expose local preview/intake capability for each domain without real compute.
+- Depends on: `PLAN-B004, PLAN-B005, PLAN-B006`
 
 ## Source Anchors
 
-- `04_共性子程序/01_文献_外部源_知识子程序.md` (DESIGN-DOC-0043): 文献、外部源、知识子程序
-  - line 3: 设计
-  - line 5: 1. 是什么
-  - line 9: 2. 为什么存在
-  - line 14: 3. 负责什么
-  - line 24: 4. 不负责什么
-  - line 30: 5. 输入
-  - line 37: 6. 输出
-  - line 46: 7. 状态
-- `04_共性子程序/02_结构准备与结构转换子程序.md` (DESIGN-DOC-0044): 结构准备与结构转换子程序
-  - line 3: 设计
-  - line 5: 1. 是什么
-  - line 9: 2. 为什么存在
-  - line 14: 3. 负责什么
-  - line 23: 4. 不负责什么
-  - line 28: 5. 输入
-  - line 33: 6. 输出
-  - line 41: 7. 状态
-- `04_共性子程序/03_跨程序组合与参考态校准.md` (DESIGN-DOC-0045): 跨程序组合与参考态校准
+- `08_实施规格/04_SLICE_CARDS/SLICE-GAUSSIAN-001-route-preview.md` (DESIGN-DOC-0194): SLICE-GAUSSIAN-001 route preview
   - line 3: 设计
   - line 5: 1. 是什么
   - line 9: 2. 为什么存在
   - line 13: 3. 负责什么
+  - line 17: 4. 不负责什么
+  - line 21: 5. 输入
+  - line 27: 6. 输出
+  - line 31: 7. authoritative state / refs
+- `08_实施规格/04_SLICE_CARDS/SLICE-MD-001-backend-preview.md` (DESIGN-DOC-0197): SLICE-MD-001 backend preview
+  - line 3: 设计
+  - line 5: 1. 是什么
+  - line 9: 2. 为什么存在
+  - line 13: 3. 负责什么
+  - line 17: 4. 不负责什么
+  - line 21: 5. 输入
+  - line 26: 6. 输出
+  - line 30: 7. authoritative state / refs
+- `08_实施规格/04_SLICE_CARDS/SLICE-ML-001-dataset-freeze.md` (DESIGN-DOC-0198): SLICE-ML-001 dataset freeze
+  - line 3: 设计
+  - line 5: 1. 是什么
+  - line 9: 2. 为什么存在
+  - line 13: 3. 负责什么
+  - line 17: 4. 不负责什么
+  - line 21: 5. 输入
+  - line 26: 6. 输出
+  - line 30: 7. authoritative state / refs
+- `08_实施规格/04_SLICE_CARDS/SLICE-VASP-001-task-family-intake.md` (DESIGN-DOC-0200): SLICE-VASP-001 task family intake
+  - line 3: 设计
+  - line 5: 1. 是什么
+  - line 9: 2. 为什么存在
+  - line 13: 3. 负责什么
+  - line 17: 4. 不负责什么
+  - line 22: 5. 输入
+  - line 26: 6. 输出
+  - line 30: 7. authoritative state / refs
+- `08_实施规格/04_SLICE_CARDS/SLICE-VASP-002-input-preview-compile.md` (DESIGN-DOC-0201): SLICE-VASP-002 input preview compile
+  - line 3: 设计
+  - line 5: 1. 是什么
+  - line 9: 2. 为什么存在
+  - line 13: 3. 负责什么
+  - line 18: 4. 不负责什么
+  - line 22: 5. 输入
+  - line 28: 6. 输出
+  - line 32: 7. authoritative state / refs
+- `08_实施规格/09_CODEX_SLICE_PROMPTS/PROMPT-SLICE-GAUSSIAN-001.md` (DESIGN-DOC-0210): PROMPT-SLICE-GAUSSIAN-001 — SLICE-GAUSSIAN-001 route preview
+  - line 5: 设计
+  - line 7: 1. 是什么
+  - line 11: 2. 为什么存在
+  - line 16: 3. 负责什么
   - line 21: 4. 不负责什么
-  - line 26: 5. 输入
-  - line 32: 6. 输出
-  - line 38: 7. 状态
-- `04_共性子程序/04_旧项目功能到新系统Owner映射表.md` (DESIGN-DOC-0046): 旧项目功能到新系统 Owner 映射表
-  - line 3: 设计
-  - line 5: 1. 映射总表
-  - line 20: 2. 明确禁止原样搬运
-  - line 27: 3. 迁移判定规则
-  - line 36: 补充：是什么
-  - line 40: 补充：为什么存在
-  - line 44: 补充：负责什么
-  - line 49: 补充：不负责什么
-- `04_共性子程序/05_来源包_知识包_资格边界字段规范.md` (DESIGN-DOC-0047): 来源包、知识包、资格边界字段规范
-  - line 3: 设计
-  - line 5: 1. SourceRoutePackage
-  - line 17: 2. KnowledgeBindingPackage
-  - line 29: 3. 资格边界字段
-  - line 40: 4. 禁止项
-  - line 46: 补充：是什么
-  - line 50: 补充：为什么存在
-  - line 54: 补充：负责什么
-- `04_共性子程序/06_结构对象_转换回执_拓扑审查字段规范.md` (DESIGN-DOC-0048): 结构对象、转换回执、拓扑审查字段规范
-  - line 3: 设计
-  - line 5: 1. CanonicalStructure / CanonicalMolecule 最小字段
-  - line 19: 2. ConversionReceipt 最小字段
-  - line 31: 3. TopologyReviewPacket 最小字段
-  - line 43: 4. 禁止项
-  - line 49: 补充：是什么
-  - line 53: 补充：为什么存在
-  - line 57: 补充：负责什么
-- `04_共性子程序/07_ReferenceState_单位_条件_一致性字段规范.md` (DESIGN-DOC-0049): ReferenceState、单位、条件、一致性字段规范
-  - line 3: 设计
-  - line 5: 1. 是什么
-  - line 9: 2. ReferenceState 最小字段
-  - line 22: 3. ConsistencyCheck 最小字段
-  - line 33: 4. 禁止项
-  - line 39: 补充：为什么存在
-  - line 43: 补充：负责什么
-  - line 48: 补充：不负责什么
-- `04_共性子程序/08_文献_外部源_知识完整任务链.md` (DESIGN-DOC-0050): 文献、外部源、知识完整任务链
-  - line 3: 设计
-  - line 5: 1. 完整任务链
-  - line 24: 2. 节点级表
-  - line 39: 3. 失败分类
-  - line 49: 4. 恢复动作
-  - line 58: 5. 结果资格边界
-  - line 64: 6. Owner 映射
-  - line 71: 补充：是什么
-- `04_共性子程序/09_结构准备_结构转换完整任务链.md` (DESIGN-DOC-0051): 结构准备、结构转换完整任务链
-  - line 3: 设计
-  - line 5: 1. 完整任务链
-  - line 19: 2. 节点级表
-  - line 31: 3. 失败分类
-  - line 40: 4. 恢复动作
-  - line 49: 5. Owner 映射
-  - line 57: 6. 结果资格边界
-  - line 62: 补充：是什么
-- `04_共性子程序/10_共性子程序capability_slice落地顺序.md` (DESIGN-DOC-0052): 共性子程序 capability slice 落地顺序
-  - line 3: 设计
-  - line 5: 1. 是什么
-  - line 9: 2. 推荐顺序
-  - line 17: 3. 明确不要先做
-  - line 24: 补充：为什么存在
-  - line 28: 补充：负责什么
-  - line 33: 补充：不负责什么
-  - line 38: 补充：输入
+  - line 26: 执行清单
+  - line 32: 可复制提示词
+  - line 154: 验收记录
+- `08_实施规格/09_CODEX_SLICE_PROMPTS/PROMPT-SLICE-MD-001.md` (DESIGN-DOC-0213): PROMPT-SLICE-MD-001 — SLICE-MD-001 backend preview
+  - line 5: 设计
+  - line 7: 1. 是什么
+  - line 11: 2. 为什么存在
+  - line 16: 3. 负责什么
+  - line 21: 4. 不负责什么
+  - line 26: 执行清单
+  - line 32: 可复制提示词
+  - line 155: 验收记录
+- `08_实施规格/09_CODEX_SLICE_PROMPTS/PROMPT-SLICE-ML-001.md` (DESIGN-DOC-0214): PROMPT-SLICE-ML-001 — SLICE-ML-001 dataset freeze
+  - line 5: 设计
+  - line 7: 1. 是什么
+  - line 11: 2. 为什么存在
+  - line 16: 3. 负责什么
+  - line 21: 4. 不负责什么
+  - line 26: 执行清单
+  - line 32: 可复制提示词
+  - line 152: 验收记录
+- `08_实施规格/09_CODEX_SLICE_PROMPTS/PROMPT-SLICE-VASP-001.md` (DESIGN-DOC-0216): PROMPT-SLICE-VASP-001 — SLICE-VASP-001 task family intake
+  - line 5: 设计
+  - line 7: 1. 是什么
+  - line 11: 2. 为什么存在
+  - line 16: 3. 负责什么
+  - line 21: 4. 不负责什么
+  - line 26: 执行清单
+  - line 32: 可复制提示词
+  - line 153: 验收记录
+- `08_实施规格/09_CODEX_SLICE_PROMPTS/PROMPT-SLICE-VASP-002.md` (DESIGN-DOC-0217): PROMPT-SLICE-VASP-002 — SLICE-VASP-002 input preview compile
+  - line 5: 设计
+  - line 7: 1. 是什么
+  - line 11: 2. 为什么存在
+  - line 16: 3. 负责什么
+  - line 21: 4. 不负责什么
+  - line 26: 执行清单
+  - line 32: 可复制提示词
+  - line 153: 验收记录
 
 ## Validation
 
-- `python tools/agent_task_queue.py build --write`
-- `python tools/verify_repo_contracts.py`
+- `uv run pytest packages/chem_compute_ml/tests/test_dataset_freeze.py -q`
+- `uv run pytest packages/chem_compute_vasp/tests/test_task_family_intake.py -q`
+- `uv run pytest packages/chem_compute_gaussian/tests/test_route_preview.py -q`
+- `uv run pytest packages/chem_compute_md/tests/test_backend_preview.py -q`
+- `uv run pytest packages/chem_compute_vasp/tests/test_input_preview_compile.py -q`
+- `uv run pytest packages/chem_compute_campaign/tests/test_mission_service.py -q`
+- `uv run pytest packages/chem_compute_lit/tests/test_source_route.py -q`
+- `uv run pytest packages/chem_compute_core/tests/test_authorization_ticket.py -q`

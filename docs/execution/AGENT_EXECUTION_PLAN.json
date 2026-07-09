@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-07-09T16:21:57+00:00",
+  "generated_at": "2026-07-09T16:34:19+00:00",
   "plan_kind": "manual_dependency_ordered_execution_plan",
   "design_document_task_count": 224,
   "design_section_task_count": 4398,
@@ -6692,12 +6692,12 @@
       "batch_id": "PLAN-B007",
       "title": "Domain preview intake for VASP, Gaussian, MD, and ML",
       "phase": "P7_domain_preview",
-      "status": "available",
-      "claim_status": "available",
+      "status": "completed",
+      "claim_status": "completed",
       "claimed_by": "",
-      "claimed_at": "",
+      "claimed_at": "2026-07-09T16:28:25+00:00",
       "completed_by": "",
-      "completed_at": "",
+      "completed_at": "2026-07-09T16:34:20+00:00",
       "depends_on": [
         "PLAN-B004",
         "PLAN-B005",
@@ -13171,8 +13171,8 @@
       "batch_id": "PLAN-B012",
       "title": "Interfaces, reports, projections, CLI, Web/API, and result wording",
       "phase": "P13_interfaces_reports",
-      "status": "blocked_by_PLAN-B005",
-      "claim_status": "blocked",
+      "status": "available",
+      "claim_status": "available",
       "claimed_by": "",
       "claimed_at": "",
       "completed_by": "",
@@ -16739,14 +16739,13 @@
     }
   ],
   "available_batch_ids": [
-    "PLAN-B007"
+    "PLAN-B012"
   ],
   "blocked_batch_ids": [
     "PLAN-B008",
     "PLAN-B009",
     "PLAN-B010",
     "PLAN-B011",
-    "PLAN-B012",
     "PLAN-B013",
     "PLAN-B015",
     "PLAN-B016"
@@ -16763,7 +16762,8 @@
     "PLAN-B003",
     "PLAN-B004",
     "PLAN-B005",
-    "PLAN-B006"
+    "PLAN-B006",
+    "PLAN-B007"
   ],
   "coverage": {
     "assigned_document_task_count": 224,

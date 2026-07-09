@@ -2,7 +2,7 @@
 
 This generated file decomposes the target design document tree into an agent-facing implementation backlog. It is generated from `DOC_INDEX.yaml`, the design-tree filesystem, and the precision implementation queue.
 
-- Generated: `2026-07-09T16:21:57+00:00`
+- Generated: `2026-07-09T16:34:19+00:00`
 - Design root: `D:\SYSTEM\Desktop\ChemCompute_终态设计文档树`
 - DOC_INDEX: `D:\SYSTEM\Desktop\ChemCompute_终态设计文档树\DOC_INDEX.yaml`
 - Precision implementation tasks: `18`
