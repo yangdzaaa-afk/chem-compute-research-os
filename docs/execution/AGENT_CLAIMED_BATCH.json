@@ -1,23 +1,20 @@
 {
-  "batch_id": "PLAN-B015",
-  "title": "Fixtures, examples, payload libraries, and acceptance packs",
-  "phase": "P15_fixtures_examples",
+  "batch_id": "PLAN-B016",
+  "title": "Audit artifacts, raw inventories, indexed-missing reconciliation, and maintenance",
+  "phase": "P16_maintenance_reconciliation",
   "status": "completed",
   "claim_status": "completed",
   "claimed_by": "",
-  "claimed_at": "2026-07-09T19:34:06+00:00",
+  "claimed_at": "2026-07-09T19:46:43+00:00",
   "completed_by": "",
-  "completed_at": "2026-07-09T19:42:57+00:00",
+  "completed_at": "2026-07-09T19:55:38+00:00",
   "depends_on": [
-    "PLAN-B008",
-    "PLAN-B009",
-    "PLAN-B010",
-    "PLAN-B011",
-    "PLAN-B012"
+    "PLAN-B001",
+    "PLAN-B014"
   ],
   "parallel_with": [],
   "owner": "cross_package",
-  "goal": "Materialize example payloads and fixture packs after their owner contracts exist.",
+  "goal": "Reconcile raw audits and stale index entries after implementation paths are stable.",
   "source_precision_tasks": [
     "TASK-001-core-001",
     "TASK-002-core-002",
@@ -33,1118 +30,580 @@
     "TASK-012-vasp-002"
   ],
   "source_document_tasks": [
-    "DESIGN-DOC-0161",
-    "DESIGN-DOC-0162",
-    "DESIGN-DOC-0163",
-    "DESIGN-DOC-0164",
-    "DESIGN-DOC-0166",
-    "DESIGN-DOC-0167",
-    "DESIGN-DOC-0170",
-    "DESIGN-DOC-0171",
-    "DESIGN-DOC-0172",
-    "DESIGN-DOC-0173",
-    "DESIGN-DOC-0175",
-    "DESIGN-DOC-0176",
-    "DESIGN-DOC-0182",
-    "DESIGN-DOC-0204"
+    "DESIGN-DOC-0121",
+    "DESIGN-DOC-0122",
+    "DESIGN-DOC-0123",
+    "DESIGN-DOC-0124",
+    "DESIGN-DOC-0125",
+    "DESIGN-DOC-0126",
+    "DESIGN-DOC-0127",
+    "DESIGN-DOC-0128",
+    "DESIGN-DOC-0129",
+    "DESIGN-DOC-0130",
+    "DESIGN-DOC-0131",
+    "DESIGN-DOC-0132",
+    "DESIGN-DOC-0133",
+    "DESIGN-DOC-0134",
+    "DESIGN-DOC-0135",
+    "DESIGN-DOC-0136",
+    "DESIGN-DOC-0137",
+    "DESIGN-DOC-0138",
+    "DESIGN-DOC-0139",
+    "DESIGN-DOC-0140",
+    "DESIGN-DOC-0141",
+    "DESIGN-DOC-0142",
+    "DESIGN-DOC-0143",
+    "DESIGN-DOC-0144",
+    "DESIGN-DOC-0145",
+    "DESIGN-DOC-0146",
+    "DESIGN-DOC-0147",
+    "DESIGN-DOC-0148",
+    "DESIGN-DOC-0149",
+    "DESIGN-DOC-0150",
+    "DESIGN-DOC-0185",
+    "DESIGN-DOC-0218",
+    "DESIGN-DOC-0219",
+    "DESIGN-DOC-0221"
   ],
   "source_section_tasks": [
-    "DESIGN-SEC-03272",
-    "DESIGN-SEC-03273",
-    "DESIGN-SEC-03274",
-    "DESIGN-SEC-03275",
-    "DESIGN-SEC-03276",
-    "DESIGN-SEC-03277",
-    "DESIGN-SEC-03278",
-    "DESIGN-SEC-03279",
-    "DESIGN-SEC-03280",
-    "DESIGN-SEC-03281",
-    "DESIGN-SEC-03282",
-    "DESIGN-SEC-03283",
-    "DESIGN-SEC-03284",
-    "DESIGN-SEC-03285",
-    "DESIGN-SEC-03286",
-    "DESIGN-SEC-03287",
-    "DESIGN-SEC-03288",
-    "DESIGN-SEC-03289",
-    "DESIGN-SEC-03290",
-    "DESIGN-SEC-03291",
-    "DESIGN-SEC-03292",
-    "DESIGN-SEC-03293",
-    "DESIGN-SEC-03294",
-    "DESIGN-SEC-03295",
-    "DESIGN-SEC-03296",
-    "DESIGN-SEC-03297",
-    "DESIGN-SEC-03298",
-    "DESIGN-SEC-03299",
-    "DESIGN-SEC-03300",
-    "DESIGN-SEC-03301",
-    "DESIGN-SEC-03302",
-    "DESIGN-SEC-03303",
-    "DESIGN-SEC-03304",
-    "DESIGN-SEC-03305",
-    "DESIGN-SEC-03306",
-    "DESIGN-SEC-03307",
-    "DESIGN-SEC-03308",
-    "DESIGN-SEC-03309",
-    "DESIGN-SEC-03310",
-    "DESIGN-SEC-03311",
-    "DESIGN-SEC-03312",
-    "DESIGN-SEC-03313",
-    "DESIGN-SEC-03314",
-    "DESIGN-SEC-03315",
-    "DESIGN-SEC-03316",
-    "DESIGN-SEC-03317",
-    "DESIGN-SEC-03318",
-    "DESIGN-SEC-03319",
-    "DESIGN-SEC-03320",
-    "DESIGN-SEC-03321",
-    "DESIGN-SEC-03322",
-    "DESIGN-SEC-03323",
-    "DESIGN-SEC-03324",
-    "DESIGN-SEC-03325",
-    "DESIGN-SEC-03326",
-    "DESIGN-SEC-03327",
-    "DESIGN-SEC-03328",
-    "DESIGN-SEC-03329",
-    "DESIGN-SEC-03330",
-    "DESIGN-SEC-03331",
-    "DESIGN-SEC-03332",
-    "DESIGN-SEC-03333",
-    "DESIGN-SEC-03334",
-    "DESIGN-SEC-03335",
-    "DESIGN-SEC-03336",
-    "DESIGN-SEC-03337",
-    "DESIGN-SEC-03338",
-    "DESIGN-SEC-03339",
-    "DESIGN-SEC-03340",
-    "DESIGN-SEC-03341",
-    "DESIGN-SEC-03342",
-    "DESIGN-SEC-03343",
-    "DESIGN-SEC-03344",
-    "DESIGN-SEC-03345",
-    "DESIGN-SEC-03346",
-    "DESIGN-SEC-03347",
-    "DESIGN-SEC-03348",
-    "DESIGN-SEC-03349",
-    "DESIGN-SEC-03350",
-    "DESIGN-SEC-03351",
-    "DESIGN-SEC-03352",
-    "DESIGN-SEC-03353",
-    "DESIGN-SEC-03354",
-    "DESIGN-SEC-03355",
-    "DESIGN-SEC-03356",
-    "DESIGN-SEC-03357",
-    "DESIGN-SEC-03358",
-    "DESIGN-SEC-03359",
-    "DESIGN-SEC-03360",
-    "DESIGN-SEC-03361",
-    "DESIGN-SEC-03362",
-    "DESIGN-SEC-03363",
-    "DESIGN-SEC-03364",
-    "DESIGN-SEC-03365",
-    "DESIGN-SEC-03366",
-    "DESIGN-SEC-03367",
-    "DESIGN-SEC-03368",
-    "DESIGN-SEC-03369",
-    "DESIGN-SEC-03370",
-    "DESIGN-SEC-03371",
-    "DESIGN-SEC-03372",
-    "DESIGN-SEC-03373",
-    "DESIGN-SEC-03374",
-    "DESIGN-SEC-03400",
-    "DESIGN-SEC-03401",
-    "DESIGN-SEC-03402",
-    "DESIGN-SEC-03403",
-    "DESIGN-SEC-03404",
-    "DESIGN-SEC-03405",
-    "DESIGN-SEC-03406",
-    "DESIGN-SEC-03407",
-    "DESIGN-SEC-03408",
-    "DESIGN-SEC-03409",
-    "DESIGN-SEC-03410",
-    "DESIGN-SEC-03411",
-    "DESIGN-SEC-03412",
-    "DESIGN-SEC-03413",
-    "DESIGN-SEC-03414",
-    "DESIGN-SEC-03415",
-    "DESIGN-SEC-03416",
-    "DESIGN-SEC-03417",
-    "DESIGN-SEC-03418",
-    "DESIGN-SEC-03419",
-    "DESIGN-SEC-03420",
-    "DESIGN-SEC-03421",
-    "DESIGN-SEC-03422",
-    "DESIGN-SEC-03423",
-    "DESIGN-SEC-03424",
-    "DESIGN-SEC-03425",
-    "DESIGN-SEC-03426",
-    "DESIGN-SEC-03427",
-    "DESIGN-SEC-03428",
-    "DESIGN-SEC-03429",
-    "DESIGN-SEC-03430",
-    "DESIGN-SEC-03431",
-    "DESIGN-SEC-03432",
-    "DESIGN-SEC-03433",
-    "DESIGN-SEC-03434",
-    "DESIGN-SEC-03435",
-    "DESIGN-SEC-03436",
-    "DESIGN-SEC-03437",
-    "DESIGN-SEC-03438",
-    "DESIGN-SEC-03439",
-    "DESIGN-SEC-03440",
-    "DESIGN-SEC-03441",
-    "DESIGN-SEC-03442",
-    "DESIGN-SEC-03443",
-    "DESIGN-SEC-03444",
-    "DESIGN-SEC-03445",
-    "DESIGN-SEC-03446",
-    "DESIGN-SEC-03447",
-    "DESIGN-SEC-03448",
-    "DESIGN-SEC-03449",
-    "DESIGN-SEC-03450",
-    "DESIGN-SEC-03499",
-    "DESIGN-SEC-03500",
-    "DESIGN-SEC-03501",
-    "DESIGN-SEC-03502",
-    "DESIGN-SEC-03503",
-    "DESIGN-SEC-03504",
-    "DESIGN-SEC-03505",
-    "DESIGN-SEC-03506",
-    "DESIGN-SEC-03507",
-    "DESIGN-SEC-03508",
-    "DESIGN-SEC-03509",
-    "DESIGN-SEC-03510",
-    "DESIGN-SEC-03511",
-    "DESIGN-SEC-03512",
-    "DESIGN-SEC-03513",
-    "DESIGN-SEC-03514",
-    "DESIGN-SEC-03515",
-    "DESIGN-SEC-03516",
-    "DESIGN-SEC-03517",
-    "DESIGN-SEC-03518",
-    "DESIGN-SEC-03519",
-    "DESIGN-SEC-03520",
-    "DESIGN-SEC-03521",
-    "DESIGN-SEC-03522",
-    "DESIGN-SEC-03523",
-    "DESIGN-SEC-03524",
-    "DESIGN-SEC-03525",
-    "DESIGN-SEC-03526",
-    "DESIGN-SEC-03527",
-    "DESIGN-SEC-03528",
-    "DESIGN-SEC-03529",
-    "DESIGN-SEC-03530",
-    "DESIGN-SEC-03531",
-    "DESIGN-SEC-03532",
-    "DESIGN-SEC-03533",
-    "DESIGN-SEC-03534",
-    "DESIGN-SEC-03535",
-    "DESIGN-SEC-03536",
-    "DESIGN-SEC-03537",
-    "DESIGN-SEC-03538",
-    "DESIGN-SEC-03539",
-    "DESIGN-SEC-03540",
-    "DESIGN-SEC-03541",
-    "DESIGN-SEC-03542",
-    "DESIGN-SEC-03543",
-    "DESIGN-SEC-03544",
-    "DESIGN-SEC-03545",
-    "DESIGN-SEC-03546",
-    "DESIGN-SEC-03547",
-    "DESIGN-SEC-03548",
-    "DESIGN-SEC-03549",
-    "DESIGN-SEC-03550",
-    "DESIGN-SEC-03551",
-    "DESIGN-SEC-03552",
-    "DESIGN-SEC-03553",
-    "DESIGN-SEC-03554",
-    "DESIGN-SEC-03555",
-    "DESIGN-SEC-03556",
-    "DESIGN-SEC-03557",
-    "DESIGN-SEC-03558",
-    "DESIGN-SEC-03559",
-    "DESIGN-SEC-03560",
-    "DESIGN-SEC-03561",
-    "DESIGN-SEC-03562",
-    "DESIGN-SEC-03563",
-    "DESIGN-SEC-03564",
-    "DESIGN-SEC-03565",
-    "DESIGN-SEC-03566",
-    "DESIGN-SEC-03567",
-    "DESIGN-SEC-03568",
-    "DESIGN-SEC-03569",
-    "DESIGN-SEC-03570",
-    "DESIGN-SEC-03571",
-    "DESIGN-SEC-03572",
-    "DESIGN-SEC-03573",
-    "DESIGN-SEC-03574",
-    "DESIGN-SEC-03575",
-    "DESIGN-SEC-03576",
-    "DESIGN-SEC-03577",
-    "DESIGN-SEC-03578",
-    "DESIGN-SEC-03579",
-    "DESIGN-SEC-03580",
-    "DESIGN-SEC-03581",
-    "DESIGN-SEC-03582",
-    "DESIGN-SEC-03583",
-    "DESIGN-SEC-03584",
-    "DESIGN-SEC-03585",
-    "DESIGN-SEC-03586",
-    "DESIGN-SEC-03587",
-    "DESIGN-SEC-03588",
-    "DESIGN-SEC-03589",
-    "DESIGN-SEC-03590",
-    "DESIGN-SEC-03591",
-    "DESIGN-SEC-03592",
-    "DESIGN-SEC-03593",
-    "DESIGN-SEC-03594",
-    "DESIGN-SEC-03595",
-    "DESIGN-SEC-03596",
-    "DESIGN-SEC-03597",
-    "DESIGN-SEC-03598",
-    "DESIGN-SEC-03599",
-    "DESIGN-SEC-03624",
-    "DESIGN-SEC-03625",
-    "DESIGN-SEC-03626",
-    "DESIGN-SEC-03627",
-    "DESIGN-SEC-03628",
-    "DESIGN-SEC-03629",
-    "DESIGN-SEC-03630",
-    "DESIGN-SEC-03631",
-    "DESIGN-SEC-03632",
-    "DESIGN-SEC-03633",
-    "DESIGN-SEC-03634",
-    "DESIGN-SEC-03635",
-    "DESIGN-SEC-03636",
-    "DESIGN-SEC-03637",
-    "DESIGN-SEC-03638",
-    "DESIGN-SEC-03639",
-    "DESIGN-SEC-03640",
-    "DESIGN-SEC-03641",
-    "DESIGN-SEC-03642",
-    "DESIGN-SEC-03643",
-    "DESIGN-SEC-03644",
-    "DESIGN-SEC-03645",
-    "DESIGN-SEC-03646",
-    "DESIGN-SEC-03647",
-    "DESIGN-SEC-03648",
-    "DESIGN-SEC-03649",
-    "DESIGN-SEC-03650",
-    "DESIGN-SEC-03651",
-    "DESIGN-SEC-03652",
-    "DESIGN-SEC-03653",
-    "DESIGN-SEC-03654",
-    "DESIGN-SEC-03655",
-    "DESIGN-SEC-03656",
-    "DESIGN-SEC-03657",
-    "DESIGN-SEC-03658",
-    "DESIGN-SEC-03659",
-    "DESIGN-SEC-03660",
-    "DESIGN-SEC-03661",
-    "DESIGN-SEC-03662",
-    "DESIGN-SEC-03663",
-    "DESIGN-SEC-03664",
-    "DESIGN-SEC-03665",
-    "DESIGN-SEC-03666",
-    "DESIGN-SEC-03667",
-    "DESIGN-SEC-03668",
-    "DESIGN-SEC-03669",
-    "DESIGN-SEC-03670",
-    "DESIGN-SEC-03671",
-    "DESIGN-SEC-03672",
-    "DESIGN-SEC-03673",
-    "DESIGN-SEC-03813",
-    "DESIGN-SEC-03814",
-    "DESIGN-SEC-03815",
-    "DESIGN-SEC-03816",
-    "DESIGN-SEC-03817",
-    "DESIGN-SEC-03818",
-    "DESIGN-SEC-03819",
-    "DESIGN-SEC-03820",
-    "DESIGN-SEC-03821",
-    "DESIGN-SEC-03822",
-    "DESIGN-SEC-03823",
-    "DESIGN-SEC-03824",
-    "DESIGN-SEC-03825",
-    "DESIGN-SEC-03826",
-    "DESIGN-SEC-03827",
-    "DESIGN-SEC-03828",
-    "DESIGN-SEC-03829",
-    "DESIGN-SEC-03830",
-    "DESIGN-SEC-03831",
-    "DESIGN-SEC-03832",
-    "DESIGN-SEC-03833",
-    "DESIGN-SEC-03834",
-    "DESIGN-SEC-03835",
-    "DESIGN-SEC-03836",
-    "DESIGN-SEC-03837"
+    "DESIGN-SEC-03013",
+    "DESIGN-SEC-03014",
+    "DESIGN-SEC-03015",
+    "DESIGN-SEC-03016",
+    "DESIGN-SEC-03017",
+    "DESIGN-SEC-03018",
+    "DESIGN-SEC-03019",
+    "DESIGN-SEC-03020",
+    "DESIGN-SEC-03021",
+    "DESIGN-SEC-03022",
+    "DESIGN-SEC-03023",
+    "DESIGN-SEC-03024",
+    "DESIGN-SEC-03025",
+    "DESIGN-SEC-03026",
+    "DESIGN-SEC-03027",
+    "DESIGN-SEC-03028",
+    "DESIGN-SEC-03029",
+    "DESIGN-SEC-03030",
+    "DESIGN-SEC-03031",
+    "DESIGN-SEC-03032",
+    "DESIGN-SEC-03033",
+    "DESIGN-SEC-03034",
+    "DESIGN-SEC-04345",
+    "DESIGN-SEC-04346",
+    "DESIGN-SEC-04347",
+    "DESIGN-SEC-04348",
+    "DESIGN-SEC-04349",
+    "DESIGN-SEC-04350",
+    "DESIGN-SEC-04363",
+    "DESIGN-SEC-04364",
+    "DESIGN-SEC-04365",
+    "DESIGN-SEC-04366",
+    "DESIGN-SEC-04367",
+    "DESIGN-SEC-04368",
+    "DESIGN-SEC-04369",
+    "DESIGN-SEC-04370",
+    "DESIGN-SEC-04371",
+    "DESIGN-SEC-04372"
   ],
   "source_paths": [
-    "07_附录/19_示例payload库索引.md",
-    "07_附录/20_ExecutionPackage_CollectionPackage示例.md",
-    "07_附录/21_EvidencePackage_ReportPackage示例.md",
-    "07_附录/22_HandoffPackage_ReviewPackage_NegativeResultPackage示例.md",
-    "07_附录/24_状态事件示例库.md",
-    "07_附录/25_审批拒绝_降级_回主线样例库.md",
-    "07_附录/28_ApprovalDecision_AuthorizationTicket示例.md",
-    "07_附录/29_SourceRoutePackage_KnowledgeBindingPackage示例.md",
-    "07_附录/30_ConversionReceipt_ReferenceState_ConsistencyCheck示例.md",
-    "07_附录/31_ReviewDecision_ReleaseDecision示例.md",
-    "07_附录/33_RepairAdmission_Reentry_CapabilityRestore示例.md",
-    "07_附录/34_常见错误实现模式与纠偏样例.md",
-    "07_附录/40_合法引用关系示例.md",
-    "08_实施规格/07_ACCEPTANCE_TEST_MATRIX.yaml"
+    "07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/MCP_DEPENDENCY_DELTA_2026-06-23.json",
+    "07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/MCP_DEPENDENCY_DELTA_2026-06-23.md",
+    "07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/MCP_DEPENDENCY_DELTA_2026-06-27.json",
+    "07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/MCP_DEPENDENCY_DELTA_2026-06-27.md",
+    "07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/TOOL_AUDIT.md",
+    "07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/chem-tools-bin.json",
+    "07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/chem-tools-inventory.json",
+    "07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/cluster-yzw-audit.txt",
+    "07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/codex-config-files.json",
+    "07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/codex-plugin-cache.json",
+    "07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/codex-roots.json",
+    "07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/codex-skills.json",
+    "07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/language-runtime-versions.json",
+    "07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/python-envs-summary.json",
+    "07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/python-envs-summary.txt",
+    "07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/python-freeze-main-python.txt",
+    "07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/python-packages-main-python.json",
+    "07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/windows-app-paths.json",
+    "07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/windows-application-entrypoints-focused.json",
+    "07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/windows-application-entrypoints-summary.json",
+    "07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/windows-application-entrypoints.json",
+    "07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/windows-commands.json",
+    "07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/windows-commands.txt",
+    "07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/windows-directories.json",
+    "07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/windows-filesystem-app-candidates.json",
+    "07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/windows-filesystem-focused-apps.json",
+    "07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/windows-installed-apps.json",
+    "07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/windows-shortcuts-resolved.json",
+    "07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/wsl-audit.json",
+    "07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/wsl-audit.txt",
+    "08_实施规格/00_SPEC_INDEX.yaml",
+    "08_实施规格/09_ENHANCEMENT_RANKING.md",
+    "08_实施规格/IMPLEMENTATION_QUEUE.yaml",
+    "08_实施规格/VERSION_DRIFT_MAINTENANCE.md"
   ],
   "evidence_refs": [
     {
-      "document_task_id": "DESIGN-DOC-0161",
-      "source_path": "07_附录/19_示例payload库索引.md",
-      "source_state": "indexed_present",
-      "title": "示例 payload 库索引",
-      "section_task_count": 24,
-      "read_sections_first": [
-        {
-          "section_task_id": "DESIGN-SEC-03272",
-          "line": 3,
-          "level": 2,
-          "title": "设计"
-        },
-        {
-          "section_task_id": "DESIGN-SEC-03273",
-          "line": 5,
-          "level": 3,
-          "title": "1. 是什么"
-        },
-        {
-          "section_task_id": "DESIGN-SEC-03274",
-          "line": 9,
-          "level": 3,
-          "title": "2. 为什么存在"
-        },
-        {
-          "section_task_id": "DESIGN-SEC-03275",
-          "line": 13,
-          "level": 3,
-          "title": "3. 负责什么"
-        },
-        {
-          "section_task_id": "DESIGN-SEC-03276",
-          "line": 17,
-          "level": 3,
-          "title": "4. 不负责什么"
-        },
-        {
-          "section_task_id": "DESIGN-SEC-03277",
-          "line": 21,
-          "level": 3,
-          "title": "5. 输入"
-        },
-        {
-          "section_task_id": "DESIGN-SEC-03278",
-          "line": 25,
-          "level": 3,
-          "title": "6. 输出"
-        },
-        {
-          "section_task_id": "DESIGN-SEC-03279",
-          "line": 29,
-          "level": 3,
-          "title": "7. authoritative state / refs"
-        }
-      ]
-    },
-    {
-      "document_task_id": "DESIGN-DOC-0162",
-      "source_path": "07_附录/20_ExecutionPackage_CollectionPackage示例.md",
-      "source_state": "indexed_present",
-      "title": "ExecutionPackage 与 CollectionPackage 示例",
-      "section_task_count": 26,
-      "read_sections_first": [
-        {
-          "section_task_id": "DESIGN-SEC-03296",
-          "line": 3,
-          "level": 2,
-          "title": "设计"
-        },
-        {
-          "section_task_id": "DESIGN-SEC-03297",
-          "line": 5,
-          "level": 3,
-          "title": "1. 是什么"
-        },
-        {
-          "section_task_id": "DESIGN-SEC-03298",
-          "line": 9,
-          "level": 3,
-          "title": "2. 为什么存在"
-        },
-        {
-          "section_task_id": "DESIGN-SEC-03299",
-          "line": 13,
-          "level": 3,
-          "title": "3. ExecutionPackage 示例"
-        },
-        {
-          "section_task_id": "DESIGN-SEC-03300",
-          "line": 41,
-          "level": 3,
-          "title": "4. CollectionPackage 示例"
-        },
-        {
-          "section_task_id": "DESIGN-SEC-03301",
-          "line": 64,
-          "level": 3,
-          "title": "5. 负责什么"
-        },
-        {
-          "section_task_id": "DESIGN-SEC-03302",
-          "line": 68,
-          "level": 3,
-          "title": "6. 不负责什么"
-        },
-        {
-          "section_task_id": "DESIGN-SEC-03303",
-          "line": 72,
-          "level": 3,
-          "title": "7. 输入"
-        }
-      ]
-    },
-    {
-      "document_task_id": "DESIGN-DOC-0163",
-      "source_path": "07_附录/21_EvidencePackage_ReportPackage示例.md",
-      "source_state": "indexed_present",
-      "title": "EvidencePackage 与 ReportPackage 示例",
-      "section_task_count": 26,
-      "read_sections_first": [
-        {
-          "section_task_id": "DESIGN-SEC-03322",
-          "line": 3,
-          "level": 2,
-          "title": "设计"
-        },
-        {
-          "section_task_id": "DESIGN-SEC-03323",
-          "line": 5,
-          "level": 3,
-          "title": "1. EvidencePackage 示例"
-        },
-        {
-          "section_task_id": "DESIGN-SEC-03324",
-          "line": 27,
-          "level": 3,
-          "title": "2. ReportPackage 示例"
-        },
-        {
-          "section_task_id": "DESIGN-SEC-03325",
-          "line": 47,
-          "level": 3,
-          "title": "3. 负责什么"
-        },
-        {
-          "section_task_id": "DESIGN-SEC-03326",
-          "line": 51,
-          "level": 3,
-          "title": "4. 不负责什么"
-        },
-        {
-          "section_task_id": "DESIGN-SEC-03327",
-          "line": 55,
-          "level": 3,
-          "title": "5. 输入"
-        },
-        {
-          "section_task_id": "DESIGN-SEC-03328",
-          "line": 59,
-          "level": 3,
-          "title": "6. 输出"
-        },
-        {
-          "section_task_id": "DESIGN-SEC-03329",
-          "line": 63,
-          "level": 3,
-          "title": "7. authoritative refs"
-        }
-      ]
-    },
-    {
-      "document_task_id": "DESIGN-DOC-0164",
-      "source_path": "07_附录/22_HandoffPackage_ReviewPackage_NegativeResultPackage示例.md",
-      "source_state": "indexed_present",
-      "title": "HandoffPackage、ReviewPackage、NegativeResultPackage 示例",
-      "section_task_count": 27,
-      "read_sections_first": [
-        {
-          "section_task_id": "DESIGN-SEC-03348",
-          "line": 3,
-          "level": 2,
-          "title": "设计"
-        },
-        {
-          "section_task_id": "DESIGN-SEC-03349",
-          "line": 5,
-          "level": 3,
-          "title": "1. HandoffPackage 示例"
-        },
-        {
-          "section_task_id": "DESIGN-SEC-03350",
-          "line": 24,
-          "level": 3,
-          "title": "2. ReviewPackage 示例"
-        },
-        {
-          "section_task_id": "DESIGN-SEC-03351",
-          "line": 43,
-          "level": 3,
-          "title": "3. NegativeResultPackage 示例"
-        },
-        {
-          "section_task_id": "DESIGN-SEC-03352",
-          "line": 62,
-          "level": 3,
-          "title": "4. 负责什么"
-        },
-        {
-          "section_task_id": "DESIGN-SEC-03353",
-          "line": 66,
-          "level": 3,
-          "title": "5. 不负责什么"
-        },
-        {
-          "section_task_id": "DESIGN-SEC-03354",
-          "line": 70,
-          "level": 3,
-          "title": "6. 输入"
-        },
-        {
-          "section_task_id": "DESIGN-SEC-03355",
-          "line": 74,
-          "level": 3,
-          "title": "7. 输出"
-        }
-      ]
-    },
-    {
-      "document_task_id": "DESIGN-DOC-0166",
-      "source_path": "07_附录/24_状态事件示例库.md",
-      "source_state": "indexed_present",
-      "title": "状态事件示例库",
-      "section_task_count": 26,
-      "read_sections_first": [
-        {
-          "section_task_id": "DESIGN-SEC-03400",
-          "line": 3,
-          "level": 2,
-          "title": "设计"
-        },
-        {
-          "section_task_id": "DESIGN-SEC-03401",
-          "line": 5,
-          "level": 3,
-          "title": "1. 是什么"
-        },
-        {
-          "section_task_id": "DESIGN-SEC-03402",
-          "line": 9,
-          "level": 3,
-          "title": "2. `mission.planned` 示例"
-        },
-        {
-          "section_task_id": "DESIGN-SEC-03403",
-          "line": 23,
-          "level": 3,
-          "title": "3. `node.submitted` 示例"
-        },
-        {
-          "section_task_id": "DESIGN-SEC-03404",
-          "line": 38,
-          "level": 3,
-          "title": "4. `repair.reentry_approved` 示例"
-        },
-        {
-          "section_task_id": "DESIGN-SEC-03405",
-          "line": 53,
-          "level": 3,
-          "title": "5. 负责什么"
-        },
-        {
-          "section_task_id": "DESIGN-SEC-03406",
-          "line": 57,
-          "level": 3,
-          "title": "6. 不负责什么"
-        },
-        {
-          "section_task_id": "DESIGN-SEC-03407",
-          "line": 61,
-          "level": 3,
-          "title": "7. 输入"
-        }
-      ]
-    },
-    {
-      "document_task_id": "DESIGN-DOC-0167",
-      "source_path": "07_附录/25_审批拒绝_降级_回主线样例库.md",
-      "source_state": "indexed_present",
-      "title": "审批拒绝、降级、回主线样例库",
-      "section_task_count": 25,
-      "read_sections_first": [
-        {
-          "section_task_id": "DESIGN-SEC-03426",
-          "line": 3,
-          "level": 2,
-          "title": "设计"
-        },
-        {
-          "section_task_id": "DESIGN-SEC-03427",
-          "line": 5,
-          "level": 3,
-          "title": "1. `approval denied -> degrade to preview` 示例"
-        },
-        {
-          "section_task_id": "DESIGN-SEC-03428",
-          "line": 18,
-          "level": 3,
-          "title": "2. `repair reentry approved` 示例"
-        },
-        {
-          "section_task_id": "DESIGN-SEC-03429",
-          "line": 28,
-          "level": 3,
-          "title": "3. 负责什么"
-        },
-        {
-          "section_task_id": "DESIGN-SEC-03430",
-          "line": 32,
-          "level": 3,
-          "title": "4. 不负责什么"
-        },
-        {
-          "section_task_id": "DESIGN-SEC-03431",
-          "line": 36,
-          "level": 3,
-          "title": "5. 输入"
-        },
-        {
-          "section_task_id": "DESIGN-SEC-03432",
-          "line": 40,
-          "level": 3,
-          "title": "6. 输出"
-        },
-        {
-          "section_task_id": "DESIGN-SEC-03433",
-          "line": 44,
-          "level": 3,
-          "title": "7. authoritative state / refs"
-        }
-      ]
-    },
-    {
-      "document_task_id": "DESIGN-DOC-0170",
-      "source_path": "07_附录/28_ApprovalDecision_AuthorizationTicket示例.md",
-      "source_state": "indexed_present",
-      "title": "ApprovalDecision 与 AuthorizationTicket 示例",
-      "section_task_count": 25,
-      "read_sections_first": [
-        {
-          "section_task_id": "DESIGN-SEC-03499",
-          "line": 3,
-          "level": 2,
-          "title": "设计"
-        },
-        {
-          "section_task_id": "DESIGN-SEC-03500",
-          "line": 5,
-          "level": 3,
-          "title": "1. ApprovalDecision 示例"
-        },
-        {
-          "section_task_id": "DESIGN-SEC-03501",
-          "line": 22,
-          "level": 3,
-          "title": "2. AuthorizationTicket 示例"
-        },
-        {
-          "section_task_id": "DESIGN-SEC-03502",
-          "line": 46,
-          "level": 3,
-          "title": "3. 负责什么"
-        },
-        {
-          "section_task_id": "DESIGN-SEC-03503",
-          "line": 50,
-          "level": 3,
-          "title": "4. 不负责什么"
-        },
-        {
-          "section_task_id": "DESIGN-SEC-03504",
-          "line": 54,
-          "level": 3,
-          "title": "5. 输入"
-        },
-        {
-          "section_task_id": "DESIGN-SEC-03505",
-          "line": 58,
-          "level": 3,
-          "title": "6. 输出"
-        },
-        {
-          "section_task_id": "DESIGN-SEC-03506",
-          "line": 62,
-          "level": 3,
-          "title": "7. authoritative state / refs"
-        }
-      ]
-    },
-    {
-      "document_task_id": "DESIGN-DOC-0171",
-      "source_path": "07_附录/29_SourceRoutePackage_KnowledgeBindingPackage示例.md",
-      "source_state": "indexed_present",
-      "title": "SourceRoutePackage 与 KnowledgeBindingPackage 示例",
-      "section_task_count": 25,
-      "read_sections_first": [
-        {
-          "section_task_id": "DESIGN-SEC-03524",
-          "line": 3,
-          "level": 2,
-          "title": "设计"
-        },
-        {
-          "section_task_id": "DESIGN-SEC-03525",
-          "line": 5,
-          "level": 3,
-          "title": "1. SourceRoutePackage 示例"
-        },
-        {
-          "section_task_id": "DESIGN-SEC-03526",
-          "line": 19,
-          "level": 3,
-          "title": "2. KnowledgeBindingPackage 示例"
-        },
-        {
-          "section_task_id": "DESIGN-SEC-03527",
-          "line": 36,
-          "level": 3,
-          "title": "3. 负责什么"
-        },
-        {
-          "section_task_id": "DESIGN-SEC-03528",
-          "line": 40,
-          "level": 3,
-          "title": "4. 不负责什么"
-        },
-        {
-          "section_task_id": "DESIGN-SEC-03529",
-          "line": 44,
-          "level": 3,
-          "title": "5. 输入"
-        },
-        {
-          "section_task_id": "DESIGN-SEC-03530",
-          "line": 48,
-          "level": 3,
-          "title": "6. 输出"
-        },
-        {
-          "section_task_id": "DESIGN-SEC-03531",
-          "line": 52,
-          "level": 3,
-          "title": "7. authoritative state / refs"
-        }
-      ]
-    },
-    {
-      "document_task_id": "DESIGN-DOC-0172",
-      "source_path": "07_附录/30_ConversionReceipt_ReferenceState_ConsistencyCheck示例.md",
-      "source_state": "indexed_present",
-      "title": "ConversionReceipt、ReferenceState、ConsistencyCheck 示例",
-      "section_task_count": 26,
-      "read_sections_first": [
-        {
-          "section_task_id": "DESIGN-SEC-03549",
-          "line": 3,
-          "level": 2,
-          "title": "设计"
-        },
-        {
-          "section_task_id": "DESIGN-SEC-03550",
-          "line": 5,
-          "level": 3,
-          "title": "1. ConversionReceipt 示例"
-        },
-        {
-          "section_task_id": "DESIGN-SEC-03551",
-          "line": 18,
-          "level": 3,
-          "title": "2. ReferenceState 示例"
-        },
-        {
-          "section_task_id": "DESIGN-SEC-03552",
-          "line": 34,
-          "level": 3,
-          "title": "3. ConsistencyCheck 示例"
-        },
-        {
-          "section_task_id": "DESIGN-SEC-03553",
-          "line": 48,
-          "level": 3,
-          "title": "4. 负责什么"
-        },
-        {
-          "section_task_id": "DESIGN-SEC-03554",
-          "line": 52,
-          "level": 3,
-          "title": "5. 不负责什么"
-        },
-        {
-          "section_task_id": "DESIGN-SEC-03555",
-          "line": 56,
-          "level": 3,
-          "title": "6. 输入"
-        },
-        {
-          "section_task_id": "DESIGN-SEC-03556",
-          "line": 60,
-          "level": 3,
-          "title": "7. 输出"
-        }
-      ]
-    },
-    {
-      "document_task_id": "DESIGN-DOC-0173",
-      "source_path": "07_附录/31_ReviewDecision_ReleaseDecision示例.md",
-      "source_state": "indexed_present",
-      "title": "ReviewDecision 与 ReleaseDecision 示例",
-      "section_task_count": 25,
-      "read_sections_first": [
-        {
-          "section_task_id": "DESIGN-SEC-03575",
-          "line": 3,
-          "level": 2,
-          "title": "设计"
-        },
-        {
-          "section_task_id": "DESIGN-SEC-03576",
-          "line": 5,
-          "level": 3,
-          "title": "1. ReviewDecision 示例"
-        },
-        {
-          "section_task_id": "DESIGN-SEC-03577",
-          "line": 18,
-          "level": 3,
-          "title": "2. ReleaseDecision 示例"
-        },
-        {
-          "section_task_id": "DESIGN-SEC-03578",
-          "line": 31,
-          "level": 3,
-          "title": "3. 负责什么"
-        },
-        {
-          "section_task_id": "DESIGN-SEC-03579",
-          "line": 35,
-          "level": 3,
-          "title": "4. 不负责什么"
-        },
-        {
-          "section_task_id": "DESIGN-SEC-03580",
-          "line": 39,
-          "level": 3,
-          "title": "5. 输入"
-        },
-        {
-          "section_task_id": "DESIGN-SEC-03581",
-          "line": 43,
-          "level": 3,
-          "title": "6. 输出"
-        },
-        {
-          "section_task_id": "DESIGN-SEC-03582",
-          "line": 47,
-          "level": 3,
-          "title": "7. authoritative state / refs"
-        }
-      ]
-    },
-    {
-      "document_task_id": "DESIGN-DOC-0175",
-      "source_path": "07_附录/33_RepairAdmission_Reentry_CapabilityRestore示例.md",
-      "source_state": "indexed_present",
-      "title": "RepairAdmission、Reentry、CapabilityRestore 示例",
-      "section_task_count": 26,
-      "read_sections_first": [
-        {
-          "section_task_id": "DESIGN-SEC-03624",
-          "line": 3,
-          "level": 2,
-          "title": "设计"
-        },
-        {
-          "section_task_id": "DESIGN-SEC-03625",
-          "line": 5,
-          "level": 3,
-          "title": "1. RepairAdmissionRecord 示例"
-        },
-        {
-          "section_task_id": "DESIGN-SEC-03626",
-          "line": 25,
-          "level": 3,
-          "title": "2. CapabilityRestoreDecision 示例"
-        },
-        {
-          "section_task_id": "DESIGN-SEC-03627",
-          "line": 40,
-          "level": 3,
-          "title": "3. ReentryDecision 示例"
-        },
-        {
-          "section_task_id": "DESIGN-SEC-03628",
-          "line": 52,
-          "level": 3,
-          "title": "4. 负责什么"
-        },
-        {
-          "section_task_id": "DESIGN-SEC-03629",
-          "line": 56,
-          "level": 3,
-          "title": "5. 不负责什么"
-        },
-        {
-          "section_task_id": "DESIGN-SEC-03630",
-          "line": 60,
-          "level": 3,
-          "title": "6. 输入"
-        },
-        {
-          "section_task_id": "DESIGN-SEC-03631",
-          "line": 64,
-          "level": 3,
-          "title": "7. 输出"
-        }
-      ]
-    },
-    {
-      "document_task_id": "DESIGN-DOC-0176",
-      "source_path": "07_附录/34_常见错误实现模式与纠偏样例.md",
-      "source_state": "indexed_present",
-      "title": "常见错误实现模式与纠偏样例",
-      "section_task_count": 24,
-      "read_sections_first": [
-        {
-          "section_task_id": "DESIGN-SEC-03650",
-          "line": 3,
-          "level": 2,
-          "title": "设计"
-        },
-        {
-          "section_task_id": "DESIGN-SEC-03651",
-          "line": 5,
-          "level": 3,
-          "title": "1. 是什么"
-        },
-        {
-          "section_task_id": "DESIGN-SEC-03652",
-          "line": 9,
-          "level": 3,
-          "title": "2. 为什么存在"
-        },
-        {
-          "section_task_id": "DESIGN-SEC-03653",
-          "line": 13,
-          "level": 3,
-          "title": "3. 反模式与纠偏"
-        },
-        {
-          "section_task_id": "DESIGN-SEC-03654",
-          "line": 24,
-          "level": 3,
-          "title": "4. 负责什么"
-        },
-        {
-          "section_task_id": "DESIGN-SEC-03655",
-          "line": 28,
-          "level": 3,
-          "title": "5. 不负责什么"
-        },
-        {
-          "section_task_id": "DESIGN-SEC-03656",
-          "line": 32,
-          "level": 3,
-          "title": "6. 输入"
-        },
-        {
-          "section_task_id": "DESIGN-SEC-03657",
-          "line": 36,
-          "level": 3,
-          "title": "7. 输出"
-        }
-      ]
-    },
-    {
-      "document_task_id": "DESIGN-DOC-0182",
-      "source_path": "07_附录/40_合法引用关系示例.md",
-      "source_state": "indexed_present",
-      "title": "合法引用关系示例",
-      "section_task_count": 25,
-      "read_sections_first": [
-        {
-          "section_task_id": "DESIGN-SEC-03813",
-          "line": 3,
-          "level": 2,
-          "title": "设计"
-        },
-        {
-          "section_task_id": "DESIGN-SEC-03814",
-          "line": 5,
-          "level": 3,
-          "title": "1. Mission -> Campaign -> TaskGraph 示例"
-        },
-        {
-          "section_task_id": "DESIGN-SEC-03815",
-          "line": 21,
-          "level": 3,
-          "title": "2. Evidence -> Claim 示例"
-        },
-        {
-          "section_task_id": "DESIGN-SEC-03816",
-          "line": 35,
-          "level": 3,
-          "title": "3. 负责什么"
-        },
-        {
-          "section_task_id": "DESIGN-SEC-03817",
-          "line": 39,
-          "level": 3,
-          "title": "4. 不负责什么"
-        },
-        {
-          "section_task_id": "DESIGN-SEC-03818",
-          "line": 43,
-          "level": 3,
-          "title": "5. 输入"
-        },
-        {
-          "section_task_id": "DESIGN-SEC-03819",
-          "line": 47,
-          "level": 3,
-          "title": "6. 输出"
-        },
-        {
-          "section_task_id": "DESIGN-SEC-03820",
-          "line": 51,
-          "level": 3,
-          "title": "7. authoritative state / refs"
-        }
-      ]
-    },
-    {
-      "document_task_id": "DESIGN-DOC-0204",
-      "source_path": "08_实施规格/07_ACCEPTANCE_TEST_MATRIX.yaml",
-      "source_state": "indexed_present",
-      "title": "07_ACCEPTANCE_TEST_MATRIX",
+      "document_task_id": "DESIGN-DOC-0121",
+      "source_path": "07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/MCP_DEPENDENCY_DELTA_2026-06-23.json",
+      "source_state": "indexed_missing",
+      "title": "DEPENDENCY DELTA 2026-06-23",
       "section_task_count": 0,
       "read_sections_first": []
+    },
+    {
+      "document_task_id": "DESIGN-DOC-0122",
+      "source_path": "07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/MCP_DEPENDENCY_DELTA_2026-06-23.md",
+      "source_state": "indexed_present",
+      "title": "DEPENDENCY DELTA 2026-06-23",
+      "section_task_count": 1,
+      "read_sections_first": [
+        {
+          "section_task_id": "DESIGN-SEC-03013",
+          "line": 5,
+          "level": 2,
+          "title": "lmdb 2.2.1"
+        }
+      ]
+    },
+    {
+      "document_task_id": "DESIGN-DOC-0123",
+      "source_path": "07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/MCP_DEPENDENCY_DELTA_2026-06-27.json",
+      "source_state": "indexed_missing",
+      "title": "DEPENDENCY DELTA 2026-06-27",
+      "section_task_count": 0,
+      "read_sections_first": []
+    },
+    {
+      "document_task_id": "DESIGN-DOC-0124",
+      "source_path": "07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/MCP_DEPENDENCY_DELTA_2026-06-27.md",
+      "source_state": "indexed_present",
+      "title": "DEPENDENCY DELTA 2026-06-27",
+      "section_task_count": 8,
+      "read_sections_first": [
+        {
+          "section_task_id": "DESIGN-SEC-03014",
+          "line": 5,
+          "level": 2,
+          "title": "pyprocar dedicated env"
+        },
+        {
+          "section_task_id": "DESIGN-SEC-03015",
+          "line": 13,
+          "level": 2,
+          "title": "main-python note"
+        },
+        {
+          "section_task_id": "DESIGN-SEC-03016",
+          "line": 21,
+          "level": 2,
+          "title": "MiKTeX"
+        },
+        {
+          "section_task_id": "DESIGN-SEC-03017",
+          "line": 27,
+          "level": 2,
+          "title": "main-python cclib"
+        },
+        {
+          "section_task_id": "DESIGN-SEC-03018",
+          "line": 35,
+          "level": 2,
+          "title": "main-python Open Babel Python binding"
+        },
+        {
+          "section_task_id": "DESIGN-SEC-03019",
+          "line": 44,
+          "level": 2,
+          "title": "yzw-cluster Gaussian utility smoke"
+        },
+        {
+          "section_task_id": "DESIGN-SEC-03020",
+          "line": 52,
+          "level": 2,
+          "title": "main-python Gaussian/QC light helpers"
+        },
+        {
+          "section_task_id": "DESIGN-SEC-03021",
+          "line": 60,
+          "level": 2,
+          "title": "optking dedicated QC env"
+        }
+      ]
+    },
+    {
+      "document_task_id": "DESIGN-DOC-0125",
+      "source_path": "07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/TOOL_AUDIT.md",
+      "source_state": "indexed_present",
+      "title": "tool audit raw: TOOL_AUDIT.md",
+      "section_task_count": 13,
+      "read_sections_first": [
+        {
+          "section_task_id": "DESIGN-SEC-03022",
+          "line": 8,
+          "level": 2,
+          "title": "How To Use This Document"
+        },
+        {
+          "section_task_id": "DESIGN-SEC-03023",
+          "line": 12,
+          "level": 2,
+          "title": "High-Level Summary"
+        },
+        {
+          "section_task_id": "DESIGN-SEC-03024",
+          "line": 25,
+          "level": 2,
+          "title": "Command Entry Points"
+        },
+        {
+          "section_task_id": "DESIGN-SEC-03025",
+          "line": 70,
+          "level": 2,
+          "title": "D Drive Chemistry Tools"
+        },
+        {
+          "section_task_id": "DESIGN-SEC-03026",
+          "line": 105,
+          "level": 2,
+          "title": "Python Environments"
+        },
+        {
+          "section_task_id": "DESIGN-SEC-03027",
+          "line": 132,
+          "level": 2,
+          "title": "Language Runtimes"
+        },
+        {
+          "section_task_id": "DESIGN-SEC-03028",
+          "line": 148,
+          "level": 2,
+          "title": "WSL Ubuntu"
+        },
+        {
+          "section_task_id": "DESIGN-SEC-03029",
+          "line": 171,
+          "level": 2,
+          "title": "Codex Skills, Plugins, MCP, Apps"
+        }
+      ]
+    },
+    {
+      "document_task_id": "DESIGN-DOC-0126",
+      "source_path": "07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/chem-tools-bin.json",
+      "source_state": "indexed_missing",
+      "title": "tool audit raw: chem-tools-bin.json",
+      "section_task_count": 0,
+      "read_sections_first": []
+    },
+    {
+      "document_task_id": "DESIGN-DOC-0127",
+      "source_path": "07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/chem-tools-inventory.json",
+      "source_state": "indexed_missing",
+      "title": "tool audit raw: chem-tools-inventory.json",
+      "section_task_count": 0,
+      "read_sections_first": []
+    },
+    {
+      "document_task_id": "DESIGN-DOC-0128",
+      "source_path": "07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/cluster-yzw-audit.txt",
+      "source_state": "indexed_missing",
+      "title": "tool audit raw: cluster-yzw-audit.txt",
+      "section_task_count": 0,
+      "read_sections_first": []
+    },
+    {
+      "document_task_id": "DESIGN-DOC-0129",
+      "source_path": "07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/codex-config-files.json",
+      "source_state": "indexed_missing",
+      "title": "tool audit raw: codex-config-files.json",
+      "section_task_count": 0,
+      "read_sections_first": []
+    },
+    {
+      "document_task_id": "DESIGN-DOC-0130",
+      "source_path": "07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/codex-plugin-cache.json",
+      "source_state": "indexed_missing",
+      "title": "tool audit raw: codex-plugin-cache.json",
+      "section_task_count": 0,
+      "read_sections_first": []
+    },
+    {
+      "document_task_id": "DESIGN-DOC-0131",
+      "source_path": "07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/codex-roots.json",
+      "source_state": "indexed_missing",
+      "title": "tool audit raw: codex-roots.json",
+      "section_task_count": 0,
+      "read_sections_first": []
+    },
+    {
+      "document_task_id": "DESIGN-DOC-0132",
+      "source_path": "07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/codex-skills.json",
+      "source_state": "indexed_missing",
+      "title": "tool audit raw: codex-skills.json",
+      "section_task_count": 0,
+      "read_sections_first": []
+    },
+    {
+      "document_task_id": "DESIGN-DOC-0133",
+      "source_path": "07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/language-runtime-versions.json",
+      "source_state": "indexed_missing",
+      "title": "tool audit raw: language-runtime-versions.json",
+      "section_task_count": 0,
+      "read_sections_first": []
+    },
+    {
+      "document_task_id": "DESIGN-DOC-0134",
+      "source_path": "07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/python-envs-summary.json",
+      "source_state": "indexed_missing",
+      "title": "tool audit raw: python-envs-summary.json",
+      "section_task_count": 0,
+      "read_sections_first": []
+    },
+    {
+      "document_task_id": "DESIGN-DOC-0135",
+      "source_path": "07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/python-envs-summary.txt",
+      "source_state": "indexed_missing",
+      "title": "tool audit raw: python-envs-summary.txt",
+      "section_task_count": 0,
+      "read_sections_first": []
+    },
+    {
+      "document_task_id": "DESIGN-DOC-0136",
+      "source_path": "07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/python-freeze-main-python.txt",
+      "source_state": "indexed_missing",
+      "title": "tool audit raw: python-freeze-main-python.txt",
+      "section_task_count": 0,
+      "read_sections_first": []
+    },
+    {
+      "document_task_id": "DESIGN-DOC-0137",
+      "source_path": "07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/python-packages-main-python.json",
+      "source_state": "indexed_missing",
+      "title": "tool audit raw: python-packages-main-python.json",
+      "section_task_count": 0,
+      "read_sections_first": []
+    },
+    {
+      "document_task_id": "DESIGN-DOC-0138",
+      "source_path": "07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/windows-app-paths.json",
+      "source_state": "indexed_missing",
+      "title": "tool audit raw: windows-app-paths.json",
+      "section_task_count": 0,
+      "read_sections_first": []
+    },
+    {
+      "document_task_id": "DESIGN-DOC-0139",
+      "source_path": "07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/windows-application-entrypoints-focused.json",
+      "source_state": "indexed_missing",
+      "title": "tool audit raw: windows-application-entrypoints-focused.json",
+      "section_task_count": 0,
+      "read_sections_first": []
+    },
+    {
+      "document_task_id": "DESIGN-DOC-0140",
+      "source_path": "07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/windows-application-entrypoints-summary.json",
+      "source_state": "indexed_missing",
+      "title": "tool audit raw: windows-application-entrypoints-summary.json",
+      "section_task_count": 0,
+      "read_sections_first": []
+    },
+    {
+      "document_task_id": "DESIGN-DOC-0141",
+      "source_path": "07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/windows-application-entrypoints.json",
+      "source_state": "indexed_missing",
+      "title": "tool audit raw: windows-application-entrypoints.json",
+      "section_task_count": 0,
+      "read_sections_first": []
+    },
+    {
+      "document_task_id": "DESIGN-DOC-0142",
+      "source_path": "07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/windows-commands.json",
+      "source_state": "indexed_missing",
+      "title": "tool audit raw: windows-commands.json",
+      "section_task_count": 0,
+      "read_sections_first": []
+    },
+    {
+      "document_task_id": "DESIGN-DOC-0143",
+      "source_path": "07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/windows-commands.txt",
+      "source_state": "indexed_missing",
+      "title": "tool audit raw: windows-commands.txt",
+      "section_task_count": 0,
+      "read_sections_first": []
+    },
+    {
+      "document_task_id": "DESIGN-DOC-0144",
+      "source_path": "07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/windows-directories.json",
+      "source_state": "indexed_missing",
+      "title": "tool audit raw: windows-directories.json",
+      "section_task_count": 0,
+      "read_sections_first": []
+    },
+    {
+      "document_task_id": "DESIGN-DOC-0145",
+      "source_path": "07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/windows-filesystem-app-candidates.json",
+      "source_state": "indexed_missing",
+      "title": "tool audit raw: windows-filesystem-app-candidates.json",
+      "section_task_count": 0,
+      "read_sections_first": []
+    },
+    {
+      "document_task_id": "DESIGN-DOC-0146",
+      "source_path": "07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/windows-filesystem-focused-apps.json",
+      "source_state": "indexed_missing",
+      "title": "tool audit raw: windows-filesystem-focused-apps.json",
+      "section_task_count": 0,
+      "read_sections_first": []
+    },
+    {
+      "document_task_id": "DESIGN-DOC-0147",
+      "source_path": "07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/windows-installed-apps.json",
+      "source_state": "indexed_missing",
+      "title": "tool audit raw: windows-installed-apps.json",
+      "section_task_count": 0,
+      "read_sections_first": []
+    },
+    {
+      "document_task_id": "DESIGN-DOC-0148",
+      "source_path": "07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/windows-shortcuts-resolved.json",
+      "source_state": "indexed_missing",
+      "title": "tool audit raw: windows-shortcuts-resolved.json",
+      "section_task_count": 0,
+      "read_sections_first": []
+    },
+    {
+      "document_task_id": "DESIGN-DOC-0149",
+      "source_path": "07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/wsl-audit.json",
+      "source_state": "indexed_missing",
+      "title": "tool audit raw: wsl-audit.json",
+      "section_task_count": 0,
+      "read_sections_first": []
+    },
+    {
+      "document_task_id": "DESIGN-DOC-0150",
+      "source_path": "07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/wsl-audit.txt",
+      "source_state": "indexed_missing",
+      "title": "tool audit raw: wsl-audit.txt",
+      "section_task_count": 0,
+      "read_sections_first": []
+    },
+    {
+      "document_task_id": "DESIGN-DOC-0185",
+      "source_path": "08_实施规格/00_SPEC_INDEX.yaml",
+      "source_state": "indexed_present",
+      "title": "00_SPEC_INDEX",
+      "section_task_count": 0,
+      "read_sections_first": []
+    },
+    {
+      "document_task_id": "DESIGN-DOC-0218",
+      "source_path": "08_实施规格/09_ENHANCEMENT_RANKING.md",
+      "source_state": "indexed_present",
+      "title": "Enhancement Ranking and Added Entrypoints",
+      "section_task_count": 6,
+      "read_sections_first": [
+        {
+          "section_task_id": "DESIGN-SEC-04345",
+          "line": 3,
+          "level": 2,
+          "title": "设计"
+        },
+        {
+          "section_task_id": "DESIGN-SEC-04346",
+          "line": 5,
+          "level": 3,
+          "title": "1. 收益排序"
+        },
+        {
+          "section_task_id": "DESIGN-SEC-04347",
+          "line": 12,
+          "level": 3,
+          "title": "2. 新增文件"
+        },
+        {
+          "section_task_id": "DESIGN-SEC-04348",
+          "line": 19,
+          "level": 3,
+          "title": "3. 使用顺序"
+        },
+        {
+          "section_task_id": "DESIGN-SEC-04349",
+          "line": 30,
+          "level": 2,
+          "title": "执行清单"
+        },
+        {
+          "section_task_id": "DESIGN-SEC-04350",
+          "line": 38,
+          "level": 2,
+          "title": "验收记录"
+        }
+      ]
+    },
+    {
+      "document_task_id": "DESIGN-DOC-0219",
+      "source_path": "08_实施规格/IMPLEMENTATION_QUEUE.yaml",
+      "source_state": "indexed_present",
+      "title": "IMPLEMENTATION_QUEUE",
+      "section_task_count": 0,
+      "read_sections_first": []
+    },
+    {
+      "document_task_id": "DESIGN-DOC-0221",
+      "source_path": "08_实施规格/VERSION_DRIFT_MAINTENANCE.md",
+      "source_state": "indexed_present",
+      "title": "Version Drift Maintenance Rules",
+      "section_task_count": 10,
+      "read_sections_first": [
+        {
+          "section_task_id": "DESIGN-SEC-04363",
+          "line": 3,
+          "level": 2,
+          "title": "设计"
+        },
+        {
+          "section_task_id": "DESIGN-SEC-04364",
+          "line": 5,
+          "level": 3,
+          "title": "1. 是什么"
+        },
+        {
+          "section_task_id": "DESIGN-SEC-04365",
+          "line": 9,
+          "level": 3,
+          "title": "2. 为什么存在"
+        },
+        {
+          "section_task_id": "DESIGN-SEC-04366",
+          "line": 13,
+          "level": 3,
+          "title": "3. 同步分级"
+        },
+        {
+          "section_task_id": "DESIGN-SEC-04367",
+          "line": 21,
+          "level": 3,
+          "title": "3A. 触发式维护文件"
+        },
+        {
+          "section_task_id": "DESIGN-SEC-04368",
+          "line": 59,
+          "level": 3,
+          "title": "4. 最小提交检查"
+        },
+        {
+          "section_task_id": "DESIGN-SEC-04369",
+          "line": 89,
+          "level": 3,
+          "title": "5. 更新顺序"
+        },
+        {
+          "section_task_id": "DESIGN-SEC-04370",
+          "line": 103,
+          "level": 3,
+          "title": "6. 禁止的维护写法"
+        }
+      ]
     }
   ],
   "target_files": [
@@ -1168,9 +627,7 @@
     "packages/chem_compute_md/src/chem_compute_md/protocol_compile.py",
     "packages/chem_compute_vasp/src/chem_compute_vasp/input_compile.py",
     "docs/execution/",
-    "packages/",
-    "packages/chem_compute_lit/src/chem_compute_lit/",
-    "packages/chem_compute_knowledge/src/chem_compute_knowledge/"
+    "packages/"
   ],
   "validation_commands": [
     "uv run pytest packages/chem_compute_core/tests/test_authoritative_state_models.py -q",
@@ -1203,6 +660,6 @@
     "authorization_or_real_compute_without_compute_record",
     "legacy_or_oss_reuse_without_decision_record"
   ],
-  "claim_command": "python tools/agent_task_queue.py claim --batch-id PLAN-B015 --write",
-  "complete_command": "python tools/agent_task_queue.py complete --batch-id PLAN-B015 --write"
+  "claim_command": "python tools/agent_task_queue.py claim --batch-id PLAN-B016 --write",
+  "complete_command": "python tools/agent_task_queue.py complete --batch-id PLAN-B016 --write"
 }

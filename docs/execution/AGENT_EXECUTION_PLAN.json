@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-07-09T19:43:11+00:00",
+  "generated_at": "2026-07-09T19:58:43+00:00",
   "plan_kind": "manual_dependency_ordered_execution_plan",
   "design_document_task_count": 224,
   "design_section_task_count": 4398,
@@ -16076,12 +16076,12 @@
       "batch_id": "PLAN-B016",
       "title": "Audit artifacts, raw inventories, indexed-missing reconciliation, and maintenance",
       "phase": "P16_maintenance_reconciliation",
-      "status": "available",
-      "claim_status": "available",
+      "status": "completed",
+      "claim_status": "completed",
       "claimed_by": "",
-      "claimed_at": "",
+      "claimed_at": "2026-07-09T19:46:43+00:00",
       "completed_by": "",
-      "completed_at": "",
+      "completed_at": "2026-07-09T19:55:38+00:00",
       "depends_on": [
         "PLAN-B001",
         "PLAN-B014"
@@ -16738,9 +16738,7 @@
       "complete_command": "python tools/agent_task_queue.py complete --batch-id PLAN-B016 --write"
     }
   ],
-  "available_batch_ids": [
-    "PLAN-B016"
-  ],
+  "available_batch_ids": [],
   "blocked_batch_ids": [],
   "reference_batch_ids": [
     "PLAN-B000"
@@ -16761,7 +16759,8 @@
     "PLAN-B011",
     "PLAN-B012",
     "PLAN-B013",
-    "PLAN-B015"
+    "PLAN-B015",
+    "PLAN-B016"
   ],
   "coverage": {
     "assigned_document_task_count": 224,

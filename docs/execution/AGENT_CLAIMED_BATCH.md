@@ -1,130 +1,49 @@
-# Claimed Batch PLAN-B015
+# Claimed Batch PLAN-B016
 
 - Status: `completed`
 - Owner: `cross_package`
-- Goal: Materialize example payloads and fixture packs after their owner contracts exist.
-- Depends on: `PLAN-B008, PLAN-B009, PLAN-B010, PLAN-B011, PLAN-B012`
+- Goal: Reconcile raw audits and stale index entries after implementation paths are stable.
+- Depends on: `PLAN-B001, PLAN-B014`
 
 ## Source Anchors
 
-- `07_附录/19_示例payload库索引.md` (DESIGN-DOC-0161): 示例 payload 库索引
-  - line 3: 设计
-  - line 5: 1. 是什么
-  - line 9: 2. 为什么存在
-  - line 13: 3. 负责什么
-  - line 17: 4. 不负责什么
-  - line 21: 5. 输入
-  - line 25: 6. 输出
-  - line 29: 7. authoritative state / refs
-- `07_附录/20_ExecutionPackage_CollectionPackage示例.md` (DESIGN-DOC-0162): ExecutionPackage 与 CollectionPackage 示例
-  - line 3: 设计
-  - line 5: 1. 是什么
-  - line 9: 2. 为什么存在
-  - line 13: 3. ExecutionPackage 示例
-  - line 41: 4. CollectionPackage 示例
-  - line 64: 5. 负责什么
-  - line 68: 6. 不负责什么
-  - line 72: 7. 输入
-- `07_附录/21_EvidencePackage_ReportPackage示例.md` (DESIGN-DOC-0163): EvidencePackage 与 ReportPackage 示例
-  - line 3: 设计
-  - line 5: 1. EvidencePackage 示例
-  - line 27: 2. ReportPackage 示例
-  - line 47: 3. 负责什么
-  - line 51: 4. 不负责什么
-  - line 55: 5. 输入
-  - line 59: 6. 输出
-  - line 63: 7. authoritative refs
-- `07_附录/22_HandoffPackage_ReviewPackage_NegativeResultPackage示例.md` (DESIGN-DOC-0164): HandoffPackage、ReviewPackage、NegativeResultPackage 示例
-  - line 3: 设计
-  - line 5: 1. HandoffPackage 示例
-  - line 24: 2. ReviewPackage 示例
-  - line 43: 3. NegativeResultPackage 示例
-  - line 62: 4. 负责什么
-  - line 66: 5. 不负责什么
-  - line 70: 6. 输入
-  - line 74: 7. 输出
-- `07_附录/24_状态事件示例库.md` (DESIGN-DOC-0166): 状态事件示例库
-  - line 3: 设计
-  - line 5: 1. 是什么
-  - line 9: 2. `mission.planned` 示例
-  - line 23: 3. `node.submitted` 示例
-  - line 38: 4. `repair.reentry_approved` 示例
-  - line 53: 5. 负责什么
-  - line 57: 6. 不负责什么
-  - line 61: 7. 输入
-- `07_附录/25_审批拒绝_降级_回主线样例库.md` (DESIGN-DOC-0167): 审批拒绝、降级、回主线样例库
-  - line 3: 设计
-  - line 5: 1. `approval denied -> degrade to preview` 示例
-  - line 18: 2. `repair reentry approved` 示例
-  - line 28: 3. 负责什么
-  - line 32: 4. 不负责什么
-  - line 36: 5. 输入
-  - line 40: 6. 输出
-  - line 44: 7. authoritative state / refs
-- `07_附录/28_ApprovalDecision_AuthorizationTicket示例.md` (DESIGN-DOC-0170): ApprovalDecision 与 AuthorizationTicket 示例
-  - line 3: 设计
-  - line 5: 1. ApprovalDecision 示例
-  - line 22: 2. AuthorizationTicket 示例
-  - line 46: 3. 负责什么
-  - line 50: 4. 不负责什么
-  - line 54: 5. 输入
-  - line 58: 6. 输出
-  - line 62: 7. authoritative state / refs
-- `07_附录/29_SourceRoutePackage_KnowledgeBindingPackage示例.md` (DESIGN-DOC-0171): SourceRoutePackage 与 KnowledgeBindingPackage 示例
-  - line 3: 设计
-  - line 5: 1. SourceRoutePackage 示例
-  - line 19: 2. KnowledgeBindingPackage 示例
-  - line 36: 3. 负责什么
-  - line 40: 4. 不负责什么
-  - line 44: 5. 输入
-  - line 48: 6. 输出
-  - line 52: 7. authoritative state / refs
-- `07_附录/30_ConversionReceipt_ReferenceState_ConsistencyCheck示例.md` (DESIGN-DOC-0172): ConversionReceipt、ReferenceState、ConsistencyCheck 示例
-  - line 3: 设计
-  - line 5: 1. ConversionReceipt 示例
-  - line 18: 2. ReferenceState 示例
-  - line 34: 3. ConsistencyCheck 示例
-  - line 48: 4. 负责什么
-  - line 52: 5. 不负责什么
-  - line 56: 6. 输入
-  - line 60: 7. 输出
-- `07_附录/31_ReviewDecision_ReleaseDecision示例.md` (DESIGN-DOC-0173): ReviewDecision 与 ReleaseDecision 示例
-  - line 3: 设计
-  - line 5: 1. ReviewDecision 示例
-  - line 18: 2. ReleaseDecision 示例
-  - line 31: 3. 负责什么
-  - line 35: 4. 不负责什么
-  - line 39: 5. 输入
-  - line 43: 6. 输出
-  - line 47: 7. authoritative state / refs
-- `07_附录/33_RepairAdmission_Reentry_CapabilityRestore示例.md` (DESIGN-DOC-0175): RepairAdmission、Reentry、CapabilityRestore 示例
-  - line 3: 设计
-  - line 5: 1. RepairAdmissionRecord 示例
-  - line 25: 2. CapabilityRestoreDecision 示例
-  - line 40: 3. ReentryDecision 示例
-  - line 52: 4. 负责什么
-  - line 56: 5. 不负责什么
-  - line 60: 6. 输入
-  - line 64: 7. 输出
-- `07_附录/34_常见错误实现模式与纠偏样例.md` (DESIGN-DOC-0176): 常见错误实现模式与纠偏样例
-  - line 3: 设计
-  - line 5: 1. 是什么
-  - line 9: 2. 为什么存在
-  - line 13: 3. 反模式与纠偏
-  - line 24: 4. 负责什么
-  - line 28: 5. 不负责什么
-  - line 32: 6. 输入
-  - line 36: 7. 输出
-- `07_附录/40_合法引用关系示例.md` (DESIGN-DOC-0182): 合法引用关系示例
-  - line 3: 设计
-  - line 5: 1. Mission -> Campaign -> TaskGraph 示例
-  - line 21: 2. Evidence -> Claim 示例
-  - line 35: 3. 负责什么
-  - line 39: 4. 不负责什么
-  - line 43: 5. 输入
-  - line 47: 6. 输出
-  - line 51: 7. authoritative state / refs
-- `08_实施规格/07_ACCEPTANCE_TEST_MATRIX.yaml` (DESIGN-DOC-0204): 07_ACCEPTANCE_TEST_MATRIX
+- `07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/MCP_DEPENDENCY_DELTA_2026-06-23.json` (DESIGN-DOC-0121): DEPENDENCY DELTA 2026-06-23
+- `07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/MCP_DEPENDENCY_DELTA_2026-06-23.md` (DESIGN-DOC-0122): DEPENDENCY DELTA 2026-06-23
+  - line 5: lmdb 2.2.1
+- `07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/MCP_DEPENDENCY_DELTA_2026-06-27.json` (DESIGN-DOC-0123): DEPENDENCY DELTA 2026-06-27
+- `07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/MCP_DEPENDENCY_DELTA_2026-06-27.md` (DESIGN-DOC-0124): DEPENDENCY DELTA 2026-06-27
+  - line 5: pyprocar dedicated env
+  - line 13: main-python note
+  - line 21: MiKTeX
+  - line 27: main-python cclib
+  - line 35: main-python Open Babel Python binding
+  - line 44: yzw-cluster Gaussian utility smoke
+  - line 52: main-python Gaussian/QC light helpers
+  - line 60: optking dedicated QC env
+- `07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/TOOL_AUDIT.md` (DESIGN-DOC-0125): tool audit raw: TOOL_AUDIT.md
+  - line 8: How To Use This Document
+  - line 12: High-Level Summary
+  - line 25: Command Entry Points
+  - line 70: D Drive Chemistry Tools
+  - line 105: Python Environments
+  - line 132: Language Runtimes
+  - line 148: WSL Ubuntu
+  - line 171: Codex Skills, Plugins, MCP, Apps
+- `07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/chem-tools-bin.json` (DESIGN-DOC-0126): tool audit raw: chem-tools-bin.json
+- `07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/chem-tools-inventory.json` (DESIGN-DOC-0127): tool audit raw: chem-tools-inventory.json
+- `07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/cluster-yzw-audit.txt` (DESIGN-DOC-0128): tool audit raw: cluster-yzw-audit.txt
+- `07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/codex-config-files.json` (DESIGN-DOC-0129): tool audit raw: codex-config-files.json
+- `07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/codex-plugin-cache.json` (DESIGN-DOC-0130): tool audit raw: codex-plugin-cache.json
+- `07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/codex-roots.json` (DESIGN-DOC-0131): tool audit raw: codex-roots.json
+- `07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/codex-skills.json` (DESIGN-DOC-0132): tool audit raw: codex-skills.json
+- `07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/language-runtime-versions.json` (DESIGN-DOC-0133): tool audit raw: language-runtime-versions.json
+- `07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/python-envs-summary.json` (DESIGN-DOC-0134): tool audit raw: python-envs-summary.json
+- `07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/python-envs-summary.txt` (DESIGN-DOC-0135): tool audit raw: python-envs-summary.txt
+- `07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/python-freeze-main-python.txt` (DESIGN-DOC-0136): tool audit raw: python-freeze-main-python.txt
+- `07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/python-packages-main-python.json` (DESIGN-DOC-0137): tool audit raw: python-packages-main-python.json
+- `07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/windows-app-paths.json` (DESIGN-DOC-0138): tool audit raw: windows-app-paths.json
+- `07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/windows-application-entrypoints-focused.json` (DESIGN-DOC-0139): tool audit raw: windows-application-entrypoints-focused.json
+- `07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/windows-application-entrypoints-summary.json` (DESIGN-DOC-0140): tool audit raw: windows-application-entrypoints-summary.json
 
 ## Validation
 
