@@ -60,6 +60,8 @@ If a fast-lane repair later proves to affect architecture, public contracts, aut
 
 ## Execution source of truth
 
+- Use `docs/execution/AGENT_EXECUTION_PLAN.md` and `docs/execution/AGENT_EXECUTION_PLAN.json` for the current manually ordered agent claim plan, dependency order, source design anchors, validation commands, and claim/complete status.
+- Start implementation by running `python tools/agent_task_queue.py plan --write`, then claim with `python tools/agent_task_queue.py claim --write` or `python tools/agent_task_queue.py claim --batch-id PLAN-B### --write`. Do not rediscover or re-register design scope already covered by the plan unless its coverage check fails.
 - Use `docs/execution/TASK_REGISTRY.md` for current task queue, priority lane, task status, required reading, completion standards, and verification commands.
 - Use `docs/execution/CAPABILITY_REGISTRY.md` for capability maturity, promotion readiness, closure level, mock debt, and downstream usability.
 - Use `docs/execution/TEST_EVIDENCE.md` for validation facts; task logs and PR rows must not claim more than recorded command results.

@@ -371,6 +371,14 @@ def check_execution_routing_contracts() -> None:
         if not (ROOT / rel).exists():
             fail(f"Batch-first agent task queue artifact missing: {rel}")
 
+    for source_name, text in [
+        ("AGENTS.md", agents),
+        ("docs/03_CODEX_EXECUTION_PROTOCOL.md", execution_protocol),
+        ("docs/execution/README.md", (ROOT / "docs" / "execution" / "README.md").read_text(encoding="utf-8")),
+    ]:
+        if "AGENT_EXECUTION_PLAN" not in text:
+            fail(f"Agent execution plan entry point missing from {source_name}")
+
     plan = json.loads(
         (ROOT / "docs" / "execution" / "AGENT_EXECUTION_PLAN.json").read_text(
             encoding="utf-8"
