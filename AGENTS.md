@@ -26,6 +26,23 @@ Always include these conditional documents when applicable:
 - `docs/23_OPEN_SOURCE_REUSE_POLICY.md` before implementing any non-trivial feature.
 - `docs/14_REAL_COMPUTE_AUTHORIZATION.md` before real compute, SSH, SLURM, queue consumers, object-store writes, or database migrations.
 
+## Fast lane for focused repairs
+
+When the user reports a concrete operational bug and the fix is limited to one existing behavior path, use the fast lane instead of the full capability-batch workflow.
+
+Fast-lane scope includes scheduler submit wrappers, path/cwd bugs, command quoting, status classification, small parser crashes, fixture regressions, and other clear defects where the desired behavior is already known.
+
+Fast-lane rules:
+
+1. Do not create or expand a broad task batch.
+2. Do not update `TASK_REGISTRY.md`, `TASK_LOG.md`, `PR_LEDGER.md`, `TEST_EVIDENCE.md`, capability registries, risk ledgers, or OSS/legacy ledgers unless the change performs real side effects, changes a public contract, changes authorization/security behavior, changes scientific defaults, or the user explicitly asks for ledger updates.
+3. For real side effects, record only the required authorization and compute-run evidence; do not add duplicate narrative rows across multiple ledgers unless closing a capability milestone.
+4. Verify with the shortest credible path: one focused regression test or direct reproducer, one real remote smoke when the bug is remote-only, and a directly relevant lint/compile check.
+5. Do not run installed runtime sync, broad pytest selectors, full repository validation, design index refresh, or adjacent engine suites unless the touched code or the user request directly requires it.
+6. Commit the focused repair after the narrow checks pass and report the exact evidence. If the narrow check fails, fix that failure directly instead of expanding process.
+
+If a fast-lane repair later proves to affect architecture, public contracts, authorization policy, or scientific defaults, promote it to the normal task workflow at that point. Do not start there by default.
+
 ## 用户可见汇报语言（User-facing reporting language）
 
 - 聊天进度、计划、风险、任务总结和最终汇报必须中文优先。
