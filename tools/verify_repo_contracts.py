@@ -352,9 +352,20 @@ def check_execution_routing_contracts() -> None:
         "## Required Reading Packs",
         "Completion standard:",
         "Risk gate:",
+        "AGENT_TASK_QUEUE",
     ]:
         if marker not in task_registry:
             fail(f"Execution registry section missing from TASK_REGISTRY: {marker}")
+
+    for rel in [
+        "tools/agent_task_queue.py",
+        "docs/execution/AGENT_TASK_QUEUE.md",
+        "docs/execution/AGENT_TASK_QUEUE.json",
+        "docs/execution/AGENT_FULL_IMPLEMENTATION_TASKS.md",
+        "docs/execution/AGENT_FULL_IMPLEMENTATION_TASKS.json",
+    ]:
+        if not (ROOT / rel).exists():
+            fail(f"Batch-first agent task queue artifact missing: {rel}")
 
     for status in ["candidate", "ready", "in_progress", "blocked", "completed"]:
         if f"`{status}`" not in task_registry:
