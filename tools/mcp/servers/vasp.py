@@ -527,7 +527,11 @@ def tools() -> list[ToolSpec]:
                     "task_family": {"type": "string"},
                     "atom_count": {"type": "integer"},
                     "kpoints": {"type": "array", "items": {"type": "integer"}},
+                    "kpoints_mesh": {"type": "array", "items": {"type": "integer"}},
+                    "kpoint_mesh": {"type": "array", "items": {"type": "integer"}},
                     "resources": {"type": "object"},
+                    "resource_assumption": {"type": "object"},
+                    "resource_hints": {"type": "object"},
                     "target": {"type": "string"},
                     "remote_fixture_mode": {"type": "string"},
                     "remote_max_file_bytes": {"type": "integer"},
@@ -567,6 +571,7 @@ def tools() -> list[ToolSpec]:
                     "remote_max_file_bytes": {"type": "integer", "minimum": 1024},
                     "task_family": {"type": "string"},
                     "stage": {"type": "string"},
+                    "mode": {"type": "string"},
                     "scheduler_state": {"type": "string"},
                     "profile": {"type": "string"},
                     "runbook": {"type": "string"},
@@ -579,6 +584,11 @@ def tools() -> list[ToolSpec]:
                     "logical_task_id": {"type": "string"},
                     "naming_policy": {"type": "string"},
                     "resources": {"type": "object"},
+                    "resource_assumption": {"type": "object"},
+                    "resource_hints": {"type": "object"},
+                    "kpoints": {"type": "array", "items": {"type": "integer"}},
+                    "kpoints_mesh": {"type": "array", "items": {"type": "integer"}},
+                    "kpoint_mesh": {"type": "array", "items": {"type": "integer"}},
                     "site_spec": {"type": "object"},
                     "structure_preflight": {"type": "boolean"},
                     "model_type": {"type": "string"},
@@ -1559,8 +1569,16 @@ def normalize_reason_mapping(value: object) -> dict[str, str]:
 
 
 def validate_manual_reproduction_contract(value: object) -> JsonDict:
-    if not isinstance(value, dict):
+    if value is None:
         return {"status": "BLOCK", "blockers": [], "contract": None}
+    if not isinstance(value, dict):
+        return {
+            "status": "BLOCK",
+            "blockers": ["manual_reproduction_contract_invalid_type"],
+            "contract": None,
+            "expected_type": "object",
+            "actual_type": type(value).__name__,
+        }
     required_fields = ["source_ref", "operator", "reason", "qualification_ceiling"]
     contract = {field: optional_string(value.get(field)) for field in required_fields}
     missing = [field for field, item in contract.items() if not item]
@@ -2145,6 +2163,22 @@ def vasp_task_dependency_dag_check(arguments: JsonDict) -> JsonDict:
     dependencies = collect_task_dependencies(arguments, metadata)
     findings: list[JsonDict] = []
 
+    for dependency in dependencies:
+        if (
+            str(dependency.get("required_status") or "").strip().lower() == "accepted"
+            and not dependency_accepted(dependency)
+        ):
+            add_audit_finding(
+                findings,
+                "dependency_dag",
+                "dag.required_parent_not_accepted",
+                "BLOCK",
+                dependency.get("workdir") or path_display(raw_workdir, workdir),
+                compact_dependency(dependency),
+                "dependency with required_status=accepted must be proven accepted",
+                "Downstream VASP work cannot advance from an unknown or unaccepted parent.",
+            )
+
     if family == "static":
         relax_parents = [
             dependency
@@ -2290,6 +2324,29 @@ def has_same_workdir_restart_evidence(
     return any((workdir / name).exists() for name in ["CONTCAR", "OUTCAR", "OSZICAR"])
 
 
+def explicit_kpoints_mesh(arguments: JsonDict) -> object:
+    for key in ["kpoints", "kpoints_mesh", "kpoint_mesh"]:
+        value = arguments.get(key)
+        if value is not None:
+            return value
+    return None
+
+
+def normalize_vasp_resource_hints(arguments: JsonDict) -> JsonDict:
+    raw = (
+        arguments.get("resources")
+        or arguments.get("resource_assumption")
+        or arguments.get("resource_hints")
+        or {}
+    )
+    if not isinstance(raw, dict):
+        return {}
+    resources = dict(raw)
+    if "cores_per_node_assumption" not in resources and "cores_per_node" in resources:
+        resources["cores_per_node_assumption"] = resources["cores_per_node"]
+    return resources
+
+
 def vasp_cost_queue_strategy(arguments: JsonDict) -> JsonDict:
     remote_backend = is_remote_backend(arguments.get("backend"))
     raw_workdir = str(arguments["workdir"])
@@ -2321,13 +2378,14 @@ def vasp_cost_queue_strategy(arguments: JsonDict) -> JsonDict:
     family = normalize_task_family(str(arguments.get("task_family") or "static"))
     parsed_poscar = parse_vasp_audit_poscar(workdir / "POSCAR") if workdir is not None else {}
     parsed_kpoints = parse_vasp_audit_kpoints(workdir / "KPOINTS") if workdir is not None else {}
+    explicit_mesh = explicit_kpoints_mesh(arguments)
     missing_inputs = []
     if arguments.get("atom_count") is None and not parsed_poscar.get("atom_count"):
         missing_inputs.append("POSCAR")
-    if arguments.get("kpoints") is None and not parsed_kpoints.get("mesh"):
+    if explicit_mesh is None and not parsed_kpoints.get("mesh"):
         missing_inputs.append("KPOINTS")
     atom_count = int(arguments.get("atom_count") or parsed_poscar.get("atom_count") or 0)
-    mesh = [int(value) for value in arguments.get("kpoints") or parsed_kpoints.get("mesh") or []]
+    mesh = [int(value) for value in explicit_mesh or parsed_kpoints.get("mesh") or []]
     if missing_inputs:
         return {
             "status": "REVIEW",
@@ -2349,7 +2407,7 @@ def vasp_cost_queue_strategy(arguments: JsonDict) -> JsonDict:
             "can_promote_to_success": False,
         }
     kpoint_count = max(1, mesh[0] * mesh[1] * mesh[2]) if len(mesh) >= 3 else 1
-    resources = dict(arguments.get("resources") or {})
+    resources = normalize_vasp_resource_hints(arguments)
     family_multiplier = {
         "static": 1.0,
         "relax": 1.8,
@@ -2393,7 +2451,12 @@ def vasp_cost_queue_strategy(arguments: JsonDict) -> JsonDict:
         "resource_assumption": {
             "nodes": node_count,
             "ntasks": ntasks or None,
-            "cores_per_node_assumption": None if ntasks else 32,
+            "cores_per_node_assumption": positive_int(
+                resources.get("cores_per_node_assumption"),
+                default=32,
+            )
+            if resources.get("cores_per_node_assumption") is not None
+            else (None if ntasks else 32),
         },
         "cost_score": cost_score,
         "queue_strategy": {
@@ -2499,6 +2562,7 @@ def vasp_compute_task_audit_local(arguments: JsonDict) -> JsonDict:
         str(arguments.get("task_family") or metadata.get("task_family") or "static")
     )
     stage = str(arguments.get("stage") or metadata.get("stage") or "acceptance")
+    preflight_mode = stage.lower() == "preflight" or str(arguments.get("mode") or "").lower() == "preflight"
     profile = (
         optional_string(arguments.get("profile"))
         or optional_string(metadata.get("profile") or metadata.get("method_profile"))
@@ -2515,9 +2579,34 @@ def vasp_compute_task_audit_local(arguments: JsonDict) -> JsonDict:
             "site_spec": arguments.get("site_spec") or {},
         }
     )
+    if preflight_mode:
+        readiness = filter_preflight_acceptance_only_findings(readiness)
     if monitor_state:
         readiness = downgrade_running_readiness_findings(readiness)
         family_acceptance = vasp_running_family_status(workdir, family, readiness)
+    elif preflight_mode:
+        family_check = vasp_task_family_check(
+            {
+                "workdir": str(workdir),
+                "task_family": family,
+                "mode": "preflight",
+                "remote_file_metadata": arguments.get("remote_file_metadata"),
+            }
+        )
+        family_acceptance = {
+            "status": family_check["status"],
+            "workdir": str(workdir),
+            "task_family": family,
+            "mode": "preflight",
+            "family_check": family_check,
+            "task_readiness_audit": readiness,
+            "blockers": list(family_check.get("blockers") or []),
+            "warnings": list(family_check.get("warnings") or []),
+            "can_promote_to_success": False,
+            "publication_ready": False,
+        }
+        if readiness.get("status") in {"BLOCK", "FAIL"}:
+            family_acceptance["blockers"].append("task_readiness_audit_blocked")
     else:
         family_acceptance = vasp_acceptance_by_family(
             {
@@ -2536,9 +2625,9 @@ def vasp_compute_task_audit_local(arguments: JsonDict) -> JsonDict:
         {
             "workdir": str(workdir),
             "task_family": family,
-            "resources": arguments.get("resources") or {},
+            "resources": normalize_vasp_resource_hints(arguments),
             "atom_count": arguments.get("atom_count"),
-            "kpoints": arguments.get("kpoints"),
+            "kpoints": explicit_kpoints_mesh(arguments),
         }
     )
     canonical = vasp_canonical_directory_check(
@@ -6752,6 +6841,47 @@ def build_provenance_summary(workdir: Path, metadata: JsonDict, readiness: JsonD
             "scientific_blocker": False,
         },
     }
+
+
+def preflight_acceptance_only_finding(finding: JsonDict) -> bool:
+    check_id = str(finding.get("check_id") or finding.get("code") or "")
+    section = str(finding.get("section") or "")
+    if check_id.startswith("directory.missing_output."):
+        return True
+    if section in {"relax_acceptance", "static_acceptance"}:
+        return True
+    return check_id.startswith(
+        (
+            "relax.outcar_",
+            "relax.required_accuracy",
+            "relax.contcar_",
+            "static.outcar_",
+            "static.oszicar_",
+            "static.required_output",
+        )
+    )
+
+
+def filter_preflight_acceptance_only_findings(readiness: JsonDict) -> JsonDict:
+    filtered = dict(readiness)
+    findings = [
+        finding
+        for finding in readiness.get("findings") or []
+        if isinstance(finding, dict) and not preflight_acceptance_only_finding(finding)
+    ]
+    filtered["findings"] = findings
+    filtered["status"] = highest_audit_risk([str(finding.get("risk") or "PASS") for finding in findings])
+    filtered["risk_level"] = filtered["status"]
+    sections = {
+        str(key): dict(value)
+        for key, value in (readiness.get("sections") or {}).items()
+        if isinstance(value, dict)
+    }
+    for section_id in ["relax_acceptance", "static_acceptance"]:
+        if section_id in sections:
+            sections[section_id] = {**sections[section_id], "status": "PASS", "finding_count": 0, "check_ids": []}
+    filtered["sections"] = sections
+    return filtered
 
 
 def collect_compute_audit_findings(

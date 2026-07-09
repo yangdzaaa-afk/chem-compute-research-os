@@ -253,6 +253,27 @@ def test_vasp_parameter_reason_coverage_accepts_decision_backed_reasons() -> Non
     assert payload["decision_source_gate"]["status"] == "PASS"
 
 
+def test_vasp_parameter_reason_coverage_reports_invalid_manual_contract_shape() -> None:
+    vasp = import_vasp_server()
+
+    payload = vasp.vasp_parameter_reason_coverage(
+        {
+            "task_family": "relax",
+            "incar": {"ENCUT": 400, "EDIFF": "1E-5", "NSW": 400},
+            "manual_reproduction_contract": (
+                "Operator-approved lightweight VASP relax settings for this campaign."
+            ),
+        }
+    )
+
+    assert payload["gate_status"] == "BLOCK"
+    assert payload["decision_source_gate"]["status"] == "BLOCK"
+    assert "manual_reproduction_contract_invalid_type" in payload["decision_source_gate"][
+        "blockers"
+    ]
+    assert payload["decision_source_gate"]["manual_reproduction_contract"] is None
+
+
 def test_vasp_neb_reason_coverage_requires_images_and_climb_reasons() -> None:
     vasp = import_vasp_server()
 
@@ -549,6 +570,39 @@ def test_vasp_dependency_dag_accepts_explicit_parent_acceptance() -> None:
         process.kill()
 
 
+def test_vasp_dependency_dag_blocks_required_accepted_dependency_unknown() -> None:
+    process = start_mcp_server("vasp")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "vasp_task_dependency_dag_check",
+            {
+                "backend": "remote",
+                "workdir": "/remote/campaign/dual_h2o_ads_relax",
+                "task_family": "relax",
+                "stage": "monitor",
+                "dependencies": [
+                    {
+                        "task_name": "parent_dual_relax",
+                        "workdir": "/remote/campaign/parent_dual_relax",
+                        "required_status": "accepted",
+                        "status": "unknown",
+                        "accepted": False,
+                    }
+                ],
+            },
+        )
+
+        assert payload["status"] == "BLOCK"
+        assert any(
+            finding["check_id"] == "dag.required_parent_not_accepted"
+            for finding in payload["findings"]
+        )
+    finally:
+        process.kill()
+
+
 def test_vasp_cost_queue_strategy_estimates_from_poscar_and_kpoints(tmp_path: Path) -> None:
     write_minimal_vasp_input_set(tmp_path)
     (tmp_path / "POSCAR").write_text(
@@ -589,6 +643,35 @@ def test_vasp_cost_queue_strategy_estimates_from_poscar_and_kpoints(tmp_path: Pa
             "expensive",
             "very_expensive",
         }
+    finally:
+        process.kill()
+
+
+def test_vasp_cost_queue_strategy_uses_explicit_mesh_aliases_and_resource_hints(
+    tmp_path: Path,
+) -> None:
+    process = start_mcp_server("vasp")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "vasp_cost_queue_strategy",
+            {
+                "workdir": str(tmp_path),
+                "task_family": "relax",
+                "atom_count": 87,
+                "kpoints_mesh": [3, 3, 1],
+                "resource_hints": {"nodes": 1, "ntasks": 104, "cores_per_node": 104},
+            },
+        )
+
+        assert payload["status"] == "ok"
+        assert payload["missing_inputs"] == []
+        assert payload["kpoints_mesh"] == [3, 3, 1]
+        assert payload["kpoint_count"] == 9
+        assert payload["resource_assumption"]["ntasks"] == 104
+        assert payload["resource_assumption"]["cores_per_node_assumption"] == 104
+        assert payload["cost_score"] is not None
     finally:
         process.kill()
 
@@ -701,6 +784,40 @@ def test_vasp_compute_task_audit_merges_cross_mcp_sections(tmp_path: Path) -> No
             "canonical_directory",
         }.issubset(payload["sections"])
         assert payload["can_promote_to_success"] is False
+    finally:
+        process.kill()
+
+
+def test_vasp_compute_task_audit_preflight_does_not_require_acceptance_outputs(
+    tmp_path: Path,
+) -> None:
+    workdir = tmp_path / "dual_h_oh_dissociated_relax"
+    write_minimal_vasp_input_set(workdir)
+    (workdir / "INCAR").write_text(
+        "ENCUT=400\nEDIFF=1E-5\nEDIFFG=-0.03\nIBRION=2\nISIF=2\nNSW=400\n",
+        encoding="utf-8",
+    )
+    process = start_mcp_server("vasp")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "vasp_compute_task_audit",
+            {
+                "workdir": str(workdir),
+                "campaign_root": str(tmp_path),
+                "task_family": "relax",
+                "stage": "preflight",
+                "mode": "preflight",
+            },
+        )
+
+        assert payload["stage"] == "preflight"
+        assert payload["vasp"]["mode"] == "preflight"
+        assert payload["sections"]["vasp"]["status"] != "BLOCK"
+        assert "missing_contcar" not in payload["vasp"]["blockers"]
+        assert "missing_oszicar" not in payload["vasp"]["blockers"]
+        assert "missing_expected_output_outcar" not in payload["vasp"]["blockers"]
     finally:
         process.kill()
 
