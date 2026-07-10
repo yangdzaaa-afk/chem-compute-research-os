@@ -60,6 +60,59 @@ class LifecycleEventState(StrEnum):
     CLOSED = "closed"
 
 
+class LifecycleEventStream(StrEnum):
+    MISSION = "mission_stream"
+    PLANNING = "planning_stream"
+    EXECUTION = "execution_stream"
+    ARTIFACT = "artifact_stream"
+    PARSER = "parser_stream"
+    ANALYSIS = "analysis_stream"
+    EVIDENCE = "evidence_stream"
+    REPAIR = "repair_stream"
+    PROJECTION = "projection_stream"
+
+
+class LifecycleEventTopic(StrEnum):
+    MISSION_CREATED = "mission.created"
+    MISSION_REPLANNED = "mission.replanned"
+    TASK_GRAPH_VALIDATED = "task_graph.validated"
+    NODE_READY = "node.ready"
+    NODE_SUBMITTED = "node.submitted"
+    NODE_RUNNING = "node.running"
+    NODE_COLLECTED = "node.collected"
+    ARTIFACT_REGISTERED = "artifact.registered"
+    PARSER_REQUESTED = "parser.requested"
+    PARSER_COMPLETED = "parser.completed"
+    ANALYSIS_REQUESTED = "analysis.requested"
+    ANALYSIS_COMPLETED = "analysis.completed"
+    EVIDENCE_BOUND = "evidence.bound"
+    CLAIM_REVIEW_REQUESTED = "claim.review_requested"
+    REPAIR_ADMITTED = "repair.admitted"
+    REPAIR_VALIDATION_COMPLETED = "repair.validation_completed"
+    PROJECTION_REFRESH_REQUESTED = "projection.refresh_requested"
+
+
+_TOPIC_STREAM_POLICY = {
+    LifecycleEventTopic.MISSION_CREATED: LifecycleEventStream.MISSION,
+    LifecycleEventTopic.MISSION_REPLANNED: LifecycleEventStream.MISSION,
+    LifecycleEventTopic.TASK_GRAPH_VALIDATED: LifecycleEventStream.PLANNING,
+    LifecycleEventTopic.NODE_READY: LifecycleEventStream.PLANNING,
+    LifecycleEventTopic.NODE_SUBMITTED: LifecycleEventStream.EXECUTION,
+    LifecycleEventTopic.NODE_RUNNING: LifecycleEventStream.EXECUTION,
+    LifecycleEventTopic.NODE_COLLECTED: LifecycleEventStream.EXECUTION,
+    LifecycleEventTopic.ARTIFACT_REGISTERED: LifecycleEventStream.ARTIFACT,
+    LifecycleEventTopic.PARSER_REQUESTED: LifecycleEventStream.PARSER,
+    LifecycleEventTopic.PARSER_COMPLETED: LifecycleEventStream.PARSER,
+    LifecycleEventTopic.ANALYSIS_REQUESTED: LifecycleEventStream.ANALYSIS,
+    LifecycleEventTopic.ANALYSIS_COMPLETED: LifecycleEventStream.ANALYSIS,
+    LifecycleEventTopic.EVIDENCE_BOUND: LifecycleEventStream.EVIDENCE,
+    LifecycleEventTopic.CLAIM_REVIEW_REQUESTED: LifecycleEventStream.EVIDENCE,
+    LifecycleEventTopic.REPAIR_ADMITTED: LifecycleEventStream.REPAIR,
+    LifecycleEventTopic.REPAIR_VALIDATION_COMPLETED: LifecycleEventStream.REPAIR,
+    LifecycleEventTopic.PROJECTION_REFRESH_REQUESTED: LifecycleEventStream.PROJECTION,
+}
+
+
 class StoragePlane(StrEnum):
     POSTGRESQL = "postgresql_metadata"
     S3 = "s3_object_payload"
@@ -92,6 +145,29 @@ class LifecycleEventModel(LifecycleEventRequest):
     )
 
 
+class LifecycleEventEnvelopeCreate(BaseModel):
+    event_id: str = Field(min_length=1)
+    stream: LifecycleEventStream
+    topic: LifecycleEventTopic
+    object_kind: LifecycleObjectKind
+    object_ref: str = Field(min_length=1)
+    lifecycle_state: LifecycleEventState
+    ordering_key: str = Field(min_length=1)
+    sequence_number: int = Field(ge=0)
+    idempotency_key: str = Field(min_length=1)
+    authoritative_refs: list[str] = Field(min_length=1)
+    artifact_receipt_refs: list[str] = Field(default_factory=list)
+    replay_metadata: dict[str, Any] = Field(default_factory=dict)
+    requested_side_effect_level: SideEffectLevel = SideEffectLevel.P0
+    payload_summary: dict[str, Any] = Field(default_factory=dict)
+
+
+class LifecycleEventEnvelopeModel(LifecycleEventEnvelopeCreate):
+    occurred_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+    replay_metadata: dict[str, Any]
+    side_effects_replayable: bool = False
+
+
 class StoragePlacementRequest(BaseModel):
     object_kind: LifecycleObjectKind
     object_ref: str = Field(min_length=1)
@@ -115,6 +191,42 @@ def build_lifecycle_event(request: LifecycleEventRequest) -> LifecycleEventModel
     if request.requested_side_effect_level != SideEffectLevel.P0:
         raise ValueError("lifecycle event records only support P0 local metadata")
     return LifecycleEventModel(**request.model_dump())
+
+
+def build_lifecycle_event_envelope(
+    request: LifecycleEventEnvelopeCreate,
+    *,
+    prior_envelopes: list[LifecycleEventEnvelopeModel] | None = None,
+) -> LifecycleEventEnvelopeModel:
+    if request.requested_side_effect_level != SideEffectLevel.P0:
+        raise ValueError("lifecycle event envelopes only support P0 local metadata")
+    expected_stream = _TOPIC_STREAM_POLICY[request.topic]
+    if request.stream != expected_stream:
+        raise ValueError(
+            f"topic does not belong to stream: {request.topic.value} -> {request.stream.value}"
+        )
+
+    prior = prior_envelopes or []
+    if any(envelope.idempotency_key == request.idempotency_key for envelope in prior):
+        raise ValueError(f"duplicate idempotency key: {request.idempotency_key}")
+    same_ordering_key = [
+        envelope.sequence_number
+        for envelope in prior
+        if envelope.ordering_key == request.ordering_key
+    ]
+    if same_ordering_key and request.sequence_number <= max(same_ordering_key):
+        raise ValueError(f"out-of-order event sequence for {request.ordering_key}")
+
+    replay_metadata = {
+        "replay_policy": "projection_rebuild_only",
+        "ordering_key": request.ordering_key,
+        "stream": request.stream.value,
+        "topic": request.topic.value,
+    }
+    replay_metadata.update(request.replay_metadata)
+    data = request.model_dump()
+    data["replay_metadata"] = replay_metadata
+    return LifecycleEventEnvelopeModel(**data)
 
 
 def build_storage_placement_plan(
@@ -164,6 +276,10 @@ def audit_lifecycle_state_event_contracts() -> tuple[LifecycleStateEventAuditFin
                 "consumer_mapping_registry",
             ),
             implemented_refs=(
+                "LifecycleEventStream",
+                "LifecycleEventTopic",
+                "LifecycleEventEnvelopeCreate.ordering_key",
+                "LifecycleEventEnvelopeCreate.sequence_number",
                 "LifecycleEventRequest.stream",
                 "LifecycleEventRequest.topic",
                 "LifecycleEventRequest.idempotency_key",
@@ -173,11 +289,7 @@ def audit_lifecycle_state_event_contracts() -> tuple[LifecycleStateEventAuditFin
                 "node.collected",
                 "projection.refresh_requested",
             ),
-            missing_refs=(
-                "official_topic_registry",
-                "consumer_mapping_registry",
-                "topic_ordering_policy",
-            ),
+            missing_refs=("consumer_mapping_registry",),
             notes=(
                 "topics are local event metadata only",
                 "consumer ack cannot prove scientific completion",

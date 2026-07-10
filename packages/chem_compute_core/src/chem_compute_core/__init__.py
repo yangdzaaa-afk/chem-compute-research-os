@@ -52,9 +52,13 @@ from chem_compute_core.contracts import (
     TopologyReviewPacket,
 )
 from chem_compute_core.lifecycle_events import (
+    LifecycleEventEnvelopeCreate,
+    LifecycleEventEnvelopeModel,
     LifecycleEventModel,
     LifecycleEventRequest,
     LifecycleEventState,
+    LifecycleEventStream,
+    LifecycleEventTopic,
     LifecycleObjectKind,
     LifecycleStateEventAuditFinding,
     LifecycleStateEventAuditStatus,
@@ -63,6 +67,7 @@ from chem_compute_core.lifecycle_events import (
     StoragePlane,
     audit_lifecycle_state_event_contracts,
     build_lifecycle_event,
+    build_lifecycle_event_envelope,
     build_storage_placement_plan,
 )
 from chem_compute_core.models_state import (
@@ -161,9 +166,13 @@ __all__ = [
     "HandoffKind",
     "HandoffPackage",
     "KnowledgeBindingPackage",
+    "LifecycleEventEnvelopeCreate",
+    "LifecycleEventEnvelopeModel",
     "LifecycleEventModel",
     "LifecycleEventRequest",
     "LifecycleEventState",
+    "LifecycleEventStream",
+    "LifecycleEventTopic",
     "LifecycleObjectKind",
     "LifecycleStateEventAuditFinding",
     "LifecycleStateEventAuditStatus",
@@ -220,6 +229,7 @@ __all__ = [
     "build_content_addressed_artifact_reference",
     "build_dry_run_evidence_packet",
     "build_lifecycle_event",
+    "build_lifecycle_event_envelope",
     "build_mission_model_from_request",
     "build_provenance_event",
     "build_reentry_decision_record",

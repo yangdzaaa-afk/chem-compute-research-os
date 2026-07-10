@@ -4,8 +4,12 @@ import pytest
 from pydantic import ValidationError
 
 from chem_compute_core import (
+    LifecycleEventEnvelopeCreate,
+    LifecycleEventEnvelopeModel,
     LifecycleEventRequest,
     LifecycleEventState,
+    LifecycleEventStream,
+    LifecycleEventTopic,
     LifecycleObjectKind,
     LifecycleStateEventAuditFinding,
     LifecycleStateEventAuditStatus,
@@ -14,6 +18,7 @@ from chem_compute_core import (
     StoragePlane,
     audit_lifecycle_state_event_contracts,
     build_lifecycle_event,
+    build_lifecycle_event_envelope,
     build_storage_placement_plan,
 )
 
@@ -138,3 +143,93 @@ def test_lifecycle_state_event_audit_identifies_gaps_and_illegal_transitions() -
     assert replay_boundary.status == LifecycleStateEventAuditStatus.IMPLEMENTED
     assert "LifecycleEventModel.replay_policy" in replay_boundary.implemented_refs
     assert "EventReplayPlanModel.side_effects_replayed" in replay_boundary.implemented_refs
+
+
+def test_lifecycle_event_envelope_policy_rejects_duplicate_out_of_order_and_wrong_topic() -> None:
+    first = build_lifecycle_event_envelope(
+        LifecycleEventEnvelopeCreate(
+            event_id="event.node.submitted.001",
+            stream=LifecycleEventStream.EXECUTION,
+            topic=LifecycleEventTopic.NODE_SUBMITTED,
+            object_kind=LifecycleObjectKind.NODE_EXECUTION,
+            object_ref="node.alpha",
+            lifecycle_state=LifecycleEventState.SUBMITTED,
+            ordering_key="node.alpha",
+            sequence_number=1,
+            idempotency_key="node.alpha:submitted:001",
+            authoritative_refs=["task_graph.alpha", "authorization.ticket.alpha"],
+            replay_metadata={"source": "unit-test"},
+        )
+    )
+    second = build_lifecycle_event_envelope(
+        LifecycleEventEnvelopeCreate(
+            event_id="event.node.running.002",
+            stream=LifecycleEventStream.EXECUTION,
+            topic=LifecycleEventTopic.NODE_RUNNING,
+            object_kind=LifecycleObjectKind.NODE_EXECUTION,
+            object_ref="node.alpha",
+            lifecycle_state=LifecycleEventState.RUNNING,
+            ordering_key="node.alpha",
+            sequence_number=2,
+            idempotency_key="node.alpha:running:002",
+            authoritative_refs=["task_graph.alpha", "run.alpha"],
+        ),
+        prior_envelopes=[first],
+    )
+
+    assert isinstance(second, LifecycleEventEnvelopeModel)
+    assert second.topic == LifecycleEventTopic.NODE_RUNNING
+    assert second.stream == LifecycleEventStream.EXECUTION
+    assert second.replay_metadata["replay_policy"] == "projection_rebuild_only"
+    assert second.side_effects_replayable is False
+
+    with pytest.raises(ValueError, match="duplicate idempotency"):
+        build_lifecycle_event_envelope(
+            LifecycleEventEnvelopeCreate(
+                event_id="event.node.submitted.duplicate",
+                stream=LifecycleEventStream.EXECUTION,
+                topic=LifecycleEventTopic.NODE_SUBMITTED,
+                object_kind=LifecycleObjectKind.NODE_EXECUTION,
+                object_ref="node.alpha",
+                lifecycle_state=LifecycleEventState.SUBMITTED,
+                ordering_key="node.alpha",
+                sequence_number=3,
+                idempotency_key="node.alpha:submitted:001",
+                authoritative_refs=["task_graph.alpha"],
+            ),
+            prior_envelopes=[first, second],
+        )
+
+    with pytest.raises(ValueError, match="out-of-order"):
+        build_lifecycle_event_envelope(
+            LifecycleEventEnvelopeCreate(
+                event_id="event.node.running.out_of_order",
+                stream=LifecycleEventStream.EXECUTION,
+                topic=LifecycleEventTopic.NODE_RUNNING,
+                object_kind=LifecycleObjectKind.NODE_EXECUTION,
+                object_ref="node.alpha",
+                lifecycle_state=LifecycleEventState.RUNNING,
+                ordering_key="node.alpha",
+                sequence_number=2,
+                idempotency_key="node.alpha:running:out_of_order",
+                authoritative_refs=["task_graph.alpha"],
+            ),
+            prior_envelopes=[first, second],
+        )
+
+    with pytest.raises(ValueError, match="topic does not belong"):
+        build_lifecycle_event_envelope(
+            LifecycleEventEnvelopeCreate(
+                event_id="event.node.wrong_topic",
+                stream=LifecycleEventStream.EVIDENCE,
+                topic=LifecycleEventTopic.NODE_SUBMITTED,
+                object_kind=LifecycleObjectKind.NODE_EXECUTION,
+                object_ref="node.alpha",
+                lifecycle_state=LifecycleEventState.SUBMITTED,
+                ordering_key="node.alpha",
+                sequence_number=3,
+                idempotency_key="node.alpha:wrong_topic",
+                authoritative_refs=["task_graph.alpha"],
+            ),
+            prior_envelopes=[first, second],
+        )

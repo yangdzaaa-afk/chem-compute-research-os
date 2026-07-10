@@ -6,7 +6,7 @@ This is the detailed claim queue for finishing the production system. It is huma
 - Claim unit: `SYS-T####`
 - Packages: `20`
 - Tasks: `86`
-- Available now: `SYS-T0018, SYS-T0025, SYS-T0029`
+- Available now: `SYS-T0019, SYS-T0025, SYS-T0029`
 
 ## Claim Rules
 
@@ -23,7 +23,7 @@ This is the detailed claim queue for finishing the production system. It is huma
 | SYS-P002 | completed | SYS-P001 | SYS-P003 | chem_compute_core | SYS-T0005<br>SYS-T0006<br>SYS-T0007<br>SYS-T0008 | 01_总系统/04_核心对象字段字典.md:14<br>01_总系统/06_核心对象合法引用关系矩阵.md:13<br>07_附录/16_核心对象最小字段模板.md:3 |
 | SYS-P003 | completed | SYS-P001 | SYS-P002 | chem_compute_core,chem_compute_ops | SYS-T0009<br>SYS-T0010<br>SYS-T0011<br>SYS-T0012 | 03_执行与数据/03_审批_门禁_权限_人工接管.md:14<br>07_附录/08_授权与副作用票据模板.md:3<br>03_执行与数据/06_授权票据_审批记录_副作用字段规范.md:3 |
 | SYS-P004 | completed | SYS-P002<br>SYS-P003 | SYS-P005 | chem_compute_core,chem_compute_ops | SYS-T0013<br>SYS-T0014<br>SYS-T0015<br>SYS-T0016 | 03_执行与数据/02_结果_证据_历史层.md:14<br>03_执行与数据/07_执行包_回执包_证据包_报告包字段规范.md:3<br>07_附录/09_执行包_回执包_证据包_报告包最小字段表.md:3 |
-| SYS-P005 | available | SYS-P002<br>SYS-P003 | SYS-P004 | chem_compute_ops | SYS-T0017<br>SYS-T0018<br>SYS-T0019<br>SYS-T0020 | 03_执行与数据/10_事件总线_队列主题_重放策略.md:14<br>02_控制与编排/07_正式状态机与状态转移规则.md:3<br>07_附录/06_状态转移矩阵.md:3 |
+| SYS-P005 | claimed | SYS-P002<br>SYS-P003 | SYS-P004 | chem_compute_ops | SYS-T0017<br>SYS-T0018<br>SYS-T0019<br>SYS-T0020 | 03_执行与数据/10_事件总线_队列主题_重放策略.md:14<br>02_控制与编排/07_正式状态机与状态转移规则.md:3<br>07_附录/06_状态转移矩阵.md:3 |
 | SYS-P006 | blocked | SYS-P004<br>SYS-P005 | SYS-P007 | chem_compute_campaign,chem_compute_knowledge | SYS-T0021<br>SYS-T0022<br>SYS-T0023<br>SYS-T0024 | 02_控制与编排/10_科研调研_方案生成_方法参数决策层.md:22<br>02_控制与编排/11_候选科研路线生成_评分_选择规则.md:13<br>01_总系统/07_科研决策核心对象字段字典.md:3 |
 | SYS-P007 | available | SYS-P004 | SYS-P006<br>SYS-P008 | chem_compute_lit,chem_compute_knowledge | SYS-T0025<br>SYS-T0026<br>SYS-T0027<br>SYS-T0028 | 04_共性子程序/01_文献_外部源_知识子程序.md:14<br>04_共性子程序/08_文献_外部源_知识完整任务链.md:3<br>07_附录/29_SourceRoutePackage_KnowledgeBindingPackage示例.md:3 |
 | SYS-P008 | available | SYS-P004 | SYS-P007 | chem_compute_core | SYS-T0029<br>SYS-T0030<br>SYS-T0031<br>SYS-T0032 | 04_共性子程序/02_结构准备与结构转换子程序.md:14<br>04_共性子程序/03_跨程序组合与参考态校准.md:13<br>04_共性子程序/07_ReferenceState_单位_条件_一致性字段规范.md:3 |
@@ -103,8 +103,8 @@ This is the detailed claim queue for finishing the production system. It is huma
 | Task | Status | Depends On | Owner | Deliverable | Targets | Acceptance | Validation | Hard Gate |
 |---|---|---|---|---|---|---|---|---|
 | SYS-T0017 Audit lifecycle states and events | completed | SYS-T0008<br>SYS-T0012 | chem_compute_ops | Map existing lifecycle events to official state families, failure classes, retry, cancel, and reentry semantics. | packages/chem_compute_core/src/chem_compute_core/lifecycle_events.py<br>packages/chem_compute_ops/src/chem_compute_ops/ | Audit identifies state/event gaps and illegal transitions. | B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages/chem_compute_core/tests/test_lifecycle_events.py -q | none |
-| SYS-T0018 Implement event envelope and topic policy | available | SYS-T0017 | chem_compute_ops | Add typed event envelopes, topic names, ordering keys, idempotency keys, and replay metadata. | packages/chem_compute_core/src/chem_compute_core/lifecycle_events.py | Envelope tests reject duplicate, out-of-order, and wrong-topic events. | B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages/chem_compute_core/tests/test_lifecycle_events.py -q | public_contract_change |
-| SYS-T0019 Implement replay reducer | blocked | SYS-T0018 | chem_compute_ops | Rebuild mission/task/attempt state from event streams and detect divergence. | packages/chem_compute_ops/src/chem_compute_ops/event_replay.py | Replay tests reconstruct successful, failed, retried, cancelled, and reentered lifecycles. | B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages/chem_compute_ops/tests/test_event_replay.py -q | none |
+| SYS-T0018 Implement event envelope and topic policy | completed | SYS-T0017 | chem_compute_ops | Add typed event envelopes, topic names, ordering keys, idempotency keys, and replay metadata. | packages/chem_compute_core/src/chem_compute_core/lifecycle_events.py | Envelope tests reject duplicate, out-of-order, and wrong-topic events. | B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages/chem_compute_core/tests/test_lifecycle_events.py -q | public_contract_change |
+| SYS-T0019 Implement replay reducer | available | SYS-T0018 | chem_compute_ops | Rebuild mission/task/attempt state from event streams and detect divergence. | packages/chem_compute_ops/src/chem_compute_ops/event_replay.py | Replay tests reconstruct successful, failed, retried, cancelled, and reentered lifecycles. | B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages/chem_compute_ops/tests/test_event_replay.py -q | none |
 | SYS-T0020 Wire recovery admission events | blocked | SYS-T0019 | chem_compute_ops | Connect failure classification to repair admission, sandbox branch creation, verification, and mainline reentry events. | packages/chem_compute_ops/src/chem_compute_ops/<br>packages/chem_compute_core/src/chem_compute_core/repair_contracts.py | Recovery tests prove failed branches cannot silently become success. | B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages/chem_compute_ops/tests packages/chem_compute_core/tests -q | none |
 
 ### SYS-P006 - Research decision and TaskGraph compiler
