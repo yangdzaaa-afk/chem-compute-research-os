@@ -850,10 +850,27 @@ class ConversionReceipt(BaseModel):
     output_object_ref: DomainRef
     conversion_rule_ref: DomainRef
     unit_transformation_refs: list[DomainRef] = Field(min_length=1)
+    input_format: str | None = None
+    output_format: str | None = None
+    conversion_tool_ref: DomainRef | None = None
+    conversion_profile_ref: DomainRef | None = None
+    atom_identity_map_ref: DomainRef | None = None
+    topology_changed: bool = False
+    topology_changes: list[str] = Field(default_factory=list)
     information_loss: list[str] = Field(default_factory=list)
     warnings: list[str] = Field(default_factory=list)
     provenance_refs: list[DomainRef] = Field(default_factory=list)
     metadata: dict[str, Any] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def enforce_topology_change_disclosure(self) -> ConversionReceipt:
+        if self.topology_changes and not self.topology_changed:
+            raise ValueError("topology_changes require topology_changed")
+        if self.topology_changed and not self.topology_changes:
+            raise ValueError("topology-changing conversions require topology_changes")
+        if self.topology_changed and not self.warnings:
+            raise ValueError("topology-changing conversions require warnings")
+        return self
 
     def ref(self) -> DomainRef:
         return DomainRef(ref_id=self.conversion_receipt_id, ref_type="conversion_receipt")

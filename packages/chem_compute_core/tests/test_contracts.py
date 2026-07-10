@@ -120,7 +120,10 @@ def test_structure_data_flow_audit_maps_common_capability_owners() -> None:
     assert findings["canonical_structure_model"].missing_fields == ()
 
     assert findings["conversion_receipt"].owner_package == "chem_compute_core"
+    assert findings["conversion_receipt"].status == audit_module.StructureFlowAuditStatus.IMPLEMENTED
     assert "contracts.ConversionReceipt" in findings["conversion_receipt"].current_models
+    assert "input_format" in findings["conversion_receipt"].implemented_fields
+    assert findings["conversion_receipt"].missing_fields == ()
     assert findings["topology_review"].owner_package == "chem_compute_core"
     assert findings["reference_state"].owner_package == "chem_compute_core"
     assert findings["unit_condition_consistency"].next_task == "SYS-T0032"
@@ -502,6 +505,50 @@ def test_canonical_structure_conversion_and_topology_contracts_block_partial_inp
             coordinate_ref=_ref("coords.invalid", "coordinate_set"),
             charge=0,
             provenance_refs=[_ref("provenance.invalid", "provenance_event")],
+        )
+
+
+def test_conversion_receipt_records_formats_tool_profile_and_topology_changes() -> None:
+    receipt = ConversionReceipt(
+        conversion_receipt_id="conversion.receipt.xyz-to-canonical.002",
+        input_object_ref=_ref("artifact.xyz.co2", "artifact"),
+        output_object_ref=_ref("canonical.molecule.co2.002", "canonical_molecule"),
+        conversion_rule_ref=_ref("conversion.rule.xyz-canonical", "conversion_rule"),
+        unit_transformation_refs=[_ref("unit.angstrom", "unit_transformation")],
+        input_format="xyz",
+        output_format="canonical_molecule",
+        conversion_tool_ref=_ref("tool.openbabel", "conversion_tool"),
+        conversion_profile_ref=_ref("profile.xyz-to-canonical", "conversion_profile"),
+        atom_identity_map_ref=_ref("atom-map.co2.002", "atom_identity_map"),
+        topology_changed=True,
+        topology_changes=["bond order inferred from interatomic distances"],
+        warnings=["topology changed during conversion"],
+    )
+
+    payload = receipt.model_dump(mode="json")
+
+    assert payload["input_format"] == "xyz"
+    assert payload["output_format"] == "canonical_molecule"
+    assert payload["conversion_tool_ref"]["ref_id"] == "tool.openbabel"
+    assert payload["conversion_profile_ref"]["ref_id"] == "profile.xyz-to-canonical"
+    assert payload["atom_identity_map_ref"]["ref_id"] == "atom-map.co2.002"
+    assert payload["topology_changed"] is True
+    assert payload["topology_changes"] == ["bond order inferred from interatomic distances"]
+    assert payload["warnings"] == ["topology changed during conversion"]
+
+
+def test_conversion_receipt_rejects_silent_topology_changes() -> None:
+    with pytest.raises(ValidationError, match="topology-changing conversions require warnings"):
+        ConversionReceipt(
+            conversion_receipt_id="conversion.receipt.silent-topology",
+            input_object_ref=_ref("artifact.xyz.co2", "artifact"),
+            output_object_ref=_ref("canonical.molecule.co2.003", "canonical_molecule"),
+            conversion_rule_ref=_ref("conversion.rule.xyz-canonical", "conversion_rule"),
+            unit_transformation_refs=[_ref("unit.angstrom", "unit_transformation")],
+            input_format="xyz",
+            output_format="canonical_molecule",
+            topology_changed=True,
+            topology_changes=["bond order inferred from interatomic distances"],
         )
 
 
