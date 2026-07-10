@@ -5,7 +5,7 @@
   "package_count": 20,
   "task_count": 86,
   "available_task_ids": [
-    "SYS-T0025",
+    "SYS-T0026",
     "SYS-T0029",
     "SYS-T0033",
     "SYS-T0062"
@@ -16,7 +16,6 @@
     "SYS-T0021",
     "SYS-T0022",
     "SYS-T0023",
-    "SYS-T0026",
     "SYS-T0027",
     "SYS-T0028",
     "SYS-T0030",
@@ -1491,10 +1490,10 @@
       ],
       "hard_gate": "none",
       "claim": {
-        "claimed_by": "",
-        "claimed_at": "",
-        "completed_at": "",
-        "commit": ""
+        "claimed_by": "codex",
+        "claimed_at": "2026-07-10T19:37:57+08:00",
+        "completed_at": "2026-07-10T19:42:18+08:00",
+        "commit": "INIT-0226"
       }
     },
     {
@@ -1502,7 +1501,7 @@
       "package_id": "SYS-P007",
       "package_title": "Knowledge retrieval, source quality, and claim binding",
       "sequence_in_package": 2,
-      "status": "blocked",
+      "status": "available",
       "depends_on_tasks": [
         "SYS-T0025"
       ],

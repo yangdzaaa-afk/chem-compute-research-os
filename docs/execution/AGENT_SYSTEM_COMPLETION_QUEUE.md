@@ -6,7 +6,7 @@ This is the detailed claim queue for finishing the production system. It is huma
 - Claim unit: `SYS-T####`
 - Packages: `20`
 - Tasks: `86`
-- Available now: `SYS-T0025, SYS-T0029, SYS-T0033, SYS-T0062`
+- Available now: `SYS-T0026, SYS-T0029, SYS-T0033, SYS-T0062`
 
 ## Claim Rules
 
@@ -128,8 +128,8 @@ This is the detailed claim queue for finishing the production system. It is huma
 
 | Task | Status | Depends On | Owner | Deliverable | Targets | Acceptance | Validation | Hard Gate |
 |---|---|---|---|---|---|---|---|---|
-| SYS-T0025 Audit provider and source policies | available | SYS-T0016 | chem_compute_lit,chem_compute_knowledge | Map current literature/source code to primary-source rules, provider auth, source classes, and rejection policy. | packages/chem_compute_lit/src/chem_compute_lit/<br>docs/execution/SOURCE_REGISTRY.md | Audit separates provider gaps from claim-binding gaps. | B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages/chem_compute_lit/tests/test_source_route.py -q | none |
-| SYS-T0026 Implement source route package | blocked | SYS-T0025 | chem_compute_lit,chem_compute_knowledge | Create source route objects with provider, query, source class, access limits, evidence level, and rejection reason. | packages/chem_compute_lit/src/chem_compute_lit/source_route.py | Tests reject editorials/news as claim evidence unless explicitly scoped as context. | B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages/chem_compute_lit/tests/test_source_route.py -q | none |
+| SYS-T0025 Audit provider and source policies | completed | SYS-T0016 | chem_compute_lit,chem_compute_knowledge | Map current literature/source code to primary-source rules, provider auth, source classes, and rejection policy. | packages/chem_compute_lit/src/chem_compute_lit/<br>docs/execution/SOURCE_REGISTRY.md | Audit separates provider gaps from claim-binding gaps. | B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages/chem_compute_lit/tests/test_source_route.py -q | none |
+| SYS-T0026 Implement source route package | available | SYS-T0025 | chem_compute_lit,chem_compute_knowledge | Create source route objects with provider, query, source class, access limits, evidence level, and rejection reason. | packages/chem_compute_lit/src/chem_compute_lit/source_route.py | Tests reject editorials/news as claim evidence unless explicitly scoped as context. | B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages/chem_compute_lit/tests/test_source_route.py -q | none |
 | SYS-T0027 Add provider-backed retrieval adapter | blocked | SYS-T0026 | chem_compute_lit,chem_compute_knowledge | Add a production-ready retrieval adapter or recorded-fixture adapter with auth-safe configuration and stable result contracts. | packages/chem_compute_lit/src/chem_compute_lit/<br>docs/execution/SOURCE_REGISTRY.md | Provider smoke or recorded-fixture replay returns normalized source records and no secrets. | B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages/chem_compute_lit/tests -q | dependency_or_provider_adoption |
 | SYS-T0028 Bind claims to evidence | blocked | SYS-T0027 | chem_compute_lit,chem_compute_knowledge | Persist claim drafts, evidence bindings, release eligibility, and negative evidence without overstating result strength. | packages/chem_compute_knowledge/src/chem_compute_knowledge/ | Claim tests prove weak or rejected sources cannot produce publishable claims. | B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages/chem_compute_knowledge/tests/test_evidence_and_claim_basics.py -q | none |
 
