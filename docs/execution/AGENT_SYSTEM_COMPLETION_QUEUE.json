@@ -5,17 +5,13 @@
   "package_count": 20,
   "task_count": 86,
   "available_task_ids": [
-    "SYS-T0001"
+    "SYS-T0005",
+    "SYS-T0009"
   ],
   "blocked_task_ids": [
-    "SYS-T0002",
-    "SYS-T0003",
-    "SYS-T0004",
-    "SYS-T0005",
     "SYS-T0006",
     "SYS-T0007",
     "SYS-T0008",
-    "SYS-T0009",
     "SYS-T0010",
     "SYS-T0011",
     "SYS-T0012",
@@ -98,7 +94,7 @@
     {
       "package_id": "SYS-P001",
       "title": "Reality audit and production gap ledger",
-      "status": "available",
+      "status": "completed",
       "depends_on": [],
       "parallel_with": [],
       "owner": "cross_package",
@@ -117,7 +113,7 @@
     {
       "package_id": "SYS-P002",
       "title": "Production authoritative models and schema governance",
-      "status": "blocked",
+      "status": "available",
       "depends_on": [
         "SYS-P001"
       ],
@@ -140,7 +136,7 @@
     {
       "package_id": "SYS-P003",
       "title": "Authorization and side-effect gate enforcement",
-      "status": "blocked",
+      "status": "available",
       "depends_on": [
         "SYS-P001"
       ],
@@ -596,7 +592,7 @@
       "package_id": "SYS-P001",
       "package_title": "Reality audit and production gap ledger",
       "sequence_in_package": 1,
-      "status": "available",
+      "status": "completed",
       "depends_on_tasks": [],
       "depends_on_packages": [],
       "parallel_with_packages": [],
@@ -619,10 +615,10 @@
       ],
       "hard_gate": "none",
       "claim": {
-        "claimed_by": "",
-        "claimed_at": "",
-        "completed_at": "",
-        "commit": ""
+        "claimed_by": "codex",
+        "claimed_at": "2026-07-10T10:48:31.5666695+08:00",
+        "completed_at": "2026-07-10T10:57:25.4173066+08:00",
+        "commit": "INIT-0205"
       }
     },
     {
@@ -630,7 +626,7 @@
       "package_id": "SYS-P001",
       "package_title": "Reality audit and production gap ledger",
       "sequence_in_package": 2,
-      "status": "blocked",
+      "status": "completed",
       "depends_on_tasks": [
         "SYS-T0001"
       ],
@@ -653,10 +649,10 @@
       ],
       "hard_gate": "none",
       "claim": {
-        "claimed_by": "",
-        "claimed_at": "",
-        "completed_at": "",
-        "commit": ""
+        "claimed_by": "codex",
+        "claimed_at": "2026-07-10T10:48:31.5666695+08:00",
+        "completed_at": "2026-07-10T10:57:25.4173066+08:00",
+        "commit": "INIT-0205"
       }
     },
     {
@@ -664,7 +660,7 @@
       "package_id": "SYS-P001",
       "package_title": "Reality audit and production gap ledger",
       "sequence_in_package": 3,
-      "status": "blocked",
+      "status": "completed",
       "depends_on_tasks": [
         "SYS-T0002"
       ],
@@ -688,10 +684,10 @@
       ],
       "hard_gate": "none",
       "claim": {
-        "claimed_by": "",
-        "claimed_at": "",
-        "completed_at": "",
-        "commit": ""
+        "claimed_by": "codex",
+        "claimed_at": "2026-07-10T10:48:31.5666695+08:00",
+        "completed_at": "2026-07-10T10:57:25.4173066+08:00",
+        "commit": "INIT-0205"
       }
     },
     {
@@ -699,7 +695,7 @@
       "package_id": "SYS-P001",
       "package_title": "Reality audit and production gap ledger",
       "sequence_in_package": 4,
-      "status": "blocked",
+      "status": "completed",
       "depends_on_tasks": [
         "SYS-T0003"
       ],
@@ -723,10 +719,10 @@
       ],
       "hard_gate": "none",
       "claim": {
-        "claimed_by": "",
-        "claimed_at": "",
-        "completed_at": "",
-        "commit": ""
+        "claimed_by": "codex",
+        "claimed_at": "2026-07-10T10:48:31.5666695+08:00",
+        "completed_at": "2026-07-10T10:57:25.4173066+08:00",
+        "commit": "INIT-0205"
       }
     },
     {
@@ -734,7 +730,7 @@
       "package_id": "SYS-P002",
       "package_title": "Production authoritative models and schema governance",
       "sequence_in_package": 1,
-      "status": "blocked",
+      "status": "available",
       "depends_on_tasks": [
         "SYS-T0004"
       ],
@@ -881,7 +877,7 @@
       "package_id": "SYS-P003",
       "package_title": "Authorization and side-effect gate enforcement",
       "sequence_in_package": 1,
-      "status": "blocked",
+      "status": "available",
       "depends_on_tasks": [
         "SYS-T0004"
       ],

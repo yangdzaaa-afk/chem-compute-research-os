@@ -371,6 +371,7 @@ def check_execution_routing_contracts() -> None:
         "docs/execution/AGENT_SYSTEM_COMPLETION_PLAN.json",
         "docs/execution/AGENT_SYSTEM_COMPLETION_QUEUE.md",
         "docs/execution/AGENT_SYSTEM_COMPLETION_QUEUE.json",
+        "docs/execution/PRODUCTION_GAP_LEDGER.md",
         "tools/system_completion_plan.py",
     ]:
         if not (ROOT / rel).exists():
@@ -387,6 +388,25 @@ def check_execution_routing_contracts() -> None:
             fail(f"Agent system completion queue missing from {source_name}")
         if "AGENT_EXECUTION_PLAN" not in text:
             fail(f"Agent design coverage index missing from {source_name}")
+
+    production_gap_ledger = (
+        ROOT / "docs" / "execution" / "PRODUCTION_GAP_LEDGER.md"
+    ).read_text(encoding="utf-8")
+    for marker in [
+        "Production Gap Ledger",
+        "Current maturity",
+        "Missing production behavior",
+        "Next SYS task",
+        "PLAN-B001",
+        "PLAN-B016",
+        "SYS-T0086",
+    ]:
+        if marker not in production_gap_ledger:
+            fail(f"Production gap ledger missing false-completion marker: {marker}")
+    if "Production readiness must be traced through" not in (
+        ROOT / "docs" / "execution" / "README.md"
+    ).read_text(encoding="utf-8"):
+        fail("Execution README must preserve the PLAN-B false-completion guard")
 
     plan = json.loads(
         (ROOT / "docs" / "execution" / "AGENT_EXECUTION_PLAN.json").read_text(

@@ -11,7 +11,7 @@
   "batches": [
     {
       "batch_id": "SYS-P001",
-      "status": "available",
+      "status": "completed",
       "depends_on": [],
       "parallel_with": [],
       "owner": "cross_package",
@@ -22,11 +22,11 @@
         "07_附录/18_典型端到端场景详链.md:5"
       ],
       "acceptance": "Audit file maps all completed batches to maturity levels and prevents false production-complete claims.",
-      "claim": {"claimed_by": "", "claimed_at": "", "completed_at": "", "commit": ""}
+      "claim": {"claimed_by": "codex", "claimed_at": "2026-07-10T10:48:31.5666695+08:00", "completed_at": "2026-07-10T10:57:25.4173066+08:00", "commit": "INIT-0205"}
     },
     {
       "batch_id": "SYS-P002",
-      "status": "blocked",
+      "status": "available",
       "depends_on": ["SYS-P001"],
       "parallel_with": ["SYS-P003"],
       "owner": "chem_compute_core",
@@ -41,7 +41,7 @@
     },
     {
       "batch_id": "SYS-P003",
-      "status": "blocked",
+      "status": "available",
       "depends_on": ["SYS-P001"],
       "parallel_with": ["SYS-P002"],
       "owner": "chem_compute_core,chem_compute_ops",
