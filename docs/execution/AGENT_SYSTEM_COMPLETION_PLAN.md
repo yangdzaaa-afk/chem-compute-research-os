@@ -2,7 +2,9 @@
 
 This is the human-curated production completion plan. It is not a mechanical split of the 4,398 design sections. The old `AGENT_EXECUTION_PLAN.md` remains a design coverage index: it proves source documents and section anchors are assigned, but it is not proof that the Research OS is production-complete.
 
-Use this file when the goal is to finish the actual system. Each row is a real capability delivery batch with dependencies, source design anchors, acceptance evidence, and claim fields for multi-agent work.
+Use this file when the goal is to finish the actual system. Each row is a real capability delivery package with dependencies, source design anchors, acceptance evidence, and claim fields for multi-agent work.
+
+The detailed claim queue is `docs/execution/AGENT_SYSTEM_COMPLETION_QUEUE.md` / `docs/execution/AGENT_SYSTEM_COMPLETION_QUEUE.json`. Agents claim `SYS-T####` tasks from that queue. The `SYS-P###` rows below are continuous task packages, not the smallest work unit.
 
 ## Current Position
 
@@ -10,10 +12,11 @@ Use this file when the goal is to finish the actual system. Each row is a real c
 - Current implementation evidence: local previews, contracts, fixtures, ledgers, and audit reconciliation have been completed through `PLAN-B016`.
 - Production completion status: not complete.
 - Main gap: production runner, real queue/remote execution, durable stores, end-to-end CLI/API workflows, real compute validation, and capability promotion evidence.
+- Detailed queue: `86` `SYS-T####` tasks across `20` continuous `SYS-P###` packages.
 
 ## How Agents Use This Plan
 
-1. Claim the first `available` or dependency-ready batch by setting `claimed_by`, `claimed_at`, and status.
+1. Claim the first `available` or dependency-ready `SYS-T####` task in `AGENT_SYSTEM_COMPLETION_QUEUE` by setting `claimed_by`, `claimed_at`, and status.
 2. Read the listed source design anchors before editing.
 3. Implement the deliverables as one capability batch unless a hard gate forces a split.
 4. Do not mark a batch complete for preview, mock, fixture-only, or ledger-only work unless the acceptance explicitly says that is sufficient.

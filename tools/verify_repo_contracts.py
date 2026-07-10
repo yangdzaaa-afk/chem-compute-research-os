@@ -369,6 +369,9 @@ def check_execution_routing_contracts() -> None:
         "docs/execution/AGENT_EXECUTION_PLAN.json",
         "docs/execution/AGENT_SYSTEM_COMPLETION_PLAN.md",
         "docs/execution/AGENT_SYSTEM_COMPLETION_PLAN.json",
+        "docs/execution/AGENT_SYSTEM_COMPLETION_QUEUE.md",
+        "docs/execution/AGENT_SYSTEM_COMPLETION_QUEUE.json",
+        "tools/system_completion_plan.py",
     ]:
         if not (ROOT / rel).exists():
             fail(f"Batch-first agent task queue artifact missing: {rel}")
@@ -380,6 +383,8 @@ def check_execution_routing_contracts() -> None:
     ]:
         if "AGENT_SYSTEM_COMPLETION_PLAN" not in text:
             fail(f"Agent system completion entry point missing from {source_name}")
+        if "AGENT_SYSTEM_COMPLETION_QUEUE" not in text:
+            fail(f"Agent system completion queue missing from {source_name}")
         if "AGENT_EXECUTION_PLAN" not in text:
             fail(f"Agent design coverage index missing from {source_name}")
 
@@ -437,6 +442,44 @@ def check_execution_routing_contracts() -> None:
             fail(f"Agent system completion batch has no source anchors: {batch_id}")
     if not any(batch.get("status") == "available" for batch in system_batches):
         fail("Agent system completion plan has no available production batch")
+
+    system_queue = json.loads(
+        (ROOT / "docs" / "execution" / "AGENT_SYSTEM_COMPLETION_QUEUE.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    if system_queue.get("claim_unit") != "SYS-T####":
+        fail("Agent system completion queue must use SYS-T#### claim units")
+    queue_tasks = system_queue.get("tasks", [])
+    if len(queue_tasks) < 80:
+        fail("Agent system completion queue is too coarse; expected at least 80 tasks")
+    if system_queue.get("task_count") != len(queue_tasks):
+        fail("Agent system completion queue task_count does not match tasks length")
+    if not system_queue.get("available_task_ids"):
+        fail("Agent system completion queue has no available task")
+    for task in queue_tasks:
+        task_id = str(task.get("task_id", ""))
+        if not task_id.startswith("SYS-T"):
+            fail(f"Agent system completion task id must start with SYS-T: {task_id}")
+        for field in [
+            "package_id",
+            "status",
+            "depends_on_tasks",
+            "owner",
+            "deliverable",
+            "source_anchors",
+            "target_files",
+            "acceptance",
+            "validation_commands",
+            "hard_gate",
+            "claim",
+        ]:
+            if field not in task:
+                fail(f"Agent system completion task missing field {field}: {task_id}")
+        if not task["source_anchors"]:
+            fail(f"Agent system completion task has no source anchors: {task_id}")
+        if not task["validation_commands"]:
+            fail(f"Agent system completion task has no validation commands: {task_id}")
 
     for status in ["candidate", "ready", "in_progress", "blocked", "completed"]:
         if f"`{status}`" not in task_registry:

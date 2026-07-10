@@ -2,6 +2,10 @@
   "plan_kind": "human_curated_production_completion_plan",
   "status": "active",
   "source_coverage_index": "docs/execution/AGENT_EXECUTION_PLAN.json",
+  "detailed_claim_queue": "docs/execution/AGENT_SYSTEM_COMPLETION_QUEUE.json",
+  "claim_unit": "SYS-T####",
+  "package_unit": "SYS-P###",
+  "detailed_task_count": 86,
   "coverage_note": "AGENT_EXECUTION_PLAN covers 224 design documents and 4398 section anchors, but it is not production completion evidence.",
   "completion_rule": "The system is complete only when every SYS-P### batch has acceptance evidence, real side effects have authorization/run records, and capability promotion evidence exists.",
   "batches": [

@@ -61,8 +61,9 @@ If a fast-lane repair later proves to affect architecture, public contracts, aut
 ## Execution source of truth
 
 - Use `docs/execution/AGENT_SYSTEM_COMPLETION_PLAN.md` and `docs/execution/AGENT_SYSTEM_COMPLETION_PLAN.json` as the authoritative human-curated production completion plan. It is organized by real capability deliverables, not by design-section count.
+- Use `docs/execution/AGENT_SYSTEM_COMPLETION_QUEUE.md` and `docs/execution/AGENT_SYSTEM_COMPLETION_QUEUE.json` as the detailed claim queue. Agents claim `SYS-T####` tasks from this queue; `SYS-P###` items are continuous task packages, not the smallest work unit.
 - Use `docs/execution/AGENT_EXECUTION_PLAN.md` and `docs/execution/AGENT_EXECUTION_PLAN.json` only as the design coverage index for source document and section anchors. Completed `PLAN-B###` status is not proof of production completion.
-- For system-completion work, claim the next available `SYS-P###` batch from `AGENT_SYSTEM_COMPLETION_PLAN`, update its claim fields, and do not rediscover or re-register design scope already covered by that plan unless its source-anchor coverage is wrong.
+- For system-completion work, claim the next available `SYS-T####` task from `AGENT_SYSTEM_COMPLETION_QUEUE`, update its claim fields, and continue within the same `SYS-P###` package when the next task depends only on the task just completed and no hard gate is crossed. Do not rediscover or re-register design scope already covered by that queue unless its source-anchor coverage is wrong.
 - Use `docs/execution/TASK_REGISTRY.md` for current task queue, priority lane, task status, required reading, completion standards, and verification commands.
 - Use `docs/execution/CAPABILITY_REGISTRY.md` for capability maturity, promotion readiness, closure level, mock debt, and downstream usability.
 - Use `docs/execution/TEST_EVIDENCE.md` for validation facts; task logs and PR rows must not claim more than recorded command results.
