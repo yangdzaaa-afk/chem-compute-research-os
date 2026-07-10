@@ -1,6 +1,7 @@
 import importlib
 import importlib.util
 
+import chem_compute_core.contracts as contracts
 import pytest
 from chem_compute_core.contracts import (
     ArtifactRole,
@@ -213,6 +214,44 @@ def test_package_contracts_are_exported_from_core_package() -> None:
     assert core.HandoffPackage is HandoffPackage
     assert core.ReviewPackage is ReviewPackage
     assert core.NegativeResultPackage is NegativeResultPackage
+
+
+def test_shared_dto_schema_version_registry_accepts_current_and_rejects_unknown() -> None:
+    assert hasattr(contracts, "registered_schema_versions")
+    assert hasattr(contracts, "validate_registered_schema_version")
+    assert hasattr(contracts, "SchemaCompatibility")
+
+    registry = contracts.registered_schema_versions()
+    expected_schema_ids = {
+        "chem_compute_core.contracts.ExecutionPackage",
+        "chem_compute_core.contracts.CollectionPackage",
+        "chem_compute_core.contracts.EvidencePackage",
+        "chem_compute_core.contracts.ReportPackage",
+        "chem_compute_core.contracts.HandoffPackage",
+        "chem_compute_core.contracts.ReviewPackage",
+        "chem_compute_core.contracts.NegativeResultPackage",
+    }
+    assert expected_schema_ids.issubset(registry)
+
+    evidence_schema = registry["chem_compute_core.contracts.EvidencePackage"]
+    assert evidence_schema.current_version == "v1"
+    assert evidence_schema.compatibility["v1"] == contracts.SchemaCompatibility.CURRENT
+    assert "v0" in evidence_schema.migration_placeholders
+
+    for schema_id in expected_schema_ids:
+        assert contracts.validate_registered_schema_version(schema_id, "v1") == registry[
+            schema_id
+        ]
+    with pytest.raises(ValueError, match="unknown schema id"):
+        contracts.validate_registered_schema_version(
+            "chem_compute_core.contracts.UnknownPackage",
+            "v1",
+        )
+    with pytest.raises(ValueError, match="unsupported schema version"):
+        contracts.validate_registered_schema_version(
+            "chem_compute_core.contracts.EvidencePackage",
+            "v9",
+        )
 
 
 def test_knowledge_binding_package_preserves_source_and_claim_boundaries() -> None:

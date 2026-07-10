@@ -930,6 +930,89 @@ class NegativeResultPackage(BaseModel):
         )
 
 
+class SchemaCompatibility(StrEnum):
+    CURRENT = "current"
+    COMPATIBLE = "compatible"
+    MIGRATION_REQUIRED = "migration_required"
+    UNSUPPORTED = "unsupported"
+
+
+class SchemaVersionRegistration(BaseModel):
+    schema_id: str = Field(min_length=1)
+    model_name: str = Field(min_length=1)
+    current_version: str = Field(min_length=1)
+    supported_versions: tuple[str, ...] = Field(min_length=1)
+    compatibility: dict[str, SchemaCompatibility] = Field(default_factory=dict)
+    migration_placeholders: dict[str, str] = Field(default_factory=dict)
+    notes: str = ""
+
+    @model_validator(mode="after")
+    def require_current_version_metadata(self) -> SchemaVersionRegistration:
+        if self.current_version not in self.supported_versions:
+            raise ValueError("current_version must be listed in supported_versions")
+        missing_compatibility = [
+            version
+            for version in self.supported_versions
+            if version not in self.compatibility
+        ]
+        if missing_compatibility:
+            raise ValueError("supported_versions require compatibility metadata")
+        if self.compatibility[self.current_version] != SchemaCompatibility.CURRENT:
+            raise ValueError("current_version compatibility must be current")
+        return self
+
+
+def _shared_dto_schema(model_name: str) -> SchemaVersionRegistration:
+    schema_id = f"chem_compute_core.contracts.{model_name}"
+    return SchemaVersionRegistration(
+        schema_id=schema_id,
+        model_name=model_name,
+        current_version="v1",
+        supported_versions=("v1",),
+        compatibility={"v1": SchemaCompatibility.CURRENT},
+        migration_placeholders={
+            "v0": f"Reserved placeholder for future {model_name} v0 to v1 migration.",
+        },
+        notes=(
+            "Initial Chem Compute shared DTO schema. Unknown versions are rejected "
+            "until an explicit migration is implemented."
+        ),
+    )
+
+
+_SCHEMA_VERSION_REGISTRY: dict[str, SchemaVersionRegistration] = {
+    registration.schema_id: registration
+    for registration in (
+        _shared_dto_schema("ExecutionPackage"),
+        _shared_dto_schema("CollectionPackage"),
+        _shared_dto_schema("EvidencePackage"),
+        _shared_dto_schema("ReportPackage"),
+        _shared_dto_schema("HandoffPackage"),
+        _shared_dto_schema("ReviewPackage"),
+        _shared_dto_schema("NegativeResultPackage"),
+    )
+}
+
+
+def registered_schema_versions() -> dict[str, SchemaVersionRegistration]:
+    return {
+        schema_id: registration.model_copy(deep=True)
+        for schema_id, registration in _SCHEMA_VERSION_REGISTRY.items()
+    }
+
+
+def validate_registered_schema_version(
+    schema_id: str,
+    version: str,
+) -> SchemaVersionRegistration:
+    registration = _SCHEMA_VERSION_REGISTRY.get(schema_id)
+    if registration is None:
+        raise ValueError(f"unknown schema id: {schema_id}")
+    if version not in registration.supported_versions:
+        raise ValueError(f"unsupported schema version for {schema_id}: {version}")
+    return registration.model_copy(deep=True)
+
+
 class ParsedResult(BaseModel):
     task_id: str
     parser_id: str

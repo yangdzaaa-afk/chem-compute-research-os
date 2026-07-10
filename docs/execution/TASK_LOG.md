@@ -2099,3 +2099,14 @@
 - Source anchors: `01_总系统/04_核心对象字段字典.md:14`; `01_总系统/06_核心对象合法引用关系矩阵.md:13`; `07_附录/16_核心对象最小字段模板.md:3`.
 - Scope boundary: no existing DTO fields changed, no package public export changed, no schema version registry, no reference validator, no serialization contract, no real compute, no remote mutation, no dependency adoption, no scientific-default change, no durable store write, no claim release, no final success, and no capability promotion.
 - Validation: `TEST-0608` records the RED missing-audit-module failure, the GREEN 11-test core contract selector, touched Ruff, private module py_compile, structured queue checks, text checks, repository contracts, and diff check.
+
+## SYS-T0006 shared DTO schema version registry
+
+- Status: completed after adding a public core contract registry for shared DTO schema versions and focused tests for current-version acceptance plus unknown-schema/version rejection.
+- Operator: codex.
+- Readiness note: this was split from `SYS-T0005` because it crosses the `public_contract_change` hard gate. The task changes `chem_compute_core.contracts` only, uses existing Pydantic contract patterns, adopts no dependency, and performs no real side effects.
+- Summary: `contracts.py` now exposes `SchemaCompatibility`, `SchemaVersionRegistration`, `registered_schema_versions`, and `validate_registered_schema_version`. Execution, collection, evidence, report, handoff, review, and negative-result package schemas are registered at current version `v1`; `v0` migration placeholders are recorded as non-executing metadata; unknown schema IDs and unsupported versions raise `ValueError`.
+- Source anchors: `01_总系统/04_核心对象字段字典.md:14`; `01_总系统/06_核心对象合法引用关系矩阵.md:13`; `07_附录/16_核心对象最小字段模板.md:3`.
+- Reuse decision: reused current Chem Compute/Pydantic DTO patterns. JSON Schema remains a future export/reference candidate, but this task adds no schema engine, no dependency, and no generated schema files.
+- Scope boundary: no package root export change, no automatic migration execution, no projection-safe serialization contract, no reference graph validator, no real compute, no remote mutation, no durable registry/store write, no claim release, no final success, and no capability promotion.
+- Validation: `TEST-0609` records the RED missing-registry failure, the GREEN 12-test core contract selector, touched Ruff, contracts py_compile, structured queue checks, text checks, repository contracts, and diff check.
