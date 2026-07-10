@@ -6,7 +6,7 @@ This is the detailed claim queue for finishing the production system. It is huma
 - Claim unit: `SYS-T####`
 - Packages: `20`
 - Tasks: `86`
-- Available now: `SYS-T0019, SYS-T0025, SYS-T0029`
+- Available now: `SYS-T0020, SYS-T0025, SYS-T0029`
 
 ## Claim Rules
 
@@ -104,8 +104,8 @@ This is the detailed claim queue for finishing the production system. It is huma
 |---|---|---|---|---|---|---|---|---|
 | SYS-T0017 Audit lifecycle states and events | completed | SYS-T0008<br>SYS-T0012 | chem_compute_ops | Map existing lifecycle events to official state families, failure classes, retry, cancel, and reentry semantics. | packages/chem_compute_core/src/chem_compute_core/lifecycle_events.py<br>packages/chem_compute_ops/src/chem_compute_ops/ | Audit identifies state/event gaps and illegal transitions. | B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages/chem_compute_core/tests/test_lifecycle_events.py -q | none |
 | SYS-T0018 Implement event envelope and topic policy | completed | SYS-T0017 | chem_compute_ops | Add typed event envelopes, topic names, ordering keys, idempotency keys, and replay metadata. | packages/chem_compute_core/src/chem_compute_core/lifecycle_events.py | Envelope tests reject duplicate, out-of-order, and wrong-topic events. | B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages/chem_compute_core/tests/test_lifecycle_events.py -q | public_contract_change |
-| SYS-T0019 Implement replay reducer | available | SYS-T0018 | chem_compute_ops | Rebuild mission/task/attempt state from event streams and detect divergence. | packages/chem_compute_ops/src/chem_compute_ops/event_replay.py | Replay tests reconstruct successful, failed, retried, cancelled, and reentered lifecycles. | B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages/chem_compute_ops/tests/test_event_replay.py -q | none |
-| SYS-T0020 Wire recovery admission events | blocked | SYS-T0019 | chem_compute_ops | Connect failure classification to repair admission, sandbox branch creation, verification, and mainline reentry events. | packages/chem_compute_ops/src/chem_compute_ops/<br>packages/chem_compute_core/src/chem_compute_core/repair_contracts.py | Recovery tests prove failed branches cannot silently become success. | B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages/chem_compute_ops/tests packages/chem_compute_core/tests -q | none |
+| SYS-T0019 Implement replay reducer | completed | SYS-T0018 | chem_compute_ops | Rebuild mission/task/attempt state from event streams and detect divergence. | packages/chem_compute_ops/src/chem_compute_ops/event_replay.py | Replay tests reconstruct successful, failed, retried, cancelled, and reentered lifecycles. | B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages/chem_compute_ops/tests/test_event_replay.py -q | none |
+| SYS-T0020 Wire recovery admission events | available | SYS-T0019 | chem_compute_ops | Connect failure classification to repair admission, sandbox branch creation, verification, and mainline reentry events. | packages/chem_compute_ops/src/chem_compute_ops/<br>packages/chem_compute_core/src/chem_compute_core/repair_contracts.py | Recovery tests prove failed branches cannot silently become success. | B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages/chem_compute_ops/tests packages/chem_compute_core/tests -q | none |
 
 ### SYS-P006 - Research decision and TaskGraph compiler
 

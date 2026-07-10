@@ -3,7 +3,10 @@
 from chem_compute_ops.event_replay import (
     EventReplayPlanModel,
     EventReplayRequest,
+    LifecycleReplayReductionModel,
+    LifecycleReplayReductionRequest,
     build_event_replay_plan,
+    reduce_lifecycle_event_stream,
 )
 from chem_compute_ops.projection_surface import (
     build_projection_surface_from_dry_run_payload,
@@ -26,6 +29,8 @@ from chem_compute_ops.task_center import (
 __all__ = [
     "EventReplayPlanModel",
     "EventReplayRequest",
+    "LifecycleReplayReductionModel",
+    "LifecycleReplayReductionRequest",
     "LocalExecutionReadinessPackageModel",
     "TaskCenterAdmissionRecordModel",
     "TaskCenterAdmissionRequest",
@@ -39,5 +44,6 @@ __all__ = [
     "explain_task_center_admission_state",
     "record_reentry_decision",
     "record_repair_attempt",
+    "reduce_lifecycle_event_stream",
 ]
 __version__ = "0.1.0"

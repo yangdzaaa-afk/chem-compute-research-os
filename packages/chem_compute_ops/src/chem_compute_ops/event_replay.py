@@ -1,6 +1,10 @@
 from __future__ import annotations
 
-from chem_compute_core.lifecycle_events import LifecycleEventModel
+from chem_compute_core.lifecycle_events import (
+    LifecycleEventEnvelopeModel,
+    LifecycleEventModel,
+    LifecycleEventState,
+)
 from pydantic import BaseModel, Field
 
 from chem_compute_core import SideEffectLevel
@@ -41,6 +45,29 @@ class EventReplayPlanModel(BaseModel):
     forbidden_outputs: list[str] = Field(default_factory=lambda: sorted(_FORBIDDEN_OUTPUT_FIELDS))
 
 
+class LifecycleReplayReductionRequest(BaseModel):
+    replay_id: str = Field(min_length=1)
+    events: list[LifecycleEventEnvelopeModel] = Field(min_length=1)
+    authoritative_state_refs: list[str] = Field(min_length=1)
+    artifact_receipt_refs: list[str] = Field(default_factory=list)
+    expected_states: dict[str, LifecycleEventState] = Field(default_factory=dict)
+    requested_side_effect_level: SideEffectLevel = SideEffectLevel.P0
+
+
+class LifecycleReplayReductionModel(BaseModel):
+    replay_id: str
+    replay_mode: str = "state_projection_rebuild_only"
+    object_states: dict[str, LifecycleEventState]
+    object_timelines: dict[str, list[str]]
+    object_markers: dict[str, list[str]]
+    deduplicated_event_ids: list[str]
+    divergence_warnings: list[str]
+    side_effects_replayed: bool = False
+    authoritative_state_refs: list[str]
+    artifact_receipt_refs: list[str]
+    forbidden_outputs: list[str] = Field(default_factory=lambda: sorted(_FORBIDDEN_OUTPUT_FIELDS))
+
+
 def build_event_replay_plan(request: EventReplayRequest) -> EventReplayPlanModel:
     if request.requested_side_effect_level != SideEffectLevel.P0:
         raise ValueError("event replay plans only support P0 projection rebuilds")
@@ -76,3 +103,115 @@ def build_event_replay_plan(request: EventReplayRequest) -> EventReplayPlanModel
         authoritative_state_refs=list(request.authoritative_state_refs),
         artifact_receipt_refs=list(request.artifact_receipt_refs),
     )
+
+
+def reduce_lifecycle_event_stream(
+    request: LifecycleReplayReductionRequest,
+) -> LifecycleReplayReductionModel:
+    if request.requested_side_effect_level != SideEffectLevel.P0:
+        raise ValueError("lifecycle replay reductions only support P0 projection rebuilds")
+
+    seen_idempotency_keys: set[str] = set()
+    object_states: dict[str, LifecycleEventState] = {}
+    object_timelines: dict[str, list[str]] = {}
+    object_state_paths: dict[str, list[LifecycleEventState]] = {}
+    deduplicated_event_ids: list[str] = []
+
+    ordered_events = sorted(
+        request.events,
+        key=lambda event: (event.ordering_key, event.sequence_number, event.event_id),
+    )
+    for event in ordered_events:
+        if event.idempotency_key in seen_idempotency_keys:
+            deduplicated_event_ids.append(event.event_id)
+            continue
+        seen_idempotency_keys.add(event.idempotency_key)
+        object_states[event.object_ref] = event.lifecycle_state
+        object_timelines.setdefault(event.object_ref, []).append(event.event_id)
+        object_state_paths.setdefault(event.object_ref, []).append(event.lifecycle_state)
+
+    object_markers = {
+        object_ref: markers
+        for object_ref, states in object_state_paths.items()
+        if (markers := _lifecycle_markers(states))
+    }
+    divergence_warnings = _state_divergence_warnings(
+        actual_states=object_states,
+        expected_states=request.expected_states,
+    )
+
+    return LifecycleReplayReductionModel(
+        replay_id=request.replay_id,
+        object_states=object_states,
+        object_timelines=object_timelines,
+        object_markers=object_markers,
+        deduplicated_event_ids=deduplicated_event_ids,
+        divergence_warnings=divergence_warnings,
+        authoritative_state_refs=list(request.authoritative_state_refs),
+        artifact_receipt_refs=list(request.artifact_receipt_refs),
+    )
+
+
+def _lifecycle_markers(states: list[LifecycleEventState]) -> list[str]:
+    markers: list[str] = []
+    if LifecycleEventState.FAILED in states:
+        markers.append("failed")
+    if _has_later_state(
+        states,
+        LifecycleEventState.FAILED,
+        {
+            LifecycleEventState.SUBMITTED,
+            LifecycleEventState.RUNNING,
+            LifecycleEventState.COLLECTED,
+            LifecycleEventState.COMPLETED,
+        },
+    ):
+        markers.append("retried")
+    if LifecycleEventState.CANCELLED in states:
+        markers.append("cancelled")
+    if _has_later_state(
+        states,
+        LifecycleEventState.CANCELLED,
+        {
+            LifecycleEventState.SUBMITTED,
+            LifecycleEventState.RUNNING,
+            LifecycleEventState.COLLECTED,
+            LifecycleEventState.COMPLETED,
+        },
+    ):
+        markers.append("reentered")
+    if states[-1] == LifecycleEventState.COMPLETED:
+        markers.append("successful")
+    return markers
+
+
+def _has_later_state(
+    states: list[LifecycleEventState],
+    anchor: LifecycleEventState,
+    later_states: set[LifecycleEventState],
+) -> bool:
+    return any(
+        later_state in later_states
+        for index, state in enumerate(states)
+        if state == anchor
+        for later_state in states[index + 1 :]
+    )
+
+
+def _state_divergence_warnings(
+    *,
+    actual_states: dict[str, LifecycleEventState],
+    expected_states: dict[str, LifecycleEventState],
+) -> list[str]:
+    warnings: list[str] = []
+    for object_ref, expected_state in expected_states.items():
+        actual_state = actual_states.get(object_ref)
+        if actual_state is None:
+            warnings.append(
+                f"state divergence for {object_ref}: expected {expected_state.value}, got missing"
+            )
+        elif actual_state != expected_state:
+            warnings.append(
+                f"state divergence for {object_ref}: expected {expected_state.value}, got {actual_state.value}"
+            )
+    return warnings
