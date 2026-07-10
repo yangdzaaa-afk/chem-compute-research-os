@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from hashlib import sha256
 from pathlib import Path
 
 import pytest
@@ -8,8 +9,11 @@ from chem_compute_core.artifact_provenance import (
     ArtifactProvenanceAuditStatus,
     ArtifactReceiptCreate,
     ArtifactReceiptModel,
+    ContentAddressedArtifactReferenceCreate,
+    ContentAddressedArtifactReferenceModel,
     audit_artifact_provenance_contracts,
     build_artifact_receipt,
+    build_content_addressed_artifact_reference,
 )
 from chem_compute_core.provenance_events import (
     ProvenanceEventCreate,
@@ -119,9 +123,12 @@ def test_artifact_provenance_contract_audit_identifies_required_fields_and_gaps(
     assert "ArtifactReceipt.sha256" in audit["content_hash"].implemented_refs
     assert "ArtifactReceiptCreate.sha256" in audit["content_hash"].implemented_refs
 
-    assert audit["lineage_links"].status == ArtifactProvenanceAuditStatus.PARTIAL
+    assert audit["lineage_links"].status == ArtifactProvenanceAuditStatus.IMPLEMENTED
     assert "ProvenanceEvent.parent_event_refs" in audit["lineage_links"].implemented_refs
-    assert "ArtifactReference.producing_node_ref" in audit["lineage_links"].missing_refs
+    assert "ContentAddressedArtifactReferenceModel.producing_node_ref" in (
+        audit["lineage_links"].implemented_refs
+    )
+    assert audit["lineage_links"].missing_refs == ()
 
     assert audit["evidence_level"].status == ArtifactProvenanceAuditStatus.IMPLEMENTED
     assert "EvidenceRecord.level" in audit["evidence_level"].implemented_refs
@@ -134,3 +141,56 @@ def test_artifact_provenance_contract_audit_identifies_required_fields_and_gaps(
         "EvidencePackage.reference_state_ref",
         "EvidencePackage.source_quality_refs",
     }
+
+
+def test_content_addressed_artifact_reference_records_stable_hash_and_lineage() -> None:
+    content = b'{"energy_ev": -1.23}\n'
+    digest = sha256(content).hexdigest()
+
+    artifact_ref = build_content_addressed_artifact_reference(
+        ContentAddressedArtifactReferenceCreate(
+            content=content,
+            media_type="application/json",
+            logical_role="parsed_result",
+            storage_location="memory://fixture/result.json",
+            producing_node_ref="task_node.vasp.parse",
+            producing_run_ref="run.vasp.fixture",
+            expected_sha256=digest,
+        )
+    )
+
+    assert isinstance(artifact_ref, ContentAddressedArtifactReferenceModel)
+    assert artifact_ref.artifact_ref_id == f"artifact.sha256.{digest}"
+    assert artifact_ref.sha256 == digest
+    assert artifact_ref.byte_size == len(content)
+    assert artifact_ref.media_type == "application/json"
+    assert artifact_ref.logical_role == "parsed_result"
+    assert artifact_ref.storage_location == "memory://fixture/result.json"
+    assert artifact_ref.producing_node_ref == "task_node.vasp.parse"
+    assert artifact_ref.producing_run_ref == "run.vasp.fixture"
+
+
+def test_content_addressed_artifact_reference_rejects_tampered_content_and_missing_producer() -> None:
+    content = b"original"
+    tampered_digest = sha256(b"tampered").hexdigest()
+
+    with pytest.raises(ValueError, match="content hash mismatch"):
+        build_content_addressed_artifact_reference(
+            ContentAddressedArtifactReferenceCreate(
+                content=content,
+                media_type="text/plain",
+                logical_role="log",
+                storage_location="memory://fixture/log.txt",
+                producing_node_ref="task_node.vasp.collect",
+                expected_sha256=tampered_digest,
+            )
+        )
+
+    with pytest.raises(ValidationError, match="producing_node_ref"):
+        ContentAddressedArtifactReferenceCreate(
+            content=content,
+            media_type="text/plain",
+            logical_role="log",
+            storage_location="memory://fixture/log.txt",
+            producing_node_ref="",
+        )

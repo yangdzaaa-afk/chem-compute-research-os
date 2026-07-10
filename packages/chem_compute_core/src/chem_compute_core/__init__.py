@@ -3,8 +3,11 @@
 from chem_compute_core.artifact_provenance import (
     ArtifactReceiptCreate,
     ArtifactReceiptModel,
+    ContentAddressedArtifactReferenceCreate,
+    ContentAddressedArtifactReferenceModel,
     DryRunEvidencePacket,
     build_artifact_receipt,
+    build_content_addressed_artifact_reference,
     build_dry_run_evidence_packet,
 )
 from chem_compute_core.authorization import (
@@ -137,6 +140,8 @@ __all__ = [
     "CollectionPackage",
     "ComputeRunRegistryEntry",
     "ConsistencyCheck",
+    "ContentAddressedArtifactReferenceCreate",
+    "ContentAddressedArtifactReferenceModel",
     "ConversionReceipt",
     "DryRunEvidencePacket",
     "EvidencePackage",
@@ -197,6 +202,7 @@ __all__ = [
     "build_authorization_evidence_receipt",
     "build_campaign_seed",
     "build_compute_authorization_from_ticket",
+    "build_content_addressed_artifact_reference",
     "build_dry_run_evidence_packet",
     "build_lifecycle_event",
     "build_mission_model_from_request",

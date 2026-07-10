@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from enum import StrEnum
+from hashlib import sha256
 from typing import Any
 
 from pydantic import BaseModel, Field, field_validator
@@ -80,6 +81,51 @@ class ArtifactReceiptModel(ArtifactReceiptCreate):
     pass
 
 
+class ContentAddressedArtifactReferenceCreate(BaseModel):
+    content: bytes = Field(min_length=1)
+    media_type: str = Field(min_length=1)
+    logical_role: str = Field(min_length=1)
+    storage_location: str = Field(min_length=1)
+    producing_node_ref: str = Field(min_length=1)
+    producing_run_ref: str | None = None
+    expected_sha256: str | None = None
+    qualification_ceiling: str = "dry_run"
+
+    @field_validator("expected_sha256")
+    @classmethod
+    def validate_expected_sha256(cls, expected_sha256: str | None) -> str | None:
+        if expected_sha256 is None:
+            return None
+        return ArtifactReceiptCreate.validate_sha256(expected_sha256)
+
+    @field_validator("qualification_ceiling")
+    @classmethod
+    def validate_reference_qualification_ceiling(cls, qualification_ceiling: str) -> str:
+        return ArtifactReceiptCreate.validate_qualification_ceiling(qualification_ceiling)
+
+
+class ContentAddressedArtifactReferenceModel(BaseModel):
+    artifact_ref_id: str = Field(min_length=1)
+    sha256: str
+    byte_size: int = Field(ge=0)
+    media_type: str = Field(min_length=1)
+    logical_role: str = Field(min_length=1)
+    storage_location: str = Field(min_length=1)
+    producing_node_ref: str = Field(min_length=1)
+    producing_run_ref: str | None = None
+    qualification_ceiling: str = "dry_run"
+
+    @field_validator("sha256")
+    @classmethod
+    def validate_reference_sha256(cls, digest: str) -> str:
+        return ArtifactReceiptCreate.validate_sha256(digest)
+
+    @field_validator("qualification_ceiling")
+    @classmethod
+    def validate_model_qualification_ceiling(cls, qualification_ceiling: str) -> str:
+        return ArtifactReceiptCreate.validate_qualification_ceiling(qualification_ceiling)
+
+
 @dataclass(frozen=True, slots=True)
 class DryRunEvidencePacket:
     packet_id: str
@@ -95,6 +141,25 @@ class DryRunEvidencePacket:
 
 def build_artifact_receipt(request: ArtifactReceiptCreate) -> ArtifactReceiptModel:
     return ArtifactReceiptModel(**request.model_dump())
+
+
+def build_content_addressed_artifact_reference(
+    request: ContentAddressedArtifactReferenceCreate,
+) -> ContentAddressedArtifactReferenceModel:
+    digest = sha256(request.content).hexdigest()
+    if request.expected_sha256 is not None and request.expected_sha256 != digest:
+        raise ValueError("content hash mismatch")
+    return ContentAddressedArtifactReferenceModel(
+        artifact_ref_id=f"artifact.sha256.{digest}",
+        sha256=digest,
+        byte_size=len(request.content),
+        media_type=request.media_type,
+        logical_role=request.logical_role,
+        storage_location=request.storage_location,
+        producing_node_ref=request.producing_node_ref,
+        producing_run_ref=request.producing_run_ref,
+        qualification_ceiling=request.qualification_ceiling,
+    )
 
 
 def audit_artifact_provenance_contracts() -> tuple[ArtifactProvenanceContractFinding, ...]:
@@ -128,26 +193,26 @@ def audit_artifact_provenance_contracts() -> tuple[ArtifactProvenanceContractFin
         ),
         ArtifactProvenanceContractFinding(
             coverage_area="lineage_links",
-            status=ArtifactProvenanceAuditStatus.PARTIAL,
+            status=ArtifactProvenanceAuditStatus.IMPLEMENTED,
             source_anchors=anchors,
             required_refs=(
                 "ArtifactReceipt.producing_run_id",
                 "ArtifactReceiptCreate.producer_ref",
                 "ArtifactReceiptCreate.run_ref",
+                "ContentAddressedArtifactReferenceModel.producing_node_ref",
                 "ProvenanceEvent.artifact_refs",
                 "ProvenanceEvent.parent_event_refs",
-                "ArtifactReference.producing_node_ref",
             ),
             implemented_refs=(
                 "ArtifactReceipt.producing_run_id",
                 "ArtifactReceiptCreate.producer_ref",
                 "ArtifactReceiptCreate.run_ref",
+                "ContentAddressedArtifactReferenceModel.producing_node_ref",
                 "ProvenanceEvent.artifact_refs",
                 "ProvenanceEvent.parent_event_refs",
             ),
-            missing_refs=("ArtifactReference.producing_node_ref",),
             notes=(
-                "SYS-T0014 owns stable content-addressed artifact reference fields.",
+                "Stable content-addressed artifact refs remain pure DTOs; no store writes occur.",
             ),
         ),
         ArtifactProvenanceContractFinding(

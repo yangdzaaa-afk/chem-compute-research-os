@@ -2194,3 +2194,16 @@
 - Queue outcome: `SYS-T0013` is completed, `SYS-T0014` is released as a public-contract hard-gate task, and parallel `SYS-T0017` remains available.
 - Validation: `TEST-0616` records the RED missing-audit API failure, GREEN 6-test artifact provenance selector, touched Ruff, py_compile, structured queue checks, text checks, repository contracts, and diff check.
 - Process delta: slow point: each audit task currently repeats a hand-written dataclass/status pattern; repeated work: `SYS-T0005`, `SYS-T0009`, and `SYS-T0013` all added static coverage/audit records; reusable automation: a future tiny helper could standardize audit finding serialization if another two audit tasks repeat this shape; proposed rule/script change: defer because `SYS-T0014` changes public contracts and should not inherit an audit abstraction decision; apply now: no.
+
+## SYS-T0014 content-addressed artifact references
+
+- Status: completed after adding a public content-addressed artifact reference DTO and pure builder.
+- Operator: codex.
+- Readiness note: this task crosses the `public_contract_change` hard gate and is handled as its own scoped change. It depends only on `SYS-T0013`; it does not implement the evidence package assembler because that is `SYS-T0015`.
+- Summary: `ContentAddressedArtifactReferenceCreate`, `ContentAddressedArtifactReferenceModel`, and `build_content_addressed_artifact_reference` now compute stable SHA-256 artifact refs from bytes, record byte size, media type, logical role, storage location, producing node ref, optional producing run ref, and local qualification ceiling, and reject expected-hash mismatches or missing producer links. The artifact/provenance contract audit now marks the producing-node lineage link implemented while EvidencePackage parsed/analysis/reference/source refs remain `SYS-T0015` scope.
+- Source anchors: `03_执行与数据/02_结果_证据_历史层.md:14`; `03_执行与数据/07_执行包_收集包_证据包_报告包字段规范.md:3`; `07_附录/09_执行包_回执包_证据包_报告包最小字段表.md:3`.
+- Reuse decision: reused current Chem Compute DTO patterns plus Python standard-library `hashlib.sha256`. IPFS CID, SWHID, OCI digest libraries, BagIt, CAS stores, and object-store dependencies were not adopted because this task only needs a local reference contract.
+- Scope boundary: no artifact store, no provenance store, no evidence store, no filesystem/object-store write, no evidence package assembler, no event bus, no real compute, no remote mutation, no dependency adoption, no claim release, no final success, and no capability promotion.
+- Queue outcome: `SYS-T0014` is completed, `SYS-T0015` is released, and parallel `SYS-T0017` remains available.
+- Validation: `TEST-0617` records the RED missing-artifact-reference API failure, GREEN 8-test artifact provenance selector, touched Ruff, py_compile, structured queue checks, text checks, repository contracts, and diff check.
+- Process delta: slow point: public-contract hard-gate tasks need root export, interface/component registry, OSS row, and queue release edits together; repeated work: this repeats the same closeout shape as `SYS-T0010` and `SYS-T0014`; reusable automation: a closeout checklist generator could reduce omission risk; proposed rule/script change: defer until after `SYS-T0015` because evidence package assembly may change the same registry row; apply now: no.
