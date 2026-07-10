@@ -5,12 +5,14 @@ import chem_compute_core.contracts as contracts
 import pytest
 from chem_compute_core.contracts import (
     ArtifactRole,
+    AtomIdentityMap,
     CanonicalMolecule,
     CanonicalStructure,
     ClaimEligibility,
     CollectionPackage,
     ConsistencyCheck,
     ConversionReceipt,
+    CoordinateSet,
     DomainRef,
     EvidenceLevel,
     EvidencePackage,
@@ -22,11 +24,16 @@ from chem_compute_core.contracts import (
     KnowledgeBindingPackage,
     NegativeResultKind,
     NegativeResultPackage,
+    Quantity,
+    QuantityKind,
     ReportLevel,
     ReportPackage,
     ReviewKind,
     ReviewPackage,
     Severity,
+    StructureConditionSet,
+    StructureUnitConversion,
+    TopologyDescriptor,
     TopologyReviewPacket,
 )
 from chem_compute_core.plugin import PluginRegistry
@@ -106,10 +113,11 @@ def test_structure_data_flow_audit_maps_common_capability_owners() -> None:
     }
     assert findings["canonical_structure_model"].owner_package == "chem_compute_core"
     assert findings["canonical_structure_model"].status == (
-        audit_module.StructureFlowAuditStatus.PARTIAL
+        audit_module.StructureFlowAuditStatus.IMPLEMENTED
     )
     assert "contracts.CanonicalStructure" in findings["canonical_structure_model"].current_models
-    assert "coordinate_units" in findings["canonical_structure_model"].missing_fields
+    assert "contracts.CoordinateSet" in findings["canonical_structure_model"].current_models
+    assert findings["canonical_structure_model"].missing_fields == ()
 
     assert findings["conversion_receipt"].owner_package == "chem_compute_core"
     assert "contracts.ConversionReceipt" in findings["conversion_receipt"].current_models
@@ -497,6 +505,115 @@ def test_canonical_structure_conversion_and_topology_contracts_block_partial_inp
         )
 
 
+def test_shared_structure_models_cover_coordinates_units_conditions_and_serialization() -> None:
+    coordinates = CoordinateSet(
+        coordinate_set_id="coords.ni111.cartesian",
+        coordinate_system="cartesian",
+        unit="angstrom",
+        atom_labels=["Ni", "Ni"],
+        coordinates=[(0.0, 0.0, 0.0), (2.49, 0.0, 0.0)],
+        source_ref=_ref("artifact.poscar.ni111", "artifact"),
+    )
+    atom_map = AtomIdentityMap(
+        atom_identity_map_id="atom-map.ni111.001",
+        source_object_ref=_ref("artifact.poscar.ni111", "artifact"),
+        target_object_ref=_ref("canonical.structure.ni111.001", "canonical_structure"),
+        atom_mappings={"0": "Ni:0", "1": "Ni:1"},
+    )
+    unit_conversion = StructureUnitConversion(
+        unit_conversion_id="unit.angstrom-to-nm",
+        quantity_kind=QuantityKind.LENGTH,
+        input_unit="angstrom",
+        output_unit="nm",
+        scale_factor=0.1,
+    )
+    condition_set = StructureConditionSet(
+        condition_set_id="condition.surface.ambient.001",
+        temperature=Quantity(kind=QuantityKind.TEMPERATURE, value=298.15, unit="K"),
+        pressure=Quantity(kind=QuantityKind.PRESSURE, value=1.0, unit="bar"),
+        standard_state="surface",
+        solvent_model="vacuum",
+        electrochemical_context={"pH": "not_applicable"},
+    )
+    topology = TopologyDescriptor(
+        topology_descriptor_id="topology.ni111.001",
+        system_ref=_ref("canonical.structure.ni111.001", "canonical_structure"),
+        atom_count=2,
+        bond_count=0,
+        source_ref=_ref("artifact.poscar.ni111", "artifact"),
+    )
+    structure = CanonicalStructure(
+        canonical_object_id="canonical.structure.ni111.001",
+        source_artifact_ref=_ref("artifact.poscar.ni111", "artifact"),
+        representation_kind="periodic_structure",
+        element_symbols=["Ni"],
+        coordinate_ref=coordinates.ref(),
+        coordinate_units=coordinates.unit,
+        cell_ref=_ref("cell.ni111", "cell"),
+        charge=0,
+        spin_multiplicity=1,
+        provenance_refs=[_ref("provenance.structure.import", "provenance_event")],
+        atom_identity_map_ref=atom_map.ref(),
+        topology_ref=topology.ref(),
+        condition_set_ref=condition_set.ref(),
+        periodic_boundary_flags=(True, True, True),
+        source_metadata={"format": "POSCAR"},
+    )
+
+    assert coordinates.atom_count == 2
+    assert coordinates.ref().ref_type == "coordinate_set"
+    assert unit_conversion.convert_value(2.5) == 0.25
+    assert topology.ref().ref_type == "topology_descriptor"
+    assert condition_set.ref().ref_type == "condition_set"
+    assert structure.model_dump(mode="json")["periodic_boundary_flags"] == [
+        True,
+        True,
+        True,
+    ]
+
+
+def test_coordinate_set_rejects_missing_or_mismatched_coordinates() -> None:
+    with pytest.raises(ValidationError, match="coordinates"):
+        CoordinateSet(
+            coordinate_set_id="coords.empty",
+            coordinate_system="cartesian",
+            unit="angstrom",
+            atom_labels=["H"],
+            coordinates=[],
+            source_ref=_ref("artifact.xyz.empty", "artifact"),
+        )
+
+    with pytest.raises(ValidationError, match="atom_labels"):
+        CoordinateSet(
+            coordinate_set_id="coords.mismatch",
+            coordinate_system="cartesian",
+            unit="angstrom",
+            atom_labels=["H", "H"],
+            coordinates=[(0.0, 0.0, 0.0)],
+            source_ref=_ref("artifact.xyz.mismatch", "artifact"),
+        )
+
+
+def test_structure_unit_conversion_rejects_silent_or_invalid_conversion() -> None:
+    with pytest.raises(ValidationError, match="scale_factor"):
+        StructureUnitConversion(
+            unit_conversion_id="unit.invalid",
+            quantity_kind=QuantityKind.LENGTH,
+            input_unit="angstrom",
+            output_unit="nm",
+            scale_factor=0.0,
+        )
+
+    with pytest.raises(ValidationError, match="same-unit"):
+        StructureUnitConversion(
+            unit_conversion_id="unit.silent",
+            quantity_kind=QuantityKind.LENGTH,
+            input_unit="angstrom",
+            output_unit="angstrom",
+            scale_factor=0.1,
+        )
+
+
 def test_consistency_check_requires_reference_state_and_unit_conversion_refs() -> None:
     check = ConsistencyCheck(
         consistency_check_id="consistency.energy.compare.001",
@@ -523,9 +640,16 @@ def test_consistency_check_requires_reference_state_and_unit_conversion_refs() -
 
 
 def test_common_capability_contracts_are_exported_from_core_package() -> None:
+    assert core.AtomIdentityMap is AtomIdentityMap
     assert core.KnowledgeBindingPackage is KnowledgeBindingPackage
+    assert core.CoordinateSet is CoordinateSet
     assert core.CanonicalStructure is CanonicalStructure
     assert core.CanonicalMolecule is CanonicalMolecule
     assert core.ConversionReceipt is ConversionReceipt
+    assert core.StructureConditionSet is StructureConditionSet
+    assert core.StructureUnitConversion is StructureUnitConversion
+    assert core.TopologyDescriptor is TopologyDescriptor
     assert core.TopologyReviewPacket is TopologyReviewPacket
     assert core.ConsistencyCheck is ConsistencyCheck
+    assert core.Quantity is Quantity
+    assert core.QuantityKind is QuantityKind

@@ -397,6 +397,95 @@ class Quantity(BaseModel):
     uncertainty: float | None = None
 
 
+class CoordinateSet(BaseModel):
+    coordinate_set_id: str = Field(min_length=1)
+    coordinate_system: str = Field(min_length=1)
+    unit: str = Field(min_length=1)
+    atom_labels: list[str] = Field(min_length=1)
+    coordinates: list[tuple[float, float, float]] = Field(min_length=1)
+    source_ref: DomainRef
+    metadata: dict[str, Any] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def enforce_coordinate_shape(self) -> CoordinateSet:
+        if len(self.atom_labels) != len(self.coordinates):
+            raise ValueError("atom_labels must match coordinates")
+        if any(not atom_label.strip() for atom_label in self.atom_labels):
+            raise ValueError("atom_labels must be non-empty")
+        return self
+
+    @property
+    def atom_count(self) -> int:
+        return len(self.coordinates)
+
+    def ref(self) -> DomainRef:
+        return DomainRef(ref_id=self.coordinate_set_id, ref_type="coordinate_set")
+
+
+class AtomIdentityMap(BaseModel):
+    atom_identity_map_id: str = Field(min_length=1)
+    source_object_ref: DomainRef
+    target_object_ref: DomainRef
+    atom_mappings: dict[str, str] = Field(min_length=1)
+    metadata: dict[str, Any] = Field(default_factory=dict)
+
+    def ref(self) -> DomainRef:
+        return DomainRef(ref_id=self.atom_identity_map_id, ref_type="atom_identity_map")
+
+
+class StructureUnitConversion(BaseModel):
+    unit_conversion_id: str = Field(min_length=1)
+    quantity_kind: QuantityKind
+    input_unit: str = Field(min_length=1)
+    output_unit: str = Field(min_length=1)
+    scale_factor: float = Field(gt=0)
+    offset: float = 0.0
+    source_ref: DomainRef | None = None
+    metadata: dict[str, Any] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def reject_silent_same_unit_conversion(self) -> StructureUnitConversion:
+        if (
+            self.input_unit == self.output_unit
+            and (self.scale_factor != 1.0 or self.offset != 0.0)
+        ):
+            raise ValueError("same-unit conversion must use scale_factor=1 and offset=0")
+        return self
+
+    def convert_value(self, value: float | int) -> float:
+        return float(value) * self.scale_factor + self.offset
+
+    def ref(self) -> DomainRef:
+        return DomainRef(ref_id=self.unit_conversion_id, ref_type="unit_transformation")
+
+
+class StructureConditionSet(BaseModel):
+    condition_set_id: str = Field(min_length=1)
+    temperature: Quantity | None = None
+    pressure: Quantity | None = None
+    standard_state: str | None = None
+    solvent_model: str | None = None
+    electrochemical_context: dict[str, Any] = Field(default_factory=dict)
+    metadata: dict[str, Any] = Field(default_factory=dict)
+
+    def ref(self) -> DomainRef:
+        return DomainRef(ref_id=self.condition_set_id, ref_type="condition_set")
+
+
+class TopologyDescriptor(BaseModel):
+    topology_descriptor_id: str = Field(min_length=1)
+    system_ref: DomainRef
+    atom_count: int = Field(ge=1)
+    bond_count: int = Field(ge=0)
+    source_ref: DomainRef | None = None
+    bond_refs: list[DomainRef] = Field(default_factory=list)
+    missing_bond_refs: list[str] = Field(default_factory=list)
+    metadata: dict[str, Any] = Field(default_factory=dict)
+
+    def ref(self) -> DomainRef:
+        return DomainRef(ref_id=self.topology_descriptor_id, ref_type="topology_descriptor")
+
+
 class SecretRef(BaseModel):
     secret_id: str
     env_var: str
@@ -733,10 +822,16 @@ class CanonicalStructure(BaseModel):
     representation_kind: str = Field(min_length=1)
     element_symbols: list[str] = Field(min_length=1)
     coordinate_ref: DomainRef
+    coordinate_units: str | None = None
     cell_ref: DomainRef | None = None
     charge: int
     spin_multiplicity: int = Field(ge=1)
     provenance_refs: list[DomainRef] = Field(min_length=1)
+    atom_identity_map_ref: DomainRef | None = None
+    topology_ref: DomainRef | None = None
+    condition_set_ref: DomainRef | None = None
+    periodic_boundary_flags: tuple[bool, bool, bool] | None = None
+    source_metadata: dict[str, Any] = Field(default_factory=dict)
     limitations: list[str] = Field(default_factory=list)
     metadata: dict[str, Any] = Field(default_factory=dict)
 

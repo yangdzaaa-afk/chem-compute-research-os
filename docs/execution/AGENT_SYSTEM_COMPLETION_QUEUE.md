@@ -6,7 +6,7 @@ This is the detailed claim queue for finishing the production system. It is huma
 - Claim unit: `SYS-T####`
 - Packages: `20`
 - Tasks: `86`
-- Available now: `SYS-T0030, SYS-T0033, SYS-T0062`
+- Available now: `SYS-T0031, SYS-T0033, SYS-T0062`
 
 ## Claim Rules
 
@@ -142,8 +142,8 @@ This is the detailed claim queue for finishing the production system. It is huma
 | Task | Status | Depends On | Owner | Deliverable | Targets | Acceptance | Validation | Hard Gate |
 |---|---|---|---|---|---|---|---|---|
 | SYS-T0029 Audit structure data flow | completed | SYS-T0016 | chem_compute_core | Map structure object, conversion receipt, topology check, reference state, units, and condition fields to current packages. | packages/chem_compute_core/src/chem_compute_core/<br>packages/chem_compute_vasp/src/chem_compute_vasp/structure_ops.py | Audit lists owner package for each common structure capability. | B:\Chem_Compute\.venv-main\Scripts\python.exe tools\verify_repo_contracts.py | none |
-| SYS-T0030 Implement shared structure model | available | SYS-T0029 | chem_compute_core | Add shared structure, molecule, topology, unit, and condition objects used by all engine packages. | packages/chem_compute_core/src/chem_compute_core/ | Structure tests cover valid structures, missing coordinates, unit conversion, and serialization. | B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages/chem_compute_core/tests -q | public_contract_change |
-| SYS-T0031 Implement conversion receipts | blocked | SYS-T0030 | chem_compute_core | Create conversion receipts that record input format, output format, tool/profile, warnings, and topology changes. | packages/chem_compute_core/src/chem_compute_core/ | Conversion tests prove warnings are preserved and topology-changing conversions are not silent. | B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages/chem_compute_core/tests -q | none |
+| SYS-T0030 Implement shared structure model | completed | SYS-T0029 | chem_compute_core | Add shared structure, molecule, topology, unit, and condition objects used by all engine packages. | packages/chem_compute_core/src/chem_compute_core/ | Structure tests cover valid structures, missing coordinates, unit conversion, and serialization. | B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages/chem_compute_core/tests -q | public_contract_change |
+| SYS-T0031 Implement conversion receipts | available | SYS-T0030 | chem_compute_core | Create conversion receipts that record input format, output format, tool/profile, warnings, and topology changes. | packages/chem_compute_core/src/chem_compute_core/ | Conversion tests prove warnings are preserved and topology-changing conversions are not silent. | B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages/chem_compute_core/tests -q | none |
 | SYS-T0032 Implement reference-state consistency checks | blocked | SYS-T0031 | chem_compute_core | Validate reference states, units, thermodynamic conditions, and cross-engine consistency before result comparison. | packages/chem_compute_core/src/chem_compute_core/ | Consistency tests reject incompatible units, missing reference states, and mixed-condition comparisons. | B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages/chem_compute_core/tests -q | scientific_default_or_method_profile |
 
 ### SYS-P009 - Production runner and remote execution ports

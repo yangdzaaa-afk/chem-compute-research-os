@@ -48,6 +48,7 @@
       "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages\\chem_compute_core\\tests\\test_state_center.py -q",
       "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages\\chem_compute_campaign\\tests\\test_mission_service.py -q",
       "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages\\chem_compute_lit\\tests\\test_source_route.py -q",
+      "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages\\chem_compute_lit\\tests\\test_crossref_dry_run_adapter.py -q",
       "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages\\chem_compute_ops\\tests\\test_repair_admission.py -q",
       "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages\\chem_compute_ops\\tests\\test_task_center_admission.py -q",
       "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages\\chem_compute_knowledge\\tests\\test_evidence_and_claim_basics.py -q",
@@ -164,6 +165,23 @@
       "validation_command": "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages\\chem_compute_lit\\tests\\test_source_route.py -q",
       "authoritative_refs": [
         "source_route.adsorption.method.fixture"
+      ],
+      "side_effect_level": "P0",
+      "qualification_ceiling": "background_only"
+    },
+    {
+      "entry_id": "fixture.lit.crossref_works_recorded",
+      "path": "fixtures/lit/crossref_works_recorded.json",
+      "media_type": "application/json",
+      "owner_package": "chem_compute_lit",
+      "payload_kind": "crossref_recorded_works_response",
+      "contract_refs": [
+        "CrossrefRecordedFixtureAdapter"
+      ],
+      "validation_command": "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages\\chem_compute_lit\\tests\\test_crossref_dry_run_adapter.py -q",
+      "authoritative_refs": [
+        "provider.crossref",
+        "crossref:10.1038/s41929-023-01008-0"
       ],
       "side_effect_level": "P0",
       "qualification_ceiling": "background_only"
