@@ -532,6 +532,17 @@ def test_score_candidate_workflows_covers_required_dimensions() -> None:
     assert score_matrix.no_claim_boundary is True
     assert "scientific_conclusion" in score_matrix.forbidden_outputs
     assert len(score_matrix.score_records) == len(workflow_set.candidates)
+    assert score_matrix.ranking == [
+        record.workflow_ref
+        for record in sorted(
+            score_matrix.score_records,
+            key=lambda record: (
+                -record.total_score,
+                record.human_review_required,
+                record.workflow_ref,
+            ),
+        )
+    ]
 
     required_dimensions = {
         "scientific_fit",
@@ -548,6 +559,9 @@ def test_score_candidate_workflows_covers_required_dimensions() -> None:
         assert set(score_record.score_breakdown) == required_dimensions
         assert score_record.total_score > 0
         assert score_record.rationale
+        assert score_record.evidence_refs
+        assert any(ref.startswith("method.") for ref in score_record.evidence_refs)
+        assert any(ref.startswith("parameter.") for ref in score_record.evidence_refs)
         assert score_record.execution_approved is False
 
     high_cost_records = [
@@ -576,11 +590,13 @@ def test_select_candidate_workflow_returns_selected_and_rejected_rationale() -> 
         candidate.workflow_id for candidate in workflow_set.candidates
     }
     assert decision.selected_rationale
+    assert decision.selected_evidence_refs
     assert decision.rejected_workflows
     assert {rejected.workflow_ref for rejected in decision.rejected_workflows}.isdisjoint(
         {decision.selected_workflow_ref}
     )
     assert all(rejected.rationale for rejected in decision.rejected_workflows)
+    assert all(rejected.evidence_refs for rejected in decision.rejected_workflows)
     assert decision.execution_approved is False
     assert decision.no_claim_boundary is True
     assert "accepted_claim" in decision.forbidden_outputs

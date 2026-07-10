@@ -285,6 +285,7 @@ class WorkflowScoreRecordModel(BaseModel):
     score_breakdown: dict[str, int]
     total_score: int
     compute_cost_label: str
+    evidence_refs: list[str]
     human_review_required: bool = False
     review_reasons: list[str] = Field(default_factory=list)
     execution_approved: bool = False
@@ -295,6 +296,7 @@ class WorkflowScoreRecordModel(BaseModel):
         _require_non_empty(self.workflow_ref, "workflow_ref")
         _require_non_empty(self.workflow_type, "workflow_type")
         _require_non_empty(self.compute_cost_label, "compute_cost_label")
+        _require_non_empty_list(self.evidence_refs, "evidence_refs")
         _require_non_empty(self.rationale, "rationale")
         if set(self.score_breakdown) != set(_SCORE_DIMENSIONS):
             raise ValueError("score_breakdown must include all workflow score dimensions")
@@ -312,6 +314,7 @@ class WorkflowScoreMatrixModel(BaseModel):
     candidate_workflow_set_ref: str
     score_records: list[WorkflowScoreRecordModel]
     scoring_dimensions: list[str] = Field(default_factory=list)
+    ranking: list[str]
     no_claim_boundary: bool = True
     forbidden_outputs: list[str] = Field(
         default_factory=lambda: list(_FORBIDDEN_RESEARCH_QUESTION_OUTPUTS)
@@ -323,6 +326,10 @@ class WorkflowScoreMatrixModel(BaseModel):
         _require_non_empty(self.candidate_workflow_set_ref, "candidate_workflow_set_ref")
         if not self.score_records:
             raise ValueError("score_records must be non-empty")
+        _require_non_empty_list(self.ranking, "ranking")
+        score_record_refs = {record.workflow_ref for record in self.score_records}
+        if set(self.ranking) != score_record_refs:
+            raise ValueError("ranking must contain exactly the scored workflow refs")
         if self.scoring_dimensions and self.scoring_dimensions != list(_SCORE_DIMENSIONS):
             raise ValueError("scoring_dimensions must match workflow score dimensions")
         return self
@@ -335,6 +342,7 @@ class RejectedWorkflowRecordModel(BaseModel):
     workflow_type: str
     total_score: int
     rationale: str
+    evidence_refs: list[str]
     human_review_required: bool = False
     review_reasons: list[str] = Field(default_factory=list)
 
@@ -343,6 +351,7 @@ class RejectedWorkflowRecordModel(BaseModel):
         _require_non_empty(self.workflow_ref, "workflow_ref")
         _require_non_empty(self.workflow_type, "workflow_type")
         _require_non_empty(self.rationale, "rationale")
+        _require_non_empty_list(self.evidence_refs, "evidence_refs")
         return self
 
 
@@ -352,6 +361,7 @@ class SelectedWorkflowDecisionModel(BaseModel):
     selected_workflow_ref: str
     selected_workflow_type: str
     selected_rationale: str
+    selected_evidence_refs: list[str]
     rejected_workflows: list[RejectedWorkflowRecordModel]
     human_review_required: bool = False
     decision_notes: list[str] = Field(default_factory=list)
@@ -366,6 +376,7 @@ class SelectedWorkflowDecisionModel(BaseModel):
         _require_non_empty(self.selected_workflow_ref, "selected_workflow_ref")
         _require_non_empty(self.selected_workflow_type, "selected_workflow_type")
         _require_non_empty(self.selected_rationale, "selected_rationale")
+        _require_non_empty_list(self.selected_evidence_refs, "selected_evidence_refs")
         if self.execution_approved:
             raise ValueError("workflow selection cannot approve execution")
         if self.human_review_required and not self.decision_notes:
@@ -869,6 +880,7 @@ def score_candidate_workflows(request: Mapping[str, Any]) -> WorkflowScoreMatrix
         candidate_workflow_set_ref=workflow_set.candidate_workflow_set_id,
         score_records=score_records,
         scoring_dimensions=list(_SCORE_DIMENSIONS),
+        ranking=_ranked_score_record_refs(score_records),
         forbidden_outputs=workflow_set.forbidden_outputs,
     )
 
@@ -877,10 +889,8 @@ def select_candidate_workflow(request: Mapping[str, Any]) -> SelectedWorkflowDec
     score_matrix = request.get("workflow_score_matrix")
     if not isinstance(score_matrix, WorkflowScoreMatrixModel):
         raise ValueError("workflow_score_matrix must be a WorkflowScoreMatrixModel")
-    selected = max(
-        score_matrix.score_records,
-        key=lambda record: (record.total_score, not record.human_review_required),
-    )
+    records_by_ref = {record.workflow_ref: record for record in score_matrix.score_records}
+    selected = records_by_ref[score_matrix.ranking[0]]
     rejected_workflows = [
         RejectedWorkflowRecordModel(
             workflow_ref=record.workflow_ref,
@@ -891,6 +901,7 @@ def select_candidate_workflow(request: Mapping[str, Any]) -> SelectedWorkflowDec
                 if record.workflow_ref != selected.workflow_ref
                 else "selected"
             ),
+            evidence_refs=record.evidence_refs,
             human_review_required=record.human_review_required,
             review_reasons=record.review_reasons,
         )
@@ -908,6 +919,7 @@ def select_candidate_workflow(request: Mapping[str, Any]) -> SelectedWorkflowDec
             "highest transparent fixture score; pending downstream method and "
             "parameter decisions before any execution"
         ),
+        selected_evidence_refs=selected.evidence_refs,
         rejected_workflows=rejected_workflows,
         human_review_required=human_review_required,
         decision_notes=decision_notes,
@@ -1660,6 +1672,7 @@ def _score_candidate_workflow(
         score_breakdown=score_breakdown,
         total_score=sum(score_breakdown.values()),
         compute_cost_label=_compute_cost_label(candidate.workflow_type),
+        evidence_refs=_candidate_score_evidence_refs(candidate),
         human_review_required=bool(review_reasons),
         review_reasons=review_reasons,
         rationale=(
@@ -1667,6 +1680,30 @@ def _score_candidate_workflow(
             "risk, capability, source support, and user constraints"
         ),
     )
+
+
+def _ranked_score_record_refs(score_records: list[WorkflowScoreRecordModel]) -> list[str]:
+    return [
+        record.workflow_ref
+        for record in sorted(
+            score_records,
+            key=lambda record: (
+                -record.total_score,
+                record.human_review_required,
+                record.workflow_ref,
+            ),
+        )
+    ]
+
+
+def _candidate_score_evidence_refs(candidate: CandidateWorkflowModel) -> list[str]:
+    evidence_refs = [
+        *candidate.method_profile_candidates,
+        *candidate.parameter_decision_candidates,
+        *candidate.required_capabilities,
+        *candidate.required_tools,
+    ]
+    return list(dict.fromkeys(evidence_refs))
 
 
 def _scientific_fit_score(workflow_type: str) -> int:
