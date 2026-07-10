@@ -5,7 +5,6 @@
   "package_count": 20,
   "task_count": 86,
   "available_task_ids": [
-    "SYS-T0033",
     "SYS-T0062"
   ],
   "blocked_task_ids": [
@@ -1752,7 +1751,7 @@
       "package_id": "SYS-P009",
       "package_title": "Production runner and remote execution ports",
       "sequence_in_package": 1,
-      "status": "available",
+      "status": "completed",
       "depends_on_tasks": [
         "SYS-T0012",
         "SYS-T0016",
@@ -1782,10 +1781,10 @@
       ],
       "hard_gate": "none",
       "claim": {
-        "claimed_by": "",
-        "claimed_at": "",
-        "completed_at": "",
-        "commit": ""
+        "claimed_by": "codex",
+        "claimed_at": "2026-07-11T06:35:00+08:00",
+        "completed_at": "2026-07-11T06:46:49+08:00",
+        "commit": "INIT-0234"
       }
     },
     {

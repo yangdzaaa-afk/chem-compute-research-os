@@ -2441,3 +2441,16 @@
 - Queue outcome: `SYS-T0032` and `SYS-P008` are completed. `SYS-T0033` and `SYS-T0062` remain available; `SYS-T0033` is the next queue item and opens a separate runner/remote-port package.
 - Validation: `TEST-0635` records RED wrong-kind reference/conversion refs accepted, GREEN focused selector passed 1 test, core contracts selector passed 21 tests, and touched Ruff/py_compile passed. The required core package selector collected 426 tests but was stopped during an unrelated local MCP catalog/runtime wait and produced no terminal pytest result.
 - Process delta: slow point: the core package selector can block indefinitely in local MCP runtime tests unrelated to core DTO slices; repeated work: SYS-P008 closeouts require synchronized queue/interface/component/OSS/PR/test/task rows; reusable automation: no safe task-local change identified; proposed rule/script change: defer; apply now: no.
+
+## SYS-T0033 runner-gap audit
+
+- Status: completed as a standalone audit before the public runner-port contract gate.
+- Operator: codex.
+- Readiness: `L2_capability_slice`; dependencies `SYS-T0012`, `SYS-T0016`, and `SYS-T0020` are complete. The audit is implementation-allowed because it identifies a missing upstream production-execution capability without pretending that developer MCP tools or local no-op receipts close that gap. It changes no capability maturity and has no TaskGraph, final-input, remote, or write behavior.
+- Summary: a private core audit now separates partial core runner ports, the authorization-gated in-memory `NoOpRunner`, partial ExecutionAttempt/lifecycle DTO coverage, missing ops-owned SSH/SLURM adapters, and partial cancellation/recovery planning. It records that MCP remote helpers remain developer tooling rather than product runner authority.
+- Source anchors: `03_执行与数据/01_执行层.md:14`; `01_总系统/02_长期运行后台系统总流程.md:21`; `03_执行与数据/03_审批_门禁_权限_人工接管.md:14`.
+- Reuse decision: reviewed Temporal, AiiDA, and NATS JetStream documentation and existing Chem Compute runner/audit patterns. Reused only current internal contracts/audit style; no dependency, legacy runner, queue runtime, scheduler adapter, or external code was adopted.
+- Scope boundary: no Runner public-contract change, queue operation, SSH/SLURM probe, remote submission/cancellation/collection, authorization ticket use, local persistent write, real compute, claim release, final success, or capability promotion.
+- Queue outcome: `SYS-T0033` is completed. `SYS-T0034` remains blocked and is a standalone `public_contract_change` task; `SYS-T0035` through `SYS-T0037` remain blocked behind it and their respective remote-execution gates. Parallel `SYS-T0062` remains available.
+- Validation: `TEST-0636` records RED missing private audit module, GREEN focused audit selector passed 1 test, touched Ruff/py_compile passed, and repository contracts verified.
+- Process delta: slow point: runner gap facts are split across core protocols, no-op fixtures, ops replay, and developer MCP audits; repeated work: the structure and runner audit tasks share a private static-audit pattern; reusable automation: defer because a generic audit framework would not reduce the next public-contract implementation complexity; apply now: no.

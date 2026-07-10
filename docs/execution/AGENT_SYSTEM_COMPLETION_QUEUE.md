@@ -6,7 +6,7 @@ This is the detailed claim queue for finishing the production system. It is huma
 - Claim unit: `SYS-T####`
 - Packages: `20`
 - Tasks: `86`
-- Available now: `SYS-T0033, SYS-T0062`
+- Available now: `SYS-T0062`
 
 ## Claim Rules
 
@@ -154,7 +154,7 @@ This is the detailed claim queue for finishing the production system. It is huma
 
 | Task | Status | Depends On | Owner | Deliverable | Targets | Acceptance | Validation | Hard Gate |
 |---|---|---|---|---|---|---|---|---|
-| SYS-T0033 Audit runner gaps | available | SYS-T0012<br>SYS-T0016<br>SYS-T0020 | chem_compute_core,chem_compute_ops | Compare local preview execution with required runner ports, SSH/SLURM adapter, queue status, logs, cancellation, and recovery. | packages/chem_compute_core/src/chem_compute_core/<br>packages/chem_compute_ops/src/chem_compute_ops/ | Audit separates fake/local runner gaps from remote execution gaps. | B:\Chem_Compute\.venv-main\Scripts\python.exe tools\verify_repo_contracts.py | none |
+| SYS-T0033 Audit runner gaps | completed | SYS-T0012<br>SYS-T0016<br>SYS-T0020 | chem_compute_core,chem_compute_ops | Compare local preview execution with required runner ports, SSH/SLURM adapter, queue status, logs, cancellation, and recovery. | packages/chem_compute_core/src/chem_compute_core/<br>packages/chem_compute_ops/src/chem_compute_ops/ | Audit separates fake/local runner gaps from remote execution gaps. | B:\Chem_Compute\.venv-main\Scripts\python.exe tools\verify_repo_contracts.py | none |
 | SYS-T0034 Define runner port contracts | blocked | SYS-T0033 | chem_compute_core,chem_compute_ops | Add shared runner request, submit result, queue status, log stream, cancel request, and artifact collection contracts. | packages/chem_compute_core/src/chem_compute_core/ | Runner contract tests cover submit, poll, collect, cancel, timeout, and failure classification. | B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages/chem_compute_core/tests -q | public_contract_change |
 | SYS-T0035 Implement local fake runner | blocked | SYS-T0034 | chem_compute_core,chem_compute_ops | Build deterministic local runner adapter for contract tests and no-side-effect workflows. | packages/chem_compute_ops/src/chem_compute_ops/ | Fake runner tests exercise queue status transitions and log/artifact capture. | B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages/chem_compute_ops/tests -q | none |
 | SYS-T0036 Implement SSH/SLURM adapter skeleton | blocked | SYS-T0035 | chem_compute_core,chem_compute_ops | Add authorized adapter boundary for SSH/SLURM submit, poll, cancel, log collection, and stop condition enforcement. | packages/chem_compute_ops/src/chem_compute_ops/ | Adapter dry-run tests prove no remote command executes without authorization. | B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages/chem_compute_ops/tests -q | real_compute_or_remote_mutation |
