@@ -6,7 +6,7 @@ This is the detailed claim queue for finishing the production system. It is huma
 - Claim unit: `SYS-T####`
 - Packages: `20`
 - Tasks: `86`
-- Available now: `SYS-T0028, SYS-T0029, SYS-T0033, SYS-T0062`
+- Available now: `SYS-T0029, SYS-T0033, SYS-T0062`
 
 ## Claim Rules
 
@@ -25,7 +25,7 @@ This is the detailed claim queue for finishing the production system. It is huma
 | SYS-P004 | completed | SYS-P002<br>SYS-P003 | SYS-P005 | chem_compute_core,chem_compute_ops | SYS-T0013<br>SYS-T0014<br>SYS-T0015<br>SYS-T0016 | 03_执行与数据/02_结果_证据_历史层.md:14<br>03_执行与数据/07_执行包_回执包_证据包_报告包字段规范.md:3<br>07_附录/09_执行包_回执包_证据包_报告包最小字段表.md:3 |
 | SYS-P005 | completed | SYS-P002<br>SYS-P003 | SYS-P004 | chem_compute_ops | SYS-T0017<br>SYS-T0018<br>SYS-T0019<br>SYS-T0020 | 03_执行与数据/10_事件总线_队列主题_重放策略.md:14<br>02_控制与编排/07_正式状态机与状态转移规则.md:3<br>07_附录/06_状态转移矩阵.md:3 |
 | SYS-P006 | completed | SYS-P004<br>SYS-P005 | SYS-P007 | chem_compute_campaign,chem_compute_knowledge | SYS-T0021<br>SYS-T0022<br>SYS-T0023<br>SYS-T0024 | 02_控制与编排/10_科研调研_方案生成_评分_选择规则.md:22<br>02_控制与编排/11_候选科研路线生成_评分_选择规则.md:13<br>01_总系统/07_科研决策核心对象字段字典.md:3 |
-| SYS-P007 | available | SYS-P004 | SYS-P006<br>SYS-P008 | chem_compute_lit,chem_compute_knowledge | SYS-T0025<br>SYS-T0026<br>SYS-T0027<br>SYS-T0028 | 04_共性子程序/01_文献_外部源_知识子程序.md:14<br>04_共性子程序/08_文献_外部源_知识完整任务链.md:3<br>07_附录/29_SourceRoutePackage_KnowledgeBindingPackage示例.md:3 |
+| SYS-P007 | completed | SYS-P004 | SYS-P006<br>SYS-P008 | chem_compute_lit,chem_compute_knowledge | SYS-T0025<br>SYS-T0026<br>SYS-T0027<br>SYS-T0028 | 04_共性子程序/01_文献_外部源_知识子程序.md:14<br>04_共性子程序/08_文献_外部源_知识完整任务链.md:3<br>07_附录/29_SourceRoutePackage_KnowledgeBindingPackage示例.md:3 |
 | SYS-P008 | available | SYS-P004 | SYS-P007 | chem_compute_core | SYS-T0029<br>SYS-T0030<br>SYS-T0031<br>SYS-T0032 | 04_共性子程序/02_结构准备与结构转换子程序.md:14<br>04_共性子程序/03_跨程序组合与参考态校准.md:13<br>04_共性子程序/07_ReferenceState_单位_条件_一致性字段规范.md:3 |
 | SYS-P009 | available | SYS-P003<br>SYS-P004<br>SYS-P005 | none | chem_compute_core,chem_compute_ops | SYS-T0033<br>SYS-T0034<br>SYS-T0035<br>SYS-T0036<br>SYS-T0037 | 03_执行与数据/01_执行层.md:14<br>01_总系统/02_长期运行后台系统总流程.md:21<br>03_执行与数据/03_审批_门禁_权限_人工接管.md:14 |
 | SYS-P010 | blocked | SYS-P008<br>SYS-P009 | SYS-P011<br>SYS-P012<br>SYS-P013 | chem_compute_vasp | SYS-T0038<br>SYS-T0039<br>SYS-T0040<br>SYS-T0041<br>SYS-T0042 | 05_领域子程序/VASP子程序/00_VASP子程序总设计.md:14<br>05_领域子程序/VASP子程序/03_VASP执行_监控_结果流.md:5<br>05_领域子程序/VASP子程序/04_VASP后处理_资格边界_失败恢复.md:5<br>07_附录/35_VASP吸附能端到端样例包.md:5 |
@@ -131,7 +131,7 @@ This is the detailed claim queue for finishing the production system. It is huma
 | SYS-T0025 Audit provider and source policies | completed | SYS-T0016 | chem_compute_lit,chem_compute_knowledge | Map current literature/source code to primary-source rules, provider auth, source classes, and rejection policy. | packages/chem_compute_lit/src/chem_compute_lit/<br>docs/execution/SOURCE_REGISTRY.md | Audit separates provider gaps from claim-binding gaps. | B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages/chem_compute_lit/tests/test_source_route.py -q | none |
 | SYS-T0026 Implement source route package | completed | SYS-T0025 | chem_compute_lit,chem_compute_knowledge | Create source route objects with provider, query, source class, access limits, evidence level, and rejection reason. | packages/chem_compute_lit/src/chem_compute_lit/source_route.py | Tests reject editorials/news as claim evidence unless explicitly scoped as context. | B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages/chem_compute_lit/tests/test_source_route.py -q | none |
 | SYS-T0027 Add provider-backed retrieval adapter | completed | SYS-T0026 | chem_compute_lit,chem_compute_knowledge | Add a production-ready retrieval adapter or recorded-fixture adapter with auth-safe configuration and stable result contracts. | packages/chem_compute_lit/src/chem_compute_lit/<br>docs/execution/SOURCE_REGISTRY.md | Provider smoke or recorded-fixture replay returns normalized source records and no secrets. | B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages/chem_compute_lit/tests -q | dependency_or_provider_adoption |
-| SYS-T0028 Bind claims to evidence | available | SYS-T0027 | chem_compute_lit,chem_compute_knowledge | Persist claim drafts, evidence bindings, release eligibility, and negative evidence without overstating result strength. | packages/chem_compute_knowledge/src/chem_compute_knowledge/ | Claim tests prove weak or rejected sources cannot produce publishable claims. | B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages/chem_compute_knowledge/tests/test_evidence_and_claim_basics.py -q | none |
+| SYS-T0028 Bind claims to evidence | completed | SYS-T0027 | chem_compute_lit,chem_compute_knowledge | Persist claim drafts, evidence bindings, release eligibility, and negative evidence without overstating result strength. | packages/chem_compute_knowledge/src/chem_compute_knowledge/ | Claim tests prove weak or rejected sources cannot produce publishable claims. | B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages/chem_compute_knowledge/tests/test_evidence_and_claim_basics.py -q | none |
 
 ### SYS-P008 - Structure preparation, conversion, and reference states
 

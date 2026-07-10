@@ -1,5 +1,10 @@
 """Knowledge, memory, claims, hypotheses."""
 
+from chem_compute_knowledge.claim_binding import (
+    ClaimEvidenceBindingCreate,
+    ClaimEvidenceBindingModel,
+    build_claim_evidence_binding,
+)
 from chem_compute_knowledge.claim_projection import (
     DryRunClaimEvidenceProjection,
     KnowledgeProjectionEdge,
@@ -25,6 +30,8 @@ from chem_compute_knowledge.evidence_service import (
 
 __all__ = [
     "ClaimDraftRequest",
+    "ClaimEvidenceBindingCreate",
+    "ClaimEvidenceBindingModel",
     "ClaimModel",
     "ClaimState",
     "DryRunClaimEvidenceProjection",
@@ -35,6 +42,7 @@ __all__ = [
     "ResearchDecisionEvidenceBindingCreate",
     "ResearchDecisionEvidenceBindingModel",
     "__version__",
+    "build_claim_evidence_binding",
     "build_draft_claim",
     "build_dry_run_claim_evidence_projection",
     "build_evidence_record",
