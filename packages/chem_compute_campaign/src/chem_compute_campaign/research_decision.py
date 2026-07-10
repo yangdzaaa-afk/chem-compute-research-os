@@ -29,6 +29,127 @@ _SCORE_DIMENSIONS: Final = (
     "source_support",
     "user_constraint_fit",
 )
+_RESEARCH_DECISION_SOURCE_ANCHORS: Final = (
+    "02_控制与编排/10_科研调研_方案生成_方法参数决策层.md:22",
+    "02_控制与编排/11_候选科研路线生成_评分_选择规则.md:13",
+    "01_总系统/07_科研决策核心对象字段字典.md:3",
+)
+_RESEARCH_DECISION_DESIGN_FIELDS: Final[dict[str, tuple[str, ...]]] = {
+    "ResearchQuestion": (
+        "research_question_id",
+        "mission_ref",
+        "user_goal_text",
+        "normalized_question",
+        "target_system",
+        "target_properties",
+        "accuracy_expectation",
+        "budget_constraints",
+        "required_outputs",
+        "ambiguity_flags",
+    ),
+    "ResearchContextPackage": (
+        "context_id",
+        "research_question_ref",
+        "source_records",
+        "old_project_refs",
+        "tool_capability_refs",
+        "method_evidence",
+        "parameter_evidence",
+        "conflicting_evidence",
+        "evidence_ceiling",
+    ),
+    "CandidateWorkflow": (
+        "workflow_id",
+        "workflow_type",
+        "target_property",
+        "modeling_assumptions",
+        "method_profile_candidates",
+        "parameter_decision_candidates",
+        "required_capabilities",
+        "required_tools",
+        "required_authorizations",
+        "expected_artifacts",
+        "expected_evidence_level",
+        "score_breakdown",
+        "rejection_or_selection_rationale",
+    ),
+    "WorkflowScoreMatrix": (
+        "score_matrix_id",
+        "candidate_refs",
+        "dimension_scores",
+        "ranking",
+        "selection_policy",
+        "human_review_required",
+        "rationale",
+    ),
+    "MethodDecision": (
+        "method_decision_id",
+        "selected_workflow_ref",
+        "selected_method_profile",
+        "rejected_method_profiles",
+        "rationale_refs",
+        "approval_required",
+    ),
+    "ModelingDecision": (
+        "modeling_decision_id",
+        "system_model_type",
+        "structure_refs",
+        "charge_spin",
+        "surface_model",
+        "defect_model",
+        "md_system_model",
+        "ml_data_model",
+        "assumptions",
+        "unresolved_choices",
+    ),
+    "ParameterDecisionSet": (
+        "parameter_decision_set_id",
+        "domain",
+        "parameter_values",
+        "parameter_sources",
+        "confidence",
+        "requires_preflight",
+        "requires_approval",
+        "forbidden_auto_upgrade",
+    ),
+    "ResearchDecisionPackage": (
+        "research_decision_package_id",
+        "research_question_ref",
+        "context_package_ref",
+        "candidate_workflow_set_ref",
+        "score_matrix_ref",
+        "selected_workflow_ref",
+        "method_decision_ref",
+        "modeling_decision_ref",
+        "parameter_decision_set_refs",
+        "fallback_plan_ref",
+        "approval_request_refs",
+        "qualification_ceiling",
+    ),
+}
+_RESEARCH_DECISION_FIELD_BRIDGES: Final[dict[str, str]] = {
+    "WorkflowScoreMatrix.score_matrix_id": "WorkflowScoreMatrix.workflow_score_matrix_id",
+    "WorkflowScoreMatrix.candidate_refs": "WorkflowScoreRecord.workflow_ref",
+    "WorkflowScoreMatrix.dimension_scores": "WorkflowScoreRecord.score_breakdown",
+    "WorkflowScoreMatrix.human_review_required": (
+        "WorkflowScoreRecord.human_review_required"
+    ),
+    "WorkflowScoreMatrix.rationale": "WorkflowScoreRecord.rationale",
+    "MethodDecision.selected_method_profile": "MethodDecision.method_profile_ref",
+    "MethodDecision.rationale_refs": "MethodDecision.method_source_refs",
+    "ModelingDecision.assumptions": "ModelingDecision.modeling_assumptions",
+}
+_RESEARCH_DECISION_PROVENANCE_LINK_GAPS: Final = (
+    "CandidateWorkflow.source_route_refs",
+    "WorkflowScoreMatrix.score_records_to_source_records",
+    "SelectedWorkflowDecision.rationale_refs",
+    "ResearchDecisionPackage.evidence_package_refs",
+)
+_RESEARCH_DECISION_TASKGRAPH_INPUT_GAPS: Final = (
+    "TaskGraph.domain_node_requires_method_modeling_parameter_decision_refs",
+    "TaskGraph.preflight_gate_requires_approval_request_refs",
+    "TaskGraph.artifact_evidence_plan_requires_expected_artifact_refs",
+)
 
 
 class SourceNeedSet(BaseModel):
@@ -504,6 +625,99 @@ class ResearchQuestionModel(BaseModel):
         if not self.target_properties and not self.ambiguity_flags:
             raise ValueError("target_properties must be non-empty")
         return self
+
+
+class ResearchDecisionContractAuditFinding(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    object_name: str
+    implemented_fields: list[str] = Field(default_factory=list)
+    semantic_field_bridges: dict[str, str] = Field(default_factory=dict)
+    missing_fields: list[str] = Field(default_factory=list)
+
+
+class ResearchDecisionContractAuditStatus(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    source_anchors: list[str]
+    findings: list[ResearchDecisionContractAuditFinding]
+    implemented_decision_fields: list[str]
+    semantic_field_bridges: dict[str, str]
+    missing_decision_fields: list[str]
+    missing_decision_fields_by_object: dict[str, list[str]]
+    provenance_link_gaps: list[str]
+    downstream_taskgraph_input_gaps: list[str]
+    no_execution_boundary: bool = True
+    qualification_ceiling: str = "audit_only"
+    forbidden_outputs: list[str] = Field(
+        default_factory=lambda: list(_FORBIDDEN_RESEARCH_QUESTION_OUTPUTS)
+    )
+
+    @model_validator(mode="after")
+    def _validate_audit_status(self) -> ResearchDecisionContractAuditStatus:
+        _require_non_empty_list(self.source_anchors, "source_anchors")
+        _require_non_empty_list(self.findings, "findings")
+        _require_non_empty_list(
+            self.implemented_decision_fields, "implemented_decision_fields"
+        )
+        return self
+
+
+def audit_research_decision_contracts() -> ResearchDecisionContractAuditStatus:
+    model_fields_by_object: dict[str, set[str]] = {
+        "ResearchQuestion": set(ResearchQuestionModel.model_fields),
+        "ResearchContextPackage": set(ResearchContextPackageModel.model_fields),
+        "CandidateWorkflow": set(CandidateWorkflowModel.model_fields),
+        "WorkflowScoreMatrix": set(WorkflowScoreMatrixModel.model_fields),
+        "MethodDecision": set(MethodDecisionModel.model_fields),
+        "ModelingDecision": set(ModelingDecisionModel.model_fields),
+        "ParameterDecisionSet": set(ParameterDecisionSetModel.model_fields),
+        "ResearchDecisionPackage": set(ResearchDecisionPackageModel.model_fields),
+    }
+    implemented_fields: list[str] = []
+    semantic_bridges: dict[str, str] = {}
+    missing_fields: list[str] = []
+    missing_by_object: dict[str, list[str]] = {}
+    findings: list[ResearchDecisionContractAuditFinding] = []
+
+    for object_name, design_fields in _RESEARCH_DECISION_DESIGN_FIELDS.items():
+        current_fields = model_fields_by_object[object_name]
+        object_implemented: list[str] = []
+        object_missing: list[str] = []
+        object_bridges: dict[str, str] = {}
+        for field_name in design_fields:
+            field_ref = f"{object_name}.{field_name}"
+            if field_name in current_fields:
+                implemented_fields.append(field_ref)
+                object_implemented.append(field_name)
+                continue
+            bridge_target = _RESEARCH_DECISION_FIELD_BRIDGES.get(field_ref)
+            if bridge_target:
+                semantic_bridges[field_ref] = bridge_target
+                object_bridges[field_name] = bridge_target
+                continue
+            missing_fields.append(field_ref)
+            object_missing.append(field_name)
+        missing_by_object[object_name] = object_missing
+        findings.append(
+            ResearchDecisionContractAuditFinding(
+                object_name=object_name,
+                implemented_fields=object_implemented,
+                semantic_field_bridges=object_bridges,
+                missing_fields=object_missing,
+            )
+        )
+
+    return ResearchDecisionContractAuditStatus(
+        source_anchors=list(_RESEARCH_DECISION_SOURCE_ANCHORS),
+        findings=findings,
+        implemented_decision_fields=implemented_fields,
+        semantic_field_bridges=semantic_bridges,
+        missing_decision_fields=missing_fields,
+        missing_decision_fields_by_object=missing_by_object,
+        provenance_link_gaps=list(_RESEARCH_DECISION_PROVENANCE_LINK_GAPS),
+        downstream_taskgraph_input_gaps=list(_RESEARCH_DECISION_TASKGRAPH_INPUT_GAPS),
+    )
 
 
 def infer_source_needs_for_research_question(question: ResearchQuestionModel) -> SourceNeedSet:

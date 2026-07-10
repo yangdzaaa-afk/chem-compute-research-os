@@ -10,9 +10,11 @@ from chem_compute_campaign.research_decision import (
     ModelingDecisionModel,
     ParameterDecisionSetModel,
     ResearchContextPackageModel,
+    ResearchDecisionContractAuditStatus,
     ResearchDecisionPackageModel,
     ResearchQuestionModel,
     WorkflowScoreMatrixModel,
+    audit_research_decision_contracts,
     build_research_context_package,
     build_research_question_from_mission,
     compile_campaign_spec_from_research_decision,
@@ -96,6 +98,41 @@ def test_build_research_question_from_mission_normalizes_supported_goal_fixtures
     assert question.ambiguity_flags == []
     assert question.blocks_taskgraph_compilation is False
     assert question.forbidden_outputs == [
+        "TaskGraphModel",
+        "final_domain_input",
+        "RunHandle",
+        "remote_submit_receipt",
+        "accepted_claim",
+        "scientific_conclusion",
+        "capability_promoted",
+    ]
+
+
+def test_audit_research_decision_objects_lists_design_gaps() -> None:
+    audit = audit_research_decision_contracts()
+
+    assert isinstance(audit, ResearchDecisionContractAuditStatus)
+    assert audit.qualification_ceiling == "audit_only"
+    assert audit.no_execution_boundary is True
+    assert "ResearchQuestion.target_system" in audit.implemented_decision_fields
+    assert "CandidateWorkflow.score_breakdown" in audit.implemented_decision_fields
+    assert audit.semantic_field_bridges[
+        "MethodDecision.selected_method_profile"
+    ] == "MethodDecision.method_profile_ref"
+    assert audit.missing_decision_fields_by_object["ParameterDecisionSet"] == [
+        "domain",
+        "confidence",
+        "requires_preflight",
+        "requires_approval",
+        "forbidden_auto_upgrade",
+    ]
+    assert "SelectedWorkflowDecision.rationale_refs" in audit.provenance_link_gaps
+    assert "ResearchDecisionPackage.evidence_package_refs" in audit.provenance_link_gaps
+    assert (
+        "TaskGraph.domain_node_requires_method_modeling_parameter_decision_refs"
+        in audit.downstream_taskgraph_input_gaps
+    )
+    assert audit.forbidden_outputs == [
         "TaskGraphModel",
         "final_domain_input",
         "RunHandle",
