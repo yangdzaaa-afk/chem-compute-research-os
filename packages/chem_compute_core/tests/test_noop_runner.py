@@ -45,27 +45,28 @@ def _authorization(
     )
 
 
-def _authorization_ticket():
+def _authorization_ticket(**updates: object):
+    ticket_payload = {
+        "authorization_ticket_id": "auth.ticket.noop.task-0015",
+        "approval_decision_ref": "approval.decision.noop.task-0015",
+        "side_effect_level": SideEffectLevel.P4,
+        "allowed_actions": ["noop_runner_admission"],
+        "runner_profile_refs": ["local.noop"],
+        "allowed_commands": ["noop:render-and-complete"],
+        "resource_limits": {
+            "plugins": ["vasp.default"],
+            "max_walltime_minutes": 5,
+            "max_nodes": 0,
+            "max_cpus": 0,
+            "max_gpus": 0,
+            "max_storage_gb": 0,
+        },
+        "target_environment": "local",
+        "stop_conditions": ["any external command requested"],
+        "expires_at": datetime.now(UTC) + timedelta(days=1),
+    }
     return issue_authorization_ticket_from_decision(
-        AuthorizationTicketIssueRequest(
-            authorization_ticket_id="auth.ticket.noop.task-0015",
-            approval_decision_ref="approval.decision.noop.task-0015",
-            side_effect_level=SideEffectLevel.P4,
-            allowed_actions=["noop_runner_admission"],
-            runner_profile_refs=["local.noop"],
-            allowed_commands=["noop:render-and-complete"],
-            resource_limits={
-                "plugins": ["vasp.default"],
-                "max_walltime_minutes": 5,
-                "max_nodes": 0,
-                "max_cpus": 0,
-                "max_gpus": 0,
-                "max_storage_gb": 0,
-            },
-            target_environment="local",
-            stop_conditions=["any external command requested"],
-            expires_at=datetime.now(UTC) + timedelta(days=1),
-        )
+        AuthorizationTicketIssueRequest(**(ticket_payload | updates))
     )
 
 
@@ -188,6 +189,39 @@ def test_authorization_ticket_can_preview_and_execute_noop_runner_admission(tmp_
         event.authorization_ref.ref_id == "auth.ticket.noop.task-0015"
         for event in receipt.provenance_events
     )
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_noop_runner_ticket_helpers_block_missing_ticket_before_admission(tmp_path) -> None:
+    runner = NoOpRunner(profile_id="local.noop", plugin_id="vasp.default")
+
+    with pytest.raises(ValueError, match="missing_authorization_ticket"):
+        preview_no_op_runner_admission_from_ticket(
+            bundle=_bundle(tmp_path),
+            authorization_ticket=None,
+            runner=runner,
+            operator="assistant.fixture",
+            purpose="Admit the local no-op runner from an issued authorization ticket.",
+        )
+
+    assert runner._handles == {}
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_noop_runner_ticket_helpers_block_wrong_target_before_handle(tmp_path) -> None:
+    runner = NoOpRunner(profile_id="local.noop", plugin_id="vasp.default")
+    ticket = _authorization_ticket(target_environment="cluster:yzw")
+
+    with pytest.raises(ValueError, match="target_environment_not_authorized"):
+        execute_authorized_no_op_run_from_ticket(
+            bundle=_bundle(tmp_path),
+            authorization_ticket=ticket,
+            runner=runner,
+            operator="assistant.fixture",
+            purpose="Admit the local no-op runner from an issued authorization ticket.",
+        )
+
+    assert runner._handles == {}
     assert list(tmp_path.iterdir()) == []
 
 

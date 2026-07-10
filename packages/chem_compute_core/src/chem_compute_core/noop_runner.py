@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field
 from chem_compute_core.authorization import (
     AuthorizationTicketModel,
     build_compute_authorization_from_ticket,
+    validate_authorization_ticket_for_side_effect,
 )
 from chem_compute_core.contracts import (
     ArtifactReceipt,
@@ -259,11 +260,18 @@ def preview_no_op_runner_admission(
 def preview_no_op_runner_admission_from_ticket(
     *,
     bundle: MaterializedInputBundle,
-    authorization_ticket: AuthorizationTicketModel,
+    authorization_ticket: AuthorizationTicketModel | None,
     runner: NoOpRunner,
     operator: str,
     purpose: str,
 ) -> NoOpRunnerAdmissionPreview:
+    _validate_noop_runner_ticket(
+        bundle=bundle,
+        authorization_ticket=authorization_ticket,
+        runner=runner,
+        operator=operator,
+        purpose=purpose,
+    )
     authorization = build_compute_authorization_from_ticket(
         authorization_ticket,
         operator=operator,
@@ -337,11 +345,18 @@ def execute_authorized_no_op_run(
 def execute_authorized_no_op_run_from_ticket(
     *,
     bundle: MaterializedInputBundle,
-    authorization_ticket: AuthorizationTicketModel,
+    authorization_ticket: AuthorizationTicketModel | None,
     runner: NoOpRunner,
     operator: str,
     purpose: str,
 ) -> NoOpRunReceipt:
+    _validate_noop_runner_ticket(
+        bundle=bundle,
+        authorization_ticket=authorization_ticket,
+        runner=runner,
+        operator=operator,
+        purpose=purpose,
+    )
     authorization = build_compute_authorization_from_ticket(
         authorization_ticket,
         operator=operator,
@@ -352,6 +367,37 @@ def execute_authorized_no_op_run_from_ticket(
         authorization=authorization,
         runner=runner,
     )
+
+
+def _validate_noop_runner_ticket(
+    *,
+    bundle: MaterializedInputBundle,
+    authorization_ticket: AuthorizationTicketModel | None,
+    runner: NoOpRunner,
+    operator: str,
+    purpose: str,
+) -> None:
+    command = bundle.command_preview[0] if bundle.command_preview else None
+    gate = validate_authorization_ticket_for_side_effect(
+        authorization_ticket,
+        action="noop_runner_admission",
+        target_environment="local",
+        operator=operator,
+        purpose=purpose,
+        runner_profile_ref=runner.profile_id,
+        command=command,
+        requested_resources={
+            "max_walltime_minutes": 0,
+            "max_nodes": 0,
+            "max_cpus": 0,
+            "max_gpus": 0,
+            "max_storage_gb": 0.0,
+        },
+    )
+    if gate.status != GateStatus.PASS:
+        raise ValueError(
+            "authorization ticket validation blocked: " + ", ".join(gate.blockers)
+        )
 
 
 def _build_log_artifact_receipt(

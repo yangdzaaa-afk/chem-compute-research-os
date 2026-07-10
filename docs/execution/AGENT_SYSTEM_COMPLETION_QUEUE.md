@@ -6,7 +6,7 @@ This is the detailed claim queue for finishing the production system. It is huma
 - Claim unit: `SYS-T####`
 - Packages: `20`
 - Tasks: `86`
-- Available now: `SYS-T0011`
+- Available now: `SYS-T0012`
 
 ## Claim Rules
 
@@ -78,8 +78,8 @@ This is the detailed claim queue for finishing the production system. It is huma
 |---|---|---|---|---|---|---|---|---|
 | SYS-T0009 Audit side-effect entry points | completed | SYS-T0004 | chem_compute_core,chem_compute_ops | Find every CLI, runner, queue, storage, and compute path that can mutate state or consume real resources. | packages/<br>tools/ | Audit lists every side-effect path and its current gate status. | B:\Chem_Compute\.venv-main\Scripts\python.exe tools\verify_repo_contracts.py | none |
 | SYS-T0010 Implement authorization ticket validator | completed | SYS-T0009 | chem_compute_core,chem_compute_ops | Validate purpose, operator, scope, resource budget, allowed commands, expiry, and stop condition before side effects. | packages/chem_compute_core/src/chem_compute_core/authorization.py | Negative tests block missing, expired, wrong-scope, and over-budget tickets. | B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages/chem_compute_core/tests/test_authorization_ticket.py -q | authorization_behavior |
-| SYS-T0011 Wire gates into runner and storage ports | available | SYS-T0010 | chem_compute_core,chem_compute_ops | Require authorization before remote runner, queue consumer, database migration, object-store write, or vector-store write. | packages/chem_compute_core/src/chem_compute_core/<br>packages/chem_compute_ops/src/chem_compute_ops/ | Dry-run paths pass; real side-effect paths fail without approved ticket. | B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages/chem_compute_core/tests packages/chem_compute_ops/tests -q | authorization_behavior |
-| SYS-T0012 Record authorization evidence | blocked | SYS-T0011 | chem_compute_core,chem_compute_ops | Emit approval receipts and refusal receipts that downstream reports can cite. | packages/chem_compute_core/src/chem_compute_core/<br>docs/execution/COMPUTE_RUN_REGISTRY.md | Tests assert receipts contain ticket id, denied reason, and authoritative refs. | B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages/chem_compute_core/tests/test_authorization_ticket.py -q | none |
+| SYS-T0011 Wire gates into runner and storage ports | completed | SYS-T0010 | chem_compute_core,chem_compute_ops | Require authorization before remote runner, queue consumer, database migration, object-store write, or vector-store write. | packages/chem_compute_core/src/chem_compute_core/<br>packages/chem_compute_ops/src/chem_compute_ops/ | Dry-run paths pass; real side-effect paths fail without approved ticket. | B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages/chem_compute_core/tests packages/chem_compute_ops/tests -q | authorization_behavior |
+| SYS-T0012 Record authorization evidence | available | SYS-T0011 | chem_compute_core,chem_compute_ops | Emit approval receipts and refusal receipts that downstream reports can cite. | packages/chem_compute_core/src/chem_compute_core/<br>docs/execution/COMPUTE_RUN_REGISTRY.md | Tests assert receipts contain ticket id, denied reason, and authoritative refs. | B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages/chem_compute_core/tests/test_authorization_ticket.py -q | none |
 
 ### SYS-P004 - Artifact, provenance, and evidence spine
 
