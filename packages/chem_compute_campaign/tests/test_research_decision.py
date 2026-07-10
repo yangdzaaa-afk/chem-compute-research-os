@@ -15,6 +15,7 @@ from chem_compute_campaign.research_decision import (
     ResearchQuestionModel,
     WorkflowScoreMatrixModel,
     audit_research_decision_contracts,
+    bind_research_decision_evidence,
     build_research_context_package,
     build_research_question_from_mission,
     compile_campaign_spec_from_research_decision,
@@ -131,7 +132,7 @@ def test_audit_research_decision_objects_lists_design_gaps() -> None:
         "forbidden_auto_upgrade",
     ]
     assert "SelectedWorkflowDecision.rationale_refs" in audit.provenance_link_gaps
-    assert "ResearchDecisionPackage.evidence_package_refs" in audit.provenance_link_gaps
+    assert "ResearchDecisionPackage.evidence_package_refs" not in audit.provenance_link_gaps
     assert (
         "TaskGraph.domain_node_requires_method_modeling_parameter_decision_refs"
         in audit.downstream_taskgraph_input_gaps
@@ -284,6 +285,29 @@ def _context_for_question(question: ResearchQuestionModel) -> ResearchContextPac
                 "tool-audit:ml",
             ],
             "old_project_refs": ["legacy.route.reference"],
+        }
+    )
+
+
+def _source_route_package_for_context(context: ResearchContextPackageModel) -> object:
+    return build_source_route_package(
+        {
+            "route_id": f"source-route.{context.context_id}",
+            "research_question_ref": context.research_question_ref,
+            "query_intent": "Capture research decision source refs.",
+            "provider_candidates": ["provider.crossref", "provider.openalex"],
+            "source_candidates": [
+                {
+                    "source_ref": source_ref,
+                    "source_type": (
+                        "official-documentation"
+                        if source_ref.startswith("docs:")
+                        else "journal-article"
+                    ),
+                    "evidence_role": "decision_source",
+                }
+                for source_ref in context.source_records
+            ],
         }
     )
 
@@ -844,6 +868,101 @@ def test_compile_research_decision_package_binds_full_c2_chain() -> None:
     assert package.execution_approved is False
     assert "TaskGraphModel" not in package.allowed_outputs
     assert "final_domain_input" in package.forbidden_outputs
+
+
+def test_bind_research_decision_evidence_attaches_captured_sources_and_claim_refs() -> None:
+    (
+        question,
+        context,
+        workflow_set,
+        score_matrix,
+        selected_workflow,
+        method_parameter_decision,
+    ) = _research_decision_chain_for_adsorption()
+    package = compile_research_decision_package(
+        {
+            "research_question": question,
+            "research_context_package": context,
+            "candidate_workflow_set": workflow_set,
+            "workflow_score_matrix": score_matrix,
+            "selected_workflow_decision": selected_workflow,
+            "method_modeling_parameter_decision": method_parameter_decision,
+        }
+    )
+    source_route_package = _source_route_package_for_context(context)
+
+    bound_package = bind_research_decision_evidence(
+        {
+            "research_decision_package": package,
+            "research_context_package": context,
+            "method_modeling_parameter_decision": method_parameter_decision,
+            "source_route_packages": [source_route_package],
+            "evidence_package_refs": ["evidence-package.research-decision.adsorption"],
+            "evidence_record_refs": ["evidence-record.research-decision.adsorption"],
+            "claim_qualification_ref": "claim.qualification.research-decision.adsorption",
+        }
+    )
+
+    assert bound_package.source_route_refs == [
+        source_route_package.source_route_package_id
+    ]
+    assert bound_package.captured_source_refs == context.source_records
+    assert set(context.source_records).issubset(bound_package.decision_source_refs)
+    assert bound_package.evidence_package_refs == [
+        "evidence-package.research-decision.adsorption"
+    ]
+    assert bound_package.evidence_record_refs == [
+        "evidence-record.research-decision.adsorption"
+    ]
+    assert (
+        bound_package.claim_qualification_ref
+        == "claim.qualification.research-decision.adsorption"
+    )
+    assert bound_package.execution_approved is False
+    assert bound_package.final_input_compilation_approved is False
+
+
+def test_bind_research_decision_evidence_rejects_uncaptured_source_refs() -> None:
+    (
+        question,
+        context,
+        workflow_set,
+        score_matrix,
+        selected_workflow,
+        method_parameter_decision,
+    ) = _research_decision_chain_for_adsorption()
+    package = compile_research_decision_package(
+        {
+            "research_question": question,
+            "research_context_package": context,
+            "candidate_workflow_set": workflow_set,
+            "workflow_score_matrix": score_matrix,
+            "selected_workflow_decision": selected_workflow,
+            "method_modeling_parameter_decision": method_parameter_decision,
+        }
+    )
+    partial_route_package = _source_route_package_for_context(
+        context.model_copy(update={"source_records": context.source_records[:1]})
+    )
+
+    with pytest.raises(ValueError, match="uncaptured source refs"):
+        bind_research_decision_evidence(
+            {
+                "research_decision_package": package,
+                "research_context_package": context,
+                "method_modeling_parameter_decision": method_parameter_decision,
+                "source_route_packages": [partial_route_package],
+                "evidence_package_refs": [
+                    "evidence-package.research-decision.adsorption"
+                ],
+                "evidence_record_refs": [
+                    "evidence-record.research-decision.adsorption"
+                ],
+                "claim_qualification_ref": (
+                    "claim.qualification.research-decision.adsorption"
+                ),
+            }
+        )
 
 
 def test_compile_task_graph_requires_research_decision_package() -> None:

@@ -5,6 +5,10 @@ from pathlib import Path
 
 import pytest
 from chem_compute_knowledge.claim_service import ClaimDraftRequest, build_draft_claim
+from chem_compute_knowledge.evidence_binding import (
+    ResearchDecisionEvidenceBindingCreate,
+    build_research_decision_evidence_binding,
+)
 from chem_compute_knowledge.evidence_service import (
     EvidenceRecordCreate,
     build_evidence_record,
@@ -82,3 +86,36 @@ def test_draft_claim_qualification_ceiling_cannot_exceed_proposal_support() -> N
 
     with pytest.raises(ValidationError, match="qualification_ceiling"):
         ClaimDraftRequest(**(payload | {"qualification_ceiling": "external_release"}))
+
+
+def test_research_decision_evidence_binding_rejects_uncaptured_sources() -> None:
+    with pytest.raises(ValidationError, match="uncaptured source refs"):
+        ResearchDecisionEvidenceBindingCreate(
+            binding_id="binding.research-decision.001",
+            research_decision_package_ref="research-decision.001",
+            source_route_refs=["source-route.001"],
+            captured_source_refs=["doi:10.1000/captured"],
+            decision_source_refs=["doi:10.1000/captured", "docs:uncaptured-parameter"],
+            evidence_package_refs=["evidence-package.001"],
+            evidence_record_refs=["evidence-record.001"],
+            claim_qualification_ref="claim.qualification.001",
+        )
+
+
+def test_research_decision_evidence_binding_preserves_draft_boundary() -> None:
+    binding = build_research_decision_evidence_binding(
+        ResearchDecisionEvidenceBindingCreate(
+            binding_id="binding.research-decision.001",
+            research_decision_package_ref="research-decision.001",
+            source_route_refs=["source-route.001"],
+            captured_source_refs=["doi:10.1000/captured", "docs:parameter"],
+            decision_source_refs=["doi:10.1000/captured", "docs:parameter"],
+            evidence_package_refs=["evidence-package.001"],
+            evidence_record_refs=["evidence-record.001"],
+            claim_qualification_ref="claim.qualification.001",
+        )
+    )
+
+    assert binding.no_claim_release is True
+    assert binding.qualification_ceiling == "engineering_validation"
+    assert "accepted_claim" in binding.forbidden_outputs

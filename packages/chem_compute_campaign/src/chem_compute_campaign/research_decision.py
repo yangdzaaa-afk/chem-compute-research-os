@@ -8,7 +8,11 @@ from chem_compute_core.contracts import WorkflowGraph
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from chem_compute_campaign.task_graph import compile_research_decision_task_graph
-from chem_compute_lit import SourceQualityGate
+from chem_compute_knowledge import (
+    ResearchDecisionEvidenceBindingCreate,
+    build_research_decision_evidence_binding,
+)
+from chem_compute_lit import SourceQualityGate, SourceRoutePackage
 
 _FORBIDDEN_RESEARCH_QUESTION_OUTPUTS: Final = [
     "TaskGraphModel",
@@ -144,7 +148,6 @@ _RESEARCH_DECISION_PROVENANCE_LINK_GAPS: Final = (
     "CandidateWorkflow.source_route_refs",
     "WorkflowScoreMatrix.score_records_to_source_records",
     "SelectedWorkflowDecision.rationale_refs",
-    "ResearchDecisionPackage.evidence_package_refs",
 )
 _RESEARCH_DECISION_TASKGRAPH_INPUT_GAPS: Final = (
     "TaskGraph.domain_node_requires_method_modeling_parameter_decision_refs",
@@ -542,6 +545,12 @@ class ResearchDecisionPackageModel(BaseModel):
     parameter_decision_set_refs: list[str]
     approval_request_refs: list[str] = Field(default_factory=list)
     fallback_plan_ref: str | None = None
+    source_route_refs: list[str] = Field(default_factory=list)
+    captured_source_refs: list[str] = Field(default_factory=list)
+    decision_source_refs: list[str] = Field(default_factory=list)
+    evidence_package_refs: list[str] = Field(default_factory=list)
+    evidence_record_refs: list[str] = Field(default_factory=list)
+    claim_qualification_ref: str | None = None
     qualification_ceiling: str = "engineering_validation_only"
     decision_approved_for_taskgraph: bool = False
     execution_approved: bool = False
@@ -563,6 +572,19 @@ class ResearchDecisionPackageModel(BaseModel):
         _require_non_empty(self.method_decision_ref, "method_decision_ref")
         _require_non_empty(self.modeling_decision_ref, "modeling_decision_ref")
         _require_non_empty_list(self.parameter_decision_set_refs, "parameter_decision_set_refs")
+        if self.evidence_package_refs:
+            _require_non_empty_list(self.source_route_refs, "source_route_refs")
+            _require_non_empty_list(self.captured_source_refs, "captured_source_refs")
+            _require_non_empty_list(self.decision_source_refs, "decision_source_refs")
+            _require_non_empty_list(self.evidence_record_refs, "evidence_record_refs")
+            _require_non_empty(self.claim_qualification_ref, "claim_qualification_ref")
+        uncaptured_source_refs = sorted(
+            set(self.decision_source_refs) - set(self.captured_source_refs)
+        )
+        if uncaptured_source_refs:
+            raise ValueError(
+                "uncaptured source refs: " + ", ".join(uncaptured_source_refs)
+            )
         _require_non_empty(self.qualification_ceiling, "qualification_ceiling")
         if self.execution_approved:
             raise ValueError("ResearchDecisionPackage cannot approve execution")
@@ -1091,6 +1113,61 @@ def compile_research_decision_package(
         allowed_outputs=["CampaignSpecModel", "WorkflowGraph"],
         forbidden_outputs=method_parameter_decision.forbidden_outputs,
     )
+
+
+def bind_research_decision_evidence(
+    request: Mapping[str, Any],
+) -> ResearchDecisionPackageModel:
+    package = _research_decision_package_from_request(request)
+    context = request.get("research_context_package")
+    if not isinstance(context, ResearchContextPackageModel):
+        raise ValueError("research_context_package must be a ResearchContextPackageModel")
+    method_parameter_decision = request.get("method_modeling_parameter_decision")
+    if not isinstance(method_parameter_decision, MethodModelingParameterDecisionModel):
+        raise ValueError(
+            "method_modeling_parameter_decision must be a MethodModelingParameterDecisionModel"
+        )
+    source_route_packages = _source_route_packages_from_request(request)
+    _validate_evidence_binding_chain(
+        package=package,
+        context=context,
+        method_parameter_decision=method_parameter_decision,
+    )
+    evidence_package_refs = _required_request_str_list(request, "evidence_package_refs")
+    evidence_record_refs = _required_request_str_list(request, "evidence_record_refs")
+    claim_qualification_ref = _required_request_str(request, "claim_qualification_ref")
+    captured_source_refs = _captured_source_refs_from_routes(source_route_packages)
+    decision_source_refs = _decision_source_refs_for_binding(
+        context=context,
+        method_parameter_decision=method_parameter_decision,
+    )
+    binding = build_research_decision_evidence_binding(
+        ResearchDecisionEvidenceBindingCreate(
+            binding_id=f"evidence-binding.{package.research_decision_package_id}",
+            research_decision_package_ref=package.research_decision_package_id,
+            source_route_refs=[
+                route_package.source_route_package_id
+                for route_package in source_route_packages
+            ],
+            captured_source_refs=captured_source_refs,
+            decision_source_refs=decision_source_refs,
+            evidence_package_refs=evidence_package_refs,
+            evidence_record_refs=evidence_record_refs,
+            claim_qualification_ref=claim_qualification_ref,
+        )
+    )
+    payload = package.model_dump()
+    payload.update(
+        {
+            "source_route_refs": binding.source_route_refs,
+            "captured_source_refs": binding.captured_source_refs,
+            "decision_source_refs": binding.decision_source_refs,
+            "evidence_package_refs": binding.evidence_package_refs,
+            "evidence_record_refs": binding.evidence_record_refs,
+            "claim_qualification_ref": binding.claim_qualification_ref,
+        }
+    )
+    return ResearchDecisionPackageModel(**payload)
 
 
 def compile_campaign_spec_from_research_decision(
@@ -1893,6 +1970,105 @@ def _research_decision_package_from_request(
     if not isinstance(package, ResearchDecisionPackageModel):
         raise ValueError("research_decision_package must be a ResearchDecisionPackageModel")
     return package
+
+
+def _source_route_packages_from_request(
+    request: Mapping[str, Any],
+) -> list[SourceRoutePackage]:
+    source_route_packages = request.get("source_route_packages")
+    if not isinstance(source_route_packages, list) or not source_route_packages:
+        raise ValueError("source_route_packages must be a non-empty list")
+    for source_route_package in source_route_packages:
+        if not isinstance(source_route_package, SourceRoutePackage):
+            raise ValueError("source_route_packages must contain SourceRoutePackage values")
+    return list(source_route_packages)
+
+
+def _validate_evidence_binding_chain(
+    *,
+    package: ResearchDecisionPackageModel,
+    context: ResearchContextPackageModel,
+    method_parameter_decision: MethodModelingParameterDecisionModel,
+) -> None:
+    if package.context_package_ref != context.context_id:
+        raise ValueError("research_context_package must match ResearchDecisionPackage")
+    if (
+        package.method_decision_ref
+        != method_parameter_decision.method_decision.method_decision_id
+    ):
+        raise ValueError("method_decision_ref must match ResearchDecisionPackage")
+    if (
+        package.modeling_decision_ref
+        != method_parameter_decision.modeling_decision.modeling_decision_id
+    ):
+        raise ValueError("modeling_decision_ref must match ResearchDecisionPackage")
+    if package.parameter_decision_set_refs != [
+        method_parameter_decision.parameter_decision_set.parameter_decision_set_id
+    ]:
+        raise ValueError("parameter_decision_set_refs must match ResearchDecisionPackage")
+
+
+def _captured_source_refs_from_routes(
+    source_route_packages: list[SourceRoutePackage],
+) -> list[str]:
+    captured_source_refs: list[str] = []
+    for source_route_package in source_route_packages:
+        for source_candidate in source_route_package.source_candidates:
+            source_ref = source_candidate.get("source_ref")
+            if isinstance(source_ref, str) and source_ref.strip():
+                captured_source_refs.append(source_ref)
+    return _unique_strs(captured_source_refs)
+
+
+def _decision_source_refs_for_binding(
+    *,
+    context: ResearchContextPackageModel,
+    method_parameter_decision: MethodModelingParameterDecisionModel,
+) -> list[str]:
+    parameter_source_refs = [
+        source_ref
+        for source_record in method_parameter_decision.parameter_decision_set.parameter_sources.values()
+        if isinstance(source_ref := source_record.get("source_ref"), str)
+        and source_ref.strip()
+    ]
+    return _unique_strs(
+        [
+            *context.source_records,
+            *method_parameter_decision.method_decision.method_source_refs,
+            *parameter_source_refs,
+        ]
+    )
+
+
+def _required_request_str(request: Mapping[str, Any], field_name: str) -> str:
+    return _coerce_required_str(request.get(field_name), field_name)
+
+
+def _required_request_str_list(
+    request: Mapping[str, Any],
+    field_name: str,
+) -> list[str]:
+    return _coerce_required_str_list(request.get(field_name), field_name)
+
+
+def _coerce_required_str(value: object, field_name: str) -> str:
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f"{field_name} must be a non-empty string")
+    return value
+
+
+def _coerce_required_str_list(value: object, field_name: str) -> list[str]:
+    if not isinstance(value, list) or any(
+        not isinstance(item, str) or not item.strip() for item in value
+    ):
+        raise ValueError(f"{field_name} must be a list of non-empty strings")
+    if not value:
+        raise ValueError(f"{field_name} must be a non-empty list")
+    return list(value)
+
+
+def _unique_strs(values: list[str]) -> list[str]:
+    return list(dict.fromkeys(values))
 
 
 def _domain_node_spec_from_package(package: ResearchDecisionPackageModel) -> dict[str, object]:
