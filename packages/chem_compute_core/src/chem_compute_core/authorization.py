@@ -1,12 +1,13 @@
 from __future__ import annotations
 
-from datetime import datetime
+from collections.abc import Mapping
+from datetime import UTC, datetime
 from enum import StrEnum
 from typing import Any
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
-from chem_compute_core.contracts import ComputeAuthorization
+from chem_compute_core.contracts import ComputeAuthorization, GateResult, GateStatus, Severity
 
 
 class SideEffectLevel(StrEnum):
@@ -97,8 +98,122 @@ class AuthorizationTicketModel(AuthorizationTicketIssueRequest):
     pass
 
 
+_SIDE_EFFECT_LEVEL_ORDER = {
+    SideEffectLevel.P0: 0,
+    SideEffectLevel.P1: 1,
+    SideEffectLevel.P2: 2,
+    SideEffectLevel.P3: 3,
+    SideEffectLevel.P4: 4,
+    SideEffectLevel.P5: 5,
+    SideEffectLevel.P6: 6,
+}
+
+
 def validate_side_effect_level(side_effect_level: SideEffectLevel) -> SideEffectLevel:
     return side_effect_level
+
+
+def validate_authorization_ticket_for_side_effect(
+    ticket: AuthorizationTicketModel | None,
+    *,
+    action: str,
+    target_environment: str,
+    operator: str,
+    purpose: str,
+    runner_profile_ref: str | None = None,
+    command: str | None = None,
+    requested_resources: Mapping[str, int | float] | None = None,
+    now: datetime | None = None,
+) -> GateResult:
+    blockers: list[str] = []
+    recommendations: list[str] = []
+
+    if not operator.strip():
+        blockers.append("missing_operator")
+    if not purpose.strip():
+        blockers.append("missing_purpose")
+    if not action.strip():
+        blockers.append("missing_action")
+    if not target_environment.strip():
+        blockers.append("missing_target_environment")
+
+    if ticket is None:
+        blockers.append("missing_authorization_ticket")
+        recommendations.append("Issue an authorization ticket before requesting side effects.")
+        return GateResult(
+            gate_id="core.authorization.ticket_side_effect",
+            status=GateStatus.FAIL,
+            severity=Severity.HIGH,
+            message="Authorization ticket validation failed.",
+            evidence_refs=[],
+            blockers=blockers,
+            recommendations=recommendations,
+        )
+
+    evidence_refs = [ticket.authorization_ticket_id]
+    effective_now = now or datetime.now(UTC)
+    if effective_now.tzinfo is None:
+        effective_now = effective_now.replace(tzinfo=UTC)
+    expires_at = ticket.expires_at
+    if expires_at.tzinfo is None:
+        expires_at = expires_at.replace(tzinfo=UTC)
+    else:
+        expires_at = expires_at.astimezone(UTC)
+
+    if expires_at <= effective_now:
+        blockers.append("authorization_ticket_expired")
+        recommendations.append("Issue a fresh authorization ticket before requesting side effects.")
+    if action and action not in ticket.allowed_actions:
+        blockers.append("action_not_authorized")
+        recommendations.append("Request only actions listed in the authorization ticket.")
+    if target_environment and target_environment != ticket.target_environment:
+        blockers.append("target_environment_not_authorized")
+        recommendations.append("Use the ticket target environment or request a narrowed replacement ticket.")
+    if runner_profile_ref and runner_profile_ref not in ticket.runner_profile_refs:
+        blockers.append("runner_profile_not_authorized")
+        recommendations.append("Use an allowed runner profile or request a ticket for this runner.")
+
+    level = _SIDE_EFFECT_LEVEL_ORDER[ticket.side_effect_level]
+    if level >= _SIDE_EFFECT_LEVEL_ORDER[SideEffectLevel.P1] and not ticket.stop_conditions:
+        blockers.append("missing_stop_conditions")
+        recommendations.append("Record stop conditions before allowing side effects.")
+    if level >= _SIDE_EFFECT_LEVEL_ORDER[SideEffectLevel.P4] and not command:
+        blockers.append("missing_command")
+        recommendations.append("Record the command/template being authorized for P4+ side effects.")
+    if command and command not in ticket.allowed_commands:
+        blockers.append("command_not_authorized")
+        recommendations.append("Use only commands listed in the authorization ticket.")
+
+    for resource_name, requested_value in (requested_resources or {}).items():
+        limit_value = ticket.resource_limits.get(resource_name)
+        if limit_value is None:
+            blockers.append(f"missing_resource_limit:{resource_name}")
+            recommendations.append(f"Add {resource_name} to the ticket resource limits.")
+            continue
+        try:
+            requested_number = float(requested_value)
+            limit_number = float(limit_value)
+        except (TypeError, ValueError):
+            blockers.append(f"invalid_resource_budget:{resource_name}")
+            recommendations.append(f"Use numeric requested and limit values for {resource_name}.")
+            continue
+        if requested_number > limit_number:
+            blockers.append(f"resource_budget_exceeded:{resource_name}")
+            recommendations.append(f"Reduce requested {resource_name} or request a larger ticket budget.")
+
+    return GateResult(
+        gate_id="core.authorization.ticket_side_effect",
+        status=GateStatus.PASS if not blockers else GateStatus.FAIL,
+        severity=Severity.INFO if not blockers else Severity.HIGH,
+        message=(
+            "Authorization ticket validation passed."
+            if not blockers
+            else "Authorization ticket validation failed."
+        ),
+        evidence_refs=evidence_refs,
+        blockers=blockers,
+        recommendations=recommendations,
+    )
 
 
 def build_approval_request(request: ApprovalRequestCreate) -> ApprovalRequestModel:

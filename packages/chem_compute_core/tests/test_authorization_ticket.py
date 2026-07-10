@@ -1,21 +1,24 @@
 from __future__ import annotations
 
 import json
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+import chem_compute_core.authorization as authorization_module
 import pytest
 from chem_compute_core.authorization import (
     ApprovalDecisionCreate,
     ApprovalRequestCreate,
     ApprovalState,
     AuthorizationTicketIssueRequest,
+    AuthorizationTicketModel,
     SideEffectLevel,
     build_approval_request,
     build_compute_authorization_from_ticket,
     issue_authorization_ticket_from_decision,
     record_approval_decision,
 )
-from chem_compute_core.contracts import ComputeAuthorization
+from chem_compute_core.contracts import ComputeAuthorization, GateStatus
 from pydantic import ValidationError
 
 FIXTURE_PATH = (
@@ -34,6 +37,28 @@ FORBIDDEN_OUTPUT_FIELDS = {
 
 def _fixture() -> dict:
     return json.loads(FIXTURE_PATH.read_text(encoding="utf-8"))
+
+
+def _p4_ticket(*, now: datetime, **updates: object) -> AuthorizationTicketModel:
+    ticket_payload = _fixture()["authorization_ticket"] | {
+        "side_effect_level": "P4",
+        "allowed_actions": ["submit"],
+        "runner_profile_refs": ["runner.slurm.clusterA"],
+        "allowed_commands": ["vasp_std"],
+        "resource_limits": {
+            "max_walltime_minutes": 720,
+            "max_nodes": 2,
+            "max_cpus": 64,
+            "max_gpus": 0,
+            "max_storage_gb": 8.0,
+        },
+        "target_environment": "cluster:yzw",
+        "stop_conditions": ["queue_reject", "operator_cancel"],
+        "expires_at": (now + timedelta(hours=1)).isoformat(),
+    }
+    return issue_authorization_ticket_from_decision(
+        AuthorizationTicketIssueRequest(**(ticket_payload | updates))
+    )
 
 
 def test_fixture_constructs_authorization_ticket_chain_without_forbidden_outputs() -> None:
@@ -159,3 +184,145 @@ def test_authorization_ticket_requires_expiration() -> None:
 
     with pytest.raises(ValidationError, match="expires_at"):
         AuthorizationTicketIssueRequest(**ticket_payload)
+
+
+def test_authorization_ticket_validator_allows_matching_side_effect_context() -> None:
+    now = datetime(2026, 7, 10, tzinfo=UTC)
+    ticket = _p4_ticket(now=now)
+
+    result = authorization_module.validate_authorization_ticket_for_side_effect(
+        ticket,
+        action="submit",
+        target_environment="cluster:yzw",
+        operator="assistant.fixture",
+        purpose="Submit one bounded VASP smoke job.",
+        runner_profile_ref="runner.slurm.clusterA",
+        command="vasp_std",
+        requested_resources={
+            "max_walltime_minutes": 120,
+            "max_nodes": 1,
+            "max_cpus": 32,
+            "max_gpus": 0,
+            "max_storage_gb": 2.0,
+        },
+        now=now,
+    )
+
+    assert result.status == GateStatus.PASS
+    assert result.blockers == []
+    assert result.evidence_refs == [ticket.authorization_ticket_id]
+
+
+def test_authorization_ticket_validator_blocks_missing_ticket() -> None:
+    now = datetime(2026, 7, 10, tzinfo=UTC)
+
+    result = authorization_module.validate_authorization_ticket_for_side_effect(
+        None,
+        action="submit",
+        target_environment="cluster:yzw",
+        operator="assistant.fixture",
+        purpose="Submit one bounded VASP smoke job.",
+        runner_profile_ref="runner.slurm.clusterA",
+        command="vasp_std",
+        requested_resources={"max_walltime_minutes": 1},
+        now=now,
+    )
+
+    assert result.status == GateStatus.FAIL
+    assert "missing_authorization_ticket" in result.blockers
+    assert result.evidence_refs == []
+
+
+def test_authorization_ticket_validator_blocks_expired_ticket() -> None:
+    now = datetime(2026, 7, 10, tzinfo=UTC)
+    ticket = _p4_ticket(now=now, expires_at=(now - timedelta(minutes=1)).isoformat())
+
+    result = authorization_module.validate_authorization_ticket_for_side_effect(
+        ticket,
+        action="submit",
+        target_environment="cluster:yzw",
+        operator="assistant.fixture",
+        purpose="Submit one bounded VASP smoke job.",
+        runner_profile_ref="runner.slurm.clusterA",
+        command="vasp_std",
+        requested_resources={"max_walltime_minutes": 1},
+        now=now,
+    )
+
+    assert result.status == GateStatus.FAIL
+    assert "authorization_ticket_expired" in result.blockers
+
+
+def test_authorization_ticket_validator_blocks_wrong_scope() -> None:
+    now = datetime(2026, 7, 10, tzinfo=UTC)
+    ticket = _p4_ticket(now=now)
+
+    result = authorization_module.validate_authorization_ticket_for_side_effect(
+        ticket,
+        action="collect",
+        target_environment="cluster:other",
+        operator="assistant.fixture",
+        purpose="Submit one bounded VASP smoke job.",
+        runner_profile_ref="runner.slurm.clusterB",
+        command="gaussian",
+        requested_resources={"max_walltime_minutes": 1},
+        now=now,
+    )
+
+    assert result.status == GateStatus.FAIL
+    assert "action_not_authorized" in result.blockers
+    assert "target_environment_not_authorized" in result.blockers
+    assert "runner_profile_not_authorized" in result.blockers
+    assert "command_not_authorized" in result.blockers
+
+
+def test_authorization_ticket_validator_blocks_over_budget_request() -> None:
+    now = datetime(2026, 7, 10, tzinfo=UTC)
+    ticket = _p4_ticket(now=now)
+
+    result = authorization_module.validate_authorization_ticket_for_side_effect(
+        ticket,
+        action="submit",
+        target_environment="cluster:yzw",
+        operator="assistant.fixture",
+        purpose="Submit one bounded VASP smoke job.",
+        runner_profile_ref="runner.slurm.clusterA",
+        command="vasp_std",
+        requested_resources={
+            "max_walltime_minutes": 721,
+            "max_nodes": 3,
+            "max_cpus": 65,
+            "max_gpus": 1,
+            "max_storage_gb": 9.0,
+        },
+        now=now,
+    )
+
+    assert result.status == GateStatus.FAIL
+    assert "resource_budget_exceeded:max_walltime_minutes" in result.blockers
+    assert "resource_budget_exceeded:max_nodes" in result.blockers
+    assert "resource_budget_exceeded:max_cpus" in result.blockers
+    assert "resource_budget_exceeded:max_gpus" in result.blockers
+    assert "resource_budget_exceeded:max_storage_gb" in result.blockers
+
+
+def test_authorization_ticket_validator_blocks_missing_side_effect_fields() -> None:
+    now = datetime(2026, 7, 10, tzinfo=UTC)
+    ticket = _p4_ticket(now=now, stop_conditions=[])
+
+    result = authorization_module.validate_authorization_ticket_for_side_effect(
+        ticket,
+        action="submit",
+        target_environment="cluster:yzw",
+        operator="",
+        purpose="",
+        runner_profile_ref="runner.slurm.clusterA",
+        command="vasp_std",
+        requested_resources={"max_walltime_minutes": 1},
+        now=now,
+    )
+
+    assert result.status == GateStatus.FAIL
+    assert "missing_operator" in result.blockers
+    assert "missing_purpose" in result.blockers
+    assert "missing_stop_conditions" in result.blockers

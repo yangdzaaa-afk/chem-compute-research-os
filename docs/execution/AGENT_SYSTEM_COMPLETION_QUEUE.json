@@ -5,10 +5,9 @@
   "package_count": 20,
   "task_count": 86,
   "available_task_ids": [
-    "SYS-T0010"
+    "SYS-T0011"
   ],
   "blocked_task_ids": [
-    "SYS-T0011",
     "SYS-T0012",
     "SYS-T0013",
     "SYS-T0014",
@@ -911,7 +910,7 @@
       "package_id": "SYS-P003",
       "package_title": "Authorization and side-effect gate enforcement",
       "sequence_in_package": 2,
-      "status": "available",
+      "status": "completed",
       "depends_on_tasks": [
         "SYS-T0009"
       ],
@@ -936,10 +935,10 @@
       ],
       "hard_gate": "authorization_behavior",
       "claim": {
-        "claimed_by": "",
-        "claimed_at": "",
-        "completed_at": "",
-        "commit": ""
+        "claimed_by": "codex",
+        "claimed_at": "2026-07-10T12:39:04.7455805+08:00",
+        "completed_at": "2026-07-10T12:53:14.1818152+08:00",
+        "commit": "INIT-0211"
       }
     },
     {
@@ -947,7 +946,7 @@
       "package_id": "SYS-P003",
       "package_title": "Authorization and side-effect gate enforcement",
       "sequence_in_package": 3,
-      "status": "blocked",
+      "status": "available",
       "depends_on_tasks": [
         "SYS-T0010"
       ],
