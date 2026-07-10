@@ -5,8 +5,9 @@
   "package_count": 20,
   "task_count": 86,
   "available_task_ids": [
-    "SYS-T0016",
-    "SYS-T0017"
+    "SYS-T0017",
+    "SYS-T0025",
+    "SYS-T0029"
   ],
   "blocked_task_ids": [
     "SYS-T0018",
@@ -16,11 +17,9 @@
     "SYS-T0022",
     "SYS-T0023",
     "SYS-T0024",
-    "SYS-T0025",
     "SYS-T0026",
     "SYS-T0027",
     "SYS-T0028",
-    "SYS-T0029",
     "SYS-T0030",
     "SYS-T0031",
     "SYS-T0032",
@@ -148,7 +147,7 @@
     {
       "package_id": "SYS-P004",
       "title": "Artifact, provenance, and evidence spine",
-      "status": "available",
+      "status": "completed",
       "depends_on": [
         "SYS-P002",
         "SYS-P003"
@@ -220,7 +219,7 @@
     {
       "package_id": "SYS-P007",
       "title": "Knowledge retrieval, source quality, and claim binding",
-      "status": "blocked",
+      "status": "available",
       "depends_on": [
         "SYS-P004"
       ],
@@ -244,7 +243,7 @@
     {
       "package_id": "SYS-P008",
       "title": "Structure preparation, conversion, and reference states",
-      "status": "blocked",
+      "status": "available",
       "depends_on": [
         "SYS-P004"
       ],
@@ -1128,7 +1127,7 @@
       "package_id": "SYS-P004",
       "package_title": "Artifact, provenance, and evidence spine",
       "sequence_in_package": 4,
-      "status": "available",
+      "status": "completed",
       "depends_on_tasks": [
         "SYS-T0015"
       ],
@@ -1154,10 +1153,10 @@
       ],
       "hard_gate": "none",
       "claim": {
-        "claimed_by": "",
-        "claimed_at": "",
-        "completed_at": "",
-        "commit": ""
+        "claimed_by": "codex",
+        "claimed_at": "2026-07-10T15:39:06.3084782+08:00",
+        "completed_at": "2026-07-10T15:49:13.5505910+08:00",
+        "commit": "INIT-0217"
       }
     },
     {
@@ -1464,7 +1463,7 @@
       "package_id": "SYS-P007",
       "package_title": "Knowledge retrieval, source quality, and claim binding",
       "sequence_in_package": 1,
-      "status": "blocked",
+      "status": "available",
       "depends_on_tasks": [
         "SYS-T0016"
       ],
@@ -1616,7 +1615,7 @@
       "package_id": "SYS-P008",
       "package_title": "Structure preparation, conversion, and reference states",
       "sequence_in_package": 1,
-      "status": "blocked",
+      "status": "available",
       "depends_on_tasks": [
         "SYS-T0016"
       ],

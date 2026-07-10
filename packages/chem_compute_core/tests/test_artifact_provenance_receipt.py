@@ -11,12 +11,14 @@ from chem_compute_core.artifact_provenance import (
     ArtifactReceiptModel,
     ContentAddressedArtifactReferenceCreate,
     ContentAddressedArtifactReferenceModel,
+    EvidenceLineageQueryResult,
     EvidencePackageAssemblyModel,
     EvidencePackageAssemblyRequest,
     assemble_evidence_package,
     audit_artifact_provenance_contracts,
     build_artifact_receipt,
     build_content_addressed_artifact_reference,
+    query_evidence_lineage,
 )
 from chem_compute_core.contracts import DomainRef, GateStatus
 from chem_compute_core.provenance_events import (
@@ -259,3 +261,37 @@ def test_evidence_package_assembler_rejects_results_without_inputs_or_validation
             gate_statuses=[],
             limitations=["fixture evidence only"],
         )
+
+
+def test_evidence_lineage_query_returns_graph_warnings_and_no_side_effects() -> None:
+    assembly = assemble_evidence_package(
+        EvidencePackageAssemblyRequest(
+            evidence_package_id="evidence.package.query.001",
+            input_refs=[DomainRef(ref_id="artifact.sha256.input", ref_type="artifact")],
+            output_artifact_refs=[
+                DomainRef(ref_id="artifact.sha256.output", ref_type="artifact")
+            ],
+            parsed_result_refs=[
+                DomainRef(ref_id="parsed_result.vasp.oszicar.001", ref_type="parsed_result")
+            ],
+            gate_refs=[DomainRef(ref_id="gate.vasp.parser.001", ref_type="gate_result")],
+            gate_statuses=[GateStatus.PASS],
+            limitations=["fixture evidence only"],
+        )
+    )
+    before = assembly.model_dump()
+
+    lineage = query_evidence_lineage(assembly)
+
+    assert isinstance(lineage, EvidenceLineageQueryResult)
+    assert lineage.read_only is True
+    assert lineage.side_effects == ()
+    assert assembly.model_dump() == before
+    assert ("artifact.sha256.input", "evidence.package.query.001", "input") in lineage.edges
+    assert (
+        "gate.vasp.parser.001",
+        "evidence.package.query.001",
+        "validation_status:pass",
+    ) in lineage.edges
+    assert "missing_authorization_receipt_refs" in lineage.warnings
+    assert "missing_reference_state_ref" in lineage.warnings

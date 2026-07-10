@@ -158,6 +158,14 @@ class EvidencePackageAssemblyModel(BaseModel):
     authorization_receipt_refs: list[DomainRef] = Field(default_factory=list)
 
 
+class EvidenceLineageQueryResult(BaseModel):
+    nodes: tuple[tuple[str, str, str], ...]
+    edges: tuple[tuple[str, str, str], ...]
+    warnings: tuple[str, ...] = ()
+    read_only: bool = True
+    side_effects: tuple[str, ...] = ()
+
+
 @dataclass(frozen=True, slots=True)
 class DryRunEvidencePacket:
     packet_id: str
@@ -215,6 +223,56 @@ def assemble_evidence_package(
         output_artifact_refs=list(request.output_artifact_refs),
         gate_statuses=list(request.gate_statuses),
         authorization_receipt_refs=list(request.authorization_receipt_refs),
+    )
+
+
+def query_evidence_lineage(
+    assembly: EvidencePackageAssemblyModel,
+) -> EvidenceLineageQueryResult:
+    package = assembly.evidence_package
+    nodes: list[tuple[str, str, str]] = [
+        (package.evidence_package_id, "evidence_package", "evidence_package"),
+    ]
+    edges: list[tuple[str, str, str]] = []
+
+    def add_ref(ref: DomainRef, role: str, relation: str) -> None:
+        nodes.append((ref.ref_id, ref.ref_type, role))
+        edges.append((ref.ref_id, package.evidence_package_id, relation))
+
+    for ref in assembly.input_refs:
+        add_ref(ref, "input", "input")
+    for ref in assembly.output_artifact_refs:
+        add_ref(ref, "output_artifact", "output_artifact")
+    for ref in package.parsed_result_refs:
+        add_ref(ref, "parsed_result", "parsed_result")
+    for ref in package.analysis_result_refs:
+        add_ref(ref, "analysis_result", "analysis_result")
+    for ref in assembly.authorization_receipt_refs:
+        add_ref(ref, "authorization_receipt", "authorization_receipt")
+    for ref in package.source_quality_refs:
+        add_ref(ref, "source_quality", "source_quality")
+    if package.reference_state_ref is not None:
+        add_ref(package.reference_state_ref, "reference_state", "reference_state")
+
+    for gate_ref, status in zip(package.gate_refs, assembly.gate_statuses, strict=True):
+        add_ref(gate_ref, "validation_gate", f"validation_status:{status.value}")
+
+    warnings: list[str] = []
+    if not assembly.authorization_receipt_refs:
+        warnings.append("missing_authorization_receipt_refs")
+    if package.reference_state_ref is None:
+        warnings.append("missing_reference_state_ref")
+    if not package.source_quality_refs:
+        warnings.append("missing_source_quality_refs")
+    for gate_ref, status in zip(package.gate_refs, assembly.gate_statuses, strict=True):
+        if status != GateStatus.PASS:
+            warnings.append(f"validation_not_passed:{gate_ref.ref_id}:{status.value}")
+
+    unique_nodes = tuple(dict.fromkeys(nodes))
+    return EvidenceLineageQueryResult(
+        nodes=unique_nodes,
+        edges=tuple(edges),
+        warnings=tuple(warnings),
     )
 
 
