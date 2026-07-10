@@ -26,6 +26,10 @@ from chem_compute_campaign.research_decision import (
     select_candidate_workflow,
     select_method_and_parameters,
 )
+from chem_compute_campaign.task_graph import (
+    ResearchDecisionTaskGraphModel,
+    compile_research_decision_task_graph,
+)
 
 from chem_compute_lit import (
     SourceQualityGateRequest,
@@ -862,6 +866,42 @@ def test_compile_task_graph_requires_research_decision_package() -> None:
         )
 
 
+@pytest.mark.parametrize(
+    ("field", "value", "error_match"),
+    [
+        ("method_decision_ref", "", "method_decision_ref"),
+        ("modeling_decision_ref", "", "modeling_decision_ref"),
+        ("parameter_decision_set_refs", [], "parameter_decision_set_refs"),
+    ],
+)
+def test_compile_task_graph_rejects_missing_decision_refs(
+    field: str,
+    value: object,
+    error_match: str,
+) -> None:
+    (
+        question,
+        context,
+        workflow_set,
+        score_matrix,
+        selected_workflow,
+        method_parameter_decision,
+    ) = _research_decision_chain_for_adsorption()
+    package = compile_research_decision_package(
+        {
+            "research_question": question,
+            "research_context_package": context,
+            "candidate_workflow_set": workflow_set,
+            "workflow_score_matrix": score_matrix,
+            "selected_workflow_decision": selected_workflow,
+            "method_modeling_parameter_decision": method_parameter_decision,
+        }
+    ).model_copy(update={field: value})
+
+    with pytest.raises(ValueError, match=error_match):
+        compile_research_decision_task_graph(package)
+
+
 def test_compile_campaign_spec_and_task_graph_attach_decision_refs() -> None:
     (
         question,
@@ -885,9 +925,11 @@ def test_compile_campaign_spec_and_task_graph_attach_decision_refs() -> None:
     campaign_spec = compile_campaign_spec_from_research_decision(
         {"research_decision_package": package}
     )
+    typed_task_graph = compile_research_decision_task_graph(package)
     task_graph = compile_task_graph_from_research_decision({"research_decision_package": package})
 
     assert isinstance(campaign_spec, CampaignSpecModel)
+    assert isinstance(typed_task_graph, ResearchDecisionTaskGraphModel)
     assert campaign_spec.research_decision_package_ref == package.research_decision_package_id
     assert campaign_spec.campaign_id.startswith("campaign.")
     assert campaign_spec.execution_approved is False
@@ -914,3 +956,22 @@ def test_compile_campaign_spec_and_task_graph_attach_decision_refs() -> None:
         "qualification_boundary",
     ]
     assert task_graph.nodes[2].task_ref.ref_id == campaign_spec.domain_nodes[0]["node_id"]
+
+    engine_nodes = [
+        node for node in typed_task_graph.nodes if node.node_type == "engine_task_plan"
+    ]
+    assert [node.node_id for node in engine_nodes] == ["domain_task_plan"]
+    engine_node = engine_nodes[0]
+    assert engine_node.engine_family == "structure_preview"
+    assert engine_node.owner_package == "chem_compute_campaign"
+    assert engine_node.research_decision_package_ref == package.research_decision_package_id
+    assert engine_node.selected_workflow_ref == package.selected_workflow_ref
+    assert engine_node.selected_workflow_type == package.selected_workflow_type
+    assert engine_node.method_decision_ref == package.method_decision_ref
+    assert engine_node.modeling_decision_ref == package.modeling_decision_ref
+    assert engine_node.parameter_decision_set_refs == package.parameter_decision_set_refs
+    assert engine_node.preflight_gate_refs
+    assert engine_node.artifact_expectation_refs
+    assert engine_node.evidence_expectation_refs
+    assert engine_node.final_domain_input_ready is False
+    assert engine_node.execution_approved is False

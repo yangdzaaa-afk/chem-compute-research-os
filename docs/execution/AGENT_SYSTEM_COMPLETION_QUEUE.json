@@ -5,7 +5,7 @@
   "package_count": 20,
   "task_count": 86,
   "available_task_ids": [
-    "SYS-T0023",
+    "SYS-T0024",
     "SYS-T0025",
     "SYS-T0029",
     "SYS-T0033",
@@ -17,7 +17,6 @@
     "SYS-T0021",
     "SYS-T0022",
     "SYS-T0023",
-    "SYS-T0024",
     "SYS-T0026",
     "SYS-T0027",
     "SYS-T0028",
@@ -1391,7 +1390,7 @@
       "package_id": "SYS-P006",
       "package_title": "Research decision and TaskGraph compiler",
       "sequence_in_package": 3,
-      "status": "available",
+      "status": "completed",
       "depends_on_tasks": [
         "SYS-T0022"
       ],
@@ -1416,10 +1415,10 @@
       ],
       "hard_gate": "public_contract_change",
       "claim": {
-        "claimed_by": "",
-        "claimed_at": "",
-        "completed_at": "",
-        "commit": ""
+        "claimed_by": "codex",
+        "claimed_at": "2026-07-10T18:21:26.3981106+08:00",
+        "completed_at": "2026-07-10T18:39:58.8107116+08:00",
+        "commit": "INIT-0224"
       }
     },
     {
@@ -1427,7 +1426,7 @@
       "package_id": "SYS-P006",
       "package_title": "Research decision and TaskGraph compiler",
       "sequence_in_package": 4,
-      "status": "blocked",
+      "status": "available",
       "depends_on_tasks": [
         "SYS-T0023"
       ],

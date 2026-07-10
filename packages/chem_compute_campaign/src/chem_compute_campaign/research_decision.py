@@ -4,9 +4,10 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any, Final
 
-from chem_compute_core.contracts import DomainRef, WorkflowEdge, WorkflowGraph, WorkflowNode
+from chem_compute_core.contracts import WorkflowGraph
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from chem_compute_campaign.task_graph import compile_research_decision_task_graph
 from chem_compute_lit import SourceQualityGate
 
 _FORBIDDEN_RESEARCH_QUESTION_OUTPUTS: Final = [
@@ -1119,70 +1120,13 @@ def compile_task_graph_from_research_decision(
     campaign_spec = compile_campaign_spec_from_research_decision(
         {"research_decision_package": package}
     )
-    domain_node_ref = campaign_spec.domain_nodes[0]["node_id"]
-    if not isinstance(domain_node_ref, str):
-        raise ValueError("domain node_id must be a string")
-    nodes = [
-        WorkflowNode(
-            node_id="research_decision_package",
-            task_ref=DomainRef(
-                ref_id=package.research_decision_package_id,
-                ref_type="research_decision_package",
-            ),
-        ),
-        WorkflowNode(
-            node_id="preflight_gate",
-            task_ref=DomainRef(
-                ref_id=f"preflight.{package.research_decision_package_id}",
-                ref_type="preflight_gate",
-            ),
-            depends_on=["research_decision_package"],
-        ),
-        WorkflowNode(
-            node_id="domain_task_plan",
-            task_ref=DomainRef(ref_id=domain_node_ref, ref_type="domain_task_plan"),
-            depends_on=["preflight_gate"],
-        ),
-        WorkflowNode(
-            node_id="artifact_evidence_plan",
-            task_ref=DomainRef(
-                ref_id=f"artifact-evidence.{package.research_decision_package_id}",
-                ref_type="artifact_evidence_plan",
-            ),
-            depends_on=["domain_task_plan"],
-        ),
-        WorkflowNode(
-            node_id="qualification_boundary",
-            task_ref=DomainRef(
-                ref_id=f"qualification.{package.research_decision_package_id}",
-                ref_type="qualification_boundary",
-            ),
-            depends_on=["artifact_evidence_plan"],
-        ),
-    ]
-    edges = [
-        WorkflowEdge(
-            source_node_id="research_decision_package",
-            target_node_id="preflight_gate",
-            relation="decision_package_to_preflight",
-        ),
-        WorkflowEdge(
-            source_node_id="preflight_gate",
-            target_node_id="domain_task_plan",
-            relation="preflight_to_domain_task",
-        ),
-        WorkflowEdge(
-            source_node_id="domain_task_plan",
-            target_node_id="artifact_evidence_plan",
-            relation="domain_task_to_artifact_evidence_expectations",
-        ),
-        WorkflowEdge(
-            source_node_id="artifact_evidence_plan",
-            target_node_id="qualification_boundary",
-            relation="artifact_evidence_to_qualification_boundary",
-        ),
-    ]
-    return WorkflowGraph(graph_id=campaign_spec.task_graph_ref, nodes=nodes, edges=edges)
+    typed_task_graph = compile_research_decision_task_graph(
+        package,
+        task_graph_id=campaign_spec.task_graph_ref,
+        campaign_ref=campaign_spec.campaign_id,
+        domain_node=campaign_spec.domain_nodes[0],
+    )
+    return typed_task_graph.to_workflow_graph()
 
 
 def build_research_question_from_mission(mission: Mapping[str, Any]) -> ResearchQuestionModel:

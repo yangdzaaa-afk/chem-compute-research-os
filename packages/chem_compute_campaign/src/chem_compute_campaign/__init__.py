@@ -50,7 +50,13 @@ from chem_compute_campaign.research_decision import (
     select_candidate_workflow,
     select_method_and_parameters,
 )
-from chem_compute_campaign.task_graph import TaskGraphModel, TaskNodeModel
+from chem_compute_campaign.task_graph import (
+    ResearchDecisionTaskGraphModel,
+    ResearchDecisionTaskNodeModel,
+    TaskGraphModel,
+    TaskNodeModel,
+    compile_research_decision_task_graph,
+)
 from chem_compute_campaign.vasp_preview_bridge import (
     VaspPreviewBridgeRequest,
     VaspPreviewReadinessGateRequest,
@@ -77,6 +83,8 @@ __all__ = [
     "ResearchDecisionContractAuditFinding",
     "ResearchDecisionContractAuditStatus",
     "ResearchDecisionPackageModel",
+    "ResearchDecisionTaskGraphModel",
+    "ResearchDecisionTaskNodeModel",
     "ResearchQuestionModel",
     "SelectedWorkflowDecisionModel",
     "SourceNeedSet",
@@ -97,6 +105,7 @@ __all__ = [
     "build_research_question_from_mission",
     "compile_campaign_spec_from_research_decision",
     "compile_research_decision_package",
+    "compile_research_decision_task_graph",
     "compile_task_graph_from_research_decision",
     "compile_vasp_preview_from_research_decision",
     "compile_vasp_preview_from_task_center_readiness",
