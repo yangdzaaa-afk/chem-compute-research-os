@@ -85,6 +85,54 @@ def test_core_model_coverage_audit_identifies_current_gaps_without_public_export
     assert not hasattr(core, "audit_core_model_coverage")
 
 
+def test_structure_data_flow_audit_maps_common_capability_owners() -> None:
+    spec = importlib.util.find_spec("chem_compute_core._structure_flow_audit")
+    assert spec is not None, "structure data-flow audit module must exist"
+
+    audit_module = importlib.import_module("chem_compute_core._structure_flow_audit")
+    findings = {
+        finding.capability_id: finding
+        for finding in audit_module.audit_structure_data_flow()
+    }
+
+    assert set(findings) == {
+        "structure_source_resolution",
+        "canonical_structure_model",
+        "conversion_receipt",
+        "topology_review",
+        "reference_state",
+        "unit_condition_consistency",
+        "vasp_structure_preview",
+    }
+    assert findings["canonical_structure_model"].owner_package == "chem_compute_core"
+    assert findings["canonical_structure_model"].status == (
+        audit_module.StructureFlowAuditStatus.PARTIAL
+    )
+    assert "contracts.CanonicalStructure" in findings["canonical_structure_model"].current_models
+    assert "coordinate_units" in findings["canonical_structure_model"].missing_fields
+
+    assert findings["conversion_receipt"].owner_package == "chem_compute_core"
+    assert "contracts.ConversionReceipt" in findings["conversion_receipt"].current_models
+    assert findings["topology_review"].owner_package == "chem_compute_core"
+    assert findings["reference_state"].owner_package == "chem_compute_core"
+    assert findings["unit_condition_consistency"].next_task == "SYS-T0032"
+
+    assert findings["vasp_structure_preview"].owner_package == "chem_compute_vasp"
+    assert "chem_compute_vasp.structure_ops.VaspStructurePreview" in (
+        findings["vasp_structure_preview"].current_models
+    )
+    assert findings["vasp_structure_preview"].status == (
+        audit_module.StructureFlowAuditStatus.PARTIAL
+    )
+
+    for finding in findings.values():
+        assert finding.source_anchors
+        assert finding.owner_package
+
+    assert "audit_structure_data_flow" not in core.__all__
+    assert not hasattr(core, "audit_structure_data_flow")
+
+
 def test_gate_result_contract() -> None:
     gate = GateResult(
         gate_id="gate.test",
