@@ -367,6 +367,8 @@ def check_execution_routing_contracts() -> None:
         "docs/execution/AGENT_EXECUTION_BATCHES.json",
         "docs/execution/AGENT_EXECUTION_PLAN.md",
         "docs/execution/AGENT_EXECUTION_PLAN.json",
+        "docs/execution/AGENT_SYSTEM_COMPLETION_PLAN.md",
+        "docs/execution/AGENT_SYSTEM_COMPLETION_PLAN.json",
     ]:
         if not (ROOT / rel).exists():
             fail(f"Batch-first agent task queue artifact missing: {rel}")
@@ -376,8 +378,10 @@ def check_execution_routing_contracts() -> None:
         ("docs/03_CODEX_EXECUTION_PROTOCOL.md", execution_protocol),
         ("docs/execution/README.md", (ROOT / "docs" / "execution" / "README.md").read_text(encoding="utf-8")),
     ]:
+        if "AGENT_SYSTEM_COMPLETION_PLAN" not in text:
+            fail(f"Agent system completion entry point missing from {source_name}")
         if "AGENT_EXECUTION_PLAN" not in text:
-            fail(f"Agent execution plan entry point missing from {source_name}")
+            fail(f"Agent design coverage index missing from {source_name}")
 
     plan = json.loads(
         (ROOT / "docs" / "execution" / "AGENT_EXECUTION_PLAN.json").read_text(
@@ -413,6 +417,26 @@ def check_execution_routing_contracts() -> None:
             fail(f"Agent execution plan batch has no source documents: {batch['batch_id']}")
         if not batch["source_section_tasks"]:
             fail(f"Agent execution plan batch has no source sections: {batch['batch_id']}")
+
+    system_plan = json.loads(
+        (ROOT / "docs" / "execution" / "AGENT_SYSTEM_COMPLETION_PLAN.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    system_batches = system_plan.get("batches", [])
+    if len(system_batches) < 10:
+        fail("Agent system completion plan has too few production batches")
+    for batch in system_batches:
+        batch_id = str(batch.get("batch_id", ""))
+        if not batch_id.startswith("SYS-P"):
+            fail(f"Agent system completion batch id must start with SYS-P: {batch_id}")
+        for field in ["status", "depends_on", "owner", "deliverable", "source_anchors", "acceptance", "claim"]:
+            if field not in batch:
+                fail(f"Agent system completion batch missing field {field}: {batch_id}")
+        if not batch["source_anchors"]:
+            fail(f"Agent system completion batch has no source anchors: {batch_id}")
+    if not any(batch.get("status") == "available" for batch in system_batches):
+        fail("Agent system completion plan has no available production batch")
 
     for status in ["candidate", "ready", "in_progress", "blocked", "completed"]:
         if f"`{status}`" not in task_registry:
