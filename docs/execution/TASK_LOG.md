@@ -2133,3 +2133,14 @@
 - Scope boundary: no package root export change, no schema migration execution, no persistent projection store, no report semantics approval, no real compute, no remote mutation, no dependency adoption, no claim release, no final success, and no capability promotion.
 - Validation: `TEST-0611` records the RED missing-projection API failure, the GREEN 14-test core contract selector, touched Ruff, contracts py_compile, structured queue/plan checks, text checks, repository contracts, and diff check.
 - Process delta: slow point: repeated manual queue/ledger edits remain the main risk; repeated work: each `SYS-P002` task required similar status, evidence, interface, component, and OSS rows; reusable automation: a future queue-completion helper could update task/package status and scaffold evidence rows together; proposed rule/script change: defer because the next package has a different authorization-side-effect risk profile and a generic writer would need careful schema checks; apply now: no.
+
+## SYS-T0009 side-effect entrypoint audit
+
+- Status: completed after adding a private side-effect entrypoint audit for current `packages/` and `tools/` paths.
+- Operator: codex.
+- Readiness note: this task has no hard gate and is audit-only. It intentionally does not implement `SYS-T0010` authorization ticket behavior because that next task crosses the `authorization_behavior` hard gate.
+- Summary: `_side_effect_entrypoint_audit.py` records the current CLI, runner, queue, storage, compute, remote, authorization, and developer-tooling entrypoint families. Each record includes source refs, side-effect level, mutation/resource flags, whether authorization is required, current gate status, and the follow-up task responsible for enforcement.
+- Source anchors: `03_执行与数据/03_审批_门禁_权限_人工接管.md:14`; `07_附录/08_授权与副作用票据模板.md:3`; `03_执行与数据/06_授权票据_审批记录_副作用字段规范.md:3`.
+- Scope boundary: no authorization behavior change, no remote command execution, no real compute, no storage/queue implementation, no dependency adoption, no claim release, no final success, and no capability promotion.
+- Validation: `TEST-0612` records the RED missing-audit-module failure, GREEN focused audit tests, touched Ruff, audit module py_compile, structured queue/plan checks, text checks, repository contracts, and diff check.
+- Process delta: slow point: broad fixed-text searches across MCP tools are noisy; repeated work: side-effect audits need the same categories and gate vocabulary; reusable automation: a future static scanner could prefill candidate `subprocess`, `write_text`, scheduler, and remote command hits for human classification; proposed rule/script change: defer until after `SYS-T0010`/`SYS-T0011` define the enforcement vocabulary; apply now: no.
