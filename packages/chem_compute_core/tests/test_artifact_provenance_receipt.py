@@ -5,8 +5,10 @@ from pathlib import Path
 
 import pytest
 from chem_compute_core.artifact_provenance import (
+    ArtifactProvenanceAuditStatus,
     ArtifactReceiptCreate,
     ArtifactReceiptModel,
+    audit_artifact_provenance_contracts,
     build_artifact_receipt,
 )
 from chem_compute_core.provenance_events import (
@@ -97,3 +99,38 @@ def test_artifact_and_event_reject_final_or_accepted_qualification_ceiling() -> 
         )
     with pytest.raises(ValidationError, match="evidence_level"):
         ProvenanceEventCreate(**(payload["provenance_event"] | {"evidence_level": "final"}))
+
+
+def test_artifact_provenance_contract_audit_identifies_required_fields_and_gaps() -> None:
+    audit = {finding.coverage_area: finding for finding in audit_artifact_provenance_contracts()}
+
+    assert set(audit) == {
+        "artifact_identity",
+        "content_hash",
+        "lineage_links",
+        "evidence_level",
+        "evidence_package_fields",
+    }
+    assert audit["artifact_identity"].status == ArtifactProvenanceAuditStatus.IMPLEMENTED
+    assert "ArtifactReceipt.artifact_id" in audit["artifact_identity"].implemented_refs
+    assert "ArtifactReceiptCreate.artifact_receipt_id" in audit["artifact_identity"].implemented_refs
+
+    assert audit["content_hash"].status == ArtifactProvenanceAuditStatus.IMPLEMENTED
+    assert "ArtifactReceipt.sha256" in audit["content_hash"].implemented_refs
+    assert "ArtifactReceiptCreate.sha256" in audit["content_hash"].implemented_refs
+
+    assert audit["lineage_links"].status == ArtifactProvenanceAuditStatus.PARTIAL
+    assert "ProvenanceEvent.parent_event_refs" in audit["lineage_links"].implemented_refs
+    assert "ArtifactReference.producing_node_ref" in audit["lineage_links"].missing_refs
+
+    assert audit["evidence_level"].status == ArtifactProvenanceAuditStatus.IMPLEMENTED
+    assert "EvidenceRecord.level" in audit["evidence_level"].implemented_refs
+    assert "ProvenanceEventCreate.evidence_level" in audit["evidence_level"].implemented_refs
+
+    assert audit["evidence_package_fields"].status == ArtifactProvenanceAuditStatus.PARTIAL
+    assert set(audit["evidence_package_fields"].missing_refs) == {
+        "EvidencePackage.parsed_result_refs",
+        "EvidencePackage.analysis_result_refs",
+        "EvidencePackage.reference_state_ref",
+        "EvidencePackage.source_quality_refs",
+    }

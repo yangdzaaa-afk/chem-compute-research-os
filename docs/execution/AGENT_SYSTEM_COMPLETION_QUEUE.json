@@ -5,11 +5,10 @@
   "package_count": 20,
   "task_count": 86,
   "available_task_ids": [
-    "SYS-T0013",
+    "SYS-T0014",
     "SYS-T0017"
   ],
   "blocked_task_ids": [
-    "SYS-T0014",
     "SYS-T0015",
     "SYS-T0016",
     "SYS-T0018",
@@ -1018,7 +1017,7 @@
       "package_id": "SYS-P004",
       "package_title": "Artifact, provenance, and evidence spine",
       "sequence_in_package": 1,
-      "status": "available",
+      "status": "completed",
       "depends_on_tasks": [
         "SYS-T0008",
         "SYS-T0012"
@@ -1048,10 +1047,10 @@
       ],
       "hard_gate": "none",
       "claim": {
-        "claimed_by": "",
-        "claimed_at": "",
-        "completed_at": "",
-        "commit": ""
+        "claimed_by": "codex",
+        "claimed_at": "2026-07-10T14:39:47.1172984+08:00",
+        "completed_at": "2026-07-10T14:50:46.9691811+08:00",
+        "commit": "INIT-0214"
       }
     },
     {
@@ -1059,7 +1058,7 @@
       "package_id": "SYS-P004",
       "package_title": "Artifact, provenance, and evidence spine",
       "sequence_in_package": 2,
-      "status": "blocked",
+      "status": "available",
       "depends_on_tasks": [
         "SYS-T0013"
       ],

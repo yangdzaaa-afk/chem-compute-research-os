@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from enum import StrEnum
 from typing import Any
 
 from pydantic import BaseModel, Field, field_validator
@@ -22,6 +23,30 @@ DRY_RUN_EVIDENCE_LIMITATIONS = [
 ]
 
 LOCAL_EVIDENCE_CEILINGS = {"dry_run", "fixture_replay", "parser_replay", "local_preview"}
+
+
+class ArtifactProvenanceAuditStatus(StrEnum):
+    IMPLEMENTED = "implemented"
+    PARTIAL = "partial"
+    MISSING = "missing"
+
+
+@dataclass(frozen=True)
+class ArtifactProvenanceContractFinding:
+    coverage_area: str
+    status: ArtifactProvenanceAuditStatus
+    source_anchors: tuple[str, ...]
+    required_refs: tuple[str, ...]
+    implemented_refs: tuple[str, ...] = ()
+    missing_refs: tuple[str, ...] = ()
+    notes: tuple[str, ...] = ()
+
+
+ARTIFACT_PROVENANCE_SOURCE_ANCHORS = (
+    "03_执行与数据/02_结果_证据_历史层.md:14",
+    "03_执行与数据/07_执行包_收集包_证据包_报告包字段规范.md:3",
+    "07_附录/09_执行包_回执包_证据包_报告包最小字段表.md:3",
+)
 
 
 class ArtifactReceiptCreate(BaseModel):
@@ -70,6 +95,108 @@ class DryRunEvidencePacket:
 
 def build_artifact_receipt(request: ArtifactReceiptCreate) -> ArtifactReceiptModel:
     return ArtifactReceiptModel(**request.model_dump())
+
+
+def audit_artifact_provenance_contracts() -> tuple[ArtifactProvenanceContractFinding, ...]:
+    anchors = ARTIFACT_PROVENANCE_SOURCE_ANCHORS
+    return (
+        ArtifactProvenanceContractFinding(
+            coverage_area="artifact_identity",
+            status=ArtifactProvenanceAuditStatus.IMPLEMENTED,
+            source_anchors=anchors,
+            required_refs=(
+                "ArtifactReceipt.artifact_id",
+                "ArtifactReceiptCreate.artifact_receipt_id",
+            ),
+            implemented_refs=(
+                "ArtifactReceipt.artifact_id",
+                "ArtifactReceiptCreate.artifact_receipt_id",
+            ),
+        ),
+        ArtifactProvenanceContractFinding(
+            coverage_area="content_hash",
+            status=ArtifactProvenanceAuditStatus.IMPLEMENTED,
+            source_anchors=anchors,
+            required_refs=(
+                "ArtifactReceipt.sha256",
+                "ArtifactReceiptCreate.sha256",
+            ),
+            implemented_refs=(
+                "ArtifactReceipt.sha256",
+                "ArtifactReceiptCreate.sha256",
+            ),
+        ),
+        ArtifactProvenanceContractFinding(
+            coverage_area="lineage_links",
+            status=ArtifactProvenanceAuditStatus.PARTIAL,
+            source_anchors=anchors,
+            required_refs=(
+                "ArtifactReceipt.producing_run_id",
+                "ArtifactReceiptCreate.producer_ref",
+                "ArtifactReceiptCreate.run_ref",
+                "ProvenanceEvent.artifact_refs",
+                "ProvenanceEvent.parent_event_refs",
+                "ArtifactReference.producing_node_ref",
+            ),
+            implemented_refs=(
+                "ArtifactReceipt.producing_run_id",
+                "ArtifactReceiptCreate.producer_ref",
+                "ArtifactReceiptCreate.run_ref",
+                "ProvenanceEvent.artifact_refs",
+                "ProvenanceEvent.parent_event_refs",
+            ),
+            missing_refs=("ArtifactReference.producing_node_ref",),
+            notes=(
+                "SYS-T0014 owns stable content-addressed artifact reference fields.",
+            ),
+        ),
+        ArtifactProvenanceContractFinding(
+            coverage_area="evidence_level",
+            status=ArtifactProvenanceAuditStatus.IMPLEMENTED,
+            source_anchors=anchors,
+            required_refs=(
+                "EvidenceRecord.level",
+                "ProvenanceEventCreate.evidence_level",
+            ),
+            implemented_refs=(
+                "EvidenceRecord.level",
+                "ProvenanceEventCreate.evidence_level",
+            ),
+        ),
+        ArtifactProvenanceContractFinding(
+            coverage_area="evidence_package_fields",
+            status=ArtifactProvenanceAuditStatus.PARTIAL,
+            source_anchors=anchors,
+            required_refs=(
+                "EvidencePackage.artifact_refs",
+                "EvidencePackage.parsed_result_refs",
+                "EvidencePackage.analysis_result_refs",
+                "EvidencePackage.gate_refs",
+                "EvidencePackage.reference_state_ref",
+                "EvidencePackage.source_quality_refs",
+                "EvidencePackage.evidence_level",
+                "EvidencePackage.claim_eligibility_ceiling",
+                "EvidencePackage.limitations",
+            ),
+            implemented_refs=(
+                "EvidenceRecord.artifact_refs",
+                "EvidenceRecord.gate_refs",
+                "EvidenceRecord.level",
+                "EvidenceRecord.claim_eligibility",
+                "EvidenceRecord.limitations",
+                "DryRunEvidencePacket.evidence_record",
+            ),
+            missing_refs=(
+                "EvidencePackage.parsed_result_refs",
+                "EvidencePackage.analysis_result_refs",
+                "EvidencePackage.reference_state_ref",
+                "EvidencePackage.source_quality_refs",
+            ),
+            notes=(
+                "SYS-T0015 owns the evidence package assembler.",
+            ),
+        ),
+    )
 
 
 def build_dry_run_evidence_packet(

@@ -2181,3 +2181,16 @@
 - Queue outcome: `SYS-T0012` is completed, `SYS-P003` is completed, and the next available tasks are `SYS-T0013` and `SYS-T0017` in parallel packages `SYS-P004` and `SYS-P005`.
 - Validation: `TEST-0615` records the RED missing-receipt API failure, GREEN 14-test authorization selector, touched Ruff, py_compile, structured queue checks, text checks, repository contracts, and diff check.
 - Process delta: slow point: manual queue/list/status synchronization still risks JSON/Markdown drift; repeated work: `SYS-T0010` through `SYS-T0012` all required nearly identical queue, evidence, interface, component, and OSS rows; reusable automation: a focused system-completion closeout helper should atomically complete one task, release newly unblocked tasks/packages, and scaffold ledger rows from current validation evidence; proposed rule/script change: defer because the next step is choosing between two newly available packages and this commit must remain scoped to `SYS-P003` closeout; apply now: no.
+
+## SYS-T0013 artifact/provenance contract audit
+
+- Status: completed after adding a pure artifact/provenance/evidence contract coverage audit.
+- Operator: codex.
+- Readiness note: this task has no hard gate and depends on `SYS-T0008` plus `SYS-T0012`. It audits current contracts only; `SYS-T0014` owns the public-contract change for content-addressed artifact references and must remain separately gated.
+- Summary: `audit_artifact_provenance_contracts` now reports implemented artifact identity, SHA-256 content hash, lineage-link, and evidence-level coverage, plus current missing refs for producing-node lineage and EvidencePackage parsed result, analysis result, reference state, and source quality fields. The audit is static metadata and does not mutate stores or create artifact references.
+- Source anchors: `03_执行与数据/02_结果_证据_历史层.md:14`; `03_执行与数据/07_执行包_收集包_证据包_报告包字段规范.md:3`; `07_附录/09_执行包_回执包_证据包_报告包最小字段表.md:3`.
+- Reuse decision: reused current Chem Compute `ArtifactReceipt`, `ProvenanceEvent`, `EvidenceRecord`, and dry-run packet contracts. W3C PROV, BagIt, RO-Crate, and AiiDA remain broader provenance/package references and were not adopted because this task only needs an internal coverage audit.
+- Scope boundary: no content-addressed artifact reference implementation, no artifact store, no provenance store, no evidence store, no event bus, no real compute, no remote mutation, no dependency adoption, no claim release, no final success, and no capability promotion.
+- Queue outcome: `SYS-T0013` is completed, `SYS-T0014` is released as a public-contract hard-gate task, and parallel `SYS-T0017` remains available.
+- Validation: `TEST-0616` records the RED missing-audit API failure, GREEN 6-test artifact provenance selector, touched Ruff, py_compile, structured queue checks, text checks, repository contracts, and diff check.
+- Process delta: slow point: each audit task currently repeats a hand-written dataclass/status pattern; repeated work: `SYS-T0005`, `SYS-T0009`, and `SYS-T0013` all added static coverage/audit records; reusable automation: a future tiny helper could standardize audit finding serialization if another two audit tasks repeat this shape; proposed rule/script change: defer because `SYS-T0014` changes public contracts and should not inherit an audit abstraction decision; apply now: no.
