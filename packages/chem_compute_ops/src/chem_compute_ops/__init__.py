@@ -13,6 +13,7 @@ from chem_compute_ops.projection_surface import (
 )
 from chem_compute_ops.repair_ops import (
     admit_repair_branch,
+    plan_recovery_admission_events,
     record_reentry_decision,
     record_repair_attempt,
 )
@@ -42,6 +43,7 @@ __all__ = [
     "build_local_execution_readiness_package",
     "build_projection_surface_from_dry_run_payload",
     "explain_task_center_admission_state",
+    "plan_recovery_admission_events",
     "record_reentry_decision",
     "record_repair_attempt",
     "reduce_lifecycle_event_stream",

@@ -5,6 +5,8 @@ from pathlib import Path
 
 import pytest
 from chem_compute_core.repair_contracts import (
+    RecoveryAdmissionEventPlan,
+    RecoveryAdmissionEventRequest,
     ReentryDecisionModel,
     ReentryDecisionRequest,
     RepairAdmissionRecordModel,
@@ -15,6 +17,7 @@ from chem_compute_core.repair_contracts import (
 )
 from chem_compute_ops.repair_ops import (
     admit_repair_branch,
+    plan_recovery_admission_events,
     record_reentry_decision,
     record_repair_attempt,
 )
@@ -150,3 +153,62 @@ def test_reentry_approval_requires_explicit_target_refs() -> None:
 
     with pytest.raises(ValidationError, match="allowed_reentry_targets"):
         ReentryDecisionRequest(**(payload["reentry_decision"] | {"allowed_reentry_targets": []}))
+
+
+def test_recovery_admission_events_require_validation_before_mainline_reentry() -> None:
+    request = RecoveryAdmissionEventRequest(
+        recovery_event_id="recovery.event.parser-failure.001",
+        source_failure_ref="failure.event.vasp-parser.001",
+        failure_classification="parser_replay_failed",
+        sandbox_ref="sandbox.local.repair.parser-failure.001",
+        admitted_scope=[
+            "packages/chem_compute_vasp/src/chem_compute_vasp/fixture_replay.py",
+            "packages/chem_compute_vasp/tests/test_fixture_replay.py",
+        ],
+        forbidden_scope=["claim release", "capability promotion"],
+        authorization_ticket_ref="authorization.ticket.local-repair.001",
+        repair_attempt_id="repair.attempt.parser-failure.001",
+        patch_artifact_receipt_ref="artifact.receipt.repair-patch.001",
+        validation_command=[
+            "uv",
+            "run",
+            "pytest",
+            "packages/chem_compute_vasp/tests/test_fixture_replay.py",
+            "-q",
+        ],
+        validation_result_ref="validation.result.parser-failure.failed",
+        validation_passed=False,
+        requested_reentry_targets=["capability.vasp.oszicar_fixture_replay"],
+        decided_by="codex",
+        qualification_ceiling="fixture_replay",
+    )
+
+    rejected = plan_recovery_admission_events(request)
+
+    assert isinstance(rejected, RecoveryAdmissionEventPlan)
+    assert rejected.reentry_decision.decision == RepairState.REJECTED
+    assert rejected.reentry_decision.allowed_reentry_targets == []
+    assert rejected.mainline_reentry_allowed is False
+    assert rejected.blocked_reentry_reason == "repair validation did not pass"
+    assert rejected.emitted_event_topics == [
+        "repair.admitted",
+        "repair.validation_completed",
+    ]
+    assert FORBIDDEN_OUTPUT_FIELDS.isdisjoint(rejected.model_dump())
+
+    approved = plan_recovery_admission_events(
+        request.model_copy(
+            update={
+                "recovery_event_id": "recovery.event.parser-failure.002",
+                "validation_result_ref": "validation.result.parser-failure.passed",
+                "validation_passed": True,
+            }
+        )
+    )
+
+    assert approved.reentry_decision.decision == RepairState.APPROVED_FOR_REENTRY
+    assert approved.reentry_decision.allowed_reentry_targets == [
+        "capability.vasp.oszicar_fixture_replay"
+    ]
+    assert approved.mainline_reentry_allowed is True
+    assert approved.blocked_reentry_reason is None

@@ -5,9 +5,11 @@
   "package_count": 20,
   "task_count": 86,
   "available_task_ids": [
-    "SYS-T0020",
+    "SYS-T0021",
     "SYS-T0025",
-    "SYS-T0029"
+    "SYS-T0029",
+    "SYS-T0033",
+    "SYS-T0062"
   ],
   "blocked_task_ids": [
     "SYS-T0019",
@@ -170,7 +172,7 @@
     {
       "package_id": "SYS-P005",
       "title": "Lifecycle event bus, replay, and recovery state machine",
-      "status": "claimed",
+      "status": "completed",
       "depends_on": [
         "SYS-P002",
         "SYS-P003"
@@ -194,7 +196,7 @@
     {
       "package_id": "SYS-P006",
       "title": "Research decision and TaskGraph compiler",
-      "status": "blocked",
+      "status": "available",
       "depends_on": [
         "SYS-P004",
         "SYS-P005"
@@ -265,7 +267,7 @@
     {
       "package_id": "SYS-P009",
       "title": "Production runner and remote execution ports",
-      "status": "blocked",
+      "status": "available",
       "depends_on": [
         "SYS-P003",
         "SYS-P004",
@@ -428,7 +430,7 @@
     {
       "package_id": "SYS-P015",
       "title": "Durable storage profiles and migrations",
-      "status": "blocked",
+      "status": "available",
       "depends_on": [
         "SYS-P004",
         "SYS-P005"
@@ -1276,7 +1278,7 @@
       "package_id": "SYS-P005",
       "package_title": "Lifecycle event bus, replay, and recovery state machine",
       "sequence_in_package": 4,
-      "status": "available",
+      "status": "completed",
       "depends_on_tasks": [
         "SYS-T0019"
       ],
@@ -1302,10 +1304,10 @@
       ],
       "hard_gate": "none",
       "claim": {
-        "claimed_by": "",
-        "claimed_at": "",
-        "completed_at": "",
-        "commit": ""
+        "claimed_by": "codex",
+        "claimed_at": "2026-07-10T17:08:39.4594080+08:00",
+        "completed_at": "2026-07-10T17:35:13.0388228+08:00",
+        "commit": "INIT-0221"
       }
     },
     {
@@ -1313,7 +1315,7 @@
       "package_id": "SYS-P006",
       "package_title": "Research decision and TaskGraph compiler",
       "sequence_in_package": 1,
-      "status": "blocked",
+      "status": "available",
       "depends_on_tasks": [
         "SYS-T0016",
         "SYS-T0020"
@@ -1761,7 +1763,7 @@
       "package_id": "SYS-P009",
       "package_title": "Production runner and remote execution ports",
       "sequence_in_package": 1,
-      "status": "blocked",
+      "status": "available",
       "depends_on_tasks": [
         "SYS-T0012",
         "SYS-T0016",
@@ -2902,7 +2904,7 @@
       "package_id": "SYS-P015",
       "package_title": "Durable storage profiles and migrations",
       "sequence_in_package": 1,
-      "status": "blocked",
+      "status": "available",
       "depends_on_tasks": [
         "SYS-T0016",
         "SYS-T0020"
