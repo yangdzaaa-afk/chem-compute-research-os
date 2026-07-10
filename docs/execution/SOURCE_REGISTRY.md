@@ -54,6 +54,19 @@ Current `chem_compute_lit` implementation separates provider access, source qual
 
 Audit conclusion: current provider gaps are live provider adoption, registry-backed provider validation, entitlement/access checks, response artifact registration, and provider smoke/replay coverage. Current claim-binding gaps are `KnowledgeBindingPackage` persistence, durable evidence candidate binding, claim-release policy decisions, and negative-evidence handling. These are separate closure paths and must not be collapsed by treating metadata retrieval or provider reachability as claim evidence.
 
+## SYS-T0062 Storage Boundary Audit
+
+`SOURCE_REGISTRY.md` remains source/provider metadata documentation; it is not a database profile, object store, vector index, migration record, or secret store. The audit below records storage ownership without creating a storage connection or a persistent record.
+
+| Boundary | Current classification | Local-only action | Authorization-required action | Follow-up |
+|---|---|---|---|---|
+| Local metadata and developer files | partial | P0 metadata validation and fixture/developer-local files | none in this audit; future durable profile is separately gated | SYS-T0063 |
+| Storage placement plan | partial | P0 mapping of PostgreSQL/S3/Qdrant roles and cache/UI authority exclusions | none; planning does not write a storage plane | SYS-T0063 |
+| Metadata database | missing | none | PostgreSQL profile creation, migration, rollback, and product metadata writes | SYS-T0063 |
+| Artifact object store | partial | receipt/hash DTO validation only | S3/MinIO payload writes, retention, and rollback behavior | SYS-T0064 |
+| Vector index | missing | developer design-index use is not product storage | Qdrant profile creation, vector writes, and rebuild path | SYS-T0065 |
+| Event replay authority | implemented boundary | P0 projection-rebuild planning | none; replay cannot replace PostgreSQL plus artifact receipts or authorize writes | SYS-T0063 |
+
 ## TASK-0010 Redacted Legacy Candidate Inventory
 
 Legacy source inspected: `D:\SYSTEM\Desktop\codex-main\chemistry_programs` using tracked files only. No `.env` files, token values, passwords, private hosts, or account identifiers were copied.

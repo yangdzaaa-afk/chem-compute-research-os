@@ -4,9 +4,7 @@
   "claim_unit": "SYS-T####",
   "package_count": 20,
   "task_count": 86,
-  "available_task_ids": [
-    "SYS-T0062"
-  ],
+  "available_task_ids": [],
   "blocked_task_ids": [
     "SYS-T0019",
     "SYS-T0020",
@@ -2892,7 +2890,7 @@
       "package_id": "SYS-P015",
       "package_title": "Durable storage profiles and migrations",
       "sequence_in_package": 1,
-      "status": "available",
+      "status": "completed",
       "depends_on_tasks": [
         "SYS-T0016",
         "SYS-T0020"
@@ -2922,10 +2920,10 @@
       ],
       "hard_gate": "none",
       "claim": {
-        "claimed_by": "",
-        "claimed_at": "",
-        "completed_at": "",
-        "commit": ""
+        "claimed_by": "codex",
+        "claimed_at": "2026-07-11T06:50:00+08:00",
+        "completed_at": "2026-07-11T06:58:26+08:00",
+        "commit": "INIT-0235"
       }
     },
     {

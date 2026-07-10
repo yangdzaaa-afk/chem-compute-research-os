@@ -6,7 +6,7 @@ This is the detailed claim queue for finishing the production system. It is huma
 - Claim unit: `SYS-T####`
 - Packages: `20`
 - Tasks: `86`
-- Available now: `SYS-T0062`
+- Available now: `none`
 
 ## Claim Rules
 
@@ -237,7 +237,7 @@ This is the detailed claim queue for finishing the production system. It is huma
 
 | Task | Status | Depends On | Owner | Deliverable | Targets | Acceptance | Validation | Hard Gate |
 |---|---|---|---|---|---|---|---|---|
-| SYS-T0062 Audit storage boundaries | available | SYS-T0016<br>SYS-T0020 | chem_compute_core,chem_compute_ops | Map metadata DB, object store, vector index, local dev store, migration, rollback, and authorization boundaries. | docs/execution/SOURCE_REGISTRY.md<br>packages/chem_compute_core/src/chem_compute_core/ | Audit records which storage actions are local-only and which need authorization. | B:\Chem_Compute\.venv-main\Scripts\python.exe tools\verify_repo_contracts.py | none |
+| SYS-T0062 Audit storage boundaries | completed | SYS-T0016<br>SYS-T0020 | chem_compute_core,chem_compute_ops | Map metadata DB, object store, vector index, local dev store, migration, rollback, and authorization boundaries. | docs/execution/SOURCE_REGISTRY.md<br>packages/chem_compute_core/src/chem_compute_core/ | Audit records which storage actions are local-only and which need authorization. | B:\Chem_Compute\.venv-main\Scripts\python.exe tools\verify_repo_contracts.py | none |
 | SYS-T0063 Implement local metadata store profile | blocked | SYS-T0062 | chem_compute_core,chem_compute_ops | Add local profile for metadata persistence with migrations, rollback, and replay-safe transaction boundaries. | packages/chem_compute_core/src/chem_compute_core/<br>packages/chem_compute_ops/src/chem_compute_ops/ | Local migration/rollback tests pass without touching shared infrastructure. | B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages/chem_compute_core/tests packages/chem_compute_ops/tests -q | database_or_storage_write |
 | SYS-T0064 Implement object store abstraction | blocked | SYS-T0063 | chem_compute_core,chem_compute_ops | Add object store port for artifact bytes with content hashes, namespace policy, and authorization gate. | packages/chem_compute_core/src/chem_compute_core/ | Object store fake tests prove content hash integrity and denied write behavior. | B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages/chem_compute_core/tests -q | database_or_storage_write |
 | SYS-T0065 Implement vector index persistence boundary | blocked | SYS-T0064 | chem_compute_core,chem_compute_ops | Add vector index write/read boundary for knowledge artifacts with provider registry and no-secret config. | packages/chem_compute_knowledge/src/chem_compute_knowledge/<br>docs/execution/SOURCE_REGISTRY.md | Vector index fake tests prove writes require configured local profile or authorization. | B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages/chem_compute_knowledge/tests -q | database_or_storage_write |

@@ -121,6 +121,20 @@ def test_execution_routing_contracts_are_verified() -> None:
     verifier.check_execution_routing_contracts()
 
 
+def test_system_completion_queue_allows_terminal_blocked_state() -> None:
+    verifier = load_verifier()
+    queue = {
+        "available_task_ids": [],
+        "blocked_task_ids": ["SYS-T0002"],
+        "tasks": [
+            {"task_id": "SYS-T0001", "status": "completed"},
+            {"task_id": "SYS-T0002", "status": "blocked"},
+        ],
+    }
+
+    assert verifier.system_completion_queue_progress_error(queue) is None
+
+
 def test_capability_gated_task_admission_contracts_are_verified() -> None:
     verifier = load_verifier()
 

@@ -117,6 +117,39 @@ ALLOWED_PROJECT_IMPORTS = {
     "chem_compute_ops": {"chem_compute_core"},
 }
 
+
+def system_completion_queue_progress_error(queue: dict[str, object]) -> str | None:
+    tasks = queue.get("tasks")
+    if not isinstance(tasks, list):
+        return "Agent system completion queue tasks must be a list"
+
+    listed_available = queue.get("available_task_ids")
+    if not isinstance(listed_available, list):
+        return "Agent system completion queue available_task_ids must be a list"
+
+    actual_available: set[str] = set()
+    non_terminal: list[str] = []
+    for task in tasks:
+        if not isinstance(task, dict):
+            return "Agent system completion queue task must be an object"
+        task_id = str(task.get("task_id", ""))
+        status = str(task.get("status", ""))
+        if status == "available":
+            actual_available.add(task_id)
+        elif status not in {"completed", "blocked"}:
+            non_terminal.append(task_id or "<missing task_id>")
+
+    if set(map(str, listed_available)) != actual_available:
+        return "Agent system completion queue available_task_ids does not match task statuses"
+    if actual_available:
+        return None
+    if non_terminal:
+        return (
+            "Agent system completion queue has no available task and non-terminal tasks: "
+            + ", ".join(sorted(non_terminal))
+        )
+    return None
+
 PROJECT_SCRIPT_ALLOWLIST = {
     "chem_compute_cli": {"chem-compute"},
 }
@@ -475,8 +508,8 @@ def check_execution_routing_contracts() -> None:
         fail("Agent system completion queue is too coarse; expected at least 80 tasks")
     if system_queue.get("task_count") != len(queue_tasks):
         fail("Agent system completion queue task_count does not match tasks length")
-    if not system_queue.get("available_task_ids"):
-        fail("Agent system completion queue has no available task")
+    if queue_progress_error := system_completion_queue_progress_error(system_queue):
+        fail(queue_progress_error)
     for task in queue_tasks:
         task_id = str(task.get("task_id", ""))
         if not task_id.startswith("SYS-T"):
