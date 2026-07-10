@@ -11,10 +11,14 @@ from chem_compute_core.artifact_provenance import (
     ArtifactReceiptModel,
     ContentAddressedArtifactReferenceCreate,
     ContentAddressedArtifactReferenceModel,
+    EvidencePackageAssemblyModel,
+    EvidencePackageAssemblyRequest,
+    assemble_evidence_package,
     audit_artifact_provenance_contracts,
     build_artifact_receipt,
     build_content_addressed_artifact_reference,
 )
+from chem_compute_core.contracts import DomainRef, GateStatus
 from chem_compute_core.provenance_events import (
     ProvenanceEventCreate,
     ProvenanceEventModel,
@@ -134,13 +138,14 @@ def test_artifact_provenance_contract_audit_identifies_required_fields_and_gaps(
     assert "EvidenceRecord.level" in audit["evidence_level"].implemented_refs
     assert "ProvenanceEventCreate.evidence_level" in audit["evidence_level"].implemented_refs
 
-    assert audit["evidence_package_fields"].status == ArtifactProvenanceAuditStatus.PARTIAL
-    assert set(audit["evidence_package_fields"].missing_refs) == {
-        "EvidencePackage.parsed_result_refs",
-        "EvidencePackage.analysis_result_refs",
-        "EvidencePackage.reference_state_ref",
-        "EvidencePackage.source_quality_refs",
-    }
+    assert audit["evidence_package_fields"].status == ArtifactProvenanceAuditStatus.IMPLEMENTED
+    assert "EvidencePackageAssemblyRequest.parsed_result_refs" in (
+        audit["evidence_package_fields"].implemented_refs
+    )
+    assert "EvidencePackageAssemblyRequest.source_quality_refs" in (
+        audit["evidence_package_fields"].implemented_refs
+    )
+    assert audit["evidence_package_fields"].missing_refs == ()
 
 
 def test_content_addressed_artifact_reference_records_stable_hash_and_lineage() -> None:
@@ -193,4 +198,64 @@ def test_content_addressed_artifact_reference_rejects_tampered_content_and_missi
             logical_role="log",
             storage_location="memory://fixture/log.txt",
             producing_node_ref="",
+        )
+
+
+def test_evidence_package_assembler_links_results_inputs_and_validation_status() -> None:
+    request = EvidencePackageAssemblyRequest(
+        evidence_package_id="evidence.package.vasp.parse.001",
+        input_refs=[
+            DomainRef(ref_id="artifact.sha256.input", ref_type="artifact"),
+            DomainRef(ref_id="authorization.evidence.ticket.001", ref_type="authorization_receipt"),
+        ],
+        output_artifact_refs=[
+            DomainRef(ref_id="artifact.sha256.output", ref_type="artifact"),
+        ],
+        parsed_result_refs=[
+            DomainRef(ref_id="parsed_result.vasp.oszicar.001", ref_type="parsed_result"),
+        ],
+        gate_refs=[
+            DomainRef(ref_id="gate.vasp.parser.001", ref_type="gate_result"),
+        ],
+        gate_statuses=[GateStatus.PASS],
+        authorization_receipt_refs=[
+            DomainRef(ref_id="authorization.evidence.ticket.001", ref_type="authorization_receipt"),
+        ],
+        limitations=["fixture evidence only"],
+    )
+
+    assembly = assemble_evidence_package(request)
+
+    assert isinstance(assembly, EvidencePackageAssemblyModel)
+    assert assembly.evidence_package.evidence_package_id == "evidence.package.vasp.parse.001"
+    assert assembly.evidence_package.artifact_refs == request.output_artifact_refs
+    assert assembly.evidence_package.parsed_result_refs == request.parsed_result_refs
+    assert assembly.evidence_package.gate_refs == request.gate_refs
+    assert assembly.input_refs == request.input_refs
+    assert assembly.gate_statuses == [GateStatus.PASS]
+    assert assembly.authorization_receipt_refs == request.authorization_receipt_refs
+
+
+def test_evidence_package_assembler_rejects_results_without_inputs_or_validation_status() -> None:
+    output_artifact_refs = [DomainRef(ref_id="artifact.sha256.output", ref_type="artifact")]
+    gate_refs = [DomainRef(ref_id="gate.vasp.parser.001", ref_type="gate_result")]
+
+    with pytest.raises(ValidationError, match="input_refs"):
+        EvidencePackageAssemblyRequest(
+            evidence_package_id="evidence.package.missing.input",
+            input_refs=[],
+            output_artifact_refs=output_artifact_refs,
+            gate_refs=gate_refs,
+            gate_statuses=[GateStatus.PASS],
+            limitations=["fixture evidence only"],
+        )
+
+    with pytest.raises(ValidationError, match="gate status"):
+        EvidencePackageAssemblyRequest(
+            evidence_package_id="evidence.package.missing.status",
+            input_refs=[DomainRef(ref_id="artifact.sha256.input", ref_type="artifact")],
+            output_artifact_refs=output_artifact_refs,
+            gate_refs=gate_refs,
+            gate_statuses=[],
+            limitations=["fixture evidence only"],
         )

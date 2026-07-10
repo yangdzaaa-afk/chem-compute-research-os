@@ -6,7 +6,7 @@ This is the detailed claim queue for finishing the production system. It is huma
 - Claim unit: `SYS-T####`
 - Packages: `20`
 - Tasks: `86`
-- Available now: `SYS-T0015, SYS-T0017`
+- Available now: `SYS-T0016, SYS-T0017`
 
 ## Claim Rules
 
@@ -91,8 +91,8 @@ This is the detailed claim queue for finishing the production system. It is huma
 |---|---|---|---|---|---|---|---|---|
 | SYS-T0013 Audit existing provenance contracts | completed | SYS-T0008<br>SYS-T0012 | chem_compute_core,chem_compute_ops | Map current artifact/provenance/evidence code to required package fields and lineage semantics. | packages/chem_compute_core/src/chem_compute_core/<br>packages/chem_compute_core/tests/ | Audit identifies missing artifact ids, content hashes, lineage links, and evidence levels. | B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages/chem_compute_core/tests/test_artifact_provenance_receipt.py -q | none |
 | SYS-T0014 Implement content-addressed artifact references | completed | SYS-T0013 | chem_compute_core,chem_compute_ops | Add stable artifact reference objects with hash, media type, logical role, storage location, and producing node. | packages/chem_compute_core/src/chem_compute_core/artifact_provenance.py | Artifact reference tests reject tampered content and missing producer links. | B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages/chem_compute_core/tests/test_artifact_provenance_receipt.py -q | public_contract_change |
-| SYS-T0015 Build evidence package assembler | available | SYS-T0014 | chem_compute_core,chem_compute_ops | Assemble inputs, outputs, logs, validation results, source citations, and authorization receipts into evidence packages. | packages/chem_compute_core/src/chem_compute_core/ | Evidence package tests prove every result has traceable inputs and validation status. | B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages/chem_compute_core/tests/test_artifact_provenance_receipt.py -q | none |
-| SYS-T0016 Expose provenance query helpers | blocked | SYS-T0015 | chem_compute_core,chem_compute_ops | Add read-only helpers for CLI/API/report layers to inspect lineage without mutating stores. | packages/chem_compute_core/src/chem_compute_core/<br>packages/chem_compute_ops/src/chem_compute_ops/ | Query tests return lineage graph, missing evidence warnings, and no write side effects. | B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages/chem_compute_core/tests packages/chem_compute_ops/tests -q | none |
+| SYS-T0015 Build evidence package assembler | completed | SYS-T0014 | chem_compute_core,chem_compute_ops | Assemble inputs, outputs, logs, validation results, source citations, and authorization receipts into evidence packages. | packages/chem_compute_core/src/chem_compute_core/ | Evidence package tests prove every result has traceable inputs and validation status. | B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages/chem_compute_core/tests/test_artifact_provenance_receipt.py -q | none |
+| SYS-T0016 Expose provenance query helpers | available | SYS-T0015 | chem_compute_core,chem_compute_ops | Add read-only helpers for CLI/API/report layers to inspect lineage without mutating stores. | packages/chem_compute_core/src/chem_compute_core/<br>packages/chem_compute_ops/src/chem_compute_ops/ | Query tests return lineage graph, missing evidence warnings, and no write side effects. | B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages/chem_compute_core/tests packages/chem_compute_ops/tests -q | none |
 
 ### SYS-P005 - Lifecycle event bus, replay, and recovery state machine
 

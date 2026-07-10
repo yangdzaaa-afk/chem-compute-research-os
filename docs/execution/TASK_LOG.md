@@ -2207,3 +2207,16 @@
 - Queue outcome: `SYS-T0014` is completed, `SYS-T0015` is released, and parallel `SYS-T0017` remains available.
 - Validation: `TEST-0617` records the RED missing-artifact-reference API failure, GREEN 8-test artifact provenance selector, touched Ruff, py_compile, structured queue checks, text checks, repository contracts, and diff check.
 - Process delta: slow point: public-contract hard-gate tasks need root export, interface/component registry, OSS row, and queue release edits together; repeated work: this repeats the same closeout shape as `SYS-T0010` and `SYS-T0014`; reusable automation: a closeout checklist generator could reduce omission risk; proposed rule/script change: defer until after `SYS-T0015` because evidence package assembly may change the same registry row; apply now: no.
+
+## SYS-T0015 evidence package assembler
+
+- Status: completed after adding a pure EvidencePackage assembler over existing core DTOs.
+- Operator: codex.
+- Readiness note: this task has no hard gate and depends only on `SYS-T0014`. It reuses the existing `EvidencePackage` DTO and does not add stores, event buses, query APIs, or claim release behavior.
+- Summary: `EvidencePackageAssemblyRequest`, `EvidencePackageAssemblyModel`, and `assemble_evidence_package` now assemble result artifact refs, parsed result refs, analysis result refs, input refs, gate refs, gate statuses, authorization receipt refs, optional source-quality/reference-state refs, evidence level, claim eligibility ceiling, and limitations into a traceable evidence package. The assembler rejects missing input refs and mismatched gate-status coverage.
+- Source anchors: `03_执行与数据/02_结果_证据_历史层.md:14`; `03_执行与数据/07_执行包_收集包_证据包_报告包字段规范.md:3`; `07_附录/09_执行包_回执包_证据包_报告包最小字段表.md:3`.
+- Reuse decision: reused current Chem Compute `EvidencePackage`, `DomainRef`, `GateStatus`, artifact/provenance DTOs, and Pydantic validation. W3C PROV, RO-Crate, BagIt, AiiDA, graph stores, event buses, and evidence-ledger dependencies were not adopted because this task only assembles local DTOs.
+- Scope boundary: no artifact store, no provenance store, no evidence store, no event bus, no query API, no persistent write, no real compute, no remote mutation, no dependency adoption, no claim release, no final success, and no capability promotion.
+- Queue outcome: `SYS-T0015` is completed, `SYS-T0016` is released, and parallel `SYS-T0017` remains available.
+- Validation: `TEST-0618` records the RED missing-assembler API failure, an audit-sync RED for stale partial coverage, GREEN 10-test artifact provenance selector, touched Ruff, py_compile, structured queue checks, text checks, repository contracts, and diff check.
+- Process delta: slow point: package-field audit and implementation can drift when closed in adjacent tasks; repeated work: `SYS-T0013` through `SYS-T0015` required updating the same audit/interface/component rows; reusable automation: a small helper could compare audit missing refs against implemented assembler request fields; proposed rule/script change: defer until `SYS-T0016` query helpers show whether the audit data needs machine-readable querying; apply now: no.

@@ -5,7 +5,7 @@ from enum import StrEnum
 from hashlib import sha256
 from typing import Any
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from chem_compute_core.contracts import (
     ArtifactBundle,
@@ -14,7 +14,9 @@ from chem_compute_core.contracts import (
     ClaimEligibility,
     DomainRef,
     EvidenceLevel,
+    EvidencePackage,
     EvidenceRecord,
+    GateStatus,
     ProvenanceEvent,
 )
 
@@ -126,6 +128,36 @@ class ContentAddressedArtifactReferenceModel(BaseModel):
         return ArtifactReceiptCreate.validate_qualification_ceiling(qualification_ceiling)
 
 
+class EvidencePackageAssemblyRequest(BaseModel):
+    evidence_package_id: str = Field(min_length=1)
+    input_refs: list[DomainRef] = Field(min_length=1)
+    output_artifact_refs: list[DomainRef] = Field(min_length=1)
+    parsed_result_refs: list[DomainRef] = Field(default_factory=list)
+    analysis_result_refs: list[DomainRef] = Field(default_factory=list)
+    gate_refs: list[DomainRef] = Field(min_length=1)
+    gate_statuses: list[GateStatus] = Field(default_factory=list)
+    authorization_receipt_refs: list[DomainRef] = Field(default_factory=list)
+    reference_state_ref: DomainRef | None = None
+    source_quality_refs: list[DomainRef] = Field(default_factory=list)
+    evidence_level: EvidenceLevel = EvidenceLevel.DRY_RUN
+    claim_eligibility_ceiling: ClaimEligibility = ClaimEligibility.ENGINEERING_VALIDATION
+    limitations: list[str] = Field(default_factory=lambda: list(DRY_RUN_EVIDENCE_LIMITATIONS))
+
+    @model_validator(mode="after")
+    def validate_traceability(self) -> EvidencePackageAssemblyRequest:
+        if len(self.gate_statuses) != len(self.gate_refs):
+            raise ValueError("gate status count must match gate refs")
+        return self
+
+
+class EvidencePackageAssemblyModel(BaseModel):
+    evidence_package: EvidencePackage
+    input_refs: list[DomainRef] = Field(min_length=1)
+    output_artifact_refs: list[DomainRef] = Field(min_length=1)
+    gate_statuses: list[GateStatus] = Field(min_length=1)
+    authorization_receipt_refs: list[DomainRef] = Field(default_factory=list)
+
+
 @dataclass(frozen=True, slots=True)
 class DryRunEvidencePacket:
     packet_id: str
@@ -159,6 +191,30 @@ def build_content_addressed_artifact_reference(
         producing_node_ref=request.producing_node_ref,
         producing_run_ref=request.producing_run_ref,
         qualification_ceiling=request.qualification_ceiling,
+    )
+
+
+def assemble_evidence_package(
+    request: EvidencePackageAssemblyRequest,
+) -> EvidencePackageAssemblyModel:
+    evidence_package = EvidencePackage(
+        evidence_package_id=request.evidence_package_id,
+        artifact_refs=request.output_artifact_refs,
+        parsed_result_refs=request.parsed_result_refs,
+        analysis_result_refs=request.analysis_result_refs,
+        gate_refs=request.gate_refs,
+        reference_state_ref=request.reference_state_ref,
+        source_quality_refs=request.source_quality_refs,
+        evidence_level=request.evidence_level,
+        claim_eligibility_ceiling=request.claim_eligibility_ceiling,
+        limitations=request.limitations,
+    )
+    return EvidencePackageAssemblyModel(
+        evidence_package=evidence_package,
+        input_refs=list(request.input_refs),
+        output_artifact_refs=list(request.output_artifact_refs),
+        gate_statuses=list(request.gate_statuses),
+        authorization_receipt_refs=list(request.authorization_receipt_refs),
     )
 
 
@@ -230,7 +286,7 @@ def audit_artifact_provenance_contracts() -> tuple[ArtifactProvenanceContractFin
         ),
         ArtifactProvenanceContractFinding(
             coverage_area="evidence_package_fields",
-            status=ArtifactProvenanceAuditStatus.PARTIAL,
+            status=ArtifactProvenanceAuditStatus.IMPLEMENTED,
             source_anchors=anchors,
             required_refs=(
                 "EvidencePackage.artifact_refs",
@@ -249,16 +305,19 @@ def audit_artifact_provenance_contracts() -> tuple[ArtifactProvenanceContractFin
                 "EvidenceRecord.level",
                 "EvidenceRecord.claim_eligibility",
                 "EvidenceRecord.limitations",
+                "EvidencePackageAssemblyRequest.output_artifact_refs",
+                "EvidencePackageAssemblyRequest.parsed_result_refs",
+                "EvidencePackageAssemblyRequest.analysis_result_refs",
+                "EvidencePackageAssemblyRequest.gate_refs",
+                "EvidencePackageAssemblyRequest.reference_state_ref",
+                "EvidencePackageAssemblyRequest.source_quality_refs",
+                "EvidencePackageAssemblyRequest.evidence_level",
+                "EvidencePackageAssemblyRequest.claim_eligibility_ceiling",
+                "EvidencePackageAssemblyRequest.limitations",
                 "DryRunEvidencePacket.evidence_record",
             ),
-            missing_refs=(
-                "EvidencePackage.parsed_result_refs",
-                "EvidencePackage.analysis_result_refs",
-                "EvidencePackage.reference_state_ref",
-                "EvidencePackage.source_quality_refs",
-            ),
             notes=(
-                "SYS-T0015 owns the evidence package assembler.",
+                "Evidence package assembly remains pure DTO construction; no store writes occur.",
             ),
         ),
     )
