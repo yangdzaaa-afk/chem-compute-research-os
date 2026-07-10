@@ -1,3 +1,6 @@
+import importlib
+import importlib.util
+
 import pytest
 from chem_compute_core.contracts import (
     ArtifactRole,
@@ -33,6 +36,52 @@ import chem_compute_core as core
 
 def _ref(ref_id: str, ref_type: str) -> DomainRef:
     return DomainRef(ref_id=ref_id, ref_type=ref_type)
+
+
+def test_core_model_coverage_audit_identifies_current_gaps_without_public_export() -> None:
+    spec = importlib.util.find_spec("chem_compute_core._model_coverage_audit")
+    assert spec is not None, "core model coverage audit module must exist"
+
+    audit_module = importlib.import_module("chem_compute_core._model_coverage_audit")
+    findings = {
+        finding.design_object: finding
+        for finding in audit_module.audit_core_model_coverage()
+    }
+
+    assert set(findings) == {
+        "Mission",
+        "Campaign",
+        "TaskGraph",
+        "TaskNode",
+        "ExecutionAttempt",
+        "Artifact",
+        "EvidencePackage",
+        "ResultPackage",
+    }
+    assert findings["Mission"].status == audit_module.ModelCoverageStatus.IMPLEMENTED
+    assert findings["Campaign"].status == audit_module.ModelCoverageStatus.IMPLEMENTED
+    assert findings["TaskGraph"].status == audit_module.ModelCoverageStatus.IMPLEMENTED
+    assert findings["EvidencePackage"].status == audit_module.ModelCoverageStatus.IMPLEMENTED
+
+    assert findings["TaskNode"].status == audit_module.ModelCoverageStatus.PARTIAL
+    assert "result_ceiling" in findings["TaskNode"].missing_fields
+    assert "output_role_plan" in findings["TaskNode"].partial_fields
+
+    assert findings["ExecutionAttempt"].status == audit_module.ModelCoverageStatus.PARTIAL
+    assert {"status", "started_at", "finished_at", "raw_artifact_refs"}.issubset(
+        findings["ExecutionAttempt"].missing_fields
+    )
+
+    assert findings["Artifact"].status == audit_module.ModelCoverageStatus.PARTIAL
+    assert {"created_at", "sensitive_scan_status"}.issubset(
+        findings["Artifact"].missing_fields
+    )
+
+    assert findings["ResultPackage"].status == audit_module.ModelCoverageStatus.MISSING
+    assert findings["ResultPackage"].current_models == ()
+
+    assert "audit_core_model_coverage" not in core.__all__
+    assert not hasattr(core, "audit_core_model_coverage")
 
 
 def test_gate_result_contract() -> None:

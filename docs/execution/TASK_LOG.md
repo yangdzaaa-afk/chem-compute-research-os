@@ -2089,3 +2089,13 @@
 | PLAN-B014 | contract | `TEST-0598`; `INIT-0196` | Source, OSS, and legacy reuse governance decisions passed repository contract checks. | No provider call, dependency adoption, legacy import/copy, runner/store adoption, real compute, or promotion. |
 | PLAN-B015 | fixture | `TEST-0605`; `INIT-0203` | Fixture payload library index and owner contract selectors passed. | Fixture metadata only; no production code, provider call, durable store write, final success, or promotion. |
 | PLAN-B016 | fixture | `TEST-0606`; `INIT-0204` | Historical audit reconciliation record and owner contract selector passed. | Maintenance-only reconciliation; no current environment proof, public contract change, final success, or promotion. |
+
+## SYS-T0005 current model coverage audit
+
+- Status: completed after adding a private, non-exported core model coverage audit and a focused contract test that fixes the current implemented, partial, and missing model-field inventory.
+- Operator: codex.
+- Readiness note: this is the first `SYS-P002` system-completion task from `docs/execution/AGENT_SYSTEM_COMPLETION_QUEUE.md/json`. The task has no hard gate and is limited to auditing current model coverage. It intentionally does not implement `SYS-T0006` schema version registry work because that next task crosses a public-contract hard gate.
+- Summary: `chem_compute_core._model_coverage_audit` maps Mission, Campaign, TaskGraph, TaskNode, ExecutionAttempt, Artifact, EvidencePackage, and ResultPackage against the field dictionary, legal reference matrix, and minimum template anchors. Mission, Campaign, TaskGraph, and EvidencePackage are recorded as implemented; TaskNode, ExecutionAttempt, and Artifact are partial; ResultPackage remains missing as an authoritative model. The audit is not exported from `chem_compute_core.__all__`.
+- Source anchors: `01_总系统/04_核心对象字段字典.md:14`; `01_总系统/06_核心对象合法引用关系矩阵.md:13`; `07_附录/16_核心对象最小字段模板.md:3`.
+- Scope boundary: no existing DTO fields changed, no package public export changed, no schema version registry, no reference validator, no serialization contract, no real compute, no remote mutation, no dependency adoption, no scientific-default change, no durable store write, no claim release, no final success, and no capability promotion.
+- Validation: `TEST-0608` records the RED missing-audit-module failure, the GREEN 11-test core contract selector, touched Ruff, private module py_compile, structured queue checks, text checks, repository contracts, and diff check.

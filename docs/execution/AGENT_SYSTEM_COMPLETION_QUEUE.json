@@ -5,11 +5,10 @@
   "package_count": 20,
   "task_count": 86,
   "available_task_ids": [
-    "SYS-T0005",
+    "SYS-T0006",
     "SYS-T0009"
   ],
   "blocked_task_ids": [
-    "SYS-T0006",
     "SYS-T0007",
     "SYS-T0008",
     "SYS-T0010",
@@ -113,7 +112,7 @@
     {
       "package_id": "SYS-P002",
       "title": "Production authoritative models and schema governance",
-      "status": "available",
+      "status": "claimed",
       "depends_on": [
         "SYS-P001"
       ],
@@ -730,7 +729,7 @@
       "package_id": "SYS-P002",
       "package_title": "Production authoritative models and schema governance",
       "sequence_in_package": 1,
-      "status": "available",
+      "status": "completed",
       "depends_on_tasks": [
         "SYS-T0004"
       ],
@@ -758,10 +757,10 @@
       ],
       "hard_gate": "none",
       "claim": {
-        "claimed_by": "",
-        "claimed_at": "",
-        "completed_at": "",
-        "commit": ""
+        "claimed_by": "codex",
+        "claimed_at": "2026-07-10T11:16:11.1795382+08:00",
+        "completed_at": "2026-07-10T11:34:33.6293609+08:00",
+        "commit": "INIT-0206"
       }
     },
     {
@@ -769,7 +768,7 @@
       "package_id": "SYS-P002",
       "package_title": "Production authoritative models and schema governance",
       "sequence_in_package": 2,
-      "status": "blocked",
+      "status": "available",
       "depends_on_tasks": [
         "SYS-T0005"
       ],
