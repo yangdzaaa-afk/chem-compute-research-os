@@ -98,6 +98,25 @@ class AuthorizationTicketModel(AuthorizationTicketIssueRequest):
     pass
 
 
+class AuthorizationEvidenceReceiptModel(BaseModel):
+    receipt_id: str = Field(min_length=1)
+    authorization_ticket_ref: str | None = None
+    approval_decision_ref: str | None = None
+    side_effect_level: SideEffectLevel | None = None
+    authorization_status: str = Field(pattern="^(approved|refused)$")
+    action: str = Field(min_length=1)
+    target_environment: str = Field(min_length=1)
+    operator: str = Field(min_length=1)
+    purpose: str = Field(min_length=1)
+    gate_id: str = Field(min_length=1)
+    gate_status: GateStatus
+    denied_reason: str | None = None
+    blockers: list[str] = Field(default_factory=list)
+    authoritative_refs: list[str] = Field(min_length=1)
+    evidence_refs: list[str] = Field(default_factory=list)
+    created_at: datetime
+
+
 _SIDE_EFFECT_LEVEL_ORDER = {
     SideEffectLevel.P0: 0,
     SideEffectLevel.P1: 1,
@@ -213,6 +232,56 @@ def validate_authorization_ticket_for_side_effect(
         evidence_refs=evidence_refs,
         blockers=blockers,
         recommendations=recommendations,
+    )
+
+
+def build_authorization_evidence_receipt(
+    ticket: AuthorizationTicketModel | None,
+    *,
+    action: str,
+    target_environment: str,
+    operator: str,
+    purpose: str,
+    authoritative_refs: list[str],
+    runner_profile_ref: str | None = None,
+    command: str | None = None,
+    requested_resources: Mapping[str, int | float] | None = None,
+    now: datetime | None = None,
+) -> AuthorizationEvidenceReceiptModel:
+    created_at = now or datetime.now(UTC)
+    if created_at.tzinfo is None:
+        created_at = created_at.replace(tzinfo=UTC)
+    gate = validate_authorization_ticket_for_side_effect(
+        ticket,
+        action=action,
+        target_environment=target_environment,
+        operator=operator,
+        purpose=purpose,
+        runner_profile_ref=runner_profile_ref,
+        command=command,
+        requested_resources=requested_resources,
+        now=created_at,
+    )
+    authorization_status = "approved" if gate.status == GateStatus.PASS else "refused"
+    ticket_ref = ticket.authorization_ticket_id if ticket is not None else None
+    receipt_ticket_ref = ticket_ref or "missing-ticket"
+    return AuthorizationEvidenceReceiptModel(
+        receipt_id=f"authorization.evidence.{receipt_ticket_ref}.{action}.{authorization_status}",
+        authorization_ticket_ref=ticket_ref,
+        approval_decision_ref=ticket.approval_decision_ref if ticket is not None else None,
+        side_effect_level=ticket.side_effect_level if ticket is not None else None,
+        authorization_status=authorization_status,
+        action=action,
+        target_environment=target_environment,
+        operator=operator,
+        purpose=purpose,
+        gate_id=gate.gate_id,
+        gate_status=gate.status,
+        denied_reason=gate.blockers[0] if gate.blockers else None,
+        blockers=list(gate.blockers),
+        authoritative_refs=list(authoritative_refs),
+        evidence_refs=list(gate.evidence_refs),
+        created_at=created_at,
     )
 
 

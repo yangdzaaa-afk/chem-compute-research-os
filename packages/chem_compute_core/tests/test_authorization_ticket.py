@@ -14,6 +14,7 @@ from chem_compute_core.authorization import (
     AuthorizationTicketModel,
     SideEffectLevel,
     build_approval_request,
+    build_authorization_evidence_receipt,
     build_compute_authorization_from_ticket,
     issue_authorization_ticket_from_decision,
     record_approval_decision,
@@ -326,3 +327,61 @@ def test_authorization_ticket_validator_blocks_missing_side_effect_fields() -> N
     assert "missing_operator" in result.blockers
     assert "missing_purpose" in result.blockers
     assert "missing_stop_conditions" in result.blockers
+
+
+def test_authorization_evidence_receipt_records_approved_ticket_and_refs() -> None:
+    now = datetime(2026, 7, 10, tzinfo=UTC)
+    ticket = _p4_ticket(now=now)
+
+    receipt = build_authorization_evidence_receipt(
+        ticket,
+        action="submit",
+        target_environment="cluster:yzw",
+        operator="assistant.fixture",
+        purpose="Submit one bounded VASP smoke job.",
+        authoritative_refs=[
+            "task_graph.adsorption.demo",
+            "task_node.vasp.submit",
+        ],
+        runner_profile_ref="runner.slurm.clusterA",
+        command="vasp_std",
+        requested_resources={"max_walltime_minutes": 120},
+        now=now,
+    )
+
+    assert receipt.authorization_ticket_ref == ticket.authorization_ticket_id
+    assert receipt.approval_decision_ref == ticket.approval_decision_ref
+    assert receipt.authorization_status == "approved"
+    assert receipt.denied_reason is None
+    assert receipt.authoritative_refs == [
+        "task_graph.adsorption.demo",
+        "task_node.vasp.submit",
+    ]
+    assert receipt.gate_id == "core.authorization.ticket_side_effect"
+    assert receipt.gate_status == GateStatus.PASS
+    assert receipt.evidence_refs == [ticket.authorization_ticket_id]
+    assert "remote_submit_receipt" not in receipt.model_dump()
+
+
+def test_authorization_evidence_receipt_records_refusal_reason_and_ticket_ref() -> None:
+    now = datetime(2026, 7, 10, tzinfo=UTC)
+    ticket = _p4_ticket(now=now)
+
+    receipt = build_authorization_evidence_receipt(
+        ticket,
+        action="submit",
+        target_environment="cluster:other",
+        operator="assistant.fixture",
+        purpose="Submit one bounded VASP smoke job.",
+        authoritative_refs=["task_node.vasp.submit"],
+        runner_profile_ref="runner.slurm.clusterA",
+        command="vasp_std",
+        requested_resources={"max_walltime_minutes": 120},
+        now=now,
+    )
+
+    assert receipt.authorization_ticket_ref == ticket.authorization_ticket_id
+    assert receipt.authorization_status == "refused"
+    assert receipt.denied_reason == "target_environment_not_authorized"
+    assert "target_environment_not_authorized" in receipt.blockers
+    assert receipt.authoritative_refs == ["task_node.vasp.submit"]
