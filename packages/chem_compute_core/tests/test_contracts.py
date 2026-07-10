@@ -254,6 +254,62 @@ def test_shared_dto_schema_version_registry_accepts_current_and_rejects_unknown(
         )
 
 
+def test_authoritative_reference_graph_accepts_legal_refs_and_rejects_bad_edges() -> None:
+    assert hasattr(contracts, "AuthoritativeReference")
+    assert hasattr(contracts, "AuthoritativeReferenceGraph")
+
+    mission = _ref("mission.alpha", "mission")
+    campaign = _ref("campaign.alpha", "campaign")
+    task_graph = _ref("task_graph.alpha", "task_graph")
+    node = _ref("node.alpha", "node")
+    authorization = _ref("ticket.alpha", "authorization_ticket")
+    graph = contracts.AuthoritativeReferenceGraph(
+        graph_id="reference.graph.valid",
+        object_refs=[mission, campaign, task_graph, node, authorization],
+        references=[
+            contracts.AuthoritativeReference(source_ref=mission, target_ref=campaign),
+            contracts.AuthoritativeReference(
+                source_ref=campaign,
+                target_ref=task_graph,
+            ),
+            contracts.AuthoritativeReference(source_ref=task_graph, target_ref=node),
+            contracts.AuthoritativeReference(source_ref=node, target_ref=authorization),
+        ],
+    )
+    assert contracts.AuthoritativeReferenceGraph.model_validate(
+        graph.model_dump()
+    ) == graph
+
+    with pytest.raises(ValidationError, match="illegal reference mission -> artifact"):
+        contracts.AuthoritativeReferenceGraph(
+            graph_id="reference.graph.illegal",
+            object_refs=[mission, _ref("artifact.alpha", "artifact")],
+            references=[
+                contracts.AuthoritativeReference(
+                    source_ref=mission,
+                    target_ref=_ref("artifact.alpha", "artifact"),
+                )
+            ],
+        )
+    with pytest.raises(ValidationError, match="orphan reference target"):
+        contracts.AuthoritativeReferenceGraph(
+            graph_id="reference.graph.orphan",
+            object_refs=[mission],
+            references=[
+                contracts.AuthoritativeReference(source_ref=mission, target_ref=campaign)
+            ],
+        )
+    with pytest.raises(ValidationError, match="cyclic authoritative reference"):
+        contracts.AuthoritativeReferenceGraph(
+            graph_id="reference.graph.cycle",
+            object_refs=[mission, campaign],
+            references=[
+                contracts.AuthoritativeReference(source_ref=mission, target_ref=campaign),
+                contracts.AuthoritativeReference(source_ref=campaign, target_ref=mission),
+            ],
+        )
+
+
 def test_knowledge_binding_package_preserves_source_and_claim_boundaries() -> None:
     binding = KnowledgeBindingPackage(
         knowledge_binding_package_id="knowledge.binding.primary.001",

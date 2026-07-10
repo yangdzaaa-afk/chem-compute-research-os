@@ -269,6 +269,127 @@ class DomainRef(BaseModel):
     ref_type: str
 
 
+class AuthoritativeReference(BaseModel):
+    source_ref: DomainRef
+    target_ref: DomainRef
+
+
+_LEGAL_AUTHORITATIVE_REFERENCE_TARGETS: dict[str, set[str]] = {
+    "mission": {"campaign", "resource_envelope", "decision", "approval_request"},
+    "campaign": {"mission", "task_graph", "hypothesis", "reference_state"},
+    "task_graph": {"campaign", "node", "task_node"},
+    "node": {"task_graph", "capability", "authorization_ticket", "failure_policy"},
+    "task_node": {
+        "task_graph",
+        "capability",
+        "authorization_ticket",
+        "failure_policy",
+    },
+    "execution_attempt": {
+        "node",
+        "task_node",
+        "authorization_ticket",
+        "artifact",
+        "failure_event",
+    },
+    "artifact": {
+        "execution_attempt",
+        "node",
+        "task_node",
+        "run",
+    },
+    "evidence_record": {
+        "artifact",
+        "parsed_result",
+        "analysis_result",
+        "gate_result",
+        "reference_state",
+    },
+    "evidence_package": {
+        "artifact",
+        "parsed_result",
+        "analysis_result",
+        "gate_result",
+        "reference_state",
+    },
+    "claim": {"evidence_record", "evidence_package", "claim_release_policy", "review_decision"},
+    "repair_attempt": {"failure_event", "capability", "reentry_decision"},
+}
+
+
+def _domain_ref_key(ref: DomainRef) -> tuple[str, str]:
+    return (ref.ref_type, ref.ref_id)
+
+
+def _format_domain_ref(ref_key: tuple[str, str]) -> str:
+    ref_type, ref_id = ref_key
+    return f"{ref_type}:{ref_id}"
+
+
+class AuthoritativeReferenceGraph(BaseModel):
+    graph_id: str = Field(min_length=1)
+    object_refs: list[DomainRef] = Field(min_length=1)
+    references: list[AuthoritativeReference] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def validate_authoritative_references(self) -> AuthoritativeReferenceGraph:
+        known_refs = {_domain_ref_key(ref) for ref in self.object_refs}
+        if len(known_refs) != len(self.object_refs):
+            raise ValueError("object_refs must be unique")
+
+        adjacency: dict[tuple[str, str], list[tuple[str, str]]] = {
+            ref_key: [] for ref_key in known_refs
+        }
+        for reference in self.references:
+            source_key = _domain_ref_key(reference.source_ref)
+            target_key = _domain_ref_key(reference.target_ref)
+            if source_key not in known_refs:
+                raise ValueError(
+                    f"orphan reference source: {_format_domain_ref(source_key)}"
+                )
+            if target_key not in known_refs:
+                raise ValueError(
+                    f"orphan reference target: {_format_domain_ref(target_key)}"
+                )
+
+            allowed_targets = _LEGAL_AUTHORITATIVE_REFERENCE_TARGETS.get(
+                reference.source_ref.ref_type
+            )
+            if allowed_targets is None:
+                raise ValueError(
+                    f"unknown authoritative source type: {reference.source_ref.ref_type}"
+                )
+            if reference.target_ref.ref_type not in allowed_targets:
+                raise ValueError(
+                    "illegal reference "
+                    f"{reference.source_ref.ref_type} -> {reference.target_ref.ref_type}"
+                )
+            adjacency[source_key].append(target_key)
+
+        self._reject_cycles(adjacency)
+        return self
+
+    def _reject_cycles(self, adjacency: dict[tuple[str, str], list[tuple[str, str]]]) -> None:
+        visiting: set[tuple[str, str]] = set()
+        visited: set[tuple[str, str]] = set()
+
+        def visit(ref_key: tuple[str, str], trail: list[tuple[str, str]]) -> None:
+            if ref_key in visited:
+                return
+            if ref_key in visiting:
+                cycle = " -> ".join(_format_domain_ref(item) for item in [*trail, ref_key])
+                raise ValueError(f"cyclic authoritative reference: {cycle}")
+
+            visiting.add(ref_key)
+            for target_key in adjacency.get(ref_key, []):
+                visit(target_key, [*trail, ref_key])
+            visiting.remove(ref_key)
+            visited.add(ref_key)
+
+        for ref_key in adjacency:
+            visit(ref_key, [])
+
+
 class Quantity(BaseModel):
     kind: QuantityKind
     value: float | int | str

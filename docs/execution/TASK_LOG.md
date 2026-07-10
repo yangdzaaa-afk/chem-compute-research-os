@@ -2110,3 +2110,14 @@
 - Reuse decision: reused current Chem Compute/Pydantic DTO patterns. JSON Schema remains a future export/reference candidate, but this task adds no schema engine, no dependency, and no generated schema files.
 - Scope boundary: no package root export change, no automatic migration execution, no projection-safe serialization contract, no reference graph validator, no real compute, no remote mutation, no durable registry/store write, no claim release, no final success, and no capability promotion.
 - Validation: `TEST-0609` records the RED missing-registry failure, the GREEN 12-test core contract selector, touched Ruff, contracts py_compile, structured queue checks, text checks, repository contracts, and diff check.
+
+## SYS-T0007 authoritative reference graph validator
+
+- Status: completed after adding an in-memory core contract validator for legal authoritative references, declared object refs, orphan refs, and directed cycles.
+- Operator: codex.
+- Readiness note: this is the third `SYS-P002` task and has no hard gate. It depends only on `SYS-T0006`, keeps the implementation inside `chem_compute_core.contracts`, and adds no dependency or persistent state behavior.
+- Summary: `contracts.py` now exposes `AuthoritativeReference` and `AuthoritativeReferenceGraph`. The graph validator enforces the core object legal-reference matrix for Mission, Campaign, TaskGraph, Node/TaskNode, ExecutionAttempt, Artifact, EvidenceRecord/EvidencePackage, Claim, and RepairAttempt families; invalid object type pairs, orphan sources/targets, duplicate object refs, and directed cycles fail with actionable messages. Valid graphs round-trip through Pydantic validation.
+- Source anchors: `01_总系统/04_核心对象字段字典.md:14`; `01_总系统/06_核心对象合法引用关系矩阵.md:13`; `07_附录/16_核心对象最小字段模板.md:3`.
+- Reuse decision: reused existing `DomainRef` and Pydantic model validators. NetworkX or graph databases remain future candidates for graph analytics or persistence, but are not adopted for this deterministic contract check.
+- Scope boundary: no persistent graph store, no authoritative state write, no automatic ref inference, no projection-safe serialization contract, no real compute, no remote mutation, no dependency adoption, no claim release, no final success, and no capability promotion.
+- Validation: `TEST-0610` records the RED missing-reference-graph failure, the GREEN 13-test core contract selector, touched Ruff, contracts py_compile, structured queue checks, text checks, repository contracts, and diff check.

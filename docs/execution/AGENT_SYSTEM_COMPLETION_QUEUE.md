@@ -6,7 +6,7 @@ This is the detailed claim queue for finishing the production system. It is huma
 - Claim unit: `SYS-T####`
 - Packages: `20`
 - Tasks: `86`
-- Available now: `SYS-T0007`, `SYS-T0009`
+- Available now: `SYS-T0008`, `SYS-T0009`
 
 ## Claim Rules
 
@@ -65,8 +65,8 @@ This is the detailed claim queue for finishing the production system. It is huma
 |---|---|---|---|---|---|---|---|---|
 | SYS-T0005 Audit current model coverage | completed | SYS-T0004 | chem_compute_core | Map existing model classes to Mission, Campaign, TaskGraph, TaskNode, ExecutionAttempt, Artifact, EvidencePackage, and ResultPackage requirements. | packages/chem_compute_core/src/chem_compute_core/<br>packages/chem_compute_core/tests/ | Audit identifies implemented, partial, and missing model fields without changing public behavior. | B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages/chem_compute_core/tests/test_contracts.py -q | none |
 | SYS-T0006 Implement schema version registry | completed | SYS-T0005 | chem_compute_core | Add versioned schema identifiers, compatibility metadata, and migration placeholders for shared DTOs. | packages/chem_compute_core/src/chem_compute_core/contracts.py | Tests reject unknown schema versions and accept current registered versions. | B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages/chem_compute_core/tests/test_contracts.py -q | public_contract_change |
-| SYS-T0007 Enforce authoritative reference graph | available | SYS-T0006 | chem_compute_core | Validate legal references between core objects and reject orphan or cyclic authoritative refs. | packages/chem_compute_core/src/chem_compute_core/ | Invalid reference graph fixtures fail with actionable errors; valid graph round-trips. | B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages/chem_compute_core/tests/test_contracts.py -q | none |
-| SYS-T0008 Add projection-safe serialization | blocked | SYS-T0007 | chem_compute_core | Expose stable serialization methods that downstream CLI/API/report surfaces can use without leaking internal objects. | packages/chem_compute_core/src/chem_compute_core/ | Serialization tests cover stable fields, hidden internal fields, and backwards-compatible defaults. | B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages/chem_compute_core/tests/test_contracts.py -q | public_contract_change |
+| SYS-T0007 Enforce authoritative reference graph | completed | SYS-T0006 | chem_compute_core | Validate legal references between core objects and reject orphan or cyclic authoritative refs. | packages/chem_compute_core/src/chem_compute_core/ | Invalid reference graph fixtures fail with actionable errors; valid graph round-trips. | B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages/chem_compute_core/tests/test_contracts.py -q | none |
+| SYS-T0008 Add projection-safe serialization | available | SYS-T0007 | chem_compute_core | Expose stable serialization methods that downstream CLI/API/report surfaces can use without leaking internal objects. | packages/chem_compute_core/src/chem_compute_core/ | Serialization tests cover stable fields, hidden internal fields, and backwards-compatible defaults. | B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages/chem_compute_core/tests/test_contracts.py -q | public_contract_change |
 
 ### SYS-P003 - Authorization and side-effect gate enforcement
 
