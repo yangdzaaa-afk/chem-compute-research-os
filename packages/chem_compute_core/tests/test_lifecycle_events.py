@@ -7,9 +7,12 @@ from chem_compute_core import (
     LifecycleEventRequest,
     LifecycleEventState,
     LifecycleObjectKind,
+    LifecycleStateEventAuditFinding,
+    LifecycleStateEventAuditStatus,
     SideEffectLevel,
     StoragePlacementRequest,
     StoragePlane,
+    audit_lifecycle_state_event_contracts,
     build_lifecycle_event,
     build_storage_placement_plan,
 )
@@ -112,3 +115,26 @@ def test_lifecycle_event_rejects_missing_refs_and_side_effectful_replay() -> Non
                 requested_side_effect_level=SideEffectLevel.P3,
             )
         )
+
+
+def test_lifecycle_state_event_audit_identifies_gaps_and_illegal_transitions() -> None:
+    findings = audit_lifecycle_state_event_contracts()
+
+    assert all(isinstance(finding, LifecycleStateEventAuditFinding) for finding in findings)
+    by_area = {finding.coverage_area: finding for finding in findings}
+
+    topic_policy = by_area["event_topic_policy"]
+    assert topic_policy.status == LifecycleStateEventAuditStatus.PARTIAL
+    assert "mission.created" in topic_policy.implemented_refs
+    assert "consumer_mapping_registry" in topic_policy.missing_refs
+
+    transition_rules = by_area["state_transition_rules"]
+    assert transition_rules.status == LifecycleStateEventAuditStatus.PARTIAL
+    assert "node_execution:submitted->completed" in transition_rules.forbidden_transitions
+    assert "task_graph:validated->closed" in transition_rules.forbidden_transitions
+    assert "formal transitions require ProvenanceEvent refs" in transition_rules.notes
+
+    replay_boundary = by_area["replay_authority_boundary"]
+    assert replay_boundary.status == LifecycleStateEventAuditStatus.IMPLEMENTED
+    assert "LifecycleEventModel.replay_policy" in replay_boundary.implemented_refs
+    assert "EventReplayPlanModel.side_effects_replayed" in replay_boundary.implemented_refs

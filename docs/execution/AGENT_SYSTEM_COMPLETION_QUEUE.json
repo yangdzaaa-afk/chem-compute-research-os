@@ -5,12 +5,11 @@
   "package_count": 20,
   "task_count": 86,
   "available_task_ids": [
-    "SYS-T0017",
+    "SYS-T0018",
     "SYS-T0025",
     "SYS-T0029"
   ],
   "blocked_task_ids": [
-    "SYS-T0018",
     "SYS-T0019",
     "SYS-T0020",
     "SYS-T0021",
@@ -1164,7 +1163,7 @@
       "package_id": "SYS-P005",
       "package_title": "Lifecycle event bus, replay, and recovery state machine",
       "sequence_in_package": 1,
-      "status": "available",
+      "status": "completed",
       "depends_on_tasks": [
         "SYS-T0008",
         "SYS-T0012"
@@ -1194,10 +1193,10 @@
       ],
       "hard_gate": "none",
       "claim": {
-        "claimed_by": "",
-        "claimed_at": "",
-        "completed_at": "",
-        "commit": ""
+        "claimed_by": "codex",
+        "claimed_at": "2026-07-10T16:20:39.8509643+08:00",
+        "completed_at": "2026-07-10T16:27:55.3949365+08:00",
+        "commit": "INIT-0218"
       }
     },
     {
@@ -1205,7 +1204,7 @@
       "package_id": "SYS-P005",
       "package_title": "Lifecycle event bus, replay, and recovery state machine",
       "sequence_in_package": 2,
-      "status": "blocked",
+      "status": "available",
       "depends_on_tasks": [
         "SYS-T0017"
       ],
