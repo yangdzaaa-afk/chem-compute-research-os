@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+import hashlib
+import json
 import re
 from dataclasses import dataclass
+from pathlib import Path
 
 from chem_compute_core.contracts import (
     AuthScheme,
@@ -38,6 +41,21 @@ class CrossrefDryRunResult:
     record_count: int
     record_summary: dict[str, int]
     quality_notes: list[str]
+
+
+@dataclass(frozen=True, slots=True)
+class CrossrefRecordedFixtureReplayResult:
+    provider: SourceProvider
+    request: DryRunRequest
+    evidence: EvidenceRecord
+    records: list[dict[str, object]]
+    record_count: int
+    record_summary: dict[str, int]
+    quality_notes: list[str]
+    fixture_ref: str
+    fixture_sha256: str
+    network_accessed: bool
+    secret_values_exposed: bool
 
 
 class CrossrefDryRunAdapter:
@@ -103,6 +121,99 @@ class CrossrefDryRunAdapter:
         )
 
 
+class CrossrefRecordedFixtureAdapter:
+    """Crossref works replay adapter backed by a recorded local fixture."""
+
+    def __init__(self, *, mailto_env_var: str = "CHEM_COMPUTE_CROSSREF_MAILTO") -> None:
+        self.mailto_env_var = mailto_env_var
+        self.provider = _crossref_provider(mailto_env_var=mailto_env_var)
+
+    def replay_works_fixture(
+        self,
+        *,
+        fixture_path: str | Path,
+        query: str,
+        rows: int = 5,
+    ) -> CrossrefRecordedFixtureReplayResult:
+        path = Path(fixture_path)
+        fixture_bytes = path.read_bytes()
+        fixture_sha256 = f"sha256:{hashlib.sha256(fixture_bytes).hexdigest()}"
+        payload = json.loads(fixture_bytes.decode("utf-8"))
+        if not isinstance(payload, dict):
+            raise ValueError("Crossref fixture payload must be a JSON object")
+        if payload.get("provider_id") != CROSSREF_PROVIDER_ID:
+            raise ValueError("Crossref fixture provider_id must be provider.crossref")
+        raw_items = payload.get("items")
+        if not isinstance(raw_items, list):
+            raise ValueError("Crossref fixture items must be a list")
+        items: list[dict[str, object]] = []
+        for index, item in enumerate(raw_items):
+            if not isinstance(item, dict):
+                raise ValueError(f"Crossref fixture items[{index}] must be an object")
+            items.append(item)
+
+        rendered_query = query.strip()
+        rendered_rows = str(int(rows))
+        records = _normalize_fixture_records(items[: int(rows)])
+        record_summary = _record_summary(records)
+        quality_notes = _quality_notes(record_summary)
+        request = DryRunRequest(
+            method="GET",
+            url=CROSSREF_WORKS_URL,
+            params={
+                "query": rendered_query,
+                "rows": rendered_rows,
+                "mailto": f"${{{self.mailto_env_var}}}",
+            },
+            redacted=True,
+        )
+        fixture_ref = _fixture_ref(path)
+        artifact_ref = DomainRef(
+            ref_id=f"fixture.crossref.works.{_slug(rendered_query)}.recorded",
+            ref_type="artifact",
+        )
+        evidence = EvidenceRecord(
+            evidence_id=f"evidence.fixture.crossref.works.{_slug(rendered_query)}",
+            level=EvidenceLevel.FIXTURE,
+            claim_eligibility=ClaimEligibility.ENGINEERING_VALIDATION,
+            artifact_refs=[artifact_ref],
+            extraction_method="recorded-fixture.replay",
+            summary="Crossref works fixture replay normalized recorded metadata without network access.",
+            limitations=[
+                "Recorded fixture replay is engineering validation only and cannot support claim release.",
+                "No live Crossref request, source retrieval, or protected fulltext access was executed.",
+            ],
+            metadata={
+                "provider_id": CROSSREF_PROVIDER_ID,
+                "request_url": CROSSREF_WORKS_URL,
+                "query": rendered_query,
+                "rows": rendered_rows,
+                "fixture_ref": fixture_ref,
+                "fixture_sha256": fixture_sha256,
+                "network_accessed": False,
+                "secret_values_exposed": False,
+                "record_count": record_summary["record_count"],
+                "primary_evidence_candidate_count": record_summary[
+                    "primary_evidence_candidate_count"
+                ],
+                "background_only_record_count": record_summary["background_only_record_count"],
+            },
+        )
+        return CrossrefRecordedFixtureReplayResult(
+            provider=self.provider,
+            request=request,
+            evidence=evidence,
+            records=records,
+            record_count=record_summary["record_count"],
+            record_summary=record_summary,
+            quality_notes=quality_notes,
+            fixture_ref=fixture_ref,
+            fixture_sha256=fixture_sha256,
+            network_accessed=False,
+            secret_values_exposed=False,
+        )
+
+
 def _crossref_provider(*, mailto_env_var: str) -> SourceProvider:
     return SourceProvider(
         provider_id=CROSSREF_PROVIDER_ID,
@@ -149,6 +260,14 @@ def _crossref_provider(*, mailto_env_var: str) -> SourceProvider:
 def _slug(value: str) -> str:
     slug = re.sub(r"[^a-z0-9]+", "-", value.lower()).strip("-")
     return slug or "query"
+
+
+def _fixture_ref(path: Path) -> str:
+    resolved = path.resolve()
+    try:
+        return resolved.relative_to(Path.cwd()).as_posix()
+    except ValueError:
+        return path.name
 
 
 _CROSSREF_WORKS_FIXTURE: tuple[dict[str, object], ...] = (
