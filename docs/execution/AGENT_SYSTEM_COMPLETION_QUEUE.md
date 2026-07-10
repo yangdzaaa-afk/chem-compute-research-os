@@ -6,7 +6,7 @@ This is the detailed claim queue for finishing the production system. It is huma
 - Claim unit: `SYS-T####`
 - Packages: `20`
 - Tasks: `86`
-- Available now: `SYS-T0032, SYS-T0033, SYS-T0062`
+- Available now: `SYS-T0033, SYS-T0062`
 
 ## Claim Rules
 
@@ -26,7 +26,7 @@ This is the detailed claim queue for finishing the production system. It is huma
 | SYS-P005 | completed | SYS-P002<br>SYS-P003 | SYS-P004 | chem_compute_ops | SYS-T0017<br>SYS-T0018<br>SYS-T0019<br>SYS-T0020 | 03_执行与数据/10_事件总线_队列主题_重放策略.md:14<br>02_控制与编排/07_正式状态机与状态转移规则.md:3<br>07_附录/06_状态转移矩阵.md:3 |
 | SYS-P006 | completed | SYS-P004<br>SYS-P005 | SYS-P007 | chem_compute_campaign,chem_compute_knowledge | SYS-T0021<br>SYS-T0022<br>SYS-T0023<br>SYS-T0024 | 02_控制与编排/10_科研调研_方案生成_评分_选择规则.md:22<br>02_控制与编排/11_候选科研路线生成_评分_选择规则.md:13<br>01_总系统/07_科研决策核心对象字段字典.md:3 |
 | SYS-P007 | completed | SYS-P004 | SYS-P006<br>SYS-P008 | chem_compute_lit,chem_compute_knowledge | SYS-T0025<br>SYS-T0026<br>SYS-T0027<br>SYS-T0028 | 04_共性子程序/01_文献_外部源_知识子程序.md:14<br>04_共性子程序/08_文献_外部源_知识完整任务链.md:3<br>07_附录/29_SourceRoutePackage_KnowledgeBindingPackage示例.md:3 |
-| SYS-P008 | available | SYS-P004 | SYS-P007 | chem_compute_core | SYS-T0029<br>SYS-T0030<br>SYS-T0031<br>SYS-T0032 | 04_共性子程序/02_结构准备与结构转换子程序.md:14<br>04_共性子程序/03_跨程序组合与参考态校准.md:13<br>04_共性子程序/07_ReferenceState_单位_条件_一致性字段规范.md:3 |
+| SYS-P008 | completed | SYS-P004 | SYS-P007 | chem_compute_core | SYS-T0029<br>SYS-T0030<br>SYS-T0031<br>SYS-T0032 | 04_共性子程序/02_结构准备与结构转换子程序.md:14<br>04_共性子程序/03_跨程序组合与参考态校准.md:13<br>04_共性子程序/07_ReferenceState_单位_条件_一致性字段规范.md:3 |
 | SYS-P009 | available | SYS-P003<br>SYS-P004<br>SYS-P005 | none | chem_compute_core,chem_compute_ops | SYS-T0033<br>SYS-T0034<br>SYS-T0035<br>SYS-T0036<br>SYS-T0037 | 03_执行与数据/01_执行层.md:14<br>01_总系统/02_长期运行后台系统总流程.md:21<br>03_执行与数据/03_审批_门禁_权限_人工接管.md:14 |
 | SYS-P010 | blocked | SYS-P008<br>SYS-P009 | SYS-P011<br>SYS-P012<br>SYS-P013 | chem_compute_vasp | SYS-T0038<br>SYS-T0039<br>SYS-T0040<br>SYS-T0041<br>SYS-T0042 | 05_领域子程序/VASP子程序/00_VASP子程序总设计.md:14<br>05_领域子程序/VASP子程序/03_VASP执行_监控_结果流.md:5<br>05_领域子程序/VASP子程序/04_VASP后处理_资格边界_失败恢复.md:5<br>07_附录/35_VASP吸附能端到端样例包.md:5 |
 | SYS-P011 | blocked | SYS-P008<br>SYS-P009 | SYS-P010<br>SYS-P012<br>SYS-P013 | chem_compute_gaussian | SYS-T0043<br>SYS-T0044<br>SYS-T0045<br>SYS-T0046<br>SYS-T0047 | 05_领域子程序/Gaussian子程序/00_Gaussian子程序总设计.md:9<br>05_领域子程序/Gaussian子程序/03_Gaussian执行_监控_调度适配.md:5<br>05_领域子程序/Gaussian子程序/04_Gaussian解析_热化学_结果资格边界.md:5<br>07_附录/36_Gaussian机理端到端样例包.md:5 |
@@ -144,7 +144,7 @@ This is the detailed claim queue for finishing the production system. It is huma
 | SYS-T0029 Audit structure data flow | completed | SYS-T0016 | chem_compute_core | Map structure object, conversion receipt, topology check, reference state, units, and condition fields to current packages. | packages/chem_compute_core/src/chem_compute_core/<br>packages/chem_compute_vasp/src/chem_compute_vasp/structure_ops.py | Audit lists owner package for each common structure capability. | B:\Chem_Compute\.venv-main\Scripts\python.exe tools\verify_repo_contracts.py | none |
 | SYS-T0030 Implement shared structure model | completed | SYS-T0029 | chem_compute_core | Add shared structure, molecule, topology, unit, and condition objects used by all engine packages. | packages/chem_compute_core/src/chem_compute_core/ | Structure tests cover valid structures, missing coordinates, unit conversion, and serialization. | B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages/chem_compute_core/tests -q | public_contract_change |
 | SYS-T0031 Implement conversion receipts | completed | SYS-T0030 | chem_compute_core | Create conversion receipts that record input format, output format, tool/profile, warnings, and topology changes. | packages/chem_compute_core/src/chem_compute_core/ | Conversion tests prove warnings are preserved and topology-changing conversions are not silent. | B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages/chem_compute_core/tests -q | none |
-| SYS-T0032 Implement reference-state consistency checks | available | SYS-T0031 | chem_compute_core | Validate reference states, units, thermodynamic conditions, and cross-engine consistency before result comparison. | packages/chem_compute_core/src/chem_compute_core/ | Consistency tests reject incompatible units, missing reference states, and mixed-condition comparisons. | B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages/chem_compute_core/tests -q | scientific_default_or_method_profile |
+| SYS-T0032 Implement reference-state consistency checks | completed | SYS-T0031 | chem_compute_core | Validate reference states, units, thermodynamic conditions, and cross-engine consistency before result comparison. | packages/chem_compute_core/src/chem_compute_core/ | Consistency tests reject incompatible units, missing reference states, and mixed-condition comparisons. | B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages/chem_compute_core/tests -q | scientific_default_or_method_profile |
 
 ### SYS-P009 - Production runner and remote execution ports
 

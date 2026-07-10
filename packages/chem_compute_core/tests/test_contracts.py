@@ -126,7 +126,12 @@ def test_structure_data_flow_audit_maps_common_capability_owners() -> None:
     assert findings["conversion_receipt"].missing_fields == ()
     assert findings["topology_review"].owner_package == "chem_compute_core"
     assert findings["reference_state"].owner_package == "chem_compute_core"
+    assert findings["unit_condition_consistency"].status == (
+        audit_module.StructureFlowAuditStatus.IMPLEMENTED
+    )
+    assert "condition_signature" in findings["unit_condition_consistency"].implemented_fields
     assert findings["unit_condition_consistency"].next_task == "SYS-T0032"
+    assert findings["unit_condition_consistency"].missing_fields == ()
 
     assert findings["vasp_structure_preview"].owner_package == "chem_compute_vasp"
     assert "chem_compute_vasp.structure_ops.VaspStructurePreview" in (
@@ -684,6 +689,75 @@ def test_consistency_check_requires_reference_state_and_unit_conversion_refs() -
             unit_conversion_refs=[],
             status=GateStatus.PASS,
         )
+
+
+def test_consistency_check_rejects_incompatible_units_and_mixed_conditions() -> None:
+    with pytest.raises(ValidationError, match="reference_state_ref"):
+        ConsistencyCheck(
+            consistency_check_id="consistency.energy.missing-reference",
+            input_refs=[_ref("analysis.vasp.energy", "analysis_result")],
+            unit_conversion_refs=[_ref("unit.hartree-to-ev", "unit_transformation")],
+            status=GateStatus.PASS,
+        )
+
+    with pytest.raises(ValidationError, match="reference_state"):
+        ConsistencyCheck(
+            consistency_check_id="consistency.energy.invalid-reference-kind",
+            input_refs=[_ref("analysis.vasp.energy", "analysis_result")],
+            reference_state_ref=_ref("analysis.vasp.energy", "analysis_result"),
+            unit_conversion_refs=[_ref("unit.hartree-to-ev", "unit_transformation")],
+            status=GateStatus.PASS,
+        )
+
+    with pytest.raises(ValidationError, match="unit_transformation"):
+        ConsistencyCheck(
+            consistency_check_id="consistency.energy.invalid-conversion-kind",
+            input_refs=[_ref("analysis.vasp.energy", "analysis_result")],
+            reference_state_ref=_ref("reference.state.energy.zero.001", "reference_state"),
+            unit_conversion_refs=[_ref("analysis.vasp.energy", "analysis_result")],
+            status=GateStatus.PASS,
+        )
+
+    with pytest.raises(ValidationError, match="incompatible units"):
+        ConsistencyCheck(
+            consistency_check_id="consistency.energy.incompatible-units",
+            input_refs=[_ref("analysis.vasp.energy", "analysis_result")],
+            reference_state_ref=_ref("reference.state.energy.zero.001", "reference_state"),
+            unit_conversion_refs=[],
+            input_unit="hartree",
+            reference_unit="eV",
+            status=GateStatus.PASS,
+        )
+
+    with pytest.raises(ValidationError, match="mixed-condition comparisons"):
+        ConsistencyCheck(
+            consistency_check_id="consistency.energy.mixed-conditions",
+            input_refs=[
+                _ref("analysis.vasp.energy.298k", "analysis_result"),
+                _ref("analysis.gaussian.energy.0k", "analysis_result"),
+            ],
+            reference_state_ref=_ref("reference.state.energy.zero.001", "reference_state"),
+            unit_conversion_refs=[_ref("unit.hartree-to-ev", "unit_transformation")],
+            condition_signature={"temperature": "298.15 K", "pressure": "1 bar"},
+            reference_condition_signature={"temperature": "0 K", "pressure": "1 bar"},
+            status=GateStatus.PASS,
+        )
+
+    blocked = ConsistencyCheck(
+        consistency_check_id="consistency.energy.mixed-conditions.blocked",
+        input_refs=[
+            _ref("analysis.vasp.energy.298k", "analysis_result"),
+            _ref("analysis.gaussian.energy.0k", "analysis_result"),
+        ],
+        reference_state_ref=_ref("reference.state.energy.zero.001", "reference_state"),
+        unit_conversion_refs=[_ref("unit.hartree-to-ev", "unit_transformation")],
+        condition_signature={"temperature": "298.15 K", "pressure": "1 bar"},
+        reference_condition_signature={"temperature": "0 K", "pressure": "1 bar"},
+        status=GateStatus.BLOCKED,
+        blockers=["mixed thermodynamic conditions block direct comparison"],
+    )
+
+    assert blocked.status == GateStatus.BLOCKED
 
 
 def test_common_capability_contracts_are_exported_from_core_package() -> None:

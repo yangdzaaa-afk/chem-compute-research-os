@@ -5,7 +5,6 @@
   "package_count": 20,
   "task_count": 86,
   "available_task_ids": [
-    "SYS-T0032",
     "SYS-T0033",
     "SYS-T0062"
   ],
@@ -1717,7 +1716,7 @@
       "package_id": "SYS-P008",
       "package_title": "Structure preparation, conversion, and reference states",
       "sequence_in_package": 4,
-      "status": "available",
+      "status": "completed",
       "depends_on_tasks": [
         "SYS-T0031"
       ],
@@ -1742,10 +1741,10 @@
       ],
       "hard_gate": "scientific_default_or_method_profile",
       "claim": {
-        "claimed_by": "",
-        "claimed_at": "",
-        "completed_at": "",
-        "commit": ""
+        "claimed_by": "codex",
+        "claimed_at": "2026-07-10T23:09:04+08:00",
+        "completed_at": "2026-07-11T06:31:42+08:00",
+        "commit": "INIT-0233"
       }
     },
     {

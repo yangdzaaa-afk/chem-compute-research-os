@@ -917,7 +917,11 @@ class ConsistencyCheck(BaseModel):
     consistency_check_id: str = Field(min_length=1)
     input_refs: list[DomainRef] = Field(min_length=1)
     reference_state_ref: DomainRef
-    unit_conversion_refs: list[DomainRef] = Field(min_length=1)
+    unit_conversion_refs: list[DomainRef] = Field(default_factory=list)
+    input_unit: str | None = None
+    reference_unit: str | None = None
+    condition_signature: dict[str, Any] = Field(default_factory=dict)
+    reference_condition_signature: dict[str, Any] = Field(default_factory=dict)
     status: GateStatus
     blockers: list[str] = Field(default_factory=list)
     warnings: list[str] = Field(default_factory=list)
@@ -925,6 +929,23 @@ class ConsistencyCheck(BaseModel):
 
     @model_validator(mode="after")
     def enforce_blocked_status_reason(self) -> ConsistencyCheck:
+        if self.reference_state_ref.ref_type != "reference_state":
+            raise ValueError("reference_state_ref must refer to a reference_state")
+        if any(ref.ref_type != "unit_transformation" for ref in self.unit_conversion_refs):
+            raise ValueError(
+                "unit_conversion_refs must refer to unit_transformation records"
+            )
+        if not self.unit_conversion_refs:
+            if self.input_unit and self.reference_unit and self.input_unit != self.reference_unit:
+                raise ValueError("incompatible units require unit_conversion_refs")
+            raise ValueError("consistency checks require unit_conversion_refs")
+        if (
+            self.condition_signature
+            and self.reference_condition_signature
+            and self.condition_signature != self.reference_condition_signature
+            and (self.status not in {GateStatus.FAIL, GateStatus.BLOCKED} or not self.blockers)
+        ):
+            raise ValueError("mixed-condition comparisons require blocked status and blockers")
         if self.status in {GateStatus.FAIL, GateStatus.BLOCKED} and not self.blockers:
             raise ValueError("blocked consistency checks require blockers")
         return self
