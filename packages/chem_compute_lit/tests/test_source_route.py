@@ -57,6 +57,34 @@ def test_build_source_route_package_records_candidates_and_no_claim_boundary() -
     ]
 
 
+def test_source_route_package_records_source_policy_fields_and_rejection_reason() -> None:
+    request = _source_route_request()
+    source_candidates = list(request["source_candidates"])
+    source_candidates[1] = {
+        **source_candidates[1],
+        "source_type": "news",
+        "evidence_role": "parameter",
+    }
+    request["source_candidates"] = source_candidates
+
+    package = build_source_route_package(request)
+
+    primary_source = package.source_candidates[0]
+    assert primary_source["source_class"] == "primary_research"
+    assert primary_source["access_limit"] == "metadata_only"
+    assert primary_source["evidence_level"] == "primary_candidate"
+    assert primary_source["rejection_reason"] == ""
+
+    rejected_source = package.source_candidates[1]
+    assert rejected_source["source_class"] == "background_only"
+    assert rejected_source["access_limit"] == "metadata_only"
+    assert rejected_source["evidence_level"] == "background_only"
+    assert (
+        rejected_source["rejection_reason"]
+        == "background_only_source_cannot_support_claim_evidence"
+    )
+
+
 def test_evaluate_source_quality_gate_rejects_background_only_parameter_sources() -> None:
     package = build_source_route_package(_source_route_request())
     request = SourceQualityGateRequest(route_package=package)

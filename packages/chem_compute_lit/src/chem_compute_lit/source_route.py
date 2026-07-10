@@ -13,6 +13,27 @@ FORBIDDEN_SOURCE_ROUTE_OUTPUTS: Final = [
     "capability_promoted",
     "final_success",
 ]
+BACKGROUND_ONLY_SOURCE_TYPES: Final = {
+    "editorial",
+    "comment",
+    "news",
+    "news-item",
+    "news & views",
+    "review",
+    "magazine",
+}
+PRIMARY_RESEARCH_SOURCE_TYPES: Final = {
+    "journal-article",
+    "methods-paper",
+}
+OFFICIAL_REFERENCE_SOURCE_TYPES: Final = {
+    "official-documentation",
+    "official-standard",
+}
+DATA_SOURCE_TYPES: Final = {
+    "dataset",
+    "preprint",
+}
 
 
 class SourceRouteRequest(BaseModel):
@@ -117,7 +138,10 @@ def build_source_route_package(
         research_question_ref=route_request.research_question_ref,
         query_intent=route_request.query_intent,
         provider_candidates=route_request.provider_candidates,
-        source_candidates=route_request.source_candidates,
+        source_candidates=[
+            _with_source_policy_fields(candidate)
+            for candidate in route_request.source_candidates
+        ],
         tool_capability_refs=route_request.tool_capability_refs,
         old_project_refs=route_request.old_project_refs,
     )
@@ -141,3 +165,43 @@ def _require_non_empty_mapping_key(
     value = payload.get(key)
     if not isinstance(value, str) or not value.strip():
         raise ValueError(f"{path}.{key} must be a non-empty string")
+
+
+def _with_source_policy_fields(candidate: Mapping[str, object]) -> dict[str, object]:
+    payload = dict(candidate)
+    source_type = str(payload["source_type"]).lower()
+    evidence_role = str(payload.get("evidence_role", "background")).lower()
+    source_class = _source_class(source_type)
+    payload.setdefault("source_class", source_class)
+    payload.setdefault("access_limit", "metadata_only")
+    payload.setdefault("evidence_level", _evidence_level(source_class))
+    payload.setdefault("rejection_reason", _rejection_reason(source_class, evidence_role))
+    return payload
+
+
+def _source_class(source_type: str) -> str:
+    if source_type in BACKGROUND_ONLY_SOURCE_TYPES:
+        return "background_only"
+    if source_type in PRIMARY_RESEARCH_SOURCE_TYPES:
+        return "primary_research"
+    if source_type in OFFICIAL_REFERENCE_SOURCE_TYPES:
+        return "official_reference"
+    if source_type in DATA_SOURCE_TYPES:
+        return "data_or_preprint"
+    return "unclassified"
+
+
+def _evidence_level(source_class: str) -> str:
+    if source_class == "background_only":
+        return "background_only"
+    return "primary_candidate"
+
+
+def _rejection_reason(source_class: str, evidence_role: str) -> str:
+    if source_class == "background_only" and evidence_role in {
+        "claim",
+        "method",
+        "parameter",
+    }:
+        return "background_only_source_cannot_support_claim_evidence"
+    return ""

@@ -2350,3 +2350,16 @@
 - Queue outcome: `SYS-T0025` is completed and `SYS-T0026` is released as the next same-package task. `SYS-P007` remains available for continuation, while `SYS-T0027` remains blocked by the `dependency_or_provider_adoption` hard gate behind `SYS-T0026`.
 - Validation: `TEST-0628` records the required `chem_compute_lit` source-route selector with 5 passed, structured queue/plan checks, text checks for touched ledgers/registry, repository contracts, and diff check.
 - Process delta: slow point: source-audit slices require manual mapping between design source classes, registry rows, and current DTO behavior; repeated work: this follows prior audit closeout patterns but is the first SYS-P007 source-policy audit; reusable automation: no safe helper yet because `SYS-T0026` may change source-route fields directly; proposed rule/script change: defer; apply now: no.
+
+## SYS-T0026 source route package policy fields
+
+- Status: completed after adding source policy metadata to source route packages.
+- Operator: codex.
+- Readiness note: this task has no hard gate and depends only on `SYS-T0025`. It stays inside `chem_compute_lit` source-route and source-quality behavior, preserves no-live-provider/no-claim boundaries, and does not adopt a provider dependency.
+- Summary: `build_source_route_package` now annotates each source candidate with `source_class`, `access_limit`, `evidence_level`, and `rejection_reason`. Background-only source classes such as `editorial`, `comment`, `news`, `news-item`, `news & views`, `review`, and `magazine` produce `background_only` evidence and a rejection reason when offered as claim/method/parameter evidence. Source-route and source-quality code share the same source-type constants so route metadata and gate behavior stay aligned.
+- Source anchors: `04_共性子程序/01_文献_外部源_知识子程序.md:14`; `04_共性子程序/08_文献_外部源_知识完整任务链.md:3`; `07_附录/29_SourceRoutePackage_KnowledgeBindingPackage示例.md:3`.
+- Reuse decision: reused current Chem Compute source-route DTOs and source-quality gate logic. No live provider client, citation-processing dependency, source registry implementation, or legacy source workflow was adopted.
+- Scope boundary: no provider call, no protected fulltext access, no secret value exposure, no live ingestion, no persistent source store, no knowledge-store write, no evidence-ledger persistence, no accepted claim, no claim release, no real compute, no remote mutation, no dependency adoption, no scientific default change, no final success, and no capability promotion.
+- Queue outcome: `SYS-T0026` is completed and `SYS-T0027` is released as the next same-package task with its `dependency_or_provider_adoption` hard gate preserved.
+- Validation: `TEST-0629` records the RED missing source policy fields, GREEN focused selector, required source-route selector with 6 passed, touched Ruff, py_compile, structured queue/plan check, text checks, repository contracts, and diff check.
+- Process delta: slow point: source route and source quality were carrying duplicate source-type policy sets; repeated work: this is the first time `SYS-P007` had to keep route metadata and gate behavior aligned; reusable automation: none needed now because a shared constant set solved the immediate drift; proposed rule/script change: no; apply now: no.

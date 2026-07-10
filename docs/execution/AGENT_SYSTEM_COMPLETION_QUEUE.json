@@ -5,7 +5,7 @@
   "package_count": 20,
   "task_count": 86,
   "available_task_ids": [
-    "SYS-T0026",
+    "SYS-T0027",
     "SYS-T0029",
     "SYS-T0033",
     "SYS-T0062"
@@ -16,7 +16,6 @@
     "SYS-T0021",
     "SYS-T0022",
     "SYS-T0023",
-    "SYS-T0027",
     "SYS-T0028",
     "SYS-T0030",
     "SYS-T0031",
@@ -241,7 +240,7 @@
     {
       "package_id": "SYS-P008",
       "title": "Structure preparation, conversion, and reference states",
-      "status": "available",
+      "status": "completed",
       "depends_on": [
         "SYS-P004"
       ],
@@ -1501,7 +1500,7 @@
       "package_id": "SYS-P007",
       "package_title": "Knowledge retrieval, source quality, and claim binding",
       "sequence_in_package": 2,
-      "status": "available",
+      "status": "completed",
       "depends_on_tasks": [
         "SYS-T0025"
       ],
@@ -1527,10 +1526,10 @@
       ],
       "hard_gate": "none",
       "claim": {
-        "claimed_by": "",
-        "claimed_at": "",
-        "completed_at": "",
-        "commit": ""
+        "claimed_by": "codex",
+        "claimed_at": "2026-07-10T19:49:33+08:00",
+        "completed_at": "2026-07-10T19:53:47+08:00",
+        "commit": "INIT-0227"
       }
     },
     {
@@ -1538,7 +1537,7 @@
       "package_id": "SYS-P007",
       "package_title": "Knowledge retrieval, source quality, and claim binding",
       "sequence_in_package": 3,
-      "status": "blocked",
+      "status": "available",
       "depends_on_tasks": [
         "SYS-T0026"
       ],

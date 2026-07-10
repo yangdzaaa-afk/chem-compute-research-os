@@ -5,25 +5,18 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from chem_compute_lit.source_route import FORBIDDEN_SOURCE_ROUTE_OUTPUTS, SourceRoutePackage
+from chem_compute_lit.source_route import (
+    BACKGROUND_ONLY_SOURCE_TYPES,
+    DATA_SOURCE_TYPES,
+    FORBIDDEN_SOURCE_ROUTE_OUTPUTS,
+    OFFICIAL_REFERENCE_SOURCE_TYPES,
+    PRIMARY_RESEARCH_SOURCE_TYPES,
+    SourceRoutePackage,
+)
 
-_BACKGROUND_ONLY_SOURCE_TYPES = {
-    "editorial",
-    "comment",
-    "news",
-    "news-item",
-    "news & views",
-    "review",
-    "magazine",
-}
-_PARAMETER_EVIDENCE_SOURCE_TYPES = {
-    "journal-article",
-    "methods-paper",
-    "official-documentation",
-    "official-standard",
-    "dataset",
-    "preprint",
-}
+_PARAMETER_EVIDENCE_SOURCE_TYPES = (
+    PRIMARY_RESEARCH_SOURCE_TYPES | OFFICIAL_REFERENCE_SOURCE_TYPES | DATA_SOURCE_TYPES
+)
 
 
 class SourceQualityGate(BaseModel):
@@ -76,7 +69,7 @@ def evaluate_source_quality_gate(
         source_ref = str(candidate["source_ref"])
         source_type = str(candidate["source_type"]).lower()
         evidence_role = str(candidate.get("evidence_role", "background")).lower()
-        background_only = source_type in _BACKGROUND_ONLY_SOURCE_TYPES
+        background_only = source_type in BACKGROUND_ONLY_SOURCE_TYPES
         if background_only:
             background_only_source_refs.append(source_ref)
             if evidence_role in {"method", "parameter"}:
