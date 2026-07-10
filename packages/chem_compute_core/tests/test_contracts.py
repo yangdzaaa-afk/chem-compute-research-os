@@ -310,6 +310,50 @@ def test_authoritative_reference_graph_accepts_legal_refs_and_rejects_bad_edges(
         )
 
 
+def test_projection_safe_dump_uses_stable_envelope_and_hides_internal_fields() -> None:
+    assert hasattr(contracts, "projection_safe_dump")
+    assert hasattr(contracts, "PROJECTION_SAFE_PAYLOAD_SCHEMA_VERSION")
+
+    evidence = EvidencePackage(
+        evidence_package_id="evidence.pkg.projection.001",
+        artifact_refs=[_ref("artifact.raw.out", "artifact")],
+        parsed_result_refs=[_ref("parsed.energy", "parsed_result")],
+        analysis_result_refs=[_ref("analysis.energy", "analysis_result")],
+        gate_refs=[_ref("gate.energy", "gate_result")],
+        reference_state_ref=_ref("reference.state.energy", "reference_state"),
+        source_quality_refs=[_ref("source.quality.internal", "source_quality")],
+        evidence_level=EvidenceLevel.DRY_RUN,
+        claim_eligibility_ceiling=ClaimEligibility.ENGINEERING_VALIDATION,
+        limitations=["projection is engineering review only"],
+    )
+
+    projection = contracts.projection_safe_dump(
+        evidence,
+        schema_id="chem_compute_core.contracts.EvidencePackage",
+        hidden_fields={"source_quality_refs"},
+    )
+
+    assert set(projection) == {
+        "schema_version",
+        "contract_schema_id",
+        "contract_schema_version",
+        "payload",
+    }
+    assert projection["schema_version"] == contracts.PROJECTION_SAFE_PAYLOAD_SCHEMA_VERSION
+    assert projection["contract_schema_version"] == "v1"
+    assert projection["payload"]["artifact_refs"] == [
+        {"ref_id": "artifact.raw.out", "ref_type": "artifact"}
+    ]
+    assert "source_quality_refs" not in projection["payload"]
+
+    with pytest.raises(ValueError, match="unsupported schema version"):
+        contracts.projection_safe_dump(
+            evidence,
+            schema_id="chem_compute_core.contracts.EvidencePackage",
+            schema_version="v9",
+        )
+
+
 def test_knowledge_binding_package_preserves_source_and_claim_boundaries() -> None:
     binding = KnowledgeBindingPackage(
         knowledge_binding_package_id="knowledge.binding.primary.001",

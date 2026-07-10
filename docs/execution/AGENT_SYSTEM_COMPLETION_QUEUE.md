@@ -6,7 +6,7 @@ This is the detailed claim queue for finishing the production system. It is huma
 - Claim unit: `SYS-T####`
 - Packages: `20`
 - Tasks: `86`
-- Available now: `SYS-T0008`, `SYS-T0009`
+- Available now: `SYS-T0009`
 
 ## Claim Rules
 
@@ -20,7 +20,7 @@ This is the detailed claim queue for finishing the production system. It is huma
 | Package | Status | Depends On | Parallel With | Owner | Tasks | Source Anchors |
 |---|---|---|---|---|---|---|
 | SYS-P001 | completed | none | none | cross_package | SYS-T0001<br>SYS-T0002<br>SYS-T0003<br>SYS-T0004 | 01_总系统/01_总系统主骨架.md:15<br>08_实施规格/07_ACCEPTANCE_TEST_MATRIX.yaml<br>07_附录/18_典型端到端场景详链.md:5 |
-| SYS-P002 | claimed | SYS-P001 | SYS-P003 | chem_compute_core | SYS-T0005<br>SYS-T0006<br>SYS-T0007<br>SYS-T0008 | 01_总系统/04_核心对象字段字典.md:14<br>01_总系统/06_核心对象合法引用关系矩阵.md:13<br>07_附录/16_核心对象最小字段模板.md:3 |
+| SYS-P002 | completed | SYS-P001 | SYS-P003 | chem_compute_core | SYS-T0005<br>SYS-T0006<br>SYS-T0007<br>SYS-T0008 | 01_总系统/04_核心对象字段字典.md:14<br>01_总系统/06_核心对象合法引用关系矩阵.md:13<br>07_附录/16_核心对象最小字段模板.md:3 |
 | SYS-P003 | available | SYS-P001 | SYS-P002 | chem_compute_core,chem_compute_ops | SYS-T0009<br>SYS-T0010<br>SYS-T0011<br>SYS-T0012 | 03_执行与数据/03_审批_门禁_权限_人工接管.md:14<br>07_附录/08_授权与副作用票据模板.md:3<br>03_执行与数据/06_授权票据_审批记录_副作用字段规范.md:3 |
 | SYS-P004 | blocked | SYS-P002<br>SYS-P003 | SYS-P005 | chem_compute_core,chem_compute_ops | SYS-T0013<br>SYS-T0014<br>SYS-T0015<br>SYS-T0016 | 03_执行与数据/02_结果_证据_历史层.md:14<br>03_执行与数据/07_执行包_收集包_证据包_报告包字段规范.md:3<br>07_附录/09_执行包_回执包_证据包_报告包最小字段表.md:3 |
 | SYS-P005 | blocked | SYS-P002<br>SYS-P003 | SYS-P004 | chem_compute_ops | SYS-T0017<br>SYS-T0018<br>SYS-T0019<br>SYS-T0020 | 03_执行与数据/10_事件总线_队列主题_重放策略.md:14<br>02_控制与编排/07_正式状态机与状态转移规则.md:3<br>07_附录/06_状态转移矩阵.md:3 |
@@ -66,7 +66,7 @@ This is the detailed claim queue for finishing the production system. It is huma
 | SYS-T0005 Audit current model coverage | completed | SYS-T0004 | chem_compute_core | Map existing model classes to Mission, Campaign, TaskGraph, TaskNode, ExecutionAttempt, Artifact, EvidencePackage, and ResultPackage requirements. | packages/chem_compute_core/src/chem_compute_core/<br>packages/chem_compute_core/tests/ | Audit identifies implemented, partial, and missing model fields without changing public behavior. | B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages/chem_compute_core/tests/test_contracts.py -q | none |
 | SYS-T0006 Implement schema version registry | completed | SYS-T0005 | chem_compute_core | Add versioned schema identifiers, compatibility metadata, and migration placeholders for shared DTOs. | packages/chem_compute_core/src/chem_compute_core/contracts.py | Tests reject unknown schema versions and accept current registered versions. | B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages/chem_compute_core/tests/test_contracts.py -q | public_contract_change |
 | SYS-T0007 Enforce authoritative reference graph | completed | SYS-T0006 | chem_compute_core | Validate legal references between core objects and reject orphan or cyclic authoritative refs. | packages/chem_compute_core/src/chem_compute_core/ | Invalid reference graph fixtures fail with actionable errors; valid graph round-trips. | B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages/chem_compute_core/tests/test_contracts.py -q | none |
-| SYS-T0008 Add projection-safe serialization | available | SYS-T0007 | chem_compute_core | Expose stable serialization methods that downstream CLI/API/report surfaces can use without leaking internal objects. | packages/chem_compute_core/src/chem_compute_core/ | Serialization tests cover stable fields, hidden internal fields, and backwards-compatible defaults. | B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages/chem_compute_core/tests/test_contracts.py -q | public_contract_change |
+| SYS-T0008 Add projection-safe serialization | completed | SYS-T0007 | chem_compute_core | Expose stable serialization methods that downstream CLI/API/report surfaces can use without leaking internal objects. | packages/chem_compute_core/src/chem_compute_core/ | Serialization tests cover stable fields, hidden internal fields, and backwards-compatible defaults. | B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages/chem_compute_core/tests/test_contracts.py -q | public_contract_change |
 
 ### SYS-P003 - Authorization and side-effect gate enforcement
 

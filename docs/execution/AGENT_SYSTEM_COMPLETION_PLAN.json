@@ -26,7 +26,7 @@
     },
     {
       "batch_id": "SYS-P002",
-      "status": "claimed",
+      "status": "completed",
       "depends_on": ["SYS-P001"],
       "parallel_with": ["SYS-P003"],
       "owner": "chem_compute_core",
@@ -37,7 +37,7 @@
         "07_附录/16_核心对象最小字段模板.md:3"
       ],
       "acceptance": "Model contract tests, invalid-reference tests, migration/version tests, and repository contracts pass.",
-      "claim": {"claimed_by": "codex", "claimed_at": "2026-07-10T11:16:11.1795382+08:00", "completed_at": "", "commit": ""}
+      "claim": {"claimed_by": "codex", "claimed_at": "2026-07-10T11:16:11.1795382+08:00", "completed_at": "2026-07-10T12:09:37.5000547+08:00", "commit": "INIT-0209"}
     },
     {
       "batch_id": "SYS-P003",

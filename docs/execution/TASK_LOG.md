@@ -2121,3 +2121,15 @@
 - Reuse decision: reused existing `DomainRef` and Pydantic model validators. NetworkX or graph databases remain future candidates for graph analytics or persistence, but are not adopted for this deterministic contract check.
 - Scope boundary: no persistent graph store, no authoritative state write, no automatic ref inference, no projection-safe serialization contract, no real compute, no remote mutation, no dependency adoption, no claim release, no final success, and no capability promotion.
 - Validation: `TEST-0610` records the RED missing-reference-graph failure, the GREEN 13-test core contract selector, touched Ruff, contracts py_compile, structured queue checks, text checks, repository contracts, and diff check.
+
+## SYS-T0008 projection-safe serialization and SYS-P002 closeout
+
+- Status: completed after adding projection-safe serialization for registered shared DTOs and closing the `SYS-P002` authoritative model/schema package.
+- Operator: codex.
+- Readiness note: this task crossed the `public_contract_change` hard gate and was handled as its own scoped commit. It depends only on `SYS-T0007`, keeps the implementation in `chem_compute_core.contracts`, and adopts no serializer dependency.
+- Summary: `contracts.py` now exposes `PROJECTION_SAFE_PAYLOAD_SCHEMA_VERSION` and `projection_safe_dump`. The helper validates schema ID/version through the core schema registry, emits a stable JSON-safe envelope, defaults to contract schema version `v1`, and lets callers explicitly hide fields not meant for CLI/API/report projection. Completing this task closes `SYS-T0005` through `SYS-T0008`; `GAP-001` is closed by `INIT-0209`.
+- Source anchors: `01_总系统/04_核心对象字段字典.md:14`; `01_总系统/06_核心对象合法引用关系矩阵.md:13`; `07_附录/16_核心对象最小字段模板.md:3`.
+- Reuse decision: reused existing Pydantic `model_dump(mode="json")` behavior and the new core schema registry. No marshmallow/dataclasses-json/JSON Schema engine or projection store was adopted.
+- Scope boundary: no package root export change, no schema migration execution, no persistent projection store, no report semantics approval, no real compute, no remote mutation, no dependency adoption, no claim release, no final success, and no capability promotion.
+- Validation: `TEST-0611` records the RED missing-projection API failure, the GREEN 14-test core contract selector, touched Ruff, contracts py_compile, structured queue/plan checks, text checks, repository contracts, and diff check.
+- Process delta: slow point: repeated manual queue/ledger edits remain the main risk; repeated work: each `SYS-P002` task required similar status, evidence, interface, component, and OSS rows; reusable automation: a future queue-completion helper could update task/package status and scaffold evidence rows together; proposed rule/script change: defer because the next package has a different authorization-side-effect risk profile and a generic writer would need careful schema checks; apply now: no.

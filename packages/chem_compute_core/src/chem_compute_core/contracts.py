@@ -1134,6 +1134,31 @@ def validate_registered_schema_version(
     return registration.model_copy(deep=True)
 
 
+PROJECTION_SAFE_PAYLOAD_SCHEMA_VERSION = "chem_compute_core.projection_safe_payload.v1"
+
+
+def projection_safe_dump(
+    model: BaseModel,
+    *,
+    schema_id: str,
+    schema_version: str = "v1",
+    hidden_fields: set[str] | None = None,
+) -> dict[str, Any]:
+    registration = validate_registered_schema_version(schema_id, schema_version)
+    if model.__class__.__name__ != registration.model_name:
+        raise ValueError(
+            "projection model does not match schema id: "
+            f"{model.__class__.__name__} != {registration.model_name}"
+        )
+    payload = model.model_dump(mode="json", exclude=hidden_fields or set())
+    return {
+        "schema_version": PROJECTION_SAFE_PAYLOAD_SCHEMA_VERSION,
+        "contract_schema_id": registration.schema_id,
+        "contract_schema_version": registration.current_version,
+        "payload": payload,
+    }
+
+
 class ParsedResult(BaseModel):
     task_id: str
     parser_id: str
