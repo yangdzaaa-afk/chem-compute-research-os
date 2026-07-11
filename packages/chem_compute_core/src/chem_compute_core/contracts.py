@@ -1097,6 +1097,166 @@ class CollectionPackage(BaseModel):
         return DomainRef(ref_id=self.collection_package_id, ref_type="collection_package")
 
 
+class RunnerQueueState(StrEnum):
+    PREPARED = "prepared"
+    SUBMITTED = "submitted"
+    QUEUED = "queued"
+    RUNNING = "running"
+    OBSERVED = "observed"
+    COLLECTING = "collecting"
+    COMPLETED = "completed"
+    FAILED = "failed"
+    CANCELLED = "cancelled"
+    BLOCKED = "blocked"
+
+
+class RunnerFailureKind(StrEnum):
+    AUTHORIZATION_EXPIRED = "authorization_expired"
+    AUTHORIZATION_DENIED = "authorization_denied"
+    SUBMISSION_REJECTED = "submission_rejected"
+    RUNNER_UNAVAILABLE = "runner_unavailable"
+    SCHEDULER_UNREACHABLE = "scheduler_unreachable"
+    TIMEOUT = "timeout"
+    COLLECTION_FAILED = "collection_failed"
+    CANCELLATION_FAILED = "cancellation_failed"
+    UNKNOWN = "unknown"
+
+
+class RunnerFailure(BaseModel):
+    failure_id: str = Field(min_length=1)
+    kind: RunnerFailureKind
+    message: str = Field(min_length=1)
+    retryable: bool
+    observed_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+    details: dict[str, Any] = Field(default_factory=dict)
+
+
+class RunnerQueueStatus(BaseModel):
+    run_id: str = Field(min_length=1)
+    state: RunnerQueueState
+    observed_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+    queue_position: int | None = Field(default=None, ge=0)
+    scheduler_state: str | None = None
+    failure: RunnerFailure | None = None
+
+    @property
+    def is_terminal(self) -> bool:
+        return self.state in {
+            RunnerQueueState.COMPLETED,
+            RunnerQueueState.FAILED,
+            RunnerQueueState.CANCELLED,
+        }
+
+    @property
+    def is_scientific_result(self) -> bool:
+        return False
+
+
+class RunnerSubmitRequest(BaseModel):
+    request_id: str = Field(min_length=1)
+    execution_package: ExecutionPackage
+    input_bundle: MaterializedInputBundle
+    authorization: ComputeAuthorization
+    runner_profile_id: str = Field(min_length=1)
+    requested_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+
+    @model_validator(mode="after")
+    def validate_runner_profile(self) -> RunnerSubmitRequest:
+        if self.runner_profile_id != self.execution_package.runner_profile_ref:
+            raise ValueError("runner_profile_id must match execution_package.runner_profile_ref")
+        return self
+
+
+class RunnerSubmitResult(BaseModel):
+    request_id: str = Field(min_length=1)
+    queue_status: RunnerQueueStatus
+    run_handle: RunHandle | None = None
+    failure: RunnerFailure | None = None
+
+    @model_validator(mode="after")
+    def validate_run_identity(self) -> RunnerSubmitResult:
+        if self.run_handle is not None and self.queue_status.run_id != self.run_handle.run_id:
+            raise ValueError("queue_status.run_id must match run_handle.run_id")
+        return self
+
+
+class RunnerPollRequest(BaseModel):
+    run_handle: RunHandle
+    authorization: ComputeAuthorization
+    requested_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+
+
+class RunnerLogStreamKind(StrEnum):
+    STDOUT = "stdout"
+    STDERR = "stderr"
+    COMBINED = "combined"
+
+
+class RunnerLogStreamRequest(BaseModel):
+    run_handle: RunHandle
+    authorization: ComputeAuthorization
+    stream: RunnerLogStreamKind
+    cursor: str | None = None
+    max_bytes: int = Field(default=65536, ge=1)
+
+
+class RunnerLogChunk(BaseModel):
+    run_id: str = Field(min_length=1)
+    stream: RunnerLogStreamKind
+    content: str
+    cursor: str | None = None
+    end_of_stream: bool = False
+    observed_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+
+
+class RunnerArtifactCollectionRequest(BaseModel):
+    request_id: str = Field(min_length=1)
+    run_handle: RunHandle
+    authorization: ComputeAuthorization
+    collection_package: CollectionPackage
+
+    @model_validator(mode="after")
+    def validate_execution_attempt_ref(self) -> RunnerArtifactCollectionRequest:
+        if self.collection_package.execution_attempt_ref.ref_id != self.run_handle.run_id:
+            raise ValueError("collection_package must reference the requested run_handle")
+        return self
+
+
+class RunnerArtifactCollectionResult(BaseModel):
+    request_id: str = Field(min_length=1)
+    artifact_bundle: ArtifactBundle
+    queue_status: RunnerQueueStatus
+    failure: RunnerFailure | None = None
+
+    @model_validator(mode="after")
+    def validate_artifact_run_identity(self) -> RunnerArtifactCollectionResult:
+        if self.artifact_bundle.run_id != self.queue_status.run_id:
+            raise ValueError("artifact_bundle.run_id must match queue_status.run_id")
+        return self
+
+
+class RunnerCancelRequest(BaseModel):
+    request_id: str = Field(min_length=1)
+    run_handle: RunHandle
+    authorization: ComputeAuthorization
+    reason: str = Field(min_length=1)
+    requested_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+
+
+class RunnerCancelResult(BaseModel):
+    request_id: str = Field(min_length=1)
+    run_handle: RunHandle
+    queue_status: RunnerQueueStatus
+    cancellation_accepted: bool
+    failure: RunnerFailure | None = None
+
+    @model_validator(mode="after")
+    def validate_cancel_run_identity(self) -> RunnerCancelResult:
+        if self.queue_status.run_id != self.run_handle.run_id:
+            raise ValueError("queue_status.run_id must match run_handle.run_id")
+        return self
+
+
 class EvidencePackage(BaseModel):
     evidence_package_id: str = Field(min_length=1)
     artifact_refs: list[DomainRef] = Field(min_length=1)
@@ -1450,16 +1610,21 @@ class RepairAttempt(BaseModel):
 
 
 @runtime_checkable
-class Runner(Protocol):
+class RunnerPort(Protocol):
     profile_id: str
 
-    def submit(
-        self,
-        bundle: MaterializedInputBundle,
-        authorization: ComputeAuthorization,
-    ) -> RunHandle: ...
+    def submit(self, request: RunnerSubmitRequest) -> RunnerSubmitResult: ...
 
-    def observe(self, handle: RunHandle) -> RunObservation: ...
+    def poll(self, request: RunnerPollRequest) -> RunnerQueueStatus: ...
+
+    def stream_logs(self, request: RunnerLogStreamRequest) -> list[RunnerLogChunk]: ...
+
+    def collect_artifacts(
+        self,
+        request: RunnerArtifactCollectionRequest,
+    ) -> RunnerArtifactCollectionResult: ...
+
+    def cancel(self, request: RunnerCancelRequest) -> RunnerCancelResult: ...
 
 
 @runtime_checkable
@@ -1482,14 +1647,17 @@ class CalculationEngine(Protocol):
 
     def submit(
         self,
-        bundle: MaterializedInputBundle,
-        runner: Runner,
-        authorization: ComputeAuthorization,
-    ) -> RunHandle: ...
+        request: RunnerSubmitRequest,
+        runner: RunnerPort,
+    ) -> RunnerSubmitResult: ...
 
-    def observe(self, handle: RunHandle) -> RunObservation: ...
+    def observe(self, request: RunnerPollRequest, runner: RunnerPort) -> RunnerQueueStatus: ...
 
-    def collect(self, handle: RunHandle, artifact_store: ArtifactStore) -> ArtifactBundle: ...
+    def collect(
+        self,
+        request: RunnerArtifactCollectionRequest,
+        runner: RunnerPort,
+    ) -> RunnerArtifactCollectionResult: ...
 
     def parse(self, artifacts: ArtifactBundle) -> ParsedResult: ...
 

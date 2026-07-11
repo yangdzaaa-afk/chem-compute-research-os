@@ -7,9 +7,7 @@ from typing import Final
 from chem_compute_core.contracts import (
     AnalysisResult,
     ArtifactBundle,
-    ArtifactStore,
     CalculationTask,
-    ComputeAuthorization,
     EngineFamily,
     FailureRecord,
     GateResult,
@@ -20,9 +18,13 @@ from chem_compute_core.contracts import (
     ParsedResult,
     ProbeResult,
     RecoveryPlan,
-    RunHandle,
-    Runner,
-    RunObservation,
+    RunnerArtifactCollectionRequest,
+    RunnerArtifactCollectionResult,
+    RunnerPollRequest,
+    RunnerPort,
+    RunnerQueueStatus,
+    RunnerSubmitRequest,
+    RunnerSubmitResult,
     RuntimeContext,
     Severity,
 )
@@ -146,25 +148,23 @@ class VaspEngine:
             command_preview=[
                 f"dry-run: render VASP input skeleton for profile {profile.profile_id}",
                 *[f"required-input: {name}" for name in required_inputs],
-                "no-real-compute: VASP execution is delegated to an authorized Runner",
+                "no-real-compute: VASP execution is delegated to an authorized RunnerPort",
             ],
             file_manifest=_build_dry_run_input_manifest(),
         )
 
-    def submit(
-        self, bundle: MaterializedInputBundle, runner: Runner, authorization: ComputeAuthorization
-    ) -> RunHandle:
-        return runner.submit(bundle, authorization)
+    def submit(self, request: RunnerSubmitRequest, runner: RunnerPort) -> RunnerSubmitResult:
+        return runner.submit(request)
 
-    def observe(self, handle: RunHandle) -> RunObservation:
-        return RunObservation(
-            run_id=handle.run_id,
-            status="unknown",
-            message="runner-owned observation not implemented in stub",
-        )
+    def observe(self, request: RunnerPollRequest, runner: RunnerPort) -> RunnerQueueStatus:
+        return runner.poll(request)
 
-    def collect(self, handle: RunHandle, artifact_store: ArtifactStore) -> ArtifactBundle:
-        return ArtifactBundle(run_id=handle.run_id)
+    def collect(
+        self,
+        request: RunnerArtifactCollectionRequest,
+        runner: RunnerPort,
+    ) -> RunnerArtifactCollectionResult:
+        return runner.collect_artifacts(request)
 
     def parse(self, artifacts: ArtifactBundle) -> ParsedResult:
         return ParsedResult(

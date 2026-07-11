@@ -22,7 +22,6 @@ from chem_compute_core.contracts import (
     ProvenanceEvent,
     ProvenanceEventKind,
     RunHandle,
-    Runner,
     RunObservation,
     RunStatus,
     Severity,
@@ -97,7 +96,7 @@ class NoOpRunReceipt(BaseModel):
     registry_entry: ComputeRunRegistryEntry
 
 
-class NoOpRunner(Runner):
+class NoOpRunner:
     """Local runner implementation that records an authorized no-op execution only."""
 
     def __init__(self, *, profile_id: str = "local.noop", plugin_id: str = "core.noop") -> None:

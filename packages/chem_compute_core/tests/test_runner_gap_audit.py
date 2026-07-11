@@ -23,9 +23,11 @@ def test_runner_gap_audit_separates_local_preview_from_remote_execution() -> Non
     }
 
     assert findings["runner_port_contract"].owner_package == "chem_compute_core"
-    assert findings["runner_port_contract"].status == audit_module.RunnerGapStatus.PARTIAL
+    assert findings["runner_port_contract"].status == audit_module.RunnerGapStatus.IMPLEMENTED
+    assert findings["runner_port_contract"].missing_capabilities == ()
+    assert findings["runner_port_contract"].next_task == "SYS-T0035"
     assert {"collect", "cancel", "timeout classification"}.issubset(
-        findings["runner_port_contract"].missing_capabilities
+        findings["runner_port_contract"].implemented_capabilities
     )
 
     assert findings["local_noop_runner"].status == audit_module.RunnerGapStatus.PARTIAL

@@ -34,15 +34,21 @@ RUNNER_GAP_AUDIT: tuple[RunnerGapAuditFinding, ...] = (
     RunnerGapAuditFinding(
         capability_id="runner_port_contract",
         owner_package="chem_compute_core",
-        status=RunnerGapStatus.PARTIAL,
+        status=RunnerGapStatus.IMPLEMENTED,
         current_models=(
-            "contracts.Runner",
-            "contracts.CalculationEngine",
-            "contracts.RunHandle",
-            "contracts.RunObservation",
+            "contracts.RunnerPort",
+            "contracts.RunnerSubmitRequest",
+            "contracts.RunnerSubmitResult",
+            "contracts.RunnerQueueStatus",
+            "contracts.RunnerLogStreamRequest",
+            "contracts.RunnerArtifactCollectionRequest",
+            "contracts.RunnerCancelRequest",
+            "contracts.RunnerFailure",
         ),
-        implemented_capabilities=("submit", "observe", "authorization input"),
-        missing_capabilities=(
+        implemented_capabilities=(
+            "submit request/result",
+            "queue poll status",
+            "log stream",
             "collect",
             "cancel",
             "timeout classification",
@@ -50,11 +56,12 @@ RUNNER_GAP_AUDIT: tuple[RunnerGapAuditFinding, ...] = (
         ),
         side_effect_level="P1-P5",
         requires_authorization=True,
-        next_task="SYS-T0034",
+        next_task="SYS-T0035",
         source_anchors=(EXECUTION_LAYER_ANCHOR, AUTHORIZATION_ANCHOR),
         notes=(
-            "The core Runner protocol does not yet own the full submit/poll/collect/"
-            "cancel lifecycle required for a production adapter.",
+            "The core RunnerPort owns the full submit/poll/log/collect/cancel "
+            "contract without performing any execution itself.",
+            "Concrete local and remote adapters remain separate follow-up work.",
         ),
     ),
     RunnerGapAuditFinding(

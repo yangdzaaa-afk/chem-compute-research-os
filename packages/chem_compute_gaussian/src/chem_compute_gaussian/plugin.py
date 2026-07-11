@@ -5,9 +5,7 @@ from pathlib import Path
 from chem_compute_core.contracts import (
     AnalysisResult,
     ArtifactBundle,
-    ArtifactStore,
     CalculationTask,
-    ComputeAuthorization,
     EngineFamily,
     FailureRecord,
     GateResult,
@@ -16,9 +14,13 @@ from chem_compute_core.contracts import (
     ParsedResult,
     ProbeResult,
     RecoveryPlan,
-    RunHandle,
-    Runner,
-    RunObservation,
+    RunnerArtifactCollectionRequest,
+    RunnerArtifactCollectionResult,
+    RunnerPollRequest,
+    RunnerPort,
+    RunnerQueueStatus,
+    RunnerSubmitRequest,
+    RunnerSubmitResult,
     RuntimeContext,
     Severity,
 )
@@ -42,20 +44,18 @@ class GaussianEngine:
     def render_inputs(self, task: CalculationTask, workdir: Path) -> MaterializedInputBundle:
         return MaterializedInputBundle(task_id=task.task_id, workdir=workdir)
 
-    def submit(
-        self, bundle: MaterializedInputBundle, runner: Runner, authorization: ComputeAuthorization
-    ) -> RunHandle:
-        return runner.submit(bundle, authorization)
+    def submit(self, request: RunnerSubmitRequest, runner: RunnerPort) -> RunnerSubmitResult:
+        return runner.submit(request)
 
-    def observe(self, handle: RunHandle) -> RunObservation:
-        return RunObservation(
-            run_id=handle.run_id,
-            status="unknown",
-            message="runner-owned observation not implemented in stub",
-        )
+    def observe(self, request: RunnerPollRequest, runner: RunnerPort) -> RunnerQueueStatus:
+        return runner.poll(request)
 
-    def collect(self, handle: RunHandle, artifact_store: ArtifactStore) -> ArtifactBundle:
-        return ArtifactBundle(run_id=handle.run_id)
+    def collect(
+        self,
+        request: RunnerArtifactCollectionRequest,
+        runner: RunnerPort,
+    ) -> RunnerArtifactCollectionResult:
+        return runner.collect_artifacts(request)
 
     def parse(self, artifacts: ArtifactBundle) -> ParsedResult:
         return ParsedResult(task_id="unknown", parser_id=f"{self.engine_id}.stub_parser", data={})

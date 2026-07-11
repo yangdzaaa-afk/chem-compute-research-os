@@ -1,5 +1,22 @@
-from chem_compute_core.contracts import CalculationTask, EngineFamily, GateStatus, RuntimeContext
+from datetime import UTC, datetime, timedelta
+
+from chem_compute_core.contracts import (
+    ArtifactRole,
+    CalculationTask,
+    CollectionPackage,
+    ComputeAuthorization,
+    DomainRef,
+    EngineFamily,
+    ExecutionPackage,
+    GateStatus,
+    RunnerArtifactCollectionRequest,
+    RunnerPollRequest,
+    RunnerQueueState,
+    RunnerSubmitRequest,
+    RuntimeContext,
+)
 from chem_compute_core.plugin import PluginRegistry
+from chem_compute_ops.local_fake_runner import LocalFakeRunner
 
 from chem_compute_vasp import VASP_DRY_RUN_METHOD_PROFILE, VaspEngine, create_vasp_engine
 
@@ -44,7 +61,7 @@ def test_vasp_engine_validates_supported_profile_and_renders_dry_run_bundle(tmp_
         "required-input: POSCAR",
         "required-input: INCAR",
         "required-input: KPOINTS",
-        "no-real-compute: VASP execution is delegated to an authorized Runner",
+        "no-real-compute: VASP execution is delegated to an authorized RunnerPort",
     ]
     assert [entry.relative_path for entry in bundle.file_manifest] == [
         "POSCAR",
@@ -103,3 +120,82 @@ def test_vasp_engine_rejects_non_vasp_and_unsupported_profiles() -> None:
     assert family_gate.blockers == ["engine_family_mismatch"]
     assert profile_gate.status == GateStatus.FAIL
     assert profile_gate.blockers == ["unsupported_method_profile"]
+
+
+def test_vasp_engine_delegates_execution_lifecycle_to_runner_port(tmp_path) -> None:
+    engine = VaspEngine()
+    task = CalculationTask(
+        task_id="task.vasp.runner-port",
+        engine_family=EngineFamily.VASP,
+        method_profile=VASP_DRY_RUN_METHOD_PROFILE.ref(),
+    )
+    bundle = engine.render_inputs(task, tmp_path)
+    authorization = ComputeAuthorization(
+        authorization_id="auth.vasp.runner-port-001",
+        operator="assistant.fixture",
+        purpose="Exercise VASP runner-port delegation without external execution.",
+        allowed_plugins=["vasp.default"],
+        allowed_runner_profiles=["local.fake"],
+        max_walltime_minutes=5,
+        expires_at=datetime.now(UTC) + timedelta(hours=1),
+        allowed_commands=[bundle.command_preview[0]],
+    )
+    request = RunnerSubmitRequest(
+        request_id="vasp-runner-port-submit-001",
+        execution_package=ExecutionPackage(
+            execution_package_id="execution-package.vasp.runner-port-001",
+            mission_ref=DomainRef(ref_id="mission-001", ref_type="mission"),
+            task_graph_ref=DomainRef(ref_id="task-graph-001", ref_type="task_graph"),
+            node_ref=DomainRef(ref_id=task.task_id, ref_type="task_node"),
+            capability_ref=DomainRef(ref_id="capability.vasp", ref_type="capability"),
+            engine_or_provider_ref=DomainRef(ref_id="engine.vasp.default", ref_type="engine"),
+            authorization_ticket_ref=DomainRef(
+                ref_id="ticket.vasp-001",
+                ref_type="authorization_ticket",
+            ),
+            materialized_input_refs=[DomainRef(ref_id="artifact.input-001", ref_type="artifact")],
+            runner_profile_ref="local.fake",
+            command_or_submission_descriptor=bundle.command_preview[0],
+            expected_artifact_roles=[ArtifactRole.LOG],
+            collect_policy="collect declared log artifacts only",
+            failure_policy="classify runner failures without scientific qualification",
+        ),
+        input_bundle=bundle,
+        authorization=authorization,
+        runner_profile_id="local.fake",
+    )
+    runner = LocalFakeRunner()
+
+    submitted = engine.submit(request, runner)
+    assert submitted.run_handle is not None
+    assert submitted.queue_status.state == RunnerQueueState.SUBMITTED
+
+    observed = engine.observe(
+        RunnerPollRequest(run_handle=submitted.run_handle, authorization=authorization),
+        runner,
+    )
+    assert observed.state == RunnerQueueState.QUEUED
+
+    collected = engine.collect(
+        RunnerArtifactCollectionRequest(
+            request_id="vasp-runner-port-collect-001",
+            run_handle=submitted.run_handle,
+            authorization=authorization,
+            collection_package=CollectionPackage(
+                collection_package_id="collection.vasp.runner-port-001",
+                execution_attempt_ref=DomainRef(
+                    ref_id=submitted.run_handle.run_id,
+                    ref_type="run",
+                ),
+                source_locations=["memory://local.fake/stdout"],
+                artifact_role_plan={"stdout": ArtifactRole.LOG},
+                sensitive_scan_required=True,
+                max_transfer_bytes=4096,
+                expected_required_files=["stdout"],
+                missing_file_policy="block collection",
+            ),
+        ),
+        runner,
+    )
+    assert collected.artifact_bundle.artifacts[0].role == ArtifactRole.LOG
+    assert list(tmp_path.iterdir()) == []
