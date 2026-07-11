@@ -122,3 +122,106 @@ def build_gaussian_input_preview(
         next_actions=next_actions,
         gjf_preview_ready=not blockers,
     )
+
+
+class GaussianResourceDirective(BaseModel):
+    checkpoint_name: str
+    memory_mb: int = Field(ge=1)
+    cpu_count: int = Field(ge=1)
+
+    @model_validator(mode="after")
+    def validate_resource_directive(self) -> GaussianResourceDirective:
+        if not self.checkpoint_name.strip():
+            raise ValueError("checkpoint_name must be a non-empty string")
+        return self
+
+
+class GaussianGjfRenderingRequest(BaseModel):
+    request_id: str
+    input_preview_ref: str
+    method_profile_ref: str
+    method_spec: str
+    basis_spec: str
+    job_keywords: list[str] = Field(min_length=1)
+    solvent_model: str
+    constraints: list[str]
+    resource: GaussianResourceDirective
+    title: str
+    charge: int
+    multiplicity: int = Field(ge=1)
+    geometry_lines: list[str] = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def validate_explicit_rendering_inputs(self) -> GaussianGjfRenderingRequest:
+        required = {
+            "request_id": self.request_id,
+            "input_preview_ref": self.input_preview_ref,
+            "method_profile_ref": self.method_profile_ref,
+            "method_spec": self.method_spec,
+            "basis_spec": self.basis_spec,
+            "solvent_model": self.solvent_model,
+            "title": self.title,
+        }
+        for field_name, value in required.items():
+            if not value.strip():
+                raise ValueError(f"{field_name} must be a non-empty string")
+        if any(not value.strip() for value in self.job_keywords):
+            raise ValueError("job_keywords must contain non-empty values")
+        if any(not value.strip() for value in self.constraints):
+            raise ValueError("constraints must contain non-empty values")
+        if any(not value.strip() for value in self.geometry_lines):
+            raise ValueError("geometry_lines must contain non-empty values")
+        return self
+
+
+class GaussianGjfRenderingReceipt(BaseModel):
+    render_id: str
+    input_preview_ref: str
+    method_profile_ref: str
+    route_line: str
+    gjf_text: str
+    writes_files: bool = False
+    remote_submit_permitted: bool = False
+    qualification_ceiling: str = "fixture_validated_only"
+    side_effect_level: str = "P0"
+
+    @model_validator(mode="after")
+    def enforce_rendering_boundary(self) -> GaussianGjfRenderingReceipt:
+        if self.writes_files or self.remote_submit_permitted:
+            raise GaussianForbiddenSideEffectError(
+                "Gaussian GJF rendering cannot write files or submit remotely"
+            )
+        if self.qualification_ceiling != "fixture_validated_only" or self.side_effect_level != "P0":
+            raise GaussianQualificationBoundaryError(
+                "Gaussian GJF rendering must remain a P0 fixture preview"
+            )
+        return self
+
+
+def render_gaussian_gjf_preview(
+    request: GaussianGjfRenderingRequest,
+) -> GaussianGjfRenderingReceipt:
+    route_line = (
+        f"#p {request.method_spec}/{request.basis_spec} {' '.join(request.job_keywords)} "
+        f"scrf=({request.solvent_model})"
+    )
+    lines = [
+        f"%chk={request.resource.checkpoint_name}",
+        f"%mem={request.resource.memory_mb}MB",
+        f"%nprocshared={request.resource.cpu_count}",
+        route_line,
+        "",
+        request.title,
+        "",
+        f"{request.charge} {request.multiplicity}",
+        *request.geometry_lines,
+        *request.constraints,
+        "",
+    ]
+    return GaussianGjfRenderingReceipt(
+        render_id=f"gaussian-gjf-render.{request.request_id}",
+        input_preview_ref=request.input_preview_ref,
+        method_profile_ref=request.method_profile_ref,
+        route_line=route_line,
+        gjf_text="\n".join(lines),
+    )

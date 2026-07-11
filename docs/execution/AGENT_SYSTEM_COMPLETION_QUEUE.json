@@ -1,16 +1,15 @@
 {
-  "generated_at": "2026-07-11T14:00:07+08:00",
+  "generated_at": "2026-07-11T15:20:00+08:00",
   "plan_kind": "human_curated_production_completion_queue",
   "claim_unit": "SYS-T####",
   "package_count": 20,
   "task_count": 86,
   "available_task_ids": [
-    "SYS-T0044",
+    "SYS-T0045",
     "SYS-T0049",
     "SYS-T0054"
   ],
   "blocked_task_ids": [
-    "SYS-T0045",
     "SYS-T0046",
     "SYS-T0047",
     "SYS-T0050",
@@ -2156,7 +2155,7 @@
       "package_id": "SYS-P011",
       "package_title": "Gaussian production chain",
       "sequence_in_package": 2,
-      "status": "available",
+      "status": "completed",
       "depends_on_tasks": [
         "SYS-T0043"
       ],
@@ -2185,10 +2184,10 @@
       ],
       "hard_gate": "scientific_default_or_method_profile",
       "claim": {
-        "claimed_by": "",
-        "claimed_at": "",
-        "completed_at": "",
-        "commit": ""
+        "claimed_by": "codex-gpt-5",
+        "claimed_at": "2026-07-11T23:17:52+08:00",
+        "completed_at": "2026-07-11T23:20:00+08:00",
+        "commit": "INIT-0246"
       }
     },
     {
@@ -2196,7 +2195,7 @@
       "package_id": "SYS-P011",
       "package_title": "Gaussian production chain",
       "sequence_in_package": 3,
-      "status": "blocked",
+      "status": "available",
       "depends_on_tasks": [
         "SYS-T0044"
       ],

@@ -5,8 +5,12 @@ from chem_compute_gaussian.execution_preview import (
     build_gaussian_execution_preview,
 )
 from chem_compute_gaussian.input_preview import (
+    GaussianGjfRenderingReceipt,
+    GaussianGjfRenderingRequest,
     GaussianInputPreviewPackage,
+    GaussianResourceDirective,
     build_gaussian_input_preview,
+    render_gaussian_gjf_preview,
 )
 from chem_compute_gaussian.molecule_ops import (
     GaussianBoundaryError,
@@ -42,6 +46,8 @@ __all__ = [
     "GaussianBoundaryError",
     "GaussianExecutionPreview",
     "GaussianForbiddenSideEffectError",
+    "GaussianGjfRenderingReceipt",
+    "GaussianGjfRenderingRequest",
     "GaussianInputPreviewPackage",
     "GaussianJobType",
     "GaussianLocalPreflightPackage",
@@ -51,6 +57,7 @@ __all__ = [
     "GaussianProductionAudit",
     "GaussianProductionAuditEntry",
     "GaussianQualificationBoundaryError",
+    "GaussianResourceDirective",
     "GaussianRoutePreview",
     "GaussianRoutePreviewRequest",
     "__version__",
@@ -63,5 +70,6 @@ __all__ = [
     "compile_gaussian_route_preview",
     "evaluate_gaussian_local_preflight",
     "parse_gaussian_log_fixture",
+    "render_gaussian_gjf_preview",
 ]
 __version__ = "0.1.0"

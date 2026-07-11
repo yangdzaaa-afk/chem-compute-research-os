@@ -2,11 +2,11 @@
 
 This is the detailed claim queue for finishing the production system. It is human-curated by real capability delivery, not mechanically split from design headings.
 
-- Generated: `2026-07-11T14:00:07+08:00`
+- Generated: `2026-07-11T15:20:00+08:00`
 - Claim unit: `SYS-T####`
 - Packages: `20`
 - Tasks: `86`
-- Available now: `SYS-T0044, SYS-T0049, SYS-T0054`
+- Available now: `SYS-T0045, SYS-T0049, SYS-T0054`
 
 ## Claim Rules
 
@@ -183,8 +183,8 @@ This is the detailed claim queue for finishing the production system. It is huma
 | Task | Status | Depends On | Owner | Deliverable | Targets | Acceptance | Validation | Hard Gate |
 |---|---|---|---|---|---|---|---|---|
 | SYS-T0043 Audit Gaussian preview versus production | completed | SYS-T0032<br>SYS-T0037 | chem_compute_gaussian | Classify current molecule ops, route compile, input preview, parsing, thermochemistry, and recovery maturity. | packages/chem_compute_gaussian/src/chem_compute_gaussian/<br>packages/chem_compute_gaussian/tests/ | Audit links each Gaussian production gap to a following SYS-T task. | B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages/chem_compute_gaussian/tests -q | none |
-| SYS-T0044 Implement Gaussian route and input renderer | available | SYS-T0043 | chem_compute_gaussian | Render route section, charge/multiplicity, constraints, solvent/model chemistry, and resource directives from method profile. | packages/chem_compute_gaussian/src/chem_compute_gaussian/route_compile.py<br>packages/chem_compute_gaussian/src/chem_compute_gaussian/input_preview.py | Renderer tests cover deterministic input files and explicit method profile traceability. | B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages/chem_compute_gaussian/tests/test_route_preview.py -q | scientific_default_or_method_profile |
-| SYS-T0045 Implement Gaussian preflight and submit package | blocked | SYS-T0044 | chem_compute_gaussian | Create preflight checks and runner package for Gaussian jobs with resources, expected logs, checkpoint files, and stop conditions. | packages/chem_compute_gaussian/src/chem_compute_gaussian/preflight.py<br>packages/chem_compute_gaussian/src/chem_compute_gaussian/execution_preview.py | Preflight rejects incomplete molecule/route/resource profiles and emits runner-ready package. | B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages/chem_compute_gaussian/tests/test_domain_chain_preview.py -q | none |
+| SYS-T0044 Implement Gaussian route and input renderer | completed | SYS-T0043 | chem_compute_gaussian | Render route section, charge/multiplicity, constraints, solvent/model chemistry, and resource directives from method profile. | packages/chem_compute_gaussian/src/chem_compute_gaussian/route_compile.py<br>packages/chem_compute_gaussian/src/chem_compute_gaussian/input_preview.py | Renderer tests cover deterministic input files and explicit method profile traceability. | B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages/chem_compute_gaussian/tests/test_route_preview.py -q | scientific_default_or_method_profile |
+| SYS-T0045 Implement Gaussian preflight and submit package | available | SYS-T0044 | chem_compute_gaussian | Create preflight checks and runner package for Gaussian jobs with resources, expected logs, checkpoint files, and stop conditions. | packages/chem_compute_gaussian/src/chem_compute_gaussian/preflight.py<br>packages/chem_compute_gaussian/src/chem_compute_gaussian/execution_preview.py | Preflight rejects incomplete molecule/route/resource profiles and emits runner-ready package. | B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages/chem_compute_gaussian/tests/test_domain_chain_preview.py -q | none |
 | SYS-T0046 Implement Gaussian parser and thermochemistry | blocked | SYS-T0045 | chem_compute_gaussian | Parse realistic Gaussian logs, normal termination, frequencies, thermochemistry, imaginary modes, and route metadata. | packages/chem_compute_gaussian/src/chem_compute_gaussian/parse.py<br>packages/chem_compute_gaussian/src/chem_compute_gaussian/thermochemistry.py | Parser tests bind thermochemistry and failure state to evidence packages. | B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages/chem_compute_gaussian/tests -q | none |
 | SYS-T0047 Implement Gaussian recovery policy | blocked | SYS-T0046 | chem_compute_gaussian | Classify SCF, optimization, frequency, memory, walltime, and malformed-output failures into safe recovery or negative-result actions. | packages/chem_compute_gaussian/src/chem_compute_gaussian/recovery.py | Recovery tests cover retryable and non-retryable Gaussian failures. | B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages/chem_compute_gaussian/tests -q | none |
 

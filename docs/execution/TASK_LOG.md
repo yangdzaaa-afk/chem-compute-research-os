@@ -2576,3 +2576,8 @@
 - Validation: RED recovery coverage failed three missing classifications. GREEN recovery selector passed 5 tests; full VASP package selector passed 48; touched Ruff, queue structure, repository contracts, and diff check passed. No restart, artifact recollection, scheduler/SSH action, remote mutation, real compute, scientific conclusion, claim release, or capability promotion occurred.
 - Queue outcome: `SYS-T0042` and `SYS-P010` are completed in `INIT-0245`. The remaining VASP production gap is explicit authorized final-input, runner/collection, and real-validation evidence after cross-engine acceptance prerequisites.
 - Process delta: slow point: recovery records need distinct failure semantics before they can safely share an operator workflow; repeated work: this is the first domain recovery completion slice; reusable automation: none justified yet; proposed rule/script change: no; apply now: no.
+
+## SYS-T0044 Gaussian explicit GJF renderer
+
+- Status: completed under the confirmed no-default policy. It renders caller-supplied method, basis, route, solvent, resources, charge/spin, and geometry as in-memory GJF text only.
+- Validation: RED import then GREEN focused selector passed 7 with Ruff, queue structure, and repository contracts. No dependency, file write, runner, remote action, compute, claim release, or promotion occurred.
