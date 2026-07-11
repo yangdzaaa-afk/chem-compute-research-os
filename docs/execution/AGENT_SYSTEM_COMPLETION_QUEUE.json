@@ -4,10 +4,10 @@
   "claim_unit": "SYS-T####",
   "package_count": 20,
   "task_count": 86,
-  "available_task_ids": [],
+  "available_task_ids": [
+    "SYS-T0037"
+  ],
   "blocked_task_ids": [
-    "SYS-T0036",
-    "SYS-T0037",
     "SYS-T0038",
     "SYS-T0039",
     "SYS-T0040",
@@ -245,7 +245,7 @@
     {
       "package_id": "SYS-P009",
       "title": "Production runner and remote execution ports",
-      "status": "available",
+      "status": "completed",
       "depends_on": [
         "SYS-P003",
         "SYS-P004",
@@ -269,7 +269,7 @@
     {
       "package_id": "SYS-P010",
       "title": "VASP production chain",
-      "status": "blocked",
+      "status": "available",
       "depends_on": [
         "SYS-P008",
         "SYS-P009"
@@ -1850,7 +1850,7 @@
       "package_id": "SYS-P009",
       "package_title": "Production runner and remote execution ports",
       "sequence_in_package": 4,
-      "status": "blocked",
+      "status": "completed",
       "depends_on_tasks": [
         "SYS-T0035"
       ],
@@ -1873,10 +1873,10 @@
       ],
       "hard_gate": "real_compute_or_remote_mutation",
       "claim": {
-        "claimed_by": "",
-        "claimed_at": "",
-        "completed_at": "",
-        "commit": ""
+        "claimed_by": "codex",
+        "claimed_at": "2026-07-11T14:37:07+08:00",
+        "completed_at": "2026-07-11T14:53:17+08:00",
+        "commit": "INIT-0238"
       }
     },
     {
@@ -1884,7 +1884,7 @@
       "package_id": "SYS-P009",
       "package_title": "Production runner and remote execution ports",
       "sequence_in_package": 5,
-      "status": "blocked",
+      "status": "available",
       "depends_on_tasks": [
         "SYS-T0036"
       ],

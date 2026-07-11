@@ -18,6 +18,11 @@ from chem_compute_ops.repair_ops import (
     record_reentry_decision,
     record_repair_attempt,
 )
+from chem_compute_ops.ssh_slurm_runner import (
+    RemoteCommandExecutor,
+    RemoteCommandResult,
+    SshSlurmRunner,
+)
 from chem_compute_ops.task_center import (
     LocalExecutionReadinessPackageModel,
     TaskCenterAdmissionRecordModel,
@@ -35,6 +40,9 @@ __all__ = [
     "LifecycleReplayReductionRequest",
     "LocalExecutionReadinessPackageModel",
     "LocalFakeRunner",
+    "RemoteCommandExecutor",
+    "RemoteCommandResult",
+    "SshSlurmRunner",
     "TaskCenterAdmissionRecordModel",
     "TaskCenterAdmissionRequest",
     "TaskCenterAdmissionState",

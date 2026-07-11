@@ -1,0 +1,247 @@
+from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
+from hashlib import sha256
+from pathlib import PurePosixPath
+
+from chem_compute_core.contracts import (
+    ArtifactRole,
+    CollectionPackage,
+    ComputeAuthorization,
+    DomainRef,
+    ExecutionPackage,
+    MaterializedInputBundle,
+    RunnerArtifactCollectionRequest,
+    RunnerCancelRequest,
+    RunnerFailureKind,
+    RunnerLogStreamKind,
+    RunnerLogStreamRequest,
+    RunnerPollRequest,
+    RunnerPort,
+    RunnerQueueState,
+    RunnerSubmitRequest,
+)
+from chem_compute_ops.ssh_slurm_runner import (
+    RemoteCommandResult,
+    SshSlurmRunner,
+)
+
+import chem_compute_ops as ops
+
+
+@dataclass
+class RecordingRemoteExecutor:
+    responses: list[RemoteCommandResult]
+    calls: list[tuple[str, str, list[str], int]] = field(default_factory=list)
+
+    def run(
+        self,
+        *,
+        target: str,
+        workdir: str,
+        command: list[str],
+        timeout_seconds: int,
+    ) -> RemoteCommandResult:
+        self.calls.append((target, workdir, command, timeout_seconds))
+        return self.responses.pop(0)
+
+
+def _ref(ref_id: str, ref_type: str) -> DomainRef:
+    return DomainRef(ref_id=ref_id, ref_type=ref_type)
+
+
+def _authorization(
+    *,
+    expires_at: datetime | None = None,
+    runner_profile: str = "yzw-cluster.slurm",
+) -> ComputeAuthorization:
+    return ComputeAuthorization(
+        authorization_id="auth.ssh-slurm-001",
+        operator="assistant.fixture",
+        purpose="Exercise an authorized SSH/Slurm runner contract only.",
+        allowed_plugins=["ops.ssh_slurm"],
+        allowed_runner_profiles=[runner_profile],
+        max_walltime_minutes=10,
+        max_nodes=1,
+        max_cpus=1,
+        expires_at=expires_at or datetime.now(UTC) + timedelta(hours=1),
+        allowed_commands=["sbatch *", "squeue *", "sacct *", "tail *", "sha256sum *", "scancel *"],
+        stop_conditions=["stop on scheduler rejection or timeout"],
+    )
+
+
+def _request(tmp_path, authorization: ComputeAuthorization) -> RunnerSubmitRequest:
+    return RunnerSubmitRequest(
+        request_id="ssh-slurm-submit-001",
+        execution_package=ExecutionPackage(
+            execution_package_id="execution-package.ssh-slurm-001",
+            mission_ref=_ref("mission-001", "mission"),
+            task_graph_ref=_ref("task-graph-001", "task_graph"),
+            node_ref=_ref("task-001", "task_node"),
+            capability_ref=_ref("capability.runner-port", "capability"),
+            engine_or_provider_ref=_ref("engine.vasp.default", "engine"),
+            authorization_ticket_ref=_ref("ticket.ssh-slurm-001", "authorization_ticket"),
+            materialized_input_refs=[_ref("artifact.input-001", "artifact")],
+            runner_profile_ref="yzw-cluster.slurm",
+            command_or_submission_descriptor="sbatch remote submit.sh",
+            expected_artifact_roles=[ArtifactRole.LOG],
+            collect_policy="collect declared remote log artifacts only",
+            failure_policy="classify remote runner failures without scientific qualification",
+        ),
+        input_bundle=MaterializedInputBundle(
+            task_id="task-001",
+            workdir=tmp_path,
+            command_preview=["sbatch", "--chdir=/remote/workdir", "submit.sh"],
+        ),
+        authorization=authorization,
+        runner_profile_id="yzw-cluster.slurm",
+    )
+
+
+def _runner(executor: RecordingRemoteExecutor) -> SshSlurmRunner:
+    return SshSlurmRunner(
+        profile_id="yzw-cluster.slurm",
+        target="yzw-cluster",
+        remote_workdir=PurePosixPath("/remote/workdir"),
+        executor=executor,
+    )
+
+
+def _collection_request(run_handle, authorization: ComputeAuthorization) -> RunnerArtifactCollectionRequest:
+    return RunnerArtifactCollectionRequest(
+        request_id="ssh-slurm-collect-001",
+        run_handle=run_handle,
+        authorization=authorization,
+        collection_package=CollectionPackage(
+            collection_package_id="collection.ssh-slurm-001",
+            execution_attempt_ref=_ref(run_handle.run_id, "run"),
+            source_locations=["ssh://yzw-cluster/remote/workdir"],
+            artifact_role_plan={"slurm-123.out": ArtifactRole.LOG},
+            sensitive_scan_required=True,
+            max_transfer_bytes=4096,
+            expected_required_files=["slurm-123.out"],
+            missing_file_policy="block collection",
+        ),
+    )
+
+
+def test_ssh_slurm_runner_blocks_unauthorized_submit_before_remote_execution(tmp_path) -> None:
+    executor = RecordingRemoteExecutor(responses=[])
+    runner = _runner(executor)
+    authorization = _authorization(runner_profile="other.profile")
+
+    submitted = runner.submit(_request(tmp_path, authorization))
+
+    assert submitted.run_handle is None
+    assert submitted.queue_status.state == RunnerQueueState.BLOCKED
+    assert submitted.failure is not None
+    assert submitted.failure.kind == RunnerFailureKind.AUTHORIZATION_DENIED
+    assert executor.calls == []
+
+
+def test_ssh_slurm_runner_blocks_expired_authorization_before_remote_execution(tmp_path) -> None:
+    executor = RecordingRemoteExecutor(responses=[])
+    runner = _runner(executor)
+    authorization = _authorization(expires_at=datetime.now(UTC) - timedelta(seconds=1))
+
+    submitted = runner.submit(_request(tmp_path, authorization))
+
+    assert submitted.run_handle is None
+    assert submitted.queue_status.state == RunnerQueueState.BLOCKED
+    assert submitted.failure is not None
+    assert submitted.failure.kind == RunnerFailureKind.AUTHORIZATION_EXPIRED
+    assert executor.calls == []
+
+
+def test_ssh_slurm_runner_delegates_submit_poll_logs_collect_and_cancel(tmp_path) -> None:
+    checksum = sha256(b"scheduler log\n").hexdigest()
+    executor = RecordingRemoteExecutor(
+        responses=[
+            RemoteCommandResult(return_code=0, stdout="Submitted batch job 123\n"),
+            RemoteCommandResult(return_code=0, stdout="RUNNING\n"),
+            RemoteCommandResult(return_code=0, stdout="scheduler log\n"),
+            RemoteCommandResult(return_code=0, stdout=f"{checksum}  slurm-123.out\n"),
+            RemoteCommandResult(return_code=0),
+        ]
+    )
+    runner = _runner(executor)
+    authorization = _authorization()
+    request = _request(tmp_path, authorization)
+
+    assert isinstance(runner, RunnerPort)
+    submitted = runner.submit(request)
+    assert submitted.run_handle is not None
+    assert submitted.run_handle.external_id == "123"
+    assert runner.poll(
+        RunnerPollRequest(run_handle=submitted.run_handle, authorization=authorization)
+    ).state == RunnerQueueState.RUNNING
+
+    chunks = runner.stream_logs(
+        RunnerLogStreamRequest(
+            run_handle=submitted.run_handle,
+            authorization=authorization,
+            stream=RunnerLogStreamKind.STDOUT,
+            max_bytes=1024,
+        )
+    )
+    assert chunks[0].content == "scheduler log\n"
+
+    collection = runner.collect_artifacts(_collection_request(submitted.run_handle, authorization))
+    assert collection.failure is None
+    assert collection.artifact_bundle.artifacts[0].sha256 == checksum
+    assert collection.artifact_bundle.artifacts[0].uri.endswith("/slurm-123.out")
+
+    cancelled = runner.cancel(
+        RunnerCancelRequest(
+            request_id="ssh-slurm-cancel-001",
+            run_handle=submitted.run_handle,
+            authorization=authorization,
+            reason="fixture cancellation",
+        )
+    )
+    assert cancelled.cancellation_accepted is True
+    assert [call[2][0] for call in executor.calls] == [
+        "sbatch",
+        "squeue",
+        "tail",
+        "sha256sum",
+        "scancel",
+    ]
+    assert {call[1] for call in executor.calls} == {"/remote/workdir"}
+
+
+def test_ssh_slurm_runner_classifies_submission_timeout(tmp_path) -> None:
+    executor = RecordingRemoteExecutor(responses=[RemoteCommandResult(return_code=1, timed_out=True)])
+    runner = _runner(executor)
+
+    submitted = runner.submit(_request(tmp_path, _authorization()))
+
+    assert submitted.run_handle is None
+    assert submitted.queue_status.state == RunnerQueueState.FAILED
+    assert submitted.failure is not None
+    assert submitted.failure.kind == RunnerFailureKind.TIMEOUT
+    assert len(executor.calls) == 1
+
+
+def test_ssh_slurm_runner_uses_sacct_for_terminal_timeout_classification(tmp_path) -> None:
+    executor = RecordingRemoteExecutor(
+        responses=[
+            RemoteCommandResult(return_code=0, stdout="Submitted batch job 123\n"),
+            RemoteCommandResult(return_code=0),
+            RemoteCommandResult(return_code=0, stdout="TIMEOUT\n"),
+        ]
+    )
+    runner = _runner(executor)
+    authorization = _authorization()
+    submitted = runner.submit(_request(tmp_path, authorization))
+    assert submitted.run_handle is not None
+
+    status = runner.poll(RunnerPollRequest(run_handle=submitted.run_handle, authorization=authorization))
+
+    assert status.state == RunnerQueueState.FAILED
+    assert status.failure is not None
+    assert status.failure.kind == RunnerFailureKind.TIMEOUT
+    assert [call[2][0] for call in executor.calls] == ["sbatch", "squeue", "sacct"]
+
+
+def test_ssh_slurm_runner_is_exported_from_ops() -> None:
+    assert ops.SshSlurmRunner is SshSlurmRunner
