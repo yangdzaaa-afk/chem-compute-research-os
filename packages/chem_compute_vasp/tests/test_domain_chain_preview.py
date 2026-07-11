@@ -1,5 +1,6 @@
 import json
 from datetime import UTC, datetime, timedelta
+from hashlib import sha256
 from pathlib import Path
 from typing import Any
 
@@ -10,11 +11,23 @@ from chem_compute_core.contracts import (
     ComputeAuthorization,
     DomainRef,
     FailureRecord,
+    GateResult,
     GateStatus,
+    MaterializedInputBundle,
+    MaterializedInputFile,
+    Severity,
 )
 
 import chem_compute_vasp as vasp
-from chem_compute_vasp import VaspInputPreviewRequest, compile_vasp_input_preview
+from chem_compute_vasp import (
+    VaspInputPreviewRequest,
+    VaspInputRenderingReceipt,
+    VaspRenderedInputFile,
+    VaspResourceEnvelope,
+    VaspRunnerSubmitPreflightRequest,
+    build_vasp_runner_submit_package,
+    compile_vasp_input_preview,
+)
 
 FIXTURE_PATH = (
     Path(__file__).resolve().parents[3]
@@ -75,6 +88,103 @@ def _input_preflight(tmp_path):
         receipt,
         tmp_path / "vasp-domain-preview",
         _authorization(),
+    )
+
+
+def _rendering_receipt() -> VaspInputRenderingReceipt:
+    def rendered_file(relative_path: str, role: str, content: str) -> VaspRenderedInputFile:
+        return VaspRenderedInputFile(
+            relative_path=relative_path,
+            role=role,
+            content=content,
+            content_sha256=sha256(content.encode("utf-8")).hexdigest(),
+        )
+
+    return VaspInputRenderingReceipt(
+        render_id="vasp-render.domain-preflight.fixture",
+        research_decision_package_ref="research-decision.vasp.fixture",
+        method_decision_ref="method-decision.vasp.fixture",
+        modeling_decision_ref="modeling-decision.vasp.fixture",
+        parameter_decision_set_refs=["parameter-decision-set.vasp.fixture"],
+        method_profile_ref="vasp.fixture.explicit.v1@1.0.0",
+        potcar_policy_ref="potcar-policy.vasp.fixture",
+        rendered_files=[
+            rendered_file("POSCAR", "structure_input", "poscar"),
+            rendered_file("INCAR", "parameter_input", "incar"),
+            rendered_file("KPOINTS", "kpoint_input", "kpoints"),
+            rendered_file(
+                "POTCAR.manifest.json", "pseudopotential_manifest", "potcar-manifest"
+            ),
+        ],
+    )
+
+
+def _materialized_input_bundle(tmp_path) -> MaterializedInputBundle:
+    return MaterializedInputBundle(
+        task_id="task.vasp.runner-submit.fixture",
+        workdir=tmp_path / "vasp-runner-submit",
+        file_manifest=[
+            MaterializedInputFile(
+                relative_path=name,
+                role=role,
+                description=f"authorized fixture {name}",
+                write_mode="authorized_materialized",
+                would_write=True,
+            )
+            for name, role in (
+                ("POSCAR", "structure_input"),
+                ("INCAR", "parameter_input"),
+                ("KPOINTS", "kpoint_input"),
+                ("POTCAR", "pseudopotential_input"),
+            )
+        ],
+    )
+
+
+def _runner_submit_preflight_request(
+    tmp_path,
+    *,
+    final_input_approval_ref: DomainRef | None,
+    potcar_policy_status: GateStatus,
+) -> VaspRunnerSubmitPreflightRequest:
+    return VaspRunnerSubmitPreflightRequest(
+        request_id="vasp-runner-submit-preflight.fixture",
+        mission_ref=DomainRef(ref_id="mission.vasp.fixture", ref_type="mission"),
+        task_graph_ref=DomainRef(ref_id="task-graph.vasp.fixture", ref_type="task_graph"),
+        node_ref=DomainRef(ref_id="node.vasp.fixture", ref_type="task_node"),
+        capability_ref=DomainRef(ref_id="capability.vasp.fixture", ref_type="capability"),
+        rendered_input_receipt=_rendering_receipt(),
+        materialized_input_bundle=_materialized_input_bundle(tmp_path),
+        final_input_approval_ref=final_input_approval_ref,
+        potcar_policy_gate=GateResult(
+            gate_id="vasp.potcar.policy.fixture",
+            status=potcar_policy_status,
+            severity=Severity.INFO if potcar_policy_status == GateStatus.PASS else Severity.HIGH,
+            message="fixture potcar policy gate",
+            blockers=[] if potcar_policy_status == GateStatus.PASS else ["potcar_policy_pending"],
+        ),
+        authorization=ComputeAuthorization(
+            authorization_id="authorization.vasp.runner-submit.fixture",
+            operator="assistant",
+            purpose="Build a no-dispatch VASP runner submit request fixture",
+            allowed_plugins=["vasp.default"],
+            allowed_runner_profiles=["runner.slurm.fixture"],
+            max_walltime_minutes=30,
+            max_nodes=1,
+            max_cpus=16,
+            expires_at=datetime.now(UTC) + timedelta(hours=1),
+            allowed_commands=["vasp.run"],
+            stop_conditions=["stop on scheduler failure"],
+        ),
+        resource_envelope=VaspResourceEnvelope(
+            runner_profile_ref="runner.slurm.fixture",
+            node_count=1,
+            cpu_count=16,
+            walltime_minutes=30,
+            stop_conditions=["stop on scheduler failure"],
+        ),
+        expected_artifact_roles=["stdout_log", "stderr_log", "OSZICAR", "OUTCAR"],
+        submission_command="vasp.run",
     )
 
 
@@ -246,3 +356,148 @@ def test_vasp_parse_analyze_and_recovery_stay_fixture_bound() -> None:
     assert recovery.gate_result is not None
     assert recovery.gate_result.status == GateStatus.BLOCKED
     assert "review_method_profile_before_retry" in recovery.actions
+
+
+def test_vasp_runner_submit_preflight_blocks_incomplete_final_inputs(tmp_path) -> None:
+    request = _runner_submit_preflight_request(
+        tmp_path,
+        final_input_approval_ref=None,
+        potcar_policy_status=GateStatus.BLOCKED,
+    )
+
+    package = build_vasp_runner_submit_package(request)
+
+    assert package.preflight_passed is False
+    assert package.runner_submit_request is None
+    assert "final_input_approval_ref_required" in package.blockers
+    assert "potcar_policy_gate_not_passed" in package.blockers
+    assert package.runner_dispatch_permitted is False
+    assert package.remote_mutation_permitted is False
+
+
+def test_vasp_runner_submit_preflight_builds_core_request_without_dispatch(tmp_path) -> None:
+    request = _runner_submit_preflight_request(
+        tmp_path,
+        final_input_approval_ref=DomainRef(
+            ref_id="final-input-approval.vasp.fixture",
+            ref_type="final_input_approval",
+        ),
+        potcar_policy_status=GateStatus.PASS,
+    )
+
+    package = build_vasp_runner_submit_package(request)
+
+    assert package.preflight_passed is True
+    assert package.runner_submit_request is not None
+    assert package.runner_submit_request.runner_profile_id == "runner.slurm.fixture"
+    assert package.runner_submit_request.execution_package.authorization_ticket_ref.ref_id == (
+        "authorization.vasp.runner-submit.fixture"
+    )
+    assert package.runner_submit_request.input_bundle.task_id == "task.vasp.runner-submit.fixture"
+    assert (
+        package.runner_submit_request.execution_package.materialized_input_refs[0].ref_id
+        == "materialized-input-bundle.task.vasp.runner-submit.fixture"
+    )
+    assert package.runner_submit_request.execution_package.expected_artifact_roles == (
+        package.expected_artifact_roles
+    )
+    assert package.resource_envelope.stop_conditions == package.runner_submit_request.authorization.stop_conditions
+    assert package.runner_dispatch_permitted is False
+    assert package.remote_mutation_permitted is False
+
+
+def test_vasp_runner_submit_preflight_blocks_missing_materialized_file(tmp_path) -> None:
+    request = _runner_submit_preflight_request(
+        tmp_path,
+        final_input_approval_ref=DomainRef(
+            ref_id="final-input-approval.vasp.fixture",
+            ref_type="final_input_approval",
+        ),
+        potcar_policy_status=GateStatus.PASS,
+    )
+    incomplete_bundle = request.materialized_input_bundle.model_copy(
+        update={
+            "file_manifest": [
+                item
+                for item in request.materialized_input_bundle.file_manifest
+                if item.relative_path != "POTCAR"
+            ]
+        }
+    )
+
+    package = build_vasp_runner_submit_package(
+        request.model_copy(update={"materialized_input_bundle": incomplete_bundle})
+    )
+
+    assert package.preflight_passed is False
+    assert package.runner_submit_request is None
+    assert "materialized_input_files_incomplete" in package.blockers
+
+
+def test_vasp_runner_submit_preflight_blocks_authorization_scope_mismatch(tmp_path) -> None:
+    request = _runner_submit_preflight_request(
+        tmp_path,
+        final_input_approval_ref=DomainRef(
+            ref_id="final-input-approval.vasp.fixture",
+            ref_type="final_input_approval",
+        ),
+        potcar_policy_status=GateStatus.PASS,
+    )
+    unauthorized = request.authorization.model_copy(update={"allowed_commands": []})
+
+    package = build_vasp_runner_submit_package(
+        request.model_copy(update={"authorization": unauthorized})
+    )
+
+    assert package.preflight_passed is False
+    assert package.runner_submit_request is None
+    assert "authorization_submission_command_not_allowed" in package.blockers
+
+
+def test_vasp_runner_submit_preflight_blocks_resource_budget_excess(tmp_path) -> None:
+    request = _runner_submit_preflight_request(
+        tmp_path,
+        final_input_approval_ref=DomainRef(
+            ref_id="final-input-approval.vasp.fixture",
+            ref_type="final_input_approval",
+        ),
+        potcar_policy_status=GateStatus.PASS,
+    )
+    over_budget = request.resource_envelope.model_copy(update={"cpu_count": 17})
+
+    package = build_vasp_runner_submit_package(
+        request.model_copy(update={"resource_envelope": over_budget})
+    )
+
+    assert package.preflight_passed is False
+    assert package.runner_submit_request is None
+    assert "authorization_cpu_budget_exceeded" in package.blockers
+
+
+def test_vasp_runner_submit_preflight_blocks_missing_authorized_stop_condition(
+    tmp_path,
+) -> None:
+    request = _runner_submit_preflight_request(
+        tmp_path,
+        final_input_approval_ref=DomainRef(
+            ref_id="final-input-approval.vasp.fixture",
+            ref_type="final_input_approval",
+        ),
+        potcar_policy_status=GateStatus.PASS,
+    )
+    incomplete_stop_conditions = request.resource_envelope.model_copy(
+        update={
+            "stop_conditions": [
+                "stop on scheduler failure",
+                "stop on artifact collection failure",
+            ]
+        }
+    )
+
+    package = build_vasp_runner_submit_package(
+        request.model_copy(update={"resource_envelope": incomplete_stop_conditions})
+    )
+
+    assert package.preflight_passed is False
+    assert package.runner_submit_request is None
+    assert "authorization_stop_conditions_incomplete" in package.blockers

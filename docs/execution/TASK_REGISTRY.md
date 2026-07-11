@@ -5817,6 +5817,55 @@ Completion record:
 
 - Completed in `INIT-0242` with deterministic in-memory rendering and no scientific default selection, POTCAR-content access, file materialization, execution approval, real compute, claim release, or capability promotion.
 
+### TASK-0146 SYS-T0040 VASP preflight and runner submit package
+
+- `AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/03_CODEX_EXECUTION_PROTOCOL.md`
+- `docs/02_ARCHITECTURE_INVARIANTS.md`
+- `docs/04_PACKAGE_BOUNDARIES.md`
+- `docs/06_ENGINE_PLUGIN_CONTRACT.md`
+- `docs/11_SCIENTIFIC_WORKFLOW_CONTRACT.md`
+- `docs/12_VALIDATION_AND_GATE_CONTRACT.md`
+- `docs/14_REAL_COMPUTE_AUTHORIZATION.md`
+- `docs/15_TEST_AND_EVIDENCE_CONTRACT.md`
+- `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+- `docs/execution/CAPABILITY_REGISTRY.md`
+- `packages/chem_compute_vasp/AGENTS.md`
+
+Task readiness note:
+
+- repo_task_id: `TASK-0146`
+- system_completion_task_id: `SYS-T0040`
+- task_execution_status: `completed_task`
+- dependency_gate: pass for consuming `SYS-T0039` rendered-input receipts, existing core `ExecutionPackage`, `RunnerSubmitRequest`, `MaterializedInputBundle`, and `ComputeAuthorization` contracts. Fail for POTCAR selection/content, materialization, runner invocation, remote mutation, real compute, stores, claim release, or promotion.
+- closure_gate: before = VASP exposes only a blocked execution preview. After = preflight can reject incomplete inputs and create a typed core runner-submit request only when external final-input approval, policy gate, authorization scope, resources, stop conditions, and expected artifacts are explicit.
+- mock_debt_gate: local DTO validation cannot prove file existence, licensed pseudopotential provenance, runner transport, scheduler submission, collected artifacts, VASP execution, or scientific acceptance.
+- mainline_eligibility: eligible because it consumes the completed renderer and closes the next explicit no-side-effect handoff to the shared runner port.
+- allowed_action_mode: `implementation_allowed` (completed)
+- capability_promotion_target: no promotion; preserve a no-dispatch execution-package ceiling.
+
+Completion standard:
+
+- Preflight rejects missing final-input approval, POTCAR policy gate, required files, resource budget, stop conditions, or authorization scope.
+- A complete no-side-effect request produces an `ExecutionPackage` and `RunnerSubmitRequest` that agree on task, runner profile, authorization, inputs, artifacts, and stop conditions.
+- No function invokes a runner, writes inputs, creates a directory, calls SSH/SLURM, or reports scientific success.
+
+Verification:
+
+- RED then GREEN: `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages/chem_compute_vasp/tests/test_domain_chain_preview.py -q`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m ruff check packages\chem_compute_vasp\src\chem_compute_vasp\preflight.py packages\chem_compute_vasp\src\chem_compute_vasp\execution_preview.py packages\chem_compute_vasp\src\chem_compute_vasp\__init__.py packages\chem_compute_vasp\tests\test_domain_chain_preview.py`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\verify_repo_contracts.py`
+- `git diff --check`
+
+Risk gate:
+
+- Stop and split if the task selects a method/profile, selects or accesses POTCAR content, materializes inputs, calls a runner, submits or cancels a job, modifies remote state, writes a store, adds a dependency, releases a claim, creates a scientific conclusion, or promotes capability.
+
+Completion record:
+
+- Completed in `INIT-0243` with a typed, no-dispatch VASP handoff to the existing shared runner port. The package rejects incomplete inputs, missing approval or POTCAR policy, scope mismatches, resource overages, and missing authorized stop conditions; it neither invokes the runner nor materializes files.
+
 ### TASK-0137 MCP real-run Gaussian preflight remote-environment gate
 
 - `AGENTS.md`

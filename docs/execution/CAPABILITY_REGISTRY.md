@@ -1728,3 +1728,11 @@ Promotion is stricter than task completion.
 - dependency_gate_result: pass for explicit caller-supplied shared structure, method profile, decision references, and VASP-domain parameter inputs; fail for method-profile selection, dependency adoption, POTCAR content access, filesystem materialization, runner dispatch, remote mutation, real compute, claim release, scientific acceptance, and capability promotion.
 - closure_gate_result: `capability.vasp.input_preview_compile` now also has deterministic in-memory render evidence for POSCAR, INCAR, KPOINTS, and safe pseudopotential manifest assembly. This replaces only the former placeholder-text gap; final input approval and materialization remain open.
 - downstream_usability: usable by the following VASP preflight package to inspect explicit rendered inputs and trace method/profile/policy refs. It is not final input readiness, licensed POTCAR selection, scheduler readiness, real VASP evidence, scientific acceptance, claim release, or capability promotion.
+
+### SYS-T0040 VASP runner-submit preflight snapshot
+
+- completed_at: `2026-07-11`
+- evidence_base: VASP design anchors, `SYS-T0039` rendered-input receipts, existing core `ExecutionPackage`/`RunnerSubmitRequest`/`MaterializedInputBundle`/`ComputeAuthorization` contracts, `TEST-0646`, and repository-contract validation.
+- dependency_gate_result: pass only for the explicit no-dispatch handoff to existing core contracts; fail for POTCAR selection/content access, materialization, runner invocation, SSH/SLURM, remote mutation, real compute, durable writes, claim release, scientific acceptance, and capability promotion.
+- closure_gate_result: `capability.vasp.runner_preflight` now rejects missing input roles, final approval, policy approval, authorization scope, resource budgets, and authorized stop conditions before emitting matching core execution and submit-request DTOs.
+- downstream_usability: the next VASP parser task may consume the typed package as contract evidence only. It is not proof of input-file existence, licensed POTCAR provenance, runner transport, scheduler submission, collected outputs, VASP execution, scientific acceptance, or capability promotion.

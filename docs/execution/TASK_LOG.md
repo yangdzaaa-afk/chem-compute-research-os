@@ -2549,3 +2549,12 @@
 - Validation: RED failed because the renderer API was absent. GREEN focused VASP selector passed 18 tests; touched Ruff, structured queue validation, repository contracts, and diff check passed. No network, subprocess, filesystem materialization, remote operation, real compute, scientific default, dependency addition, claim release, or capability promotion occurred.
 - Queue outcome: `SYS-T0039` is completed in `INIT-0242`; `SYS-T0040` is released and remains limited to preflight/submit packaging.
 - Process delta: slow point: unscoped state replacement can alter a package rather than its intended task; reusable improvement: queue updates now need task/package identifiers in every patch hunk; apply now: yes.
+
+## SYS-T0040 VASP preflight and runner submit package
+
+- Status: completed as a no-side-effect `L2_capability_slice`. The preflight consumes the completed renderer's receipt plus caller-supplied approval, authorization, resource, and output expectations, then builds existing shared runner DTOs only when every gate passes.
+- Implementation: `build_vasp_runner_submit_package` checks safe rendered input roles, materialized input roles, final-input approval, POTCAR policy, authorization expiry/plugin/profile/command scope, node/CPU/walltime budgets, and stop conditions. A blocked package contains no `RunnerSubmitRequest`; a passing one still explicitly denies runner dispatch and remote mutation.
+- Reuse decision: reused current Chem Compute core runner contracts and VASP preview/preflight boundaries. Current-source MCP behavior was inspected only to prevent duplicate runner logic. No external or legacy dependency was adopted.
+- Validation: RED import coverage preceded implementation. GREEN focused VASP selector passed 10 tests, including missing files, authorization command scope, resource budget, and stop-condition blockers; touched Ruff, queue structure, repository contracts, and diff check passed. No file materialization, local process, SSH/SLURM, remote action, real compute, scientific conclusion, or capability promotion occurred.
+- Queue outcome: `SYS-T0040` is completed in `INIT-0243`; `SYS-T0041` is released for parser and post-processing work.
+- Process delta: slow point: several VASP preflight boundaries independently require the same core request identities; repeated work: only this package currently constructs the no-dispatch handoff; reusable automation: none justified yet; proposed rule/script change: no; apply now: no.
