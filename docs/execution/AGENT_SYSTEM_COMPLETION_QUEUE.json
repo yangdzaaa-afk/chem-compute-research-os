@@ -1,29 +1,28 @@
 {
-  "generated_at": "2026-07-10T01:47:46+00:00",
+  "generated_at": "2026-07-11T07:48:11+00:00",
   "plan_kind": "human_curated_production_completion_queue",
   "claim_unit": "SYS-T####",
   "package_count": 20,
   "task_count": 86,
   "available_task_ids": [
-    "SYS-T0037"
+    "SYS-T0038",
+    "SYS-T0043",
+    "SYS-T0048",
+    "SYS-T0053"
   ],
   "blocked_task_ids": [
-    "SYS-T0038",
     "SYS-T0039",
     "SYS-T0040",
     "SYS-T0041",
     "SYS-T0042",
-    "SYS-T0043",
     "SYS-T0044",
     "SYS-T0045",
     "SYS-T0046",
     "SYS-T0047",
-    "SYS-T0048",
     "SYS-T0049",
     "SYS-T0050",
     "SYS-T0051",
     "SYS-T0052",
-    "SYS-T0053",
     "SYS-T0054",
     "SYS-T0055",
     "SYS-T0056",
@@ -297,7 +296,7 @@
     {
       "package_id": "SYS-P011",
       "title": "Gaussian production chain",
-      "status": "blocked",
+      "status": "available",
       "depends_on": [
         "SYS-P008",
         "SYS-P009"
@@ -325,7 +324,7 @@
     {
       "package_id": "SYS-P012",
       "title": "MD production chain",
-      "status": "blocked",
+      "status": "available",
       "depends_on": [
         "SYS-P008",
         "SYS-P009"
@@ -353,7 +352,7 @@
     {
       "package_id": "SYS-P013",
       "title": "ML production chain",
-      "status": "blocked",
+      "status": "available",
       "depends_on": [
         "SYS-P006",
         "SYS-P007",
@@ -1884,7 +1883,7 @@
       "package_id": "SYS-P009",
       "package_title": "Production runner and remote execution ports",
       "sequence_in_package": 5,
-      "status": "available",
+      "status": "completed",
       "depends_on_tasks": [
         "SYS-T0036"
       ],
@@ -1908,10 +1907,10 @@
       ],
       "hard_gate": "real_compute_or_remote_mutation",
       "claim": {
-        "claimed_by": "",
-        "claimed_at": "",
-        "completed_at": "",
-        "commit": ""
+        "claimed_by": "codex",
+        "claimed_at": "2026-07-11T15:14:29+08:00",
+        "completed_at": "2026-07-11T15:40:45+08:00",
+        "commit": "INIT-0239"
       }
     },
     {
@@ -1919,7 +1918,7 @@
       "package_id": "SYS-P010",
       "package_title": "VASP production chain",
       "sequence_in_package": 1,
-      "status": "blocked",
+      "status": "available",
       "depends_on_tasks": [
         "SYS-T0032",
         "SYS-T0037"
@@ -2121,7 +2120,7 @@
       "package_id": "SYS-P011",
       "package_title": "Gaussian production chain",
       "sequence_in_package": 1,
-      "status": "blocked",
+      "status": "available",
       "depends_on_tasks": [
         "SYS-T0032",
         "SYS-T0037"
@@ -2324,7 +2323,7 @@
       "package_id": "SYS-P012",
       "package_title": "MD production chain",
       "sequence_in_package": 1,
-      "status": "blocked",
+      "status": "available",
       "depends_on_tasks": [
         "SYS-T0032",
         "SYS-T0037"
@@ -2526,7 +2525,7 @@
       "package_id": "SYS-P013",
       "package_title": "ML production chain",
       "sequence_in_package": 1,
-      "status": "blocked",
+      "status": "available",
       "depends_on_tasks": [
         "SYS-T0024",
         "SYS-T0028",

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import argparse
 import json
 from datetime import UTC, datetime
 from pathlib import Path
@@ -1129,15 +1130,44 @@ def render_markdown(queue: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
-def main() -> int:
-    queue = build_queue()
+def write_queue(queue: dict[str, Any]) -> None:
     with OUT_JSON.open("w", encoding="utf-8", newline="\n") as fh:
         fh.write(json.dumps(queue, ensure_ascii=False, indent=2) + "\n")
     with OUT_MD.open("w", encoding="utf-8", newline="\n") as fh:
         fh.write(render_markdown(queue).rstrip() + "\n")
-    print(f"wrote {OUT_JSON}")
-    print(f"wrote {OUT_MD}")
-    print(f"tasks: {queue['task_count']}")
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        description=(
+            "Inspect the checked-in system-completion queue. The JSON and Markdown "
+            "queue files are human-maintained execution sources; static bootstrap data "
+            "may overwrite them only with explicit operator intent."
+        )
+    )
+    parser.add_argument(
+        "--write-static-bootstrap",
+        action="store_true",
+        help="replace the queue from this legacy static bootstrap template",
+    )
+    parser.add_argument(
+        "--force",
+        action="store_true",
+        help="required with --write-static-bootstrap because it replaces claim state",
+    )
+    args = parser.parse_args(argv)
+
+    if args.write_static_bootstrap:
+        if not args.force:
+            parser.error("--write-static-bootstrap requires --force")
+        queue = build_queue()
+        write_queue(queue)
+        print(f"wrote {OUT_JSON}")
+        print(f"wrote {OUT_MD}")
+        print(f"tasks: {queue['task_count']}")
+        return 0
+
+    parser.print_help()
     return 0
 
 
