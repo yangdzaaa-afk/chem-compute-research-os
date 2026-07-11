@@ -11,12 +11,15 @@ from chem_compute_vasp.input_compile import (
     VaspInputMaterializationReadiness,
     VaspInputPreviewReceipt,
     VaspInputPreviewRequest,
+    VaspInputRenderingReceipt,
+    VaspInputRenderingRequest,
     VaspInputTextPreview,
     build_vasp_final_input_materialization_preflight,
     build_vasp_preview_materialized_input_bundle,
     compile_vasp_input_preview,
     evaluate_vasp_input_materialization_readiness,
     preview_vasp_input_materialization_authorization,
+    render_vasp_input_bundle,
 )
 from chem_compute_vasp.parse import VaspParsedOutputPackage, parse_vasp_oszicar_fixture
 from chem_compute_vasp.plugin import VASP_DRY_RUN_METHOD_PROFILE, VaspEngine, create_vasp_engine
@@ -55,6 +58,8 @@ __all__ = [
     "VaspInputMaterializationReadiness",
     "VaspInputPreviewReceipt",
     "VaspInputPreviewRequest",
+    "VaspInputRenderingReceipt",
+    "VaspInputRenderingRequest",
     "VaspInputTextPreview",
     "VaspLocalPreflightPackage",
     "VaspParsedOutputPackage",
@@ -80,5 +85,6 @@ __all__ = [
     "evaluate_vasp_local_preflight",
     "parse_vasp_oszicar_fixture",
     "preview_vasp_input_materialization_authorization",
+    "render_vasp_input_bundle",
 ]
 __version__ = "0.1.0"

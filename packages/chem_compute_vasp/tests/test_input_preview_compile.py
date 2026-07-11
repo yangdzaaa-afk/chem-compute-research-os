@@ -4,7 +4,15 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from chem_compute_core.contracts import ComputeAuthorization, MaterializedInputBundle
+from chem_compute_core.contracts import (
+    CanonicalStructure,
+    ComputeAuthorization,
+    CoordinateSet,
+    DomainRef,
+    EngineFamily,
+    MaterializedInputBundle,
+    MethodProfile,
+)
 from pydantic import ValidationError
 
 import chem_compute_vasp as vasp
@@ -15,10 +23,12 @@ from chem_compute_vasp import (
     VaspInputMaterializationReadiness,
     VaspInputPreviewReceipt,
     VaspInputPreviewRequest,
+    VaspInputRenderingRequest,
     build_vasp_preview_materialized_input_bundle,
     compile_vasp_input_preview,
     evaluate_vasp_input_materialization_readiness,
     preview_vasp_input_materialization_authorization,
+    render_vasp_input_bundle,
 )
 
 FIXTURE_PATH = (
@@ -76,6 +86,66 @@ def _materialization_authorization(
         + (timedelta(hours=-1) if expired else timedelta(hours=1)),
         allowed_commands=allowed_commands or ["vasp.input.materialize"],
         stop_conditions=["stop before filesystem materialization"],
+    )
+
+
+def _input_rendering_request() -> VaspInputRenderingRequest:
+    structure = CanonicalStructure(
+        canonical_object_id="structure.pt-co.fixture",
+        source_artifact_ref=DomainRef(ref_id="artifact.structure.fixture", ref_type="artifact"),
+        representation_kind="periodic_structure",
+        element_symbols=["Pt", "C", "O"],
+        coordinate_ref=DomainRef(ref_id="coordinates.pt-co.fixture", ref_type="coordinate_set"),
+        coordinate_units="fractional",
+        cell_ref=DomainRef(ref_id="cell.pt-co.fixture", ref_type="cell"),
+        charge=0,
+        spin_multiplicity=1,
+        provenance_refs=[DomainRef(ref_id="provenance.structure.fixture", ref_type="provenance_event")],
+        periodic_boundary_flags=(True, True, True),
+    )
+    coordinates = CoordinateSet(
+        coordinate_set_id="coordinates.pt-co.fixture",
+        coordinate_system="direct",
+        unit="fractional",
+        atom_labels=["Pt", "C", "O"],
+        coordinates=[(0.0, 0.0, 0.0), (0.5, 0.5, 0.4), (0.5, 0.5, 0.6)],
+        source_ref=structure.ref(),
+    )
+    method_profile = MethodProfile(
+        profile_id="vasp.fixture.explicit.v1",
+        version="1.0.0",
+        engine_family=EngineFamily.VASP,
+        software_versions=["fixture-vendor-version"],
+        parameters={"scientific_choices": "provided_by_caller"},
+        convergence={"criteria": "provided_by_caller"},
+        validator_gate_ids=["vasp.fixture.method-applicability"],
+        citation_refs=["fixture:caller-provided-method-profile"],
+        known_limitations=["fixture renderer only"],
+    )
+    return VaspInputRenderingRequest(
+        render_id="vasp-render.fixture",
+        research_decision_package_ref="research-decision.fixture",
+        method_decision_ref="method-decision.fixture",
+        modeling_decision_ref="modeling-decision.fixture",
+        parameter_decision_set_refs=["parameter-decision-set.fixture"],
+        canonical_structure=structure,
+        coordinate_set=coordinates,
+        lattice_vectors_angstrom=[(2.8, 0.0, 0.0), (0.0, 2.8, 0.0), (0.0, 0.0, 18.0)],
+        coordinate_mode="direct",
+        selective_dynamics_flags=[(True, True, True), (True, True, True), (False, False, True)],
+        method_profile=method_profile,
+        incar_tags={"ENCUT": 400, "EDIFF": 0.00001, "ISMEAR": 0},
+        kpoints={"mode": "gamma", "mesh": (3, 3, 1), "shift": (0.0, 0.0, 0.0)},
+        potcar_policy={
+            "policy_ref": "potcar-policy.fixture",
+            "element_order": ["Pt", "C", "O"],
+            "potential_refs": ["potcar.pt.fixture", "potcar.c.fixture", "potcar.o.fixture"],
+            "content_hashes": [
+                "sha256:pt-fixture",
+                "sha256:c-fixture",
+                "sha256:o-fixture",
+            ],
+        },
     )
 
 
@@ -457,3 +527,56 @@ def test_input_preview_request_rejects_remote_execution_boundary_change() -> Non
 
     with pytest.raises(ForbiddenSideEffectError, match="remote execution"):
         VaspInputPreviewRequest.model_validate(payload)
+
+
+def test_render_vasp_input_bundle_is_deterministic_and_profile_traceable() -> None:
+    request = _input_rendering_request()
+
+    first = render_vasp_input_bundle(request)
+    second = render_vasp_input_bundle(request)
+    rendered = {item.relative_path: item for item in first.rendered_files}
+
+    assert first.model_dump(mode="json") == second.model_dump(mode="json")
+    assert first.render_id == "vasp-render.fixture"
+    assert first.method_profile_ref == "vasp.fixture.explicit.v1@1.0.0"
+    assert first.parameter_decision_set_refs == ["parameter-decision-set.fixture"]
+    assert set(rendered) == {"POSCAR", "INCAR", "KPOINTS", "POTCAR.manifest.json"}
+    assert rendered["POSCAR"].content.splitlines() == [
+        "Chem Compute VASP input: vasp-render.fixture",
+        "1.0",
+        "2.8 0 0",
+        "0 2.8 0",
+        "0 0 18",
+        "Pt C O",
+        "1 1 1",
+        "Selective dynamics",
+        "Direct",
+        "0 0 0 T T T",
+        "0.5 0.5 0.4 T T T",
+        "0.5 0.5 0.6 F F T",
+    ]
+    assert rendered["INCAR"].content.splitlines() == [
+        "EDIFF = 1e-05",
+        "ENCUT = 400",
+        "ISMEAR = 0",
+    ]
+    assert rendered["KPOINTS"].content.splitlines() == [
+        "Chem Compute VASP KPOINTS: vasp-render.fixture",
+        "0",
+        "Gamma",
+        "3 3 1",
+        "0 0 0",
+    ]
+    assert "potcar.pt.fixture" in rendered["POTCAR.manifest.json"].content
+    assert "POTCAR" not in rendered["POTCAR.manifest.json"].content
+    assert first.filesystem_materialized is False
+    assert first.final_input_approved is False
+    assert first.execution_permitted is False
+
+
+def test_vasp_input_rendering_rejects_missing_potcar_policy() -> None:
+    payload = _input_rendering_request().model_dump(mode="python")
+    del payload["potcar_policy"]
+
+    with pytest.raises(ValidationError, match="potcar_policy"):
+        VaspInputRenderingRequest.model_validate(payload)

@@ -3077,7 +3077,7 @@ Task readiness note:
 - closure_gate: before = VASP input preview compile is blocked by missing task-family intake; after = `chem_compute_vasp` can produce a bounded task-family decision with required input roles and a rejected remote execution flag, unblocking later preview compile planning only.
 - mock_debt_gate: fixture-only/local-preview debt remains; the classifier cannot retire VASP input compilation, final input approval, POTCAR selection, runner, remote, parser, artifact-store, evidence-ledger, or claim debt.
 - mainline_eligibility: eligible because it supplies the missing upstream gate for `capability.vasp.input_preview_compile` and shortens the ResearchDecisionPackage -> TaskGraph -> VASP preview path without adding another receipt-only field.
-- allowed_action_mode: `implementation_allowed`
+- allowed_action_mode: `implementation_allowed` (completed)
 - capability_promotion_target: no promotion beyond fixture-local evidence; do not mark final input readiness or scientific usability.
 
 Completion standard:
@@ -5765,6 +5765,57 @@ Verification:
 Risk gate:
 
 - Stop if the repair requires SSH, SLURM, remote mutation, real VASP/Gaussian execution, final input approval, persistent artifact/ref stores, evidence packet construction, claim release, or scientific success promotion.
+
+### TASK-0145 SYS-T0039 Implement VASP input renderer
+
+- `AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/03_CODEX_EXECUTION_PROTOCOL.md`
+- `docs/02_ARCHITECTURE_INVARIANTS.md`
+- `docs/04_PACKAGE_BOUNDARIES.md`
+- `docs/06_ENGINE_PLUGIN_CONTRACT.md`
+- `docs/11_SCIENTIFIC_WORKFLOW_CONTRACT.md`
+- `docs/12_VALIDATION_AND_GATE_CONTRACT.md`
+- `docs/15_TEST_AND_EVIDENCE_CONTRACT.md`
+- `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+- `docs/execution/CAPABILITY_REGISTRY.md`
+- `docs/execution/PRODUCTION_GAP_LEDGER.md`
+- `packages/chem_compute_vasp/AGENTS.md`
+
+Task readiness note:
+
+- repo_task_id: `TASK-0145`
+- system_completion_task_id: `SYS-T0039`
+- task_execution_status: `completed_task`
+- dependency_gate: pass only for consuming existing shared `CanonicalStructure`, `CoordinateSet`, `MethodProfile`, decision references, and VASP preview/audit contracts. The completed `SYS-T0038` audit proves the preview is insufficient. It does not permit an engine-local artifact store, runner, authorization system, or direct `tools/mcp` import.
+- closure_gate: before = VASP can only produce no-write placeholder previews. After = a deterministic in-memory renderer produces POSCAR, INCAR, KPOINTS, and a licensed-content-free POTCAR manifest from explicitly supplied structure, method-profile, parameter, and pseudopotential-policy inputs. It does not materialize files or approve execution.
+- mock_debt_gate: fixture-only renderer tests cannot prove pseudopotential licensing, final input approval, filesystem materialization, VASP executable compatibility, scheduler readiness, real-compute evidence, scientific acceptance, or capability promotion.
+- mainline_eligibility: eligible because the renderer replaces the current placeholder input preview on the VASP production path while preserving the later preflight, authorization, and runner gates.
+- allowed_action_mode: `implementation_allowed`
+- capability_promotion_target: no promotion. Record only deterministic renderer and boundary-test evidence.
+
+Completion standard:
+
+- The renderer requires caller-supplied, versioned VASP method-profile and parameter-decision provenance; it supplies no scientific parameter defaults.
+- It deterministically renders POSCAR, INCAR, and KPOINTS in memory from explicit structure and VASP-domain inputs.
+- It requires a pseudopotential policy manifest, records only safe identifiers and hashes, and never reads, selects, or emits POTCAR content.
+- Missing method/profile/parameter provenance, invalid structure geometry, or missing pseudopotential policy is rejected before a render receipt is emitted.
+- The result remains no-write, non-authorizing, non-executing, and ineligible as a scientific result.
+
+Verification:
+
+- RED then GREEN: `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages/chem_compute_vasp/tests/test_input_preview_compile.py -q`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m ruff check packages\chem_compute_vasp\src\chem_compute_vasp\input_compile.py packages\chem_compute_vasp\src\chem_compute_vasp\__init__.py packages\chem_compute_vasp\tests\test_input_preview_compile.py`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\verify_repo_contracts.py`
+- `git diff --check`
+
+Risk gate:
+
+- Stop and split the task if it selects a scientific method, changes a method profile, adds or adopts a dependency, reads or writes licensed POTCAR content, materializes files, creates a run directory, dispatches a runner, accesses SSH/SLURM, writes durable stores, releases claims, creates scientific conclusions, or promotes a capability.
+
+Completion record:
+
+- Completed in `INIT-0242` with deterministic in-memory rendering and no scientific default selection, POTCAR-content access, file materialization, execution approval, real compute, claim release, or capability promotion.
 
 ### TASK-0137 MCP real-run Gaussian preflight remote-environment gate
 

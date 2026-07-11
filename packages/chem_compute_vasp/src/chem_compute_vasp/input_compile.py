@@ -1,14 +1,23 @@
 from __future__ import annotations
 
+import hashlib
+import json
+import math
+from collections.abc import Mapping
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Literal
 
 from chem_compute_core.contracts import (
+    CanonicalStructure,
     ComputeAuthorization,
+    CoordinateSet,
+    EngineFamily,
     GateResult,
     GateStatus,
     MaterializedInputBundle,
     MaterializedInputFile,
+    MethodProfile,
     Severity,
 )
 from pydantic import BaseModel, Field, model_validator
@@ -66,6 +75,204 @@ _PREFLIGHT_NEXT_ACTIONS = [
     "resolve_potcar_policy_and_license_boundary",
     "materialize_inputs_only_inside_authorized_workdir_after_final_input_approval",
 ]
+
+
+class VaspKpointsSpec(BaseModel):
+    mode: Literal["gamma", "monkhorst"]
+    mesh: tuple[int, int, int]
+    shift: tuple[float, float, float]
+
+    @model_validator(mode="after")
+    def validate_kpoints(self) -> VaspKpointsSpec:
+        if any(value < 1 for value in self.mesh):
+            raise ValueError("kpoints.mesh values must be positive")
+        if any(not math.isfinite(value) for value in self.shift):
+            raise ValueError("kpoints.shift values must be finite")
+        return self
+
+
+class VaspPotcarPolicyManifest(BaseModel):
+    policy_ref: str
+    element_order: list[str] = Field(min_length=1)
+    potential_refs: list[str] = Field(min_length=1)
+    content_hashes: list[str] = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def validate_manifest(self) -> VaspPotcarPolicyManifest:
+        _require_non_empty(self.policy_ref, "potcar_policy.policy_ref")
+        if not (
+            len(self.element_order) == len(self.potential_refs) == len(self.content_hashes)
+        ):
+            raise ValueError(
+                "potcar_policy element_order, potential_refs, and content_hashes must align"
+            )
+        for field_name, values in (
+            ("element_order", self.element_order),
+            ("potential_refs", self.potential_refs),
+            ("content_hashes", self.content_hashes),
+        ):
+            _require_non_empty_list(values, f"potcar_policy.{field_name}")
+        if any(not value.startswith("sha256:") for value in self.content_hashes):
+            raise ValueError("potcar_policy.content_hashes must use sha256 references")
+        return self
+
+
+class VaspRenderedInputFile(BaseModel):
+    relative_path: str
+    role: str
+    content: str
+    content_sha256: str
+
+    @model_validator(mode="after")
+    def validate_rendered_file(self) -> VaspRenderedInputFile:
+        _require_non_empty(self.relative_path, "relative_path")
+        _require_non_empty(self.role, "role")
+        _require_non_empty(self.content, "content")
+        if self.relative_path == "POTCAR":
+            raise QualificationBoundaryError(
+                "POTCAR content is never rendered; use POTCAR.manifest.json"
+            )
+        if self.content_sha256 != _content_sha256(self.content):
+            raise ValueError("rendered input content hash does not match content")
+        return self
+
+
+class VaspInputRenderingRequest(BaseModel):
+    render_id: str
+    research_decision_package_ref: str
+    method_decision_ref: str
+    modeling_decision_ref: str
+    parameter_decision_set_refs: list[str] = Field(min_length=1)
+    canonical_structure: CanonicalStructure
+    coordinate_set: CoordinateSet
+    lattice_vectors_angstrom: list[tuple[float, float, float]] = Field(min_length=3, max_length=3)
+    coordinate_mode: Literal["direct", "cartesian"]
+    selective_dynamics_flags: list[tuple[bool, bool, bool]] = Field(min_length=1)
+    method_profile: MethodProfile
+    incar_tags: dict[str, str | int | float | bool] = Field(min_length=1)
+    kpoints: VaspKpointsSpec
+    potcar_policy: VaspPotcarPolicyManifest
+
+    @model_validator(mode="after")
+    def validate_render_request(self) -> VaspInputRenderingRequest:
+        for field_name in (
+            "render_id",
+            "research_decision_package_ref",
+            "method_decision_ref",
+            "modeling_decision_ref",
+        ):
+            _require_non_empty(getattr(self, field_name), field_name)
+        _require_non_empty_list(self.parameter_decision_set_refs, "parameter_decision_set_refs")
+        if self.method_profile.engine_family != EngineFamily.VASP:
+            raise ValueError("VASP input rendering requires a VASP method profile")
+        if self.canonical_structure.coordinate_ref.ref_id != self.coordinate_set.coordinate_set_id:
+            raise ValueError("canonical_structure.coordinate_ref must match coordinate_set")
+        if self.canonical_structure.element_symbols != self.coordinate_set.atom_labels:
+            raise ValueError("canonical_structure.element_symbols must match coordinate_set labels")
+        if self.canonical_structure.periodic_boundary_flags != (True, True, True):
+            raise ValueError("VASP input rendering requires fully periodic boundary flags")
+        if self.coordinate_mode != self.coordinate_set.coordinate_system.lower():
+            raise ValueError("coordinate_mode must match coordinate_set.coordinate_system")
+        expected_unit = "fractional" if self.coordinate_mode == "direct" else "angstrom"
+        if self.coordinate_set.unit.lower() != expected_unit:
+            raise ValueError(
+                f"{self.coordinate_mode} coordinates require coordinate_set.unit={expected_unit}"
+            )
+        if len(self.selective_dynamics_flags) != self.coordinate_set.atom_count:
+            raise ValueError("selective_dynamics_flags must match coordinate count")
+        _validate_lattice_vectors(self.lattice_vectors_angstrom)
+        element_order = _ordered_element_labels(self.coordinate_set.atom_labels)
+        if self.potcar_policy.element_order != element_order:
+            raise ValueError("potcar_policy.element_order must match grouped structure elements")
+        _validate_incar_tags(self.incar_tags)
+        return self
+
+
+class VaspInputRenderingReceipt(BaseModel):
+    render_id: str
+    research_decision_package_ref: str
+    method_decision_ref: str
+    modeling_decision_ref: str
+    parameter_decision_set_refs: list[str]
+    method_profile_ref: str
+    potcar_policy_ref: str
+    rendered_files: list[VaspRenderedInputFile]
+    filesystem_materialized: bool = False
+    final_input_approved: bool = False
+    execution_permitted: bool = False
+    potcar_content_rendered: bool = False
+    qualification_ceiling: str = "engineering_validation"
+    limitations: list[str] = Field(
+        default_factory=lambda: [
+            "In-memory rendering only; filesystem materialization requires later authorization.",
+            "POTCAR content is not selected, read, written, or exposed by this renderer.",
+            "Rendered inputs do not approve execution or establish a scientific result.",
+        ]
+    )
+
+    @model_validator(mode="after")
+    def validate_render_receipt(self) -> VaspInputRenderingReceipt:
+        _require_non_empty(self.render_id, "render_id")
+        _require_non_empty(self.method_profile_ref, "method_profile_ref")
+        _require_non_empty(self.potcar_policy_ref, "potcar_policy_ref")
+        _require_non_empty_list(self.parameter_decision_set_refs, "parameter_decision_set_refs")
+        if {item.relative_path for item in self.rendered_files} != {
+            "POSCAR",
+            "INCAR",
+            "KPOINTS",
+            "POTCAR.manifest.json",
+        }:
+            raise ValueError("rendered VASP inputs must include POSCAR, INCAR, KPOINTS, and POTCAR manifest")
+        if self.filesystem_materialized or self.final_input_approved or self.execution_permitted:
+            raise QualificationBoundaryError(
+                "in-memory VASP rendering cannot materialize, approve, or execute inputs"
+            )
+        if self.potcar_content_rendered:
+            raise QualificationBoundaryError("VASP input rendering cannot render POTCAR content")
+        if self.qualification_ceiling != "engineering_validation":
+            raise QualificationBoundaryError(
+                "VASP input rendering must remain engineering validation evidence"
+            )
+        return self
+
+
+def render_vasp_input_bundle(
+    request: VaspInputRenderingRequest,
+) -> VaspInputRenderingReceipt:
+    element_order = _ordered_element_labels(request.coordinate_set.atom_labels)
+    element_counts = [request.coordinate_set.atom_labels.count(element) for element in element_order]
+    rendered_files = [
+        _rendered_input_file(
+            relative_path="POSCAR",
+            role="structure_input",
+            content=_render_poscar(request, element_order, element_counts),
+        ),
+        _rendered_input_file(
+            relative_path="INCAR",
+            role="parameter_input",
+            content=_render_incar(request.incar_tags),
+        ),
+        _rendered_input_file(
+            relative_path="KPOINTS",
+            role="kpoint_input",
+            content=_render_kpoints(request),
+        ),
+        _rendered_input_file(
+            relative_path="POTCAR.manifest.json",
+            role="pseudopotential_manifest",
+            content=_render_potcar_manifest(request.potcar_policy),
+        ),
+    ]
+    return VaspInputRenderingReceipt(
+        render_id=request.render_id,
+        research_decision_package_ref=request.research_decision_package_ref,
+        method_decision_ref=request.method_decision_ref,
+        modeling_decision_ref=request.modeling_decision_ref,
+        parameter_decision_set_refs=list(request.parameter_decision_set_refs),
+        method_profile_ref=f"{request.method_profile.profile_id}@{request.method_profile.version}",
+        potcar_policy_ref=request.potcar_policy.policy_ref,
+        rendered_files=rendered_files,
+    )
 
 
 class VaspInputPreviewRequest(BaseModel):
@@ -1025,3 +1232,132 @@ def _require_non_empty(value: str | None, field_name: str) -> None:
 def _require_non_empty_list(values: list[str], field_name: str) -> None:
     if not values or any(not value.strip() for value in values):
         raise ValueError(f"{field_name} must contain at least one non-empty ref")
+
+
+def _validate_lattice_vectors(vectors: list[tuple[float, float, float]]) -> None:
+    if len(vectors) != 3 or any(len(vector) != 3 for vector in vectors):
+        raise ValueError("lattice_vectors_angstrom must contain exactly three 3D vectors")
+    if any(not math.isfinite(component) for vector in vectors for component in vector):
+        raise ValueError("lattice_vectors_angstrom values must be finite")
+    a, b, c = vectors
+    volume = (
+        a[0] * (b[1] * c[2] - b[2] * c[1])
+        - a[1] * (b[0] * c[2] - b[2] * c[0])
+        + a[2] * (b[0] * c[1] - b[1] * c[0])
+    )
+    if math.isclose(volume, 0.0, abs_tol=1e-12):
+        raise ValueError("lattice_vectors_angstrom must span a non-zero cell volume")
+
+
+def _validate_incar_tags(tags: Mapping[str, str | int | float | bool]) -> None:
+    if not tags:
+        raise ValueError("incar_tags must be non-empty")
+    for name, value in tags.items():
+        if not name or name != name.upper() or not name.replace("_", "").isalnum():
+            raise ValueError("incar_tags keys must be uppercase VASP tag names")
+        if isinstance(value, float) and not math.isfinite(value):
+            raise ValueError(f"incar_tags.{name} must be finite")
+
+
+def _ordered_element_labels(atom_labels: list[str]) -> list[str]:
+    element_order: list[str] = []
+    closed_elements: set[str] = set()
+    current_element: str | None = None
+    for label in atom_labels:
+        if label != current_element:
+            if label in closed_elements:
+                raise ValueError(
+                    "POSCAR rendering requires coordinate labels grouped by element order"
+                )
+            if current_element is not None:
+                closed_elements.add(current_element)
+            element_order.append(label)
+            current_element = label
+    return element_order
+
+
+def _render_poscar(
+    request: VaspInputRenderingRequest,
+    element_order: list[str],
+    element_counts: list[int],
+) -> str:
+    coordinate_mode = "Direct" if request.coordinate_mode == "direct" else "Cartesian"
+    lines = [
+        f"Chem Compute VASP input: {request.render_id}",
+        "1.0",
+        *[" ".join(_format_number(value) for value in vector) for vector in request.lattice_vectors_angstrom],
+        " ".join(element_order),
+        " ".join(str(count) for count in element_counts),
+        "Selective dynamics",
+        coordinate_mode,
+    ]
+    for coordinate, flags in zip(
+        request.coordinate_set.coordinates, request.selective_dynamics_flags, strict=True
+    ):
+        flag_text = " ".join("T" if enabled else "F" for enabled in flags)
+        coordinate_text = " ".join(_format_number(value) for value in coordinate)
+        lines.append(f"{coordinate_text} {flag_text}")
+    return "\n".join(lines)
+
+
+def _render_incar(tags: Mapping[str, str | int | float | bool]) -> str:
+    return "\n".join(
+        f"{name} = {_format_incar_value(tags[name])}" for name in sorted(tags)
+    )
+
+
+def _render_kpoints(request: VaspInputRenderingRequest) -> str:
+    mode = "Gamma" if request.kpoints.mode == "gamma" else "Monkhorst-Pack"
+    mesh = " ".join(str(value) for value in request.kpoints.mesh)
+    shift = " ".join(_format_number(value) for value in request.kpoints.shift)
+    return "\n".join(
+        [
+            f"Chem Compute VASP KPOINTS: {request.render_id}",
+            "0",
+            mode,
+            mesh,
+            shift,
+        ]
+    )
+
+
+def _render_potcar_manifest(policy: VaspPotcarPolicyManifest) -> str:
+    return json.dumps(
+        {
+            "content_rendering": "not_performed",
+            "content_hashes": policy.content_hashes,
+            "element_order": policy.element_order,
+            "policy_ref": policy.policy_ref,
+            "potential_refs": policy.potential_refs,
+        },
+        ensure_ascii=True,
+        sort_keys=True,
+        separators=(",", ":"),
+    )
+
+
+def _rendered_input_file(
+    *, relative_path: str, role: str, content: str
+) -> VaspRenderedInputFile:
+    return VaspRenderedInputFile(
+        relative_path=relative_path,
+        role=role,
+        content=content,
+        content_sha256=_content_sha256(content),
+    )
+
+
+def _format_incar_value(value: str | int | float | bool) -> str:
+    if isinstance(value, bool):
+        return ".TRUE." if value else ".FALSE."
+    if isinstance(value, float):
+        return _format_number(value)
+    return str(value)
+
+
+def _format_number(value: float | int) -> str:
+    return format(value, ".12g")
+
+
+def _content_sha256(content: str) -> str:
+    return hashlib.sha256(content.encode("utf-8")).hexdigest()
