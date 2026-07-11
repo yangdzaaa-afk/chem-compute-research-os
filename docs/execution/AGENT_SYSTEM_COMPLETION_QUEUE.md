@@ -6,7 +6,7 @@ This is the detailed claim queue for finishing the production system. It is huma
 - Claim unit: `SYS-T####`
 - Packages: `20`
 - Tasks: `86`
-- Available now: `SYS-T0052, SYS-T0054`
+- Available now: `SYS-T0054`
 
 ## Claim Rules
 
@@ -200,7 +200,7 @@ This is the detailed claim queue for finishing the production system. It is huma
 | SYS-T0049 Implement MD system preparation | completed | SYS-T0048 | chem_compute_md | Prepare topology, coordinates, force-field references, solvent/box, constraints, and validation receipts. | packages/chem_compute_md/src/chem_compute_md/system_prepare.py | System prep tests reject missing topology, incompatible force field, and unsafe defaults. | B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages/chem_compute_md/tests/test_domain_chain_preview.py -q | scientific_default_or_method_profile |
 | SYS-T0050 Implement MD protocol and backend package | completed | SYS-T0049 | chem_compute_md | Compile backend-specific protocol and runner package with resources, trajectory expectations, and stop conditions. | packages/chem_compute_md/src/chem_compute_md/backend_select.py<br>packages/chem_compute_md/src/chem_compute_md/protocol_compile.py | Protocol tests emit deterministic backend packages and reject unsupported combinations. | B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages/chem_compute_md/tests/test_backend_preview.py packages/chem_compute_md/tests/test_domain_chain_preview.py -q | none |
 | SYS-T0051 Implement trajectory ingest and analysis | completed | SYS-T0050 | chem_compute_md | Ingest trajectory fixtures, compute diffusion/summary metrics, and bind analysis output to evidence. | packages/chem_compute_md/src/chem_compute_md/trajectory_index.py<br>packages/chem_compute_md/src/chem_compute_md/analyze.py | Trajectory fixture tests validate metrics, units, and evidence binding. | B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages/chem_compute_md/tests -q | none |
-| SYS-T0052 Implement MD recovery policy | available | SYS-T0051 | chem_compute_md | Classify unstable simulations, missing trajectory, backend failure, and analysis failure into recovery or negative-result actions. | packages/chem_compute_md/src/chem_compute_md/recovery.py | Recovery tests cover retryable and non-retryable MD failures. | B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages/chem_compute_md/tests -q | none |
+| SYS-T0052 Implement MD recovery policy | completed | SYS-T0051 | chem_compute_md | Classify unstable simulations, missing trajectory, backend failure, and analysis failure into recovery or negative-result actions. | packages/chem_compute_md/src/chem_compute_md/recovery.py | Recovery tests cover retryable and non-retryable MD failures. | B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages/chem_compute_md/tests -q | none |
 
 ### SYS-P013 - ML production chain
 

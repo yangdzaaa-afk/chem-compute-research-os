@@ -1800,3 +1800,11 @@ Promotion is stricter than task completion.
 - dependency_gate_result: pass for checked-in metrics fixture replay, metric unit binding, metric evidence refs, and engineering-only analysis; fail for production trajectory reads, MDAnalysis/MDTraj dependency adoption, MD engine execution, artifact collection, real-compute evidence, scientific acceptance, claim release, and capability promotion.
 - closure_gate_result: `capability.md.trajectory_fixture_ingest` now records unit bindings and metric-to-artifact evidence refs in parsed result data, evidence metadata, provenance metadata, and analysis summary. Unsupported unit systems block trajectory quality and analysis readiness.
 - downstream_usability: MD recovery policy and later acceptance packs may consume parser-replay blockers, unit/evidence metadata, and analysis readiness gates. This is not proof of real trajectory integrity, statistical sampling sufficiency, PBC handling, accepted diffusion coefficients, claim release, or capability promotion.
+
+### SYS-T0052 MD review-only recovery policy snapshot
+
+- completed_at: `2026-07-12`
+- evidence_base: MD design anchors, `SYS-T0051` parser-replay and analysis blocker evidence, existing core `FailureRecord`/`RecoveryPlan`/`GateResult` contracts, `TEST-0656`, and repository-contract validation.
+- dependency_gate_result: pass for local failure classification only; fail for restart/retry execution, artifact recollection, runner or scheduler calls, queue observation or mutation, remote access, real compute, durable writes, scientific acceptance, claim release, and capability promotion.
+- closure_gate_result: `capability.md.review_only_recovery_policy` now produces distinct blocked plans for unstable simulations, missing trajectory artifacts, backend failures, analysis failures, topology/parameter failures, and unknown failures. Retry and recollection branches require review plus authorization, while analysis failures route to rework or negative/inconclusive result handling.
+- downstream_usability: later operator-facing recovery workflows may inspect proposed actions and blockers, but this policy is not retry authorization, artifact recollection proof, MD success evidence, accepted diffusion science, claim release, or capability promotion.

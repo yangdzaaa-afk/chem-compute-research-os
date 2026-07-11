@@ -6266,6 +6266,57 @@ Completion record:
 
 - Completed in `INIT-0252` with fixture trajectory metrics unit/evidence binding. The analysis surface carries units and metric evidence refs and blocks unknown units, but it still cannot certify real trajectory quality, diffusion statistics, or scientific claims.
 
+### TASK-0155 SYS-T0052 MD recovery policy
+
+- `AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/03_CODEX_EXECUTION_PROTOCOL.md`
+- `docs/02_ARCHITECTURE_INVARIANTS.md`
+- `docs/04_PACKAGE_BOUNDARIES.md`
+- `docs/06_ENGINE_PLUGIN_CONTRACT.md`
+- `docs/11_SCIENTIFIC_WORKFLOW_CONTRACT.md`
+- `docs/12_VALIDATION_AND_GATE_CONTRACT.md`
+- `docs/15_TEST_AND_EVIDENCE_CONTRACT.md`
+- `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+- `docs/execution/CAPABILITY_REGISTRY.md`
+- `packages/chem_compute_md/AGENTS.md`
+
+Task readiness note:
+
+- repo_task_id: `TASK-0155`
+- system_completion_task_id: `SYS-T0052`
+- task_execution_status: `completed_task`
+- dependency_gate: pass for consuming `SYS-T0051` parser-replay analysis blockers and existing core `FailureRecord`/`RecoveryPlan`/`GateResult` contracts. Fail for actual restart/retry execution, artifact recollection, scheduler/runner calls, remote mutation, real compute, accepted scientific recovery, claim release, or capability promotion.
+- closure_gate: before = MD recovery used broad sampling/stability/topology/operator branches and did not distinguish missing trajectory artifact recollection, backend launch failures, or non-retryable analysis failures. After = recovery tests classify unstable simulations, missing trajectory artifacts, backend failures, analysis failures, topology/parameter failures, and unknown failures into distinct blocked recovery or negative-result actions.
+- mock_debt_gate: local failure classification cannot prove real queue state, backend log content, artifact recollection, restart success, or scientific validity.
+- mainline_eligibility: eligible because the task closes local recovery-policy classification without side effects.
+- allowed_action_mode: `implementation_allowed` (completed)
+- capability_promotion_target: no promotion; preserve review-only recovery ceilings.
+
+Completion standard:
+
+- Recovery tests cover retryable stability failures.
+- Recovery tests cover missing trajectory artifact recollection.
+- Recovery tests cover backend launch/runner failures.
+- Recovery tests cover non-retryable analysis failures and negative-result routing.
+- Recovery tests preserve topology/parameter blockers and unknown failure operator review.
+
+Verification:
+
+- RED then GREEN: `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages\chem_compute_md\tests -q`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m ruff check packages\chem_compute_md\src\chem_compute_md\recovery.py packages\chem_compute_md\tests\test_recovery_policy.py packages\chem_compute_md\tests\test_domain_chain_preview.py`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\check_structured_files.py docs\execution\AGENT_SYSTEM_COMPLETION_QUEUE.json`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\verify_repo_contracts.py`
+- `git diff --check`
+
+Risk gate:
+
+- Stop and split if the task performs restart/retry execution, recollects artifacts, queries/mutates runners or schedulers, accesses SSH/SLURM, writes stores, marks recovered science accepted, releases claims, or promotes capability.
+
+Completion record:
+
+- Completed in `INIT-0253` with a review-only MD recovery classifier. The policy proposes retry preparation, artifact recollection, analysis rework or negative-result handling, system-preparation blockers, and operator triage, but it does not perform any recovery side effect.
+
 ### TASK-0137 MCP real-run Gaussian preflight remote-environment gate
 
 - `AGENTS.md`
