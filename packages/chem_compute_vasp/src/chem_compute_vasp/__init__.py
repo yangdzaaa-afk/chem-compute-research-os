@@ -24,6 +24,11 @@ from chem_compute_vasp.preflight import (
     VaspLocalPreflightPackage,
     evaluate_vasp_local_preflight,
 )
+from chem_compute_vasp.production_audit import (
+    VaspProductionAudit,
+    VaspProductionAuditEntry,
+    audit_vasp_production_readiness,
+)
 from chem_compute_vasp.recovery import classify_vasp_failure
 from chem_compute_vasp.structure_ops import (
     VaspStructurePreview,
@@ -53,6 +58,8 @@ __all__ = [
     "VaspInputTextPreview",
     "VaspLocalPreflightPackage",
     "VaspParsedOutputPackage",
+    "VaspProductionAudit",
+    "VaspProductionAuditEntry",
     "VaspStructurePreview",
     "VaspStructurePreviewRequest",
     "VaspTaskFamily",
@@ -60,6 +67,7 @@ __all__ = [
     "VaspTaskFamilyIntakeRequest",
     "__version__",
     "analyze_vasp_parsed_result",
+    "audit_vasp_production_readiness",
     "build_vasp_execution_preview",
     "build_vasp_final_input_materialization_preflight",
     "build_vasp_preview_materialized_input_bundle",

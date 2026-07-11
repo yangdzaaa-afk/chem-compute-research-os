@@ -1,17 +1,16 @@
 {
-  "generated_at": "2026-07-11T07:48:11+00:00",
+  "generated_at": "2026-07-11T08:09:31+00:00",
   "plan_kind": "human_curated_production_completion_queue",
   "claim_unit": "SYS-T####",
   "package_count": 20,
   "task_count": 86,
   "available_task_ids": [
-    "SYS-T0038",
+    "SYS-T0039",
     "SYS-T0043",
     "SYS-T0048",
     "SYS-T0053"
   ],
   "blocked_task_ids": [
-    "SYS-T0039",
     "SYS-T0040",
     "SYS-T0041",
     "SYS-T0042",
@@ -1918,7 +1917,7 @@
       "package_id": "SYS-P010",
       "package_title": "VASP production chain",
       "sequence_in_package": 1,
-      "status": "available",
+      "status": "completed",
       "depends_on_tasks": [
         "SYS-T0032",
         "SYS-T0037"
@@ -1951,10 +1950,10 @@
       ],
       "hard_gate": "none",
       "claim": {
-        "claimed_by": "",
-        "claimed_at": "",
-        "completed_at": "",
-        "commit": ""
+        "claimed_by": "codex",
+        "claimed_at": "2026-07-11T15:55:00+08:00",
+        "completed_at": "2026-07-11T16:09:31+08:00",
+        "commit": "INIT-0240"
       }
     },
     {
@@ -1962,7 +1961,7 @@
       "package_id": "SYS-P010",
       "package_title": "VASP production chain",
       "sequence_in_package": 2,
-      "status": "blocked",
+      "status": "available",
       "depends_on_tasks": [
         "SYS-T0038"
       ],

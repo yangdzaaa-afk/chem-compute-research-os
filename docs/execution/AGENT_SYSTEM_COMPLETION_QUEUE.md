@@ -2,11 +2,11 @@
 
 This is the detailed claim queue for finishing the production system. It is human-curated by real capability delivery, not mechanically split from design headings.
 
-- Generated: `2026-07-11T07:48:11+00:00`
+- Generated: `2026-07-11T08:09:31+00:00`
 - Claim unit: `SYS-T####`
 - Packages: `20`
 - Tasks: `86`
-- Available now: `SYS-T0038, SYS-T0043, SYS-T0048, SYS-T0053`
+- Available now: `SYS-T0039, SYS-T0043, SYS-T0048, SYS-T0053`
 
 ## Claim Rules
 
@@ -168,8 +168,8 @@ This is the detailed claim queue for finishing the production system. It is huma
 
 | Task | Status | Depends On | Owner | Deliverable | Targets | Acceptance | Validation | Hard Gate |
 |---|---|---|---|---|---|---|---|---|
-| SYS-T0038 Audit VASP preview versus production | available | SYS-T0032<br>SYS-T0037 | chem_compute_vasp | Classify existing VASP task families, structure ops, input preview, parser, recovery, and analysis as preview or production-ready. | packages/chem_compute_vasp/src/chem_compute_vasp/<br>packages/chem_compute_vasp/tests/ | Audit links each VASP gap to a following SYS-T task. | B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages/chem_compute_vasp/tests -q | none |
-| SYS-T0039 Implement VASP input renderer | blocked | SYS-T0038 | chem_compute_vasp | Render POSCAR/INCAR/KPOINTS/POTCAR manifest from shared structure/reference objects and method profile. | packages/chem_compute_vasp/src/chem_compute_vasp/input_compile.py | Renderer tests cover deterministic files, missing POTCAR policy, and scientific profile traceability. | B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages/chem_compute_vasp/tests/test_input_preview_compile.py -q | scientific_default_or_method_profile |
+| SYS-T0038 Audit VASP preview versus production | completed | SYS-T0032<br>SYS-T0037 | chem_compute_vasp | Classify existing VASP task families, structure ops, input preview, parser, recovery, and analysis as preview or production-ready. | packages/chem_compute_vasp/src/chem_compute_vasp/<br>packages/chem_compute_vasp/tests/ | Audit links each VASP gap to a following SYS-T task. | B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages/chem_compute_vasp/tests -q | none |
+| SYS-T0039 Implement VASP input renderer | available | SYS-T0038 | chem_compute_vasp | Render POSCAR/INCAR/KPOINTS/POTCAR manifest from shared structure/reference objects and method profile. | packages/chem_compute_vasp/src/chem_compute_vasp/input_compile.py | Renderer tests cover deterministic files, missing POTCAR policy, and scientific profile traceability. | B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages/chem_compute_vasp/tests/test_input_preview_compile.py -q | scientific_default_or_method_profile |
 | SYS-T0040 Implement VASP preflight and submit package | blocked | SYS-T0039 | chem_compute_vasp | Create preflight checks and runner submit package with resource profile, expected artifacts, and stop conditions. | packages/chem_compute_vasp/src/chem_compute_vasp/preflight.py<br>packages/chem_compute_vasp/src/chem_compute_vasp/execution_preview.py | Preflight rejects incomplete inputs and emits runner-ready package. | B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages/chem_compute_vasp/tests/test_domain_chain_preview.py -q | none |
 | SYS-T0041 Implement VASP parser and post-processing | blocked | SYS-T0040 | chem_compute_vasp | Parse real OUTCAR/vasprun/CONTCAR-like fixtures, energies, forces, convergence, and adsorption-energy evidence. | packages/chem_compute_vasp/src/chem_compute_vasp/parse.py<br>packages/chem_compute_vasp/src/chem_compute_vasp/analyze.py | Parser tests use realistic output fixtures and bind parsed values to evidence packages. | B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages/chem_compute_vasp/tests -q | none |
 | SYS-T0042 Implement VASP recovery policy | blocked | SYS-T0041 | chem_compute_vasp | Classify VASP failures and produce safe recovery, restart, static-from-relax, or negative-result decisions. | packages/chem_compute_vasp/src/chem_compute_vasp/recovery.py | Recovery tests cover unconverged, stale static, missing artifact, and queue failure cases. | B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages/chem_compute_vasp/tests -q | none |
