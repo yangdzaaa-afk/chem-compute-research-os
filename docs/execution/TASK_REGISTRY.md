@@ -6013,6 +6013,56 @@ Completion record:
 
 - Completed in `INIT-0247` with a typed, no-dispatch Gaussian handoff to the existing shared runner port. The package rejects incomplete input/approval/artifact/authorization/resource/stop-condition data; it neither invokes the runner nor materializes files.
 
+### TASK-0150 SYS-T0046 Gaussian parser and thermochemistry
+
+- `AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/03_CODEX_EXECUTION_PROTOCOL.md`
+- `docs/02_ARCHITECTURE_INVARIANTS.md`
+- `docs/04_PACKAGE_BOUNDARIES.md`
+- `docs/06_ENGINE_PLUGIN_CONTRACT.md`
+- `docs/11_SCIENTIFIC_WORKFLOW_CONTRACT.md`
+- `docs/12_VALIDATION_AND_GATE_CONTRACT.md`
+- `docs/15_TEST_AND_EVIDENCE_CONTRACT.md`
+- `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+- `docs/execution/CAPABILITY_REGISTRY.md`
+- `packages/chem_compute_gaussian/AGENTS.md`
+
+Task readiness note:
+
+- repo_task_id: `TASK-0150`
+- system_completion_task_id: `SYS-T0046`
+- task_execution_status: `completed_task`
+- dependency_gate: pass for consuming `SYS-T0045` no-dispatch runner handoff and existing core `ParsedResult`, `EvidenceRecord`, `ProvenanceEvent`, and gate contracts. Fail for artifact collection, production-workdir reads, remote mutation, real compute, scientific claim release, or promotion.
+- closure_gate: before = parser extracted only coarse SCF/frequency/termination fields. After = realistic fixture logs produce route metadata, termination status, frequency and imaginary-mode data, thermochemistry corrections/sums, failure markers, and evidence metadata.
+- mock_debt_gate: local fixtures cannot prove collected artifact integrity, full Gaussian output compatibility, Gaussian execution, thermochemistry correctness, reference-state coherence, accepted mechanism conclusions, or capability promotion.
+- mainline_eligibility: eligible because the task fills the next Gaussian production-chain parser gap without invoking a runner, collecting files, or changing a scientific default.
+- allowed_action_mode: `implementation_allowed` (completed)
+- capability_promotion_target: no promotion; preserve parser-replay and engineering-validation ceilings.
+
+Completion standard:
+
+- Parser tests cover normal termination, route metadata, frequencies, thermochemistry corrections, imaginary-mode count, and error termination.
+- Parsed output binds thermochemistry and failure state into shared parsed-result, provenance, evidence, and gate records.
+- Thermochemistry analysis exposes parsed data but remains blocked from scientific claims until real-compute, reference-state, citation, and release gates pass.
+- No parser or analysis path collects files, invokes a runner, accesses SSH/SLURM, writes a store, or reports scientific success.
+
+Verification:
+
+- RED then GREEN: `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages/chem_compute_gaussian/tests/test_parse_thermochemistry.py -q`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages/chem_compute_gaussian/tests -q`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m ruff check packages\chem_compute_gaussian\src\chem_compute_gaussian\parse.py packages\chem_compute_gaussian\src\chem_compute_gaussian\thermochemistry.py packages\chem_compute_gaussian\tests\test_parse_thermochemistry.py`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\verify_repo_contracts.py`
+- `git diff --check`
+
+Risk gate:
+
+- Stop and split if the task adds a dependency, attempts a complete Gaussian I/O replacement, collects files, dispatches a runner, accesses SSH/SLURM, writes durable state, changes scientific defaults, accepts a scientific claim, or promotes capability.
+
+Completion record:
+
+- Completed in `INIT-0248` with standard-library fixture parsing plus existing toolkit parser reuse. Parsed thermochemistry and failure summaries remain engineering-validation evidence, with explicit no-real-compute and no-scientific-claim gates.
+
 ### TASK-0137 MCP real-run Gaussian preflight remote-environment gate
 
 - `AGENTS.md`

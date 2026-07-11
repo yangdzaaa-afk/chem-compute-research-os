@@ -1760,3 +1760,11 @@ Promotion is stricter than task completion.
 - dependency_gate_result: pass only for the explicit no-dispatch handoff to existing core contracts; fail for input materialization, runner invocation, SSH/SLURM, remote mutation, real compute, durable writes, scientific acceptance, claim release, and capability promotion.
 - closure_gate_result: `capability.gaussian.runner_preflight` now rejects missing input approval, missing `.gjf`, incomplete expected artifact roles, authorization scope mismatches, resource overages, and unauthorized stop conditions before emitting matching core execution and submit-request DTOs.
 - downstream_usability: the next Gaussian parser task may consume the typed package as contract evidence only. It is not proof of input-file existence, runner transport, scheduler submission, collected outputs, Gaussian execution, thermochemistry correctness, scientific acceptance, or capability promotion.
+
+### SYS-T0046 Gaussian output fixture parser snapshot
+
+- completed_at: `2026-07-12`
+- evidence_base: Gaussian design anchors, `SYS-T0045` runner handoff contract evidence, existing core parsed-result/evidence/provenance contracts, existing Gaussian toolkit parser behavior, `TEST-0651`, and repository-contract validation.
+- dependency_gate_result: pass only for in-memory fixture text and existing core evidence contracts; fail for artifact collection, production-workdir I/O, dependency adoption, remote mutation, real Gaussian execution, accepted thermochemistry or mechanism claims, claim release, and capability promotion.
+- closure_gate_result: `capability.gaussian.output_fixture_parse` now parses route metadata, termination status, SCF energy, frequency lists, imaginary-mode counts, thermochemistry corrections and sums, and failure markers into parsed-result and evidence metadata. Thermochemistry analysis exposes those fields but remains blocked from scientific use.
+- downstream_usability: recovery work may consume parser blockers, failure markers, termination status, and thermochemistry availability as fixture-local evidence. This is not proof of real artifact integrity, collected-output qualification, normal-termination sufficiency, accepted thermochemistry, claim release, or capability promotion.
