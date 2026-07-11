@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 from typing import Any
 
+import pytest
 from chem_compute_core.contracts import (
     ArtifactReceipt,
     ArtifactRole,
@@ -60,30 +61,44 @@ def _topology_review() -> TopologyReviewPacket:
         human_review_required=False,
         metadata={
             "force_field_ref": "forcefield.md.opls.fixture",
+            "compatible_force_field_refs": ["forcefield.md.opls.fixture"],
             "water_model": "none",
         },
     )
 
 
-def _system_preview() -> md.MdSystemPreparationPreview:
+def _system_preparation_request(**overrides: Any) -> md.MdSystemPreparationRequest:
     backend_preview = _backend_preview()
+    payload: dict[str, Any] = {
+        "request_id": "md-system.diffusion.fixture",
+        "research_decision_package_ref": backend_preview.research_decision_package_ref,
+        "task_graph_ref": backend_preview.task_graph_ref,
+        "task_node_ref": "node.md.system.fixture",
+        "task_family_decision": "diffusion",
+        "method_profile_ref": "method-profile.md.diffusion.fixture.v1",
+        "scientific_system": _scientific_system(),
+        "topology_review_packet": _topology_review(),
+        "force_field_ref": "forcefield.md.opls.fixture",
+        "topology_asset_refs": ["artifact.fixture.md.system.top"],
+        "coordinate_asset_refs": ["artifact.fixture.md.system.pdb"],
+        "system_asset_refs": [
+            "artifact.fixture.md.system.pdb",
+            "artifact.fixture.md.system.top",
+        ],
+        "solvent_model_ref": "solvent-model.md.none.fixture",
+        "box_spec_ref": "box-spec.md.periodic-solution.fixture",
+        "constraint_profile_ref": "constraint-profile.md.h-bonds.fixture",
+        "validation_receipt_refs": ["receipt.fixture.md.topology-review.pass"],
+        "analysis_target": "Li+",
+        "source_refs": ["DESIGN-DOC-0065", "PLAN-B010"],
+    }
+    payload.update(overrides)
+    return md.MdSystemPreparationRequest(**payload)
+
+
+def _system_preview() -> md.MdSystemPreparationPreview:
     return md.prepare_md_system_preview(
-        md.MdSystemPreparationRequest(
-            request_id="md-system.diffusion.fixture",
-            research_decision_package_ref=backend_preview.research_decision_package_ref,
-            task_graph_ref=backend_preview.task_graph_ref,
-            task_node_ref="node.md.system.fixture",
-            task_family_decision="diffusion",
-            scientific_system=_scientific_system(),
-            topology_review_packet=_topology_review(),
-            force_field_ref="forcefield.md.opls.fixture",
-            system_asset_refs=[
-                "artifact.fixture.md.system.pdb",
-                "artifact.fixture.md.system.top",
-            ],
-            analysis_target="Li+",
-            source_refs=["DESIGN-DOC-0065", "PLAN-B010"],
-        )
+        _system_preparation_request()
     )
 
 
@@ -112,6 +127,13 @@ def test_md_system_preparation_preview_keeps_system_local_and_not_simulation_rea
     assert preview.preview_id == "md-system.diffusion.fixture.preview"
     assert preview.system_ref == "system.md.li-electrolyte.fixture"
     assert preview.task_family == "diffusion"
+    assert preview.method_profile_ref == "method-profile.md.diffusion.fixture.v1"
+    assert preview.topology_asset_refs == ["artifact.fixture.md.system.top"]
+    assert preview.coordinate_asset_refs == ["artifact.fixture.md.system.pdb"]
+    assert preview.solvent_model_ref == "solvent-model.md.none.fixture"
+    assert preview.box_spec_ref == "box-spec.md.periodic-solution.fixture"
+    assert preview.constraint_profile_ref == "constraint-profile.md.h-bonds.fixture"
+    assert preview.validation_receipt_refs == ["receipt.fixture.md.topology-review.pass"]
     assert preview.planned_system_roles == [
         "solution_system",
         "force_field_bound",
@@ -129,6 +151,40 @@ def test_md_system_preparation_preview_keeps_system_local_and_not_simulation_rea
     assert "run_handle" not in dumped
     assert "scientific_conclusion" not in dumped
     assert "accepted_claim" not in dumped
+
+
+def test_md_system_preparation_blocks_missing_topology_evidence() -> None:
+    topology = TopologyReviewPacket(
+        topology_review_packet_id="topology-review.md.missing-atoms.fixture",
+        system_ref=_scientific_system().ref(),
+        missing_atoms=["Li+"],
+        charge_balance_status=GateStatus.PASS,
+        parameterization_status=GateStatus.PASS,
+        human_review_required=True,
+        metadata={
+            "force_field_ref": "forcefield.md.opls.fixture",
+            "compatible_force_field_refs": ["forcefield.md.opls.fixture"],
+        },
+    )
+
+    preview = md.prepare_md_system_preview(
+        _system_preparation_request(topology_review_packet=topology)
+    )
+
+    assert preview.topology_complete is False
+    assert preview.system_asset_ready is False
+    assert "topology_missing_atoms" in preview.blockers
+    assert "return_to_md_system_or_topology_review" in preview.next_actions
+
+
+def test_md_system_preparation_rejects_force_field_mismatch() -> None:
+    with pytest.raises(ValueError, match="force field"):
+        _system_preparation_request(force_field_ref="forcefield.md.amber.fixture")
+
+
+def test_md_system_preparation_rejects_unsafe_scientific_defaults() -> None:
+    with pytest.raises(ValueError, match="solvent_model_ref"):
+        _system_preparation_request(solvent_model_ref="auto")
 
 
 def test_md_protocol_preflight_and_execution_preview_block_materialization_and_submit() -> None:

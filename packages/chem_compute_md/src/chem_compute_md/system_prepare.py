@@ -25,10 +25,17 @@ class MdSystemPreparationRequest(BaseModel):
     research_decision_package_ref: str
     task_graph_ref: str
     task_family_decision: str
+    method_profile_ref: str
     scientific_system: ScientificSystem
     topology_review_packet: TopologyReviewPacket
     force_field_ref: str
+    topology_asset_refs: list[str] = Field(min_length=1)
+    coordinate_asset_refs: list[str] = Field(min_length=1)
     system_asset_refs: list[str] = Field(min_length=1)
+    solvent_model_ref: str
+    box_spec_ref: str
+    constraint_profile_ref: str
+    validation_receipt_refs: list[str] = Field(min_length=1)
     task_node_ref: str | None = None
     analysis_target: str | None = None
     source_refs: list[str] = Field(default_factory=list)
@@ -42,12 +49,31 @@ class MdSystemPreparationRequest(BaseModel):
         )
         require_non_empty(self.task_graph_ref, "task_graph_ref")
         require_non_empty(self.task_family_decision, "task_family_decision")
+        require_non_empty(self.method_profile_ref, "method_profile_ref")
         require_non_empty(self.force_field_ref, "force_field_ref")
+        require_non_empty_list(self.topology_asset_refs, "topology_asset_refs")
+        require_non_empty_list(self.coordinate_asset_refs, "coordinate_asset_refs")
         require_non_empty_list(self.system_asset_refs, "system_asset_refs")
+        _require_explicit_scientific_ref(self.solvent_model_ref, "solvent_model_ref")
+        _require_explicit_scientific_ref(self.box_spec_ref, "box_spec_ref")
+        _require_explicit_scientific_ref(
+            self.constraint_profile_ref,
+            "constraint_profile_ref",
+        )
+        require_non_empty_list(self.validation_receipt_refs, "validation_receipt_refs")
         if self.topology_review_packet.system_ref.ref_id != self.scientific_system.system_id:
             raise MdQualificationBoundaryError(
                 "MD system preparation requires topology review for the same system"
             )
+        _validate_force_field_compatibility(
+            self.force_field_ref,
+            self.topology_review_packet,
+        )
+        _validate_asset_refs_cover_explicit_roles(
+            system_asset_refs=self.system_asset_refs,
+            topology_asset_refs=self.topology_asset_refs,
+            coordinate_asset_refs=self.coordinate_asset_refs,
+        )
         return self
 
 
@@ -58,9 +84,16 @@ class MdSystemPreparationPreview(BaseModel):
     topology_review_ref: str
     research_decision_package_ref: str
     task_graph_ref: str
+    method_profile_ref: str
     task_family: str
     force_field_ref: str
+    topology_asset_refs: list[str]
+    coordinate_asset_refs: list[str]
     system_asset_refs: list[str]
+    solvent_model_ref: str
+    box_spec_ref: str
+    constraint_profile_ref: str
+    validation_receipt_refs: list[str]
     planned_system_roles: list[str]
     blockers: list[str] = Field(default_factory=list)
     warnings: list[str] = Field(default_factory=list)
@@ -86,6 +119,16 @@ class MdSystemPreparationPreview(BaseModel):
         require_non_empty(self.preview_id, "preview_id")
         require_non_empty(self.request_id, "request_id")
         require_non_empty(self.system_ref, "system_ref")
+        require_non_empty(self.method_profile_ref, "method_profile_ref")
+        require_non_empty_list(self.topology_asset_refs, "topology_asset_refs")
+        require_non_empty_list(self.coordinate_asset_refs, "coordinate_asset_refs")
+        _require_explicit_scientific_ref(self.solvent_model_ref, "solvent_model_ref")
+        _require_explicit_scientific_ref(self.box_spec_ref, "box_spec_ref")
+        _require_explicit_scientific_ref(
+            self.constraint_profile_ref,
+            "constraint_profile_ref",
+        )
+        require_non_empty_list(self.validation_receipt_refs, "validation_receipt_refs")
         if self.writes_files:
             raise MdForbiddenSideEffectError("MD system preview must not write files")
         if self.creates_run_directory:
@@ -137,9 +180,16 @@ def prepare_md_system_preview(
         topology_review_ref=request.topology_review_packet.topology_review_packet_id,
         research_decision_package_ref=request.research_decision_package_ref,
         task_graph_ref=request.task_graph_ref,
+        method_profile_ref=request.method_profile_ref,
         task_family=normalize_md_task_family(request.task_family_decision).value,
         force_field_ref=request.force_field_ref,
+        topology_asset_refs=list(request.topology_asset_refs),
+        coordinate_asset_refs=list(request.coordinate_asset_refs),
         system_asset_refs=list(request.system_asset_refs),
+        solvent_model_ref=request.solvent_model_ref,
+        box_spec_ref=request.box_spec_ref,
+        constraint_profile_ref=request.constraint_profile_ref,
+        validation_receipt_refs=list(request.validation_receipt_refs),
         planned_system_roles=_planned_system_roles(request),
         blockers=blockers,
         warnings=list(request.topology_review_packet.warnings),
@@ -202,3 +252,62 @@ def _next_actions(blockers: list[str]) -> list[str]:
         "continue_to_md_protocol_preview",
         "keep_simulation_readiness_blocked_until_protocol_and_authorization_gates",
     ]
+
+
+_UNSAFE_DEFAULT_REF_VALUES = {
+    "auto",
+    "default",
+    "implicit",
+    "implicit_default",
+    "infer",
+    "inferred",
+    "unspecified",
+}
+
+
+def _require_explicit_scientific_ref(value: str, field_name: str) -> None:
+    require_non_empty(value, field_name)
+    if value.strip().lower() in _UNSAFE_DEFAULT_REF_VALUES:
+        raise MdQualificationBoundaryError(
+            f"MD system preparation requires explicit {field_name}, not {value!r}"
+        )
+
+
+def _validate_force_field_compatibility(
+    force_field_ref: str,
+    topology: TopologyReviewPacket,
+) -> None:
+    compatible_refs = _compatible_force_field_refs(topology)
+    if not compatible_refs:
+        raise MdQualificationBoundaryError(
+            "MD system preparation requires force field compatibility metadata"
+        )
+    if force_field_ref not in compatible_refs:
+        raise MdQualificationBoundaryError(
+            f"MD system preparation force field {force_field_ref!r} is not compatible "
+            f"with topology review {topology.topology_review_packet_id!r}"
+        )
+
+
+def _compatible_force_field_refs(topology: TopologyReviewPacket) -> list[str]:
+    refs = topology.metadata.get("compatible_force_field_refs")
+    if isinstance(refs, list):
+        return [str(ref) for ref in refs if str(ref).strip()]
+    ref = topology.metadata.get("force_field_ref")
+    return [str(ref)] if ref else []
+
+
+def _validate_asset_refs_cover_explicit_roles(
+    *,
+    system_asset_refs: list[str],
+    topology_asset_refs: list[str],
+    coordinate_asset_refs: list[str],
+) -> None:
+    declared_assets = set(system_asset_refs)
+    required_assets = [*topology_asset_refs, *coordinate_asset_refs]
+    missing = [asset_ref for asset_ref in required_assets if asset_ref not in declared_assets]
+    if missing:
+        raise MdQualificationBoundaryError(
+            "MD system preparation requires topology and coordinate assets to be "
+            f"listed in system_asset_refs: {missing}"
+        )

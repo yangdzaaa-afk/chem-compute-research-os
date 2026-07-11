@@ -6114,6 +6114,57 @@ Completion record:
 
 - Completed in `INIT-0249` with a local, review-only Gaussian recovery classifier. The policy proposes next actions and blockers only; it does not authorize or perform real recovery. `SYS-P011` is complete as a fixture/local production-chain slice, while authorized Gaussian real-compute validation remains queued under `SYS-T0080`.
 
+### TASK-0152 SYS-T0049 MD system preparation
+
+- `AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/03_CODEX_EXECUTION_PROTOCOL.md`
+- `docs/02_ARCHITECTURE_INVARIANTS.md`
+- `docs/04_PACKAGE_BOUNDARIES.md`
+- `docs/06_ENGINE_PLUGIN_CONTRACT.md`
+- `docs/11_SCIENTIFIC_WORKFLOW_CONTRACT.md`
+- `docs/12_VALIDATION_AND_GATE_CONTRACT.md`
+- `docs/15_TEST_AND_EVIDENCE_CONTRACT.md`
+- `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+- `docs/execution/CAPABILITY_REGISTRY.md`
+- `packages/chem_compute_md/AGENTS.md`
+
+Task readiness note:
+
+- repo_task_id: `TASK-0152`
+- system_completion_task_id: `SYS-T0049`
+- task_execution_status: `completed_task`
+- dependency_gate: pass for consuming `SYS-T0048` audit evidence and existing core `ScientificSystem`, `TopologyReviewPacket`, dry-run evidence, and gate contracts. Fail for hidden force-field, solvent, box, constraint, or method defaults; topology materialization; protocol compilation; runner invocation; remote mutation; real compute; durable writes; scientific claim release; or capability promotion.
+- closure_gate: before = MD system preview carried a topology review and force-field ref, but did not require explicit method profile, topology/coordinate assets, solvent/box/constraint refs, validation receipts, or force-field compatibility evidence. After = request validation rejects missing topology evidence, force-field mismatches, and unsafe `auto/default` scientific refs while preview exposes all explicit preparation refs.
+- mock_debt_gate: local dry-run request validation cannot prove real topology files, force-field parameter quality, solvent/box physical suitability, prepared coordinate integrity, backend compatibility, simulation stability, or capability promotion.
+- mainline_eligibility: eligible because the task closes the MD system-preparation gate by requiring explicit upstream decisions without selecting scientific defaults or invoking MD tooling.
+- allowed_action_mode: `implementation_allowed` (completed)
+- capability_promotion_target: no promotion; preserve dry-run and fixture-local ceilings.
+
+Completion standard:
+
+- System-preparation tests reject missing topology evidence.
+- System-preparation tests reject force-field references not compatible with the topology review.
+- System-preparation tests reject unsafe `auto/default` scientific refs for solvent, box, or constraints.
+- Successful previews expose method profile, topology asset, coordinate asset, solvent model, box spec, constraint profile, and validation receipt refs while remaining non-simulation-ready and no-write.
+
+Verification:
+
+- RED then GREEN: `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages\chem_compute_md\tests\test_domain_chain_preview.py -q`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages\chem_compute_md\tests -q`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m ruff check packages\chem_compute_md\src\chem_compute_md\system_prepare.py packages\chem_compute_md\tests\test_domain_chain_preview.py`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\check_structured_files.py docs\execution\AGENT_SYSTEM_COMPLETION_QUEUE.json`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\verify_repo_contracts.py`
+- `git diff --check`
+
+Risk gate:
+
+- Stop and split if the task chooses a force field, solvent, box, constraint, or ensemble default; adds an MD dependency; materializes topology or coordinate files; runs OpenMM/GROMACS/LAMMPS; accesses SSH/SLURM; writes stores; accepts a scientific claim; or promotes capability.
+
+Completion record:
+
+- Completed in `INIT-0250` with an explicit MD system-preparation gate. The preview can carry caller-supplied topology, coordinate, method-profile, force-field, solvent, box, constraint, and validation refs, but still cannot materialize systems, approve simulation readiness, run MD, release claims, or promote capability.
+
 ### TASK-0137 MCP real-run Gaussian preflight remote-environment gate
 
 - `AGENTS.md`
