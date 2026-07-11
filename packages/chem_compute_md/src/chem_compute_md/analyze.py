@@ -27,6 +27,8 @@ def analyze_md_diffusion_metrics(
         blockers.append("pbc_unwrapping_not_proven")
     if not data.get("time_window_ps"):
         blockers.append("analysis_window_required")
+    if not data.get("unit_bindings"):
+        blockers.append("unit_validation_required")
 
     gate = GateResult(
         gate_id="md.analysis.diffusion_scientific_readiness",
@@ -57,6 +59,8 @@ def analyze_md_diffusion_metrics(
             "diffusion_coefficient_candidate_cm2_s": data.get(
                 "diffusion_coefficient_candidate_cm2_s"
             ),
+            "unit_bindings": data.get("unit_bindings", {}),
+            "metric_evidence_refs": data.get("metric_evidence_refs", {}),
             "claim_eligibility_ceiling": "engineering_validation",
             "qualification_ceiling": "fixture_validated_only",
         },

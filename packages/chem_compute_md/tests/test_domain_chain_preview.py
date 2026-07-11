@@ -404,7 +404,36 @@ def test_md_trajectory_analysis_and_recovery_stay_fixture_bound() -> None:
     assert indexed.trajectory_quality_gate.status == GateStatus.PASS
     assert indexed.parsed_result.data["frame_count"] == 120
     assert indexed.parsed_result.data["analysis_target"] == "Li+"
+    assert indexed.parsed_result.data["unit_system"] == "md_fixture_units"
+    assert indexed.parsed_result.data["unit_bindings"] == {
+        "time_window_ps": "ps",
+        "sampling_interval_ps": "ps",
+        "msd_slope_nm2_per_ps": "nm^2/ps",
+        "diffusion_coefficient_candidate_cm2_s": "cm^2/s",
+        "energy_drift_kj_per_mol_per_ns": "kJ mol^-1 ns^-1",
+        "frame_count": "count",
+        "replicate_count": "count",
+    }
+    assert indexed.parsed_result.data["metric_evidence_refs"][
+        "diffusion_coefficient_candidate_cm2_s"
+    ] == ["artifact.fixture.md.metrics.diffusion"]
     assert indexed.evidence_record.level == "parser_replay"
+    assert indexed.evidence_record.metadata["unit_system"] == "md_fixture_units"
+    assert indexed.evidence_record.metadata["metric_unit_bindings"][
+        "diffusion_coefficient_candidate_cm2_s"
+    ] == "cm^2/s"
+    assert indexed.evidence_record.metadata["metric_evidence_refs"][
+        "energy_drift_kj_per_mol_per_ns"
+    ] == ["artifact.fixture.md.metrics.diffusion"]
+    assert indexed.provenance_event.metadata["metric_keys"] == [
+        "diffusion_coefficient_candidate_cm2_s",
+        "energy_drift_kj_per_mol_per_ns",
+        "frame_count",
+        "msd_slope_nm2_per_ps",
+        "replicate_count",
+        "sampling_interval_ps",
+        "time_window_ps",
+    ]
     assert indexed.claim_eligibility_ceiling == "engineering_validation"
     assert indexed.rejected_scientific_claims == [
         "final_diffusion_coefficient",
@@ -414,6 +443,12 @@ def test_md_trajectory_analysis_and_recovery_stay_fixture_bound() -> None:
 
     assert analysis.summary["claim_eligibility_ceiling"] == "engineering_validation"
     assert analysis.summary["diffusion_coefficient_candidate_cm2_s"] == 2.1e-06
+    assert analysis.summary["unit_bindings"][
+        "diffusion_coefficient_candidate_cm2_s"
+    ] == "cm^2/s"
+    assert analysis.summary["metric_evidence_refs"][
+        "diffusion_coefficient_candidate_cm2_s"
+    ] == ["artifact.fixture.md.metrics.diffusion"]
     assert analysis.gate_results[0].status == GateStatus.BLOCKED
     assert "authorized_real_compute_required" in analysis.gate_results[0].blockers
     assert "statistical_sampling_required" in analysis.gate_results[0].blockers
@@ -424,3 +459,28 @@ def test_md_trajectory_analysis_and_recovery_stay_fixture_bound() -> None:
     assert recovery.gate_result is not None
     assert recovery.gate_result.status == GateStatus.BLOCKED
     assert "increase_sampling_or_replicates_after_authorization" in recovery.actions
+
+
+def test_md_trajectory_index_blocks_unknown_unit_system() -> None:
+    artifact = ArtifactReceipt(
+        artifact_id="artifact.fixture.md.metrics.bad-units",
+        uri=f"fixture://{METRICS_FIXTURE_PATH.name}",
+        sha256="e" * 64,
+        byte_size=METRICS_FIXTURE_PATH.stat().st_size,
+        media_type="application/json",
+        role=ArtifactRole.RAW_OUTPUT,
+        producing_run_id="run.fixture.md.diffusion",
+    )
+    payload = _metrics_fixture_payload() | {"unit_system": "unknown_units"}
+
+    indexed = md.index_md_trajectory_fixture(
+        task_id="task.md.diffusion.bad-units",
+        artifact=artifact,
+        metrics_payload=payload,
+    )
+    analysis = md.analyze_md_diffusion_metrics(indexed.parsed_result)
+
+    assert indexed.trajectory_quality_gate.status == GateStatus.BLOCKED
+    assert "unit_system_not_supported" in indexed.trajectory_quality_gate.blockers
+    assert indexed.evidence_record.gate_statuses == [GateStatus.BLOCKED]
+    assert "unit_validation_required" in analysis.gate_results[0].blockers

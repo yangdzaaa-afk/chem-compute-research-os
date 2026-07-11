@@ -17,6 +17,18 @@ from chem_compute_core.contracts import (
 )
 from pydantic import BaseModel, Field
 
+_METRIC_UNIT_BINDINGS = {
+    "time_window_ps": "ps",
+    "sampling_interval_ps": "ps",
+    "msd_slope_nm2_per_ps": "nm^2/ps",
+    "diffusion_coefficient_candidate_cm2_s": "cm^2/s",
+    "energy_drift_kj_per_mol_per_ns": "kJ mol^-1 ns^-1",
+    "frame_count": "count",
+    "replicate_count": "count",
+}
+
+_SUPPORTED_UNIT_SYSTEMS = {"md_fixture_units"}
+
 
 class MdTrajectoryIndexPackage(BaseModel):
     parsed_result: ParsedResult
@@ -49,7 +61,7 @@ def index_md_trajectory_fixture(
     parsed_result = ParsedResult(
         task_id=task_id,
         parser_id="md.trajectory_metrics.fixture_index.v1",
-        data=_normalized_metrics(metrics_payload),
+        data=_normalized_metrics(metrics_payload, source_artifact_id=artifact.artifact_id),
         artifact_refs=[artifact.artifact_id],
     )
     gate = _trajectory_quality_gate(parsed_result, artifact)
@@ -62,6 +74,8 @@ def index_md_trajectory_fixture(
         metadata={
             "parser_id": parsed_result.parser_id,
             "source": artifact.uri,
+            "metric_keys": _metric_keys(parsed_result.data),
+            "unit_system": parsed_result.data.get("unit_system"),
             "qualification_ceiling": "engineering_validation",
         },
     )
@@ -83,6 +97,12 @@ def index_md_trajectory_fixture(
             "parser replay is not authorized real compute evidence",
             "indexed trajectory metrics do not prove statistical readiness",
         ],
+        metadata={
+            "unit_system": parsed_result.data.get("unit_system"),
+            "metric_unit_bindings": parsed_result.data.get("unit_bindings", {}),
+            "metric_evidence_refs": parsed_result.data.get("metric_evidence_refs", {}),
+            "source_artifact_id": artifact.artifact_id,
+        },
     )
     return MdTrajectoryIndexPackage(
         parsed_result=parsed_result,
@@ -92,8 +112,12 @@ def index_md_trajectory_fixture(
     )
 
 
-def _normalized_metrics(metrics_payload: dict[str, Any]) -> dict[str, Any]:
-    return {
+def _normalized_metrics(
+    metrics_payload: dict[str, Any],
+    *,
+    source_artifact_id: str,
+) -> dict[str, Any]:
+    normalized = {
         "trajectory_id": metrics_payload.get("trajectory_id"),
         "analysis_target": metrics_payload.get("analysis_target"),
         "frame_count": metrics_payload.get("frame_count", 0),
@@ -111,6 +135,12 @@ def _normalized_metrics(metrics_payload: dict[str, Any]) -> dict[str, Any]:
         "unit_system": metrics_payload.get("unit_system"),
         "limitations": list(metrics_payload.get("limitations", [])),
     }
+    normalized["unit_bindings"] = _unit_bindings(normalized)
+    normalized["metric_evidence_refs"] = _metric_evidence_refs(
+        normalized,
+        source_artifact_id,
+    )
+    return normalized
 
 
 def _trajectory_quality_gate(
@@ -125,6 +155,10 @@ def _trajectory_quality_gate(
         blockers.append("trajectory_frames_missing")
     if data.get("analysis_target") is None:
         blockers.append("analysis_target_missing")
+    if data.get("unit_system") not in _SUPPORTED_UNIT_SYSTEMS:
+        blockers.append("unit_system_not_supported")
+    if not data.get("unit_bindings"):
+        blockers.append("metric_unit_bindings_missing")
     status = GateStatus.PASS if not blockers else GateStatus.BLOCKED
     return GateResult(
         gate_id=f"md.trajectory_quality.{parsed_result.task_id}",
@@ -141,3 +175,28 @@ def _trajectory_quality_gate(
             [] if status == GateStatus.PASS else ["inspect MD trajectory fixture"]
         ),
     )
+
+
+def _unit_bindings(data: dict[str, Any]) -> dict[str, str]:
+    if data.get("unit_system") not in _SUPPORTED_UNIT_SYSTEMS:
+        return {}
+    return {
+        key: unit
+        for key, unit in _METRIC_UNIT_BINDINGS.items()
+        if data.get(key) is not None
+    }
+
+
+def _metric_evidence_refs(
+    data: dict[str, Any],
+    source_artifact_id: str,
+) -> dict[str, list[str]]:
+    return {
+        key: [source_artifact_id]
+        for key in _METRIC_UNIT_BINDINGS
+        if data.get(key) is not None
+    }
+
+
+def _metric_keys(data: dict[str, Any]) -> list[str]:
+    return sorted(key for key in _METRIC_UNIT_BINDINGS if data.get(key) is not None)

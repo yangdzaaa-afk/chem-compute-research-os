@@ -6216,6 +6216,56 @@ Completion record:
 
 - Completed in `INIT-0251` with a deterministic, blocked MD backend runner-package preview. It carries resource envelope, stop conditions, trajectory expectations, expected artifacts, collect/failure policies, and unsupported-combination blockers, but it still cannot materialize files, dispatch a runner, submit a scheduler job, certify trajectories, release diffusion claims, or promote capability.
 
+### TASK-0154 SYS-T0051 MD trajectory ingest and analysis
+
+- `AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/03_CODEX_EXECUTION_PROTOCOL.md`
+- `docs/02_ARCHITECTURE_INVARIANTS.md`
+- `docs/04_PACKAGE_BOUNDARIES.md`
+- `docs/06_ENGINE_PLUGIN_CONTRACT.md`
+- `docs/11_SCIENTIFIC_WORKFLOW_CONTRACT.md`
+- `docs/12_VALIDATION_AND_GATE_CONTRACT.md`
+- `docs/15_TEST_AND_EVIDENCE_CONTRACT.md`
+- `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+- `docs/execution/CAPABILITY_REGISTRY.md`
+- `packages/chem_compute_md/AGENTS.md`
+
+Task readiness note:
+
+- repo_task_id: `TASK-0154`
+- system_completion_task_id: `SYS-T0051`
+- task_execution_status: `completed_task`
+- dependency_gate: pass for consuming `SYS-T0050` expected trajectory/artifact refs, existing parser-replay evidence contracts, and current MD fixture metrics. Fail for real trajectory parsing, production workdir reads, MD backend execution, artifact collection, scientific diffusion acceptance, claim release, or capability promotion.
+- closure_gate: before = trajectory indexing carried a parsed fixture payload and evidence record, but did not bind metric units or metric-level evidence refs and did not block unsupported unit systems. After = fixture metrics expose unit bindings, metric-to-artifact evidence refs, provenance metric keys, evidence metadata, and analysis summary unit/evidence metadata; unsupported unit systems block the trajectory quality gate and analysis.
+- mock_debt_gate: parser-replay metrics cannot prove real trajectory integrity, statistical sampling, PBC unwrapping, reference-state suitability, method-profile correctness, or scientific acceptance.
+- mainline_eligibility: eligible because the task closes fixture trajectory ingest/evidence binding without calling MD engines or changing scientific defaults.
+- allowed_action_mode: `implementation_allowed` (completed)
+- capability_promotion_target: no promotion; preserve parser-replay and engineering-validation ceilings.
+
+Completion standard:
+
+- Trajectory fixture tests validate metric values and units.
+- Trajectory fixture tests bind each metric to the source artifact evidence ref.
+- Evidence and provenance records carry unit system, metric unit bindings, metric evidence refs, and sorted metric keys.
+- Unknown unit systems block the trajectory quality gate and analysis readiness.
+
+Verification:
+
+- RED then GREEN: `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages\chem_compute_md\tests -q`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m ruff check packages\chem_compute_md\src\chem_compute_md\trajectory_index.py packages\chem_compute_md\src\chem_compute_md\analyze.py packages\chem_compute_md\tests\test_domain_chain_preview.py`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\check_structured_files.py docs\execution\AGENT_SYSTEM_COMPLETION_QUEUE.json`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\verify_repo_contracts.py`
+- `git diff --check`
+
+Risk gate:
+
+- Stop and split if the task reads production trajectories, adds MDAnalysis/MDTraj or another dependency, launches an MD backend, collects artifacts from real runs, accepts diffusion science, releases claims, or promotes capability.
+
+Completion record:
+
+- Completed in `INIT-0252` with fixture trajectory metrics unit/evidence binding. The analysis surface carries units and metric evidence refs and blocks unknown units, but it still cannot certify real trajectory quality, diffusion statistics, or scientific claims.
+
 ### TASK-0137 MCP real-run Gaussian preflight remote-environment gate
 
 - `AGENTS.md`
