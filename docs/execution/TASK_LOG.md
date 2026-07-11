@@ -2581,3 +2581,12 @@
 
 - Status: completed under the confirmed no-default policy. It renders caller-supplied method, basis, route, solvent, resources, charge/spin, and geometry as in-memory GJF text only.
 - Validation: RED import then GREEN focused selector passed 7 with Ruff, queue structure, and repository contracts. No dependency, file write, runner, remote action, compute, claim release, or promotion occurred.
+
+## SYS-T0045 Gaussian preflight and runner submit package
+
+- Status: completed as a no-side-effect `L2_capability_slice`. The preflight consumes the completed Gaussian input preview plus caller-supplied final-input approval, materialized input manifest, authorization, resource envelope, expected artifacts, and submit command, then builds existing shared runner DTOs only when every gate passes.
+- Implementation: `build_gaussian_runner_submit_package` checks input preview readiness, materialized `.gjf` presence, final approval, expected log/checkpoint/stdout/stderr roles, authorization expiry/plugin/profile/command scope, node/CPU/walltime budgets, and stop conditions. A blocked package contains no `RunnerSubmitRequest`; a passing one still explicitly denies runner dispatch and remote mutation.
+- Reuse decision: reused current Chem Compute core runner contracts and Gaussian preview/preflight boundaries. Current-source MCP Gaussian runbook behavior was used only as a gate reference. No external dependency or legacy code was adopted.
+- Validation: focused Gaussian domain-chain selector passed 10 tests, including missing final approval, missing `.gjf`, incomplete artifact expectations, authorization command scope, CPU budget, and stop-condition blockers; touched Ruff, queue structure, repository contracts, and diff check passed. No file materialization, local process, SSH/SLURM, remote action, real compute, scientific conclusion, claim release, or capability promotion occurred.
+- Queue outcome: `SYS-T0045` is completed in `INIT-0247`; `SYS-T0046` is released for Gaussian parser and thermochemistry work.
+- Process delta: slow point: Gaussian submit gates repeat the same core request identity checks already needed by VASP; repeated work: second domain runner-submit preflight now shares the pattern; reusable automation: not yet, because parser and recovery tasks have different risk shapes; proposed rule/script change: no; apply now: no.

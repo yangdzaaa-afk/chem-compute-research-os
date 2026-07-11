@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -8,9 +9,12 @@ from chem_compute_core.contracts import (
     ArtifactReceipt,
     ArtifactRole,
     CanonicalMolecule,
+    ComputeAuthorization,
     DomainRef,
     FailureRecord,
     GateStatus,
+    MaterializedInputBundle,
+    MaterializedInputFile,
 )
 
 import chem_compute_gaussian as gaussian
@@ -75,6 +79,87 @@ def _molecule_preview() -> gaussian.GaussianMoleculePreview:
 
 def _input_preview() -> gaussian.GaussianInputPreviewPackage:
     return gaussian.build_gaussian_input_preview(_molecule_preview())
+
+
+def _gaussian_runner_submit_preflight_request(
+    tmp_path: Path,
+    *,
+    final_input_approval_ref: DomainRef | None = None,
+    expected_artifact_roles: list[str] | None = None,
+) -> gaussian.GaussianRunnerSubmitPreflightRequest:
+    return gaussian.GaussianRunnerSubmitPreflightRequest(
+        request_id="gaussian-runner-submit.fixture",
+        mission_ref=DomainRef(
+            ref_id="mission.gaussian.fixture",
+            ref_type="mission",
+        ),
+        task_graph_ref=DomainRef(
+            ref_id="task-graph.gaussian.fixture",
+            ref_type="task_graph",
+        ),
+        node_ref=DomainRef(
+            ref_id="node.gaussian.opt-freq.fixture",
+            ref_type="task_node",
+        ),
+        capability_ref=DomainRef(
+            ref_id="capability.gaussian.opt-freq.run",
+            ref_type="capability",
+        ),
+        input_preview=_input_preview(),
+        materialized_input_bundle=MaterializedInputBundle(
+            task_id="task.gaussian.runner-submit.fixture",
+            workdir=tmp_path / "gaussian-runner-submit",
+            artifact_refs=["artifact.gaussian.input.fixture"],
+            command_preview=["g16 < input.gjf > input.log"],
+            file_manifest=[
+                MaterializedInputFile(
+                    relative_path="input.gjf",
+                    role="gjf_input",
+                    description="Approved Gaussian input deck.",
+                    write_mode="materialized_by_authorized_input_step",
+                )
+            ],
+        ),
+        final_input_approval_ref=final_input_approval_ref,
+        authorization=ComputeAuthorization(
+            authorization_id="authorization.gaussian.runner-submit.fixture",
+            operator="codex-gpt-5",
+            purpose="Gaussian runner submit preflight fixture.",
+            allowed_plugins=["gaussian.default"],
+            allowed_runner_profiles=["runner.slurm.fixture"],
+            max_walltime_minutes=120,
+            expires_at=datetime.now(UTC) + timedelta(hours=1),
+            allowed_commands=["g16 < input.gjf > input.log"],
+            max_nodes=2,
+            max_cpus=32,
+            stop_conditions=[
+                "stop on scheduler failure",
+                "stop on Gaussian error termination",
+                "stop on artifact collection failure",
+            ],
+        ),
+        resource_envelope=gaussian.GaussianResourceEnvelope(
+            runner_profile_ref="runner.slurm.fixture",
+            node_count=1,
+            cpu_count=16,
+            walltime_minutes=90,
+            stop_conditions=[
+                "stop on scheduler failure",
+                "stop on Gaussian error termination",
+                "stop on artifact collection failure",
+            ],
+        ),
+        expected_artifact_roles=expected_artifact_roles
+        or [
+            "gjf_input",
+            "gaussian_log",
+            "checkpoint",
+            "formatted_checkpoint",
+            "stdout_log",
+            "stderr_log",
+        ],
+        submission_command="g16 < input.gjf > input.log",
+    )
 
 
 def test_gaussian_molecule_and_input_previews_stay_local_without_final_gjf() -> None:
@@ -157,6 +242,175 @@ def test_gaussian_preflight_and_execution_preview_block_submit() -> None:
     assert any("blocked" in item for item in execution_preview.command_preview)
     assert "external_id" not in dumped
     assert "run_handle" not in dumped
+
+
+def test_gaussian_runner_submit_preflight_blocks_missing_final_approval(tmp_path) -> None:
+    request = _gaussian_runner_submit_preflight_request(tmp_path)
+
+    package = gaussian.build_gaussian_runner_submit_package(request)
+
+    assert package.preflight_passed is False
+    assert package.runner_submit_request is None
+    assert "final_input_approval_ref_required" in package.blockers
+    assert package.runner_dispatch_permitted is False
+    assert package.remote_mutation_permitted is False
+    assert package.next_actions == [
+        "resolve_preflight_blockers",
+        "do_not_create_runner_submit_request_until_all_gates_pass",
+    ]
+
+
+def test_gaussian_runner_submit_preflight_builds_core_request_without_dispatch(
+    tmp_path,
+) -> None:
+    request = _gaussian_runner_submit_preflight_request(
+        tmp_path,
+        final_input_approval_ref=DomainRef(
+            ref_id="final-input-approval.gaussian.fixture",
+            ref_type="final_input_approval",
+        ),
+    )
+
+    package = gaussian.build_gaussian_runner_submit_package(request)
+
+    assert package.preflight_passed is True
+    assert package.runner_submit_request is not None
+    assert package.runner_submit_request.runner_profile_id == "runner.slurm.fixture"
+    assert (
+        package.runner_submit_request.execution_package.authorization_ticket_ref.ref_id
+        == "authorization.gaussian.runner-submit.fixture"
+    )
+    assert (
+        package.runner_submit_request.input_bundle.task_id
+        == "task.gaussian.runner-submit.fixture"
+    )
+    assert (
+        package.runner_submit_request.execution_package.materialized_input_refs[0].ref_id
+        == "materialized-input-bundle.task.gaussian.runner-submit.fixture"
+    )
+    assert (
+        package.runner_submit_request.execution_package.expected_artifact_roles
+        == package.expected_artifact_roles
+    )
+    assert package.resource_envelope.stop_conditions == (
+        package.runner_submit_request.authorization.stop_conditions
+    )
+    assert package.runner_dispatch_permitted is False
+    assert package.remote_mutation_permitted is False
+    assert package.side_effect_level == "P0"
+    assert package.qualification_ceiling == "engineering_validation"
+
+
+def test_gaussian_runner_submit_preflight_blocks_missing_gjf_manifest(
+    tmp_path,
+) -> None:
+    request = _gaussian_runner_submit_preflight_request(
+        tmp_path,
+        final_input_approval_ref=DomainRef(
+            ref_id="final-input-approval.gaussian.fixture",
+            ref_type="final_input_approval",
+        ),
+    )
+    incomplete_bundle = request.materialized_input_bundle.model_copy(
+        update={"file_manifest": []}
+    )
+
+    package = gaussian.build_gaussian_runner_submit_package(
+        request.model_copy(update={"materialized_input_bundle": incomplete_bundle})
+    )
+
+    assert package.preflight_passed is False
+    assert package.runner_submit_request is None
+    assert "gaussian_gjf_materialized_input_required" in package.blockers
+
+
+def test_gaussian_runner_submit_preflight_blocks_missing_expected_log_and_checkpoint(
+    tmp_path,
+) -> None:
+    request = _gaussian_runner_submit_preflight_request(
+        tmp_path,
+        final_input_approval_ref=DomainRef(
+            ref_id="final-input-approval.gaussian.fixture",
+            ref_type="final_input_approval",
+        ),
+        expected_artifact_roles=["gjf_input", "gaussian_log"],
+    )
+
+    package = gaussian.build_gaussian_runner_submit_package(request)
+
+    assert package.preflight_passed is False
+    assert package.runner_submit_request is None
+    assert "gaussian_expected_artifact_roles_incomplete" in package.blockers
+
+
+def test_gaussian_runner_submit_preflight_blocks_authorization_scope_mismatch(
+    tmp_path,
+) -> None:
+    request = _gaussian_runner_submit_preflight_request(
+        tmp_path,
+        final_input_approval_ref=DomainRef(
+            ref_id="final-input-approval.gaussian.fixture",
+            ref_type="final_input_approval",
+        ),
+    )
+    unauthorized = request.authorization.model_copy(update={"allowed_commands": []})
+
+    package = gaussian.build_gaussian_runner_submit_package(
+        request.model_copy(update={"authorization": unauthorized})
+    )
+
+    assert package.preflight_passed is False
+    assert package.runner_submit_request is None
+    assert "authorization_submission_command_not_allowed" in package.blockers
+
+
+def test_gaussian_runner_submit_preflight_blocks_resource_budget_excess(
+    tmp_path,
+) -> None:
+    request = _gaussian_runner_submit_preflight_request(
+        tmp_path,
+        final_input_approval_ref=DomainRef(
+            ref_id="final-input-approval.gaussian.fixture",
+            ref_type="final_input_approval",
+        ),
+    )
+    over_budget = request.resource_envelope.model_copy(update={"cpu_count": 33})
+
+    package = gaussian.build_gaussian_runner_submit_package(
+        request.model_copy(update={"resource_envelope": over_budget})
+    )
+
+    assert package.preflight_passed is False
+    assert package.runner_submit_request is None
+    assert "authorization_cpu_budget_exceeded" in package.blockers
+
+
+def test_gaussian_runner_submit_preflight_blocks_missing_authorized_stop_condition(
+    tmp_path,
+) -> None:
+    request = _gaussian_runner_submit_preflight_request(
+        tmp_path,
+        final_input_approval_ref=DomainRef(
+            ref_id="final-input-approval.gaussian.fixture",
+            ref_type="final_input_approval",
+        ),
+    )
+    incomplete_stop_conditions = request.authorization.model_copy(
+        update={
+            "stop_conditions": [
+                "stop on scheduler failure",
+                "stop on artifact collection failure",
+            ]
+        }
+    )
+
+    package = gaussian.build_gaussian_runner_submit_package(
+        request.model_copy(update={"authorization": incomplete_stop_conditions})
+    )
+
+    assert package.preflight_passed is False
+    assert package.runner_submit_request is None
+    assert "authorization_stop_conditions_incomplete" in package.blockers
 
 
 def test_gaussian_parse_thermochemistry_and_recovery_stay_fixture_bound() -> None:

@@ -1752,3 +1752,11 @@ Promotion is stricter than task completion.
 - dependency_gate_result: pass for local failure classification only; fail for restart/retry execution, artifact recollection, queue observation or mutation, remote access, real compute, durable writes, scientific acceptance, claim release, and capability promotion.
 - closure_gate_result: `capability.vasp.fixture_recovery_policy` now produces explicit blocked review plans for nonconvergence, stale static-from-relax, missing artifact, and queue/scheduler failure, while reference-state absence remains non-recoverable and science-blocked.
 - downstream_usability: later authorized recovery operations may inspect these proposed actions and blockers, but this policy is not restart authorization, evidence of queue state, artifact recollection proof, VASP success, claim release, or capability promotion.
+
+### SYS-T0045 Gaussian runner-submit preflight snapshot
+
+- completed_at: `2026-07-12`
+- evidence_base: Gaussian design anchors, `SYS-T0044` input preview and explicit GJF rendering evidence, existing core `ExecutionPackage`/`RunnerSubmitRequest`/`MaterializedInputBundle`/`ComputeAuthorization` contracts, current-source Gaussian real-compute runbook gate review, `TEST-0650`, and repository-contract validation.
+- dependency_gate_result: pass only for the explicit no-dispatch handoff to existing core contracts; fail for input materialization, runner invocation, SSH/SLURM, remote mutation, real compute, durable writes, scientific acceptance, claim release, and capability promotion.
+- closure_gate_result: `capability.gaussian.runner_preflight` now rejects missing input approval, missing `.gjf`, incomplete expected artifact roles, authorization scope mismatches, resource overages, and unauthorized stop conditions before emitting matching core execution and submit-request DTOs.
+- downstream_usability: the next Gaussian parser task may consume the typed package as contract evidence only. It is not proof of input-file existence, runner transport, scheduler submission, collected outputs, Gaussian execution, thermochemistry correctness, scientific acceptance, or capability promotion.

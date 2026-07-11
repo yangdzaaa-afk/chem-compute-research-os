@@ -26,6 +26,10 @@ from chem_compute_gaussian.parse import (
 )
 from chem_compute_gaussian.preflight import (
     GaussianLocalPreflightPackage,
+    GaussianResourceEnvelope,
+    GaussianRunnerSubmitPackage,
+    GaussianRunnerSubmitPreflightRequest,
+    build_gaussian_runner_submit_package,
     evaluate_gaussian_local_preflight,
 )
 from chem_compute_gaussian.production_audit import (
@@ -58,14 +62,18 @@ __all__ = [
     "GaussianProductionAuditEntry",
     "GaussianQualificationBoundaryError",
     "GaussianResourceDirective",
+    "GaussianResourceEnvelope",
     "GaussianRoutePreview",
     "GaussianRoutePreviewRequest",
+    "GaussianRunnerSubmitPackage",
+    "GaussianRunnerSubmitPreflightRequest",
     "__version__",
     "analyze_gaussian_thermochemistry",
     "audit_gaussian_production_readiness",
     "build_gaussian_execution_preview",
     "build_gaussian_input_preview",
     "build_gaussian_molecule_preview",
+    "build_gaussian_runner_submit_package",
     "classify_gaussian_failure",
     "compile_gaussian_route_preview",
     "evaluate_gaussian_local_preflight",
