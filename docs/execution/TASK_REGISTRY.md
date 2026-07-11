@@ -6165,6 +6165,57 @@ Completion record:
 
 - Completed in `INIT-0250` with an explicit MD system-preparation gate. The preview can carry caller-supplied topology, coordinate, method-profile, force-field, solvent, box, constraint, and validation refs, but still cannot materialize systems, approve simulation readiness, run MD, release claims, or promote capability.
 
+### TASK-0153 SYS-T0050 MD protocol and backend package
+
+- `AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/03_CODEX_EXECUTION_PROTOCOL.md`
+- `docs/02_ARCHITECTURE_INVARIANTS.md`
+- `docs/04_PACKAGE_BOUNDARIES.md`
+- `docs/06_ENGINE_PLUGIN_CONTRACT.md`
+- `docs/11_SCIENTIFIC_WORKFLOW_CONTRACT.md`
+- `docs/12_VALIDATION_AND_GATE_CONTRACT.md`
+- `docs/15_TEST_AND_EVIDENCE_CONTRACT.md`
+- `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+- `docs/execution/CAPABILITY_REGISTRY.md`
+- `packages/chem_compute_md/AGENTS.md`
+
+Task readiness note:
+
+- repo_task_id: `TASK-0153`
+- system_completion_task_id: `SYS-T0050`
+- task_execution_status: `completed_task`
+- dependency_gate: pass for consuming `SYS-T0049` explicit system-preparation refs, existing MD backend preview, dry-run protocol preview, and P0 boundary contracts. Fail for final protocol approval, topology/protocol materialization, actual OpenMM/GROMACS/LAMMPS execution, runner dispatch, scheduler submit, remote mutation, durable writes, accepted diffusion claims, or capability promotion.
+- closure_gate: before = MD protocol preview carried backend/ensemble/timestep/duration and blocked execution, but did not emit a deterministic backend runner-package preview with resource envelope, trajectory expectations, stop conditions, expected artifacts, or unsupported-combination blockers. After = backend preview exposes selected capability profile and runner profile refs, and protocol preview emits a blocked runner package only when backend, ensemble, runner profile, and trajectory formats are compatible.
+- mock_debt_gate: local dry-run runner package cannot prove installed MD engines, topology/protocol files, scheduler transport, trajectory generation, artifact collection, diffusion statistics, scientific acceptance, or promotion.
+- mainline_eligibility: eligible because the task closes the MD protocol/backend package handoff without adopting dependencies or performing side effects.
+- allowed_action_mode: `implementation_allowed` (completed)
+- capability_promotion_target: no promotion; preserve dry-run and fixture-local ceilings.
+
+Completion standard:
+
+- Backend preview tests expose deterministic backend profile, runner profile, supported ensemble, trajectory format, and supported feature metadata.
+- Backend preview tests reject candidate sets that cannot satisfy required protocol features.
+- Protocol tests emit a blocked runner package preview with resource envelope, stop conditions, trajectory expectations, expected artifact roles, and collect/failure policies.
+- Protocol tests reject unsupported backend/feature and backend/ensemble combinations without emitting a runner package.
+
+Verification:
+
+- RED then GREEN: `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages\chem_compute_md\tests\test_backend_preview.py packages\chem_compute_md\tests\test_domain_chain_preview.py -q`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages\chem_compute_md\tests -q`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m ruff check packages\chem_compute_md\src\chem_compute_md\backend_select.py packages\chem_compute_md\src\chem_compute_md\protocol_compile.py packages\chem_compute_md\src\chem_compute_md\__init__.py packages\chem_compute_md\tests\test_backend_preview.py packages\chem_compute_md\tests\test_domain_chain_preview.py`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\check_structured_files.py docs\execution\AGENT_SYSTEM_COMPLETION_QUEUE.json`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\verify_repo_contracts.py`
+- `git diff --check`
+
+Risk gate:
+
+- Stop and split if the task adds an MD dependency, writes input files, approves final protocol or materialization, calls OpenMM/GROMACS/LAMMPS, accesses SSH/SLURM, submits a scheduler job, mutates remote state, writes stores, accepts a scientific claim, or promotes capability.
+
+Completion record:
+
+- Completed in `INIT-0251` with a deterministic, blocked MD backend runner-package preview. It carries resource envelope, stop conditions, trajectory expectations, expected artifacts, collect/failure policies, and unsupported-combination blockers, but it still cannot materialize files, dispatch a runner, submit a scheduler job, certify trajectories, release diffusion claims, or promote capability.
+
 ### TASK-0137 MCP real-run Gaussian preflight remote-environment gate
 
 - `AGENTS.md`

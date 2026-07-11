@@ -20,8 +20,11 @@ from chem_compute_md.production_audit import (
     audit_md_production_readiness,
 )
 from chem_compute_md.protocol_compile import (
+    MdBackendRunnerPackage,
     MdProtocolPreviewPackage,
     MdProtocolPreviewRequest,
+    MdResourceEnvelope,
+    MdTrajectoryExpectation,
     compile_md_protocol_preview,
 )
 from chem_compute_md.recovery import classify_md_failure
@@ -44,6 +47,7 @@ from chem_compute_md.trajectory_index import (
 __all__ = [
     "MdBackendPreview",
     "MdBackendPreviewRequest",
+    "MdBackendRunnerPackage",
     "MdBoundaryError",
     "MdExecutionPreview",
     "MdForbiddenSideEffectError",
@@ -53,9 +57,11 @@ __all__ = [
     "MdProtocolPreviewPackage",
     "MdProtocolPreviewRequest",
     "MdQualificationBoundaryError",
+    "MdResourceEnvelope",
     "MdSystemPreparationPreview",
     "MdSystemPreparationRequest",
     "MdTaskFamily",
+    "MdTrajectoryExpectation",
     "MdTrajectoryIndexPackage",
     "__version__",
     "analyze_md_diffusion_metrics",

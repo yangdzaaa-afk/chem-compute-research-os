@@ -19,6 +19,102 @@ from chem_compute_md.task_families import (
 )
 
 
+class MdResourceEnvelope(BaseModel):
+    runner_profile_ref: str
+    node_count: int = Field(ge=1)
+    task_count: int = Field(ge=1)
+    cpu_cores: int = Field(ge=1)
+    gpu_count: int = Field(ge=0)
+    walltime_minutes: int = Field(ge=1)
+    stop_conditions: list[str] = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def validate_resource_envelope(self) -> MdResourceEnvelope:
+        require_non_empty(self.runner_profile_ref, "runner_profile_ref")
+        require_non_empty_list(self.stop_conditions, "stop_conditions")
+        return self
+
+
+class MdTrajectoryExpectation(BaseModel):
+    artifact_role: str
+    format_ref: str
+    sampling_ref: str
+
+    @model_validator(mode="after")
+    def validate_trajectory_expectation(self) -> MdTrajectoryExpectation:
+        require_non_empty(self.artifact_role, "artifact_role")
+        require_non_empty(self.format_ref, "format_ref")
+        require_non_empty(self.sampling_ref, "sampling_ref")
+        return self
+
+
+class MdBackendRunnerPackage(BaseModel):
+    package_id: str
+    protocol_preview_ref: str
+    selected_backend: str
+    runner_profile_ref: str
+    resource_envelope: MdResourceEnvelope
+    trajectory_expectations: list[MdTrajectoryExpectation] = Field(min_length=1)
+    expected_artifact_roles: list[str] = Field(min_length=1)
+    stop_conditions: list[str] = Field(min_length=1)
+    command_preview: list[str] = Field(min_length=1)
+    collect_policy: str = "collect_md_required_outputs"
+    failure_policy: str = "route_md_failures_to_recovery_policy"
+    dispatch_state: str = "blocked"
+    runner_dispatch_permitted: bool = False
+    scheduler_submit_permitted: bool = False
+    remote_mutation_permitted: bool = False
+    writes_files: bool = False
+    creates_run_directory: bool = False
+    side_effect_level: str = "P0"
+    evidence_level: EvidenceLevel = EvidenceLevel.DRY_RUN
+
+    @model_validator(mode="after")
+    def validate_runner_package(self) -> MdBackendRunnerPackage:
+        require_non_empty(self.package_id, "package_id")
+        require_non_empty(self.protocol_preview_ref, "protocol_preview_ref")
+        require_non_empty(self.selected_backend, "selected_backend")
+        require_non_empty(self.runner_profile_ref, "runner_profile_ref")
+        require_non_empty_list(self.expected_artifact_roles, "expected_artifact_roles")
+        require_non_empty_list(self.stop_conditions, "stop_conditions")
+        require_non_empty_list(self.command_preview, "command_preview")
+        if self.runner_profile_ref != self.resource_envelope.runner_profile_ref:
+            raise MdQualificationBoundaryError(
+                "MD runner package runner_profile_ref must match the resource envelope"
+            )
+        if self.stop_conditions != self.resource_envelope.stop_conditions:
+            raise MdQualificationBoundaryError(
+                "MD runner package stop_conditions must match the resource envelope"
+            )
+        if self.dispatch_state != "blocked":
+            raise MdForbiddenSideEffectError("MD runner package must stay blocked")
+        if self.runner_dispatch_permitted:
+            raise MdForbiddenSideEffectError(
+                "MD runner package cannot permit runner dispatch"
+            )
+        if self.scheduler_submit_permitted:
+            raise MdForbiddenSideEffectError(
+                "MD runner package cannot permit scheduler submission"
+            )
+        if self.remote_mutation_permitted:
+            raise MdForbiddenSideEffectError(
+                "MD runner package cannot permit remote mutation"
+            )
+        if self.writes_files:
+            raise MdForbiddenSideEffectError("MD runner package must not write files")
+        if self.creates_run_directory:
+            raise MdForbiddenSideEffectError(
+                "MD runner package must not create a run directory"
+            )
+        if self.side_effect_level != "P0":
+            raise MdForbiddenSideEffectError("MD runner package must stay at P0")
+        if self.evidence_level != EvidenceLevel.DRY_RUN:
+            raise MdQualificationBoundaryError(
+                "MD runner package evidence must remain dry_run"
+            )
+        return self
+
+
 class MdProtocolPreviewRequest(BaseModel):
     request_id: str
     system_preparation_preview: MdSystemPreparationPreview
@@ -28,6 +124,8 @@ class MdProtocolPreviewRequest(BaseModel):
     temperature_k: float
     timestep_fs: float
     duration_ps: float
+    resource_envelope: MdResourceEnvelope
+    trajectory_expectations: list[MdTrajectoryExpectation] = Field(min_length=1)
     analysis_targets: list[str] = Field(default_factory=list)
     pressure_bar: float | None = None
     source_refs: list[str] = Field(default_factory=list)
@@ -39,6 +137,10 @@ class MdProtocolPreviewRequest(BaseModel):
         require_non_empty(self.ensemble, "ensemble")
         if self.analysis_targets:
             require_non_empty_list(self.analysis_targets, "analysis_targets")
+        require_non_empty_list(
+            [expectation.artifact_role for expectation in self.trajectory_expectations],
+            "trajectory_expectations",
+        )
         if (
             self.system_preparation_preview.research_decision_package_ref
             != self.backend_preview.research_decision_package_ref
@@ -88,6 +190,9 @@ class MdProtocolPreviewPackage(BaseModel):
     command_manifest: list[str] = Field(default_factory=list)
     input_manifest: list[str] = Field(default_factory=list)
     attempt_summary_preview: dict[str, object] = Field(default_factory=dict)
+    resource_envelope: MdResourceEnvelope
+    trajectory_expectations: list[MdTrajectoryExpectation] = Field(min_length=1)
+    runner_package: MdBackendRunnerPackage | None = None
     backend_decision_reasons: list[str] = Field(default_factory=list)
     blockers: list[str] = Field(default_factory=list)
     warnings: list[str] = Field(default_factory=list)
@@ -150,6 +255,14 @@ class MdProtocolPreviewPackage(BaseModel):
             raise MdQualificationBoundaryError(
                 "blocked MD protocols cannot be marked materialization preview ready"
             )
+        if not self.blockers and self.runner_package is None:
+            raise MdQualificationBoundaryError(
+                "unblocked MD protocols require a runner package preview"
+            )
+        if self.blockers and self.runner_package is not None:
+            raise MdQualificationBoundaryError(
+                "blocked MD protocols cannot emit a runner package preview"
+            )
         return self
 
 
@@ -158,6 +271,7 @@ def compile_md_protocol_preview(
 ) -> MdProtocolPreviewPackage:
     blockers = _protocol_blockers(request)
     selected_backend = request.backend_preview.selected_backend
+    runner_package = _build_runner_package(request, blockers)
     return MdProtocolPreviewPackage(
         protocol_preview_id=f"{request.request_id}.preview",
         request_id=request.request_id,
@@ -174,6 +288,9 @@ def compile_md_protocol_preview(
         timestep_fs=request.timestep_fs,
         duration_ps=request.duration_ps,
         analysis_targets=list(request.analysis_targets),
+        resource_envelope=request.resource_envelope,
+        trajectory_expectations=list(request.trajectory_expectations),
+        runner_package=runner_package,
         command_manifest=[
             f"blocked: MD protocol preview for {request.request_id}",
             "blocked: no materialization without final protocol approval",
@@ -181,8 +298,12 @@ def compile_md_protocol_preview(
         ],
         input_manifest=[
             "system.topology_ref",
+            "system.coordinate_ref",
             "protocol.force_field_ref",
             "protocol.ensemble_temperature_timestep_duration",
+            "protocol.resource_envelope",
+            "protocol.stop_conditions",
+            "protocol.trajectory_expectations",
             "analysis.metric_targets",
         ],
         attempt_summary_preview={
@@ -190,6 +311,7 @@ def compile_md_protocol_preview(
             "duration_ps": request.duration_ps,
             "timestep_fs": request.timestep_fs,
             "analysis_targets": list(request.analysis_targets),
+            "runner_package_id": runner_package.package_id if runner_package else None,
             "execution_state": "blocked",
         },
         backend_decision_reasons=_backend_decision_reasons(request.backend_preview),
@@ -210,6 +332,12 @@ def _protocol_blockers(request: MdProtocolPreviewRequest) -> list[str]:
         blockers.append("system_asset_not_ready")
     if request.backend_preview.selected_backend is None:
         blockers.append("supported_backend_required")
+    if _runner_profile_mismatch(request):
+        blockers.append("runner_profile_mismatch")
+    if _unsupported_ensemble(request):
+        blockers.append("unsupported_backend_ensemble")
+    if _unsupported_trajectory_formats(request):
+        blockers.append("unsupported_backend_trajectory_format")
     return list(dict.fromkeys(blockers))
 
 
@@ -227,11 +355,81 @@ def _next_actions(blockers: list[str]) -> list[str]:
         "record_compute_authorization_before_submit",
     ]
 
+
+def _build_runner_package(
+    request: MdProtocolPreviewRequest,
+    blockers: list[str],
+) -> MdBackendRunnerPackage | None:
+    selected_backend = request.backend_preview.selected_backend
+    if blockers or selected_backend is None:
+        return None
+    expected_artifact_roles = _expected_artifact_roles(request.trajectory_expectations)
+    return MdBackendRunnerPackage(
+        package_id=f"md-runner-package.{request.request_id}",
+        protocol_preview_ref=f"{request.request_id}.preview",
+        selected_backend=selected_backend,
+        runner_profile_ref=request.resource_envelope.runner_profile_ref,
+        resource_envelope=request.resource_envelope,
+        trajectory_expectations=list(request.trajectory_expectations),
+        expected_artifact_roles=expected_artifact_roles,
+        stop_conditions=list(request.resource_envelope.stop_conditions),
+        command_preview=[
+            f"blocked: {selected_backend} runner package for {request.request_id}",
+            f"runner_profile_ref={request.resource_envelope.runner_profile_ref}",
+            "blocked: no dispatch without final protocol approval and compute authorization",
+        ],
+    )
+
+
+def _expected_artifact_roles(
+    trajectory_expectations: list[MdTrajectoryExpectation],
+) -> list[str]:
+    roles = ["topology", "coordinates", "protocol_manifest"]
+    for expectation in trajectory_expectations:
+        if expectation.artifact_role not in roles:
+            roles.append(expectation.artifact_role)
+    for role in ("checkpoint", "metrics_summary"):
+        if role not in roles:
+            roles.append(role)
+    return roles
+
+
+def _runner_profile_mismatch(request: MdProtocolPreviewRequest) -> bool:
+    runner_profile_ref = request.backend_preview.runner_profile_ref
+    return bool(
+        runner_profile_ref
+        and runner_profile_ref != request.resource_envelope.runner_profile_ref
+    )
+
+
+def _unsupported_ensemble(request: MdProtocolPreviewRequest) -> bool:
+    if request.backend_preview.selected_backend is None:
+        return False
+    return request.ensemble.upper() not in {
+        ensemble.upper() for ensemble in request.backend_preview.supported_ensembles
+    }
+
+
+def _unsupported_trajectory_formats(request: MdProtocolPreviewRequest) -> bool:
+    if request.backend_preview.selected_backend is None:
+        return False
+    supported_formats = {
+        format_ref.casefold() for format_ref in request.backend_preview.trajectory_formats
+    }
+    return any(
+        expectation.artifact_role == "trajectory"
+        and expectation.format_ref.casefold() not in supported_formats
+        for expectation in request.trajectory_expectations
+    )
+
 __all__ = [
     "MdBackendPreview",
     "MdBackendPreviewRequest",
+    "MdBackendRunnerPackage",
     "MdProtocolPreviewPackage",
     "MdProtocolPreviewRequest",
+    "MdResourceEnvelope",
+    "MdTrajectoryExpectation",
     "compile_md_protocol_preview",
     "preview_md_backend",
 ]

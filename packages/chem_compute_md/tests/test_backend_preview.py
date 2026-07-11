@@ -41,6 +41,11 @@ def test_preview_md_backend_returns_local_preview_without_forbidden_outputs() ->
         "periodic_boundary_conditions",
         "diffusion_analysis",
     ]
+    assert preview.backend_profile_ref == "md.backend.openmm.local.v1"
+    assert preview.runner_profile_ref == "runner.md.openmm.local.v1"
+    assert preview.supported_ensembles == ["NVE", "NVT", "NPT"]
+    assert preview.trajectory_formats == ["dcd", "pdbx", "xtc"]
+    assert "periodic_boundary_conditions" in preview.supported_features
     assert preview.qualification_ceiling == "fixture_validated_only"
     assert preview.side_effect_level == "P0"
     assert preview.trajectory_artifact_ref is None
@@ -59,3 +64,17 @@ def test_md_backend_preview_requires_research_decision_ref() -> None:
 
     with pytest.raises(ValidationError, match="research_decision_package_ref"):
         MdBackendPreviewRequest(**payload)
+
+
+def test_md_backend_preview_rejects_candidate_without_required_features() -> None:
+    payload = _fixture() | {
+        "candidate_backends": ["lammps"],
+        "required_features": ["diffusion_analysis"],
+    }
+
+    preview = preview_md_backend(MdBackendPreviewRequest(**payload))
+
+    assert preview.selected_backend is None
+    assert preview.backend_profile_ref is None
+    assert preview.unsupported_required_features == ["diffusion_analysis"]
+    assert "required_features_not_supported:diffusion_analysis" in preview.unsupported_reasons

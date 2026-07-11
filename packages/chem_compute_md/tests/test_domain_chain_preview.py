@@ -113,6 +113,31 @@ def _protocol_preview() -> md.MdProtocolPreviewPackage:
             temperature_k=298.15,
             timestep_fs=2.0,
             duration_ps=50.0,
+            resource_envelope=md.MdResourceEnvelope(
+                runner_profile_ref="runner.md.openmm.local.v1",
+                node_count=1,
+                task_count=1,
+                cpu_cores=4,
+                gpu_count=0,
+                walltime_minutes=30,
+                stop_conditions=[
+                    "walltime_limit",
+                    "nan_energy",
+                    "trajectory_write_failure",
+                ],
+            ),
+            trajectory_expectations=[
+                md.MdTrajectoryExpectation(
+                    artifact_role="trajectory",
+                    format_ref="dcd",
+                    sampling_ref="sampling.md.diffusion.fixture",
+                ),
+                md.MdTrajectoryExpectation(
+                    artifact_role="energy_log",
+                    format_ref="state-data",
+                    sampling_ref="sampling.md.energy.fixture",
+                ),
+            ],
             analysis_targets=["msd_li"],
             source_refs=["DESIGN-DOC-0066", "PLAN-B010"],
         )
@@ -207,6 +232,32 @@ def test_md_protocol_preflight_and_execution_preview_block_materialization_and_s
         "blocked: no materialization without final protocol approval",
         "blocked: no runner dispatch without real compute authorization",
     ]
+    assert protocol.runner_package is not None
+    assert protocol.runner_package.package_id == (
+        "md-runner-package.md-protocol.diffusion.fixture"
+    )
+    assert protocol.runner_package.selected_backend == "openmm"
+    assert protocol.runner_package.resource_envelope.runner_profile_ref == (
+        "runner.md.openmm.local.v1"
+    )
+    assert protocol.runner_package.resource_envelope.stop_conditions == [
+        "walltime_limit",
+        "nan_energy",
+        "trajectory_write_failure",
+    ]
+    assert protocol.runner_package.trajectory_expectations[0].artifact_role == "trajectory"
+    assert protocol.runner_package.trajectory_expectations[0].format_ref == "dcd"
+    assert protocol.runner_package.expected_artifact_roles == [
+        "topology",
+        "coordinates",
+        "protocol_manifest",
+        "trajectory",
+        "energy_log",
+        "checkpoint",
+        "metrics_summary",
+    ]
+    assert protocol.runner_package.runner_dispatch_permitted is False
+    assert protocol.runner_package.scheduler_submit_permitted is False
     assert "selected openmm from candidate_backends" in protocol.backend_decision_reasons
 
     assert isinstance(preflight, md.MdLocalPreflightPackage)
@@ -239,6 +290,88 @@ def test_md_protocol_preflight_and_execution_preview_block_materialization_and_s
     assert any("blocked" in item for item in execution_preview.command_preview)
     assert "external_id" not in dumped
     assert "run_handle" not in dumped
+
+
+def test_md_protocol_preview_rejects_unsupported_backend_combination() -> None:
+    unsupported_backend = md.preview_md_backend(
+        md.MdBackendPreviewRequest(
+            request_id="md-backend.unsupported.fixture",
+            research_decision_package_ref="research-decision.md.fixture",
+            task_graph_ref="task-graph.md.fixture",
+            protocol_ref="protocol.diffusion.fixture",
+            candidate_backends=["lammps"],
+            required_features=["diffusion_analysis"],
+        )
+    )
+
+    protocol = md.compile_md_protocol_preview(
+        md.MdProtocolPreviewRequest(
+            request_id="md-protocol.unsupported.fixture",
+            system_preparation_preview=_system_preview(),
+            backend_preview=unsupported_backend,
+            force_field_ref="forcefield.md.opls.fixture",
+            ensemble="NVT",
+            temperature_k=298.15,
+            timestep_fs=2.0,
+            duration_ps=50.0,
+            resource_envelope=md.MdResourceEnvelope(
+                runner_profile_ref="runner.md.lammps.local.v1",
+                node_count=1,
+                task_count=1,
+                cpu_cores=8,
+                gpu_count=0,
+                walltime_minutes=30,
+                stop_conditions=["walltime_limit"],
+            ),
+            trajectory_expectations=[
+                md.MdTrajectoryExpectation(
+                    artifact_role="trajectory",
+                    format_ref="dcd",
+                    sampling_ref="sampling.md.diffusion.fixture",
+                )
+            ],
+        )
+    )
+
+    assert protocol.materialization_preview_ready is False
+    assert protocol.runner_package is None
+    assert "required_features_not_supported:diffusion_analysis" in protocol.blockers
+    assert "supported_backend_required" in protocol.blockers
+
+
+def test_md_protocol_preview_rejects_unsupported_ensemble_for_backend() -> None:
+    protocol = md.compile_md_protocol_preview(
+        md.MdProtocolPreviewRequest(
+            request_id="md-protocol.bad-ensemble.fixture",
+            system_preparation_preview=_system_preview(),
+            backend_preview=_backend_preview(),
+            force_field_ref="forcefield.md.opls.fixture",
+            ensemble="NPH",
+            temperature_k=298.15,
+            timestep_fs=2.0,
+            duration_ps=50.0,
+            resource_envelope=md.MdResourceEnvelope(
+                runner_profile_ref="runner.md.openmm.local.v1",
+                node_count=1,
+                task_count=1,
+                cpu_cores=4,
+                gpu_count=0,
+                walltime_minutes=30,
+                stop_conditions=["walltime_limit"],
+            ),
+            trajectory_expectations=[
+                md.MdTrajectoryExpectation(
+                    artifact_role="trajectory",
+                    format_ref="dcd",
+                    sampling_ref="sampling.md.diffusion.fixture",
+                )
+            ],
+        )
+    )
+
+    assert protocol.materialization_preview_ready is False
+    assert protocol.runner_package is None
+    assert "unsupported_backend_ensemble" in protocol.blockers
 
 
 def test_md_trajectory_analysis_and_recovery_stay_fixture_bound() -> None:

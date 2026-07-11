@@ -5,11 +5,10 @@
   "package_count": 20,
   "task_count": 86,
   "available_task_ids": [
-    "SYS-T0050",
+    "SYS-T0051",
     "SYS-T0054"
   ],
   "blocked_task_ids": [
-    "SYS-T0051",
     "SYS-T0052",
     "SYS-T0055",
     "SYS-T0056",
@@ -2393,7 +2392,7 @@
       "package_id": "SYS-P012",
       "package_title": "MD production chain",
       "sequence_in_package": 3,
-      "status": "available",
+      "status": "completed",
       "depends_on_tasks": [
         "SYS-T0049"
       ],
@@ -2422,10 +2421,10 @@
       ],
       "hard_gate": "none",
       "claim": {
-        "claimed_by": "",
-        "claimed_at": "",
-        "completed_at": "",
-        "commit": ""
+        "claimed_by": "codex-gpt-5",
+        "claimed_at": "2026-07-12T01:11:41+08:00",
+        "completed_at": "2026-07-12T01:29:26+08:00",
+        "commit": "INIT-0251"
       }
     },
     {
@@ -2433,7 +2432,7 @@
       "package_id": "SYS-P012",
       "package_title": "MD production chain",
       "sequence_in_package": 4,
-      "status": "blocked",
+      "status": "available",
       "depends_on_tasks": [
         "SYS-T0050"
       ],
