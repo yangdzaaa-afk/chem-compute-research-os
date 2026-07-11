@@ -8,6 +8,7 @@ from chem_compute_ops.event_replay import (
     build_event_replay_plan,
     reduce_lifecycle_event_stream,
 )
+from chem_compute_ops.local_fake_runner import LocalFakeRunner
 from chem_compute_ops.projection_surface import (
     build_projection_surface_from_dry_run_payload,
 )
@@ -33,6 +34,7 @@ __all__ = [
     "LifecycleReplayReductionModel",
     "LifecycleReplayReductionRequest",
     "LocalExecutionReadinessPackageModel",
+    "LocalFakeRunner",
     "TaskCenterAdmissionRecordModel",
     "TaskCenterAdmissionRequest",
     "TaskCenterAdmissionState",

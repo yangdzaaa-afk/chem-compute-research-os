@@ -1,0 +1,195 @@
+from datetime import UTC, datetime, timedelta
+from hashlib import sha256
+
+from chem_compute_core.contracts import (
+    ArtifactRole,
+    CollectionPackage,
+    ComputeAuthorization,
+    DomainRef,
+    ExecutionPackage,
+    MaterializedInputBundle,
+    RunnerArtifactCollectionRequest,
+    RunnerCancelRequest,
+    RunnerFailureKind,
+    RunnerLogStreamKind,
+    RunnerLogStreamRequest,
+    RunnerPollRequest,
+    RunnerPort,
+    RunnerQueueState,
+    RunnerSubmitRequest,
+)
+from chem_compute_ops.local_fake_runner import LocalFakeRunner
+
+import chem_compute_ops as ops
+
+
+def _ref(ref_id: str, ref_type: str) -> DomainRef:
+    return DomainRef(ref_id=ref_id, ref_type=ref_type)
+
+
+def _authorization(*, runner_profile: str = "local.fake") -> ComputeAuthorization:
+    return ComputeAuthorization(
+        authorization_id="auth.local-fake-001",
+        operator="assistant.fixture",
+        purpose="Exercise the deterministic local fake runner only.",
+        allowed_plugins=["vasp.default"],
+        allowed_runner_profiles=[runner_profile],
+        max_walltime_minutes=5,
+        expires_at=datetime.now(UTC) + timedelta(hours=1),
+        allowed_commands=["fake-run"],
+    )
+
+
+def _request(
+    tmp_path,
+    *,
+    authorization: ComputeAuthorization | None = None,
+    runner_profile: str = "local.fake",
+) -> RunnerSubmitRequest:
+    return RunnerSubmitRequest(
+        request_id="fake-runner-submit-001",
+        execution_package=ExecutionPackage(
+            execution_package_id="execution-package.fake-runner-001",
+            mission_ref=_ref("mission-001", "mission"),
+            task_graph_ref=_ref("task-graph-001", "task_graph"),
+            node_ref=_ref("task-001", "task_node"),
+            capability_ref=_ref("capability.runner-port", "capability"),
+            engine_or_provider_ref=_ref("engine.vasp.default", "engine"),
+            authorization_ticket_ref=_ref("ticket.runner-001", "authorization_ticket"),
+            materialized_input_refs=[_ref("artifact.input-001", "artifact")],
+            runner_profile_ref=runner_profile,
+            command_or_submission_descriptor="fake-run",
+            expected_artifact_roles=[ArtifactRole.LOG],
+            collect_policy="collect declared log artifacts only",
+            failure_policy="classify runner failures without scientific qualification",
+        ),
+        input_bundle=MaterializedInputBundle(
+            task_id="task-001",
+            workdir=tmp_path,
+            command_preview=["fake-run"],
+        ),
+        authorization=authorization or _authorization(),
+        runner_profile_id=runner_profile,
+    )
+
+
+def _collection_request(run_handle, authorization: ComputeAuthorization) -> RunnerArtifactCollectionRequest:
+    return RunnerArtifactCollectionRequest(
+        request_id="fake-runner-collect-001",
+        run_handle=run_handle,
+        authorization=authorization,
+        collection_package=CollectionPackage(
+            collection_package_id="collection.fake-runner-001",
+            execution_attempt_ref=_ref(run_handle.run_id, "run"),
+            source_locations=["memory://local.fake/stdout"],
+            artifact_role_plan={"stdout": ArtifactRole.LOG},
+            sensitive_scan_required=True,
+            max_transfer_bytes=4096,
+            expected_required_files=["stdout"],
+            missing_file_policy="block collection",
+        ),
+    )
+
+
+def test_local_fake_runner_replays_queue_logs_and_artifacts_without_writes(tmp_path) -> None:
+    runner = LocalFakeRunner()
+    request = _request(tmp_path)
+
+    assert isinstance(runner, RunnerPort)
+
+    submitted = runner.submit(request)
+    assert submitted.run_handle is not None
+    assert submitted.queue_status.state == RunnerQueueState.SUBMITTED
+
+    states = [
+        runner.poll(
+            RunnerPollRequest(
+                run_handle=submitted.run_handle,
+                authorization=request.authorization,
+            )
+        ).state
+        for _ in range(3)
+    ]
+    assert states == [
+        RunnerQueueState.QUEUED,
+        RunnerQueueState.RUNNING,
+        RunnerQueueState.COMPLETED,
+    ]
+
+    chunks = runner.stream_logs(
+        RunnerLogStreamRequest(
+            run_handle=submitted.run_handle,
+            authorization=request.authorization,
+            stream=RunnerLogStreamKind.STDOUT,
+            cursor="1",
+        )
+    )
+    assert chunks[0].content == "queued\nrunning\ncompleted\n"
+    assert chunks[0].cursor == "4"
+    assert chunks[0].end_of_stream is True
+
+    collection = runner.collect_artifacts(
+        _collection_request(submitted.run_handle, request.authorization)
+    )
+    artifact = collection.artifact_bundle.artifacts[0]
+    assert artifact.role == ArtifactRole.LOG
+    assert artifact.sha256 == sha256(b"submitted\nqueued\nrunning\ncompleted\n").hexdigest()
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_local_fake_runner_cancellation_is_terminal_and_memory_only(tmp_path) -> None:
+    runner = LocalFakeRunner()
+    request = _request(tmp_path)
+    submitted = runner.submit(request)
+    assert submitted.run_handle is not None
+
+    cancelled = runner.cancel(
+        RunnerCancelRequest(
+            request_id="fake-runner-cancel-001",
+            run_handle=submitted.run_handle,
+            authorization=request.authorization,
+            reason="fixture cancellation",
+        )
+    )
+
+    assert cancelled.cancellation_accepted is True
+    assert cancelled.queue_status.state == RunnerQueueState.CANCELLED
+    assert runner.poll(
+        RunnerPollRequest(
+            run_handle=submitted.run_handle,
+            authorization=request.authorization,
+        )
+    ).state == RunnerQueueState.CANCELLED
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_local_fake_runner_blocks_an_unauthorized_profile_without_a_handle(tmp_path) -> None:
+    runner = LocalFakeRunner()
+    submitted = runner.submit(_request(tmp_path, authorization=_authorization(runner_profile="other")))
+
+    assert submitted.run_handle is None
+    assert submitted.queue_status.state == RunnerQueueState.BLOCKED
+    assert submitted.failure is not None
+    assert submitted.failure.kind == RunnerFailureKind.AUTHORIZATION_DENIED
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_local_fake_runner_rejects_a_request_for_another_profile(tmp_path) -> None:
+    runner = LocalFakeRunner()
+    submitted = runner.submit(
+        _request(
+            tmp_path,
+            authorization=_authorization(),
+            runner_profile="other.fake",
+        )
+    )
+
+    assert submitted.run_handle is None
+    assert submitted.queue_status.state == RunnerQueueState.BLOCKED
+    assert submitted.failure is not None
+    assert submitted.failure.kind == RunnerFailureKind.SUBMISSION_REJECTED
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_local_fake_runner_is_exported_from_ops() -> None:
+    assert ops.LocalFakeRunner is LocalFakeRunner
