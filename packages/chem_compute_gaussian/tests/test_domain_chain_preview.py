@@ -461,7 +461,7 @@ def test_gaussian_parse_thermochemistry_and_recovery_stay_fixture_bound() -> Non
     assert "citation_gate_required" in analysis.gate_results[0].blockers
 
     assert recovery.recoverable is True
-    assert recovery.strategy == "gaussian_recovery_review_required"
+    assert recovery.strategy == "gaussian_retry_preparation_requires_review"
     assert recovery.gate_result is not None
     assert recovery.gate_result.status == GateStatus.BLOCKED
     assert "add_scf_xqc" in recovery.actions

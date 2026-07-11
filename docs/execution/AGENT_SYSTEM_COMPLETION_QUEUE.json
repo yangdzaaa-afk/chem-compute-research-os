@@ -5,7 +5,6 @@
   "package_count": 20,
   "task_count": 86,
   "available_task_ids": [
-    "SYS-T0047",
     "SYS-T0049",
     "SYS-T0054"
   ],
@@ -285,7 +284,7 @@
     {
       "package_id": "SYS-P011",
       "title": "Gaussian production chain",
-      "status": "available",
+      "status": "completed",
       "depends_on": [
         "SYS-P008",
         "SYS-P009"
@@ -2273,7 +2272,7 @@
       "package_id": "SYS-P011",
       "package_title": "Gaussian production chain",
       "sequence_in_package": 5,
-      "status": "available",
+      "status": "completed",
       "depends_on_tasks": [
         "SYS-T0046"
       ],
@@ -2301,10 +2300,10 @@
       ],
       "hard_gate": "none",
       "claim": {
-        "claimed_by": "",
-        "claimed_at": "",
-        "completed_at": "",
-        "commit": ""
+        "claimed_by": "codex-gpt-5",
+        "claimed_at": "2026-07-12T00:31:17+08:00",
+        "completed_at": "2026-07-12T00:57:00+08:00",
+        "commit": "INIT-0249"
       }
     },
     {

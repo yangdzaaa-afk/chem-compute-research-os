@@ -6063,6 +6063,57 @@ Completion record:
 
 - Completed in `INIT-0248` with standard-library fixture parsing plus existing toolkit parser reuse. Parsed thermochemistry and failure summaries remain engineering-validation evidence, with explicit no-real-compute and no-scientific-claim gates.
 
+### TASK-0151 SYS-T0047 Gaussian recovery policy
+
+- `AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/03_CODEX_EXECUTION_PROTOCOL.md`
+- `docs/02_ARCHITECTURE_INVARIANTS.md`
+- `docs/04_PACKAGE_BOUNDARIES.md`
+- `docs/06_ENGINE_PLUGIN_CONTRACT.md`
+- `docs/11_SCIENTIFIC_WORKFLOW_CONTRACT.md`
+- `docs/12_VALIDATION_AND_GATE_CONTRACT.md`
+- `docs/15_TEST_AND_EVIDENCE_CONTRACT.md`
+- `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+- `docs/execution/CAPABILITY_REGISTRY.md`
+- `packages/chem_compute_gaussian/AGENTS.md`
+
+Task readiness note:
+
+- repo_task_id: `TASK-0151`
+- system_completion_task_id: `SYS-T0047`
+- task_execution_status: `completed_task`
+- dependency_gate: pass for consuming `SYS-T0046` fixture parser evidence and existing core `FailureRecord`, `RecoveryPlan`, and `GateResult` contracts. Fail for actual retry, restart, artifact transfer, queue observation or mutation, remote access, real compute, durable writes, scientific claim release, or capability promotion.
+- closure_gate: before = Gaussian recovery returned one generic review-required strategy for most failures. After = recovery classifies SCF, optimization, frequency, memory, walltime, malformed-output/parser, evidence-gap, and scientific validation failures into explicit retry-preparation, artifact-recollection, science-blocked, or manual-triage plans.
+- mock_debt_gate: local failure records and fixture tests cannot prove real Gaussian restart quality, checkpoint integrity, artifact recollection, scheduler behavior, resource suitability, scientific acceptance, or capability promotion.
+- mainline_eligibility: eligible because the task closes the Gaussian production-chain local recovery policy gap without invoking a runner, touching remote state, or changing a scientific default.
+- allowed_action_mode: `implementation_allowed` (completed)
+- capability_promotion_target: no promotion; preserve fixture-local recovery-policy ceiling.
+
+Completion standard:
+
+- Recovery tests cover retryable SCF, optimization, frequency, memory, and walltime failures with explicit authorization and review blockers.
+- Recovery tests cover malformed-output/parser failures as artifact-recollection work, not compute retry authority.
+- Recovery tests cover non-retryable frequency-validation and evidence-gap failures as science-blocked or negative-result actions.
+- No recovery plan executes retry, restart, file copy, artifact transfer, SSH/SLURM action, real compute, claim release, or promotion.
+
+Verification:
+
+- RED then GREEN: `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages\chem_compute_gaussian\tests\test_recovery_policy.py -q`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages\chem_compute_gaussian\tests -q`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m ruff check packages\chem_compute_gaussian\src\chem_compute_gaussian\recovery.py packages\chem_compute_gaussian\tests\test_recovery_policy.py packages\chem_compute_gaussian\tests\test_domain_chain_preview.py`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\check_structured_files.py docs\execution\AGENT_SYSTEM_COMPLETION_QUEUE.json`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\verify_repo_contracts.py`
+- `git diff --check`
+
+Risk gate:
+
+- Stop and split if the task attempts actual restart/retry execution, checkpoint manipulation, artifact collection, remote access, queue inspection, SSH/SLURM mutation, dependency adoption, scientific-default changes, scientific acceptance, claim release, or capability promotion.
+
+Completion record:
+
+- Completed in `INIT-0249` with a local, review-only Gaussian recovery classifier. The policy proposes next actions and blockers only; it does not authorize or perform real recovery. `SYS-P011` is complete as a fixture/local production-chain slice, while authorized Gaussian real-compute validation remains queued under `SYS-T0080`.
+
 ### TASK-0137 MCP real-run Gaussian preflight remote-environment gate
 
 - `AGENTS.md`
