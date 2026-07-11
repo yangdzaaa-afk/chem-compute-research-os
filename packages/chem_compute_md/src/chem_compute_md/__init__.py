@@ -14,6 +14,11 @@ from chem_compute_md.preflight import (
     MdLocalPreflightPackage,
     evaluate_md_local_preflight,
 )
+from chem_compute_md.production_audit import (
+    MdProductionAudit,
+    MdProductionAuditEntry,
+    audit_md_production_readiness,
+)
 from chem_compute_md.protocol_compile import (
     MdProtocolPreviewPackage,
     MdProtocolPreviewRequest,
@@ -43,6 +48,8 @@ __all__ = [
     "MdExecutionPreview",
     "MdForbiddenSideEffectError",
     "MdLocalPreflightPackage",
+    "MdProductionAudit",
+    "MdProductionAuditEntry",
     "MdProtocolPreviewPackage",
     "MdProtocolPreviewRequest",
     "MdQualificationBoundaryError",
@@ -52,6 +59,7 @@ __all__ = [
     "MdTrajectoryIndexPackage",
     "__version__",
     "analyze_md_diffusion_metrics",
+    "audit_md_production_readiness",
     "build_md_execution_preview",
     "classify_md_failure",
     "compile_md_protocol_preview",

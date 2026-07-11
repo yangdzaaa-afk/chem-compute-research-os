@@ -16,6 +16,11 @@ from chem_compute_ml.input_objects import (
     MlInputObjectPreviewRequest,
     prepare_ml_input_object_preview,
 )
+from chem_compute_ml.production_audit import (
+    MlProductionAudit,
+    MlProductionAuditEntry,
+    audit_ml_production_readiness,
+)
 from chem_compute_ml.recovery import classify_ml_failure
 from chem_compute_ml.task_families import (
     MlBoundaryError,
@@ -38,12 +43,15 @@ __all__ = [
     "MlForbiddenSideEffectError",
     "MlInputObjectPreview",
     "MlInputObjectPreviewRequest",
+    "MlProductionAudit",
+    "MlProductionAuditEntry",
     "MlQualificationBoundaryError",
     "MlTaskFamily",
     "MlTrainingEvaluationPreview",
     "MlTrainingEvaluationPreviewRequest",
     "__version__",
     "analyze_ml_benchmark_preview",
+    "audit_ml_production_readiness",
     "build_ml_active_learning_bridge",
     "classify_ml_failure",
     "compile_ml_training_evaluation_preview",

@@ -24,6 +24,11 @@ from chem_compute_gaussian.preflight import (
     GaussianLocalPreflightPackage,
     evaluate_gaussian_local_preflight,
 )
+from chem_compute_gaussian.production_audit import (
+    GaussianProductionAudit,
+    GaussianProductionAuditEntry,
+    audit_gaussian_production_readiness,
+)
 from chem_compute_gaussian.recovery import classify_gaussian_failure
 from chem_compute_gaussian.route_compile import (
     GaussianJobType,
@@ -43,11 +48,14 @@ __all__ = [
     "GaussianMoleculePreview",
     "GaussianMoleculePreviewRequest",
     "GaussianParsedOutputPackage",
+    "GaussianProductionAudit",
+    "GaussianProductionAuditEntry",
     "GaussianQualificationBoundaryError",
     "GaussianRoutePreview",
     "GaussianRoutePreviewRequest",
     "__version__",
     "analyze_gaussian_thermochemistry",
+    "audit_gaussian_production_readiness",
     "build_gaussian_execution_preview",
     "build_gaussian_input_preview",
     "build_gaussian_molecule_preview",

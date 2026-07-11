@@ -2522,3 +2522,21 @@
 - Reuse decision: the audit uses installed Pydantic plus current VASP modules. `pymatgen`, ASE, custodian, external workflow libraries, and legacy code were rejected because this task neither renders/parses VASP files nor adds scheduler/recovery behavior.
 - Validation: RED import test failed because the audit API was absent; GREEN audit selector passed; direct VASP package suite passed 31 tests; touched Ruff and py_compile passed. No subprocess, filesystem materialization, remote operation, real compute, scientific default, dependency addition, artifact promotion, claim release, or capability promotion occurred.
 - Queue outcome: `SYS-T0038` is completed in `INIT-0240`; `SYS-T0039` is released but must remain a separate scientific-default/method-profile gate.
+
+## SYS-T0043 Gaussian preview-to-production audit
+
+- Status: completed as part of the `L2_capability_slice` production-readiness audit batch. The audit maps route/input, preflight/execution, parser/thermochemistry, and recovery to `SYS-T0044` through `SYS-T0047` and explicitly denies production readiness, scientific-result capability, and promotion.
+- Boundary: no Gaussian method profile, route default, charge/spin policy, resource setting, input file, subprocess, remote action, artifact promotion, or capability promotion was added. `SYS-T0044` remains a separate scientific-default/method-profile gate.
+- Reuse and validation: reused existing Gaussian module evidence and installed Pydantic; no external dependency or legacy code was adopted. RED imports were absent; GREEN audit selector and the direct Gaussian package suite passed, together with touched Ruff and py_compile checks.
+
+## SYS-T0048 MD preview-to-production audit
+
+- Status: completed as part of the `L2_capability_slice` production-readiness audit batch. The audit maps system preparation, backend/protocol execution, trajectory/analysis, and recovery to `SYS-T0049` through `SYS-T0052` and explicitly denies production readiness, scientific-result capability, and promotion.
+- Boundary: no MD force field, solvent/box, constraint, backend, protocol default, trajectory generation, remote action, artifact promotion, or capability promotion was added. `SYS-T0049` remains a separate scientific-default/method-profile gate.
+- Reuse and validation: reused existing MD module evidence and installed Pydantic; no external dependency or legacy code was adopted. RED imports were absent; GREEN audit selector and the direct MD package suite passed, together with touched Ruff and py_compile checks.
+
+## SYS-T0053 ML preview-to-production audit
+
+- Status: completed as part of the `L2_capability_slice` production-readiness audit batch. The audit maps dataset/input, training/evaluation, registry/active-learning, and external evaluation/recovery to `SYS-T0054` through `SYS-T0057` and explicitly denies production readiness, scientific-result capability, and promotion.
+- Boundary: no dataset split, feature recipe, leakage threshold, model/training default, external evaluation, remote action, artifact promotion, or capability promotion was added. `SYS-T0054` remains a separate scientific-default/method-profile gate.
+- Reuse and validation: reused existing ML module evidence and installed Pydantic; no external dependency or legacy code was adopted. RED imports were absent; GREEN audit selector and the direct ML package suite passed, together with touched Ruff and py_compile checks.
