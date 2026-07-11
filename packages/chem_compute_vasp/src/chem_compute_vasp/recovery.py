@@ -11,6 +11,48 @@ from chem_compute_core.contracts import (
 
 def classify_vasp_failure(failure: FailureRecord) -> RecoveryPlan:
     failure_type = failure.failure_type.casefold()
+    if "stale" in failure_type and "static" in failure_type:
+        return _recovery_review_plan(
+            failure,
+            strategy="vasp_static_from_relax_review_required",
+            blockers=[
+                "fresh_relax_evidence_required",
+                "final_input_approval_required",
+                "authorization_required_before_retry",
+            ],
+            actions=[
+                "verify_relax_to_static_lineage",
+                "build_static_from_relax_recovery_proposal",
+                "rerun_only_after_authorization",
+            ],
+        )
+    if "missing" in failure_type and "artifact" in failure_type:
+        return _recovery_review_plan(
+            failure,
+            strategy="vasp_artifact_recollection_review_required",
+            blockers=[
+                "artifact_manifest_review_required",
+                "artifact_collection_authorization_required",
+            ],
+            actions=[
+                "verify_required_artifact_roles",
+                "request_authorized_artifact_recollection",
+                "reparse_only_after_artifact_receipts_are_complete",
+            ],
+        )
+    if "queue" in failure_type or "scheduler" in failure_type:
+        return _recovery_review_plan(
+            failure,
+            strategy="vasp_queue_failure_review_required",
+            blockers=[
+                "runner_status_evidence_required",
+                "authorization_required_before_retry",
+            ],
+            actions=[
+                "inspect_runner_queue_failure_evidence",
+                "requeue_only_after_authorization",
+            ],
+        )
     if "scf" in failure_type or "ionic" in failure_type or "nonconverged" in failure_type:
         return _recovery_review_plan(
             failure,
@@ -59,12 +101,13 @@ def classify_vasp_failure(failure: FailureRecord) -> RecoveryPlan:
 def _recovery_review_plan(
     failure: FailureRecord,
     *,
+    strategy: str = "vasp_recovery_review_required",
     blockers: list[str],
     actions: list[str],
 ) -> RecoveryPlan:
     return RecoveryPlan(
         recoverable=True,
-        strategy="vasp_recovery_review_required",
+        strategy=strategy,
         actions=actions,
         gate_result=_blocked_gate(
             failure,

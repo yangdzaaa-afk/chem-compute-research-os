@@ -2,11 +2,11 @@
 
 This is the detailed claim queue for finishing the production system. It is human-curated by real capability delivery, not mechanically split from design headings.
 
-- Generated: `2026-07-11T13:51:33+08:00`
+- Generated: `2026-07-11T14:00:07+08:00`
 - Claim unit: `SYS-T####`
 - Packages: `20`
 - Tasks: `86`
-- Available now: `SYS-T0042, SYS-T0044, SYS-T0049, SYS-T0054`
+- Available now: `SYS-T0044, SYS-T0049, SYS-T0054`
 
 ## Claim Rules
 
@@ -28,7 +28,7 @@ This is the detailed claim queue for finishing the production system. It is huma
 | SYS-P007 | completed | SYS-P004 | SYS-P006<br>SYS-P008 | chem_compute_lit,chem_compute_knowledge | SYS-T0025<br>SYS-T0026<br>SYS-T0027<br>SYS-T0028 | 04_共性子程序/01_文献_外部源_知识子程序.md:14<br>04_共性子程序/08_文献_外部源_知识完整任务链.md:3<br>07_附录/29_SourceRoutePackage_KnowledgeBindingPackage示例.md:3 |
 | SYS-P008 | completed | SYS-P004 | SYS-P007 | chem_compute_core | SYS-T0029<br>SYS-T0030<br>SYS-T0031<br>SYS-T0032 | 04_共性子程序/02_结构准备与结构转换子程序.md:14<br>04_共性子程序/03_跨程序组合与参考态校准.md:13<br>04_共性子程序/07_ReferenceState_单位_条件_一致性字段规范.md:3 |
 | SYS-P009 | completed | SYS-P003<br>SYS-P004<br>SYS-P005 | none | chem_compute_core,chem_compute_ops | SYS-T0033<br>SYS-T0034<br>SYS-T0035<br>SYS-T0036<br>SYS-T0037 | 03_执行与数据/01_执行层.md:14<br>01_总系统/02_长期运行后台系统总流程.md:21<br>03_执行与数据/03_审批_门禁_权限_人工接管.md:14 |
-| SYS-P010 | available | SYS-P008<br>SYS-P009 | SYS-P011<br>SYS-P012<br>SYS-P013 | chem_compute_vasp | SYS-T0038<br>SYS-T0039<br>SYS-T0040<br>SYS-T0041<br>SYS-T0042 | 05_领域子程序/VASP子程序/00_VASP子程序总设计.md:14<br>05_领域子程序/VASP子程序/03_VASP执行_监控_结果流.md:5<br>05_领域子程序/VASP子程序/04_VASP后处理_资格边界_失败恢复.md:5<br>07_附录/35_VASP吸附能端到端样例包.md:5 |
+| SYS-P010 | completed | SYS-P008<br>SYS-P009 | SYS-P011<br>SYS-P012<br>SYS-P013 | chem_compute_vasp | SYS-T0038<br>SYS-T0039<br>SYS-T0040<br>SYS-T0041<br>SYS-T0042 | 05_领域子程序/VASP子程序/00_VASP子程序总设计.md:14<br>05_领域子程序/VASP子程序/03_VASP执行_监控_结果流.md:5<br>05_领域子程序/VASP子程序/04_VASP后处理_资格边界_失败恢复.md:5<br>07_附录/35_VASP吸附能端到端样例包.md:5 |
 | SYS-P011 | available | SYS-P008<br>SYS-P009 | SYS-P010<br>SYS-P012<br>SYS-P013 | chem_compute_gaussian | SYS-T0043<br>SYS-T0044<br>SYS-T0045<br>SYS-T0046<br>SYS-T0047 | 05_领域子程序/Gaussian子程序/00_Gaussian子程序总设计.md:9<br>05_领域子程序/Gaussian子程序/03_Gaussian执行_监控_调度适配.md:5<br>05_领域子程序/Gaussian子程序/04_Gaussian解析_热化学_结果资格边界.md:5<br>07_附录/36_Gaussian机理端到端样例包.md:5 |
 | SYS-P012 | available | SYS-P008<br>SYS-P009 | SYS-P010<br>SYS-P011<br>SYS-P013 | chem_compute_md | SYS-T0048<br>SYS-T0049<br>SYS-T0050<br>SYS-T0051<br>SYS-T0052 | 05_领域子程序/MD子程序/00_MD子程序总设计.md:9<br>05_领域子程序/MD子程序/03_MD执行_轨迹分析_结果流.md:5<br>05_领域子程序/MD子程序/04_MD结果资格边界_失败恢复.md:3<br>07_附录/37_MD扩散系数端到端样例包.md:5 |
 | SYS-P013 | available | SYS-P006<br>SYS-P007<br>SYS-P009 | SYS-P010<br>SYS-P011<br>SYS-P012 | chem_compute_ml | SYS-T0053<br>SYS-T0054<br>SYS-T0055<br>SYS-T0056<br>SYS-T0057 | 05_领域子程序/ML子程序/00_ML子程序总设计.md:13<br>05_领域子程序/ML子程序/03_ML注册_主动学习_外部评估桥.md:5<br>07_附录/38_ML筛选与外部评估端到端样例包.md:13 |
@@ -172,7 +172,7 @@ This is the detailed claim queue for finishing the production system. It is huma
 | SYS-T0039 Implement VASP input renderer | completed | SYS-T0038 | chem_compute_vasp | Render POSCAR/INCAR/KPOINTS/POTCAR manifest from shared structure/reference objects and method profile. | packages/chem_compute_vasp/src/chem_compute_vasp/input_compile.py | Renderer tests cover deterministic files, missing POTCAR policy, and scientific profile traceability. | B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages/chem_compute_vasp/tests/test_input_preview_compile.py -q | scientific_default_or_method_profile |
 | SYS-T0040 Implement VASP preflight and submit package | completed | SYS-T0039 | chem_compute_vasp | Create preflight checks and runner submit package with resource profile, expected artifacts, and stop conditions. | packages/chem_compute_vasp/src/chem_compute_vasp/preflight.py<br>packages/chem_compute_vasp/src/chem_compute_vasp/execution_preview.py | Preflight rejects incomplete inputs and emits runner-ready package. | B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages/chem_compute_vasp/tests/test_domain_chain_preview.py -q | none |
 | SYS-T0041 Implement VASP parser and post-processing | completed | SYS-T0040 | chem_compute_vasp | Parse real OUTCAR/vasprun/CONTCAR-like fixtures, energies, forces, convergence, and adsorption-energy evidence. | packages/chem_compute_vasp/src/chem_compute_vasp/parse.py<br>packages/chem_compute_vasp/src/chem_compute_vasp/analyze.py | Parser tests use realistic output fixtures and bind parsed values to evidence packages. | B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages/chem_compute_vasp/tests -q | none |
-| SYS-T0042 Implement VASP recovery policy | available | SYS-T0041 | chem_compute_vasp | Classify VASP failures and produce safe recovery, restart, static-from-relax, or negative-result decisions. | packages/chem_compute_vasp/src/chem_compute_vasp/recovery.py | Recovery tests cover unconverged, stale static, missing artifact, and queue failure cases. | B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages/chem_compute_vasp/tests -q | none |
+| SYS-T0042 Implement VASP recovery policy | completed | SYS-T0041 | chem_compute_vasp | Classify VASP failures and produce safe recovery, restart, static-from-relax, or negative-result decisions. | packages/chem_compute_vasp/src/chem_compute_vasp/recovery.py | Recovery tests cover unconverged, stale static, missing artifact, and queue failure cases. | B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages/chem_compute_vasp/tests -q | none |
 
 ### SYS-P011 - Gaussian production chain
 

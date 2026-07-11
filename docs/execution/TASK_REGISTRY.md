@@ -5916,6 +5916,54 @@ Completion record:
 
 - Completed in `INIT-0244` with standard-library fixture parsing only. Parsed output and fixture adsorption-energy summaries remain engineering-validation evidence, with explicit no-real-compute and no-scientific-claim gates.
 
+### TASK-0148 SYS-T0042 VASP recovery policy
+
+- `AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/03_CODEX_EXECUTION_PROTOCOL.md`
+- `docs/02_ARCHITECTURE_INVARIANTS.md`
+- `docs/04_PACKAGE_BOUNDARIES.md`
+- `docs/06_ENGINE_PLUGIN_CONTRACT.md`
+- `docs/12_VALIDATION_AND_GATE_CONTRACT.md`
+- `docs/15_TEST_AND_EVIDENCE_CONTRACT.md`
+- `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+- `docs/execution/CAPABILITY_REGISTRY.md`
+- `packages/chem_compute_vasp/AGENTS.md`
+
+Task readiness note:
+
+- repo_task_id: `TASK-0148`
+- system_completion_task_id: `SYS-T0042`
+- task_execution_status: `completed_task`
+- dependency_gate: pass for using `SYS-T0041` fixture parser gates and existing core `FailureRecord`/`RecoveryPlan` contracts. Fail for retry execution, restart-file manipulation, artifact collection, queue inspection, remote mutation, real compute, claim release, or promotion.
+- closure_gate: before = SCF/ionic/parser/reference cases only. After = review-only plans also classify stale static-from-relax, missing artifact, and queue/scheduler failure cases with explicit evidence and authorization gates.
+- mock_debt_gate: local plans cannot prove restart lineage, artifact recollection, queue state, retry execution, output quality, scientific acceptance, or capability promotion.
+- mainline_eligibility: eligible because it closes the VASP fixture-policy path without adding an engine-local runner, queue, artifact store, or authorization system.
+- allowed_action_mode: `implementation_allowed` (completed)
+- capability_promotion_target: no promotion; retain fixture-local recovery planning only.
+
+Completion standard:
+
+- Recovery tests cover unconverged, stale static, missing artifact, and queue failure records.
+- Every recoverable plan is review-only and blocks action pending the exact additional evidence and authorization required.
+- Reference-state failure remains non-recoverable and science-blocked; no plan marks a result successful or dispatches a retry.
+
+Verification:
+
+- RED then GREEN: `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages/chem_compute_vasp/tests/test_recovery_policy.py -q`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages/chem_compute_vasp/tests -q`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m ruff check packages\chem_compute_vasp\src\chem_compute_vasp\recovery.py packages\chem_compute_vasp\tests\test_recovery_policy.py`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\verify_repo_contracts.py`
+- `git diff --check`
+
+Risk gate:
+
+- Stop and split if the task copies restart inputs, starts a parser or runner against a workdir, queries or mutates a scheduler, accesses SSH/SLURM, writes durable state, adds a dependency, changes scientific defaults, accepts a claim, or promotes capability.
+
+Completion record:
+
+- Completed in `INIT-0245` with review-only `RecoveryPlan` classifications. No restart, recollection, requeue, remote access, real compute, claim release, or capability promotion was performed.
+
 ### TASK-0137 MCP real-run Gaussian preflight remote-environment gate
 
 - `AGENTS.md`
