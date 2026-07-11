@@ -5866,6 +5866,56 @@ Completion record:
 
 - Completed in `INIT-0243` with a typed, no-dispatch VASP handoff to the existing shared runner port. The package rejects incomplete inputs, missing approval or POTCAR policy, scope mismatches, resource overages, and missing authorized stop conditions; it neither invokes the runner nor materializes files.
 
+### TASK-0147 SYS-T0041 VASP parser and post-processing
+
+- `AGENTS.md`
+- `docs/ARCHITECTURE_MAP.md`
+- `docs/03_CODEX_EXECUTION_PROTOCOL.md`
+- `docs/02_ARCHITECTURE_INVARIANTS.md`
+- `docs/04_PACKAGE_BOUNDARIES.md`
+- `docs/06_ENGINE_PLUGIN_CONTRACT.md`
+- `docs/11_SCIENTIFIC_WORKFLOW_CONTRACT.md`
+- `docs/12_VALIDATION_AND_GATE_CONTRACT.md`
+- `docs/15_TEST_AND_EVIDENCE_CONTRACT.md`
+- `docs/23_OPEN_SOURCE_REUSE_POLICY.md`
+- `docs/execution/CAPABILITY_REGISTRY.md`
+- `packages/chem_compute_vasp/AGENTS.md`
+
+Task readiness note:
+
+- repo_task_id: `TASK-0147`
+- system_completion_task_id: `SYS-T0041`
+- task_execution_status: `completed_task`
+- dependency_gate: pass for consuming `SYS-T0040` no-dispatch handoff, existing `ParsedResult`, `EvidenceRecord`, `ProvenanceEvent`, and qualification contracts. Fail for output collection, file-system reads in production code, full VASP I/O dependency adoption, remote mutation, real compute, claim release, or promotion.
+- closure_gate: before = only OSZICAR fixture replay exists. After = in-memory realistic OUTCAR, vasprun.xml, and CONTCAR fixtures produce energy, force, convergence, and structure summaries bound to source artifact, provenance, and evidence refs; malformed output is explicit parser failure.
+- mock_debt_gate: local fixtures cannot prove remote artifact integrity, full-output compatibility, VASP execution, reference-state coherence, scientific convergence, accepted adsorption energy, or capability promotion.
+- mainline_eligibility: eligible because the task fills the next VASP production-chain gap without invoking a runner or changing a method profile.
+- allowed_action_mode: `implementation_allowed` (completed)
+- capability_promotion_target: no promotion; preserve fixture-replay and engineering-validation ceilings.
+
+Completion standard:
+
+- Parser tests use OUTCAR, vasprun.xml, and CONTCAR-like fixtures, extract energy, force, completion, convergence, and structure summaries, and bind every output to artifact/provenance/evidence contracts.
+- Malformed vasprun input becomes an explicit failed parser gate rather than a false success or uncaught result.
+- Fixture adsorption-energy arithmetic requires caller-supplied reference and method refs and remains blocked from scientific use.
+- No parser or analysis path collects files, invokes a runner, accesses SSH/SLURM, writes a store, or reports scientific success.
+
+Verification:
+
+- RED then GREEN: `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages/chem_compute_vasp/tests/test_output_fixture_parse.py -q`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages/chem_compute_vasp/tests -q`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe -m ruff check packages\chem_compute_vasp\src\chem_compute_vasp\parse.py packages\chem_compute_vasp\src\chem_compute_vasp\analyze.py packages\chem_compute_vasp\src\chem_compute_vasp\__init__.py packages\chem_compute_vasp\tests\test_output_fixture_parse.py`
+- `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\verify_repo_contracts.py`
+- `git diff --check`
+
+Risk gate:
+
+- Stop and split if the task adds a dependency, attempts a full VASP I/O implementation, collects files, dispatches a runner, accesses SSH/SLURM, writes durable state, changes scientific defaults, accepts a scientific claim, or promotes capability.
+
+Completion record:
+
+- Completed in `INIT-0244` with standard-library fixture parsing only. Parsed output and fixture adsorption-energy summaries remain engineering-validation evidence, with explicit no-real-compute and no-scientific-claim gates.
+
 ### TASK-0137 MCP real-run Gaussian preflight remote-environment gate
 
 - `AGENTS.md`

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<modeling>
+  <calculation>
+    <energy>
+      <i name="e_fr_energy">-12.34000000</i>
+      <i name="e_0_energy">-12.34560000</i>
+    </energy>
+    <varray name="forces">
+      <v>0.01000 -0.02000 0.03000</v>
+      <v>-0.01000 0.00000 0.02000</v>
+    </varray>
+  </calculation>
+</modeling>

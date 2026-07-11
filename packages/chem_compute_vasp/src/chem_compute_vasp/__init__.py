@@ -1,6 +1,9 @@
 """VASP engine plugin package."""
 
-from chem_compute_vasp.analyze import analyze_vasp_parsed_result
+from chem_compute_vasp.analyze import (
+    analyze_vasp_parsed_result,
+    build_vasp_adsorption_energy_fixture_analysis,
+)
 from chem_compute_vasp.execution_preview import (
     VaspExecutionPreview,
     build_vasp_execution_preview,
@@ -24,7 +27,12 @@ from chem_compute_vasp.input_compile import (
     preview_vasp_input_materialization_authorization,
     render_vasp_input_bundle,
 )
-from chem_compute_vasp.parse import VaspParsedOutputPackage, parse_vasp_oszicar_fixture
+from chem_compute_vasp.parse import (
+    VaspOutputFixtureBundleRequest,
+    VaspParsedOutputPackage,
+    parse_vasp_oszicar_fixture,
+    parse_vasp_output_fixture_bundle,
+)
 from chem_compute_vasp.plugin import VASP_DRY_RUN_METHOD_PROFILE, VaspEngine, create_vasp_engine
 from chem_compute_vasp.preflight import (
     VaspLocalPreflightPackage,
@@ -70,6 +78,7 @@ __all__ = [
     "VaspInputTextPreview",
     "VaspKpointsSpec",
     "VaspLocalPreflightPackage",
+    "VaspOutputFixtureBundleRequest",
     "VaspParsedOutputPackage",
     "VaspPotcarPolicyManifest",
     "VaspProductionAudit",
@@ -86,6 +95,7 @@ __all__ = [
     "__version__",
     "analyze_vasp_parsed_result",
     "audit_vasp_production_readiness",
+    "build_vasp_adsorption_energy_fixture_analysis",
     "build_vasp_execution_preview",
     "build_vasp_final_input_materialization_preflight",
     "build_vasp_preview_materialized_input_bundle",
@@ -98,6 +108,7 @@ __all__ = [
     "evaluate_vasp_input_materialization_readiness",
     "evaluate_vasp_local_preflight",
     "parse_vasp_oszicar_fixture",
+    "parse_vasp_output_fixture_bundle",
     "preview_vasp_input_materialization_authorization",
     "render_vasp_input_bundle",
 ]

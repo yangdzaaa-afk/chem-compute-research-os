@@ -1,0 +1,9 @@
+ vasp.6.4.0 20Jan24 (build Jan 20 2024 12:00:00) complex
+ TOTAL-FORCE (eV/Angst)
+ -------------------------------------------------------------------
+    1      0.00000      0.00000      0.00000      0.01000     -0.02000      0.03000
+    2      1.50000      1.50000      1.50000     -0.01000      0.00000      0.02000
+ -------------------------------------------------------------------
+ free  energy   TOTEN  =      -12.34560000 eV
+ reached required accuracy - stopping structural energy minimisation
+ General timing and accounting informations for this job:

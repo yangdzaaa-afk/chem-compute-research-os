@@ -1736,3 +1736,11 @@ Promotion is stricter than task completion.
 - dependency_gate_result: pass only for the explicit no-dispatch handoff to existing core contracts; fail for POTCAR selection/content access, materialization, runner invocation, SSH/SLURM, remote mutation, real compute, durable writes, claim release, scientific acceptance, and capability promotion.
 - closure_gate_result: `capability.vasp.runner_preflight` now rejects missing input roles, final approval, policy approval, authorization scope, resource budgets, and authorized stop conditions before emitting matching core execution and submit-request DTOs.
 - downstream_usability: the next VASP parser task may consume the typed package as contract evidence only. It is not proof of input-file existence, licensed POTCAR provenance, runner transport, scheduler submission, collected outputs, VASP execution, scientific acceptance, or capability promotion.
+
+### SYS-T0041 VASP output fixture parser snapshot
+
+- completed_at: `2026-07-11`
+- evidence_base: VASP design anchors, `SYS-T0040` handoff, existing core result/evidence/provenance contracts, current-source MCP parser behavior review, `TEST-0647`, and repository-contract validation.
+- dependency_gate_result: pass only for in-memory fixture text and existing core contracts; fail for dependency adoption, artifact collection, production-workdir I/O, remote mutation, real VASP execution, scientific-default selection, accepted claims, and capability promotion.
+- closure_gate_result: `capability.vasp.output_fixture_parse` now parses OUTCAR, vasprun.xml, and CONTCAR-like fixture data into artifact-bound energy, force, convergence, and structure summaries, while malformed XML becomes a failed parser gate and fixture adsorption-energy arithmetic stays blocked from scientific use.
+- downstream_usability: recovery work may consume the parser gate and structured failure indicators as fixture-local evidence. This is not proof of real artifact integrity, collected-output qualification, scientific convergence, accepted adsorption energy, claim release, or capability promotion.
