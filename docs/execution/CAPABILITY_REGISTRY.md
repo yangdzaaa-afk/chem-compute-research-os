@@ -1912,3 +1912,11 @@ Promotion is stricter than task completion.
 - dependency_gate_result: pass for read-only mapping of existing projection output to result state, evidence ceiling, claim state, knowledge gate status, release-decision gaps, overclaim risks, and negative-result package field gaps; fail for release decision gates, negative-result package creation, internal/external report generation, persistent report stores, claim release, remote actions, real compute, dependency adoption, accepted science, and capability promotion.
 - closure_gate_result: `capability.ops.projection_report_gap_audit` now emits a tested `projection_gap_audit` payload inside dry-run projection output, listing the risks and missing paths that `SYS-T0071`, `SYS-T0072`, and `SYS-T0073` must close.
 - downstream_usability: `SYS-T0071` may consume the audit as the release-decision gate input. This is not a release eligibility decision, not a negative result package, not a final report, not report publication, not claim release, and not capability promotion.
+
+### SYS-T0071 release decision gate snapshot
+
+- completed_at: `2026-07-12`
+- evidence_base: report qualification design anchors from the design KB/index, current core evidence/claim eligibility ceilings, current knowledge evidence record models, `SYS-T0070` projection gap audit, `TEST-0673`, and touched-file static checks.
+- dependency_gate_result: pass for local classification of requested output as draft, internal, publishable, rejected, or negative from evidence level and claim eligibility; fail for accepted claim object creation, claim release execution, report publication, negative-result package creation, persistent writes, remote actions, real compute, dependency adoption, accepted science, and capability promotion.
+- closure_gate_result: `capability.knowledge.release_decision_gate` now prevents dry-run and model-prediction evidence from becoming stronger claims, routes negative/rejected inputs away from publishable outputs, and marks strong real-compute evidence as publishable-eligible without performing claim release.
+- downstream_usability: `SYS-T0072` and `SYS-T0073` may consume `ReleaseDecisionModel` as the release/negative/report qualification gate. This is not publication, not an accepted claim, not a negative result package, not claim release, and not capability promotion.

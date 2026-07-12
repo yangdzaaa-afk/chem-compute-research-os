@@ -62,6 +62,29 @@ def test_projection_gap_audit_lists_overclaim_and_negative_result_gaps() -> None
     ]
 
 
+def test_projection_gap_audit_consumes_release_decision_payload() -> None:
+    receipt = _dry_run_receipt_payload()
+    receipt["release_decision"] = {
+        "release_decision_id": "release.decision.ops.projection.001",
+        "target_ref": "claim.campaign.ops.projection.alpha.hypothesis.ops.projection.alpha.draft",
+        "requested_decision": "publishable",
+        "decision": "draft",
+        "max_claim_eligibility": "engineering_validation",
+        "blockers": ["claim_state_exceeds_evidence_eligibility"],
+        "release_eligible": False,
+        "claim_release_performed": False,
+    }
+
+    projection = build_projection_surface_from_dry_run_payload(receipt)
+
+    audit = projection["projection_gap_audit"]
+    assert audit["current_mapping"]["release_decision"] == "draft"
+    assert audit["release_decision_gaps"] == []
+    assert "missing_release_decision_gate" not in [
+        risk["code"] for risk in audit["overclaim_risks"]
+    ]
+
+
 def _dry_run_receipt_payload() -> dict[str, object]:
     evidence_id = "evidence.campaign.ops.projection.alpha.task.ops.projection.vasp.alpha.dry_run"
     claim_id = "claim.campaign.ops.projection.alpha.hypothesis.ops.projection.alpha.draft"

@@ -125,6 +125,7 @@ def build_projection_gap_audit(
     evidence_level = _string_field(evidence, "level")
     claim_eligibility = _string_field(evidence, "claim_eligibility")
     claim_state = _string_field(claim, "state")
+    release_decision_payload = _release_decision_payload(receipt_payload)
     release_decision_gaps = _release_decision_gaps(receipt_payload)
     negative_result_path_gaps = _negative_result_path_gaps(negative_result_template)
     return {
@@ -139,6 +140,7 @@ def build_projection_gap_audit(
                 claim_eligibility,
                 claim_state,
                 release_decision_gaps,
+                release_decision_payload,
             ),
         },
         "knowledge_mapping": _knowledge_mapping(receipt_payload),
@@ -296,7 +298,12 @@ def _release_decision_status(
     claim_eligibility: str,
     claim_state: str,
     release_decision_gaps: Sequence[Mapping[str, str]],
+    release_decision_payload: Mapping[str, object] | None,
 ) -> str:
+    if release_decision_payload is not None:
+        decision = release_decision_payload.get("decision")
+        if isinstance(decision, str) and decision:
+            return decision
     if release_decision_gaps:
         return "not_release_eligible"
     if claim_eligibility == "external_release" and claim_state == "external_release":
@@ -397,6 +404,29 @@ def _overclaim_risks(
 
 
 def _release_decision_gaps(receipt_payload: Mapping[str, object]) -> list[dict[str, str]]:
+    release_decision = _release_decision_payload(receipt_payload)
+    if release_decision is not None:
+        required_fields = (
+            "release_decision_id",
+            "target_ref",
+            "requested_decision",
+            "decision",
+            "max_claim_eligibility",
+            "release_eligible",
+            "claim_release_performed",
+        )
+        missing = [field for field in required_fields if field not in release_decision]
+        if not missing:
+            return []
+        return [
+            {
+                "field": field,
+                "reason": "Release decision payload is present but incomplete.",
+                "blocks": "internal_scientific_report, external_release_packet",
+            }
+            for field in missing
+        ]
+
     gaps: list[dict[str, str]] = []
     for field in _RELEASE_DECISION_FIELDS:
         if receipt_payload.get(field):
@@ -409,6 +439,15 @@ def _release_decision_gaps(receipt_payload: Mapping[str, object]) -> list[dict[s
             }
         )
     return gaps
+
+
+def _release_decision_payload(
+    receipt_payload: Mapping[str, object],
+) -> Mapping[str, object] | None:
+    release_decision = receipt_payload.get("release_decision")
+    if isinstance(release_decision, Mapping):
+        return release_decision
+    return None
 
 
 def _negative_result_structure(

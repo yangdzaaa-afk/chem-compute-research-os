@@ -27,6 +27,12 @@ from chem_compute_knowledge.evidence_service import (
     EvidenceRecordModel,
     build_evidence_record,
 )
+from chem_compute_knowledge.release_decision import (
+    ReleaseDecisionKind,
+    ReleaseDecisionModel,
+    ReleaseDecisionRequest,
+    decide_release_decision,
+)
 from chem_compute_knowledge.vector_index import (
     VectorIndexBackend,
     VectorIndexProfile,
@@ -50,6 +56,9 @@ __all__ = [
     "EvidenceRecordModel",
     "KnowledgeProjectionEdge",
     "KnowledgeProjectionNode",
+    "ReleaseDecisionKind",
+    "ReleaseDecisionModel",
+    "ReleaseDecisionRequest",
     "ResearchDecisionEvidenceBindingCreate",
     "ResearchDecisionEvidenceBindingModel",
     "VectorIndexBackend",
@@ -65,6 +74,7 @@ __all__ = [
     "build_evidence_record",
     "build_local_vector_index_profile",
     "build_research_decision_evidence_binding",
+    "decide_release_decision",
     "read_local_vector_index_records",
     "write_local_vector_index_records",
 ]

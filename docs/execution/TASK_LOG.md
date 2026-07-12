@@ -2796,3 +2796,13 @@
 - Validation: RED failed on missing `projection_gap_audit`. GREEN ops projection selector passed 1 test; existing CLI projection selector passed 1 test; touched-file Ruff and py_compile passed.
 - Queue outcome: `SYS-T0070` is completed in `INIT-0269`; `SYS-T0071` is released as available.
 - Process delta: slow point: design source anchors for appendix docs 39 and 41 were indexed but had no chunk bodies in the local design KB; repeated work: report tasks need the same result/evidence/release/negative-result boundary map; reusable automation: the new audit payload is the reusable map for `SYS-T0071` to `SYS-T0073`; proposed rule/script change: no separate script yet; apply now: no.
+
+## SYS-T0071 release decision gate
+
+- Status: completed as a local `L2_capability_slice`. The knowledge layer now has a release decision gate that classifies requested outputs as `draft`, `internal`, `publishable`, `rejected`, or `negative` from evidence level and claim eligibility, while keeping claim release as a separate non-performed action.
+- Implementation: added `chem_compute_knowledge.release_decision` with `ReleaseDecisionRequest`, `ReleaseDecisionModel`, `ReleaseDecisionKind`, and `decide_release_decision`; exported the interface; and updated ops projection gap audit so a supplied release decision is consumed instead of reported missing.
+- Boundary: no accepted claim object was created, no claim release was performed, no report was published, no negative-result package was created, no store was written, no real compute or remote action ran, no dependency was adopted, and no capability was promoted.
+- Reuse decision: reused existing core evidence levels, claim eligibility ranks, and knowledge evidence record models. No external policy engine, rules framework, reporting framework, or legacy code was adopted.
+- Validation: RED failed on missing release decision exports. GREEN knowledge+ops selector passed 53 tests; touched-file Ruff and py_compile passed.
+- Queue outcome: `SYS-T0071` is completed in `INIT-0270`; `SYS-T0072` is released as available.
+- Process delta: slow point: none in implementation; repeated work: release/negative/report tasks continue to need explicit no-claim-release fields; reusable automation: the release decision model becomes the reusable gate input for negative-result and final-report tasks; proposed rule/script change: no; apply now: no.
