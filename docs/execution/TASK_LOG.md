@@ -2931,3 +2931,14 @@
 - Validation: closeout checks are recorded in `TEST-0685`.
 - Queue outcome: `SYS-T0083` is completed in `INIT-0282`; `SYS-T0084` is released as available and remains a separate `capability_promotion` hard gate.
 - Process delta: slow point: stale next-task metadata appeared in both the queue and plan after the prior real-compute closeout; repeated work: each queue task closeout must update machine-readable and human-readable next-task metadata together; reusable automation: existing structured and text checks catch syntax but not stale wording; proposed rule/script change: no immediate script change because this was a small metadata sync; apply now: no.
+
+## SYS-T0084 eligible capability promotion
+
+- Status: completed as a bounded `capability_promotion` hard-gate task. Three narrow internal capabilities are promoted: evidence-ceiling governance, real-compute authorization/execution-record workflow, and authorized smoke evidence classifications.
+- Implementation: added `PROM-SYS-T0084-001` through `PROM-SYS-T0084-003` to `CAPABILITY_REGISTRY.md`; added `IF-0140` to `INTERFACE_REGISTRY.md`; added the `Capability promotion evidence gate` component row; updated `TEST_EVIDENCE.md`, `GAP-019`, queue metadata, and plan next-task metadata.
+- Outcome: future tasks may cite the promoted capabilities only as internal governance and operator-lifecycle evidence. They may not use them as production scientific validation, artifact promotion, final-input approval, report publication, or claim release evidence.
+- Boundary: VASP, Gaussian, MD, ML production chains, production stores, queue/replay, CLI/API workflow, reporting, claim release, and production runbook surfaces remain not promoted. No new real compute, remote mutation, production-store write, dependency adoption, installed MCP runtime use, report publication, claim release, or scientific result upgrade occurred.
+- Reuse decision: reused the `SYS-T0083` audit, `SYS-P019` real validation evidence, existing registries, and current evidence-policy records. No external promotion framework, legacy package, runtime dependency, or installed MCP copy was used.
+- Validation: closeout checks are recorded in `TEST-0686`.
+- Queue outcome: `SYS-T0084` is completed in `INIT-0283`; `SYS-T0085` is released as available for production runbook work.
+- Process delta: slow point: promotion records are verbose but needed to keep downstream use narrow; repeated work: future promotions need the same evidence/ref/rollback/downstream-use fields; reusable automation: no script change yet because this is the first promotion-record batch; proposed rule/script change: consider a later promotion-record linter only if another promotion batch repeats the same manual checks; apply now: no.

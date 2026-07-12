@@ -2010,3 +2010,67 @@ Promotion is stricter than task completion.
 - blocked_capabilities: VASP, Gaussian, MD, and ML production scientific/model chains remain blocked for product-level refs, durable artifact/provenance/evidence persistence, qualification gates, external evaluation where applicable, and promotion review; production storage, queue/replay, CLI/API, reporting, claim release, and runbook surfaces remain blocked by their open `GAP-*` rows.
 - fixture_local_only: local preview/domain chains, fake runner paths, parser fixture replay, local storage profiles, campaign dry-runs, fixture payloads, and review-only recovery classifiers remain engineering evidence only and cannot become dependable upstreams without stronger acceptance evidence.
 - downstream_usability: `SYS-T0084` may use this audit to decide whether to promote only the narrow operational/governance/smoke-evidence classifications. This audit itself promotes nothing and releases no scientific or production capability.
+
+### SYS-T0084 capability promotion records
+
+#### PROM-SYS-T0084-001 evidence ceiling governance
+
+- promotion_id: `PROM-SYS-T0084-001`
+- capability_id: `capability.cross_package.acceptance_evidence_policy`
+- from_status: `integration_validated`
+- to_status: `promoted_internal`
+- required_validation_level: `L2 contract_validated`
+- actual_validation_level: `L4 dry_run_integration_validated`
+- evidence_refs: `TEST-0677`, `TEST-0679`, `TEST-0685`, `TEST-0686`, `docs/execution/TEST_EVIDENCE.md`
+- test_commands: `tools/check_text_files.py`; `tools/check_structured_files.py`; `tools/verify_repo_contracts.py`; `git diff --check`
+- fixtures: acceptance selector registry, payload library index, and evidence-policy table only; no scientific fixture is promoted.
+- contracts_verified: evidence class policy distinguishes `fixture_local`, `local_contract`, `local_smoke`, `authorized_remote_smoke`, `authorized_local_smoke`, and `production_promotion_evidence`; weaker classes cannot silently become accepted scientific or release evidence.
+- mock_debt_remaining: downstream production chains still carry fixture/local/dry-run debt unless a later promotion record cites stronger evidence.
+- dry_run_limitations: this promotion approves the policy for internal downstream use, not any dry-run result.
+- rollback_plan: remove this promotion record and revert `IF-0140`, the component registry promotion row, and `SYS-T0084` ledger entries.
+- decision_rationale: the policy has repository validation and is needed before any later task can safely consume mixed fixture, local, remote-smoke, and production evidence.
+- approved_for_downstream_use: yes, as an internal governance rule for evidence ceilings and promotion decisions only.
+
+#### PROM-SYS-T0084-002 real compute authorization and execution record workflow
+
+- promotion_id: `PROM-SYS-T0084-002`
+- capability_id: `capability.cross_package.real_compute_authorization_packets`
+- from_status: `authorized_real_validated`
+- to_status: `promoted_internal`
+- required_validation_level: `L5 local_real_execution_validated`
+- actual_validation_level: `L6 authorized_external_or_hpc_validated` for VASP/Gaussian/MD and `L5 local_real_execution_validated` for ML
+- evidence_refs: `TEST-0680`, `TEST-0681`, `TEST-0682`, `TEST-0683`, `TEST-0684`, `TEST-0685`, `TEST-0686`, `COMPUTE_RUN_REGISTRY.md`, and `auth.sys-t0078-*` authorization/execution records.
+- test_commands: `tools/check_structured_files.py`; `tools/check_text_files.py`; `tools/verify_repo_contracts.py`; `git diff --check`
+- fixtures: none as promotion proof; prior fixture selectors remain only regression support.
+- contracts_verified: every real validation path used a bounded authorization record before side effects and recorded actual commands, run/job IDs when applicable, artifacts, resource usage, stop conditions, and outcome afterward.
+- mock_debt_remaining: production stores, product evidence packages, final-input approval, and scientific qualification are not covered.
+- dry_run_limitations: dry-run records remain insufficient; only the authorized execution records named above support this promotion.
+- rollback_plan: remove this promotion record and return `GAP-019` to pre-promotion state; keep raw compute-run evidence intact.
+- decision_rationale: the workflow has been exercised across authorized VASP, Gaussian, MD, and ML validation paths and can now be treated as a dependable internal precondition for future real-compute tasks.
+- approved_for_downstream_use: yes, as an internal operational gate for future authorized validation and runbook tasks; no scientific result or artifact is promoted.
+
+#### PROM-SYS-T0084-003 authorized smoke evidence classifications
+
+- promotion_id: `PROM-SYS-T0084-003`
+- capability_id: `capability.cross_package.authorized_smoke_evidence_classes`
+- from_status: `authorized_real_validated`
+- to_status: `promoted_internal`
+- required_validation_level: `L5 local_real_execution_validated`
+- actual_validation_level: `L6 authorized_external_or_hpc_validated` for `authorized_remote_smoke` and `L5 local_real_execution_validated` for `authorized_local_smoke`
+- evidence_refs: `TEST-0681`, `TEST-0682`, `TEST-0683`, `TEST-0684`, `TEST-0685`, `TEST-0686`, VASP job `41299`, Gaussian job `41300`, MD job `41305`, and the ML local artifact manifest sha256 `087f117b343fff982641f01aa06c7e843378575516b8694adf4572097a561c0f`.
+- test_commands: `tools/check_structured_files.py`; `tools/check_text_files.py`; `tools/verify_repo_contracts.py`; `git diff --check`
+- fixtures: none as promotion proof; parser and fixture selectors remain bounded engineering regression evidence.
+- contracts_verified: the four smoke classes carry explicit no-promotion, no-claim, no-publication, and no-scientific-success boundaries while remaining citeable as operator lifecycle evidence.
+- mock_debt_remaining: engine production chains remain blocked by `GAP-009` to `GAP-012`; storage, queue/replay, reporting, claim release, and runbook gaps remain blocked by `GAP-003`, `GAP-004`, `GAP-014` to `GAP-016`, and `GAP-019`.
+- dry_run_limitations: dry-run and fixture evidence cannot be upgraded into these classes.
+- rollback_plan: remove this promotion record and require future tasks to cite each raw smoke record directly.
+- decision_rationale: the evidence classes have been exercised by real authorized VASP/Gaussian/MD/ML validation and are useful as bounded downstream inputs, provided they are not used as scientific acceptance.
+- approved_for_downstream_use: yes, only as internal evidence-class labels for later promotion, qualification, and runbook work.
+
+#### SYS-T0084 blocked promotion decisions
+
+- not_promoted: `capability.vasp.production_chain`; reason: missing final-input/POTCAR materialization gate, product-level refs, reference-state evidence, durable evidence package, and promotion review.
+- not_promoted: `capability.gaussian.production_chain`; reason: missing product-level mechanism/TS/IRC evidence as applicable, durable evidence package, runner transport integration, and promotion review.
+- not_promoted: `capability.md.production_chain`; reason: missing production protocol, sampling/statistical qualification, diffusion analysis/evidence package, and durable persistence.
+- not_promoted: `capability.ml.production_model_chain`; reason: local toy model smoke is not production dataset/model qualification; external evaluation, registry adapter, durable evidence, and promotion review remain required.
+- not_promoted: production storage, queue/replay, CLI/API workflow, report publication, claim release, and production runbook surfaces; reason: current evidence is local, read-only, or governance-only and lacks the product persistence/runbook gates required for production promotion.
