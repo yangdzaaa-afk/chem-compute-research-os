@@ -91,6 +91,12 @@ def build_projection_surface_from_dry_run_payload(
         receipt_payload,
         authoritative_refs,
     )
+    final_report_projection = _build_final_report_projection_from_dry_run_payload(
+        receipt_payload=receipt_payload,
+        report_projection=report_projection,
+        result_wording=result_wording,
+        negative_result_surface=negative_result_surface,
+    )
     return {
         "schema_version": "chem_compute.ops.projection_surface.v1",
         "mission_projection": mission_projection,
@@ -104,6 +110,7 @@ def build_projection_surface_from_dry_run_payload(
         "result_wording": result_wording,
         "negative_result_template": negative_result_template,
         "negative_result_surface": negative_result_surface,
+        "final_report_projection": final_report_projection,
         "projection_gap_audit": build_projection_gap_audit(
             receipt_payload=receipt_payload,
             report_projection=report_projection,
@@ -112,6 +119,53 @@ def build_projection_surface_from_dry_run_payload(
             optional_module_status=optional_module_status,
         ),
         "api_projection": _api_projection(),
+    }
+
+
+def _build_final_report_projection_from_dry_run_payload(
+    *,
+    receipt_payload: Mapping[str, object],
+    report_projection: Mapping[str, object],
+    result_wording: Mapping[str, object],
+    negative_result_surface: Mapping[str, object],
+) -> dict[str, object]:
+    """Build final-report preview metadata without publishing or upgrading claims."""
+    campaign_id = _string_field(receipt_payload, "campaign_id")
+    evidence = _object_field(receipt_payload, "evidence")
+    claim = _object_field(receipt_payload, "claim")
+    evidence_level = _string_field(evidence, "level")
+    claim_eligibility = _string_field(evidence, "claim_eligibility")
+    prohibited_phrase_guard = _prohibited_phrase_guard(
+        claim=claim,
+        evidence=evidence,
+        result_wording=result_wording,
+    )
+    return {
+        "schema_version": "chem_compute.ops.final_report_projection.v1",
+        "report_id": f"report.{campaign_id}.final_projection",
+        "report_publication_allowed": False,
+        "result_wording_level": evidence_level,
+        "claim_eligibility_ceiling": claim_eligibility,
+        "source_citations": _source_citations(evidence),
+        "authoritative_refs": _ref_sequence(report_projection.get("authoritative_refs")),
+        "prohibited_phrase_guard": prohibited_phrase_guard,
+        "allowed_report_sections": [
+            "engineering_summary",
+            "evidence_summary",
+            "limitations",
+            "negative_result_status",
+            "next_actions",
+        ],
+        "forbidden_report_sections": [
+            "accepted_result",
+            "scientific_conclusion",
+            "external_release_statement",
+        ],
+        "negative_result_ref": _string_field(
+            negative_result_surface,
+            "negative_result_package_id",
+        ),
+        "claim_release_performed": False,
     }
 
 
@@ -310,6 +364,70 @@ def _negative_result_template(
             "Attach failure, recovery, and review refs before publishing a negative result."
         ],
         "authoritative_refs": [dict(ref) for ref in authoritative_refs],
+    }
+
+
+def _source_citations(evidence: Mapping[str, object]) -> list[dict[str, str]]:
+    citations = [
+        {
+            "id": _string_field(evidence, "evidence_id"),
+            "type": "evidence_record",
+            "usage": "primary_evidence",
+        }
+    ]
+    citations.extend(
+        _refs_with_usage(evidence.get("gate_refs"), usage="validation_gate")
+    )
+    citations.extend(
+        _refs_with_usage(evidence.get("artifact_refs"), usage="supporting_artifact")
+    )
+    citations.extend(
+        _refs_with_usage(evidence.get("provenance_event_refs"), usage="provenance")
+    )
+    return citations
+
+
+def _refs_with_usage(value: object, *, usage: str) -> list[dict[str, str]]:
+    return [ref | {"usage": usage} for ref in _ref_sequence(value)]
+
+
+def _prohibited_phrase_guard(
+    *,
+    claim: Mapping[str, object],
+    evidence: Mapping[str, object],
+    result_wording: Mapping[str, object],
+) -> dict[str, object]:
+    checked_fields = [
+        "claim.text",
+        "claim.limitations",
+        "evidence.summary",
+        "evidence.limitations",
+        "result_wording.recommended_wording",
+    ]
+    text_values = [
+        _string_field(claim, "text"),
+        _string_field(evidence, "summary"),
+        _string_field(result_wording, "recommended_wording"),
+    ]
+    haystack = "\n".join(text_values).lower()
+    blocked_phrases = [
+        phrase
+        for phrase in _string_list(result_wording.get("forbidden_wording"))
+        if phrase.lower() in haystack
+    ]
+    evidence_level = _string_field(evidence, "level")
+    if blocked_phrases:
+        return {
+            "status": "blocked",
+            "checked_fields": checked_fields,
+            "blocked_phrases": blocked_phrases,
+            "reason": f"Draft wording exceeds {evidence_level} evidence level.",
+        }
+    return {
+        "status": "passed",
+        "checked_fields": checked_fields,
+        "blocked_phrases": [],
+        "reason": f"Draft wording stays within {evidence_level} evidence level.",
     }
 
 

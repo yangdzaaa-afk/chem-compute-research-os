@@ -1928,3 +1928,11 @@ Promotion is stricter than task completion.
 - dependency_gate_result: pass for read-only negative-result projection with complete package fields, reason, evidence refs, artifact/failure/recovery refs, usable-output notes, forbidden claims, and next actions; fail for negative-result persistence, report publication, recovery execution, claim release, remote actions, real compute, dependency adoption, accepted science, and capability promotion.
 - closure_gate_result: `capability.ops.negative_result_surface` now represents non-promotable, failed, rejected, and inconclusive outcomes as first-class reportable objects without turning them into claims or persisted reports.
 - downstream_usability: `SYS-T0073` may consume the negative-result surface when building final report projection and wording guards. This is not report publication, not durable negative-result storage, not recovery execution, not claim release, and not capability promotion.
+
+### SYS-T0073 final report projection snapshot
+
+- completed_at: `2026-07-12`
+- evidence_base: report qualification and wording design anchors from the design KB/index, `SYS-T0070` projection gap audit, `SYS-T0071` release decision gate, `SYS-T0072` negative-result surface, current ops projection payloads, `TEST-0675`, and touched-file static checks.
+- dependency_gate_result: pass for read-only final-report projection with authoritative refs, source citations, result wording level, claim ceiling, allowed/forbidden sections, negative-result ref, no-claim-release flag, and prohibited-phrase blocking for dry-run overclaims; fail for report publication, report-store writes, negative-result persistence, claim release, remote actions, real compute, dependency adoption, accepted science, and capability promotion.
+- closure_gate_result: `capability.ops.final_report_projection_guard` now prevents dry-run report wording from exceeding its evidence level while preserving the reportable evidence and negative-result context needed for review.
+- downstream_usability: `SYS-T0074` may audit this surface as a completed report-path selector input. This is not a published report, not an accepted scientific result, not claim release, and not capability promotion.

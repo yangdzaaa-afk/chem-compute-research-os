@@ -3,6 +3,77 @@ from __future__ import annotations
 from chem_compute_ops import build_projection_surface_from_dry_run_payload
 
 
+def test_final_report_projection_rejects_wording_above_evidence_level() -> None:
+    receipt = _dry_run_receipt_payload()
+    receipt["claim"] = receipt["claim"] | {
+        "text": (
+            "The calculation succeeded and this accepted scientific conclusion "
+            "is externally released."
+        )
+    }
+
+    projection = build_projection_surface_from_dry_run_payload(receipt)
+
+    final_report = projection["final_report_projection"]
+    assert final_report["schema_version"] == "chem_compute.ops.final_report_projection.v1"
+    assert final_report["report_id"] == "report.campaign.ops.projection.alpha.final_projection"
+    assert final_report["report_publication_allowed"] is False
+    assert final_report["result_wording_level"] == "dry_run"
+    assert final_report["claim_eligibility_ceiling"] == "engineering_validation"
+    assert final_report["authoritative_refs"] == projection["report_projection"]["authoritative_refs"]
+    assert final_report["source_citations"] == [
+        {
+            "id": "evidence.campaign.ops.projection.alpha.task.ops.projection.vasp.alpha.dry_run",
+            "type": "evidence_record",
+            "usage": "primary_evidence",
+        },
+        {
+            "id": "vasp.default.validate",
+            "type": "gate_result",
+            "usage": "validation_gate",
+        },
+        {
+            "id": "artifact.run.noop.task.ops.projection.vasp.alpha.local.noop.noop_log",
+            "type": "artifact",
+            "usage": "supporting_artifact",
+        },
+        {
+            "id": "prov.run.noop.task.ops.projection.vasp.alpha.local.noop.completed",
+            "type": "provenance_event",
+            "usage": "provenance",
+        },
+    ]
+    assert final_report["prohibited_phrase_guard"] == {
+        "status": "blocked",
+        "checked_fields": [
+            "claim.text",
+            "claim.limitations",
+            "evidence.summary",
+            "evidence.limitations",
+            "result_wording.recommended_wording",
+        ],
+        "blocked_phrases": [
+            "calculation succeeded",
+            "accepted",
+            "scientific conclusion",
+            "externally released",
+        ],
+        "reason": "Draft wording exceeds dry_run evidence level.",
+    }
+    assert final_report["allowed_report_sections"] == [
+        "engineering_summary",
+        "evidence_summary",
+        "limitations",
+        "negative_result_status",
+        "next_actions",
+    ]
+    assert final_report["forbidden_report_sections"] == [
+        "accepted_result",
+        "scientific_conclusion",
+        "external_release_statement",
+    ]
+
+
 def test_projection_gap_audit_lists_overclaim_and_negative_result_gaps() -> None:
     projection = build_projection_surface_from_dry_run_payload(_dry_run_receipt_payload())
 

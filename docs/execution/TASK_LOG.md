@@ -2816,3 +2816,13 @@
 - Validation: RED failed on missing `negative_result_surface` and incomplete negative-result fields. GREEN ops projection selector passed 3 tests; adjacent CLI projection selector passed 1 test; touched-file Ruff and py_compile passed.
 - Queue outcome: `SYS-T0072` is completed in `INIT-0271`; `SYS-T0073` is released as available.
 - Process delta: slow point: none; repeated work: report qualification fields now need one final wording guard rather than more gap scaffolding; reusable automation: the negative-result surface can feed final report projection; proposed rule/script change: no; apply now: no.
+
+## SYS-T0073 final report projection
+
+- Status: completed as a read-only `L2_capability_slice`. The ops projection surface now emits a `final_report_projection` object that binds authoritative refs, source citations, result wording level, claim eligibility ceiling, allowed/forbidden report sections, a negative-result ref, and a prohibited-phrase guard.
+- Implementation: added an internal final-report projection builder to `chem_compute_ops.projection_surface`, included the object in dry-run projection output, and added an ops projection test proving overclaim wording is blocked when dry-run evidence tries to use accepted, scientific-conclusion, or external-release language.
+- Boundary: no report was published, no report store was written, no claim release occurred, no negative-result package was persisted, no real compute or remote action ran, no dependency was adopted, no accepted science was claimed, and no capability was promoted.
+- Reuse decision: reused existing ops projection payloads, result wording guard terms, evidence/gate/artifact/provenance refs, and the `SYS-T0072` negative-result surface. No external report framework, citation manager, policy engine, or legacy code was adopted.
+- Validation: RED failed with `KeyError: 'final_report_projection'`. GREEN ops projection selector passed 4 tests; adjacent CLI projection selector passed 1 test; touched-file Ruff and py_compile passed.
+- Queue outcome: `SYS-T0073` and `SYS-P017` are completed in `INIT-0272`; `SYS-T0074` and `SYS-P018` are released as available.
+- Process delta: slow point: none; repeated work: report projection tasks now have enough tested fields for acceptance-matrix audit; reusable automation: no new script needed before `SYS-T0074`; proposed rule/script change: no; apply now: no.
