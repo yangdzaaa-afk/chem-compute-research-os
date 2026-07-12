@@ -1,0 +1,29 @@
+authorization_id: auth.sys-t0063-local-metadata-store-20260712
+purpose: SYS-T0063 local metadata store profile implementation and validation;
+  run local-only migration, rollback, and transaction-boundary tests without
+  touching shared infrastructure.
+operator: yangz / Codex
+code_version: base commit a2cbb4c plus scoped SYS-T0063 working-tree changes
+target: local Windows workspace only
+runner_profile: local.sqlite.metadata-store
+resource_budget: max_nodes=0; max_cpus=local pytest only; max_gpus=0;
+  max_storage_gb=0.05; pytest tmp databases only; no retained production database.
+walltime_budget: focused local validation under 20 minutes per command.
+allowed_commands:
+- B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages\chem_compute_core\tests packages\chem_compute_ops\tests -q
+- B:\Chem_Compute\.venv-main\Scripts\python.exe -m pytest packages\chem_compute_core\tests\test_metadata_store_profile.py packages\chem_compute_ops\tests\test_local_metadata_store.py -q
+- B:\Chem_Compute\.venv-main\Scripts\python.exe -m ruff check packages\chem_compute_core packages\chem_compute_ops
+- B:\Chem_Compute\.venv-main\Scripts\python.exe -m py_compile packages\chem_compute_core\src\chem_compute_core\metadata_store.py packages\chem_compute_ops\src\chem_compute_ops\local_metadata_store.py
+- B:\Chem_Compute\.venv-main\Scripts\python.exe tools\verify_repo_contracts.py
+expected_artifacts:
+- pytest-created local SQLite database under pytest tmp paths only
+- migration and rollback receipts
+- local metadata transaction receipts
+- task/test/ledger entries
+stop_condition: Stop immediately if any implementation needs shared PostgreSQL,
+  MinIO/S3, Qdrant, NATS, Redis, SSH, SLURM, remote mutation, secrets, destructive
+  deletion, schema changes outside pytest temp databases, production data writes,
+  artifact promotion, claim release, or scientific-result acceptance.
+audit_destination: examples/compute_authorizations/auth.sys-t0063-local-metadata-store-20260712.execution.jsonl
+created_at: '2026-07-12T12:45:00+08:00'
+expires_at: '2026-07-12T23:59:00+08:00'

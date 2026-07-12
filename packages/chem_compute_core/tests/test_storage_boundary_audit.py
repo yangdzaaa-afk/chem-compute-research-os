@@ -38,8 +38,9 @@ def test_storage_boundary_audit_separates_local_only_and_authorized_actions() ->
     assert "durable profile implementation" in placement.missing_boundaries
 
     metadata = findings["metadata_database_profile"]
-    assert metadata.status == audit_module.StorageBoundaryAuditStatus.MISSING
+    assert metadata.status == audit_module.StorageBoundaryAuditStatus.PARTIAL
     assert metadata.requires_authorization is True
+    assert "local_sqlite_profile" in metadata.implemented_boundaries
     assert "PostgreSQL" in metadata.missing_boundaries
 
     object_store = findings["artifact_object_store"]
@@ -53,9 +54,10 @@ def test_storage_boundary_audit_separates_local_only_and_authorized_actions() ->
     assert "Qdrant" in vector.missing_boundaries
 
     migration = findings["migration_and_rollback"]
-    assert migration.status == audit_module.StorageBoundaryAuditStatus.MISSING
+    assert migration.status == audit_module.StorageBoundaryAuditStatus.PARTIAL
     assert migration.requires_authorization is True
     assert migration.next_task == "SYS-T0063"
+    assert "local SQLite migration executor" in migration.implemented_boundaries
 
     replay = findings["event_replay_storage_authority"]
     assert replay.status == audit_module.StorageBoundaryAuditStatus.IMPLEMENTED

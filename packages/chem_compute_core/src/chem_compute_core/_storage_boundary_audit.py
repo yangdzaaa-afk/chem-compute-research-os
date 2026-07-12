@@ -90,23 +90,26 @@ STORAGE_BOUNDARY_AUDIT: tuple[StorageBoundaryAuditFinding, ...] = (
     StorageBoundaryAuditFinding(
         capability_id="metadata_database_profile",
         owner_package="chem_compute_core,chem_compute_ops",
-        status=StorageBoundaryAuditStatus.MISSING,
+        status=StorageBoundaryAuditStatus.PARTIAL,
         current_models=("lifecycle_events.StoragePlacementPlanModel",),
-        implemented_boundaries=("metadata-plane selection",),
+        implemented_boundaries=(
+            "metadata-plane selection",
+            "local_sqlite_profile",
+            "local_metadata_transaction_boundary",
+            "local_shared_infrastructure_block",
+        ),
         missing_boundaries=(
             "PostgreSQL",
-            "configured local profile",
-            "migration executor",
-            "rollback executor",
-            "transactional metadata store",
+            "production metadata DSN profile",
+            "production metadata secret handling",
         ),
         side_effect_level="P1-P2",
         requires_authorization=True,
         next_task="SYS-T0063",
         source_anchors=(STORAGE_PLACEMENT_ANCHOR, AUTHORIZATION_ANCHOR),
         notes=(
-            "Database migrations and product metadata writes require an explicit "
-            "authorized storage path before they can execute.",
+            "SYS-T0063 implements an authorized local SQLite profile for isolated "
+            "migration and transaction tests only; shared PostgreSQL remains gated.",
         ),
     ),
     StorageBoundaryAuditFinding(
@@ -162,21 +165,29 @@ STORAGE_BOUNDARY_AUDIT: tuple[StorageBoundaryAuditFinding, ...] = (
     StorageBoundaryAuditFinding(
         capability_id="migration_and_rollback",
         owner_package="chem_compute_core,chem_compute_ops",
-        status=StorageBoundaryAuditStatus.MISSING,
-        current_models=("contracts.SchemaVersionRegistration",),
-        implemented_boundaries=("schema compatibility metadata",),
+        status=StorageBoundaryAuditStatus.PARTIAL,
+        current_models=(
+            "contracts.SchemaVersionRegistration",
+            "metadata_store.MetadataStoreMigrationPlan",
+        ),
+        implemented_boundaries=(
+            "schema compatibility metadata",
+            "local SQLite migration executor",
+            "local SQLite rollback executor",
+            "local migration execution evidence",
+        ),
         missing_boundaries=(
-            "database migration plan",
-            "migration execution gate",
-            "rollback plan",
-            "rollback execution evidence",
+            "production PostgreSQL migration executor",
+            "production backfill plan",
+            "shared infrastructure execution evidence",
         ),
         side_effect_level="P1-P2",
         requires_authorization=True,
         next_task="SYS-T0063",
         source_anchors=(STORAGE_PLACEMENT_ANCHOR, AUTHORIZATION_ANCHOR),
         notes=(
-            "Schema-version placeholders are not migrations and cannot change a database.",
+            "Local migration and rollback execution is authorized for pytest temp "
+            "SQLite databases; production migrations remain separately gated.",
         ),
     ),
     StorageBoundaryAuditFinding(

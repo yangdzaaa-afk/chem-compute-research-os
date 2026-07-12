@@ -9,6 +9,12 @@ from chem_compute_ops.event_replay import (
     reduce_lifecycle_event_stream,
 )
 from chem_compute_ops.local_fake_runner import LocalFakeRunner
+from chem_compute_ops.local_metadata_store import (
+    apply_local_metadata_migrations,
+    read_local_metadata_record,
+    rollback_local_metadata_migrations,
+    write_local_metadata_records,
+)
 from chem_compute_ops.projection_surface import (
     build_projection_surface_from_dry_run_payload,
 )
@@ -49,13 +55,17 @@ __all__ = [
     "__version__",
     "admit_repair_branch",
     "admit_task_graph_to_task_center",
+    "apply_local_metadata_migrations",
     "build_event_replay_plan",
     "build_local_execution_readiness_package",
     "build_projection_surface_from_dry_run_payload",
     "explain_task_center_admission_state",
     "plan_recovery_admission_events",
+    "read_local_metadata_record",
     "record_reentry_decision",
     "record_repair_attempt",
     "reduce_lifecycle_event_stream",
+    "rollback_local_metadata_migrations",
+    "write_local_metadata_records",
 ]
 __version__ = "0.1.0"
