@@ -2826,3 +2826,13 @@
 - Validation: RED failed with `KeyError: 'final_report_projection'`. GREEN ops projection selector passed 4 tests; adjacent CLI projection selector passed 1 test; touched-file Ruff and py_compile passed.
 - Queue outcome: `SYS-T0073` and `SYS-P017` are completed in `INIT-0272`; `SYS-T0074` and `SYS-P018` are released as available.
 - Process delta: slow point: none; repeated work: report projection tasks now have enough tested fields for acceptance-matrix audit; reusable automation: no new script needed before `SYS-T0074`; proposed rule/script change: no; apply now: no.
+
+## SYS-T0074 acceptance matrix gap audit
+
+- Status: completed as an audit-only `L2_capability_slice`. `TEST_EVIDENCE.md` now lists every acceptance-matrix capability row, its current fixture/local selector, fixture-index status, and the missing production selector gap.
+- Implementation: parsed the external design matrix `08_实施规格/07_ACCEPTANCE_TEST_MATRIX.yaml`, compared its 18 rows with existing test files, `fixtures/payload_library_index.json`, and current test evidence, then recorded the audit table under `SYS-T0074 acceptance matrix gap audit`.
+- Boundary: no production selector was created, no fixture payload was added, no real compute or remote action ran, no persistent store was written, no claim was released, no dependency was adopted, and no capability was promoted.
+- Reuse decision: reused the external design matrix, current fixture index, existing package tests, and existing `TEST_EVIDENCE` records. No external audit framework, data catalog dependency, or legacy code was adopted.
+- Validation: initial repository-contract check failed while `SYS-T0074` was claimed and no task was available; after closeout queue update, repository contracts passed. Text, structured queue, and diff checks passed.
+- Queue outcome: `SYS-T0074` is completed in `INIT-0273`; `SYS-T0075` is released as available.
+- Process delta: slow point: acceptance-matrix audit required ad hoc parsing of the external design YAML and fixture index; repeated work: `SYS-T0075` will need the same matrix-to-selector map; reusable automation: build the selector tool in `SYS-T0075` rather than adding a temporary script here; proposed rule/script change: no separate change before the registered selector task; apply now: no.

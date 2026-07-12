@@ -1936,3 +1936,11 @@ Promotion is stricter than task completion.
 - dependency_gate_result: pass for read-only final-report projection with authoritative refs, source citations, result wording level, claim ceiling, allowed/forbidden sections, negative-result ref, no-claim-release flag, and prohibited-phrase blocking for dry-run overclaims; fail for report publication, report-store writes, negative-result persistence, claim release, remote actions, real compute, dependency adoption, accepted science, and capability promotion.
 - closure_gate_result: `capability.ops.final_report_projection_guard` now prevents dry-run report wording from exceeding its evidence level while preserving the reportable evidence and negative-result context needed for review.
 - downstream_usability: `SYS-T0074` may audit this surface as a completed report-path selector input. This is not a published report, not an accepted scientific result, not claim release, and not capability promotion.
+
+### SYS-T0074 acceptance matrix gap audit snapshot
+
+- completed_at: `2026-07-12`
+- evidence_base: external acceptance matrix design anchor, payload library index design anchor, legal-ref example anchor, current root fixture index, existing package tests, current `TEST_EVIDENCE.md`, and `TEST-0676`.
+- dependency_gate_result: pass for identifying all 18 fixture/local acceptance-matrix selectors and their missing production-selector gaps; fail for creating production selectors, adding missing research-decision fixtures, executing real compute, proving durable stores, releasing claims, or promoting capability maturity.
+- closure_gate_result: `capability.cross_package.acceptance_matrix_gap_audit` now records the full selector gap map: all 18 matrix rows are fixture/local-only, and 6 research-decision rows name fixture files absent from the root fixture library/index.
+- downstream_usability: `SYS-T0075` may consume the audit to build a focused selector tool, and `SYS-T0076` may consume the missing-fixture list. This is not production validation evidence and not capability promotion.

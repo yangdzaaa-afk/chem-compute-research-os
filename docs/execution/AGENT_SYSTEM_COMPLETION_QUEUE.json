@@ -5,10 +5,9 @@
   "package_count": 20,
   "task_count": 86,
   "available_task_ids": [
-    "SYS-T0074"
+    "SYS-T0075"
   ],
   "blocked_task_ids": [
-    "SYS-T0075",
     "SYS-T0076",
     "SYS-T0077",
     "SYS-T0078",
@@ -25,7 +24,7 @@
     {
       "package_id": "SYS-P001",
       "title": "Reality audit and production gap ledger",
-      "status": "completed",
+      "status": "available",
       "depends_on": [],
       "parallel_with": [],
       "owner": "cross_package",
@@ -3302,7 +3301,7 @@
       "package_id": "SYS-P018",
       "package_title": "Production acceptance matrix and regression selectors",
       "sequence_in_package": 1,
-      "status": "available",
+      "status": "completed",
       "depends_on_tasks": [
         "SYS-T0042",
         "SYS-T0047",
@@ -3338,10 +3337,10 @@
       ],
       "hard_gate": "none",
       "claim": {
-        "claimed_by": "",
-        "claimed_at": "",
-        "completed_at": "",
-        "commit": ""
+        "claimed_by": "codex",
+        "claimed_at": "2026-07-12T17:03:52+08:00",
+        "completed_at": "2026-07-12T17:10:33+08:00",
+        "commit": "INIT-0273"
       }
     },
     {
@@ -3349,7 +3348,7 @@
       "package_id": "SYS-P018",
       "package_title": "Production acceptance matrix and regression selectors",
       "sequence_in_package": 2,
-      "status": "blocked",
+      "status": "available",
       "depends_on_tasks": [
         "SYS-T0074"
       ],
