@@ -147,16 +147,23 @@ STORAGE_BOUNDARY_AUDIT: tuple[StorageBoundaryAuditFinding, ...] = (
     StorageBoundaryAuditFinding(
         capability_id="vector_index_persistence",
         owner_package="chem_compute_core,chem_compute_ops",
-        status=StorageBoundaryAuditStatus.MISSING,
+        status=StorageBoundaryAuditStatus.PARTIAL,
         current_models=(
             "lifecycle_events.StoragePlane.QDRANT",
             "lifecycle_events.StoragePlacementPlanModel",
+            "chem_compute_knowledge.vector_index.VectorIndexProfile",
+            "chem_compute_knowledge.vector_index.VectorIndexWriteReceipt",
         ),
-        implemented_boundaries=("Qdrant placement classification",),
+        implemented_boundaries=(
+            "Qdrant placement classification",
+            "local JSONL vector index profile",
+            "local vector write authorization gate",
+            "local vector read boundary",
+            "no-secret provider config check",
+        ),
         missing_boundaries=(
-            "Qdrant",
-            "configured local profile",
-            "authorized vector write implementation",
+            "production Qdrant adapter",
+            "production vector provider registry",
             "rebuild from PostgreSQL and artifact receipts",
         ),
         side_effect_level="P1-P5",
@@ -164,7 +171,8 @@ STORAGE_BOUNDARY_AUDIT: tuple[StorageBoundaryAuditFinding, ...] = (
         next_task="SYS-T0065",
         source_anchors=(STORAGE_PLACEMENT_ANCHOR, AUTHORIZATION_ANCHOR),
         notes=(
-            "The desktop design index is developer tooling and is not a product vector store.",
+            "SYS-T0065 implements a local JSONL vector-index boundary for "
+            "authorized pytest/temp storage only; production Qdrant remains gated.",
         ),
     ),
     StorageBoundaryAuditFinding(

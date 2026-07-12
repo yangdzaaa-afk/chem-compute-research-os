@@ -64,7 +64,7 @@ Audit conclusion: current provider gaps are live provider adoption, registry-bac
 | Storage placement plan | partial | P0 mapping of PostgreSQL/S3/Qdrant roles and cache/UI authority exclusions | none; planning does not write a storage plane | SYS-T0063 |
 | Metadata database | missing | none | PostgreSQL profile creation, migration, rollback, and product metadata writes | SYS-T0063 |
 | Artifact object store | partial | receipt/hash DTO validation only | S3/MinIO payload writes, retention, and rollback behavior | SYS-T0064 |
-| Vector index | missing | developer design-index use is not product storage | Qdrant profile creation, vector writes, and rebuild path | SYS-T0065 |
+| Vector index | partial | local JSONL vector-index profile, authorized fixture write/read boundary, no-secret provider config check; developer design-index use is still not product storage | production Qdrant adapter, production vector provider registry, and rebuild path from PostgreSQL plus artifact receipts | later production adapter task |
 | Event replay authority | implemented boundary | P0 projection-rebuild planning | none; replay cannot replace PostgreSQL plus artifact receipts or authorize writes | SYS-T0063 |
 
 ## TASK-0010 Redacted Legacy Candidate Inventory

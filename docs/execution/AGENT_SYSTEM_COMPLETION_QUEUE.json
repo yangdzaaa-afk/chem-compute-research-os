@@ -4,10 +4,10 @@
   "claim_unit": "SYS-T####",
   "package_count": 20,
   "task_count": 86,
-  "available_task_ids": [],
+  "available_task_ids": [
+    "SYS-T0066"
+  ],
   "blocked_task_ids": [
-    "SYS-T0065",
-    "SYS-T0066",
     "SYS-T0067",
     "SYS-T0068",
     "SYS-T0069",
@@ -380,7 +380,7 @@
     {
       "package_id": "SYS-P015",
       "title": "Durable storage profiles and migrations",
-      "status": "available",
+      "status": "completed",
       "depends_on": [
         "SYS-P004",
         "SYS-P005"
@@ -404,7 +404,7 @@
     {
       "package_id": "SYS-P016",
       "title": "Operator CLI/API workflows",
-      "status": "blocked",
+      "status": "available",
       "depends_on": [
         "SYS-P010",
         "SYS-P011",
@@ -2968,7 +2968,7 @@
       "package_id": "SYS-P015",
       "package_title": "Durable storage profiles and migrations",
       "sequence_in_package": 4,
-      "status": "blocked",
+      "status": "completed",
       "depends_on_tasks": [
         "SYS-T0064"
       ],
@@ -2994,10 +2994,10 @@
       ],
       "hard_gate": "database_or_storage_write",
       "claim": {
-        "claimed_by": "",
-        "claimed_at": "",
-        "completed_at": "",
-        "commit": ""
+        "claimed_by": "codex",
+        "claimed_at": "2026-07-12T13:25:00+08:00",
+        "completed_at": "2026-07-12T13:45:00+08:00",
+        "commit": "INIT-0264"
       }
     },
     {
@@ -3005,7 +3005,7 @@
       "package_id": "SYS-P016",
       "package_title": "Operator CLI/API workflows",
       "sequence_in_package": 1,
-      "status": "blocked",
+      "status": "available",
       "depends_on_tasks": [
         "SYS-T0042",
         "SYS-T0047",

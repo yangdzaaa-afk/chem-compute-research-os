@@ -50,9 +50,10 @@ def test_storage_boundary_audit_separates_local_only_and_authorized_actions() ->
     assert "S3/MinIO adapter" in object_store.missing_boundaries
 
     vector = findings["vector_index_persistence"]
-    assert vector.status == audit_module.StorageBoundaryAuditStatus.MISSING
+    assert vector.status == audit_module.StorageBoundaryAuditStatus.PARTIAL
     assert vector.requires_authorization is True
-    assert "Qdrant" in vector.missing_boundaries
+    assert "local JSONL vector index profile" in vector.implemented_boundaries
+    assert "production Qdrant adapter" in vector.missing_boundaries
 
     migration = findings["migration_and_rollback"]
     assert migration.status == audit_module.StorageBoundaryAuditStatus.PARTIAL
