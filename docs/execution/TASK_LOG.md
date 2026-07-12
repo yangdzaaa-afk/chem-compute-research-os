@@ -2866,3 +2866,13 @@
 - Validation: text checks for `TEST_EVIDENCE.md` and `CAPABILITY_REGISTRY.md` passed, and closeout checks passed for queue structure, repository contracts, and diff check.
 - Queue outcome: `SYS-T0077` and `SYS-P018` are completed in `INIT-0276`; `SYS-T0078` and `SYS-P019` are released as available with `real_compute_or_remote_mutation` gate.
 - Process delta: slow point: evidence terminology was scattered across task rows and ledgers; repeated work: real-compute tasks must state evidence class before claiming readiness; reusable automation: no script change needed because the policy table is compact and durable; proposed rule/script change: no; apply now: no.
+
+## SYS-T0078 real-compute authorization packets
+
+- Status: completed as a real-compute authorization `L3_real_compute_or_infra` planning slice. Four authorization packets now cover the upcoming VASP, Gaussian, MD, and ML validation tasks in `SYS-P019`.
+- Implementation: added separate authorization YAML records with purpose, operator, baseline code version, runner profile, allowed task families, allowed roots, idle-resource policy, storage limits, allowed commands, expected artifacts, stop conditions, expiration, and audit destinations; added planned authorization-only rows to `COMPUTE_RUN_REGISTRY.md`.
+- Boundary: this task prepared authorization only. No SSH command, SLURM command, model download, training command, engine run, remote mutation, artifact transfer, parser/qualification run, claim release, accepted scientific result, or capability promotion occurred.
+- Reuse decision: reused the existing Chem Compute authorization record shape, compute-run registry, prior real-smoke authorization examples, and the design end-to-end sample anchors. No external dependency, policy engine, workflow engine, scheduler framework, or legacy code was adopted.
+- Validation: structured checks passed for the queue JSON and four YAML authorization files; text checks passed for compute-run registry, queue Markdown, and closeout ledgers; repository contracts and diff check passed.
+- Queue outcome: `SYS-T0078` is completed in `INIT-0277`; `SYS-T0079` is released as available for authorized VASP validation while later Gaussian, MD, ML, and promotion tasks remain blocked by their dependencies.
+- Process delta: slow point: cross-engine authorization rows are verbose but necessary before real side effects; repeated work: the same planned-row pattern will be used by `SYS-T0079` to `SYS-T0082` before execution records are appended; reusable automation: no new script yet because one batch of four packets is still manageable; proposed rule/script change: no; apply now: no.

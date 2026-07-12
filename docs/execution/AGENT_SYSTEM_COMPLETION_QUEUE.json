@@ -5,10 +5,9 @@
   "package_count": 20,
   "task_count": 86,
   "available_task_ids": [
-    "SYS-T0078"
+    "SYS-T0079"
   ],
   "blocked_task_ids": [
-    "SYS-T0079",
     "SYS-T0080",
     "SYS-T0081",
     "SYS-T0082",
@@ -3456,7 +3455,7 @@
       "package_id": "SYS-P019",
       "package_title": "Authorized real-compute validation wave",
       "sequence_in_package": 1,
-      "status": "available",
+      "status": "completed",
       "depends_on_tasks": [
         "SYS-T0077"
       ],
@@ -3484,10 +3483,10 @@
       ],
       "hard_gate": "real_compute_or_remote_mutation",
       "claim": {
-        "claimed_by": "",
-        "claimed_at": "",
-        "completed_at": "",
-        "commit": ""
+        "claimed_by": "codex",
+        "claimed_at": "2026-07-12T18:13:08+08:00",
+        "completed_at": "2026-07-12T18:20:04+08:00",
+        "commit": "INIT-0277"
       }
     },
     {
@@ -3495,7 +3494,7 @@
       "package_id": "SYS-P019",
       "package_title": "Authorized real-compute validation wave",
       "sequence_in_package": 2,
-      "status": "blocked",
+      "status": "available",
       "depends_on_tasks": [
         "SYS-T0078"
       ],

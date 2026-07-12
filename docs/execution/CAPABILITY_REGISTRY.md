@@ -1968,3 +1968,11 @@ Promotion is stricter than task completion.
 - dependency_gate_result: pass for classifying `fixture_local`, `local_contract`, `local_smoke`, `authorized_remote_smoke`, and `production_promotion_evidence`; fail for treating fixture/local selector success as production validation, real-compute validation, claim release, or capability promotion.
 - closure_gate_result: `capability.cross_package.acceptance_evidence_policy` now states that only `production_promotion_evidence` can support capability promotion, and only after authorization, qualified artifacts, evidence packages, provenance refs, residual-risk recording, and registry updates exist.
 - downstream_usability: `SYS-P019` real-compute validation tasks and `SYS-P020` promotion tasks must record evidence at the correct class. Current acceptance-package success remains local engineering evidence only.
+
+### SYS-T0078 real-compute authorization packets snapshot
+
+- completed_at: `2026-07-12`
+- evidence_base: `docs/14_REAL_COMPUTE_AUTHORIZATION.md`, VASP/Gaussian/MD/ML sample-package design anchors, four `auth.sys-t0078-*` YAML packets, planned rows in `COMPUTE_RUN_REGISTRY.md`, and `TEST-0680`.
+- dependency_gate_result: pass for named authorization IDs, operator, baseline code version, runner profiles, allowed roots, command whitelists, idle-resource policy, resource/storage budgets, expected artifacts, stop conditions, expiration, and audit destinations; fail for any actual SSH/SLURM execution, model download, training, engine run, artifact transfer, parser/qualification proof, claim release, accepted science, or capability promotion.
+- closure_gate_result: `capability.cross_package.real_compute_authorization_packets` now gives `SYS-P019` the bounded records needed before VASP, Gaussian, MD, or ML validation may perform side effects.
+- downstream_usability: `SYS-T0079` through `SYS-T0082` may use these authorization packets as the starting gate for real validation, but each execution task must record actual commands, job/run IDs, artifacts, resource usage, outcome, and stop-condition evidence before claiming remote-smoke or promotion evidence.

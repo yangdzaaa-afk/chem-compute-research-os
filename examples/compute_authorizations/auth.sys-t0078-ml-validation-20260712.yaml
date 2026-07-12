@@ -1,0 +1,61 @@
+authorization_id: auth.sys-t0078-ml-validation-20260712
+purpose: SYS-P019 authorized ML validation packet for model download, small training
+  or evaluation, and external-evaluation bridge evidence. This packet prepares
+  authorization only; SYS-T0078 does not download models, train, or submit jobs.
+operator: yangz / Codex
+code_version: f127fe06121c1b7722fe9871a276f172de07459f as authorization baseline;
+  execution task must record the actual HEAD before side effects.
+runner_profile: local-b-drive-and-yzw-cluster.ml.authorized-validation
+allowed_task_families:
+- ml_model_download_validation
+- ml_small_training_or_evaluation
+- ml_external_evaluation_bridge
+allowed_environment:
+  local_model_root: B:\Chem_Compute\models\SYS-P019
+  local_artifact_root: B:\Chem_Compute\work\SYS-P019\ml
+  target: yzw-cluster
+  remote_root: /home/gengzi/yzw/ml/projects/SYS-P019
+resource_budget:
+  idle_resources_policy: user permits model download, training, and remote use on idle
+    resources without artificial node/core cap, but no non-idle/preemptive/shared-disruptive
+    allocation and no paid/private model access.
+  scheduler_jobs: one validation job per SYS-T0082 run attempt unless a later packet
+    revision records a broader matrix.
+  gpu_count: any idle GPU only when the selected model/backend requires it and the
+    execution task records the backend need before submit.
+  max_storage_writes: 200GB under B:\Chem_Compute\models\SYS-P019, B:\Chem_Compute\work\SYS-P019\ml,
+    and /home/gengzi/yzw/ml/projects/SYS-P019 only.
+walltime_budget: no user-imposed walltime cap for idle resources; request the smallest
+  useful validation/training walltime and stop on scheduler/account pressure.
+allowed_commands:
+- bounded official model/source metadata checks for public weights and licenses.
+- local download/copy/hash commands under B:\Chem_Compute\models\SYS-P019.
+- remote transfer of selected public weights from B:\Chem_Compute\models\SYS-P019 to
+  /home/gengzi/yzw/ml/projects/SYS-P019 when needed.
+- python training/evaluation commands under Chem Compute validation scripts or explicit
+  SYS-T0082 command records only.
+- remote_scheduler:sbatch for one owned ML validation job when remote training/evaluation
+  is needed.
+- remote_scheduler:squeue, sacct, scontrol show job for owned job status/accounting.
+- collect model card candidate, metrics, logs, dataset split manifest, and uncertainty
+  evidence into B:\Chem_Compute\work\SYS-P019\ml.
+expected_artifacts:
+- authorization execution JSONL.
+- public model/source metadata and hashes for downloaded weights when used.
+- dataset split manifest, feature recipe refs, training/evaluation config, stdout/stderr.
+- model output contract, metric evidence, model-card candidate, uncertainty/selection
+  evidence, external-evaluation request refs if produced.
+- collected artifact manifest with sha256, size, path, and role.
+- evidence package refs and compute registry row.
+stop_condition: Stop before side effects on authorization mismatch, credential/private-model
+  requirement, paid cloud access, path outside allowed roots, command outside this packet,
+  scheduler/account denial, non-idle resource concern, dataset leakage, model registry
+  overwrite request, timeout chosen by the execution task, metric qualification failure,
+  artifact manifest failure, or any request to delete/cleanup shared artifacts. ML evidence
+  remains screening/proposal support and cannot replace VASP/Gaussian/MD validation or
+  become an accepted scientific claim.
+audit_destination:
+- examples/compute_authorizations/auth.sys-t0078-ml-validation-20260712.execution.jsonl
+- docs/execution/COMPUTE_RUN_REGISTRY.md
+created_at: '2026-07-12T18:13:08+08:00'
+expires_at: '2026-08-12T23:59:59+08:00'

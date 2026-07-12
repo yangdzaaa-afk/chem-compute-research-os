@@ -1,0 +1,56 @@
+authorization_id: auth.sys-t0078-vasp-validation-20260712
+purpose: SYS-P019 authorized VASP validation packet for a minimal adsorption/static
+  or relax validation path through Chem Compute runner contracts. This packet prepares
+  authorization only; SYS-T0078 does not submit jobs.
+operator: yangz / Codex
+code_version: f127fe06121c1b7722fe9871a276f172de07459f as authorization baseline;
+  execution task must record the actual HEAD before side effects.
+runner_profile: yzw-cluster.vasp.authorized-validation
+allowed_task_families:
+- vasp_adsorption_validation
+- vasp_static_or_relax_smoke
+allowed_environment:
+  target: yzw-cluster
+  remote_root: /home/gengzi/yzw/vasp/projects/chem_compute_sys_p019
+  local_artifact_root: B:\Chem_Compute\work\SYS-P019\vasp
+resource_budget:
+  idle_resources_policy: user permits use of idle nodes without artificial node or
+    core cap for validation, but no non-idle/preemptive/shared-disruptive allocation.
+  scheduler_jobs: one validation job per SYS-T0079 run attempt unless a later packet
+    revision records a broader matrix.
+  gpu_count: 0
+  max_storage_writes: 20GB under the allowed roots only.
+walltime_budget: no user-imposed walltime cap for idle resources; request the smallest
+  scientifically useful validation walltime and stop on scheduler/account pressure.
+allowed_commands:
+- chem_compute runner preflight/status/logs/collect/cancel through the shared execution
+  contract only.
+- stage_vasp_input_bundle under /home/gengzi/yzw/vasp/projects/chem_compute_sys_p019/vasp*
+- remote_task_materialize_dirs under /home/gengzi/yzw/vasp/projects/chem_compute_sys_p019/vasp*
+- remote_scheduler:sbatch for one owned VASP validation job.
+- remote_scheduler:squeue for owned job or project-filtered status.
+- remote_scheduler:sacct for owned job accounting.
+- remote_scheduler:scontrol show job for owned job details.
+- remote_tail_file for stdout/stderr and VASP text logs under the allowed root.
+- collect_vasp_artifacts from the allowed root into B:\Chem_Compute\work\SYS-P019\vasp.
+- parser and qualification tools for OUTCAR, OSZICAR, vasprun.xml, CONTCAR, and
+  adsorption/static evidence.
+expected_artifacts:
+- authorization execution JSONL.
+- Slurm submit script and scheduler job id.
+- stage manifest and input bundle manifest with redacted POTCAR summary only.
+- INCAR, KPOINTS, POSCAR, POTCAR hash/size summary, OUTCAR, OSZICAR, CONTCAR,
+  vasprun.xml, stdout/stderr when produced.
+- collected artifact manifest with sha256, size, path, and role.
+- parser receipt, qualification receipt, evidence package refs, and compute registry row.
+stop_condition: Stop before side effects on authorization mismatch, missing decision/input
+  refs, POTCAR content exposure risk, path outside allowed roots, command outside this
+  packet, scheduler/account denial, non-idle resource concern, timeout chosen by the
+  execution task, parser failure, qualification BLOCK, artifact manifest failure, or
+  any request to delete/cleanup shared artifacts. Do not claim scientific success,
+  publication readiness, claim release, or capability promotion from scheduler success.
+audit_destination:
+- examples/compute_authorizations/auth.sys-t0078-vasp-validation-20260712.execution.jsonl
+- docs/execution/COMPUTE_RUN_REGISTRY.md
+created_at: '2026-07-12T18:13:08+08:00'
+expires_at: '2026-08-12T23:59:59+08:00'
