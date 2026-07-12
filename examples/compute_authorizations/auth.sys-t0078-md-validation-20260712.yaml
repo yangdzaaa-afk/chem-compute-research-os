@@ -3,8 +3,9 @@ purpose: SYS-P019 authorized MD validation packet for a minimal diffusion or bac
   trajectory validation path through Chem Compute runner contracts. This packet prepares
   authorization only; SYS-T0078 does not submit jobs.
 operator: yangz / Codex
-code_version: f127fe06121c1b7722fe9871a276f172de07459f as authorization baseline;
-  execution task must record the actual HEAD before side effects.
+code_version: 39aae42865056c4bbf572630486843a12be31905 as SYS-T0081 execution
+  baseline; execution records must note any later dirty working-tree metadata.
+target: yzw-cluster
 runner_profile: yzw-cluster.md.authorized-validation
 allowed_task_families:
 - md_diffusion_validation
@@ -14,32 +15,56 @@ allowed_environment:
   remote_root: /home/gengzi/yzw/md/projects/SYS-P019
   local_artifact_root: B:\Chem_Compute\work\SYS-P019\md
 resource_budget:
+  machine_scope: target=yzw-cluster remote_workdir=/home/gengzi/yzw/md/projects/SYS-P019/md*
+    local_path=B:\Chem_Compute\work\SYS-P019\md max_nodes=1 max_ntasks=104
+    max_walltime=00:20:00 max_storage_writes=50GB.
   idle_resources_policy: user permits use of idle CPU or GPU nodes without artificial
     node/core cap for validation, but no non-idle/preemptive/shared-disruptive allocation.
-  scheduler_jobs: one validation job per SYS-T0081 run attempt unless a later packet
-    revision records a broader matrix.
+  scheduler_jobs: up to five owned validation jobs for SYS-T0081 when prior attempts
+    fail due to wrapper/workdir, backend PATH, module initialization, or post-run artifact
+    naming metadata; the retry must record all job IDs and keep the same resource
+    and path scope.
   gpu_count: any idle GPU only when the selected backend requires it and the execution
     task records the backend need before submit.
   max_storage_writes: 50GB under the allowed roots only.
-walltime_budget: no user-imposed walltime cap for idle resources; request the smallest
-  statistically meaningful validation walltime and stop on scheduler/account pressure.
+walltime_budget: no user-imposed walltime cap for idle resources; this SYS-T0081
+  scheduler smoke may request max_walltime=00:20:00 and must stop on scheduler/account
+  pressure.
 allowed_commands:
+- remote_run_shell*
 - chem_compute runner preflight/status/logs/collect/cancel through the shared execution
   contract only.
-- materialize MD topology/coordinate/backend package under /home/gengzi/yzw/md/projects/SYS-P019/md*
-- remote_scheduler:sbatch for one owned MD validation job.
-- remote_scheduler:squeue for owned job or project-filtered status.
-- remote_scheduler:sacct for owned job accounting.
-- remote_scheduler:scontrol show job for owned job details.
-- remote_tail_file for MD engine logs under the allowed root.
+- materialize MD topology/coordinate/backend package under remote_workdir=/home/gengzi/yzw/md/projects/SYS-P019/md*
+- remote_scheduler:sbatch*
+- remote_scheduler:squeue*
+- remote_scheduler:sacct*
+- remote_scheduler:scontrol*
+- remote_scheduler:sinfo*
+- remote_tail_file*
+- remote_pack*
+- remote_transfer_get*
+- authorization_record_execution*
 - collect MD topology, trajectory, energy log, backend manifest, and analysis outputs
   into B:\Chem_Compute\work\SYS-P019\md.
 - parser and qualification tools for trajectory integrity, unit consistency, sampling
   adequacy, MSD/diffusion analysis, and negative-result classification.
 expected_artifacts:
 - authorization execution JSONL.
-- topology, coordinates, force-field or backend profile manifest.
-- trajectory, energy/log files, stdout/stderr, scheduler job id.
+- sys_t0081_gromacs_smoke.sbatch
+- ar2.top
+- ar2.gro
+- md.mdp
+- ar2.tpr
+- ar2.trr
+- ar2.edr
+- ar2.log
+- ar2out.gro
+- gromacs_version.txt
+- grompp.stdout
+- grompp.stderr
+- mdrun.stdout
+- mdrun.stderr
+- slurm stdout/stderr and scheduler job id.
 - collected artifact manifest with sha256, size, path, and role.
 - parser/analysis receipt, sampling qualification receipt, evidence package refs,
   and compute registry row.

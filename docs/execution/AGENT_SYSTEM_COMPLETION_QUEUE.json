@@ -1,14 +1,13 @@
 {
-  "generated_at": "2026-07-11T15:20:00+08:00",
+  "generated_at": "2026-07-12T20:21:50+08:00",
   "plan_kind": "human_curated_production_completion_queue",
   "claim_unit": "SYS-T####",
   "package_count": 20,
   "task_count": 86,
   "available_task_ids": [
-    "SYS-T0081"
+    "SYS-T0082"
   ],
   "blocked_task_ids": [
-    "SYS-T0082",
     "SYS-T0083",
     "SYS-T0084",
     "SYS-T0085",
@@ -467,7 +466,7 @@
     {
       "package_id": "SYS-P019",
       "title": "Authorized real-compute validation wave",
-      "status": "claimed",
+      "status": "available",
       "depends_on": [
         "SYS-P018"
       ],
@@ -3566,7 +3565,7 @@
       "package_id": "SYS-P019",
       "package_title": "Authorized real-compute validation wave",
       "sequence_in_package": 4,
-      "status": "available",
+      "status": "completed",
       "depends_on_tasks": [
         "SYS-T0080"
       ],
@@ -3592,10 +3591,10 @@
       ],
       "hard_gate": "real_compute_or_remote_mutation",
       "claim": {
-        "claimed_by": "",
-        "claimed_at": "",
-        "completed_at": "",
-        "commit": ""
+        "claimed_by": "codex",
+        "claimed_at": "2026-07-12T19:57:11+08:00",
+        "completed_at": "2026-07-12T20:21:50+08:00",
+        "commit": "INIT-0280"
       }
     },
     {
@@ -3603,7 +3602,7 @@
       "package_id": "SYS-P019",
       "package_title": "Authorized real-compute validation wave",
       "sequence_in_package": 5,
-      "status": "blocked",
+      "status": "available",
       "depends_on_tasks": [
         "SYS-T0081"
       ],
