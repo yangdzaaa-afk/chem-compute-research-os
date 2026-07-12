@@ -494,8 +494,14 @@ def check_execution_routing_contracts() -> None:
                 fail(f"Agent system completion batch missing field {field}: {batch_id}")
         if not batch["source_anchors"]:
             fail(f"Agent system completion batch has no source anchors: {batch_id}")
-    if not any(batch.get("status") == "available" for batch in system_batches):
-        fail("Agent system completion plan has no available production batch")
+    has_available_batch = any(batch.get("status") == "available" for batch in system_batches)
+    all_batches_completed = bool(system_batches) and all(
+        batch.get("status") == "completed" for batch in system_batches
+    )
+    if not has_available_batch and not all_batches_completed:
+        fail("Agent system completion plan has no available or completed terminal state")
+    if all_batches_completed and system_plan.get("status") != "completed":
+        fail("Agent system completion plan batches are completed but plan status is not completed")
 
     system_queue = json.loads(
         (ROOT / "docs" / "execution" / "AGENT_SYSTEM_COMPLETION_QUEUE.json").read_text(

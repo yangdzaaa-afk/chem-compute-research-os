@@ -2953,3 +2953,14 @@
 - Validation: closeout checks are recorded in `TEST-0687`.
 - Queue outcome: `SYS-T0085` is completed in `INIT-0284`; `SYS-T0086` is released as available for final system-completion plan closeout.
 - Process delta: slow point: existing CLI commands are usable but still need explicit boundary language around real remote execution; repeated work: future runbooks should cite command tests before listing CLI syntax; reusable automation: no immediate script change because text and contract checks cover the new runbook; proposed rule/script change: no; apply now: no.
+
+## SYS-T0086 final system-completion closeout
+
+- Status: completed as the final system-completion queue closeout. The detailed queue now has `20/20` packages completed, `86/86` tasks completed, no available tasks, and no blocked tasks.
+- Implementation: synchronized `AGENT_SYSTEM_COMPLETION_PLAN.json/.md` from the detailed queue evidence, marked the plan `completed`, set all `SYS-P###` rows to completed with their package-level commit refs, completed `SYS-T0086`, closed `SYS-P020`, closed `GAP-019`, and updated the repository contract verifier so an all-completed system queue is a valid terminal state.
+- Outcome: `AGENT_SYSTEM_COMPLETION_QUEUE` is no longer open. The final plan cites `INIT-0205` through `INIT-0285` package evidence and preserves explicit boundaries for non-promoted scientific-production and release surfaces.
+- Boundary: this closes the human-curated system-completion queue only. It does not upgrade VASP/Gaussian/MD/ML scientific production chains, production stores, queue/replay, report publication, claim release, or any result beyond the evidence recorded in the registries. No new real compute, remote mutation, production-store write, artifact promotion, report publication, claim release, dependency adoption, or installed MCP runtime use occurred.
+- Reuse decision: used the detailed `SYS-T####` queue as the source of truth and synchronized stale plan metadata from already recorded task evidence. No design rediscovery, external tool, legacy package, or installed runtime copy was used.
+- Validation: focused repository-verifier tests and closeout checks are recorded in `TEST-0688`.
+- Queue outcome: `SYS-T0086`, `SYS-P020`, and the full `AGENT_SYSTEM_COMPLETION_QUEUE` are completed in `INIT-0285`; no next available queue task remains.
+- Process delta: slow point: package-level plan metadata lagged behind the detailed queue; repeated work: package closeout should be generated from the detailed queue before final closeout; reusable automation: a future metadata-sync check could compare plan batch status against queue package status; proposed rule/script change: no immediate script change because the queue is closed; apply now: no.

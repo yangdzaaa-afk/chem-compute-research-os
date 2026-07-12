@@ -135,6 +135,20 @@ def test_system_completion_queue_allows_terminal_blocked_state() -> None:
     assert verifier.system_completion_queue_progress_error(queue) is None
 
 
+def test_system_completion_queue_allows_completed_terminal_state() -> None:
+    verifier = load_verifier()
+    queue = {
+        "available_task_ids": [],
+        "blocked_task_ids": [],
+        "tasks": [
+            {"task_id": "SYS-T0001", "status": "completed"},
+            {"task_id": "SYS-T0002", "status": "completed"},
+        ],
+    }
+
+    assert verifier.system_completion_queue_progress_error(queue) is None
+
+
 def test_capability_gated_task_admission_contracts_are_verified() -> None:
     verifier = load_verifier()
 

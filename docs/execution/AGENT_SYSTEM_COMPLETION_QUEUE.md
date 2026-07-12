@@ -2,11 +2,11 @@
 
 This is the detailed claim queue for finishing the production system. It is human-curated by real capability delivery, not mechanically split from design headings.
 
-- Generated: `2026-07-12T21:35:14+08:00`
+- Generated: `2026-07-12T21:44:09+08:00`
 - Claim unit: `SYS-T####`
 - Packages: `20`
 - Tasks: `86`
-- Available now: `SYS-T0086`
+- Available now: `none`
 
 ## Claim Rules
 
@@ -38,7 +38,7 @@ This is the detailed claim queue for finishing the production system. It is huma
 | SYS-P017 | completed | SYS-P004<br>SYS-P016 | SYS-P018 | chem_compute_ops,chem_compute_knowledge | SYS-T0070<br>SYS-T0071<br>SYS-T0072<br>SYS-T0073 | 03_执行与数据/05_报告_展示_结果资格边界.md:3<br>07_附录/39_结果文案等级与禁止措辞模板.md:3<br>07_附录/41_negative_result文案与结构模板.md:3 |
 | SYS-P018 | completed | SYS-P010<br>SYS-P011<br>SYS-P012<br>SYS-P013<br>SYS-P017 | SYS-P019 | cross_package | SYS-T0074<br>SYS-T0075<br>SYS-T0076<br>SYS-T0077 | 08_实施规格/07_ACCEPTANCE_TEST_MATRIX.yaml<br>07_附录/19_示例payload库索引.md:3<br>07_附录/40_合法引用关系示例.md:3 |
 | SYS-P019 | completed | SYS-P018 | none | cross_package | SYS-T0078<br>SYS-T0079<br>SYS-T0080<br>SYS-T0081<br>SYS-T0082 | docs/14_REAL_COMPUTE_AUTHORIZATION.md<br>07_附录/35_VASP吸附能端到端样例包.md:5<br>07_附录/36_Gaussian机理端到端样例包.md:5<br>07_附录/37_MD扩散系数端到端样例包.md:5<br>07_附录/38_ML筛选与外部评估端到端样例包.md:13 |
-| SYS-P020 | available | SYS-P019 | none | cross_package | SYS-T0083<br>SYS-T0084<br>SYS-T0085<br>SYS-T0086 | docs/execution/CAPABILITY_REGISTRY.md<br>docs/execution/TEST_EVIDENCE.md<br>07_附录/03_证据等级_结果等级_发布资格矩阵.md:3 |
+| SYS-P020 | completed | SYS-P019 | none | cross_package | SYS-T0083<br>SYS-T0084<br>SYS-T0085<br>SYS-T0086 | docs/execution/CAPABILITY_REGISTRY.md<br>docs/execution/TEST_EVIDENCE.md<br>07_附录/03_证据等级_结果等级_发布资格矩阵.md:3 |
 
 ## Detailed Claim Queue
 
@@ -306,4 +306,4 @@ This is the detailed claim queue for finishing the production system. It is huma
 | SYS-T0083 Audit promotion readiness | completed | SYS-T0082 | cross_package | Compare production validation evidence against capability registry promotion requirements and downstream usability claims. | docs/execution/CAPABILITY_REGISTRY.md<br>docs/execution/TEST_EVIDENCE.md | Audit identifies promotable, blocked, and fixture-only capabilities. | B:\Chem_Compute\.venv-main\Scripts\python.exe tools\verify_repo_contracts.py | none |
 | SYS-T0084 Promote eligible capabilities | completed | SYS-T0083 | cross_package | Update capability registry, interface/component registries, and ledgers only for capabilities with real evidence. | docs/execution/CAPABILITY_REGISTRY.md<br>docs/execution/INTERFACE_REGISTRY.md<br>docs/execution/COMPONENT_REGISTRY.md | No capability is marked dependable upstream without evidence link. | B:\Chem_Compute\.venv-main\Scripts\python.exe tools\verify_repo_contracts.py | capability_promotion |
 | SYS-T0085 Write production runbook | completed | SYS-T0084 | cross_package | Document operator workflow for mission creation, authorization, submit, monitor, recovery, report, and shutdown. | docs/execution/PRODUCTION_RUNBOOK.md | Runbook has commands, expected evidence, stop conditions, and rollback notes. | B:\Chem_Compute\.venv-main\Scripts\python.exe tools\check_text_files.py docs\execution\PRODUCTION_RUNBOOK.md | none |
-| SYS-T0086 Close system completion plan | available | SYS-T0085 | cross_package | Mark all SYS-P/SYS-T work complete only after evidence is recorded and repository contracts pass. | docs/execution/AGENT_SYSTEM_COMPLETION_PLAN.md<br>docs/execution/AGENT_SYSTEM_COMPLETION_QUEUE.md | Final plan shows no open production tasks and cites commit/evidence for every batch. | B:\Chem_Compute\.venv-main\Scripts\python.exe tools\verify_repo_contracts.py | none |
+| SYS-T0086 Close system completion plan | completed | SYS-T0085 | cross_package | Mark all SYS-P/SYS-T work complete only after evidence is recorded and repository contracts pass. | docs/execution/AGENT_SYSTEM_COMPLETION_PLAN.md<br>docs/execution/AGENT_SYSTEM_COMPLETION_QUEUE.md | Final plan shows no open production tasks and cites commit/evidence for every batch. | B:\Chem_Compute\.venv-main\Scripts\python.exe tools\verify_repo_contracts.py | none |
