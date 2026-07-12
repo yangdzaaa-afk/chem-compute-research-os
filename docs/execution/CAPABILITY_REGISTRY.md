@@ -1977,3 +1977,11 @@ Promotion is stricter than task completion.
 - dependency_gate_result: pass for named authorization IDs, operator, baseline code version, runner profiles, allowed roots, command whitelists, idle-resource policy, resource/storage budgets, expected artifacts, stop conditions, expiration, and audit destinations; fail for any actual SSH/SLURM execution, model download, training, engine run, artifact transfer, parser/qualification proof, claim release, accepted science, or capability promotion.
 - closure_gate_result: `capability.cross_package.real_compute_authorization_packets` now gives `SYS-P019` the bounded records needed before VASP, Gaussian, MD, or ML validation may perform side effects.
 - downstream_usability: `SYS-T0079` through `SYS-T0082` may use these authorization packets as the starting gate for real validation, but each execution task must record actual commands, job/run IDs, artifacts, resource usage, outcome, and stop-condition evidence before claiming remote-smoke or promotion evidence.
+
+### SYS-T0080 authorized Gaussian validation snapshot
+
+- completed_at: `2026-07-12`
+- evidence_base: `auth.sys-t0078-gaussian-validation-20260712.yaml`, execution JSONL, Slurm job `41300`, full artifact manifest under `B:\Chem_Compute\work\SYS-P019\gaussian\sys_t0080_h2_sp_smoke`, `COMPUTE_RUN_REGISTRY.md`, and `TEST-0682`.
+- dependency_gate_result: pass for authorized current-source Gaussian readiness, remote staging, canonical Slurm submit, scheduler/log monitoring, artifact collection, log parsing, single-point gate, checkpoint presence check, and execution recording; fail for final input approval, evidence-package construction, artifact/provenance persistence in production stores, claim release, publication readiness, and capability promotion.
+- closure_gate_result: `capability.gaussian.authorized_remote_smoke` now has one real H2 single-point smoke on `yzw-cluster` proving the operator lifecycle can execute through stage, submit, scheduler completion, collection, parse, gate, checkpoint check, and record within the authorization boundary.
+- downstream_usability: later Gaussian and cross-engine promotion tasks may cite this as `authorized_remote_smoke` evidence only. It is not product scientific qualification, not accepted Gaussian production readiness, not an artifact promotion, and not a dependable upstream promotion.
