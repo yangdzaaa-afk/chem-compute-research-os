@@ -2746,3 +2746,13 @@
 - Validation: RED failed on missing vector-index imports. GREEN vector selector passed 4 tests; full knowledge selector passed 16 tests; storage-boundary selector passed 5 tests. Ruff, py_compile, queue structure, text checks, repository contracts, and diff check passed.
 - Queue outcome: `SYS-T0065` and `SYS-P015` are completed in `INIT-0264`; `SYS-T0066` is now available.
 - Process delta: slow point: none beyond normal ledger updates after the focused local tests; repeated work: storage authorization records now repeated across metadata/object/vector slices; reusable automation: a future storage-slice helper could generate authorization skeletons; proposed rule/script change: no because the storage package is now closed and the next package changes risk class; apply now: no.
+
+## SYS-T0066 CLI/API workflow gap audit
+
+- Status: completed as a read-only `L2_capability_slice`. The CLI package now has a structured audit surface that maps current `chem-compute` commands to required Mission creation, decision review, TaskGraph compile, submit, monitor/status, log inspect, artifact collect, cancel, evidence inspect, report preview, and repair reentry workflows.
+- Implementation: added `chem_compute_cli.workflow_audit.audit_cli_workflow_gaps` with machine-readable current-command coverage, missing-command gaps, forbidden shortcut findings, and output-contract gaps. The audit explicitly keeps `SYS-T0067` public command implementation outside this task.
+- Boundary: no public CLI command was registered, no Web/API server surface was added, no runner/SSH/SLURM/local subprocess path was introduced, no authorization behavior was loosened, no real compute ran, no persistent store was written, no scientific success or capability promotion was claimed.
+- Reuse decision: reused the existing Typer-based CLI package and current Chem Compute command surfaces; no new CLI framework, dependency, third-party audit library, or legacy code was adopted.
+- Validation: RED failed on missing `chem_compute_cli.workflow_audit`; GREEN audit selector passed 4 tests. Required CLI selector passed 17 tests after aligning stale dry-run expectations with the current formal `RunnerPort` wording.
+- Queue outcome: `SYS-T0066` is completed in `INIT-0265`; `SYS-T0067` is released as available but remains gated by `public_contract_change`.
+- Process delta: slow point: the CLI package test revealed stale `Runner` wording after the execution contract became `RunnerPort`; repeated work: future public-command tasks need the same workflow-gap map; reusable automation: the new audit function is the reusable map; proposed rule/script change: no separate tool is needed; apply now: no.

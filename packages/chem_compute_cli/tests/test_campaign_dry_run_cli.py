@@ -334,7 +334,7 @@ def _assert_run_registry_entry(
     command_job = (
         "dry-run: render VASP input skeleton for profile vasp.dry_run.skeleton.v1; "
         "required-input: POSCAR; required-input: INCAR; required-input: KPOINTS; "
-        "no-real-compute: VASP execution is delegated to an authorized Runner"
+        "no-real-compute: VASP execution is delegated to an authorized RunnerPort"
     )
     notes = "No external compute; local no-op runner receipt only."
     markdown_row = registry_entry["markdown_row"]
@@ -492,7 +492,7 @@ def test_campaign_dry_run_cli_emits_machine_readable_dry_run_receipt(tmp_path: P
         "required-input: POSCAR",
         "required-input: INCAR",
         "required-input: KPOINTS",
-        "no-real-compute: VASP execution is delegated to an authorized Runner",
+        "no-real-compute: VASP execution is delegated to an authorized RunnerPort",
     ]
     assert payload["input_bundle"]["artifact_count"] == 0
     assert [
