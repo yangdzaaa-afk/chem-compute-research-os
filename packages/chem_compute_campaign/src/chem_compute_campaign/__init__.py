@@ -27,6 +27,11 @@ from chem_compute_campaign.orchestration_audit import (
     CampaignOrchestrationGapAudit,
     audit_campaign_orchestration_gaps,
 )
+from chem_compute_campaign.repair_orchestration import (
+    CampaignRepairBranchOrchestration,
+    CampaignRepairBranchRequest,
+    orchestrate_campaign_repair_branch,
+)
 from chem_compute_campaign.research_decision import (
     CampaignSpecModel,
     CandidateWorkflowModel,
@@ -89,6 +94,8 @@ __all__ = [
     "CampaignModel",
     "CampaignOrchestrationGap",
     "CampaignOrchestrationGapAudit",
+    "CampaignRepairBranchOrchestration",
+    "CampaignRepairBranchRequest",
     "CampaignSpecModel",
     "CandidateWorkflowModel",
     "CandidateWorkflowSetModel",
@@ -135,6 +142,7 @@ __all__ = [
     "generate_candidate_workflows",
     "infer_source_needs_for_research_question",
     "orchestrate_campaign_dry_run",
+    "orchestrate_campaign_repair_branch",
     "schedule_multi_engine_campaign_dag",
     "score_candidate_workflows",
     "select_candidate_workflow",
