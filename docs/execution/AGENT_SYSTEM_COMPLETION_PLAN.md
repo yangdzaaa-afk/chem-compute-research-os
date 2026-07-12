@@ -9,7 +9,7 @@ The detailed claim queue is `docs/execution/AGENT_SYSTEM_COMPLETION_QUEUE.md` / 
 ## Current Position
 
 - Design coverage index: `docs/execution/AGENT_EXECUTION_PLAN.md` covers `224` documents and `4,398` section anchors.
-- Current implementation evidence: local previews, contracts, fixtures, ledgers, acceptance selectors, and authorized VASP/Gaussian/MD/ML validation have been completed through `SYS-P019`; the next detailed task is `SYS-T0083`.
+- Current implementation evidence: local previews, contracts, fixtures, ledgers, acceptance selectors, authorized VASP/Gaussian/MD/ML validation, and the promotion-readiness audit have been completed through `SYS-T0083`; the next detailed task is `SYS-T0084`.
 - Production completion status: not complete.
 - Main gap: production runner binding, durable stores, end-to-end CLI/API workflows, production evidence persistence, and capability promotion evidence.
 - Detailed queue: `86` `SYS-T####` tasks across `20` continuous `SYS-P###` packages.

@@ -1,14 +1,13 @@
 {
-  "generated_at": "2026-07-12T20:46:14+08:00",
+  "generated_at": "2026-07-12T21:11:26+08:00",
   "plan_kind": "human_curated_production_completion_queue",
   "claim_unit": "SYS-T####",
   "package_count": 20,
   "task_count": 86,
   "available_task_ids": [
-    "SYS-T0083"
+    "SYS-T0084"
   ],
   "blocked_task_ids": [
-    "SYS-T0084",
     "SYS-T0085",
     "SYS-T0086"
   ],
@@ -3638,7 +3637,7 @@
       "package_id": "SYS-P020",
       "package_title": "Capability promotion and production readiness closeout",
       "sequence_in_package": 1,
-      "status": "available",
+      "status": "completed",
       "depends_on_tasks": [
         "SYS-T0082"
       ],
@@ -3664,10 +3663,10 @@
       ],
       "hard_gate": "none",
       "claim": {
-        "claimed_by": "",
-        "claimed_at": "",
-        "completed_at": "",
-        "commit": ""
+        "claimed_by": "codex",
+        "claimed_at": "2026-07-12T21:03:45+08:00",
+        "completed_at": "2026-07-12T21:11:26+08:00",
+        "commit": "INIT-0282"
       }
     },
     {
@@ -3675,7 +3674,7 @@
       "package_id": "SYS-P020",
       "package_title": "Capability promotion and production readiness closeout",
       "sequence_in_package": 2,
-      "status": "blocked",
+      "status": "available",
       "depends_on_tasks": [
         "SYS-T0083"
       ],
