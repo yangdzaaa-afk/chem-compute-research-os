@@ -1960,3 +1960,11 @@ Promotion is stricter than task completion.
 - dependency_gate_result: pass for root fixture/index coverage, expected behavior metadata, evidence ceilings, no-side-effect boundary checks, and campaign research-decision selector compatibility; fail for production validation evidence, real artifact collection, authorized remote smoke, durable store proof, claim release, and capability promotion.
 - closure_gate_result: `capability.cross_package.fixture_payload_library` now covers the research-decision chain gaps named by `SYS-T0074`, including question intake, ambiguity blocking, context evidence gaps, candidate routes, scoring review, method/modeling/parameter decisions, decision-package compilation, and missing-package TaskGraph denial.
 - downstream_usability: `SYS-T0077` may use the completed fixture library when recording evidence-policy levels. This remains fixture-local evidence only and cannot promote any production capability.
+
+### SYS-T0077 acceptance evidence policy snapshot
+
+- completed_at: `2026-07-12`
+- evidence_base: `SYS-T0074` acceptance matrix audit, `SYS-T0075` selector tool, `SYS-T0076` fixture library, `TEST-0679`, and the acceptance evidence policy table in `TEST_EVIDENCE.md`.
+- dependency_gate_result: pass for classifying `fixture_local`, `local_contract`, `local_smoke`, `authorized_remote_smoke`, and `production_promotion_evidence`; fail for treating fixture/local selector success as production validation, real-compute validation, claim release, or capability promotion.
+- closure_gate_result: `capability.cross_package.acceptance_evidence_policy` now states that only `production_promotion_evidence` can support capability promotion, and only after authorization, qualified artifacts, evidence packages, provenance refs, residual-risk recording, and registry updates exist.
+- downstream_usability: `SYS-P019` real-compute validation tasks and `SYS-P020` promotion tasks must record evidence at the correct class. Current acceptance-package success remains local engineering evidence only.

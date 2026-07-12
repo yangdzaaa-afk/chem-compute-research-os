@@ -2856,3 +2856,13 @@
 - Validation: RED failed on missing `expected_behavior` and missing research-decision fixture paths. GREEN payload index selector passed 4 tests; campaign research-decision selector passed 30 tests. Structured queue, text checks, Ruff, py_compile, repository contracts, and diff check passed.
 - Queue outcome: `SYS-T0076` is completed in `INIT-0275`; `SYS-T0077` is released as available.
 - Process delta: slow point: creating static fixture payloads from live model builders is repeatable but still manual; repeated work: future fixture packs need the same index-entry metadata; reusable automation: no new generator is kept because this was a one-time payload-library completion; proposed rule/script change: no; apply now: no.
+
+## SYS-T0077 acceptance evidence policy
+
+- Status: completed as a policy/ledger `L2_capability_slice`, closing `SYS-P018`. `TEST_EVIDENCE.md` now classifies acceptance evidence into `fixture_local`, `local_contract`, `local_smoke`, `authorized_remote_smoke`, and `production_promotion_evidence`.
+- Implementation: added the evidence-policy table to `TEST_EVIDENCE.md`, added a matching capability snapshot, updated queue state, and closed `GAP-017` while leaving real-compute validation in `GAP-018`.
+- Boundary: no selector was executed as new scientific evidence, no fixture/local evidence was promoted, no real compute or remote action ran, no persistent store was written, no report was published, no claim was released, no dependency was adopted, and no capability was promoted.
+- Reuse decision: reused the acceptance matrix, fixture index, selector tool, and completed fixture library as policy inputs. No external test-management, evidence-management, policy engine, or legacy code was adopted.
+- Validation: text checks for `TEST_EVIDENCE.md` and `CAPABILITY_REGISTRY.md` passed, and closeout checks passed for queue structure, repository contracts, and diff check.
+- Queue outcome: `SYS-T0077` and `SYS-P018` are completed in `INIT-0276`; `SYS-T0078` and `SYS-P019` are released as available with `real_compute_or_remote_mutation` gate.
+- Process delta: slow point: evidence terminology was scattered across task rows and ledgers; repeated work: real-compute tasks must state evidence class before claiming readiness; reusable automation: no script change needed because the policy table is compact and durable; proposed rule/script change: no; apply now: no.
