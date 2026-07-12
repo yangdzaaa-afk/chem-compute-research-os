@@ -4,7 +4,9 @@ import json
 from pathlib import Path
 from typing import Any
 
+import pytest
 from chem_compute_core.contracts import FailureRecord, GateStatus
+from pydantic import ValidationError
 
 import chem_compute_ml as ml
 
@@ -78,7 +80,50 @@ def _training_preview() -> ml.MlTrainingEvaluationPreview:
             model_family="random_forest_baseline",
             training_profile_ref="training-profile.ml.fixture",
             metrics=["mae_ev", "r2"],
+            metric_results={"mae_ev": 0.19, "r2": 0.81},
+            metric_directions={
+                "mae_ev": "lower_is_better",
+                "r2": "higher_is_better",
+            },
             benchmark_metric_targets={"mae_ev": 0.25},
+            resource_profile=ml.MlTrainingResourceProfile(
+                profile_id="resource.ml.fixture.local-small",
+                runner_kind="local_small_run",
+                cpu_cores=1,
+                memory_gb=1.0,
+                max_walltime_minutes=5,
+                max_train_rows=2,
+                max_validation_rows=1,
+                random_seed=17,
+            ),
+            stop_conditions=(
+                ml.MlTrainingStopCondition(
+                    condition_id="stop.ml.fixture.walltime",
+                    kind="walltime_limit",
+                    max_walltime_minutes=5,
+                    reason="fixture small-run must stay bounded",
+                ),
+                ml.MlTrainingStopCondition(
+                    condition_id="stop.ml.fixture.mae",
+                    kind="metric_threshold",
+                    metric_name="mae_ev",
+                    operator="<=",
+                    threshold=0.25,
+                    reason="fixture MAE target reached",
+                ),
+            ),
+            model_output_contract=ml.MlModelOutputContract(
+                contract_id="model-output.ml.fixture.random-forest",
+                model_artifact_ref="artifact.ml.fixture.model-preview",
+                prediction_schema={
+                    "candidate_ref": "string",
+                    "prediction": "float",
+                    "uncertainty": "float",
+                },
+                target_column="target",
+                feature_columns=("feature",),
+                serialization_format="json",
+            ),
             source_refs=["DESIGN-DOC-0076", "PLAN-B011"],
         )
     )
@@ -121,6 +166,29 @@ def test_ml_training_evaluation_preview_blocks_execution_and_registry_promotion(
     assert preview.feature_built is True
     assert preview.split_locked is True
     assert preview.training_profile_ready is True
+    assert preview.training_package_ready is True
+    assert preview.metric_evidence_ready is True
+    assert preview.resource_profile.runner_kind == "local_small_run"
+    assert preview.resource_profile.random_seed == 17
+    assert [condition.kind for condition in preview.stop_conditions] == [
+        "walltime_limit",
+        "metric_threshold",
+    ]
+    assert preview.model_output_contract.prediction_schema == {
+        "candidate_ref": "string",
+        "prediction": "float",
+        "uncertainty": "float",
+    }
+    assert preview.model_output_contract.registry_write_permitted is False
+    assert [record.metric_name for record in preview.metric_evidence] == [
+        "mae_ev",
+        "r2",
+    ]
+    assert preview.metric_evidence[0].observed_value == 0.19
+    assert preview.metric_evidence[0].target_value == 0.25
+    assert preview.metric_evidence[0].meets_target is True
+    assert preview.metric_evidence[1].meets_target is None
+    assert preview.determinism_key == _training_preview().determinism_key
     assert preview.benchmark_completed is False
     assert preview.training_run_permitted is False
     assert preview.benchmark_execution_permitted is False
@@ -130,6 +198,8 @@ def test_ml_training_evaluation_preview_blocks_execution_and_registry_promotion(
         "feature_preview",
         "split_manifest",
         "training_profile",
+        "model_output_contract",
+        "metric_evidence",
         "benchmark_summary",
     ]
     assert preview.command_preview == [
@@ -139,6 +209,67 @@ def test_ml_training_evaluation_preview_blocks_execution_and_registry_promotion(
     ]
     assert "external_id" not in dumped
     assert "run_handle" not in dumped
+
+
+def test_ml_training_package_analysis_reports_metric_evidence_without_claim_release() -> None:
+    preview = _training_preview()
+    analysis = ml.analyze_ml_training_evaluation_package(preview)
+
+    assert analysis.summary["training_package_ready"] is True
+    assert analysis.summary["metric_evidence_ready"] is True
+    assert analysis.summary["resource_profile"]["runner_kind"] == "local_small_run"
+    assert analysis.summary["metric_evidence"]["mae_ev"] == {
+        "observed_value": 0.19,
+        "target_value": 0.25,
+        "direction": "lower_is_better",
+        "meets_target": True,
+    }
+    assert analysis.summary["determinism_key"] == preview.determinism_key
+    assert analysis.gate_results[0].status == GateStatus.BLOCKED
+    assert "model_registry_review_required" in analysis.gate_results[0].blockers
+    assert "accepted_claim_release_blocked" in analysis.gate_results[0].blockers
+
+
+def test_ml_training_package_rejects_metric_targets_without_direction() -> None:
+    with pytest.raises(ValidationError, match="metric targets require explicit"):
+        ml.MlTrainingEvaluationPreviewRequest(
+            request_id="ml-train.bad-metric-target.fixture",
+            input_preview=_input_preview(),
+            model_family="random_forest_baseline",
+            training_profile_ref="training-profile.ml.fixture",
+            metrics=["mae_ev"],
+            metric_results={"mae_ev": 0.19},
+            metric_directions={},
+            benchmark_metric_targets={"mae_ev": 0.25},
+            resource_profile=ml.MlTrainingResourceProfile(
+                profile_id="resource.ml.fixture.local-small",
+                runner_kind="local_small_run",
+                cpu_cores=1,
+                memory_gb=1.0,
+                max_walltime_minutes=5,
+                max_train_rows=2,
+                max_validation_rows=1,
+                random_seed=17,
+            ),
+            stop_conditions=(
+                ml.MlTrainingStopCondition(
+                    condition_id="stop.ml.fixture.mae",
+                    kind="metric_threshold",
+                    metric_name="mae_ev",
+                    operator="<=",
+                    threshold=0.25,
+                    reason="fixture MAE target reached",
+                ),
+            ),
+            model_output_contract=ml.MlModelOutputContract(
+                contract_id="model-output.ml.fixture.random-forest",
+                model_artifact_ref="artifact.ml.fixture.model-preview",
+                prediction_schema={"prediction": "float"},
+                target_column="target",
+                feature_columns=("feature",),
+                serialization_format="json",
+            ),
+        )
 
 
 def test_ml_active_learning_analysis_and_recovery_stay_proposal_only() -> None:

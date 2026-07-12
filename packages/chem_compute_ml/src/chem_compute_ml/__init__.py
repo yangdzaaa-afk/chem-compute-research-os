@@ -5,7 +5,10 @@ from chem_compute_ml.active_learning import (
     MlActiveLearningBridgeRequest,
     build_ml_active_learning_bridge,
 )
-from chem_compute_ml.analyze import analyze_ml_benchmark_preview
+from chem_compute_ml.analyze import (
+    analyze_ml_benchmark_preview,
+    analyze_ml_training_evaluation_package,
+)
 from chem_compute_ml.dataset_ops import (
     DatasetFreezeRequest,
     DatasetSnapshot,
@@ -35,8 +38,12 @@ from chem_compute_ml.task_families import (
     MlTaskFamily,
 )
 from chem_compute_ml.training_preview import (
+    MlMetricEvidence,
+    MlModelOutputContract,
     MlTrainingEvaluationPreview,
     MlTrainingEvaluationPreviewRequest,
+    MlTrainingResourceProfile,
+    MlTrainingStopCondition,
     compile_ml_training_evaluation_preview,
 )
 
@@ -51,18 +58,23 @@ __all__ = [
     "MlForbiddenSideEffectError",
     "MlInputObjectPreview",
     "MlInputObjectPreviewRequest",
+    "MlMetricEvidence",
+    "MlModelOutputContract",
     "MlProductionAudit",
     "MlProductionAuditEntry",
     "MlQualificationBoundaryError",
     "MlTaskFamily",
     "MlTrainingEvaluationPreview",
     "MlTrainingEvaluationPreviewRequest",
+    "MlTrainingResourceProfile",
+    "MlTrainingStopCondition",
     "ReproducibilityMetadata",
     "SourceHashRecord",
     "SplitReference",
     "SplitStrategySpec",
     "__version__",
     "analyze_ml_benchmark_preview",
+    "analyze_ml_training_evaluation_package",
     "audit_ml_production_readiness",
     "build_ml_active_learning_bridge",
     "classify_ml_failure",
