@@ -131,6 +131,16 @@ from chem_compute_core.noop_runner import (
     preview_no_op_runner_admission,
     preview_no_op_runner_admission_from_ticket,
 )
+from chem_compute_core.object_store import (
+    ObjectStoreBackend,
+    ObjectStoreNamespacePolicy,
+    ObjectStoreProfile,
+    ObjectStoreWriteReceipt,
+    ObjectStoreWriteRequest,
+    ObjectStoreWriteStatus,
+    build_local_object_store_profile,
+    write_local_object_store_bytes,
+)
 from chem_compute_core.provenance_events import (
     ProvenanceEventCreate,
     ProvenanceEventModel,
@@ -233,6 +243,12 @@ __all__ = [
     "NoOpRunner",
     "NoOpRunnerAdmissionPreview",
     "NodeExecutionState",
+    "ObjectStoreBackend",
+    "ObjectStoreNamespacePolicy",
+    "ObjectStoreProfile",
+    "ObjectStoreWriteReceipt",
+    "ObjectStoreWriteRequest",
+    "ObjectStoreWriteStatus",
     "ParticipantStatus",
     "ProvenanceEventCreate",
     "ProvenanceEventModel",
@@ -301,6 +317,7 @@ __all__ = [
     "build_lifecycle_event",
     "build_lifecycle_event_envelope",
     "build_local_metadata_store_profile",
+    "build_local_object_store_profile",
     "build_mission_model_from_request",
     "build_provenance_event",
     "build_recovery_admission_event_plan",
@@ -322,6 +339,7 @@ __all__ = [
     "record_state_transition",
     "scan_text_inputs_in_workdir",
     "validate_side_effect_level",
+    "write_local_object_store_bytes",
     "write_text_lf",
 ]
 __version__ = "0.1.0"

@@ -125,10 +125,14 @@ STORAGE_BOUNDARY_AUDIT: tuple[StorageBoundaryAuditFinding, ...] = (
             "artifact receipt shape",
             "content-hash validation",
             "artifact-store protocol",
+            "local object store profile",
+            "local namespace policy",
+            "local authorization-gated object write",
+            "content-addressed local object path",
         ),
         missing_boundaries=(
             "S3/MinIO adapter",
-            "authorized object write implementation",
+            "shared object-store authorization profile",
             "object retention and rollback policy",
         ),
         side_effect_level="P1-P5",
@@ -136,7 +140,8 @@ STORAGE_BOUNDARY_AUDIT: tuple[StorageBoundaryAuditFinding, ...] = (
         next_task="SYS-T0064",
         source_anchors=(STORAGE_PLACEMENT_ANCHOR, AUTHORIZATION_ANCHOR),
         notes=(
-            "Artifact receipt DTOs and local hashes do not persist payloads to an object store.",
+            "SYS-T0064 implements local file-backed object writes for authorized "
+            "pytest/temp storage only; production S3/MinIO remains separately gated.",
         ),
     ),
     StorageBoundaryAuditFinding(
