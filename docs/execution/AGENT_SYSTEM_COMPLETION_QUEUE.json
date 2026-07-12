@@ -5,10 +5,9 @@
   "package_count": 20,
   "task_count": 86,
   "available_task_ids": [
-    "SYS-T0058"
+    "SYS-T0059"
   ],
   "blocked_task_ids": [
-    "SYS-T0059",
     "SYS-T0060",
     "SYS-T0061",
     "SYS-T0063",
@@ -2704,7 +2703,7 @@
       "package_id": "SYS-P014",
       "package_title": "Cross-engine campaign orchestration",
       "sequence_in_package": 1,
-      "status": "available",
+      "status": "completed",
       "depends_on_tasks": [
         "SYS-T0024",
         "SYS-T0042",
@@ -2740,10 +2739,10 @@
       ],
       "hard_gate": "none",
       "claim": {
-        "claimed_by": "",
-        "claimed_at": "",
-        "completed_at": "",
-        "commit": ""
+        "claimed_by": "codex",
+        "claimed_at": "2026-07-12T09:51:39+08:00",
+        "completed_at": "2026-07-12T10:04:31+08:00",
+        "commit": "INIT-0258"
       }
     },
     {
@@ -2751,7 +2750,7 @@
       "package_id": "SYS-P014",
       "package_title": "Cross-engine campaign orchestration",
       "sequence_in_package": 2,
-      "status": "blocked",
+      "status": "available",
       "depends_on_tasks": [
         "SYS-T0058"
       ],

@@ -6,7 +6,7 @@ This is the detailed claim queue for finishing the production system. It is huma
 - Claim unit: `SYS-T####`
 - Packages: `20`
 - Tasks: `86`
-- Available now: `SYS-T0058`
+- Available now: `SYS-T0059`
 
 ## Claim Rules
 
@@ -224,8 +224,8 @@ This is the detailed claim queue for finishing the production system. It is huma
 
 | Task | Status | Depends On | Owner | Deliverable | Targets | Acceptance | Validation | Hard Gate |
 |---|---|---|---|---|---|---|---|---|
-| SYS-T0058 Audit campaign orchestration gaps | available | SYS-T0024<br>SYS-T0042<br>SYS-T0047<br>SYS-T0052<br>SYS-T0057 | chem_compute_campaign | Map current mission service and task graph code to required DAG scheduling, active learning, repair branches, and hypothesis routing. | packages/chem_compute_campaign/src/chem_compute_campaign/<br>packages/chem_compute_campaign/tests/ | Audit links each orchestration gap to a following SYS-T task. | B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages/chem_compute_campaign/tests -q | none |
-| SYS-T0059 Implement multi-engine DAG scheduler | blocked | SYS-T0058 | chem_compute_campaign | Schedule VASP/Gaussian/MD/ML nodes with dependencies, resource hints, state transitions, and evidence outputs. | packages/chem_compute_campaign/src/chem_compute_campaign/task_graph.py | Scheduler tests prove nodes run only after dependencies and propagate failure states. | B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages/chem_compute_campaign/tests -q | none |
+| SYS-T0058 Audit campaign orchestration gaps | completed | SYS-T0024<br>SYS-T0042<br>SYS-T0047<br>SYS-T0052<br>SYS-T0057 | chem_compute_campaign | Map current mission service and task graph code to required DAG scheduling, active learning, repair branches, and hypothesis routing. | packages/chem_compute_campaign/src/chem_compute_campaign/<br>packages/chem_compute_campaign/tests/ | Audit links each orchestration gap to a following SYS-T task. | B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages/chem_compute_campaign/tests -q | none |
+| SYS-T0059 Implement multi-engine DAG scheduler | available | SYS-T0058 | chem_compute_campaign | Schedule VASP/Gaussian/MD/ML nodes with dependencies, resource hints, state transitions, and evidence outputs. | packages/chem_compute_campaign/src/chem_compute_campaign/task_graph.py | Scheduler tests prove nodes run only after dependencies and propagate failure states. | B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages/chem_compute_campaign/tests -q | none |
 | SYS-T0060 Implement repair branch orchestration | blocked | SYS-T0059 | chem_compute_campaign | Create repair branch admission, sandbox execution, verification, and mainline reentry orchestration. | packages/chem_compute_campaign/src/chem_compute_campaign/<br>packages/chem_compute_ops/src/chem_compute_ops/ | Repair orchestration tests prevent unverified branch results from replacing mainline state. | B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages/chem_compute_campaign/tests packages/chem_compute_ops/tests -q | none |
 | SYS-T0061 Implement campaign dry-run e2e | blocked | SYS-T0060 | chem_compute_campaign | Run a multi-engine campaign dry-run from research decision to engine packages to reportable evidence. | packages/chem_compute_campaign/tests/<br>packages/chem_compute_core/tests/ | End-to-end dry-run test traverses at least two engine families and emits evidence refs. | B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages/chem_compute_campaign/tests -q | none |
 

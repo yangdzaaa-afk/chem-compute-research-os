@@ -131,7 +131,7 @@ def _authorization_ticket():
             authorization_ticket_id="auth.ticket.campaign.task-0016",
             approval_decision_ref="approval.decision.campaign.task-0016",
             side_effect_level=SideEffectLevel.P4,
-            allowed_actions=["campaign_dry_run_noop_admission"],
+            allowed_actions=["noop_runner_admission"],
             runner_profile_refs=["local.noop"],
             allowed_commands=["noop:campaign-dry-run"],
             resource_limits={
@@ -945,7 +945,7 @@ def test_campaign_dry_run_binds_vasp_parser_replay_evidence(tmp_path) -> None:
                 "required-input: POSCAR",
                 "required-input: INCAR",
                 "required-input: KPOINTS",
-                "no-real-compute: VASP execution is delegated to an authorized Runner",
+                "no-real-compute: VASP execution is delegated to an authorized RunnerPort",
             ],
             max_walltime_minutes=5,
             expires_at=datetime.now(UTC) + timedelta(days=1),

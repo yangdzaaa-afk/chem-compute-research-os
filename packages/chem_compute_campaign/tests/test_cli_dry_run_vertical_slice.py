@@ -145,14 +145,14 @@ def _runner_authorization_ticket():
             authorization_ticket_id="auth.ticket.cli.campaign-dry-run",
             approval_decision_ref="approval.decision.cli.campaign-dry-run",
             side_effect_level=SideEffectLevel.P4,
-            allowed_actions=["campaign_cli_dry_run_noop_admission"],
+            allowed_actions=["noop_runner_admission"],
             runner_profile_refs=["local.noop"],
             allowed_commands=[
                 "dry-run: render VASP input skeleton for profile vasp.dry_run.skeleton.v1",
                 "required-input: POSCAR",
                 "required-input: INCAR",
                 "required-input: KPOINTS",
-                "no-real-compute: VASP execution is delegated to an authorized Runner",
+                "no-real-compute: VASP execution is delegated to an authorized RunnerPort",
             ],
             resource_limits={
                 "plugins": ["vasp.default"],
@@ -481,7 +481,7 @@ def _registry_entry(
     command_job = (
         "dry-run: render VASP input skeleton for profile vasp.dry_run.skeleton.v1; "
         "required-input: POSCAR; required-input: INCAR; required-input: KPOINTS; "
-        "no-real-compute: VASP execution is delegated to an authorized Runner"
+        "no-real-compute: VASP execution is delegated to an authorized RunnerPort"
     )
     notes = "No external compute; local no-op runner receipt only."
     return {
@@ -626,7 +626,7 @@ def test_campaign_cli_payload_wires_lit_run_evidence_claim_and_projection(tmp_pa
             "required-input: POSCAR",
             "required-input: INCAR",
             "required-input: KPOINTS",
-            "no-real-compute: VASP execution is delegated to an authorized Runner",
+            "no-real-compute: VASP execution is delegated to an authorized RunnerPort",
         ],
         "file_manifest": [
             {

@@ -244,7 +244,7 @@ def _vasp_dry_run_authorization() -> ComputeAuthorization:
             "required-input: POSCAR",
             "required-input: INCAR",
             "required-input: KPOINTS",
-            "no-real-compute: VASP execution is delegated to an authorized Runner",
+            "no-real-compute: VASP execution is delegated to an authorized RunnerPort",
         ],
         max_walltime_minutes=5,
         expires_at=datetime.now(UTC) + timedelta(days=1),

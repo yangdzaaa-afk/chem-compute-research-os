@@ -340,7 +340,7 @@ def _vasp_dry_run_command_preview() -> list[str]:
     return [
         f"dry-run: render VASP input skeleton for profile {VASP_DRY_RUN_METHOD_PROFILE.profile_id}",
         *[f"required-input: {name}" for name in required_inputs],
-        "no-real-compute: VASP execution is delegated to an authorized Runner",
+        "no-real-compute: VASP execution is delegated to an authorized RunnerPort",
     ]
 
 

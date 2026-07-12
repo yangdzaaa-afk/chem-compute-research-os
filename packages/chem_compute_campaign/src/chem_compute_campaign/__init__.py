@@ -22,6 +22,11 @@ from chem_compute_campaign.mission_service import (
     build_mission_seed,
 )
 from chem_compute_campaign.models import CampaignModel
+from chem_compute_campaign.orchestration_audit import (
+    CampaignOrchestrationGap,
+    CampaignOrchestrationGapAudit,
+    audit_campaign_orchestration_gaps,
+)
 from chem_compute_campaign.research_decision import (
     CampaignSpecModel,
     CandidateWorkflowModel,
@@ -69,6 +74,8 @@ __all__ = [
     "CampaignDryRunReceipt",
     "CampaignDryRunSpec",
     "CampaignModel",
+    "CampaignOrchestrationGap",
+    "CampaignOrchestrationGapAudit",
     "CampaignSpecModel",
     "CandidateWorkflowModel",
     "CandidateWorkflowSetModel",
@@ -95,6 +102,7 @@ __all__ = [
     "VaspPreviewReadinessGateRequest",
     "WorkflowScoreMatrixModel",
     "__version__",
+    "audit_campaign_orchestration_gaps",
     "audit_research_decision_contracts",
     "bind_research_decision_evidence",
     "build_campaign_dry_run_cli_payload",
