@@ -9,6 +9,12 @@ from chem_compute_ml.analyze import analyze_ml_benchmark_preview
 from chem_compute_ml.dataset_ops import (
     DatasetFreezeRequest,
     DatasetSnapshot,
+    FeatureRecipeSpec,
+    LeakageCheckRecord,
+    ReproducibilityMetadata,
+    SourceHashRecord,
+    SplitReference,
+    SplitStrategySpec,
     freeze_dataset_snapshot,
 )
 from chem_compute_ml.input_objects import (
@@ -37,6 +43,8 @@ from chem_compute_ml.training_preview import (
 __all__ = [
     "DatasetFreezeRequest",
     "DatasetSnapshot",
+    "FeatureRecipeSpec",
+    "LeakageCheckRecord",
     "MlActiveLearningBridge",
     "MlActiveLearningBridgeRequest",
     "MlBoundaryError",
@@ -49,6 +57,10 @@ __all__ = [
     "MlTaskFamily",
     "MlTrainingEvaluationPreview",
     "MlTrainingEvaluationPreviewRequest",
+    "ReproducibilityMetadata",
+    "SourceHashRecord",
+    "SplitReference",
+    "SplitStrategySpec",
     "__version__",
     "analyze_ml_benchmark_preview",
     "audit_ml_production_readiness",

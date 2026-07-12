@@ -149,10 +149,20 @@ def _input_blockers(request: MlInputObjectPreviewRequest) -> list[str]:
     blockers: list[str] = []
     if not request.target_spec.get("column"):
         blockers.append("target_column_required")
+    elif request.target_spec.get("column") != request.dataset_snapshot.feature_recipe.target_column:
+        blockers.append("target_column_dataset_snapshot_mismatch")
     if not request.feature_spec.get("columns"):
         blockers.append("feature_columns_required")
+    elif tuple(request.feature_spec.get("columns", ())) != (
+        request.dataset_snapshot.feature_recipe.feature_columns
+    ):
+        blockers.append("feature_columns_dataset_snapshot_mismatch")
     if not request.split_spec.get("split_refs"):
         blockers.append("split_refs_required")
+    elif _normalize_split_refs(request.split_spec.get("split_refs")) != (
+        request.dataset_snapshot.split_ref_map
+    ):
+        blockers.append("split_refs_dataset_snapshot_mismatch")
     if normalize_ml_task_family(request.task_family_decision) in {
         MlTaskFamily.REVIEW_REQUIRED,
         MlTaskFamily.UNSUPPORTED,
@@ -170,6 +180,23 @@ def _planned_input_roles() -> list[str]:
         "split_spec",
         "benchmark_suite",
     ]
+
+
+def _normalize_split_refs(value: Any) -> dict[str, str]:
+    if isinstance(value, dict):
+        return {str(key): str(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        normalized: dict[str, str] = {}
+        for item in value:
+            split_name = getattr(item, "split_name", None)
+            split_ref = getattr(item, "split_ref", None)
+            if split_name is None and isinstance(item, dict):
+                split_name = item.get("split_name")
+                split_ref = item.get("split_ref")
+            if split_name and split_ref:
+                normalized[str(split_name)] = str(split_ref)
+        return normalized
+    return {}
 
 
 def _next_actions(blockers: list[str]) -> list[str]:

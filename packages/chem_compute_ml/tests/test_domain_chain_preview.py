@@ -23,8 +23,21 @@ def _dataset_snapshot() -> ml.DatasetSnapshot:
         ml.DatasetFreezeRequest(
             dataset_id="dataset.ml.screen.fixture",
             source_path=str(DATASET_FIXTURE_PATH),
-            source_refs=["source.ml.fixture"],
-            split_column="split",
+            source_refs=("source.ml.fixture",),
+            split_strategy=ml.SplitStrategySpec(
+                strategy_id="split.ml.screen.fixture.fixed.v1",
+                strategy="fixed_column",
+                split_column="split",
+                method_profile_ref="method.ml.split.fixed_column.fixture.v1",
+                source_refs=("source.ml.fixture",),
+            ),
+            feature_recipe=ml.FeatureRecipeSpec(
+                recipe_id="feature.ml.screen.fixture.scalar.v1",
+                feature_columns=("feature",),
+                target_column="target",
+                method_profile_ref="method.ml.feature.scalar.fixture.v1",
+                source_refs=("source.ml.fixture",),
+            ),
         )
     )
 
