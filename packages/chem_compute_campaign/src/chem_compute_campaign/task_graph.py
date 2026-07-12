@@ -1,7 +1,8 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Final
+from enum import StrEnum
+from typing import Any, Final
 
 from chem_compute_core.contracts import DomainRef, WorkflowEdge, WorkflowGraph, WorkflowNode
 from chem_compute_core.models_state import TaskGraphModel, TaskNodeModel
@@ -142,6 +143,219 @@ class ResearchDecisionTaskGraphModel(BaseModel):
             nodes=[node.to_workflow_node() for node in ordered_nodes],
             edges=self.edges,
         )
+
+
+class CampaignDagNodeState(StrEnum):
+    PENDING = "pending"
+    RUNNABLE = "runnable"
+    RUNNING = "running"
+    COMPLETED = "completed"
+    FAILED = "failed"
+    BLOCKED = "blocked"
+
+
+class CampaignDagScheduleStatus(StrEnum):
+    PENDING = "pending"
+    RUNNABLE = "runnable"
+    RUNNING = "running"
+    COMPLETED = "completed"
+    BLOCKED = "blocked"
+
+
+class CampaignDagNodeSpec(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    node_id: str
+    engine_family: str
+    owner_package: str
+    node_type: str
+    task_ref_id: str
+    task_ref_type: str
+    depends_on: tuple[str, ...] = Field(default_factory=tuple)
+    resource_hints: dict[str, Any] = Field(default_factory=dict)
+    evidence_output_refs: tuple[str, ...] = Field(default_factory=tuple)
+    qualification_ceiling: str = "engineering_validation_only"
+    final_domain_input_ready: bool = False
+    execution_approved: bool = False
+
+    @model_validator(mode="after")
+    def validate_scheduler_node(self) -> CampaignDagNodeSpec:
+        _require_non_empty(self.node_id, "node_id")
+        _require_non_empty(self.engine_family, "engine_family")
+        _require_non_empty(self.owner_package, "owner_package")
+        _require_non_empty(self.node_type, "node_type")
+        _require_non_empty(self.task_ref_id, "task_ref_id")
+        _require_non_empty(self.task_ref_type, "task_ref_type")
+        _require_non_empty(self.qualification_ceiling, "qualification_ceiling")
+        if self.node_id in self.depends_on:
+            raise ValueError("campaign DAG nodes cannot depend on themselves")
+        if self.final_domain_input_ready:
+            raise ValueError("campaign DAG scheduler cannot approve final inputs")
+        if self.execution_approved:
+            raise ValueError("campaign DAG scheduler cannot approve execution")
+        return self
+
+    def to_workflow_node(self) -> WorkflowNode:
+        return WorkflowNode(
+            node_id=self.node_id,
+            task_ref=DomainRef(ref_id=self.task_ref_id, ref_type=self.task_ref_type),
+            depends_on=list(self.depends_on),
+        )
+
+
+class CampaignDagNodeResult(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    node_id: str
+    state: CampaignDagNodeState
+    evidence_refs: tuple[str, ...] = Field(default_factory=tuple)
+    failure_class: str | None = None
+    failure_message: str | None = None
+
+    @model_validator(mode="after")
+    def validate_node_result(self) -> CampaignDagNodeResult:
+        _require_non_empty(self.node_id, "node_id")
+        if self.state not in {
+            CampaignDagNodeState.COMPLETED,
+            CampaignDagNodeState.FAILED,
+            CampaignDagNodeState.RUNNING,
+        }:
+            raise ValueError(
+                "campaign DAG node results must be completed, failed, or running"
+            )
+        if self.state == CampaignDagNodeState.COMPLETED and not self.evidence_refs:
+            raise ValueError("completed campaign DAG nodes require evidence_refs")
+        if self.state == CampaignDagNodeState.FAILED:
+            _require_non_empty(self.failure_class, "failure_class")
+        return self
+
+
+class CampaignDagScheduledNode(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    node_id: str
+    engine_family: str
+    owner_package: str
+    node_type: str
+    task_ref_id: str
+    task_ref_type: str
+    depends_on: tuple[str, ...] = Field(default_factory=tuple)
+    state: CampaignDagNodeState
+    runnable_after: tuple[str, ...] = Field(default_factory=tuple)
+    blocked_by: tuple[str, ...] = Field(default_factory=tuple)
+    resource_hints: dict[str, Any] = Field(default_factory=dict)
+    evidence_output_refs: tuple[str, ...] = Field(default_factory=tuple)
+    produced_evidence_refs: tuple[str, ...] = Field(default_factory=tuple)
+    failure_class: str | None = None
+    failure_message: str | None = None
+    qualification_ceiling: str = "engineering_validation_only"
+
+
+class CampaignDagSchedule(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    schedule_id: str
+    graph_id: str
+    nodes: tuple[CampaignDagScheduledNode, ...] = Field(min_length=1)
+    edges: tuple[WorkflowEdge, ...] = Field(default_factory=tuple)
+    execution_order: tuple[str, ...] = Field(min_length=1)
+    runnable_node_ids: tuple[str, ...] = Field(default_factory=tuple)
+    status: CampaignDagScheduleStatus
+    blockers: tuple[str, ...] = Field(default_factory=tuple)
+    qualification_ceiling: str = "engineering_validation_only"
+    dispatch_approved: bool = False
+    real_compute_approved: bool = False
+
+    @model_validator(mode="after")
+    def validate_schedule_boundaries(self) -> CampaignDagSchedule:
+        if self.dispatch_approved:
+            raise ValueError("campaign DAG schedule cannot approve dispatch")
+        if self.real_compute_approved:
+            raise ValueError("campaign DAG schedule cannot approve real compute")
+        node_ids = {node.node_id for node in self.nodes}
+        if set(self.execution_order) != node_ids:
+            raise ValueError("execution_order must include every campaign DAG node")
+        if any(node_id not in node_ids for node_id in self.runnable_node_ids):
+            raise ValueError("runnable_node_ids must reference known nodes")
+        for edge in self.edges:
+            if edge.source_node_id not in node_ids or edge.target_node_id not in node_ids:
+                raise ValueError("campaign DAG edges must reference known nodes")
+        return self
+
+    def to_workflow_graph(self) -> WorkflowGraph:
+        node_by_id = {node.node_id: node for node in self.nodes}
+        return WorkflowGraph(
+            graph_id=self.graph_id,
+            nodes=[
+                WorkflowNode(
+                    node_id=node_id,
+                    task_ref=DomainRef(
+                        ref_id=node_by_id[node_id].task_ref_id,
+                        ref_type=node_by_id[node_id].task_ref_type,
+                    ),
+                    depends_on=list(node_by_id[node_id].depends_on),
+                )
+                for node_id in self.execution_order
+            ],
+            edges=list(self.edges),
+        )
+
+
+def schedule_multi_engine_campaign_dag(
+    nodes: tuple[CampaignDagNodeSpec, ...] | list[CampaignDagNodeSpec],
+    *,
+    graph_id: str = "campaign-dag.multi-engine",
+    schedule_id: str | None = None,
+    results: tuple[CampaignDagNodeResult, ...] | list[CampaignDagNodeResult] = (),
+) -> CampaignDagSchedule:
+    if not nodes:
+        raise ValueError("campaign DAG scheduler requires at least one node")
+    node_by_id = _node_specs_by_id(nodes)
+    result_by_id = _node_results_by_id(results, set(node_by_id))
+    execution_order = _topological_node_order(node_by_id)
+    scheduled_by_id: dict[str, CampaignDagScheduledNode] = {}
+
+    for node_id in execution_order:
+        spec = node_by_id[node_id]
+        result = result_by_id.get(node_id)
+        dependency_states = [scheduled_by_id[dependency] for dependency in spec.depends_on]
+        blocking_dependencies = _blocking_dependencies(dependency_states)
+        waiting_dependencies = _waiting_dependencies(dependency_states)
+        if result is not None and (blocking_dependencies or waiting_dependencies):
+            raise ValueError("campaign DAG node result cannot precede dependencies")
+        if result is not None:
+            scheduled = _scheduled_node_from_result(spec, result)
+        elif blocking_dependencies:
+            scheduled = _scheduled_blocked_node(spec, blocking_dependencies)
+        elif waiting_dependencies:
+            scheduled = _scheduled_pending_node(spec, waiting_dependencies)
+        else:
+            scheduled = _scheduled_runnable_node(spec)
+        scheduled_by_id[node_id] = scheduled
+
+    scheduled_nodes = tuple(scheduled_by_id[node_id] for node_id in execution_order)
+    runnable_node_ids = tuple(
+        node.node_id
+        for node in scheduled_nodes
+        if node.state == CampaignDagNodeState.RUNNABLE
+    )
+    blockers = tuple(
+        blocker for node in scheduled_nodes for blocker in (*node.blocked_by, *(
+            (_failure_blocker(node),)
+            if node.state == CampaignDagNodeState.FAILED
+            else ()
+        ))
+    )
+    return CampaignDagSchedule(
+        schedule_id=schedule_id or f"schedule.{graph_id}",
+        graph_id=graph_id,
+        nodes=scheduled_nodes,
+        edges=_workflow_edges_for_node_specs(node_by_id, execution_order),
+        execution_order=tuple(execution_order),
+        runnable_node_ids=runnable_node_ids,
+        status=_schedule_status(scheduled_nodes),
+        blockers=tuple(dict.fromkeys(blockers)),
+    )
 
 
 def compile_research_decision_task_graph(
@@ -406,6 +620,203 @@ def _engine_binding_for_workflow_type(workflow_type: str) -> tuple[str, str]:
     return "campaign", "chem_compute_campaign"
 
 
+def _node_specs_by_id(
+    nodes: tuple[CampaignDagNodeSpec, ...] | list[CampaignDagNodeSpec],
+) -> dict[str, CampaignDagNodeSpec]:
+    node_by_id: dict[str, CampaignDagNodeSpec] = {}
+    for node in nodes:
+        if node.node_id in node_by_id:
+            raise ValueError("campaign DAG node ids must be unique")
+        node_by_id[node.node_id] = node
+    for node in nodes:
+        for dependency in node.depends_on:
+            if dependency not in node_by_id:
+                raise ValueError(
+                    f"campaign DAG node {node.node_id!r} has unknown dependency "
+                    f"{dependency!r}"
+                )
+    return node_by_id
+
+
+def _node_results_by_id(
+    results: tuple[CampaignDagNodeResult, ...] | list[CampaignDagNodeResult],
+    node_ids: set[str],
+) -> dict[str, CampaignDagNodeResult]:
+    result_by_id: dict[str, CampaignDagNodeResult] = {}
+    for result in results:
+        if result.node_id not in node_ids:
+            raise ValueError("campaign DAG results must reference known nodes")
+        if result.node_id in result_by_id:
+            raise ValueError("campaign DAG node results must be unique")
+        result_by_id[result.node_id] = result
+    return result_by_id
+
+
+def _topological_node_order(node_by_id: Mapping[str, CampaignDagNodeSpec]) -> list[str]:
+    pending_dependencies = {
+        node_id: set(spec.depends_on) for node_id, spec in node_by_id.items()
+    }
+    ready = sorted(
+        node_id for node_id, dependencies in pending_dependencies.items() if not dependencies
+    )
+    ordered: list[str] = []
+    while ready:
+        node_id = ready.pop(0)
+        ordered.append(node_id)
+        for candidate_id in sorted(pending_dependencies):
+            dependencies = pending_dependencies[candidate_id]
+            if node_id in dependencies:
+                dependencies.remove(node_id)
+                if not dependencies and candidate_id not in ordered and candidate_id not in ready:
+                    ready.append(candidate_id)
+                    ready.sort()
+    if len(ordered) != len(node_by_id):
+        raise ValueError("campaign DAG dependency graph contains a cycle")
+    return ordered
+
+
+def _workflow_edges_for_node_specs(
+    node_by_id: Mapping[str, CampaignDagNodeSpec],
+    execution_order: list[str],
+) -> tuple[WorkflowEdge, ...]:
+    edges: list[WorkflowEdge] = []
+    for node_id in execution_order:
+        for dependency in node_by_id[node_id].depends_on:
+            edges.append(
+                WorkflowEdge(
+                    source_node_id=dependency,
+                    target_node_id=node_id,
+                    relation="dependency_ready",
+                )
+            )
+    return tuple(edges)
+
+
+def _blocking_dependencies(
+    dependency_states: list[CampaignDagScheduledNode],
+) -> tuple[str, ...]:
+    blockers: list[str] = []
+    for dependency in dependency_states:
+        if dependency.state == CampaignDagNodeState.FAILED:
+            blockers.append(_failure_blocker(dependency))
+        elif dependency.state == CampaignDagNodeState.BLOCKED:
+            blockers.append(f"{dependency.node_id}:blocked")
+            blockers.extend(dependency.blocked_by)
+    return tuple(dict.fromkeys(blockers))
+
+
+def _waiting_dependencies(
+    dependency_states: list[CampaignDagScheduledNode],
+) -> tuple[str, ...]:
+    return tuple(
+        dependency.node_id
+        for dependency in dependency_states
+        if dependency.state
+        in {
+            CampaignDagNodeState.PENDING,
+            CampaignDagNodeState.RUNNABLE,
+            CampaignDagNodeState.RUNNING,
+        }
+    )
+
+
+def _scheduled_node_from_result(
+    spec: CampaignDagNodeSpec,
+    result: CampaignDagNodeResult,
+) -> CampaignDagScheduledNode:
+    return CampaignDagScheduledNode(
+        node_id=spec.node_id,
+        engine_family=spec.engine_family,
+        owner_package=spec.owner_package,
+        node_type=spec.node_type,
+        task_ref_id=spec.task_ref_id,
+        task_ref_type=spec.task_ref_type,
+        depends_on=spec.depends_on,
+        state=result.state,
+        resource_hints=dict(spec.resource_hints),
+        evidence_output_refs=spec.evidence_output_refs,
+        produced_evidence_refs=result.evidence_refs,
+        failure_class=result.failure_class,
+        failure_message=result.failure_message,
+        qualification_ceiling=spec.qualification_ceiling,
+    )
+
+
+def _scheduled_blocked_node(
+    spec: CampaignDagNodeSpec,
+    blockers: tuple[str, ...],
+) -> CampaignDagScheduledNode:
+    return CampaignDagScheduledNode(
+        node_id=spec.node_id,
+        engine_family=spec.engine_family,
+        owner_package=spec.owner_package,
+        node_type=spec.node_type,
+        task_ref_id=spec.task_ref_id,
+        task_ref_type=spec.task_ref_type,
+        depends_on=spec.depends_on,
+        state=CampaignDagNodeState.BLOCKED,
+        blocked_by=blockers,
+        resource_hints=dict(spec.resource_hints),
+        evidence_output_refs=spec.evidence_output_refs,
+        qualification_ceiling=spec.qualification_ceiling,
+    )
+
+
+def _scheduled_pending_node(
+    spec: CampaignDagNodeSpec,
+    waiting_dependencies: tuple[str, ...],
+) -> CampaignDagScheduledNode:
+    return CampaignDagScheduledNode(
+        node_id=spec.node_id,
+        engine_family=spec.engine_family,
+        owner_package=spec.owner_package,
+        node_type=spec.node_type,
+        task_ref_id=spec.task_ref_id,
+        task_ref_type=spec.task_ref_type,
+        depends_on=spec.depends_on,
+        state=CampaignDagNodeState.PENDING,
+        runnable_after=waiting_dependencies,
+        resource_hints=dict(spec.resource_hints),
+        evidence_output_refs=spec.evidence_output_refs,
+        qualification_ceiling=spec.qualification_ceiling,
+    )
+
+
+def _scheduled_runnable_node(spec: CampaignDagNodeSpec) -> CampaignDagScheduledNode:
+    return CampaignDagScheduledNode(
+        node_id=spec.node_id,
+        engine_family=spec.engine_family,
+        owner_package=spec.owner_package,
+        node_type=spec.node_type,
+        task_ref_id=spec.task_ref_id,
+        task_ref_type=spec.task_ref_type,
+        depends_on=spec.depends_on,
+        state=CampaignDagNodeState.RUNNABLE,
+        resource_hints=dict(spec.resource_hints),
+        evidence_output_refs=spec.evidence_output_refs,
+        qualification_ceiling=spec.qualification_ceiling,
+    )
+
+
+def _failure_blocker(node: CampaignDagScheduledNode) -> str:
+    return f"{node.node_id}:failed:{node.failure_class or 'unknown_failure'}"
+
+
+def _schedule_status(
+    scheduled_nodes: tuple[CampaignDagScheduledNode, ...],
+) -> CampaignDagScheduleStatus:
+    states = {node.state for node in scheduled_nodes}
+    if CampaignDagNodeState.BLOCKED in states or CampaignDagNodeState.FAILED in states:
+        return CampaignDagScheduleStatus.BLOCKED
+    if states == {CampaignDagNodeState.COMPLETED}:
+        return CampaignDagScheduleStatus.COMPLETED
+    if CampaignDagNodeState.RUNNING in states:
+        return CampaignDagScheduleStatus.RUNNING
+    if CampaignDagNodeState.RUNNABLE in states:
+        return CampaignDagScheduleStatus.RUNNABLE
+    return CampaignDagScheduleStatus.PENDING
+
+
 def _field(source: object, field_name: str) -> object:
     if isinstance(source, Mapping):
         return source.get(field_name)
@@ -484,9 +895,16 @@ def _coerce_str_list(value: object, field_name: str) -> list[str]:
 
 
 __all__ = [
+    "CampaignDagNodeResult",
+    "CampaignDagNodeSpec",
+    "CampaignDagNodeState",
+    "CampaignDagSchedule",
+    "CampaignDagScheduleStatus",
+    "CampaignDagScheduledNode",
     "ResearchDecisionTaskGraphModel",
     "ResearchDecisionTaskNodeModel",
     "TaskGraphModel",
     "TaskNodeModel",
     "compile_research_decision_task_graph",
+    "schedule_multi_engine_campaign_dag",
 ]

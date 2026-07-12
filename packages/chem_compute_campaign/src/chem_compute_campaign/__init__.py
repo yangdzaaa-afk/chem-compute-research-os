@@ -57,11 +57,18 @@ from chem_compute_campaign.research_decision import (
     select_method_and_parameters,
 )
 from chem_compute_campaign.task_graph import (
+    CampaignDagNodeResult,
+    CampaignDagNodeSpec,
+    CampaignDagNodeState,
+    CampaignDagSchedule,
+    CampaignDagScheduledNode,
+    CampaignDagScheduleStatus,
     ResearchDecisionTaskGraphModel,
     ResearchDecisionTaskNodeModel,
     TaskGraphModel,
     TaskNodeModel,
     compile_research_decision_task_graph,
+    schedule_multi_engine_campaign_dag,
 )
 from chem_compute_campaign.vasp_preview_bridge import (
     VaspPreviewBridgeRequest,
@@ -71,6 +78,12 @@ from chem_compute_campaign.vasp_preview_bridge import (
 )
 
 __all__ = [
+    "CampaignDagNodeResult",
+    "CampaignDagNodeSpec",
+    "CampaignDagNodeState",
+    "CampaignDagSchedule",
+    "CampaignDagScheduleStatus",
+    "CampaignDagScheduledNode",
     "CampaignDryRunReceipt",
     "CampaignDryRunSpec",
     "CampaignModel",
@@ -122,6 +135,7 @@ __all__ = [
     "generate_candidate_workflows",
     "infer_source_needs_for_research_question",
     "orchestrate_campaign_dry_run",
+    "schedule_multi_engine_campaign_dag",
     "score_candidate_workflows",
     "select_candidate_workflow",
     "select_method_and_parameters",
