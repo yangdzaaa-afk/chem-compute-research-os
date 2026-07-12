@@ -22,6 +22,12 @@ from chem_compute_campaign.mission_service import (
     build_mission_seed,
 )
 from chem_compute_campaign.models import CampaignModel
+from chem_compute_campaign.multi_engine_dry_run import (
+    CampaignMultiEngineDryRunReceipt,
+    CampaignMultiEngineDryRunRequest,
+    CampaignMultiEngineNodeEvidence,
+    orchestrate_multi_engine_campaign_dry_run,
+)
 from chem_compute_campaign.orchestration_audit import (
     CampaignOrchestrationGap,
     CampaignOrchestrationGapAudit,
@@ -92,6 +98,9 @@ __all__ = [
     "CampaignDryRunReceipt",
     "CampaignDryRunSpec",
     "CampaignModel",
+    "CampaignMultiEngineDryRunReceipt",
+    "CampaignMultiEngineDryRunRequest",
+    "CampaignMultiEngineNodeEvidence",
     "CampaignOrchestrationGap",
     "CampaignOrchestrationGapAudit",
     "CampaignRepairBranchOrchestration",
@@ -143,6 +152,7 @@ __all__ = [
     "infer_source_needs_for_research_question",
     "orchestrate_campaign_dry_run",
     "orchestrate_campaign_repair_branch",
+    "orchestrate_multi_engine_campaign_dry_run",
     "schedule_multi_engine_campaign_dag",
     "score_candidate_workflows",
     "select_candidate_workflow",
