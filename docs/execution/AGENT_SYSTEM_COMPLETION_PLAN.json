@@ -269,7 +269,7 @@
     },
     {
       "batch_id": "SYS-P018",
-      "status": "blocked",
+      "status": "completed",
       "depends_on": ["SYS-P010", "SYS-P011", "SYS-P012", "SYS-P013", "SYS-P017"],
       "parallel_with": ["SYS-P019"],
       "owner": "cross_package",
@@ -280,11 +280,11 @@
         "07_附录/40_合法引用关系示例.md:3"
       ],
       "acceptance": "One command runs production acceptance selectors; fixture-only pass is not production promotion.",
-      "claim": {"claimed_by": "", "claimed_at": "", "completed_at": "", "commit": ""}
+      "claim": {"claimed_by": "codex", "claimed_at": "2026-07-12T13:25:00+08:00", "completed_at": "2026-07-12T18:02:10+08:00", "commit": "INIT-0276"}
     },
     {
       "batch_id": "SYS-P019",
-      "status": "blocked",
+      "status": "completed",
       "depends_on": ["SYS-P018"],
       "parallel_with": [],
       "owner": "cross_package",
@@ -297,11 +297,11 @@
         "07_附录/38_ML筛选与外部评估端到端样例包.md:13"
       ],
       "acceptance": "Compute registry contains authorization, commands, run IDs, artifact IDs, resource usage, failures, and stop conditions.",
-      "claim": {"claimed_by": "", "claimed_at": "", "completed_at": "", "commit": ""}
+      "claim": {"claimed_by": "codex", "claimed_at": "2026-07-12T18:13:08+08:00", "completed_at": "2026-07-12T20:46:14+08:00", "commit": "INIT-0281"}
     },
     {
       "batch_id": "SYS-P020",
-      "status": "blocked",
+      "status": "available",
       "depends_on": ["SYS-P019"],
       "parallel_with": [],
       "owner": "cross_package",

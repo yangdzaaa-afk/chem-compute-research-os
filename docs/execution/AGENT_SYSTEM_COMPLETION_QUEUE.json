@@ -1,14 +1,13 @@
 {
-  "generated_at": "2026-07-12T20:21:50+08:00",
+  "generated_at": "2026-07-12T20:46:14+08:00",
   "plan_kind": "human_curated_production_completion_queue",
   "claim_unit": "SYS-T####",
   "package_count": 20,
   "task_count": 86,
   "available_task_ids": [
-    "SYS-T0082"
+    "SYS-T0083"
   ],
   "blocked_task_ids": [
-    "SYS-T0083",
     "SYS-T0084",
     "SYS-T0085",
     "SYS-T0086"
@@ -466,7 +465,7 @@
     {
       "package_id": "SYS-P019",
       "title": "Authorized real-compute validation wave",
-      "status": "available",
+      "status": "completed",
       "depends_on": [
         "SYS-P018"
       ],
@@ -490,7 +489,7 @@
     {
       "package_id": "SYS-P020",
       "title": "Capability promotion and production readiness closeout",
-      "status": "blocked",
+      "status": "available",
       "depends_on": [
         "SYS-P019"
       ],
@@ -3602,7 +3601,7 @@
       "package_id": "SYS-P019",
       "package_title": "Authorized real-compute validation wave",
       "sequence_in_package": 5,
-      "status": "available",
+      "status": "completed",
       "depends_on_tasks": [
         "SYS-T0081"
       ],
@@ -3628,10 +3627,10 @@
       ],
       "hard_gate": "real_compute_or_remote_mutation",
       "claim": {
-        "claimed_by": "",
-        "claimed_at": "",
-        "completed_at": "",
-        "commit": ""
+        "claimed_by": "codex",
+        "claimed_at": "2026-07-12T20:40:29+08:00",
+        "completed_at": "2026-07-12T20:46:14+08:00",
+        "commit": "INIT-0281"
       }
     },
     {
@@ -3639,7 +3638,7 @@
       "package_id": "SYS-P020",
       "package_title": "Capability promotion and production readiness closeout",
       "sequence_in_package": 1,
-      "status": "blocked",
+      "status": "available",
       "depends_on_tasks": [
         "SYS-T0082"
       ],

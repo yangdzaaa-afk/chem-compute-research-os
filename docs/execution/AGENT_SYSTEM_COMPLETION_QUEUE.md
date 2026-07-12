@@ -2,11 +2,11 @@
 
 This is the detailed claim queue for finishing the production system. It is human-curated by real capability delivery, not mechanically split from design headings.
 
-- Generated: `2026-07-11T15:20:00+08:00`
+- Generated: `2026-07-12T20:46:14+08:00`
 - Claim unit: `SYS-T####`
 - Packages: `20`
 - Tasks: `86`
-- Available now: `none`
+- Available now: `SYS-T0083`
 
 ## Claim Rules
 
@@ -37,8 +37,8 @@ This is the detailed claim queue for finishing the production system. It is huma
 | SYS-P016 | completed | SYS-P010<br>SYS-P011<br>SYS-P012<br>SYS-P013<br>SYS-P015 | SYS-P017 | chem_compute_cli,cross_package | SYS-T0066<br>SYS-T0067<br>SYS-T0068<br>SYS-T0069 | 03_执行与数据/13_chem-compute命令族目标映射.md:14<br>03_执行与数据/04_网页与服务接口层.md:3<br>03_执行与数据/09_入口动作映射_Web_API_CLI_Chat.md:3 |
 | SYS-P017 | completed | SYS-P004<br>SYS-P016 | SYS-P018 | chem_compute_ops,chem_compute_knowledge | SYS-T0070<br>SYS-T0071<br>SYS-T0072<br>SYS-T0073 | 03_执行与数据/05_报告_展示_结果资格边界.md:3<br>07_附录/39_结果文案等级与禁止措辞模板.md:3<br>07_附录/41_negative_result文案与结构模板.md:3 |
 | SYS-P018 | completed | SYS-P010<br>SYS-P011<br>SYS-P012<br>SYS-P013<br>SYS-P017 | SYS-P019 | cross_package | SYS-T0074<br>SYS-T0075<br>SYS-T0076<br>SYS-T0077 | 08_实施规格/07_ACCEPTANCE_TEST_MATRIX.yaml<br>07_附录/19_示例payload库索引.md:3<br>07_附录/40_合法引用关系示例.md:3 |
-| SYS-P019 | available | SYS-P018 | none | cross_package | SYS-T0078<br>SYS-T0079<br>SYS-T0080<br>SYS-T0081<br>SYS-T0082 | docs/14_REAL_COMPUTE_AUTHORIZATION.md<br>07_附录/35_VASP吸附能端到端样例包.md:5<br>07_附录/36_Gaussian机理端到端样例包.md:5<br>07_附录/37_MD扩散系数端到端样例包.md:5<br>07_附录/38_ML筛选与外部评估端到端样例包.md:13 |
-| SYS-P020 | blocked | SYS-P019 | none | cross_package | SYS-T0083<br>SYS-T0084<br>SYS-T0085<br>SYS-T0086 | docs/execution/CAPABILITY_REGISTRY.md<br>docs/execution/TEST_EVIDENCE.md<br>07_附录/03_证据等级_结果等级_发布资格矩阵.md:3 |
+| SYS-P019 | completed | SYS-P018 | none | cross_package | SYS-T0078<br>SYS-T0079<br>SYS-T0080<br>SYS-T0081<br>SYS-T0082 | docs/14_REAL_COMPUTE_AUTHORIZATION.md<br>07_附录/35_VASP吸附能端到端样例包.md:5<br>07_附录/36_Gaussian机理端到端样例包.md:5<br>07_附录/37_MD扩散系数端到端样例包.md:5<br>07_附录/38_ML筛选与外部评估端到端样例包.md:13 |
+| SYS-P020 | available | SYS-P019 | none | cross_package | SYS-T0083<br>SYS-T0084<br>SYS-T0085<br>SYS-T0086 | docs/execution/CAPABILITY_REGISTRY.md<br>docs/execution/TEST_EVIDENCE.md<br>07_附录/03_证据等级_结果等级_发布资格矩阵.md:3 |
 
 ## Detailed Claim Queue
 
@@ -293,7 +293,7 @@ This is the detailed claim queue for finishing the production system. It is huma
 | SYS-T0079 Run authorized VASP validation | completed | SYS-T0078 | cross_package | Submit or dry-run authorized VASP validation according to the authorization record and capture scheduler/artifact evidence. | docs/execution/COMPUTE_RUN_REGISTRY.md<br>packages/chem_compute_vasp/ | Registry records job id, commands, artifacts, outcome, resource usage, and stop condition. | B:\Chem_Compute\.venv-main\Scripts\python.exe tools\verify_repo_contracts.py | real_compute_or_remote_mutation |
 | SYS-T0080 Run authorized Gaussian validation | completed | SYS-T0079 | cross_package | Submit or dry-run authorized Gaussian validation according to the authorization record and capture scheduler/artifact evidence. | docs/execution/COMPUTE_RUN_REGISTRY.md<br>packages/chem_compute_gaussian/ | Registry records job id, commands, artifacts, outcome, resource usage, and stop condition. | B:\Chem_Compute\.venv-main\Scripts\python.exe tools\verify_repo_contracts.py | real_compute_or_remote_mutation |
 | SYS-T0081 Run authorized MD validation | completed | SYS-T0080 | cross_package | Submit or dry-run authorized MD validation according to the authorization record and capture scheduler/artifact evidence. | docs/execution/COMPUTE_RUN_REGISTRY.md<br>packages/chem_compute_md/ | Registry records job id, commands, artifacts, outcome, resource usage, and stop condition. | B:\Chem_Compute\.venv-main\Scripts\python.exe tools\verify_repo_contracts.py | real_compute_or_remote_mutation |
-| SYS-T0082 Run authorized ML validation | available | SYS-T0081 | cross_package | Run authorized local or remote ML training/evaluation validation and capture model/evidence artifacts. | docs/execution/COMPUTE_RUN_REGISTRY.md<br>packages/chem_compute_ml/ | Registry records run id, commands, artifacts, outcome, resource usage, and stop condition. | B:\Chem_Compute\.venv-main\Scripts\python.exe tools\verify_repo_contracts.py | real_compute_or_remote_mutation |
+| SYS-T0082 Run authorized ML validation | completed | SYS-T0081 | cross_package | Run authorized local or remote ML training/evaluation validation and capture model/evidence artifacts. | docs/execution/COMPUTE_RUN_REGISTRY.md<br>packages/chem_compute_ml/ | Registry records run id, commands, artifacts, outcome, resource usage, and stop condition. | B:\Chem_Compute\.venv-main\Scripts\python.exe tools\verify_repo_contracts.py | real_compute_or_remote_mutation |
 
 ### SYS-P020 - Capability promotion and production readiness closeout
 
@@ -303,7 +303,7 @@ This is the detailed claim queue for finishing the production system. It is huma
 
 | Task | Status | Depends On | Owner | Deliverable | Targets | Acceptance | Validation | Hard Gate |
 |---|---|---|---|---|---|---|---|---|
-| SYS-T0083 Audit promotion readiness | blocked | SYS-T0082 | cross_package | Compare production validation evidence against capability registry promotion requirements and downstream usability claims. | docs/execution/CAPABILITY_REGISTRY.md<br>docs/execution/TEST_EVIDENCE.md | Audit identifies promotable, blocked, and fixture-only capabilities. | B:\Chem_Compute\.venv-main\Scripts\python.exe tools\verify_repo_contracts.py | none |
+| SYS-T0083 Audit promotion readiness | available | SYS-T0082 | cross_package | Compare production validation evidence against capability registry promotion requirements and downstream usability claims. | docs/execution/CAPABILITY_REGISTRY.md<br>docs/execution/TEST_EVIDENCE.md | Audit identifies promotable, blocked, and fixture-only capabilities. | B:\Chem_Compute\.venv-main\Scripts\python.exe tools\verify_repo_contracts.py | none |
 | SYS-T0084 Promote eligible capabilities | blocked | SYS-T0083 | cross_package | Update capability registry, interface/component registries, and ledgers only for capabilities with real evidence. | docs/execution/CAPABILITY_REGISTRY.md<br>docs/execution/INTERFACE_REGISTRY.md<br>docs/execution/COMPONENT_REGISTRY.md | No capability is marked dependable upstream without evidence link. | B:\Chem_Compute\.venv-main\Scripts\python.exe tools\verify_repo_contracts.py | capability_promotion |
 | SYS-T0085 Write production runbook | blocked | SYS-T0084 | cross_package | Document operator workflow for mission creation, authorization, submit, monitor, recovery, report, and shutdown. | docs/execution/PRODUCTION_RUNBOOK.md | Runbook has commands, expected evidence, stop conditions, and rollback notes. | B:\Chem_Compute\.venv-main\Scripts\python.exe tools\check_text_files.py docs\execution\PRODUCTION_RUNBOOK.md | none |
 | SYS-T0086 Close system completion plan | blocked | SYS-T0085 | cross_package | Mark all SYS-P/SYS-T work complete only after evidence is recorded and repository contracts pass. | docs/execution/AGENT_SYSTEM_COMPLETION_PLAN.md<br>docs/execution/AGENT_SYSTEM_COMPLETION_QUEUE.md | Final plan shows no open production tasks and cites commit/evidence for every batch. | B:\Chem_Compute\.venv-main\Scripts\python.exe tools\verify_repo_contracts.py | none |
