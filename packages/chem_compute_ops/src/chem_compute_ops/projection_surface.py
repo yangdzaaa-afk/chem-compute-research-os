@@ -6,6 +6,23 @@ from typing import Any
 _OPTIONAL_PROGRAMS = ("vasp", "gaussian", "md", "ml")
 _PARTICIPATED = "已参与"
 _NOT_PARTICIPATED = "未参与"
+_ENGINEERING_ONLY_ELIGIBILITY = {"background_only", "engineering_validation"}
+_RELEASE_DECISION_FIELDS = (
+    "approval_decision_ref",
+    "review_decision_ref",
+    "release_decision_state",
+    "external_release_authorization_ref",
+)
+_NEGATIVE_RESULT_PACKAGE_FIELDS = (
+    "negative_result_package_id",
+    "trigger_ref",
+    "negative_result_kind",
+    "artifact_refs",
+    "failure_refs",
+    "recovery_proposal_refs",
+    "what_is_still_usable",
+    "what_is_forbidden_to_claim",
+)
 
 
 def build_projection_surface_from_dry_run_payload(
@@ -68,6 +85,8 @@ def build_projection_surface_from_dry_run_payload(
         "optional_module_status": optional_module_status,
         "authoritative_refs": authoritative_refs,
     }
+    result_wording = _result_wording(evidence_level)
+    negative_result_template = _negative_result_template(authoritative_refs)
     return {
         "schema_version": "chem_compute.ops.projection_surface.v1",
         "mission_projection": mission_projection,
@@ -78,9 +97,72 @@ def build_projection_surface_from_dry_run_payload(
         ),
         "report_projection": report_projection,
         "optional_module_status": optional_module_status,
-        "result_wording": _result_wording(evidence_level),
-        "negative_result_template": _negative_result_template(authoritative_refs),
+        "result_wording": result_wording,
+        "negative_result_template": negative_result_template,
+        "projection_gap_audit": build_projection_gap_audit(
+            receipt_payload=receipt_payload,
+            report_projection=report_projection,
+            result_wording=result_wording,
+            negative_result_template=negative_result_template,
+            optional_module_status=optional_module_status,
+        ),
         "api_projection": _api_projection(),
+    }
+
+
+def build_projection_gap_audit(
+    *,
+    receipt_payload: Mapping[str, object],
+    report_projection: Mapping[str, object],
+    result_wording: Mapping[str, object],
+    negative_result_template: Mapping[str, object],
+    optional_module_status: Mapping[str, str],
+) -> dict[str, Any]:
+    """Map a read-only projection to result, release, and negative-result gaps."""
+    evidence = _object_field(receipt_payload, "evidence")
+    claim = _object_field(receipt_payload, "claim")
+    report_level = _string_field(report_projection, "report_level")
+    evidence_level = _string_field(evidence, "level")
+    claim_eligibility = _string_field(evidence, "claim_eligibility")
+    claim_state = _string_field(claim, "state")
+    release_decision_gaps = _release_decision_gaps(receipt_payload)
+    negative_result_path_gaps = _negative_result_path_gaps(negative_result_template)
+    return {
+        "schema_version": "chem_compute.ops.projection_gap_audit.v1",
+        "current_mapping": {
+            "report_type": _report_type(report_level),
+            "result_state": _result_state(report_level, claim_eligibility, claim_state),
+            "evidence_level": evidence_level,
+            "claim_eligibility_ceiling": claim_eligibility,
+            "claim_state": claim_state,
+            "release_decision": _release_decision_status(
+                claim_eligibility,
+                claim_state,
+                release_decision_gaps,
+            ),
+        },
+        "knowledge_mapping": _knowledge_mapping(receipt_payload),
+        "overclaim_risks": _overclaim_risks(
+            report_level=report_level,
+            claim_eligibility=claim_eligibility,
+            claim_state=claim_state,
+            release_decision_gaps=release_decision_gaps,
+            optional_module_status=optional_module_status,
+            result_wording=result_wording,
+        ),
+        "release_decision_gaps": release_decision_gaps,
+        "negative_result_structure": _negative_result_structure(negative_result_template),
+        "negative_result_path_gaps": negative_result_path_gaps,
+        "safe_automatic_actions": [
+            "blocked_report",
+            "dry_run_report",
+            "engineering_validation_report",
+            "negative_result_report",
+        ],
+        "requires_human_review_for": [
+            "internal_scientific_report",
+            "external_release_packet",
+        ],
     }
 
 
@@ -186,6 +268,181 @@ def _api_projection() -> dict[str, object]:
             "claim_release": False,
         },
     }
+
+
+def _report_type(report_level: str) -> str:
+    return {
+        "blocked": "blocked_report",
+        "dry_run": "dry_run_report",
+        "parser_replay": "parser_replay_report",
+        "engineering_validation": "engineering_validation_report",
+        "negative_result": "negative_result_report",
+        "internal": "internal_scientific_report",
+        "external": "external_release_packet",
+    }.get(report_level, f"{report_level}_report")
+
+
+def _result_state(report_level: str, claim_eligibility: str, claim_state: str) -> str:
+    if report_level == "external" and claim_state == "external_release":
+        return "report_external_release_ready"
+    if report_level == "internal" or claim_eligibility == "internal_review":
+        return "report_internal_review_ready"
+    if claim_eligibility in _ENGINEERING_ONLY_ELIGIBILITY:
+        return "report_engineering_only"
+    return "report_preview_only"
+
+
+def _release_decision_status(
+    claim_eligibility: str,
+    claim_state: str,
+    release_decision_gaps: Sequence[Mapping[str, str]],
+) -> str:
+    if release_decision_gaps:
+        return "not_release_eligible"
+    if claim_eligibility == "external_release" and claim_state == "external_release":
+        return "external_release_ready"
+    if claim_eligibility in {"accepted_claim", "external_release"} and claim_state == "accepted":
+        return "accepted_claim_ready"
+    if claim_eligibility == "internal_review":
+        return "internal_review_ready"
+    return "not_release_eligible"
+
+
+def _knowledge_mapping(receipt_payload: Mapping[str, object]) -> dict[str, object]:
+    projection = receipt_payload.get("knowledge_projection")
+    if not isinstance(projection, Mapping):
+        return {
+            "projection_present": False,
+            "claim_support_gate_status": "missing",
+            "claim_support_gate_ref": None,
+        }
+    gate = projection.get("claim_support_gate")
+    if not isinstance(gate, Mapping):
+        return {
+            "projection_present": True,
+            "claim_support_gate_status": "missing",
+            "claim_support_gate_ref": None,
+        }
+    status = gate.get("status")
+    gate_id = gate.get("gate_id")
+    return {
+        "projection_present": True,
+        "claim_support_gate_status": status if isinstance(status, str) else "unknown",
+        "claim_support_gate_ref": gate_id if isinstance(gate_id, str) else None,
+    }
+
+
+def _overclaim_risks(
+    *,
+    report_level: str,
+    claim_eligibility: str,
+    claim_state: str,
+    release_decision_gaps: Sequence[Mapping[str, str]],
+    optional_module_status: Mapping[str, str],
+    result_wording: Mapping[str, object],
+) -> list[dict[str, str]]:
+    risks: list[dict[str, str]] = []
+    forbidden_wording = set(_string_list(result_wording.get("forbidden_wording")))
+    if report_level in {"dry_run", "parser_replay"}:
+        risks.append(
+            {
+                "code": "dry_run_report_misread_as_final_success",
+                "field": "report_projection.report_level",
+                "risk": "Preview reports can be misread as final calculation success.",
+                "required_guard": "Keep final-success language in forbidden_wording.",
+                "guard_present": str("calculation succeeded" in forbidden_wording),
+            }
+        )
+    if claim_eligibility in _ENGINEERING_ONLY_ELIGIBILITY:
+        risks.append(
+            {
+                "code": "engineering_evidence_misread_as_accepted_claim",
+                "field": "evidence.claim_eligibility",
+                "risk": "Engineering-only evidence cannot support accepted claims.",
+                "required_guard": "Require accepted-claim review before promotion.",
+                "guard_present": str("accepted" in forbidden_wording),
+            }
+        )
+    if claim_state != "accepted":
+        risks.append(
+            {
+                "code": "draft_claim_misread_as_release_decision",
+                "field": "claim.state",
+                "risk": "A draft or review claim is not a release decision.",
+                "required_guard": "Show claim state separately from release state.",
+                "guard_present": "True",
+            }
+        )
+    if release_decision_gaps:
+        risks.append(
+            {
+                "code": "missing_release_decision_gate",
+                "field": "release_decision",
+                "risk": "Projection has no approval or review decision for release.",
+                "required_guard": "Block internal scientific and external release reports.",
+                "guard_present": "True",
+            }
+        )
+    if _NOT_PARTICIPATED in optional_module_status.values():
+        risks.append(
+            {
+                "code": "optional_module_nonparticipation_misread_as_success",
+                "field": "optional_module_status",
+                "risk": "A module marked 未参与 must not be implied as successful.",
+                "required_guard": "Display non-participation and keep qualification downgraded.",
+                "guard_present": "True",
+            }
+        )
+    return risks
+
+
+def _release_decision_gaps(receipt_payload: Mapping[str, object]) -> list[dict[str, str]]:
+    gaps: list[dict[str, str]] = []
+    for field in _RELEASE_DECISION_FIELDS:
+        if receipt_payload.get(field):
+            continue
+        gaps.append(
+            {
+                "field": field,
+                "reason": "No release decision input was present in the projection source.",
+                "blocks": "internal_scientific_report, external_release_packet",
+            }
+        )
+    return gaps
+
+
+def _negative_result_structure(
+    negative_result_template: Mapping[str, object],
+) -> dict[str, list[str]]:
+    present = [
+        field
+        for field in _NEGATIVE_RESULT_PACKAGE_FIELDS
+        if negative_result_template.get(field)
+    ]
+    missing = [
+        field
+        for field in _NEGATIVE_RESULT_PACKAGE_FIELDS
+        if not negative_result_template.get(field)
+    ]
+    return {
+        "present_fields": present,
+        "missing_fields": missing,
+    }
+
+
+def _negative_result_path_gaps(
+    negative_result_template: Mapping[str, object],
+) -> list[dict[str, str]]:
+    gaps: list[dict[str, str]] = []
+    for field in _negative_result_structure(negative_result_template)["missing_fields"]:
+        gaps.append(
+            {
+                "field": field,
+                "reason": "Negative result template is not yet a complete NegativeResultPackage.",
+                "blocks": "first_class_negative_result_surface",
+            }
+        )
+    return gaps
 
 
 def _gate_summary(value: object) -> dict[str, object]:

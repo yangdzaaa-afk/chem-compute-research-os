@@ -2786,3 +2786,13 @@
 - Validation: RED failed on missing `artifact`, `claim`, and repair command surfaces. GREEN evidence/repair CLI selector passed 3 tests, workflow-audit selector passed 4 tests, and required CLI selector passed 26 tests.
 - Queue outcome: `SYS-T0069` and `SYS-P016` are completed in `INIT-0268`; `SYS-T0070` and `SYS-P017` are released as available.
 - Process delta: slow point: repeated queue/ledger updates across adjacent CLI slices; repeated work: CLI command coverage and workflow-audit mapping must stay in sync; reusable automation: a focused CLI command/audit consistency checker is now useful after closing `SYS-P016`; proposed rule/script change: add later only if the next package repeats the same drift; apply now: no.
+
+## SYS-T0070 projection and report gap audit
+
+- Status: completed as a read-only `L2_capability_slice`. The ops projection surface now emits a machine-readable `projection_gap_audit` that maps current dry-run report output to result state, evidence level, claim ceiling, claim state, knowledge claim-support gate status, release-decision gaps, overclaim risks, and negative-result package field gaps.
+- Implementation: added `build_projection_gap_audit` to `chem_compute_ops.projection_surface`, included its output in `build_projection_surface_from_dry_run_payload`, exported it from `chem_compute_ops`, and added the required ops package selector `packages/chem_compute_ops/tests/test_ops_projection_cli.py`.
+- Boundary: no release decision gate was implemented, no negative-result package was created, no internal/external report was generated, no authoritative state or report store was written, no claim was released, no real compute ran, no remote action occurred, no dependency was adopted, and no capability was promoted.
+- Reuse decision: reused the existing ops projection surface, core evidence/claim eligibility vocabulary already present in receipt payloads, and knowledge projection gate payloads already produced by the campaign dry-run path. No OSS package, report framework, policy engine, or legacy code was adopted.
+- Validation: RED failed on missing `projection_gap_audit`. GREEN ops projection selector passed 1 test; existing CLI projection selector passed 1 test; touched-file Ruff and py_compile passed.
+- Queue outcome: `SYS-T0070` is completed in `INIT-0269`; `SYS-T0071` is released as available.
+- Process delta: slow point: design source anchors for appendix docs 39 and 41 were indexed but had no chunk bodies in the local design KB; repeated work: report tasks need the same result/evidence/release/negative-result boundary map; reusable automation: the new audit payload is the reusable map for `SYS-T0071` to `SYS-T0073`; proposed rule/script change: no separate script yet; apply now: no.

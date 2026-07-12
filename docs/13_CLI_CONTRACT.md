@@ -50,6 +50,7 @@ chem-compute ops health
 - CLI functions must be thin.
 - CLI must call application services, not implement scientific logic.
 - CLI output must support machine-readable JSON for automation.
+- `chem-compute ops projection` must expose a read-only projection gap audit covering result level, evidence ceiling, release-decision gaps, overclaim risks, and negative-result structure gaps.
 - Commands that may trigger real compute must require an authorization ID or authorization file.
 - Commands must log provenance events when they mutate state.
 

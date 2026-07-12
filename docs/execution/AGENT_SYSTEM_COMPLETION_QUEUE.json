@@ -5,10 +5,9 @@
   "package_count": 20,
   "task_count": 86,
   "available_task_ids": [
-    "SYS-T0070"
+    "SYS-T0071"
   ],
   "blocked_task_ids": [
-    "SYS-T0071",
     "SYS-T0072",
     "SYS-T0073",
     "SYS-T0074",
@@ -3156,7 +3155,7 @@
       "package_id": "SYS-P017",
       "package_title": "Reports, projections, release decisions, and negative results",
       "sequence_in_package": 1,
-      "status": "available",
+      "status": "completed",
       "depends_on_tasks": [
         "SYS-T0016",
         "SYS-T0069"
@@ -3186,10 +3185,10 @@
       ],
       "hard_gate": "none",
       "claim": {
-        "claimed_by": "",
-        "claimed_at": "",
-        "completed_at": "",
-        "commit": ""
+        "claimed_by": "codex",
+        "claimed_at": "2026-07-12T15:52:26+08:00",
+        "completed_at": "2026-07-12T16:02:28+08:00",
+        "commit": "INIT-0269"
       }
     },
     {
@@ -3197,7 +3196,7 @@
       "package_id": "SYS-P017",
       "package_title": "Reports, projections, release decisions, and negative results",
       "sequence_in_package": 2,
-      "status": "blocked",
+      "status": "available",
       "depends_on_tasks": [
         "SYS-T0070"
       ],
