@@ -188,6 +188,61 @@ def _current_command_coverage() -> tuple[CliCommandCoverage, ...]:
             ),
         ),
         CliCommandCoverage(
+            command="chem-compute run submit",
+            workflow_ids=("submit",),
+            target_service="chem_compute_core.RunnerPort",
+            output_contract="json",
+            coverage_level="implemented",
+            notes=(
+                "Authorization-gated local.fake submit only; no SSH/SLURM, remote "
+                "mutation, production runner dispatch, or accepted science."
+            ),
+        ),
+        CliCommandCoverage(
+            command="chem-compute run observe",
+            workflow_ids=("monitor_status",),
+            target_service="chem_compute_core.RunnerPort",
+            output_contract="json",
+            coverage_level="implemented",
+            notes=(
+                "Authorization-gated local.fake queue observation only; no remote "
+                "scheduler query or scientific success claim."
+            ),
+        ),
+        CliCommandCoverage(
+            command="chem-compute run logs",
+            workflow_ids=("log_inspect",),
+            target_service="chem_compute_core.RunnerPort",
+            output_contract="json",
+            coverage_level="implemented",
+            notes=(
+                "Authorization-gated local.fake log read only; no remote log "
+                "transfer, artifact-store write, or accepted science."
+            ),
+        ),
+        CliCommandCoverage(
+            command="chem-compute run collect",
+            workflow_ids=("artifact_collect",),
+            target_service="chem_compute_core.RunnerPort",
+            output_contract="json",
+            coverage_level="implemented",
+            notes=(
+                "Authorization-gated local.fake memory artifact collection only; "
+                "no object-store write, remote transfer, or accepted science."
+            ),
+        ),
+        CliCommandCoverage(
+            command="chem-compute run cancel",
+            workflow_ids=("cancel",),
+            target_service="chem_compute_core.RunnerPort",
+            output_contract="json",
+            coverage_level="implemented",
+            notes=(
+                "Authorization-gated local.fake cancellation only; no remote "
+                "scheduler cancellation or accepted science."
+            ),
+        ),
+        CliCommandCoverage(
             command="chem-compute ops projection",
             workflow_ids=("report_preview",),
             target_service="chem_compute_ops",
@@ -512,11 +567,12 @@ def _output_contract_gap_findings() -> tuple[CliWorkflowFinding, ...]:
         ),
         CliWorkflowFinding(
             finding_id="authorization_denial_shape",
-            status="open_gap",
-            severity="high",
+            status="closed_for_run_cli_slice",
+            severity="medium",
             message=(
-                "Submit, log, collect, and cancel commands need a common JSON denial "
-                "shape and exit-code mapping before any real runner behavior is exposed."
+                "Run submit, log, collect, and cancel commands now emit a JSON denial "
+                "shape and exit-code mapping for the local.fake CLI slice; Web/API "
+                "parity and real runner adapters remain separately gated."
             ),
             affected_workflows=(
                 "submit",

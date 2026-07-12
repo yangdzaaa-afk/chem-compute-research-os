@@ -24,7 +24,9 @@ chem-compute validate schema
 chem-compute auth create-compute
 chem-compute run submit
 chem-compute run observe
+chem-compute run logs
 chem-compute run collect
+chem-compute run cancel
 chem-compute campaign plan
 chem-compute campaign submit
 chem-compute campaign status

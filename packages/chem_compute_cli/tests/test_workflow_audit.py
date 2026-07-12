@@ -27,7 +27,12 @@ def test_cli_workflow_audit_maps_current_commands_to_design_workflows() -> None:
         "decision_review",
         "task_graph_compile",
     )
-    assert "chem-compute run submit" not in commands
+    assert commands["chem-compute run submit"].coverage_level == "implemented"
+    assert commands["chem-compute run submit"].workflow_ids == ("submit",)
+    assert commands["chem-compute run observe"].workflow_ids == ("monitor_status",)
+    assert commands["chem-compute run logs"].workflow_ids == ("log_inspect",)
+    assert commands["chem-compute run collect"].workflow_ids == ("artifact_collect",)
+    assert commands["chem-compute run cancel"].workflow_ids == ("cancel",)
 
 
 def test_cli_workflow_audit_lists_missing_required_workflows() -> None:
@@ -36,19 +41,17 @@ def test_cli_workflow_audit_lists_missing_required_workflows() -> None:
     missing = {gap.workflow_id: gap for gap in audit.missing_commands}
 
     assert {
-        "submit",
-        "monitor_status",
-        "log_inspect",
-        "artifact_collect",
-        "cancel",
         "evidence_inspect",
         "repair_reentry",
     }.issubset(missing)
+    assert "submit" not in missing
+    assert "monitor_status" not in missing
+    assert "log_inspect" not in missing
+    assert "artifact_collect" not in missing
+    assert "cancel" not in missing
     assert "mission_creation" not in missing
     assert "decision_review" not in missing
     assert "task_graph_compile" not in missing
-    assert missing["submit"].hard_gate == "authorization_behavior"
-    assert "chem-compute run submit" in missing["submit"].expected_commands
 
 
 def test_cli_workflow_audit_lists_unsafe_shortcuts_and_output_contract_gaps() -> None:
@@ -67,6 +70,9 @@ def test_cli_workflow_audit_lists_unsafe_shortcuts_and_output_contract_gaps() ->
     assert "authorization_denial_shape" in output_gaps
     assert "qualification_ceiling" in output_gaps
     assert output_gaps["standard_json_envelope"].status == "open_gap"
+    assert output_gaps["authorization_denial_shape"].status == (
+        "closed_for_run_cli_slice"
+    )
 
 
 def test_cli_workflow_audit_is_machine_readable() -> None:

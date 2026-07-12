@@ -2766,3 +2766,13 @@
 - Validation: RED failed on missing `mission` and `decision` command groups. GREEN mission/decision selector passed 3 tests, workflow-audit selector passed 4 tests, and required CLI selector passed 20 tests.
 - Queue outcome: `SYS-T0067` is completed in `INIT-0266`; `SYS-T0068` is released as available with `authorization_behavior` gate.
 - Process delta: slow point: none after the workflow audit existed; repeated work: public CLI commands need standard JSON boundaries and no-side-effect fields; reusable automation: the command payload patterns can be reused by submit/monitor/cancel but authorization gates must be added there; proposed rule/script change: no; apply now: no.
+
+## SYS-T0068 run CLI execution commands
+
+- Status: completed as an authorization-gated `L2_capability_slice`. The public `chem-compute` command family now includes `run submit`, `run observe`, `run logs`, `run collect`, and `run cancel` JSON commands.
+- Implementation: added the `run` Typer group in `chem_compute_cli.main`. The commands build shared core runner requests and delegate only to the existing ops `LocalFakeRunner`, with JSON receipts for missing authorization, non-local runner-profile blocking, submit, queue observation, log read, memory artifact collection, and cancellation. Updated the CLI workflow audit and CLI contract doc so submit, monitor/status, log inspect, artifact collect, and cancel are no longer reported as missing.
+- Boundary: this changes authorization behavior for the CLI surface but remains local and non-production. No SSH/SLURM adapter was called, no local subprocess was started, no remote job was submitted or cancelled, no persistent state or object store was written, no real compute ran, no artifact was promoted, no scientific success was claimed, and no capability was promoted.
+- Reuse decision: reused existing Typer CLI wiring, existing core `RunnerPort` request/result contracts, and existing `LocalFakeRunner`. No new dependency, scheduler client, SSH library, subprocess runner, remote adapter, or legacy code was adopted.
+- Validation: RED failed on missing `run` command group and authorization behavior. GREEN run CLI selector passed 3 tests, workflow-audit selector passed 4 tests, and required CLI selector passed 23 tests.
+- Queue outcome: `SYS-T0068` is completed in `INIT-0267`; `SYS-T0069` is released as available with no hard gate.
+- Process delta: slow point: ledger updates remain heavier than the code slice; repeated work: public CLI slices need the same no-side-effect fields and audit updates; reusable automation: a small CLI command/audit consistency checker could reduce manual review after `SYS-P016`; proposed rule/script change: defer until the package closes; apply now: no.
