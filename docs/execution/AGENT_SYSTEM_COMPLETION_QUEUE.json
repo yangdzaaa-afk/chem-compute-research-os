@@ -5,10 +5,9 @@
   "package_count": 20,
   "task_count": 86,
   "available_task_ids": [
-    "SYS-T0076"
+    "SYS-T0077"
   ],
   "blocked_task_ids": [
-    "SYS-T0077",
     "SYS-T0078",
     "SYS-T0079",
     "SYS-T0080",
@@ -3384,7 +3383,7 @@
       "package_id": "SYS-P018",
       "package_title": "Production acceptance matrix and regression selectors",
       "sequence_in_package": 3,
-      "status": "available",
+      "status": "completed",
       "depends_on_tasks": [
         "SYS-T0075"
       ],
@@ -3410,10 +3409,10 @@
       ],
       "hard_gate": "none",
       "claim": {
-        "claimed_by": "",
-        "claimed_at": "",
-        "completed_at": "",
-        "commit": ""
+        "claimed_by": "codex",
+        "claimed_at": "2026-07-12T17:45:18+08:00",
+        "completed_at": "2026-07-12T17:53:41+08:00",
+        "commit": "INIT-0275"
       }
     },
     {
@@ -3421,7 +3420,7 @@
       "package_id": "SYS-P018",
       "package_title": "Production acceptance matrix and regression selectors",
       "sequence_in_package": 4,
-      "status": "blocked",
+      "status": "available",
       "depends_on_tasks": [
         "SYS-T0076"
       ],

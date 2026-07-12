@@ -1,0 +1,75 @@
+{
+  "schema_version": "chem_compute.fixture_payload.v1",
+  "payload_kind": "research_context_package",
+  "expected_behavior": "Carries accepted method and parameter source evidence for the adsorption research question.",
+  "evidence_level": "engineering_validation_only",
+  "side_effect_level": "P0",
+  "qualification_ceiling": "engineering_validation_only",
+  "payload": {
+    "context_id": "context.rq.mission.adsorption.co2.ni111",
+    "research_question_ref": "rq.mission.adsorption.co2.ni111",
+    "source_records": [
+      "doi:10.1038/s41929-023-01008-0",
+      "docs:engine-method-parameters"
+    ],
+    "old_project_refs": [
+      "legacy.route.reference"
+    ],
+    "tool_capability_refs": [
+      "tool-audit:vasp",
+      "tool-audit:gaussian",
+      "tool-audit:md",
+      "tool-audit:ml"
+    ],
+    "background_evidence": [],
+    "method_evidence": [
+      {
+        "source_ref": "doi:10.1038/s41929-023-01008-0"
+      }
+    ],
+    "parameter_evidence": [
+      {
+        "source_ref": "docs:engine-method-parameters"
+      }
+    ],
+    "conflicting_evidence": [],
+    "tool_availability": [
+      {
+        "tool_ref": "tool-audit:vasp",
+        "authority": "availability_only"
+      },
+      {
+        "tool_ref": "tool-audit:gaussian",
+        "authority": "availability_only"
+      },
+      {
+        "tool_ref": "tool-audit:md",
+        "authority": "availability_only"
+      },
+      {
+        "tool_ref": "tool-audit:ml",
+        "authority": "availability_only"
+      }
+    ],
+    "evidence_gaps": [],
+    "block_reasons": [],
+    "evidence_ceiling": "method_or_parameter_reference_only",
+    "blocks_candidate_workflows": false,
+    "no_claim_boundary": true,
+    "forbidden_outputs": [
+      "TaskGraphModel",
+      "final_domain_input",
+      "RunHandle",
+      "remote_submit_receipt",
+      "accepted_claim",
+      "scientific_conclusion",
+      "capability_promoted"
+    ]
+  },
+  "boundaries": {
+    "no_real_compute": true,
+    "no_remote_mutation": true,
+    "no_claim_release": true,
+    "no_capability_promotion": true
+  }
+}

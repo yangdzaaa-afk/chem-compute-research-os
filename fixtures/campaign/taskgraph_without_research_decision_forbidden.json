@@ -1,0 +1,22 @@
+{
+  "schema_version": "chem_compute.fixture_payload.v1",
+  "payload_kind": "taskgraph_compile_denial",
+  "expected_behavior": "Denies TaskGraph compilation when ResearchDecisionPackageModel is omitted.",
+  "evidence_level": "engineering_validation_only",
+  "side_effect_level": "P0",
+  "qualification_ceiling": "engineering_validation_only",
+  "payload": {
+    "request_kind": "compile_task_graph_from_research_decision",
+    "omitted_contract": "ResearchDecisionPackageModel",
+    "expected_error": "research_decision_package must be a ResearchDecisionPackageModel",
+    "blocks_taskgraph_compilation": true,
+    "execution_approved": false,
+    "final_input_compilation_approved": false
+  },
+  "boundaries": {
+    "no_real_compute": true,
+    "no_remote_mutation": true,
+    "no_claim_release": true,
+    "no_capability_promotion": true
+  }
+}

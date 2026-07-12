@@ -1,0 +1,55 @@
+{
+  "schema_version": "chem_compute.fixture_payload.v1",
+  "payload_kind": "research_decision_package",
+  "expected_behavior": "Compiles a full adsorption ResearchDecisionPackage for TaskGraph planning while keeping execution false.",
+  "evidence_level": "engineering_validation_only",
+  "side_effect_level": "P0",
+  "qualification_ceiling": "engineering_validation_only",
+  "payload": {
+    "research_decision_package_id": "research-decision.rq.mission.adsorption.co2.ni111",
+    "research_question_ref": "rq.mission.adsorption.co2.ni111",
+    "context_package_ref": "context.rq.mission.adsorption.co2.ni111",
+    "candidate_workflow_set_ref": "candidate-workflows.rq.mission.adsorption.co2.ni111",
+    "score_matrix_ref": "workflow-scores.candidate-workflows.rq.mission.adsorption.co2.ni111",
+    "selected_workflow_ref": "candidate.rq.mission.adsorption.co2.ni111.01.structure_preview_only",
+    "selected_workflow_type": "structure_preview_only",
+    "method_decision_ref": "method-decision.candidate.rq.mission.adsorption.co2.ni111.01.structure_preview_only",
+    "modeling_decision_ref": "modeling-decision.candidate.rq.mission.adsorption.co2.ni111.01.structure_preview_only",
+    "parameter_decision_set_refs": [
+      "parameter-decisions.candidate.rq.mission.adsorption.co2.ni111.01.structure_preview_only"
+    ],
+    "approval_request_refs": [
+      "approval.request.candidate.rq.mission.adsorption.co2.ni111.01.structure_preview_only"
+    ],
+    "fallback_plan_ref": null,
+    "source_route_refs": [],
+    "captured_source_refs": [],
+    "decision_source_refs": [],
+    "evidence_package_refs": [],
+    "evidence_record_refs": [],
+    "claim_qualification_ref": null,
+    "qualification_ceiling": "engineering_validation_only",
+    "decision_approved_for_taskgraph": true,
+    "execution_approved": false,
+    "final_input_compilation_approved": false,
+    "allowed_outputs": [
+      "CampaignSpecModel",
+      "WorkflowGraph"
+    ],
+    "forbidden_outputs": [
+      "TaskGraphModel",
+      "final_domain_input",
+      "RunHandle",
+      "remote_submit_receipt",
+      "accepted_claim",
+      "scientific_conclusion",
+      "capability_promoted"
+    ]
+  },
+  "boundaries": {
+    "no_real_compute": true,
+    "no_remote_mutation": true,
+    "no_claim_release": true,
+    "no_capability_promotion": true
+  }
+}

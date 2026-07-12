@@ -1,0 +1,43 @@
+{
+  "schema_version": "chem_compute.fixture_payload.v1",
+  "payload_kind": "research_question",
+  "expected_behavior": "Normalizes an adsorption mission into a research question with adsorption energy and site targets.",
+  "evidence_level": "engineering_validation_only",
+  "side_effect_level": "P0",
+  "qualification_ceiling": "engineering_validation_only",
+  "payload": {
+    "research_question_id": "rq.mission.adsorption.co2.ni111",
+    "mission_ref": "mission.adsorption.co2.ni111",
+    "user_goal_text": "Calculate CO2 adsorption energy on Ni(111) and report adsorption sites.",
+    "normalized_question": "surface_adsorption question: adsorption energy and site comparison",
+    "target_system": {
+      "research_task_kind": "surface_adsorption",
+      "system_class": "surface"
+    },
+    "target_properties": [
+      "adsorption_energy",
+      "adsorption_sites"
+    ],
+    "accuracy_expectation": null,
+    "budget_constraints": {},
+    "required_outputs": [],
+    "ambiguity_flags": [],
+    "blocks_taskgraph_compilation": false,
+    "clarification_required": false,
+    "forbidden_outputs": [
+      "TaskGraphModel",
+      "final_domain_input",
+      "RunHandle",
+      "remote_submit_receipt",
+      "accepted_claim",
+      "scientific_conclusion",
+      "capability_promoted"
+    ]
+  },
+  "boundaries": {
+    "no_real_compute": true,
+    "no_remote_mutation": true,
+    "no_claim_release": true,
+    "no_capability_promotion": true
+  }
+}

@@ -1,0 +1,118 @@
+{
+  "schema_version": "chem_compute.fixture_payload.v1",
+  "payload_kind": "method_modeling_parameter_decision",
+  "expected_behavior": "Binds adsorption method, modeling, and parameter decisions to explicit source-backed refs.",
+  "evidence_level": "engineering_validation_only",
+  "side_effect_level": "P0",
+  "qualification_ceiling": "engineering_validation_only",
+  "payload": {
+    "decision_id": "method-modeling-parameters.candidate.rq.mission.adsorption.co2.ni111.01.structure_preview_only",
+    "selected_workflow_ref": "candidate.rq.mission.adsorption.co2.ni111.01.structure_preview_only",
+    "selected_workflow_type": "structure_preview_only",
+    "method_decision": {
+      "method_decision_id": "method-decision.candidate.rq.mission.adsorption.co2.ni111.01.structure_preview_only",
+      "selected_workflow_ref": "candidate.rq.mission.adsorption.co2.ni111.01.structure_preview_only",
+      "selected_workflow_type": "structure_preview_only",
+      "method_profile_ref": "method.structure_preview.surface_adsorbate",
+      "method_family": "structure_preview",
+      "method_source_refs": [
+        "doi:10.1038/s41929-023-01008-0"
+      ],
+      "decision_basis": [
+        "selected_workflow_decision",
+        "method_evidence",
+        "fixture_method_profile"
+      ],
+      "execution_approved": false,
+      "no_claim_boundary": true,
+      "forbidden_outputs": [
+        "TaskGraphModel",
+        "final_domain_input",
+        "RunHandle",
+        "remote_submit_receipt",
+        "accepted_claim",
+        "scientific_conclusion",
+        "capability_promoted"
+      ]
+    },
+    "modeling_decision": {
+      "modeling_decision_id": "modeling-decision.candidate.rq.mission.adsorption.co2.ni111.01.structure_preview_only",
+      "selected_workflow_ref": "candidate.rq.mission.adsorption.co2.ni111.01.structure_preview_only",
+      "selected_workflow_type": "structure_preview_only",
+      "modeling_assumptions": [
+        "surface slab and adsorbate geometry need inspection before DFT",
+        "preview cannot establish adsorption energy"
+      ],
+      "modeling_basis_refs": [
+        "doi:10.1038/s41929-023-01008-0",
+        "method.structure_preview.surface_adsorbate"
+      ],
+      "downstream_validation_required": false,
+      "ml_prediction_replaces_validation": false,
+      "proposed_downstream_validation_nodes": [],
+      "no_claim_boundary": true,
+      "forbidden_outputs": [
+        "TaskGraphModel",
+        "final_domain_input",
+        "RunHandle",
+        "remote_submit_receipt",
+        "accepted_claim",
+        "scientific_conclusion",
+        "capability_promoted"
+      ]
+    },
+    "parameter_decision_set": {
+      "parameter_decision_set_id": "parameter-decisions.candidate.rq.mission.adsorption.co2.ni111.01.structure_preview_only",
+      "selected_workflow_ref": "candidate.rq.mission.adsorption.co2.ni111.01.structure_preview_only",
+      "selected_workflow_type": "structure_preview_only",
+      "parameter_values": {
+        "parameter.preview.slab_size": "fixture_surface_cell_review",
+        "parameter.preview.adsorption_site_grid": "top_bridge_hollow_candidates"
+      },
+      "parameter_sources": {
+        "parameter.preview.slab_size": {
+          "source_ref": "docs:engine-method-parameters",
+          "rule_ref": "rule:fixture-source-bound.parameter.preview.slab_size"
+        },
+        "parameter.preview.adsorption_site_grid": {
+          "source_ref": "docs:engine-method-parameters",
+          "rule_ref": "rule:fixture-source-bound.parameter.preview.adsorption_site_grid"
+        }
+      },
+      "missing_parameter_sources": [],
+      "block_reasons": [],
+      "blocks_real_execution": false,
+      "blocks_final_input_compilation": false,
+      "no_claim_boundary": true,
+      "forbidden_outputs": [
+        "TaskGraphModel",
+        "final_domain_input",
+        "RunHandle",
+        "remote_submit_receipt",
+        "accepted_claim",
+        "scientific_conclusion",
+        "capability_promoted"
+      ]
+    },
+    "block_reasons": [],
+    "blocks_real_execution": false,
+    "blocks_final_input_compilation": false,
+    "execution_approved": false,
+    "no_claim_boundary": true,
+    "forbidden_outputs": [
+      "TaskGraphModel",
+      "final_domain_input",
+      "RunHandle",
+      "remote_submit_receipt",
+      "accepted_claim",
+      "scientific_conclusion",
+      "capability_promoted"
+    ]
+  },
+  "boundaries": {
+    "no_real_compute": true,
+    "no_remote_mutation": true,
+    "no_claim_release": true,
+    "no_capability_promotion": true
+  }
+}

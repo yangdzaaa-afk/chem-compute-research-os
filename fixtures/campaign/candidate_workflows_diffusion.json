@@ -1,0 +1,197 @@
+{
+  "schema_version": "chem_compute.fixture_payload.v1",
+  "payload_kind": "candidate_workflow_set",
+  "expected_behavior": "Emits diffusion candidate routes while preserving no-claim and no-execution boundaries.",
+  "evidence_level": "engineering_validation_only",
+  "side_effect_level": "P0",
+  "qualification_ceiling": "engineering_validation_only",
+  "payload": {
+    "candidate_workflow_set_id": "candidate-workflows.rq.mission.diffusion.li.oxide",
+    "research_question_ref": "rq.mission.diffusion.li.oxide",
+    "research_context_ref": "context.rq.mission.diffusion.li.oxide",
+    "candidates": [
+      {
+        "workflow_id": "candidate.rq.mission.diffusion.li.oxide.01.structure_preview_only",
+        "workflow_type": "structure_preview_only",
+        "target_property": "diffusion_barrier",
+        "modeling_assumptions": [
+          "diffusion endpoints and path topology need inspection before barrier work",
+          "preview cannot establish a migration barrier"
+        ],
+        "method_profile_candidates": [
+          "method.structure_preview.diffusion_path"
+        ],
+        "parameter_decision_candidates": [
+          "parameter.preview.endpoint_selection",
+          "parameter.preview.path_images"
+        ],
+        "required_capabilities": [
+          "capability.structure.preview",
+          "capability.research.modeling_decision"
+        ],
+        "required_tools": [
+          "tool-audit:ase",
+          "tool-audit:pymatgen"
+        ],
+        "required_authorizations": [],
+        "expected_artifacts": [
+          "path_preview_report",
+          "endpoint_structure_refs"
+        ],
+        "expected_evidence_level": "engineering_preview",
+        "score_breakdown": {
+          "scientific_fit": "pending_workflow_score_matrix",
+          "evidence_strength": "method_or_parameter_reference_only",
+          "source_support": {
+            "method_refs": 1,
+            "parameter_refs": 1
+          }
+        },
+        "rejection_or_selection_rationale": "pending TASK-C2-004 scoring and selection",
+        "no_claim_boundary": true,
+        "forbidden_outputs": [
+          "TaskGraphModel",
+          "final_domain_input",
+          "RunHandle",
+          "remote_submit_receipt",
+          "accepted_claim",
+          "scientific_conclusion",
+          "capability_promoted"
+        ]
+      },
+      {
+        "workflow_id": "candidate.rq.mission.diffusion.li.oxide.02.vasp_neb",
+        "workflow_type": "vasp_neb",
+        "target_property": "diffusion_barrier",
+        "modeling_assumptions": [
+          "migration path can be represented by discrete NEB images",
+          "solid-state cell and defect/ion positions require explicit modeling decision"
+        ],
+        "method_profile_candidates": [
+          "method.vasp.neb.migration_barrier"
+        ],
+        "parameter_decision_candidates": [
+          "parameter.vasp.neb_images",
+          "parameter.vasp.spring_constant",
+          "parameter.vasp.kpoints",
+          "parameter.vasp.energy_cutoff"
+        ],
+        "required_capabilities": [
+          "capability.vasp.neb_input_rendering",
+          "capability.vasp.neb_output_parsing",
+          "capability.authorization.compute_gate"
+        ],
+        "required_tools": [
+          "tool-audit:vasp",
+          "tool-audit:vtst",
+          "tool-audit:pymatgen"
+        ],
+        "required_authorizations": [
+          "authorization.vasp_compute"
+        ],
+        "expected_artifacts": [
+          "neb_input_set",
+          "neb_barrier_summary"
+        ],
+        "expected_evidence_level": "calculation_candidate",
+        "score_breakdown": {
+          "scientific_fit": "pending_workflow_score_matrix",
+          "evidence_strength": "method_or_parameter_reference_only",
+          "source_support": {
+            "method_refs": 1,
+            "parameter_refs": 1
+          }
+        },
+        "rejection_or_selection_rationale": "pending TASK-C2-004 scoring and selection",
+        "no_claim_boundary": true,
+        "forbidden_outputs": [
+          "TaskGraphModel",
+          "final_domain_input",
+          "RunHandle",
+          "remote_submit_receipt",
+          "accepted_claim",
+          "scientific_conclusion",
+          "capability_promoted"
+        ]
+      },
+      {
+        "workflow_id": "candidate.rq.mission.diffusion.li.oxide.03.md_diffusion_or_stability",
+        "workflow_type": "md_diffusion_or_stability",
+        "target_property": "diffusion_barrier",
+        "modeling_assumptions": [
+          "finite-temperature dynamics can probe mobility or stability",
+          "force field, ensemble, and sampling length require later parameter decision"
+        ],
+        "method_profile_candidates": [
+          "method.md.diffusion_sampling"
+        ],
+        "parameter_decision_candidates": [
+          "parameter.md.backend",
+          "parameter.md.force_field",
+          "parameter.md.temperature",
+          "parameter.md.production_length"
+        ],
+        "required_capabilities": [
+          "capability.md.protocol_compile",
+          "capability.md.trajectory_analysis",
+          "capability.authorization.compute_gate"
+        ],
+        "required_tools": [
+          "tool-audit:openmm",
+          "tool-audit:gromacs",
+          "tool-audit:mdanalysis"
+        ],
+        "required_authorizations": [
+          "authorization.md_compute"
+        ],
+        "expected_artifacts": [
+          "md_protocol_manifest",
+          "diffusion_analysis_report"
+        ],
+        "expected_evidence_level": "sampling_candidate",
+        "score_breakdown": {
+          "scientific_fit": "pending_workflow_score_matrix",
+          "evidence_strength": "method_or_parameter_reference_only",
+          "source_support": {
+            "method_refs": 1,
+            "parameter_refs": 1
+          }
+        },
+        "rejection_or_selection_rationale": "pending TASK-C2-004 scoring and selection",
+        "no_claim_boundary": true,
+        "forbidden_outputs": [
+          "TaskGraphModel",
+          "final_domain_input",
+          "RunHandle",
+          "remote_submit_receipt",
+          "accepted_claim",
+          "scientific_conclusion",
+          "capability_promoted"
+        ]
+      }
+    ],
+    "manual_reproduction_mode": false,
+    "blocked": false,
+    "block_reasons": [],
+    "generation_notes": [
+      "candidate workflows are planning records only",
+      "score fields are placeholders for TASK-C2-004"
+    ],
+    "no_claim_boundary": true,
+    "forbidden_outputs": [
+      "TaskGraphModel",
+      "final_domain_input",
+      "RunHandle",
+      "remote_submit_receipt",
+      "accepted_claim",
+      "scientific_conclusion",
+      "capability_promoted"
+    ]
+  },
+  "boundaries": {
+    "no_real_compute": true,
+    "no_remote_mutation": true,
+    "no_claim_release": true,
+    "no_capability_promotion": true
+  }
+}

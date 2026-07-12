@@ -33,6 +33,21 @@ ALLOWED_CEILINGS = {
     "engineering_validation_only",
 }
 
+REQUIRED_RESEARCH_DECISION_FIXTURES = {
+    "fixtures/campaign/research_question_adsorption.json",
+    "fixtures/campaign/research_question_ambiguous.json",
+    "fixtures/campaign/research_context_adsorption.json",
+    "fixtures/campaign/research_context_insufficient_parameter_sources.json",
+    "fixtures/campaign/candidate_workflows_adsorption.json",
+    "fixtures/campaign/candidate_workflows_diffusion.json",
+    "fixtures/campaign/workflow_score_adsorption.json",
+    "fixtures/campaign/workflow_score_conflict_requires_review.json",
+    "fixtures/campaign/method_modeling_parameter_adsorption.json",
+    "fixtures/campaign/parameter_missing_source_blocked.json",
+    "fixtures/campaign/research_decision_package_adsorption.json",
+    "fixtures/campaign/taskgraph_without_research_decision_forbidden.json",
+}
+
 
 def _load_index() -> dict[str, Any]:
     return json.loads(INDEX_PATH.read_text(encoding="utf-8"))
@@ -66,6 +81,7 @@ def test_payload_library_entries_are_parseable_and_boundary_limited() -> None:
         assert entry["side_effect_level"] == "P0"
         assert entry["qualification_ceiling"] in ALLOWED_CEILINGS
         assert entry["owner_package"].startswith("chem_compute_")
+        assert entry["expected_behavior"]
         assert entry["contract_refs"]
         assert entry["validation_command"].startswith(
             r"B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py "
@@ -94,3 +110,23 @@ def test_payload_library_acceptance_pack_references_index_and_owner_tests() -> N
         "packages\\chem_compute_core\\tests\\test_payload_library_index.py -q"
     )
     assert entry_commands.issubset(set(commands))
+
+
+def test_payload_library_contains_research_decision_fixture_pack() -> None:
+    payload = _load_index()
+    entries_by_path = {entry["path"]: entry for entry in payload["entries"]}
+    indexed_paths = set(entries_by_path)
+
+    assert REQUIRED_RESEARCH_DECISION_FIXTURES.issubset(indexed_paths)
+
+    for fixture_path in REQUIRED_RESEARCH_DECISION_FIXTURES:
+        entry = entries_by_path[fixture_path]
+        parsed = json.loads((REPO_ROOT / fixture_path).read_text(encoding="utf-8"))
+
+        assert parsed["expected_behavior"] == entry["expected_behavior"]
+        assert parsed["evidence_level"] == entry["qualification_ceiling"]
+        assert parsed["side_effect_level"] == entry["side_effect_level"]
+        assert parsed["boundaries"]["no_real_compute"] is True
+        assert parsed["boundaries"]["no_remote_mutation"] is True
+        assert parsed["boundaries"]["no_claim_release"] is True
+        assert parsed["boundaries"]["no_capability_promotion"] is True

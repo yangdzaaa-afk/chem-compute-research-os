@@ -1952,3 +1952,11 @@ Promotion is stricter than task completion.
 - dependency_gate_result: pass for local selector listing, area filtering, dry-run command projection, and focused-runner delegation; fail for production selector promotion, authorized remote smoke execution, durable store proof, real artifact collection, claim release, and capability promotion.
 - closure_gate_result: `capability.cross_package.acceptance_selector_tool` now gives operators and later agents one local command surface to enumerate and run current focused acceptance selectors by area while preserving each selector's evidence ceiling and production gap.
 - downstream_usability: `SYS-T0076` can use the selector tool as regression coverage while completing the missing payload fixture library. This is not production validation evidence, not real compute evidence, and not capability promotion.
+
+### SYS-T0076 fixture payload library snapshot
+
+- completed_at: `2026-07-12`
+- evidence_base: payload library design anchor, legal reference example anchor, `SYS-T0074` missing-fixture audit, 12 campaign research-decision fixtures, `fixtures/payload_library_index.json`, `TEST-0678`, and repository-contract validation.
+- dependency_gate_result: pass for root fixture/index coverage, expected behavior metadata, evidence ceilings, no-side-effect boundary checks, and campaign research-decision selector compatibility; fail for production validation evidence, real artifact collection, authorized remote smoke, durable store proof, claim release, and capability promotion.
+- closure_gate_result: `capability.cross_package.fixture_payload_library` now covers the research-decision chain gaps named by `SYS-T0074`, including question intake, ambiguity blocking, context evidence gaps, candidate routes, scoring review, method/modeling/parameter decisions, decision-package compilation, and missing-package TaskGraph denial.
+- downstream_usability: `SYS-T0077` may use the completed fixture library when recording evidence-policy levels. This remains fixture-local evidence only and cannot promote any production capability.

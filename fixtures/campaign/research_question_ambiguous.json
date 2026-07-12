@@ -1,0 +1,44 @@
+{
+  "schema_version": "chem_compute.fixture_payload.v1",
+  "payload_kind": "research_question",
+  "expected_behavior": "Blocks TaskGraph planning for an ambiguous goal that lacks target system and property details.",
+  "evidence_level": "engineering_validation_only",
+  "side_effect_level": "P0",
+  "qualification_ceiling": "engineering_validation_only",
+  "payload": {
+    "research_question_id": "rq.mission.ambiguous.route",
+    "mission_ref": "mission.ambiguous.route",
+    "user_goal_text": "Study this catalyst system.",
+    "normalized_question": "ambiguous question: clarification required before route planning",
+    "target_system": {
+      "research_task_kind": "ambiguous",
+      "system_class": "unknown"
+    },
+    "target_properties": [],
+    "accuracy_expectation": null,
+    "budget_constraints": {},
+    "required_outputs": [],
+    "ambiguity_flags": [
+      "target_system_missing",
+      "target_property_missing",
+      "research_task_kind_unclear"
+    ],
+    "blocks_taskgraph_compilation": true,
+    "clarification_required": true,
+    "forbidden_outputs": [
+      "TaskGraphModel",
+      "final_domain_input",
+      "RunHandle",
+      "remote_submit_receipt",
+      "accepted_claim",
+      "scientific_conclusion",
+      "capability_promoted"
+    ]
+  },
+  "boundaries": {
+    "no_real_compute": true,
+    "no_remote_mutation": true,
+    "no_claim_release": true,
+    "no_capability_promotion": true
+  }
+}
