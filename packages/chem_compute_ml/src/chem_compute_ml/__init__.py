@@ -3,6 +3,9 @@
 from chem_compute_ml.active_learning import (
     MlActiveLearningBridge,
     MlActiveLearningBridgeRequest,
+    MlActiveLearningSelectionCriterion,
+    MlCampaignTaskProposal,
+    MlModelRegistryCandidate,
     build_ml_active_learning_bridge,
 )
 from chem_compute_ml.analyze import (
@@ -54,12 +57,15 @@ __all__ = [
     "LeakageCheckRecord",
     "MlActiveLearningBridge",
     "MlActiveLearningBridgeRequest",
+    "MlActiveLearningSelectionCriterion",
     "MlBoundaryError",
+    "MlCampaignTaskProposal",
     "MlForbiddenSideEffectError",
     "MlInputObjectPreview",
     "MlInputObjectPreviewRequest",
     "MlMetricEvidence",
     "MlModelOutputContract",
+    "MlModelRegistryCandidate",
     "MlProductionAudit",
     "MlProductionAuditEntry",
     "MlQualificationBoundaryError",

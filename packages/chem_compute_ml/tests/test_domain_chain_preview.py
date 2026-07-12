@@ -129,6 +129,22 @@ def _training_preview() -> ml.MlTrainingEvaluationPreview:
     )
 
 
+def _selection_criteria() -> tuple[ml.MlActiveLearningSelectionCriterion, ...]:
+    return (
+        ml.MlActiveLearningSelectionCriterion(
+            criterion_id="criterion.ml.fixture.expected-improvement",
+            acquisition_function="expected_improvement",
+            score_field="score",
+            uncertainty_field="uncertainty",
+            direction="descending",
+            evidence_refs=(
+                _training_preview().metric_evidence_record.evidence_id,
+            ),
+            rationale="Select high-scoring candidates with explicit uncertainty evidence.",
+        ),
+    )
+
+
 def test_ml_input_preview_keeps_dataset_local_and_not_modeling_success() -> None:
     preview = _input_preview()
     dumped = preview.model_dump(mode="json")
@@ -280,6 +296,7 @@ def test_ml_active_learning_analysis_and_recovery_stay_proposal_only() -> None:
             candidate_pool_ref="candidate-pool.ml.fixture",
             benchmark_payload=_benchmark_payload(),
             acquisition_function="expected_improvement",
+            selection_criteria=_selection_criteria(),
             top_k=2,
             source_refs=["DESIGN-DOC-0077", "PLAN-B011"],
         )
@@ -297,6 +314,26 @@ def test_ml_active_learning_analysis_and_recovery_stay_proposal_only() -> None:
     assert isinstance(bridge, ml.MlActiveLearningBridge)
     assert bridge.active_learning_rank_ready is True
     assert bridge.registry_candidate is True
+    assert bridge.model_registry_candidate.registry_status == "registry_review_pending"
+    assert bridge.model_registry_candidate.training_evidence_ref == (
+        _training_preview().metric_evidence_record.evidence_id
+    )
+    assert bridge.model_registry_candidate.registry_write_performed is False
+    assert bridge.model_registry_candidate.promotion_permitted is False
+    assert bridge.selection_criteria[0].uncertainty_field == "uncertainty"
+    assert bridge.campaign_task_proposals[0].proposal_kind == "campaign_task_candidate"
+    assert bridge.campaign_task_proposals[0].candidate_ref == "candidate.cat-001"
+    assert bridge.campaign_task_proposals[0].rank == 1
+    assert bridge.campaign_task_proposals[0].selection_score == 0.91
+    assert bridge.campaign_task_proposals[0].uncertainty == 0.22
+    assert bridge.campaign_task_proposals[0].side_effect_performed is False
+    assert bridge.campaign_task_proposals[0].evidence_refs == [
+        bridge.evidence_record.evidence_id,
+        _training_preview().metric_evidence_record.evidence_id,
+    ]
+    assert "criterion.ml.fixture.expected-improvement" in (
+        bridge.campaign_task_proposals[0].selection_rationale
+    )
     assert bridge.registry_promotion_permitted is False
     assert bridge.external_evaluation_request_preview_ready is True
     assert bridge.external_evaluation_requested is False
@@ -322,3 +359,28 @@ def test_ml_active_learning_analysis_and_recovery_stay_proposal_only() -> None:
     assert recovery.gate_result is not None
     assert recovery.gate_result.status == GateStatus.BLOCKED
     assert "return_to_benchmark_or_feature_review" in recovery.actions
+
+
+def test_ml_active_learning_blocks_campaign_tasks_without_uncertainty() -> None:
+    payload = _benchmark_payload()
+    payload["candidate_scores"] = [
+        {key: value for key, value in candidate.items() if key != "uncertainty"}
+        for candidate in payload["candidate_scores"]
+    ]
+
+    bridge = ml.build_ml_active_learning_bridge(
+        ml.MlActiveLearningBridgeRequest(
+            request_id="ml-active.missing-uncertainty.fixture",
+            training_preview=_training_preview(),
+            candidate_pool_ref="candidate-pool.ml.fixture",
+            benchmark_payload=payload,
+            acquisition_function="expected_improvement",
+            selection_criteria=_selection_criteria(),
+            top_k=2,
+        )
+    )
+
+    assert bridge.active_learning_rank_ready is False
+    assert bridge.registry_candidate is False
+    assert bridge.campaign_task_proposals == ()
+    assert "candidate_uncertainty_required" in bridge.bridge_quality_gate.blockers

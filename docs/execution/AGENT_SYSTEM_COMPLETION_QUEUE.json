@@ -5,10 +5,9 @@
   "package_count": 20,
   "task_count": 86,
   "available_task_ids": [
-    "SYS-T0056"
+    "SYS-T0057"
   ],
   "blocked_task_ids": [
-    "SYS-T0057",
     "SYS-T0058",
     "SYS-T0059",
     "SYS-T0060",
@@ -2630,7 +2629,7 @@
       "package_id": "SYS-P013",
       "package_title": "ML production chain",
       "sequence_in_package": 4,
-      "status": "available",
+      "status": "completed",
       "depends_on_tasks": [
         "SYS-T0055"
       ],
@@ -2657,10 +2656,10 @@
       ],
       "hard_gate": "none",
       "claim": {
-        "claimed_by": "",
-        "claimed_at": "",
-        "completed_at": "",
-        "commit": ""
+        "claimed_by": "codex",
+        "claimed_at": "2026-07-12T09:04:24+08:00",
+        "completed_at": "2026-07-12T09:11:14+08:00",
+        "commit": "INIT-0256"
       }
     },
     {
@@ -2668,7 +2667,7 @@
       "package_id": "SYS-P013",
       "package_title": "ML production chain",
       "sequence_in_package": 5,
-      "status": "blocked",
+      "status": "available",
       "depends_on_tasks": [
         "SYS-T0056"
       ],
