@@ -587,13 +587,14 @@ Promotion is stricter than task completion.
 - downstream_consumers: operator-facing MCP submit/acceptance workflow, future final VASP input compiler, future TaskCenter/StateCenter object-resolution slices, and future authorized real-submit/result-qualification validation
 - contracts: `submit_canonical_vasp_task`, `remote_submit_canonical_vasp_task`, `vasp_compute_task_audit`, `build_structure_preflight_section`, `build_vasp_submit_preflight`, `build_vasp_submit_structure_preflight_gate`, `build_vasp_submit_structure_package_gate`, `build_vasp_submit_input_bundle_gate`, `build_vasp_submit_decision_source_gate`, `build_vasp_submit_chain_consistency_gate`, `build_vasp_chain_consistency_gate`, `vasp_acceptance_by_family`, `build_vasp_result_qualification_gate`
 - fixtures: local VASP fixture input directories and installed `chem-vasp-mcp.ps1` JSON-RPC smoke
-- evidence_refs: task rows `TASK-0103`, `TASK-0104`, `TASK-0105`, `TASK-0106`, `TASK-0107`, `TASK-0108`, `TASK-0111`, `TASK-0112`, `TEST-0510`, `TEST-0511`, `TEST-0512`, `TEST-0513`, `TEST-0514`, `TEST-0516`, `TEST-0517`, `TEST-0518`, `TEST-0524`, `TEST-0525`, `TEST-0526`, `TEST-0527`, `INIT-0147`, `INIT-0148`, `INIT-0149`, `INIT-0150`, `INIT-0151`, `INIT-0152`, `INIT-0155`, `INIT-0156`
+- evidence_refs: task rows `TASK-0103`, `TASK-0104`, `TASK-0105`, `TASK-0106`, `TASK-0107`, `TASK-0108`, `TASK-0111`, `TASK-0112`, `TEST-0510`, `TEST-0511`, `TEST-0512`, `TEST-0513`, `TEST-0514`, `TEST-0516`, `TEST-0517`, `TEST-0518`, `TEST-0524`, `TEST-0525`, `TEST-0526`, `TEST-0527`, `INIT-0147`, `INIT-0148`, `INIT-0149`, `INIT-0150`, `INIT-0151`, `INIT-0152`, `INIT-0155`, `INIT-0156`, `SYS-T0079`, `TEST-0681`, `INIT-0278`
 - mock_dependencies:
   - local scheduler fixture stdout for no-real-compute submit tests
 - dry_run_dependencies:
   - MCP JSON-RPC fixture calls and installed-wrapper smoke
 - real_dependencies:
-  - persistent C2/TaskCenter/StateCenter/input-bundle/result-qualification ref resolution, final VASP input approval, POTCAR content authorization, reference-state computation, evidence packet construction, artifact/provenance/evidence persistence, authorized SSH/SLURM real submit, accepted scientific validation, and real compute remain missing
+  - persistent C2/TaskCenter/StateCenter/input-bundle/result-qualification ref resolution, final VASP input approval, POTCAR content authorization, reference-state computation, evidence packet construction, artifact/provenance/evidence persistence, product-level family qualification, accepted scientific validation, and capability promotion remain missing
+  - authorized SSH/SLURM real submit is now proven only for one bounded manual Si relax smoke (`SYS-T0079`, job `41299`); it is not general runner promotion or scientific readiness evidence
 - known_limitations:
   - safe-submit preflight verifies local structure/input/POTCAR handoff summaries but still does not resolve C2 refs, structure package refs, input bundle/materialization preflight refs, authorization refs, or manual reproduction refs against persistent stores
   - forced task-family structure preflight blocks direct bypasses at audit and submit entry points, but it is still a developer-tool readiness gate and does not prove full surface termination, adsorption site identity, slab correctness, final input approval, real scheduling, or scientific success
@@ -606,7 +607,7 @@ Promotion is stricter than task completion.
   - blocked from internal or production promotion until persistent object resolution, final-input compiler approval, POTCAR policy, authorization enforcement, artifact/provenance/evidence stores, real-submit validation, and result qualification exist
 - rollback_policy:
   - remove MCP safe-submit structure/input-bundle/decision-source gates, submit schema fields, focused tests, and registry rows
-- last_verified: `2026-07-08`
+- last_verified: `2026-07-12` (`SYS-T0079` authorized remote VASP smoke job `41299`; `vasp_acceptance_check=accepted`; product-level `vasp_acceptance_by_family=rejected` pending refs)
 
 ### capability.mcp.multi_engine_readiness_gates
 
