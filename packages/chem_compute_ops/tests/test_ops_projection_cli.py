@@ -39,17 +39,16 @@ def test_projection_gap_audit_lists_overclaim_and_negative_result_gaps() -> None
         "external_release_authorization_ref",
     ]
     assert audit["negative_result_structure"]["present_fields"] == [
-        "negative_result_kind",
-        "what_is_still_usable",
-        "what_is_forbidden_to_claim",
-    ]
-    assert [gap["field"] for gap in audit["negative_result_path_gaps"]] == [
         "negative_result_package_id",
         "trigger_ref",
+        "negative_result_kind",
         "artifact_refs",
         "failure_refs",
         "recovery_proposal_refs",
+        "what_is_still_usable",
+        "what_is_forbidden_to_claim",
     ]
+    assert audit["negative_result_path_gaps"] == []
     assert audit["safe_automatic_actions"] == [
         "blocked_report",
         "dry_run_report",
@@ -82,6 +81,82 @@ def test_projection_gap_audit_consumes_release_decision_payload() -> None:
     assert audit["release_decision_gaps"] == []
     assert "missing_release_decision_gate" not in [
         risk["code"] for risk in audit["overclaim_risks"]
+    ]
+
+
+def test_negative_result_surface_preserves_reason_evidence_and_next_action() -> None:
+    non_promotable = build_projection_surface_from_dry_run_payload(
+        _dry_run_receipt_payload()
+    )["negative_result_surface"]
+
+    assert non_promotable["negative_result_class"] == "non_promotable"
+    assert non_promotable["negative_result_kind"] == "insufficient_evidence"
+    assert non_promotable["reason"] == (
+        "Dry-run projection is not promotable without a release decision gate."
+    )
+    assert non_promotable["evidence_refs"] == [
+        {
+            "id": "evidence.campaign.ops.projection.alpha.task.ops.projection.vasp.alpha.dry_run",
+            "type": "evidence_record",
+        }
+    ]
+    assert non_promotable["next_actions"] == [
+        "Attach a release decision before internal or external reporting.",
+        "Collect stronger evidence or route this as a negative result.",
+    ]
+    assert non_promotable["claim_release_performed"] is False
+
+    failed_receipt = _dry_run_receipt_payload()
+    failed_receipt["run"] = failed_receipt["run"] | {"status": "failed"}
+    failed_receipt["validation_gate"] = failed_receipt["validation_gate"] | {
+        "status": "fail",
+        "message": "SCF failed to converge.",
+    }
+    failed_receipt["failure_refs"] = [{"id": "failure.ops.scf.001", "type": "failure_record"}]
+    failed = build_projection_surface_from_dry_run_payload(failed_receipt)[
+        "negative_result_surface"
+    ]
+    assert failed["negative_result_class"] == "failed"
+    assert failed["negative_result_kind"] == "nonconverged"
+    assert failed["reason"] == "SCF failed to converge."
+    assert failed["failure_refs"] == [{"id": "failure.ops.scf.001", "type": "failure_record"}]
+
+    rejected_receipt = _dry_run_receipt_payload()
+    rejected_receipt["release_decision"] = {
+        "release_decision_id": "release.decision.rejected.001",
+        "target_ref": "claim.campaign.ops.projection.alpha.hypothesis.ops.projection.alpha.draft",
+        "requested_decision": "publishable",
+        "decision": "rejected",
+        "max_claim_eligibility": "background_only",
+        "blockers": ["rejected_source_requires_rejected_decision"],
+        "release_eligible": False,
+        "claim_release_performed": False,
+    }
+    rejected = build_projection_surface_from_dry_run_payload(rejected_receipt)[
+        "negative_result_surface"
+    ]
+    assert rejected["negative_result_class"] == "rejected"
+    assert rejected["negative_result_kind"] == "contradictory"
+    assert rejected["reason"] == "rejected_source_requires_rejected_decision"
+
+    inconclusive_receipt = _dry_run_receipt_payload()
+    inconclusive_receipt["release_decision"] = {
+        "release_decision_id": "release.decision.negative.001",
+        "target_ref": "claim.campaign.ops.projection.alpha.hypothesis.ops.projection.alpha.draft",
+        "requested_decision": "publishable",
+        "decision": "negative",
+        "max_claim_eligibility": "background_only",
+        "blockers": ["negative_evidence_requires_negative_result"],
+        "release_eligible": False,
+        "claim_release_performed": False,
+    }
+    inconclusive = build_projection_surface_from_dry_run_payload(inconclusive_receipt)[
+        "negative_result_surface"
+    ]
+    assert inconclusive["negative_result_class"] == "inconclusive"
+    assert inconclusive["negative_result_kind"] == "inconclusive"
+    assert inconclusive["what_is_forbidden_to_claim"] == [
+        "Do not claim accepted or externally released scientific conclusions from this result."
     ]
 
 

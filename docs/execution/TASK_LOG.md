@@ -2806,3 +2806,13 @@
 - Validation: RED failed on missing release decision exports. GREEN knowledge+ops selector passed 53 tests; touched-file Ruff and py_compile passed.
 - Queue outcome: `SYS-T0071` is completed in `INIT-0270`; `SYS-T0072` is released as available.
 - Process delta: slow point: none in implementation; repeated work: release/negative/report tasks continue to need explicit no-claim-release fields; reusable automation: the release decision model becomes the reusable gate input for negative-result and final-report tasks; proposed rule/script change: no; apply now: no.
+
+## SYS-T0072 negative result surface
+
+- Status: completed as a read-only `L2_capability_slice`. The ops projection surface now emits a first-class `negative_result_surface` with package ID, trigger ref, negative result kind/class, reason, evidence refs, artifact refs, failure refs, recovery proposal refs, usable-output notes, forbidden claims, and next actions.
+- Implementation: added `build_negative_result_surface_from_dry_run_payload`, included `negative_result_surface` in projection output, updated projection gap audit to audit the complete surface, and expanded ops projection tests for non-promotable, failed, rejected, and inconclusive outputs.
+- Boundary: no report was published, no negative-result package was persisted, no recovery action was executed, no claim was released, no accepted science was claimed, no real compute or remote action ran, no dependency was adopted, and no capability was promoted.
+- Reuse decision: reused the existing ops projection payload, release decision payload, evidence refs, gate/run status, and design NegativeResultPackage field shape. No external report/incident framework, rules engine, or legacy code was adopted.
+- Validation: RED failed on missing `negative_result_surface` and incomplete negative-result fields. GREEN ops projection selector passed 3 tests; adjacent CLI projection selector passed 1 test; touched-file Ruff and py_compile passed.
+- Queue outcome: `SYS-T0072` is completed in `INIT-0271`; `SYS-T0073` is released as available.
+- Process delta: slow point: none; repeated work: report qualification fields now need one final wording guard rather than more gap scaffolding; reusable automation: the negative-result surface can feed final report projection; proposed rule/script change: no; apply now: no.

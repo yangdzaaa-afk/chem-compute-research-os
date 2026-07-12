@@ -87,6 +87,10 @@ def build_projection_surface_from_dry_run_payload(
     }
     result_wording = _result_wording(evidence_level)
     negative_result_template = _negative_result_template(authoritative_refs)
+    negative_result_surface = build_negative_result_surface_from_dry_run_payload(
+        receipt_payload,
+        authoritative_refs,
+    )
     return {
         "schema_version": "chem_compute.ops.projection_surface.v1",
         "mission_projection": mission_projection,
@@ -99,11 +103,12 @@ def build_projection_surface_from_dry_run_payload(
         "optional_module_status": optional_module_status,
         "result_wording": result_wording,
         "negative_result_template": negative_result_template,
+        "negative_result_surface": negative_result_surface,
         "projection_gap_audit": build_projection_gap_audit(
             receipt_payload=receipt_payload,
             report_projection=report_projection,
             result_wording=result_wording,
-            negative_result_template=negative_result_template,
+            negative_result_surface=negative_result_surface,
             optional_module_status=optional_module_status,
         ),
         "api_projection": _api_projection(),
@@ -115,7 +120,7 @@ def build_projection_gap_audit(
     receipt_payload: Mapping[str, object],
     report_projection: Mapping[str, object],
     result_wording: Mapping[str, object],
-    negative_result_template: Mapping[str, object],
+    negative_result_surface: Mapping[str, object],
     optional_module_status: Mapping[str, str],
 ) -> dict[str, Any]:
     """Map a read-only projection to result, release, and negative-result gaps."""
@@ -127,7 +132,7 @@ def build_projection_gap_audit(
     claim_state = _string_field(claim, "state")
     release_decision_payload = _release_decision_payload(receipt_payload)
     release_decision_gaps = _release_decision_gaps(receipt_payload)
-    negative_result_path_gaps = _negative_result_path_gaps(negative_result_template)
+    negative_result_path_gaps = _negative_result_path_gaps(negative_result_surface)
     return {
         "schema_version": "chem_compute.ops.projection_gap_audit.v1",
         "current_mapping": {
@@ -153,7 +158,7 @@ def build_projection_gap_audit(
             result_wording=result_wording,
         ),
         "release_decision_gaps": release_decision_gaps,
-        "negative_result_structure": _negative_result_structure(negative_result_template),
+        "negative_result_structure": _negative_result_structure(negative_result_surface),
         "negative_result_path_gaps": negative_result_path_gaps,
         "safe_automatic_actions": [
             "blocked_report",
@@ -165,6 +170,55 @@ def build_projection_gap_audit(
             "internal_scientific_report",
             "external_release_packet",
         ],
+    }
+
+
+def build_negative_result_surface_from_dry_run_payload(
+    receipt_payload: Mapping[str, object],
+    authoritative_refs: Sequence[Mapping[str, str]],
+) -> dict[str, object]:
+    """Build a reportable negative-result surface without releasing claims."""
+    campaign_id = _string_field(receipt_payload, "campaign_id")
+    task = _object_field(receipt_payload, "task")
+    evidence = _object_field(receipt_payload, "evidence")
+    claim = _object_field(receipt_payload, "claim")
+    release_decision = _release_decision_payload(receipt_payload)
+    classification = _negative_result_classification(receipt_payload, release_decision)
+    trigger_id = (
+        _string_field(task, "task_id")
+        if classification["negative_result_class"] == "failed"
+        else _string_field(claim, "claim_id")
+    )
+    trigger_type = "calculation_task" if classification["negative_result_class"] == "failed" else "claim"
+    evidence_refs = [{"id": _string_field(evidence, "evidence_id"), "type": "evidence_record"}]
+    artifact_refs = _ref_sequence(evidence.get("artifact_refs"))
+    failure_refs = _ref_sequence(receipt_payload.get("failure_refs"))
+    recovery_proposal_refs = _ref_sequence(receipt_payload.get("recovery_proposal_refs"))
+    return {
+        "schema_version": "chem_compute.ops.negative_result_surface.v1",
+        "negative_result_package_id": (
+            f"negative.{campaign_id}.{classification['negative_result_class']}"
+        ),
+        "trigger_ref": {"id": trigger_id, "type": trigger_type},
+        "negative_result_kind": classification["negative_result_kind"],
+        "negative_result_class": classification["negative_result_class"],
+        "reason": classification["reason"],
+        "evidence_refs": evidence_refs,
+        "artifact_refs": artifact_refs,
+        "failure_refs": failure_refs,
+        "recovery_proposal_refs": recovery_proposal_refs,
+        "what_is_still_usable": _negative_result_usable_outputs(
+            classification["negative_result_class"],
+            evidence_refs,
+            artifact_refs,
+        ),
+        "what_is_forbidden_to_claim": [
+            "Do not claim accepted or externally released scientific conclusions from this result."
+        ],
+        "next_actions": _negative_result_next_actions(classification["negative_result_class"]),
+        "authoritative_refs": [dict(ref) for ref in authoritative_refs],
+        "reportable": True,
+        "claim_release_performed": False,
     }
 
 
@@ -450,18 +504,99 @@ def _release_decision_payload(
     return None
 
 
+def _negative_result_classification(
+    receipt_payload: Mapping[str, object],
+    release_decision_payload: Mapping[str, object] | None,
+) -> dict[str, str]:
+    validation_gate = _object_value(receipt_payload.get("validation_gate"), "validation_gate")
+    run = _object_value(receipt_payload.get("run"), "run")
+    gate_status = _string_field(validation_gate, "status")
+    run_status = _string_field(run, "status")
+    failure_refs = _object_sequence(receipt_payload.get("failure_refs"))
+    if failure_refs or gate_status in {"fail", "failed", "blocked"} or run_status == "failed":
+        return {
+            "negative_result_class": "failed",
+            "negative_result_kind": "nonconverged",
+            "reason": _string_field(validation_gate, "message"),
+        }
+
+    if release_decision_payload is not None:
+        decision = release_decision_payload.get("decision")
+        blockers = _string_list(release_decision_payload.get("blockers"))
+        reason = "; ".join(blockers) if blockers else "Release decision blocked publication."
+        if decision == "rejected":
+            return {
+                "negative_result_class": "rejected",
+                "negative_result_kind": "contradictory",
+                "reason": reason,
+            }
+        if decision == "negative":
+            return {
+                "negative_result_class": "inconclusive",
+                "negative_result_kind": "inconclusive",
+                "reason": reason,
+            }
+
+    return {
+        "negative_result_class": "non_promotable",
+        "negative_result_kind": "insufficient_evidence",
+        "reason": "Dry-run projection is not promotable without a release decision gate.",
+    }
+
+
+def _negative_result_usable_outputs(
+    negative_result_class: str,
+    evidence_refs: Sequence[Mapping[str, str]],
+    artifact_refs: Sequence[Mapping[str, str]],
+) -> list[str]:
+    usable = [
+        "Evidence refs remain usable for engineering triage: "
+        + ", ".join(ref["id"] for ref in evidence_refs)
+    ]
+    if artifact_refs:
+        usable.append(
+            "Artifact refs remain inspectable but not publishable: "
+            + ", ".join(ref["id"] for ref in artifact_refs)
+        )
+    if negative_result_class == "failed":
+        usable.append("Failure context can seed recovery planning after authorization.")
+    return usable
+
+
+def _negative_result_next_actions(negative_result_class: str) -> list[str]:
+    if negative_result_class == "failed":
+        return [
+            "Attach recovery proposal refs before retry planning.",
+            "Keep report qualification downgraded until fresh evidence is collected.",
+        ]
+    if negative_result_class == "rejected":
+        return [
+            "Bind rejected source or review refs to the report.",
+            "Prevent publishable wording unless a new review decision supersedes rejection.",
+        ]
+    if negative_result_class == "inconclusive":
+        return [
+            "Attach negative evidence refs and explain the uncertainty.",
+            "Collect stronger evidence before requesting publishable status.",
+        ]
+    return [
+        "Attach a release decision before internal or external reporting.",
+        "Collect stronger evidence or route this as a negative result.",
+    ]
+
+
 def _negative_result_structure(
     negative_result_template: Mapping[str, object],
 ) -> dict[str, list[str]]:
     present = [
         field
         for field in _NEGATIVE_RESULT_PACKAGE_FIELDS
-        if negative_result_template.get(field)
+        if field in negative_result_template
     ]
     missing = [
         field
         for field in _NEGATIVE_RESULT_PACKAGE_FIELDS
-        if not negative_result_template.get(field)
+        if field not in negative_result_template
     ]
     return {
         "present_fields": present,

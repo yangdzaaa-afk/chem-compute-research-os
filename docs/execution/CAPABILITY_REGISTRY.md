@@ -1920,3 +1920,11 @@ Promotion is stricter than task completion.
 - dependency_gate_result: pass for local classification of requested output as draft, internal, publishable, rejected, or negative from evidence level and claim eligibility; fail for accepted claim object creation, claim release execution, report publication, negative-result package creation, persistent writes, remote actions, real compute, dependency adoption, accepted science, and capability promotion.
 - closure_gate_result: `capability.knowledge.release_decision_gate` now prevents dry-run and model-prediction evidence from becoming stronger claims, routes negative/rejected inputs away from publishable outputs, and marks strong real-compute evidence as publishable-eligible without performing claim release.
 - downstream_usability: `SYS-T0072` and `SYS-T0073` may consume `ReleaseDecisionModel` as the release/negative/report qualification gate. This is not publication, not an accepted claim, not a negative result package, not claim release, and not capability promotion.
+
+### SYS-T0072 negative result surface snapshot
+
+- completed_at: `2026-07-12`
+- evidence_base: negative-result design anchors from the design KB/index, `SYS-T0070` projection gap audit, `SYS-T0071` release decision gate, current ops projection payloads, `TEST-0674`, and touched-file static checks.
+- dependency_gate_result: pass for read-only negative-result projection with complete package fields, reason, evidence refs, artifact/failure/recovery refs, usable-output notes, forbidden claims, and next actions; fail for negative-result persistence, report publication, recovery execution, claim release, remote actions, real compute, dependency adoption, accepted science, and capability promotion.
+- closure_gate_result: `capability.ops.negative_result_surface` now represents non-promotable, failed, rejected, and inconclusive outcomes as first-class reportable objects without turning them into claims or persisted reports.
+- downstream_usability: `SYS-T0073` may consume the negative-result surface when building final report projection and wording guards. This is not report publication, not durable negative-result storage, not recovery execution, not claim release, and not capability promotion.

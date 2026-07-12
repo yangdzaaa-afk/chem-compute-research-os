@@ -16,6 +16,7 @@ from chem_compute_ops.local_metadata_store import (
     write_local_metadata_records,
 )
 from chem_compute_ops.projection_surface import (
+    build_negative_result_surface_from_dry_run_payload,
     build_projection_gap_audit,
     build_projection_surface_from_dry_run_payload,
 )
@@ -59,6 +60,7 @@ __all__ = [
     "apply_local_metadata_migrations",
     "build_event_replay_plan",
     "build_local_execution_readiness_package",
+    "build_negative_result_surface_from_dry_run_payload",
     "build_projection_gap_audit",
     "build_projection_surface_from_dry_run_payload",
     "explain_task_center_admission_state",
