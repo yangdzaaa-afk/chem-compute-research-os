@@ -355,7 +355,7 @@ def test_ml_active_learning_analysis_and_recovery_stay_proposal_only() -> None:
     assert "accepted_claim_release_blocked" in analysis.gate_results[0].blockers
 
     assert recovery.recoverable is True
-    assert recovery.strategy == "ml_recovery_review_required"
+    assert recovery.strategy == "ml_benchmark_or_feature_review_required"
     assert recovery.gate_result is not None
     assert recovery.gate_result.status == GateStatus.BLOCKED
     assert "return_to_benchmark_or_feature_review" in recovery.actions

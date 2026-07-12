@@ -5,10 +5,9 @@
   "package_count": 20,
   "task_count": 86,
   "available_task_ids": [
-    "SYS-T0057"
+    "SYS-T0058"
   ],
   "blocked_task_ids": [
-    "SYS-T0058",
     "SYS-T0059",
     "SYS-T0060",
     "SYS-T0061",
@@ -333,7 +332,7 @@
     {
       "package_id": "SYS-P013",
       "title": "ML production chain",
-      "status": "available",
+      "status": "completed",
       "depends_on": [
         "SYS-P006",
         "SYS-P007",
@@ -361,7 +360,7 @@
     {
       "package_id": "SYS-P014",
       "title": "Cross-engine campaign orchestration",
-      "status": "blocked",
+      "status": "available",
       "depends_on": [
         "SYS-P006",
         "SYS-P010",
@@ -2667,7 +2666,7 @@
       "package_id": "SYS-P013",
       "package_title": "ML production chain",
       "sequence_in_package": 5,
-      "status": "available",
+      "status": "completed",
       "depends_on_tasks": [
         "SYS-T0056"
       ],
@@ -2694,10 +2693,10 @@
       ],
       "hard_gate": "none",
       "claim": {
-        "claimed_by": "",
-        "claimed_at": "",
-        "completed_at": "",
-        "commit": ""
+        "claimed_by": "codex",
+        "claimed_at": "2026-07-12T09:25:22+08:00",
+        "completed_at": "2026-07-12T09:39:24+08:00",
+        "commit": "INIT-0257"
       }
     },
     {
@@ -2705,7 +2704,7 @@
       "package_id": "SYS-P014",
       "package_title": "Cross-engine campaign orchestration",
       "sequence_in_package": 1,
-      "status": "blocked",
+      "status": "available",
       "depends_on_tasks": [
         "SYS-T0024",
         "SYS-T0042",
