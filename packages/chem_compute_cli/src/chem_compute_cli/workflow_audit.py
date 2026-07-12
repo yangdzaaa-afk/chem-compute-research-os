@@ -243,14 +243,80 @@ def _current_command_coverage() -> tuple[CliCommandCoverage, ...]:
             ),
         ),
         CliCommandCoverage(
+            command="chem-compute artifact inspect",
+            workflow_ids=("evidence_inspect",),
+            target_service="chem_compute_core",
+            output_contract="json",
+            coverage_level="implemented",
+            notes=(
+                "Read-only evidence package assembly inspection; no artifact-store "
+                "write, evidence-ledger write, claim release, or accepted science."
+            ),
+        ),
+        CliCommandCoverage(
+            command="chem-compute provenance trace",
+            workflow_ids=("evidence_inspect",),
+            target_service="chem_compute_core",
+            output_contract="json",
+            coverage_level="implemented",
+            notes=(
+                "Read-only evidence lineage trace from caller-supplied assembly; "
+                "no provenance-store write or accepted science."
+            ),
+        ),
+        CliCommandCoverage(
+            command="chem-compute claim review",
+            workflow_ids=("evidence_inspect",),
+            target_service="chem_compute_knowledge",
+            output_contract="json",
+            coverage_level="implemented",
+            notes=(
+                "Read-only claim/evidence binding review with negative evidence "
+                "blockers; no claim release or accepted science."
+            ),
+        ),
+        CliCommandCoverage(
             command="chem-compute ops projection",
             workflow_ids=("report_preview",),
             target_service="chem_compute_ops",
             output_contract="json",
-            coverage_level="partial",
+            coverage_level="implemented",
             notes=(
-                "Read-only projection from an existing dry-run receipt; not an "
-                "authoritative report/evidence inspection command."
+                "Read-only report projection from an existing dry-run receipt, "
+                "including negative-result template and qualification ceiling."
+            ),
+        ),
+        CliCommandCoverage(
+            command="chem-compute ops repair-admit",
+            workflow_ids=("repair_reentry",),
+            target_service="chem_compute_ops",
+            output_contract="json",
+            coverage_level="implemented",
+            notes=(
+                "Local repair admission receipt only; no patch application, "
+                "validation subprocess, mainline mutation, or claim release."
+            ),
+        ),
+        CliCommandCoverage(
+            command="chem-compute ops repair-verify",
+            workflow_ids=("repair_reentry",),
+            target_service="chem_compute_ops",
+            output_contract="json",
+            coverage_level="implemented",
+            notes=(
+                "Local repair verification receipt only; validation commands are "
+                "recorded but not executed by this CLI command."
+            ),
+        ),
+        CliCommandCoverage(
+            command="chem-compute ops repair-reenter",
+            workflow_ids=("repair_reentry",),
+            target_service="chem_compute_ops",
+            output_contract="json",
+            coverage_level="implemented",
+            notes=(
+                "Local reentry decision receipt only; no mainline state replacement "
+                "or side-effect replay."
             ),
         ),
         CliCommandCoverage(

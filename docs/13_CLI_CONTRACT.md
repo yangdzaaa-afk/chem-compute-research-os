@@ -38,6 +38,10 @@ chem-compute knowledge search
 chem-compute hypothesis create
 chem-compute hypothesis status
 chem-compute claim review
+chem-compute ops projection
+chem-compute ops repair-admit
+chem-compute ops repair-verify
+chem-compute ops repair-reenter
 chem-compute ops health
 ```
 

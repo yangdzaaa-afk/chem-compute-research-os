@@ -15,6 +15,7 @@ def test_cli_workflow_audit_maps_current_commands_to_design_workflows() -> None:
         "task_graph_compile",
     )
     assert "chem-compute ops projection" in commands
+    assert commands["chem-compute ops projection"].coverage_level == "implemented"
     assert commands["chem-compute ops projection"].workflow_ids == (
         "report_preview",
     )
@@ -33,6 +34,12 @@ def test_cli_workflow_audit_maps_current_commands_to_design_workflows() -> None:
     assert commands["chem-compute run logs"].workflow_ids == ("log_inspect",)
     assert commands["chem-compute run collect"].workflow_ids == ("artifact_collect",)
     assert commands["chem-compute run cancel"].workflow_ids == ("cancel",)
+    assert commands["chem-compute artifact inspect"].workflow_ids == ("evidence_inspect",)
+    assert commands["chem-compute provenance trace"].workflow_ids == ("evidence_inspect",)
+    assert commands["chem-compute claim review"].workflow_ids == ("evidence_inspect",)
+    assert commands["chem-compute ops repair-admit"].workflow_ids == ("repair_reentry",)
+    assert commands["chem-compute ops repair-verify"].workflow_ids == ("repair_reentry",)
+    assert commands["chem-compute ops repair-reenter"].workflow_ids == ("repair_reentry",)
 
 
 def test_cli_workflow_audit_lists_missing_required_workflows() -> None:
@@ -40,10 +47,9 @@ def test_cli_workflow_audit_lists_missing_required_workflows() -> None:
 
     missing = {gap.workflow_id: gap for gap in audit.missing_commands}
 
-    assert {
-        "evidence_inspect",
-        "repair_reentry",
-    }.issubset(missing)
+    assert "evidence_inspect" not in missing
+    assert "report_preview" not in missing
+    assert "repair_reentry" not in missing
     assert "submit" not in missing
     assert "monitor_status" not in missing
     assert "log_inspect" not in missing
@@ -85,4 +91,4 @@ def test_cli_workflow_audit_is_machine_readable() -> None:
         "read_only_gap_audit_no_public_cli_contract_change"
     )
     assert isinstance(payload["missing_commands"], list)
-    assert payload["missing_commands"][0]["workflow_id"]
+    assert payload["missing_commands"] == []

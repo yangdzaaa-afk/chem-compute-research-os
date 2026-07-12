@@ -6,9 +6,14 @@ import sys
 from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Annotated, NoReturn, cast
+from typing import Annotated, NoReturn, TypeVar, cast
 
 import typer
+from chem_compute_core.artifact_provenance import (
+    EvidencePackageAssemblyRequest,
+    assemble_evidence_package,
+    query_evidence_lineage,
+)
 from chem_compute_core.contracts import (
     ArtifactRole,
     CollectionPackage,
@@ -24,6 +29,11 @@ from chem_compute_core.contracts import (
     RunnerPollRequest,
     RunnerSubmitRequest,
 )
+from chem_compute_core.repair_contracts import (
+    ReentryDecisionRequest,
+    RepairAdmissionRequest,
+    RepairAttemptRecordRequest,
+)
 from pydantic import ValidationError
 
 from chem_compute_campaign import (
@@ -33,13 +43,21 @@ from chem_compute_campaign import (
     build_campaign_dry_run_cli_payload_from_spec,
     build_campaign_plan_cli_payload,
     build_campaign_spec_validation_cli_payload,
+    build_claim_review_cli_payload,
     build_mission_seed,
     compile_research_decision_task_graph,
 )
-from chem_compute_ops import LocalFakeRunner, build_projection_surface_from_dry_run_payload
+from chem_compute_ops import (
+    LocalFakeRunner,
+    admit_repair_branch,
+    build_projection_surface_from_dry_run_payload,
+    record_reentry_decision,
+    record_repair_attempt,
+)
 
 _DEFAULT_WORKDIR = Path(".")
 _LOCAL_FAKE_RUNNER = LocalFakeRunner()
+_T = TypeVar("_T")
 
 app = typer.Typer(help="chem-compute Research OS CLI")
 dev_app = typer.Typer(help="Developer commands")
@@ -47,6 +65,9 @@ plugin_app = typer.Typer(help="Plugin commands")
 mission_app = typer.Typer(help="Mission commands")
 decision_app = typer.Typer(help="Decision commands")
 run_app = typer.Typer(help="Run commands")
+artifact_app = typer.Typer(help="Artifact commands")
+provenance_app = typer.Typer(help="Provenance commands")
+claim_app = typer.Typer(help="Claim commands")
 campaign_app = typer.Typer(help="Campaign commands")
 ops_app = typer.Typer(help="Ops commands")
 validate_app = typer.Typer(help="Validation commands")
@@ -55,6 +76,9 @@ app.add_typer(plugin_app, name="plugin")
 app.add_typer(mission_app, name="mission")
 app.add_typer(decision_app, name="decision")
 app.add_typer(run_app, name="run")
+app.add_typer(artifact_app, name="artifact")
+app.add_typer(provenance_app, name="provenance")
+app.add_typer(claim_app, name="claim")
 app.add_typer(campaign_app, name="campaign")
 app.add_typer(ops_app, name="ops")
 app.add_typer(validate_app, name="validate")
@@ -445,6 +469,170 @@ def run_cancel(
         raise typer.Exit(3)
 
 
+@artifact_app.command("inspect")
+def artifact_inspect(
+    assembly: Annotated[str | None, typer.Option("--assembly")] = None,
+    assembly_file: Annotated[Path | None, typer.Option("--assembly-file")] = None,
+) -> None:
+    """Inspect an evidence package assembly without writing stores."""
+    request = _load_model_json_option(
+        text=assembly,
+        path=assembly_file,
+        text_option="--assembly",
+        file_option="--assembly-file",
+        model=EvidencePackageAssemblyRequest,
+    )
+    assembled = assemble_evidence_package(request)
+    lineage = query_evidence_lineage(assembled)
+    package = assembled.evidence_package
+    payload = {
+        "schema_version": "chem_compute.cli.artifact_inspect.v1",
+        "action": "artifact.inspect",
+        "status": "inspected",
+        "evidence_package": package.model_dump(mode="json"),
+        "evidence_refs": [package.ref().model_dump(mode="json")],
+        "artifact_refs": [ref.model_dump(mode="json") for ref in package.artifact_refs],
+        "claim_eligibility_ceiling": package.claim_eligibility_ceiling.value,
+        "lineage_warnings": list(lineage.warnings),
+        "read_only": True,
+        "side_effects_performed": False,
+        "scientific_success_claimed": False,
+    }
+    typer.echo(json.dumps(payload, indent=2, sort_keys=True))
+
+
+@provenance_app.command("trace")
+def provenance_trace(
+    assembly: Annotated[str | None, typer.Option("--assembly")] = None,
+    assembly_file: Annotated[Path | None, typer.Option("--assembly-file")] = None,
+) -> None:
+    """Trace evidence package lineage without writing provenance state."""
+    request = _load_model_json_option(
+        text=assembly,
+        path=assembly_file,
+        text_option="--assembly",
+        file_option="--assembly-file",
+        model=EvidencePackageAssemblyRequest,
+    )
+    assembled = assemble_evidence_package(request)
+    lineage = query_evidence_lineage(assembled)
+    package = assembled.evidence_package
+    payload = {
+        "schema_version": "chem_compute.cli.provenance_trace.v1",
+        "action": "provenance.trace",
+        "status": "traced",
+        "evidence_refs": [package.ref().model_dump(mode="json")],
+        "artifact_refs": [ref.model_dump(mode="json") for ref in package.artifact_refs],
+        "lineage": lineage.model_dump(mode="json"),
+        "read_only": lineage.read_only,
+        "side_effects_performed": False,
+        "scientific_success_claimed": False,
+    }
+    typer.echo(json.dumps(payload, indent=2, sort_keys=True))
+
+
+@claim_app.command("review")
+def claim_review(
+    binding: Annotated[str | None, typer.Option("--binding")] = None,
+    binding_file: Annotated[Path | None, typer.Option("--binding-file")] = None,
+) -> None:
+    """Review claim evidence binding without releasing claims."""
+    if (binding is None) == (binding_file is None):
+        raise typer.BadParameter("provide exactly one of --binding or --binding-file")
+    raw_binding = (
+        _load_json_object_option(binding_file, "--binding-file")
+        if binding_file is not None
+        else _load_json_object_text_option(binding or "", "--binding")
+    )
+    try:
+        payload = build_claim_review_cli_payload(raw_binding)
+    except ValueError as exc:
+        raise typer.BadParameter(f"--binding payload is invalid: {exc}") from exc
+    typer.echo(json.dumps(payload, indent=2, sort_keys=True))
+
+
+@ops_app.command("repair-admit")
+def ops_repair_admit(
+    request: Annotated[str | None, typer.Option("--request")] = None,
+    request_file: Annotated[Path | None, typer.Option("--request-file")] = None,
+) -> None:
+    """Create a local repair admission receipt without executing repair work."""
+    admission_request = _load_model_json_option(
+        text=request,
+        path=request_file,
+        text_option="--request",
+        file_option="--request-file",
+        model=RepairAdmissionRequest,
+    )
+    admission = admit_repair_branch(admission_request)
+    payload = {
+        "schema_version": "chem_compute.cli.repair_admit.v1",
+        "action": "ops.repair-admit",
+        "status": "repair_admitted",
+        "repair_admission": admission.model_dump(mode="json"),
+        "repair_attempt_ref": None,
+        "side_effects_performed": False,
+        "scientific_success_claimed": False,
+    }
+    typer.echo(json.dumps(payload, indent=2, sort_keys=True))
+
+
+@ops_app.command("repair-verify")
+def ops_repair_verify(
+    request: Annotated[str | None, typer.Option("--request")] = None,
+    request_file: Annotated[Path | None, typer.Option("--request-file")] = None,
+) -> None:
+    """Record a repair verification receipt without running validation commands."""
+    attempt_request = _load_model_json_option(
+        text=request,
+        path=request_file,
+        text_option="--request",
+        file_option="--request-file",
+        model=RepairAttemptRecordRequest,
+    )
+    attempt = record_repair_attempt(attempt_request)
+    payload = {
+        "schema_version": "chem_compute.cli.repair_verify.v1",
+        "action": "ops.repair-verify",
+        "status": "repair_verification_recorded",
+        "repair_attempt": attempt.model_dump(mode="json"),
+        "repair_attempt_ref": attempt.repair_attempt_id,
+        "validation_evidence_ref": attempt.validation_result_ref,
+        "validation_command_executed": False,
+        "side_effects_performed": False,
+        "scientific_success_claimed": False,
+    }
+    typer.echo(json.dumps(payload, indent=2, sort_keys=True))
+
+
+@ops_app.command("repair-reenter")
+def ops_repair_reenter(
+    request: Annotated[str | None, typer.Option("--request")] = None,
+    request_file: Annotated[Path | None, typer.Option("--request-file")] = None,
+) -> None:
+    """Record a repair reentry decision without mutating mainline state."""
+    reentry_request = _load_model_json_option(
+        text=request,
+        path=request_file,
+        text_option="--request",
+        file_option="--request-file",
+        model=ReentryDecisionRequest,
+    )
+    decision = record_reentry_decision(reentry_request)
+    payload = {
+        "schema_version": "chem_compute.cli.repair_reenter.v1",
+        "action": "ops.repair-reenter",
+        "status": "reentry_reviewed",
+        "reentry_decision": decision.model_dump(mode="json"),
+        "repair_attempt_ref": decision.repair_attempt_ref,
+        "reentry_status": decision.decision.value,
+        "mainline_reentry_performed": False,
+        "side_effects_performed": False,
+        "scientific_success_claimed": False,
+    }
+    typer.echo(json.dumps(payload, indent=2, sort_keys=True))
+
+
 @campaign_app.command("dry-run")
 def campaign_dry_run(
     campaign_id: str = typer.Option("campaign.cli.demo"),
@@ -576,6 +764,27 @@ def _load_json_object_option(path: Path, option_name: str) -> Mapping[str, objec
     if not isinstance(raw_spec, Mapping):
         raise typer.BadParameter(f"{option_name} must contain a JSON object")
     return cast(Mapping[str, object], raw_spec)
+
+
+def _load_model_json_option(
+    *,
+    text: str | None,
+    path: Path | None,
+    text_option: str,
+    file_option: str,
+    model: type[_T],
+) -> _T:
+    if (text is None) == (path is None):
+        raise typer.BadParameter(f"provide exactly one of {text_option} or {file_option}")
+    payload = (
+        _load_json_object_option(path, file_option)
+        if path is not None
+        else _load_json_object_text_option(text or "", text_option)
+    )
+    try:
+        return model(**dict(payload))
+    except ValidationError as exc:
+        raise typer.BadParameter(f"{text_option} payload is invalid: {exc}") from exc
 
 
 def _split_csv_option(value: str, option_name: str) -> list[str]:

@@ -5,10 +5,9 @@
   "package_count": 20,
   "task_count": 86,
   "available_task_ids": [
-    "SYS-T0069"
+    "SYS-T0070"
   ],
   "blocked_task_ids": [
-    "SYS-T0070",
     "SYS-T0071",
     "SYS-T0072",
     "SYS-T0073",
@@ -401,7 +400,7 @@
     {
       "package_id": "SYS-P016",
       "title": "Operator CLI/API workflows",
-      "status": "available",
+      "status": "completed",
       "depends_on": [
         "SYS-P010",
         "SYS-P011",
@@ -428,7 +427,7 @@
     {
       "package_id": "SYS-P017",
       "title": "Reports, projections, release decisions, and negative results",
-      "status": "blocked",
+      "status": "available",
       "depends_on": [
         "SYS-P004",
         "SYS-P016"
@@ -3121,7 +3120,7 @@
       "package_id": "SYS-P016",
       "package_title": "Operator CLI/API workflows",
       "sequence_in_package": 4,
-      "status": "available",
+      "status": "completed",
       "depends_on_tasks": [
         "SYS-T0068"
       ],
@@ -3146,10 +3145,10 @@
       ],
       "hard_gate": "none",
       "claim": {
-        "claimed_by": "",
-        "claimed_at": "",
-        "completed_at": "",
-        "commit": ""
+        "claimed_by": "codex",
+        "claimed_at": "2026-07-12T15:01:14+08:00",
+        "completed_at": "2026-07-12T15:13:17+08:00",
+        "commit": "INIT-0268"
       }
     },
     {
@@ -3157,7 +3156,7 @@
       "package_id": "SYS-P017",
       "package_title": "Reports, projections, release decisions, and negative results",
       "sequence_in_package": 1,
-      "status": "blocked",
+      "status": "available",
       "depends_on_tasks": [
         "SYS-T0016",
         "SYS-T0069"
