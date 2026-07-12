@@ -2942,3 +2942,14 @@
 - Validation: closeout checks are recorded in `TEST-0686`.
 - Queue outcome: `SYS-T0084` is completed in `INIT-0283`; `SYS-T0085` is released as available for production runbook work.
 - Process delta: slow point: promotion records are verbose but needed to keep downstream use narrow; repeated work: future promotions need the same evidence/ref/rollback/downstream-use fields; reusable automation: no script change yet because this is the first promotion-record batch; proposed rule/script change: consider a later promotion-record linter only if another promotion batch repeats the same manual checks; apply now: no.
+
+## SYS-T0085 production runbook
+
+- Status: completed as a runbook/documentation `L2_capability_slice`. `docs/execution/PRODUCTION_RUNBOOK.md` now describes the current operator workflow after the bounded internal promotion gate.
+- Implementation: created a runbook covering mission creation, decision review, authorization, submit, monitor, logs, collect, evidence inspection, report projection, recovery and reentry, cancel/shutdown, and closeout.
+- Outcome: the runbook gives command shapes, expected evidence, stop conditions, and rollback notes while preserving that real remote execution remains authorization-gated and that scientific production chains remain unpromoted.
+- Boundary: no code behavior changed, no real compute ran, no remote infrastructure was touched, no production store was written, no artifact was promoted, no report was published, no claim was released, no dependency was adopted, and no installed MCP runtime copy was used.
+- Reuse decision: reused existing CLI command tests and the `SYS-T0084` promotion records to keep commands and evidence ceilings aligned with current implementation. No external runbook framework or legacy workflow package was adopted.
+- Validation: closeout checks are recorded in `TEST-0687`.
+- Queue outcome: `SYS-T0085` is completed in `INIT-0284`; `SYS-T0086` is released as available for final system-completion plan closeout.
+- Process delta: slow point: existing CLI commands are usable but still need explicit boundary language around real remote execution; repeated work: future runbooks should cite command tests before listing CLI syntax; reusable automation: no immediate script change because text and contract checks cover the new runbook; proposed rule/script change: no; apply now: no.

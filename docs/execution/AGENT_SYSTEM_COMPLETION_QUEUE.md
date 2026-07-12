@@ -2,11 +2,11 @@
 
 This is the detailed claim queue for finishing the production system. It is human-curated by real capability delivery, not mechanically split from design headings.
 
-- Generated: `2026-07-12T21:21:28+08:00`
+- Generated: `2026-07-12T21:35:14+08:00`
 - Claim unit: `SYS-T####`
 - Packages: `20`
 - Tasks: `86`
-- Available now: `SYS-T0085`
+- Available now: `SYS-T0086`
 
 ## Claim Rules
 
@@ -305,5 +305,5 @@ This is the detailed claim queue for finishing the production system. It is huma
 |---|---|---|---|---|---|---|---|---|
 | SYS-T0083 Audit promotion readiness | completed | SYS-T0082 | cross_package | Compare production validation evidence against capability registry promotion requirements and downstream usability claims. | docs/execution/CAPABILITY_REGISTRY.md<br>docs/execution/TEST_EVIDENCE.md | Audit identifies promotable, blocked, and fixture-only capabilities. | B:\Chem_Compute\.venv-main\Scripts\python.exe tools\verify_repo_contracts.py | none |
 | SYS-T0084 Promote eligible capabilities | completed | SYS-T0083 | cross_package | Update capability registry, interface/component registries, and ledgers only for capabilities with real evidence. | docs/execution/CAPABILITY_REGISTRY.md<br>docs/execution/INTERFACE_REGISTRY.md<br>docs/execution/COMPONENT_REGISTRY.md | No capability is marked dependable upstream without evidence link. | B:\Chem_Compute\.venv-main\Scripts\python.exe tools\verify_repo_contracts.py | capability_promotion |
-| SYS-T0085 Write production runbook | available | SYS-T0084 | cross_package | Document operator workflow for mission creation, authorization, submit, monitor, recovery, report, and shutdown. | docs/execution/PRODUCTION_RUNBOOK.md | Runbook has commands, expected evidence, stop conditions, and rollback notes. | B:\Chem_Compute\.venv-main\Scripts\python.exe tools\check_text_files.py docs\execution\PRODUCTION_RUNBOOK.md | none |
-| SYS-T0086 Close system completion plan | blocked | SYS-T0085 | cross_package | Mark all SYS-P/SYS-T work complete only after evidence is recorded and repository contracts pass. | docs/execution/AGENT_SYSTEM_COMPLETION_PLAN.md<br>docs/execution/AGENT_SYSTEM_COMPLETION_QUEUE.md | Final plan shows no open production tasks and cites commit/evidence for every batch. | B:\Chem_Compute\.venv-main\Scripts\python.exe tools\verify_repo_contracts.py | none |
+| SYS-T0085 Write production runbook | completed | SYS-T0084 | cross_package | Document operator workflow for mission creation, authorization, submit, monitor, recovery, report, and shutdown. | docs/execution/PRODUCTION_RUNBOOK.md | Runbook has commands, expected evidence, stop conditions, and rollback notes. | B:\Chem_Compute\.venv-main\Scripts\python.exe tools\check_text_files.py docs\execution\PRODUCTION_RUNBOOK.md | none |
+| SYS-T0086 Close system completion plan | available | SYS-T0085 | cross_package | Mark all SYS-P/SYS-T work complete only after evidence is recorded and repository contracts pass. | docs/execution/AGENT_SYSTEM_COMPLETION_PLAN.md<br>docs/execution/AGENT_SYSTEM_COMPLETION_QUEUE.md | Final plan shows no open production tasks and cites commit/evidence for every batch. | B:\Chem_Compute\.venv-main\Scripts\python.exe tools\verify_repo_contracts.py | none |
