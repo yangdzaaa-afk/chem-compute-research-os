@@ -18,6 +18,15 @@ def test_cli_workflow_audit_maps_current_commands_to_design_workflows() -> None:
     assert commands["chem-compute ops projection"].workflow_ids == (
         "report_preview",
     )
+    assert "chem-compute mission create" in commands
+    assert commands["chem-compute mission create"].workflow_ids == (
+        "mission_creation",
+    )
+    assert "chem-compute decision review" in commands
+    assert commands["chem-compute decision review"].workflow_ids == (
+        "decision_review",
+        "task_graph_compile",
+    )
     assert "chem-compute run submit" not in commands
 
 
@@ -27,8 +36,6 @@ def test_cli_workflow_audit_lists_missing_required_workflows() -> None:
     missing = {gap.workflow_id: gap for gap in audit.missing_commands}
 
     assert {
-        "mission_creation",
-        "decision_review",
         "submit",
         "monitor_status",
         "log_inspect",
@@ -37,9 +44,11 @@ def test_cli_workflow_audit_lists_missing_required_workflows() -> None:
         "evidence_inspect",
         "repair_reentry",
     }.issubset(missing)
+    assert "mission_creation" not in missing
+    assert "decision_review" not in missing
+    assert "task_graph_compile" not in missing
     assert missing["submit"].hard_gate == "authorization_behavior"
     assert "chem-compute run submit" in missing["submit"].expected_commands
-    assert missing["mission_creation"].target_service == "chem_compute_campaign"
 
 
 def test_cli_workflow_audit_lists_unsafe_shortcuts_and_output_contract_gaps() -> None:

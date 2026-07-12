@@ -18,6 +18,8 @@ chem-compute dev verify
 chem-compute config show
 chem-compute plugin list
 chem-compute plugin inspect
+chem-compute mission create
+chem-compute decision review
 chem-compute validate schema
 chem-compute auth create-compute
 chem-compute run submit

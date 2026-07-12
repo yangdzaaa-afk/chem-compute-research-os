@@ -5,10 +5,9 @@
   "package_count": 20,
   "task_count": 86,
   "available_task_ids": [
-    "SYS-T0067"
+    "SYS-T0068"
   ],
   "blocked_task_ids": [
-    "SYS-T0068",
     "SYS-T0069",
     "SYS-T0070",
     "SYS-T0071",
@@ -3051,7 +3050,7 @@
       "package_id": "SYS-P016",
       "package_title": "Operator CLI/API workflows",
       "sequence_in_package": 2,
-      "status": "available",
+      "status": "completed",
       "depends_on_tasks": [
         "SYS-T0066"
       ],
@@ -3076,10 +3075,10 @@
       ],
       "hard_gate": "public_contract_change",
       "claim": {
-        "claimed_by": "",
-        "claimed_at": "",
-        "completed_at": "",
-        "commit": ""
+        "claimed_by": "codex",
+        "claimed_at": "2026-07-12T14:16:50+08:00",
+        "completed_at": "2026-07-12T14:25:11+08:00",
+        "commit": "INIT-0266"
       }
     },
     {
@@ -3087,7 +3086,7 @@
       "package_id": "SYS-P016",
       "package_title": "Operator CLI/API workflows",
       "sequence_in_package": 3,
-      "status": "blocked",
+      "status": "available",
       "depends_on_tasks": [
         "SYS-T0067"
       ],

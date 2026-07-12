@@ -166,6 +166,28 @@ def _current_command_coverage() -> tuple[CliCommandCoverage, ...]:
             ),
         ),
         CliCommandCoverage(
+            command="chem-compute mission create",
+            workflow_ids=("mission_creation",),
+            target_service="chem_compute_campaign",
+            output_contract="json",
+            coverage_level="implemented",
+            notes=(
+                "Local Mission/Campaign/TaskGraph seed only; no authoritative "
+                "state-store write, submit, or accepted science."
+            ),
+        ),
+        CliCommandCoverage(
+            command="chem-compute decision review",
+            workflow_ids=("decision_review", "task_graph_compile"),
+            target_service="chem_compute_campaign",
+            output_contract="json",
+            coverage_level="implemented",
+            notes=(
+                "ResearchDecisionPackage validation and TaskGraph preview only; "
+                "no final input compilation, runner dispatch, or accepted science."
+            ),
+        ),
+        CliCommandCoverage(
             command="chem-compute ops projection",
             workflow_ids=("report_preview",),
             target_service="chem_compute_ops",

@@ -2756,3 +2756,13 @@
 - Validation: RED failed on missing `chem_compute_cli.workflow_audit`; GREEN audit selector passed 4 tests. Required CLI selector passed 17 tests after aligning stale dry-run expectations with the current formal `RunnerPort` wording.
 - Queue outcome: `SYS-T0066` is completed in `INIT-0265`; `SYS-T0067` is released as available but remains gated by `public_contract_change`.
 - Process delta: slow point: the CLI package test revealed stale `Runner` wording after the execution contract became `RunnerPort`; repeated work: future public-command tasks need the same workflow-gap map; reusable automation: the new audit function is the reusable map; proposed rule/script change: no separate tool is needed; apply now: no.
+
+## SYS-T0067 mission and decision CLI commands
+
+- Status: completed as a public-contract `L2_capability_slice`. The public `chem-compute` command family now includes `mission create` and `decision review` JSON commands.
+- Implementation: added mission and decision Typer groups in `chem_compute_cli.main`. `mission create` delegates to campaign-owned `build_mission_seed`; `decision review` validates caller-supplied `ResearchDecisionPackageModel` JSON and delegates TaskGraph preview to `compile_research_decision_task_graph` only when the package is approved for TaskGraph planning. Updated the workflow audit so those surfaces are no longer reported missing.
+- Boundary: this is a public CLI contract change, but it remains P0/local. The commands do not write authoritative state, compile final domain inputs, dispatch runners, call SSH/SLURM, submit jobs, mutate remote state, release claims, certify science, or promote capability.
+- Reuse decision: reused existing Typer CLI wiring and existing campaign Mission/ResearchDecisionPackage/TaskGraph services. No new dependency, CLI framework, workflow runtime, schema engine, or legacy code was adopted.
+- Validation: RED failed on missing `mission` and `decision` command groups. GREEN mission/decision selector passed 3 tests, workflow-audit selector passed 4 tests, and required CLI selector passed 20 tests.
+- Queue outcome: `SYS-T0067` is completed in `INIT-0266`; `SYS-T0068` is released as available with `authorization_behavior` gate.
+- Process delta: slow point: none after the workflow audit existed; repeated work: public CLI commands need standard JSON boundaries and no-side-effect fields; reusable automation: the command payload patterns can be reused by submit/monitor/cancel but authorization gates must be added there; proposed rule/script change: no; apply now: no.
