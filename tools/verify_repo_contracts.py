@@ -405,6 +405,7 @@ def check_execution_routing_contracts() -> None:
         "docs/execution/AGENT_SYSTEM_COMPLETION_QUEUE.md",
         "docs/execution/AGENT_SYSTEM_COMPLETION_QUEUE.json",
         "docs/execution/PRODUCTION_GAP_LEDGER.md",
+        "tools/acceptance_selectors.py",
         "tools/system_completion_plan.py",
     ]:
         if not (ROOT / rel).exists():

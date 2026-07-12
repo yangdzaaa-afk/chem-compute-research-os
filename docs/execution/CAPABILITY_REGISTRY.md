@@ -1944,3 +1944,11 @@ Promotion is stricter than task completion.
 - dependency_gate_result: pass for identifying all 18 fixture/local acceptance-matrix selectors and their missing production-selector gaps; fail for creating production selectors, adding missing research-decision fixtures, executing real compute, proving durable stores, releasing claims, or promoting capability maturity.
 - closure_gate_result: `capability.cross_package.acceptance_matrix_gap_audit` now records the full selector gap map: all 18 matrix rows are fixture/local-only, and 6 research-decision rows name fixture files absent from the root fixture library/index.
 - downstream_usability: `SYS-T0075` may consume the audit to build a focused selector tool, and `SYS-T0076` may consume the missing-fixture list. This is not production validation evidence and not capability promotion.
+
+### SYS-T0075 acceptance selector tool snapshot
+
+- completed_at: `2026-07-12`
+- evidence_base: `SYS-T0074` acceptance matrix gap audit, current package pytest selectors, existing `tools/run_focused_tests.py`, `TEST-0677`, and repository-contract validation.
+- dependency_gate_result: pass for local selector listing, area filtering, dry-run command projection, and focused-runner delegation; fail for production selector promotion, authorized remote smoke execution, durable store proof, real artifact collection, claim release, and capability promotion.
+- closure_gate_result: `capability.cross_package.acceptance_selector_tool` now gives operators and later agents one local command surface to enumerate and run current focused acceptance selectors by area while preserving each selector's evidence ceiling and production gap.
+- downstream_usability: `SYS-T0076` can use the selector tool as regression coverage while completing the missing payload fixture library. This is not production validation evidence, not real compute evidence, and not capability promotion.

@@ -2836,3 +2836,13 @@
 - Validation: initial repository-contract check failed while `SYS-T0074` was claimed and no task was available; after closeout queue update, repository contracts passed. Text, structured queue, and diff checks passed.
 - Queue outcome: `SYS-T0074` is completed in `INIT-0273`; `SYS-T0075` is released as available.
 - Process delta: slow point: acceptance-matrix audit required ad hoc parsing of the external design YAML and fixture index; repeated work: `SYS-T0075` will need the same matrix-to-selector map; reusable automation: build the selector tool in `SYS-T0075` rather than adding a temporary script here; proposed rule/script change: no separate change before the registered selector task; apply now: no.
+
+## SYS-T0075 acceptance selector tool
+
+- Status: completed as a local `L2_capability_slice`. The repository now has a focused acceptance selector command that lists or runs area-specific checks for core, runner, VASP, Gaussian, MD, ML, campaign, CLI, and report paths without defaulting to the full test suite.
+- Implementation: added `tools/acceptance_selectors.py` with a selector registry, JSON/text listing, focused-runner command composition, and dry-run mode; added selector tests; and registered the tool in the repository contract artifact list.
+- Boundary: no selector was promoted to production evidence, no fixture payload was added, no real compute or remote action ran, no persistent store was written, no claim was released, no dependency was adopted, and no capability was promoted.
+- Reuse decision: reused `SYS-T0074` acceptance-matrix audit results and the existing `tools/run_focused_tests.py` entry point. No external test-management framework, fixture framework, scheduler, or legacy code was adopted.
+- Validation: RED failed while the selector tool did not exist. GREEN selector tests plus the repository routing-contract selector passed 5 tests. Selector JSON listing and dry-run command output worked for the `report` area. Ruff, py_compile, structured queue check, text checks, repository contracts, and diff check passed.
+- Queue outcome: `SYS-T0075` is completed in `INIT-0274`; `SYS-T0076` is released as available.
+- Process delta: slow point: manual matrix-to-selector mapping has now been encoded once; repeated work: future acceptance rows can be added to the selector registry instead of re-parsing the audit by hand; reusable automation: the selector tool is the reusable automation; proposed rule/script change: no additional process change; apply now: no.
