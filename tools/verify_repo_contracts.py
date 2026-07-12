@@ -150,6 +150,91 @@ def system_completion_queue_progress_error(queue: dict[str, object]) -> str | No
         )
     return None
 
+
+def production_gap_open_ids(ledger_text: str) -> set[str]:
+    open_gap_ids: set[str] = set()
+    for line in ledger_text.splitlines():
+        if not line.startswith("| GAP-"):
+            continue
+        cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
+        if len(cells) < 7:
+            continue
+        gap_id = cells[0]
+        status = cells[6].lower()
+        if status.startswith("open"):
+            open_gap_ids.add(gap_id)
+    return open_gap_ids
+
+
+def production_promotion_queue_error(
+    queue: dict[str, object], open_gap_ids: set[str]
+) -> str | None:
+    if queue.get("claim_unit") != "PROM-T####":
+        return "Agent production promotion queue must use PROM-T#### claim units"
+    if queue.get("queue_kind") != "open_gap_production_promotion_queue":
+        return "Agent production promotion queue kind is invalid"
+
+    packages = queue.get("packages")
+    if not isinstance(packages, list):
+        return "Agent production promotion queue packages must be a list"
+    tasks = queue.get("tasks")
+    if not isinstance(tasks, list):
+        return "Agent production promotion queue tasks must be a list"
+    listed_available = queue.get("available_task_ids")
+    if not isinstance(listed_available, list):
+        return "Agent production promotion queue available_task_ids must be a list"
+    listed_blocked = queue.get("blocked_task_ids")
+    if not isinstance(listed_blocked, list):
+        return "Agent production promotion queue blocked_task_ids must be a list"
+
+    if queue.get("package_count") != len(packages):
+        return "Agent production promotion queue package_count does not match packages length"
+    if queue.get("task_count") != len(tasks):
+        return "Agent production promotion queue task_count does not match tasks length"
+
+    queue_open_gap_ids = {str(gap_id) for gap_id in queue.get("open_gap_ids", [])}
+    if queue_open_gap_ids != open_gap_ids:
+        return (
+            "Agent production promotion queue open_gap_ids do not match ledger open gaps: "
+            f"queue={sorted(queue_open_gap_ids)} ledger={sorted(open_gap_ids)}"
+        )
+
+    task_gap_ids: set[str] = set()
+    actual_available: set[str] = set()
+    actual_blocked: set[str] = set()
+    has_pending = False
+    for task in tasks:
+        if not isinstance(task, dict):
+            return "Agent production promotion queue task must be an object"
+        task_id = str(task.get("task_id", ""))
+        status = str(task.get("status", ""))
+        if not task_id.startswith("PROM-T"):
+            return f"Agent production promotion task id must start with PROM-T: {task_id}"
+        if status == "available":
+            actual_available.add(task_id)
+        elif status == "blocked":
+            actual_blocked.add(task_id)
+        elif status == "pending":
+            has_pending = True
+        elif status != "completed":
+            return f"Agent production promotion task has invalid status {status}: {task_id}"
+        for gap_id in task.get("source_gap_ids", []):
+            task_gap_ids.add(str(gap_id))
+
+    if set(map(str, listed_available)) != actual_available:
+        return "Agent production promotion queue available_task_ids does not match task statuses"
+    if set(map(str, listed_blocked)) != actual_blocked:
+        return "Agent production promotion queue blocked_task_ids does not match task statuses"
+    if not actual_available and has_pending:
+        return "Agent production promotion queue has pending tasks but no available task"
+    missing_task_gap_ids = open_gap_ids - task_gap_ids
+    if missing_task_gap_ids:
+        return (
+            "Agent production promotion queue tasks do not cover open production gaps: "
+            + ", ".join(sorted(missing_task_gap_ids))
+        )
+    return None
+
 PROJECT_SCRIPT_ALLOWLIST = {
     "chem_compute_cli": {"chem-compute"},
 }
@@ -404,6 +489,8 @@ def check_execution_routing_contracts() -> None:
         "docs/execution/AGENT_SYSTEM_COMPLETION_PLAN.json",
         "docs/execution/AGENT_SYSTEM_COMPLETION_QUEUE.md",
         "docs/execution/AGENT_SYSTEM_COMPLETION_QUEUE.json",
+        "docs/execution/AGENT_PRODUCTION_PROMOTION_QUEUE.md",
+        "docs/execution/AGENT_PRODUCTION_PROMOTION_QUEUE.json",
         "docs/execution/PRODUCTION_GAP_LEDGER.md",
         "tools/acceptance_selectors.py",
         "tools/system_completion_plan.py",
@@ -420,6 +507,8 @@ def check_execution_routing_contracts() -> None:
             fail(f"Agent system completion entry point missing from {source_name}")
         if "AGENT_SYSTEM_COMPLETION_QUEUE" not in text:
             fail(f"Agent system completion queue missing from {source_name}")
+        if "AGENT_PRODUCTION_PROMOTION_QUEUE" not in text:
+            fail(f"Agent production promotion queue missing from {source_name}")
         if "AGENT_EXECUTION_PLAN" not in text:
             fail(f"Agent design coverage index missing from {source_name}")
 
@@ -434,6 +523,8 @@ def check_execution_routing_contracts() -> None:
         "PLAN-B001",
         "PLAN-B016",
         "SYS-T0086",
+        "AGENT_PRODUCTION_PROMOTION_QUEUE",
+        "PROM-T0052",
     ]:
         if marker not in production_gap_ledger:
             fail(f"Production gap ledger missing false-completion marker: {marker}")
@@ -540,6 +631,44 @@ def check_execution_routing_contracts() -> None:
             fail(f"Agent system completion task has no source anchors: {task_id}")
         if not task["validation_commands"]:
             fail(f"Agent system completion task has no validation commands: {task_id}")
+
+    promotion_queue = json.loads(
+        (ROOT / "docs" / "execution" / "AGENT_PRODUCTION_PROMOTION_QUEUE.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    open_gap_ids = production_gap_open_ids(production_gap_ledger)
+    if not open_gap_ids:
+        fail("Production gap ledger has no open gaps for production promotion queue")
+    if promotion_queue_error := production_promotion_queue_error(promotion_queue, open_gap_ids):
+        fail(promotion_queue_error)
+    promotion_tasks = promotion_queue.get("tasks", [])
+    if len(promotion_tasks) < 40:
+        fail("Agent production promotion queue is too coarse; expected at least 40 tasks")
+    for task in promotion_tasks:
+        task_id = str(task.get("task_id", ""))
+        for field in [
+            "package_id",
+            "status",
+            "depends_on_tasks",
+            "owner",
+            "deliverable",
+            "source_gap_ids",
+            "source_anchors",
+            "target_files",
+            "acceptance",
+            "validation_commands",
+            "hard_gate",
+            "claim",
+        ]:
+            if field not in task:
+                fail(f"Agent production promotion task missing field {field}: {task_id}")
+        if not task["source_gap_ids"]:
+            fail(f"Agent production promotion task has no source gap ids: {task_id}")
+        if not task["source_anchors"]:
+            fail(f"Agent production promotion task has no source anchors: {task_id}")
+        if not task["validation_commands"]:
+            fail(f"Agent production promotion task has no validation commands: {task_id}")
 
     for status in ["candidate", "ready", "in_progress", "blocked", "completed"]:
         if f"`{status}`" not in task_registry:

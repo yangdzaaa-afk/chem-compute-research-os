@@ -1,0 +1,110 @@
+# Agent Production Promotion Queue
+
+This is the next-stage claim queue generated from the still-open rows in `docs/execution/PRODUCTION_GAP_LEDGER.md` after the human-curated system-completion queue closed in `INIT-0285`.
+
+It is not a replacement for `AGENT_SYSTEM_COMPLETION_QUEUE.md`. The old `SYS-T####` queue is complete. New production promotion work should claim `PROM-T####` tasks from this queue.
+
+## Current State
+
+- Queue kind: open-gap production promotion queue.
+- Claim unit: `PROM-T####`.
+- Package unit: `PROM-P###`.
+- Packages: `14`.
+- Tasks: `52`.
+- First available task: `PROM-T0001`.
+- Source ledger: `docs/execution/PRODUCTION_GAP_LEDGER.md`.
+- Previous completion queue: `docs/execution/AGENT_SYSTEM_COMPLETION_QUEUE.md`.
+
+## Execution Rules
+
+- Start from the first task in `available_task_ids` in `AGENT_PRODUCTION_PROMOTION_QUEUE.json`.
+- Prefer 3-6 safe consecutive tasks within one `PROM-P###` package only when the next task depends only on completed work and no hard boundary is crossed.
+- Split at hard boundaries: public contract change, scientific default or method profile, authorization/security behavior, real compute, remote mutation, database/object-store/vector-store write, dependency adoption, model download/training, claim release, or capability promotion.
+- Dry-run, fixture, smoke, parser replay, and model prediction evidence do not promote scientific production readiness by themselves.
+- Real VASP, Gaussian, MD, ML, SSH/SLURM, queue consumers, database/object-store/vector-store writes, and model download/training require authorization and run records before execution.
+- Capability promotion requires capability registry updates, evidence refs, rollback plan, downstream-use scope, and explicit remaining blockers.
+
+## Package Order
+
+| Package | Status | Source gaps | Depends on | Owner | Tasks | Goal |
+|---|---|---|---|---|---|---|
+| PROM-P001 | available | GAP-002 | none | core, ops, cli | PROM-T0001 to PROM-T0004 | Enforce production authorization and side-effect gates. |
+| PROM-P002 | pending | GAP-003 | PROM-P001 | core, ops | PROM-T0005 to PROM-T0008 | Persist artifacts, provenance, and evidence packages. |
+| PROM-P003 | pending | GAP-004 | PROM-P001, PROM-P002 | ops, core | PROM-T0009 to PROM-T0012 | Add durable event topics, queue replay, and recovery state. |
+| PROM-P004 | pending | GAP-005 | PROM-P002, PROM-P003 | campaign, knowledge | PROM-T0013 to PROM-T0016 | Put ResearchDecisionPackage to executable TaskGraph on the mainline. |
+| PROM-P005 | pending | GAP-007 | PROM-P002, PROM-P004 | core | PROM-T0017 to PROM-T0020 | Qualify structure conversion, topology, reference states, and units. |
+| PROM-P006 | pending | GAP-008 | PROM-P001, PROM-P002, PROM-P003 | core, ops | PROM-T0021 to PROM-T0024 | Bind SSH/SLURM runner transport through the shared port. |
+| PROM-P007 | pending | GAP-014 | PROM-P001, PROM-P002, PROM-P003 | core, ops, knowledge | PROM-T0025 to PROM-T0028 | Add production storage adapters and rollback paths. |
+| PROM-P008 | pending | GAP-009 | PROM-P005, PROM-P006, PROM-P007 | vasp, core, ops | PROM-T0029 to PROM-T0032 | Qualify the VASP production scientific chain. |
+| PROM-P009 | pending | GAP-010 | PROM-P005, PROM-P006, PROM-P007 | gaussian, core, ops | PROM-T0033 to PROM-T0036 | Qualify the Gaussian production scientific chain. |
+| PROM-P010 | pending | GAP-011 | PROM-P005, PROM-P006, PROM-P007 | md, core, ops | PROM-T0037 to PROM-T0040 | Qualify the MD production scientific chain. |
+| PROM-P011 | pending | GAP-012 | PROM-P004, PROM-P007 | ml, core, ops | PROM-T0041 to PROM-T0044 | Qualify the ML model production chain. |
+| PROM-P012 | pending | GAP-013 | PROM-P008, PROM-P009, PROM-P010, PROM-P011 | campaign, ops | PROM-T0045 to PROM-T0047 | Close cross-engine campaign real-execution flow. |
+| PROM-P013 | pending | GAP-015 | PROM-P007, PROM-P012 | cli, cross-package | PROM-T0048 to PROM-T0050 | Promote operator-facing CLI/API workflows. |
+| PROM-P014 | pending | GAP-016 | PROM-P012, PROM-P013 | ops, knowledge | PROM-T0051 to PROM-T0052 | Promote release decisions, claim qualification, and negative-result publication. |
+
+## Task Queue
+
+| Task | Status | Package | Depends on | Hard gate | Acceptance |
+|---|---|---|---|---|---|
+| PROM-T0001 Inventory production side-effect entry points | available | PROM-P001 | none | none | Every side-effect path has a gate-strength and missing-blocker audit. |
+| PROM-T0002 Enforce authorization tickets across mutable entry points | pending | PROM-P001 | PROM-T0001 | authorization/security | Unauthorized real compute, remote mutation, queue consumption, and shared writes are blocked. |
+| PROM-T0003 Emit approval, refusal, and manual-takeover receipts | pending | PROM-P001 | PROM-T0002 | public contract | Authorization decisions produce stable receipts for downstream evidence. |
+| PROM-T0004 Promote authorization gate as dependable upstream | pending | PROM-P001 | PROM-T0003 | capability promotion | Authorization is promoted only with evidence refs and remaining blockers. |
+| PROM-T0005 Implement durable artifact-store adapter contract | pending | PROM-P002 | PROM-T0004 | database/object-store write | Artifact round trips preserve hashes, roles, producer refs, and authorization. |
+| PROM-T0006 Persist provenance graph and lineage round trips | pending | PROM-P002 | PROM-T0005 | public contract | Result lineage reconstructs from stored refs and rejects tampering. |
+| PROM-T0007 Persist evidence packages with tamper checks | pending | PROM-P002 | PROM-T0006 | public contract | Evidence packages bind artifacts, logs, validations, source citations, and ceilings. |
+| PROM-T0008 Backfill prior real-smoke artifacts into durable evidence packages | pending | PROM-P002 | PROM-T0007 | database/object-store write | Existing VASP/Gaussian/MD/ML smoke artifacts get durable refs without silent promotion. |
+| PROM-T0009 Register durable lifecycle topics and broker profile | pending | PROM-P003 | PROM-T0008 | queue consumer | Topic policy rejects wrong-topic, duplicate, out-of-order, or unauthorized event writes. |
+| PROM-T0010 Replay lifecycle state from durable events | pending | PROM-P003 | PROM-T0009 | database/broker write | Lifecycle state reconstructs from durable event streams. |
+| PROM-T0011 Connect retry, cancellation, and recovery reconstruction | pending | PROM-P003 | PROM-T0010 | public contract | Failed and repaired branches cannot silently become success. |
+| PROM-T0012 Gate queue consumers with authorization and idempotency | pending | PROM-P003 | PROM-T0011 | capability promotion | Queue consumers preserve authorization, idempotency, replay, and shutdown rules. |
+| PROM-T0013 Bind research-question intake to source and evidence refs | pending | PROM-P004 | PROM-T0012 | public contract | Research decisions reject missing source, evidence, and operator refs. |
+| PROM-T0014 Require MethodDecision, ModelingDecision, and ParameterDecisionSet | pending | PROM-P004 | PROM-T0013 | scientific default | Executable planning cannot use fixed templates without explicit decisions. |
+| PROM-T0015 Compile evidence-bound ResearchDecisionPackage into executable TaskGraph | pending | PROM-P004 | PROM-T0014 | public contract | Every executable node has decision, evidence, and recovery refs. |
+| PROM-T0016 Promote research-decision mainline readiness | pending | PROM-P004 | PROM-T0015 | capability promotion | Downstream engine work is approved only if evidence-bound compilation is verified. |
+| PROM-T0017 Select structure conversion and topology implementation path | pending | PROM-P005 | PROM-T0013 | dependency adoption | Conversion/topology reuse decision records license, dependency, and adapter boundary. |
+| PROM-T0018 Implement topology, units, and method-profile validation gates | pending | PROM-P005 | PROM-T0017, PROM-T0014 | scientific default | Invalid topology, unit mismatch, missing reference states, and silent defaults fail. |
+| PROM-T0019 Build calibrated reference-state package examples | pending | PROM-P005 | PROM-T0018 | scientific default | Reference-state fixtures bind units, conditions, methods, and evidence ceilings. |
+| PROM-T0020 Gate final domain input approval on structure evidence | pending | PROM-P005 | PROM-T0019, PROM-T0016 | public contract | Engines cannot approve final inputs without shared structure evidence gates. |
+| PROM-T0021 Bind SshSlurmRunner transport to authorized profile | pending | PROM-P006 | PROM-T0012, PROM-T0008 | authorization/security | Runner lifecycle uses the shared port and refuses direct engine bypass. |
+| PROM-T0022 Add runner transport integration tests | pending | PROM-P006 | PROM-T0021 | none | Submit, status, logs, collect, cancel, timeout, and failure classes normalize. |
+| PROM-T0023 Run authorized idle-node runner lifecycle smoke | pending | PROM-P006 | PROM-T0022 | real compute/remote mutation | Compute registry records job id, node, workdir, logs, artifacts, accounting, and outcome. |
+| PROM-T0024 Promote runner transport readiness | pending | PROM-P006 | PROM-T0023 | capability promotion | Runner transport is dependable only with lifecycle evidence and rollback scope. |
+| PROM-T0025 Add production metadata database adapter profile | pending | PROM-P007 | PROM-T0008, PROM-T0012 | database write | Migration tests prove schema creation, rollback, idempotency, and authorization refusal. |
+| PROM-T0026 Add production object-store retention and rollback profile | pending | PROM-P007 | PROM-T0025 | object-store write | Object-store tests prove checksum, retention, rollback, and no secret leakage. |
+| PROM-T0027 Add production vector-index rebuild and rollback profile | pending | PROM-P007 | PROM-T0026 | vector-store write | Vector-index tests prove rebuild, snapshot, rollback, and evidence traceability. |
+| PROM-T0028 Promote storage adapter readiness | pending | PROM-P007 | PROM-T0027 | capability promotion | Storage adapters promote only with retention, rollback, and downstream-use evidence. |
+| PROM-T0029 Authorize and materialize final VASP inputs | pending | PROM-P008 | PROM-T0020, PROM-T0024, PROM-T0028 | scientific default | VASP final inputs require decisions, POTCAR authorization, and reference-state approval. |
+| PROM-T0030 Build VASP product-level evidence package | pending | PROM-P008 | PROM-T0029 | public contract | VASP qualification cannot exceed parser, convergence, reference, and artifact evidence. |
+| PROM-T0031 Run authorized VASP qualification on idle resources | pending | PROM-P008 | PROM-T0030 | real compute/remote mutation | Registry records job id, artifacts, resource use, qualification result, and blocker/pass. |
+| PROM-T0032 Promote or block VASP production chain | pending | PROM-P008 | PROM-T0031 | capability promotion | VASP production readiness is promoted only with qualification evidence. |
+| PROM-T0033 Qualify Gaussian input, checkpoint, and recovery package | pending | PROM-P009 | PROM-T0020, PROM-T0024, PROM-T0028 | scientific default | Gaussian input/recovery package requires decisions, checkpoint/resource refs, and approved routes. |
+| PROM-T0034 Build Gaussian thermochemistry evidence package | pending | PROM-P009 | PROM-T0033 | public contract | Thermochemistry and recovery claims cannot exceed parser/checkpoint/frequency evidence. |
+| PROM-T0035 Run authorized Gaussian qualification on idle resources | pending | PROM-P009 | PROM-T0034 | real compute/remote mutation | Registry records job id, artifacts, resource use, qualification result, and blocker/pass. |
+| PROM-T0036 Promote or block Gaussian production chain | pending | PROM-P009 | PROM-T0035 | capability promotion | Gaussian production readiness is promoted only with qualification evidence. |
+| PROM-T0037 Materialize production MD protocol package | pending | PROM-P010 | PROM-T0020, PROM-T0024, PROM-T0028 | scientific default | MD protocol package requires decisions, topology/protocol refs, and sampling approval. |
+| PROM-T0038 Build MD trajectory and sampling evidence package | pending | PROM-P010 | PROM-T0037 | public contract | Trajectory and sampling claims cannot exceed statistical and artifact evidence. |
+| PROM-T0039 Run authorized MD qualification on idle resources | pending | PROM-P010 | PROM-T0038 | real compute/remote mutation | Registry records job id, trajectory artifacts, analysis, qualification result, and blocker/pass. |
+| PROM-T0040 Promote or block MD production chain | pending | PROM-P010 | PROM-T0039 | capability promotion | MD production readiness is promoted only with qualification evidence. |
+| PROM-T0041 Add model artifact registry adapter boundary | pending | PROM-P011 | PROM-T0016, PROM-T0028 | dependency adoption | Model artifacts, dataset hashes, feature schema, metrics, and refs round-trip. |
+| PROM-T0042 Ingest external evaluation evidence | pending | PROM-P011 | PROM-T0041 | public contract | External evaluation preserves dataset/source refs and evidence ceilings. |
+| PROM-T0043 Run authorized model download, training, or qualification | pending | PROM-P011 | PROM-T0042 | model download/training | Registry records model source, storage path, commands, metrics, artifacts, and migration note. |
+| PROM-T0044 Promote or block ML production chain | pending | PROM-P011 | PROM-T0043 | capability promotion | ML production readiness is promoted only with qualification evidence. |
+| PROM-T0045 Bind campaign scheduler and repair branches to durable queue | pending | PROM-P012 | PROM-T0032, PROM-T0036, PROM-T0040, PROM-T0044 | queue consumer | Campaign scheduling and repair use durable queue/runner refs and cannot bypass evidence gates. |
+| PROM-T0046 Run authorized cross-engine campaign replay | pending | PROM-P012 | PROM-T0045 | real compute/remote mutation | Evidence packages show campaign path, engine node refs, artifacts, repairs, usage, and stop condition. |
+| PROM-T0047 Promote or block campaign real-execution readiness | pending | PROM-P012 | PROM-T0046 | capability promotion | Campaign production readiness is promoted only with real-execution evidence. |
+| PROM-T0048 Expose mission-to-evidence operator workflow | pending | PROM-P013 | PROM-T0028, PROM-T0047 | public contract | CLI/API workflow uses promoted ports and authoritative refs, not preview objects. |
+| PROM-T0049 Expose denied side-effect and manual takeover workflows | pending | PROM-P013 | PROM-T0048 | authorization/security | Denied paths emit receipts and never mutate remote/shared state. |
+| PROM-T0050 Promote or block operator workflow readiness | pending | PROM-P013 | PROM-T0049 | capability promotion | Operator workflows promote only with workflow and denial-path evidence. |
+| PROM-T0051 Implement release decision and claim qualification workflow | pending | PROM-P014 | PROM-T0047, PROM-T0050 | claim release | Release decisions bind evidence level, claim strength, wording, reviewer state, and target. |
+| PROM-T0052 Promote or block report and negative-result publication readiness | pending | PROM-P014 | PROM-T0051 | capability promotion | Reports, release, claims, and negative results promote only with evidence-level tests. |
+
+## Acceptance Record
+
+| Requirement | Evidence | Status |
+|---|---|---|
+| Every open production gap has a next promotion package. | `AGENT_PRODUCTION_PROMOTION_QUEUE.json` lists `GAP-002`, `GAP-003`, `GAP-004`, `GAP-005`, `GAP-007`, `GAP-008`, `GAP-009`, `GAP-010`, `GAP-011`, `GAP-012`, `GAP-013`, `GAP-014`, `GAP-015`, and `GAP-016`. | accepted |
+| The old system-completion queue remains closed. | This queue uses `PROM-T####` and points back to `AGENT_SYSTEM_COMPLETION_QUEUE` as previous completion evidence. | accepted |
+| Hard gates are preserved. | Each task records a hard gate; real compute, remote mutation, shared writes, scientific defaults, dependency adoption, model training, claim release, and promotion are split. | accepted |
+| The next actionable task is explicit. | `available_task_ids` contains only `PROM-T0001`. | accepted |
