@@ -1,7 +1,7 @@
 {
-  "generated_at": "2026-07-09T19:58:43+00:00",
+  "generated_at": "2026-07-12T16:36:24+00:00",
   "plan_kind": "manual_dependency_ordered_execution_plan",
-  "design_document_task_count": 224,
+  "design_document_task_count": 223,
   "design_section_task_count": 4398,
   "precision_task_count": 18,
   "batch_count": 17,
@@ -33,8 +33,7 @@
         "DESIGN-DOC-0205",
         "DESIGN-DOC-0220",
         "DESIGN-DOC-0222",
-        "DESIGN-DOC-0223",
-        "DESIGN-DOC-0224"
+        "DESIGN-DOC-0223"
       ],
       "source_section_tasks": [
         "DESIGN-SEC-00001",
@@ -300,7 +299,6 @@
         "00_总览/08_本地路径与旧项目锚点归一化审计.md",
         "08_实施规格/08_CODEX_IMPLEMENTATION_PROMPT_TEMPLATE.md",
         "08_实施规格/README_实施规格层说明.md",
-        "ChemCompute_全程序落地超级执行清单.md",
         "DOC_INDEX.yaml",
         "README_从这里开始.md"
       ],
@@ -877,14 +875,6 @@
         },
         {
           "document_task_id": "DESIGN-DOC-0222",
-          "source_path": "ChemCompute_全程序落地超级执行清单.md",
-          "source_state": "indexed_missing",
-          "title": "ChemCompute 全程序落地超级执行清单",
-          "section_task_count": 0,
-          "read_sections_first": []
-        },
-        {
-          "document_task_id": "DESIGN-DOC-0223",
           "source_path": "DOC_INDEX.yaml",
           "source_state": "indexed_present",
           "title": "DOC_INDEX",
@@ -892,7 +882,7 @@
           "read_sections_first": []
         },
         {
-          "document_task_id": "DESIGN-DOC-0224",
+          "document_task_id": "DESIGN-DOC-0223",
           "source_path": "README_从这里开始.md",
           "source_state": "indexed_present",
           "title": "从这里开始",
@@ -16763,7 +16753,7 @@
     "PLAN-B016"
   ],
   "coverage": {
-    "assigned_document_task_count": 224,
+    "assigned_document_task_count": 223,
     "assigned_section_task_count": 4398,
     "missing_document_task_count": 0,
     "missing_section_task_count": 0,

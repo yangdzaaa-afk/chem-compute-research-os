@@ -1,16 +1,16 @@
 {
-  "generated_at": "2026-07-09T19:58:42+00:00",
+  "generated_at": "2026-07-12T16:36:24+00:00",
   "source_doc_index": "D:\\SYSTEM\\Desktop\\ChemCompute_终态设计文档树\\DOC_INDEX.yaml",
   "source_design_root": "D:\\SYSTEM\\Desktop\\ChemCompute_终态设计文档树",
-  "document_task_count": 224,
+  "document_task_count": 223,
   "section_task_count": 4398,
   "precision_task_count": 18,
   "coverage": {
-    "indexed_documents": 224,
+    "indexed_documents": 223,
     "filesystem_documents": 196,
     "indexed_present": 196,
     "filesystem_only": 0,
-    "indexed_missing": 28
+    "indexed_missing": 27
   },
   "precision_tasks": [
     {
@@ -9288,42 +9288,6 @@
     },
     {
       "task_id": "DESIGN-DOC-0222",
-      "source_doc_id": "doc.eecf74aedf38",
-      "source_path": "ChemCompute_全程序落地超级执行清单.md",
-      "source_state": "indexed_missing",
-      "layer": "root",
-      "title": "ChemCompute 全程序落地超级执行清单",
-      "owner": "chem_compute_ops",
-      "action": "implement_or_verify_design_contract_in_owner_package",
-      "priority": "P2",
-      "capability_refs": [],
-      "slice_refs": [],
-      "keywords": [
-        "VASP",
-        "Gaussian",
-        "MD",
-        "ML",
-        "OSS",
-        "Codex",
-        "fixture",
-        "acceptance",
-        "repair",
-        "slice",
-        "capability",
-        "CLI"
-      ],
-      "related_precision_tasks": [],
-      "section_task_count": 0,
-      "acceptance": "focused touched tests plus python tools/verify_repo_contracts.py",
-      "stop_conditions": [
-        "public_contract_change_without_registry_update",
-        "scientific_default_change_without_method_profile",
-        "authorization_or_real_compute_without_compute_record",
-        "legacy_or_oss_reuse_without_decision_record"
-      ]
-    },
-    {
-      "task_id": "DESIGN-DOC-0223",
       "source_doc_id": "doc.39661c9bb1d9",
       "source_path": "DOC_INDEX.yaml",
       "source_state": "indexed_present",
@@ -9405,7 +9369,7 @@
       ]
     },
     {
-      "task_id": "DESIGN-DOC-0224",
+      "task_id": "DESIGN-DOC-0223",
       "source_doc_id": "doc.c8b904f8247a",
       "source_path": "README_从这里开始.md",
       "source_state": "indexed_present",
@@ -57536,7 +57500,7 @@
     },
     {
       "task_id": "DESIGN-SEC-04373",
-      "parent_task_id": "DESIGN-DOC-0224",
+      "parent_task_id": "DESIGN-DOC-0223",
       "source_path": "README_从这里开始.md",
       "line": 3,
       "level": 2,
@@ -57547,7 +57511,7 @@
     },
     {
       "task_id": "DESIGN-SEC-04374",
-      "parent_task_id": "DESIGN-DOC-0224",
+      "parent_task_id": "DESIGN-DOC-0223",
       "source_path": "README_从这里开始.md",
       "line": 5,
       "level": 3,
@@ -57558,7 +57522,7 @@
     },
     {
       "task_id": "DESIGN-SEC-04375",
-      "parent_task_id": "DESIGN-DOC-0224",
+      "parent_task_id": "DESIGN-DOC-0223",
       "source_path": "README_从这里开始.md",
       "line": 9,
       "level": 3,
@@ -57569,7 +57533,7 @@
     },
     {
       "task_id": "DESIGN-SEC-04376",
-      "parent_task_id": "DESIGN-DOC-0224",
+      "parent_task_id": "DESIGN-DOC-0223",
       "source_path": "README_从这里开始.md",
       "line": 14,
       "level": 3,
@@ -57580,7 +57544,7 @@
     },
     {
       "task_id": "DESIGN-SEC-04377",
-      "parent_task_id": "DESIGN-DOC-0224",
+      "parent_task_id": "DESIGN-DOC-0223",
       "source_path": "README_从这里开始.md",
       "line": 20,
       "level": 3,
@@ -57591,7 +57555,7 @@
     },
     {
       "task_id": "DESIGN-SEC-04378",
-      "parent_task_id": "DESIGN-DOC-0224",
+      "parent_task_id": "DESIGN-DOC-0223",
       "source_path": "README_从这里开始.md",
       "line": 26,
       "level": 3,
@@ -57602,7 +57566,7 @@
     },
     {
       "task_id": "DESIGN-SEC-04379",
-      "parent_task_id": "DESIGN-DOC-0224",
+      "parent_task_id": "DESIGN-DOC-0223",
       "source_path": "README_从这里开始.md",
       "line": 32,
       "level": 3,
@@ -57613,7 +57577,7 @@
     },
     {
       "task_id": "DESIGN-SEC-04380",
-      "parent_task_id": "DESIGN-DOC-0224",
+      "parent_task_id": "DESIGN-DOC-0223",
       "source_path": "README_从这里开始.md",
       "line": 37,
       "level": 3,
@@ -57624,7 +57588,7 @@
     },
     {
       "task_id": "DESIGN-SEC-04381",
-      "parent_task_id": "DESIGN-DOC-0224",
+      "parent_task_id": "DESIGN-DOC-0223",
       "source_path": "README_从这里开始.md",
       "line": 45,
       "level": 3,
@@ -57635,7 +57599,7 @@
     },
     {
       "task_id": "DESIGN-SEC-04382",
-      "parent_task_id": "DESIGN-DOC-0224",
+      "parent_task_id": "DESIGN-DOC-0223",
       "source_path": "README_从这里开始.md",
       "line": 50,
       "level": 3,
@@ -57646,7 +57610,7 @@
     },
     {
       "task_id": "DESIGN-SEC-04383",
-      "parent_task_id": "DESIGN-DOC-0224",
+      "parent_task_id": "DESIGN-DOC-0223",
       "source_path": "README_从这里开始.md",
       "line": 72,
       "level": 3,
@@ -57657,7 +57621,7 @@
     },
     {
       "task_id": "DESIGN-SEC-04384",
-      "parent_task_id": "DESIGN-DOC-0224",
+      "parent_task_id": "DESIGN-DOC-0223",
       "source_path": "README_从这里开始.md",
       "line": 78,
       "level": 3,
@@ -57668,7 +57632,7 @@
     },
     {
       "task_id": "DESIGN-SEC-04385",
-      "parent_task_id": "DESIGN-DOC-0224",
+      "parent_task_id": "DESIGN-DOC-0223",
       "source_path": "README_从这里开始.md",
       "line": 92,
       "level": 3,
@@ -57679,7 +57643,7 @@
     },
     {
       "task_id": "DESIGN-SEC-04386",
-      "parent_task_id": "DESIGN-DOC-0224",
+      "parent_task_id": "DESIGN-DOC-0223",
       "source_path": "README_从这里开始.md",
       "line": 101,
       "level": 3,
@@ -57690,7 +57654,7 @@
     },
     {
       "task_id": "DESIGN-SEC-04387",
-      "parent_task_id": "DESIGN-DOC-0224",
+      "parent_task_id": "DESIGN-DOC-0223",
       "source_path": "README_从这里开始.md",
       "line": 109,
       "level": 3,
@@ -57701,7 +57665,7 @@
     },
     {
       "task_id": "DESIGN-SEC-04388",
-      "parent_task_id": "DESIGN-DOC-0224",
+      "parent_task_id": "DESIGN-DOC-0223",
       "source_path": "README_从这里开始.md",
       "line": 117,
       "level": 3,
@@ -57712,7 +57676,7 @@
     },
     {
       "task_id": "DESIGN-SEC-04389",
-      "parent_task_id": "DESIGN-DOC-0224",
+      "parent_task_id": "DESIGN-DOC-0223",
       "source_path": "README_从这里开始.md",
       "line": 122,
       "level": 3,
@@ -57723,7 +57687,7 @@
     },
     {
       "task_id": "DESIGN-SEC-04390",
-      "parent_task_id": "DESIGN-DOC-0224",
+      "parent_task_id": "DESIGN-DOC-0223",
       "source_path": "README_从这里开始.md",
       "line": 131,
       "level": 3,
@@ -57734,7 +57698,7 @@
     },
     {
       "task_id": "DESIGN-SEC-04391",
-      "parent_task_id": "DESIGN-DOC-0224",
+      "parent_task_id": "DESIGN-DOC-0223",
       "source_path": "README_从这里开始.md",
       "line": 135,
       "level": 3,
@@ -57745,7 +57709,7 @@
     },
     {
       "task_id": "DESIGN-SEC-04392",
-      "parent_task_id": "DESIGN-DOC-0224",
+      "parent_task_id": "DESIGN-DOC-0223",
       "source_path": "README_从这里开始.md",
       "line": 141,
       "level": 3,
@@ -57756,7 +57720,7 @@
     },
     {
       "task_id": "DESIGN-SEC-04393",
-      "parent_task_id": "DESIGN-DOC-0224",
+      "parent_task_id": "DESIGN-DOC-0223",
       "source_path": "README_从这里开始.md",
       "line": 154,
       "level": 3,
@@ -57767,7 +57731,7 @@
     },
     {
       "task_id": "DESIGN-SEC-04394",
-      "parent_task_id": "DESIGN-DOC-0224",
+      "parent_task_id": "DESIGN-DOC-0223",
       "source_path": "README_从这里开始.md",
       "line": 164,
       "level": 3,
@@ -57778,7 +57742,7 @@
     },
     {
       "task_id": "DESIGN-SEC-04395",
-      "parent_task_id": "DESIGN-DOC-0224",
+      "parent_task_id": "DESIGN-DOC-0223",
       "source_path": "README_从这里开始.md",
       "line": 168,
       "level": 3,
@@ -57789,7 +57753,7 @@
     },
     {
       "task_id": "DESIGN-SEC-04396",
-      "parent_task_id": "DESIGN-DOC-0224",
+      "parent_task_id": "DESIGN-DOC-0223",
       "source_path": "README_从这里开始.md",
       "line": 173,
       "level": 3,
@@ -57800,7 +57764,7 @@
     },
     {
       "task_id": "DESIGN-SEC-04397",
-      "parent_task_id": "DESIGN-DOC-0224",
+      "parent_task_id": "DESIGN-DOC-0223",
       "source_path": "README_从这里开始.md",
       "line": 180,
       "level": 2,
@@ -57811,7 +57775,7 @@
     },
     {
       "task_id": "DESIGN-SEC-04398",
-      "parent_task_id": "DESIGN-DOC-0224",
+      "parent_task_id": "DESIGN-DOC-0223",
       "source_path": "README_从这里开始.md",
       "line": 187,
       "level": 2,

@@ -1,9 +1,9 @@
 {
-  "generated_at": "2026-07-09T19:58:42+00:00",
-  "batch_count": 96,
+  "generated_at": "2026-07-12T16:36:24+00:00",
+  "batch_count": 95,
   "available_batch_count": 86,
-  "blocked_batch_count": 10,
-  "source_document_task_count": 224,
+  "blocked_batch_count": 9,
+  "source_document_task_count": 223,
   "source_section_task_count": 4398,
   "source_precision_task_count": 18,
   "next_available_batch_id": "EXEC-PRECISION-001",
@@ -1655,7 +1655,7 @@
         "TASK-012-vasp-002"
       ],
       "source_document_tasks": [
-        "DESIGN-DOC-0223"
+        "DESIGN-DOC-0222"
       ],
       "source_section_tasks": [],
       "source_paths": [
@@ -6307,7 +6307,7 @@
       "action": "route_design_constraints_to_owned_capability_tasks",
       "source_precision_tasks": [],
       "source_document_tasks": [
-        "DESIGN-DOC-0224"
+        "DESIGN-DOC-0223"
       ],
       "source_section_tasks": [
         "DESIGN-SEC-04373",
@@ -7094,39 +7094,6 @@
     {
       "batch_id": "EXEC-DESIGN-0078",
       "batch_kind": "promoted_design_backlog",
-      "status": "blocked_missing_source_doc",
-      "owner": "chem_compute_ops",
-      "priority": "P2",
-      "layer": "root",
-      "action": "implement_or_verify_design_contract_in_owner_package",
-      "source_precision_tasks": [],
-      "source_document_tasks": [
-        "DESIGN-DOC-0222"
-      ],
-      "source_section_tasks": [],
-      "source_paths": [
-        "ChemCompute_全程序落地超级执行清单.md"
-      ],
-      "target_files": [
-        "packages/chem_compute_ops/src/chem_compute_ops/"
-      ],
-      "validation_commands": [
-        "python tools/agent_task_queue.py build --write",
-        "python tools/verify_repo_contracts.py"
-      ],
-      "acceptance": "source documents are implemented, verified, or promoted into precision queue items with focused validation",
-      "stop_conditions": [
-        "public_contract_change_without_registry_update",
-        "scientific_default_change_without_method_profile",
-        "authorization_or_real_compute_without_compute_record",
-        "legacy_or_oss_reuse_without_decision_record"
-      ],
-      "claim_status": "blocked",
-      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0078 --write"
-    },
-    {
-      "batch_id": "EXEC-DESIGN-0079",
-      "batch_kind": "promoted_design_backlog",
       "status": "available",
       "owner": "chem_compute_cli",
       "priority": "P3",
@@ -7181,10 +7148,10 @@
         "legacy_or_oss_reuse_without_decision_record"
       ],
       "claim_status": "available",
-      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0079 --write"
+      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0078 --write"
     },
     {
-      "batch_id": "EXEC-DESIGN-0080",
+      "batch_id": "EXEC-DESIGN-0079",
       "batch_kind": "promoted_design_backlog",
       "status": "available",
       "owner": "chem_compute_gaussian",
@@ -7244,10 +7211,10 @@
         "legacy_or_oss_reuse_without_decision_record"
       ],
       "claim_status": "available",
-      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0080 --write"
+      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0079 --write"
     },
     {
-      "batch_id": "EXEC-DESIGN-0081",
+      "batch_id": "EXEC-DESIGN-0080",
       "batch_kind": "promoted_design_backlog",
       "status": "available",
       "owner": "chem_compute_lit/chem_compute_knowledge",
@@ -7304,10 +7271,10 @@
         "legacy_or_oss_reuse_without_decision_record"
       ],
       "claim_status": "available",
-      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0081 --write"
+      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0080 --write"
     },
     {
-      "batch_id": "EXEC-DESIGN-0082",
+      "batch_id": "EXEC-DESIGN-0081",
       "batch_kind": "promoted_design_backlog",
       "status": "available",
       "owner": "chem_compute_ml",
@@ -7366,10 +7333,10 @@
         "legacy_or_oss_reuse_without_decision_record"
       ],
       "claim_status": "available",
-      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0082 --write"
+      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0081 --write"
     },
     {
-      "batch_id": "EXEC-DESIGN-0083",
+      "batch_id": "EXEC-DESIGN-0082",
       "batch_kind": "promoted_design_backlog",
       "status": "available",
       "owner": "chem_compute_ops",
@@ -7424,10 +7391,10 @@
         "legacy_or_oss_reuse_without_decision_record"
       ],
       "claim_status": "available",
-      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0083 --write"
+      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0082 --write"
     },
     {
-      "batch_id": "EXEC-DESIGN-0084",
+      "batch_id": "EXEC-DESIGN-0083",
       "batch_kind": "promoted_design_backlog",
       "status": "available",
       "owner": "chem_compute_vasp",
@@ -7488,10 +7455,10 @@
         "legacy_or_oss_reuse_without_decision_record"
       ],
       "claim_status": "available",
-      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0084 --write"
+      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0083 --write"
     },
     {
-      "batch_id": "EXEC-DESIGN-0085",
+      "batch_id": "EXEC-DESIGN-0084",
       "batch_kind": "promoted_design_backlog",
       "status": "available",
       "owner": "cross_package",
@@ -7574,10 +7541,10 @@
         "legacy_or_oss_reuse_without_decision_record"
       ],
       "claim_status": "available",
-      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0085 --write"
+      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0084 --write"
     },
     {
-      "batch_id": "EXEC-DESIGN-0086",
+      "batch_id": "EXEC-DESIGN-0085",
       "batch_kind": "promoted_design_backlog",
       "status": "available",
       "owner": "cross_package",
@@ -7687,10 +7654,10 @@
         "legacy_or_oss_reuse_without_decision_record"
       ],
       "claim_status": "available",
-      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0086 --write"
+      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0085 --write"
     },
     {
-      "batch_id": "EXEC-DESIGN-0087",
+      "batch_id": "EXEC-DESIGN-0086",
       "batch_kind": "promoted_design_backlog",
       "status": "available",
       "owner": "cross_package",
@@ -7748,10 +7715,10 @@
         "legacy_or_oss_reuse_without_decision_record"
       ],
       "claim_status": "available",
-      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0087 --write"
+      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0086 --write"
     },
     {
-      "batch_id": "EXEC-DESIGN-0088",
+      "batch_id": "EXEC-DESIGN-0087",
       "batch_kind": "promoted_design_backlog",
       "status": "available",
       "owner": "cross_package",
@@ -7948,10 +7915,10 @@
         "legacy_or_oss_reuse_without_decision_record"
       ],
       "claim_status": "available",
-      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0088 --write"
+      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0087 --write"
     },
     {
-      "batch_id": "EXEC-DESIGN-0089",
+      "batch_id": "EXEC-DESIGN-0088",
       "batch_kind": "promoted_design_backlog",
       "status": "available",
       "owner": "cross_package",
@@ -8119,10 +8086,10 @@
         "legacy_or_oss_reuse_without_decision_record"
       ],
       "claim_status": "available",
-      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0089 --write"
+      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0088 --write"
     },
     {
-      "batch_id": "EXEC-DESIGN-0090",
+      "batch_id": "EXEC-DESIGN-0089",
       "batch_kind": "promoted_design_backlog",
       "status": "blocked_missing_source_doc",
       "owner": "cross_package",
@@ -8159,10 +8126,10 @@
         "legacy_or_oss_reuse_without_decision_record"
       ],
       "claim_status": "blocked",
-      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0090 --write"
+      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0089 --write"
     },
     {
-      "batch_id": "EXEC-DESIGN-0091",
+      "batch_id": "EXEC-DESIGN-0090",
       "batch_kind": "promoted_design_backlog",
       "status": "available",
       "owner": "cross_package",
@@ -8296,7 +8263,7 @@
         "legacy_or_oss_reuse_without_decision_record"
       ],
       "claim_status": "available",
-      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0091 --write"
+      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0090 --write"
     }
   ]
 }

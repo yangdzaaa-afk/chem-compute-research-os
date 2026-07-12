@@ -2,10 +2,10 @@
 
 This generated file groups the full design backlog into coarse executable batches. The manually ordered plan in `AGENT_EXECUTION_PLAN.md` is authoritative for execution order.
 
-- Generated: `2026-07-09T19:58:42+00:00`
-- Batches: `96`
+- Generated: `2026-07-12T16:36:24+00:00`
+- Batches: `95`
 - Available: `86`
-- Blocked: `10`
+- Blocked: `9`
 - Next available: `EXEC-PRECISION-001`
 
 | Batch | Kind | Status | Owner | Priority | Layer | Action | Docs | Sections | Targets |
@@ -92,17 +92,16 @@ This generated file groups the full design backlog into coarse executable batche
 | EXEC-DESIGN-0075 | promoted_design_backlog | blocked_missing_source_doc | cross_package | P2_raw | 07_附录 | route_design_constraints_to_owned_capability_tasks | 5 | 0 | docs/execution/<br>packages/ |
 | EXEC-DESIGN-0076 | promoted_design_backlog | available | cross_package | P2 | 07_附录 | route_design_constraints_to_owned_capability_tasks | 6 | 139 | docs/execution/<br>packages/ |
 | EXEC-DESIGN-0077 | promoted_design_backlog | available | cross_package | P2 | 07_附录 | route_design_constraints_to_owned_capability_tasks | 2 | 48 | docs/execution/<br>packages/ |
-| EXEC-DESIGN-0078 | promoted_design_backlog | blocked_missing_source_doc | chem_compute_ops | P2 | root | implement_or_verify_design_contract_in_owner_package | 1 | 0 | packages/chem_compute_ops/src/chem_compute_ops/ |
-| EXEC-DESIGN-0079 | promoted_design_backlog | available | chem_compute_cli | P3 | 07_附录 | implement_or_verify_user_facing_interface_surface | 1 | 25 | packages/chem_compute_cli/src/chem_compute_cli/ |
-| EXEC-DESIGN-0080 | promoted_design_backlog | available | chem_compute_gaussian | P3 | 07_附录 | materialize_or_verify_fixtures_and_example_payloads | 1 | 29 | packages/chem_compute_gaussian/src/chem_compute_gaussian/ |
-| EXEC-DESIGN-0081 | promoted_design_backlog | available | chem_compute_lit/chem_compute_knowledge | P3 | 07_附录 | materialize_or_verify_fixtures_and_example_payloads | 1 | 25 | packages/chem_compute_lit/src/chem_compute_lit/<br>packages/chem_compute_knowledge/src/chem_compute_knowledge/ |
-| EXEC-DESIGN-0082 | promoted_design_backlog | available | chem_compute_ml | P3 | 07_附录 | materialize_or_verify_fixtures_and_example_payloads | 1 | 28 | packages/chem_compute_ml/src/chem_compute_ml/ |
-| EXEC-DESIGN-0083 | promoted_design_backlog | available | chem_compute_ops | P3 | 07_附录 | implement_or_verify_failure_recovery_and_reentry | 1 | 24 | packages/chem_compute_ops/src/chem_compute_ops/ |
-| EXEC-DESIGN-0084 | promoted_design_backlog | available | chem_compute_vasp | P3 | 07_附录 | materialize_or_verify_fixtures_and_example_payloads | 1 | 30 | packages/chem_compute_vasp/src/chem_compute_vasp/ |
-| EXEC-DESIGN-0085 | promoted_design_backlog | available | cross_package | P3 | 07_附录 | implement_or_verify_authorization_and_gate_contracts | 2 | 49 | docs/execution/<br>packages/ |
-| EXEC-DESIGN-0086 | promoted_design_backlog | available | cross_package | P3 | 07_附录 | implement_or_verify_schema_models_and_projection_fields | 3 | 74 | docs/execution/<br>packages/ |
-| EXEC-DESIGN-0087 | promoted_design_backlog | available | cross_package | P3 | 07_附录 | implement_or_verify_state_machine_and_status_events | 1 | 26 | docs/execution/<br>packages/ |
-| EXEC-DESIGN-0088 | promoted_design_backlog | available | cross_package | P3 | 07_附录 | materialize_or_verify_fixtures_and_example_payloads | 6 | 155 | docs/execution/<br>packages/ |
-| EXEC-DESIGN-0089 | promoted_design_backlog | available | cross_package | P3 | 07_附录 | materialize_or_verify_fixtures_and_example_payloads | 5 | 128 | docs/execution/<br>packages/ |
-| EXEC-DESIGN-0090 | promoted_design_backlog | blocked_missing_source_doc | cross_package | P3_raw_large | 07_附录 | route_design_constraints_to_owned_capability_tasks | 4 | 0 | docs/execution/<br>packages/ |
-| EXEC-DESIGN-0091 | promoted_design_backlog | available | cross_package | P3 | 07_附录 | route_design_constraints_to_owned_capability_tasks | 4 | 96 | docs/execution/<br>packages/ |
+| EXEC-DESIGN-0078 | promoted_design_backlog | available | chem_compute_cli | P3 | 07_附录 | implement_or_verify_user_facing_interface_surface | 1 | 25 | packages/chem_compute_cli/src/chem_compute_cli/ |
+| EXEC-DESIGN-0079 | promoted_design_backlog | available | chem_compute_gaussian | P3 | 07_附录 | materialize_or_verify_fixtures_and_example_payloads | 1 | 29 | packages/chem_compute_gaussian/src/chem_compute_gaussian/ |
+| EXEC-DESIGN-0080 | promoted_design_backlog | available | chem_compute_lit/chem_compute_knowledge | P3 | 07_附录 | materialize_or_verify_fixtures_and_example_payloads | 1 | 25 | packages/chem_compute_lit/src/chem_compute_lit/<br>packages/chem_compute_knowledge/src/chem_compute_knowledge/ |
+| EXEC-DESIGN-0081 | promoted_design_backlog | available | chem_compute_ml | P3 | 07_附录 | materialize_or_verify_fixtures_and_example_payloads | 1 | 28 | packages/chem_compute_ml/src/chem_compute_ml/ |
+| EXEC-DESIGN-0082 | promoted_design_backlog | available | chem_compute_ops | P3 | 07_附录 | implement_or_verify_failure_recovery_and_reentry | 1 | 24 | packages/chem_compute_ops/src/chem_compute_ops/ |
+| EXEC-DESIGN-0083 | promoted_design_backlog | available | chem_compute_vasp | P3 | 07_附录 | materialize_or_verify_fixtures_and_example_payloads | 1 | 30 | packages/chem_compute_vasp/src/chem_compute_vasp/ |
+| EXEC-DESIGN-0084 | promoted_design_backlog | available | cross_package | P3 | 07_附录 | implement_or_verify_authorization_and_gate_contracts | 2 | 49 | docs/execution/<br>packages/ |
+| EXEC-DESIGN-0085 | promoted_design_backlog | available | cross_package | P3 | 07_附录 | implement_or_verify_schema_models_and_projection_fields | 3 | 74 | docs/execution/<br>packages/ |
+| EXEC-DESIGN-0086 | promoted_design_backlog | available | cross_package | P3 | 07_附录 | implement_or_verify_state_machine_and_status_events | 1 | 26 | docs/execution/<br>packages/ |
+| EXEC-DESIGN-0087 | promoted_design_backlog | available | cross_package | P3 | 07_附录 | materialize_or_verify_fixtures_and_example_payloads | 6 | 155 | docs/execution/<br>packages/ |
+| EXEC-DESIGN-0088 | promoted_design_backlog | available | cross_package | P3 | 07_附录 | materialize_or_verify_fixtures_and_example_payloads | 5 | 128 | docs/execution/<br>packages/ |
+| EXEC-DESIGN-0089 | promoted_design_backlog | blocked_missing_source_doc | cross_package | P3_raw_large | 07_附录 | route_design_constraints_to_owned_capability_tasks | 4 | 0 | docs/execution/<br>packages/ |
+| EXEC-DESIGN-0090 | promoted_design_backlog | available | cross_package | P3 | 07_附录 | route_design_constraints_to_owned_capability_tasks | 4 | 96 | docs/execution/<br>packages/ |

@@ -2,17 +2,17 @@
 
 This generated file decomposes the target design document tree into an agent-facing implementation backlog. It is generated from `DOC_INDEX.yaml`, the design-tree filesystem, and the precision implementation queue.
 
-- Generated: `2026-07-09T19:58:42+00:00`
+- Generated: `2026-07-12T16:36:24+00:00`
 - Design root: `D:\SYSTEM\Desktop\ChemCompute_终态设计文档树`
 - DOC_INDEX: `D:\SYSTEM\Desktop\ChemCompute_终态设计文档树\DOC_INDEX.yaml`
 - Precision implementation tasks: `18`
-- Document tasks: `224`
+- Document tasks: `223`
 - Section tasks: `4398`
-- Indexed documents: `224`
+- Indexed documents: `223`
 - Filesystem documents: `196`
 - Indexed present: `196`
 - Filesystem only: `0`
-- Indexed missing: `28`
+- Indexed missing: `27`
 
 ## Precision Implementation Queue
 
@@ -262,9 +262,8 @@ This generated file decomposes the target design document tree into an agent-fac
 | DESIGN-DOC-0219 | indexed_present | 08_实施规格 | 08_实施规格/IMPLEMENTATION_QUEUE.yaml | cross_package | route_design_constraints_to_owned_capability_tasks | P0 | TASK-001-core-001<br>TASK-002-core-002<br>TASK-003-core-003<br>TASK-004-campaign-001<br>TASK-005-lit-001<br>TASK-006-... | 0 | uv run pytest packages/chem_compute_campaign/tests/test_mission_service.py -q; uv run pytest packages/chem_compute_core/tests/test_artifact_provenance_receipt.py -q; uv run pyte... |
 | DESIGN-DOC-0220 | indexed_present | 08_实施规格 | 08_实施规格/README_实施规格层说明.md | cross_package | route_design_constraints_to_owned_capability_tasks | P1 |  | 12 | focused touched tests plus python tools/verify_repo_contracts.py |
 | DESIGN-DOC-0221 | indexed_present | 08_实施规格 | 08_实施规格/VERSION_DRIFT_MAINTENANCE.md | cross_package | route_design_constraints_to_owned_capability_tasks | P0 |  | 10 | focused touched tests plus python tools/verify_repo_contracts.py |
-| DESIGN-DOC-0222 | indexed_missing | root | ChemCompute_全程序落地超级执行清单.md | chem_compute_ops | implement_or_verify_design_contract_in_owner_package | P2 |  | 0 | focused touched tests plus python tools/verify_repo_contracts.py |
-| DESIGN-DOC-0223 | indexed_present | root | DOC_INDEX.yaml | cross_package | route_design_constraints_to_owned_capability_tasks | P0 | TASK-001-core-001<br>TASK-002-core-002<br>TASK-003-core-003<br>TASK-004-campaign-001<br>TASK-005-lit-001<br>TASK-006-... | 0 | uv run pytest packages/chem_compute_campaign/tests/test_mission_service.py -q; uv run pytest packages/chem_compute_core/tests/test_artifact_provenance_receipt.py -q; uv run pyte... |
-| DESIGN-DOC-0224 | indexed_present | root | README_从这里开始.md | cross_package | route_design_constraints_to_owned_capability_tasks | P1 |  | 26 | focused touched tests plus python tools/verify_repo_contracts.py |
+| DESIGN-DOC-0222 | indexed_present | root | DOC_INDEX.yaml | cross_package | route_design_constraints_to_owned_capability_tasks | P0 | TASK-001-core-001<br>TASK-002-core-002<br>TASK-003-core-003<br>TASK-004-campaign-001<br>TASK-005-lit-001<br>TASK-006-... | 0 | uv run pytest packages/chem_compute_campaign/tests/test_mission_service.py -q; uv run pytest packages/chem_compute_core/tests/test_artifact_provenance_receipt.py -q; uv run pyte... |
+| DESIGN-DOC-0223 | indexed_present | root | README_从这里开始.md | cross_package | route_design_constraints_to_owned_capability_tasks | P1 |  | 26 | focused touched tests plus python tools/verify_repo_contracts.py |
 
 ## Section Implementation Backlog
 
@@ -4642,29 +4641,29 @@ This generated file decomposes the target design document tree into an agent-fac
 | DESIGN-SEC-04370 | DESIGN-DOC-0221 | 08_实施规格/VERSION_DRIFT_MAINTENANCE.md | 103 | 3 | cross_package | route_design_constraints_to_owned_capability_tasks | 6. 禁止的维护写法 |
 | DESIGN-SEC-04371 | DESIGN-DOC-0221 | 08_实施规格/VERSION_DRIFT_MAINTENANCE.md | 114 | 2 | cross_package | route_design_constraints_to_owned_capability_tasks | 执行清单 |
 | DESIGN-SEC-04372 | DESIGN-DOC-0221 | 08_实施规格/VERSION_DRIFT_MAINTENANCE.md | 126 | 2 | cross_package | route_design_constraints_to_owned_capability_tasks | 验收记录 |
-| DESIGN-SEC-04373 | DESIGN-DOC-0224 | README_从这里开始.md | 3 | 2 | cross_package | route_design_constraints_to_owned_capability_tasks | 设计 |
-| DESIGN-SEC-04374 | DESIGN-DOC-0224 | README_从这里开始.md | 5 | 3 | cross_package | route_design_constraints_to_owned_capability_tasks | 1. 是什么 |
-| DESIGN-SEC-04375 | DESIGN-DOC-0224 | README_从这里开始.md | 9 | 3 | cross_package | route_design_constraints_to_owned_capability_tasks | 2. 为什么存在 |
-| DESIGN-SEC-04376 | DESIGN-DOC-0224 | README_从这里开始.md | 14 | 3 | cross_package | route_design_constraints_to_owned_capability_tasks | 3. 负责什么 |
-| DESIGN-SEC-04377 | DESIGN-DOC-0224 | README_从这里开始.md | 20 | 3 | cross_package | route_design_constraints_to_owned_capability_tasks | 4. 不负责什么 |
-| DESIGN-SEC-04378 | DESIGN-DOC-0224 | README_从这里开始.md | 26 | 3 | cross_package | route_design_constraints_to_owned_capability_tasks | 5. 输入 |
-| DESIGN-SEC-04379 | DESIGN-DOC-0224 | README_从这里开始.md | 32 | 3 | cross_package | route_design_constraints_to_owned_capability_tasks | 6. 输出 |
-| DESIGN-SEC-04380 | DESIGN-DOC-0224 | README_从这里开始.md | 37 | 3 | cross_package | route_design_constraints_to_owned_capability_tasks | 7. authoritative state / refs |
-| DESIGN-SEC-04381 | DESIGN-DOC-0224 | README_从这里开始.md | 45 | 3 | cross_package | implement_or_verify_state_machine_and_status_events | 8. 正式状态族 |
-| DESIGN-SEC-04382 | DESIGN-DOC-0224 | README_从这里开始.md | 50 | 3 | cross_package | route_design_constraints_to_owned_capability_tasks | 9. 建议阅读顺序 |
-| DESIGN-SEC-04383 | DESIGN-DOC-0224 | README_从这里开始.md | 72 | 3 | cross_package | route_design_constraints_to_owned_capability_tasks | 9C. 2026-07-06 规划封口优先规则 |
-| DESIGN-SEC-04384 | DESIGN-DOC-0224 | README_从这里开始.md | 78 | 3 | cross_package | route_design_constraints_to_owned_capability_tasks | 9B. 增强后的实施入口 |
-| DESIGN-SEC-04385 | DESIGN-DOC-0224 | README_从这里开始.md | 92 | 3 | cross_package | route_design_constraints_to_owned_capability_tasks | 10. 注意事项 |
-| DESIGN-SEC-04386 | DESIGN-DOC-0224 | README_从这里开始.md | 101 | 3 | cross_package | implement_or_verify_failure_recovery_and_reentry | 11. 常见失败面 |
-| DESIGN-SEC-04387 | DESIGN-DOC-0224 | README_从这里开始.md | 109 | 3 | cross_package | implement_or_verify_failure_recovery_and_reentry | 12. 恢复面 |
-| DESIGN-SEC-04388 | DESIGN-DOC-0224 | README_从这里开始.md | 117 | 3 | cross_package | implement_or_verify_authorization_and_gate_contracts | 13. 审批点 |
-| DESIGN-SEC-04389 | DESIGN-DOC-0224 | README_从这里开始.md | 122 | 3 | cross_package | route_design_constraints_to_owned_capability_tasks | 14. 自动推进边界 |
-| DESIGN-SEC-04390 | DESIGN-DOC-0224 | README_从这里开始.md | 131 | 3 | cross_package | route_design_constraints_to_owned_capability_tasks | 15. 人工接管点 |
-| DESIGN-SEC-04391 | DESIGN-DOC-0224 | README_从这里开始.md | 135 | 3 | cross_package | route_design_constraints_to_owned_capability_tasks | 16. 与其他层如何协作 |
-| DESIGN-SEC-04392 | DESIGN-DOC-0224 | README_从这里开始.md | 141 | 3 | cross_package | route_design_constraints_to_owned_capability_tasks | 17. 哪些只是局部结果 |
-| DESIGN-SEC-04393 | DESIGN-DOC-0224 | README_从这里开始.md | 154 | 3 | cross_package | route_design_constraints_to_owned_capability_tasks | 18. 哪些绝不能升级为最终成功 |
-| DESIGN-SEC-04394 | DESIGN-DOC-0224 | README_从这里开始.md | 164 | 3 | cross_package | record_or_verify_official_oss_reuse_decisions | 19. 哪些地方适合直接依赖 OSS |
-| DESIGN-SEC-04395 | DESIGN-DOC-0224 | README_从这里开始.md | 168 | 3 | cross_package | map_legacy_behavior_to_current_owner_without_import_bridge | 20. 哪些地方适合参考旧项目搬运/改写 |
-| DESIGN-SEC-04396 | DESIGN-DOC-0224 | README_从这里开始.md | 173 | 3 | cross_package | route_design_constraints_to_owned_capability_tasks | 21. 哪些地方必须重新设计 |
-| DESIGN-SEC-04397 | DESIGN-DOC-0224 | README_从这里开始.md | 180 | 2 | cross_package | route_design_constraints_to_owned_capability_tasks | 执行清单 |
-| DESIGN-SEC-04398 | DESIGN-DOC-0224 | README_从这里开始.md | 187 | 2 | cross_package | route_design_constraints_to_owned_capability_tasks | 验收记录 |
+| DESIGN-SEC-04373 | DESIGN-DOC-0223 | README_从这里开始.md | 3 | 2 | cross_package | route_design_constraints_to_owned_capability_tasks | 设计 |
+| DESIGN-SEC-04374 | DESIGN-DOC-0223 | README_从这里开始.md | 5 | 3 | cross_package | route_design_constraints_to_owned_capability_tasks | 1. 是什么 |
+| DESIGN-SEC-04375 | DESIGN-DOC-0223 | README_从这里开始.md | 9 | 3 | cross_package | route_design_constraints_to_owned_capability_tasks | 2. 为什么存在 |
+| DESIGN-SEC-04376 | DESIGN-DOC-0223 | README_从这里开始.md | 14 | 3 | cross_package | route_design_constraints_to_owned_capability_tasks | 3. 负责什么 |
+| DESIGN-SEC-04377 | DESIGN-DOC-0223 | README_从这里开始.md | 20 | 3 | cross_package | route_design_constraints_to_owned_capability_tasks | 4. 不负责什么 |
+| DESIGN-SEC-04378 | DESIGN-DOC-0223 | README_从这里开始.md | 26 | 3 | cross_package | route_design_constraints_to_owned_capability_tasks | 5. 输入 |
+| DESIGN-SEC-04379 | DESIGN-DOC-0223 | README_从这里开始.md | 32 | 3 | cross_package | route_design_constraints_to_owned_capability_tasks | 6. 输出 |
+| DESIGN-SEC-04380 | DESIGN-DOC-0223 | README_从这里开始.md | 37 | 3 | cross_package | route_design_constraints_to_owned_capability_tasks | 7. authoritative state / refs |
+| DESIGN-SEC-04381 | DESIGN-DOC-0223 | README_从这里开始.md | 45 | 3 | cross_package | implement_or_verify_state_machine_and_status_events | 8. 正式状态族 |
+| DESIGN-SEC-04382 | DESIGN-DOC-0223 | README_从这里开始.md | 50 | 3 | cross_package | route_design_constraints_to_owned_capability_tasks | 9. 建议阅读顺序 |
+| DESIGN-SEC-04383 | DESIGN-DOC-0223 | README_从这里开始.md | 72 | 3 | cross_package | route_design_constraints_to_owned_capability_tasks | 9C. 2026-07-06 规划封口优先规则 |
+| DESIGN-SEC-04384 | DESIGN-DOC-0223 | README_从这里开始.md | 78 | 3 | cross_package | route_design_constraints_to_owned_capability_tasks | 9B. 增强后的实施入口 |
+| DESIGN-SEC-04385 | DESIGN-DOC-0223 | README_从这里开始.md | 92 | 3 | cross_package | route_design_constraints_to_owned_capability_tasks | 10. 注意事项 |
+| DESIGN-SEC-04386 | DESIGN-DOC-0223 | README_从这里开始.md | 101 | 3 | cross_package | implement_or_verify_failure_recovery_and_reentry | 11. 常见失败面 |
+| DESIGN-SEC-04387 | DESIGN-DOC-0223 | README_从这里开始.md | 109 | 3 | cross_package | implement_or_verify_failure_recovery_and_reentry | 12. 恢复面 |
+| DESIGN-SEC-04388 | DESIGN-DOC-0223 | README_从这里开始.md | 117 | 3 | cross_package | implement_or_verify_authorization_and_gate_contracts | 13. 审批点 |
+| DESIGN-SEC-04389 | DESIGN-DOC-0223 | README_从这里开始.md | 122 | 3 | cross_package | route_design_constraints_to_owned_capability_tasks | 14. 自动推进边界 |
+| DESIGN-SEC-04390 | DESIGN-DOC-0223 | README_从这里开始.md | 131 | 3 | cross_package | route_design_constraints_to_owned_capability_tasks | 15. 人工接管点 |
+| DESIGN-SEC-04391 | DESIGN-DOC-0223 | README_从这里开始.md | 135 | 3 | cross_package | route_design_constraints_to_owned_capability_tasks | 16. 与其他层如何协作 |
+| DESIGN-SEC-04392 | DESIGN-DOC-0223 | README_从这里开始.md | 141 | 3 | cross_package | route_design_constraints_to_owned_capability_tasks | 17. 哪些只是局部结果 |
+| DESIGN-SEC-04393 | DESIGN-DOC-0223 | README_从这里开始.md | 154 | 3 | cross_package | route_design_constraints_to_owned_capability_tasks | 18. 哪些绝不能升级为最终成功 |
+| DESIGN-SEC-04394 | DESIGN-DOC-0223 | README_从这里开始.md | 164 | 3 | cross_package | record_or_verify_official_oss_reuse_decisions | 19. 哪些地方适合直接依赖 OSS |
+| DESIGN-SEC-04395 | DESIGN-DOC-0223 | README_从这里开始.md | 168 | 3 | cross_package | map_legacy_behavior_to_current_owner_without_import_bridge | 20. 哪些地方适合参考旧项目搬运/改写 |
+| DESIGN-SEC-04396 | DESIGN-DOC-0223 | README_从这里开始.md | 173 | 3 | cross_package | route_design_constraints_to_owned_capability_tasks | 21. 哪些地方必须重新设计 |
+| DESIGN-SEC-04397 | DESIGN-DOC-0223 | README_从这里开始.md | 180 | 2 | cross_package | route_design_constraints_to_owned_capability_tasks | 执行清单 |
+| DESIGN-SEC-04398 | DESIGN-DOC-0223 | README_从这里开始.md | 187 | 2 | cross_package | route_design_constraints_to_owned_capability_tasks | 验收记录 |

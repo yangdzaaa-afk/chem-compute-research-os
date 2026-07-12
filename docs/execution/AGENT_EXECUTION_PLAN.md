@@ -2,16 +2,16 @@
 
 This is the manually ordered execution plan for agents. Use it to claim batches, read source design sections by exact path and line, work in parallel only where dependencies allow, and mark completion after validation.
 
-- Generated: `2026-07-09T19:58:43+00:00`
+- Generated: `2026-07-12T16:36:24+00:00`
 - Precision tasks: `18`
-- Design document tasks: `224`
+- Design document tasks: `223`
 - Design section tasks: `4398`
 - Batches: `17`
 - Available now: ``
 - Reference batches: `PLAN-B000`
 - Claimed batches: `none`
 - Completed batches: `PLAN-B001, PLAN-B002, PLAN-B003, PLAN-B004, PLAN-B005, PLAN-B006, PLAN-B007, PLAN-B014, PLAN-B008, PLAN-B009, PLAN-B010, PLAN-B011, PLAN-B012, PLAN-B013, PLAN-B015, PLAN-B016`
-- Assigned design documents: `224 / 224`
+- Assigned design documents: `223 / 223`
 - Assigned design sections: `4398 / 4398`
 - Missing documents: `0`
 - Missing sections: `0`
@@ -22,7 +22,7 @@ This is the manually ordered execution plan for agents. Use it to claim batches,
 
 | Batch | Phase | Status | Depends On | Owner | Goal | Source Docs | Source Sections | Targets | Validation |
 |---|---|---|---|---|---|---:|---:|---|---|
-| PLAN-B000 | P0_preflight | reference_ready |  | cross_package | Keep global constraints, pitfalls, and generated task tables visible before implementation. | 13 | 251 | docs/execution/<br>tools/agent_task_queue.py | python tools/agent_task_queue.py build --write<br>python tools/verify_repo_contracts.py |
+| PLAN-B000 | P0_preflight | reference_ready |  | cross_package | Keep global constraints, pitfalls, and generated task tables visible before implementation. | 12 | 251 | docs/execution/<br>tools/agent_task_queue.py | python tools/agent_task_queue.py build --write<br>python tools/verify_repo_contracts.py |
 | PLAN-B001 | P1_core_foundation | completed |  | chem_compute_core | Implement authoritative state DTOs and approval/authorization ticket models first. | 14 | 262 | packages/chem_compute_core/src/chem_compute_core/models_state.py<br>packages/chem_compute_campaign/src/chem_compute_campaign/models.py<br>packages/chem_compute_campaign/src/chem... | uv run pytest packages/chem_compute_core/tests/test_authoritative_state_models.py -q<br>uv run pytest packages/chem_compute_core/tests/test_authorization_ticket.py -q<br>uv run pytest packages/chem_compute_core/tests/... |
 | PLAN-B002 | P2_core_services | completed | PLAN-B001 | chem_compute_core,chem_compute_campaign,chem_compute_lit,chem_compute_ops | Close the first cross-package local evidence path after state and authorization exist. | 8 | 140 | packages/chem_compute_core/src/chem_compute_core/artifact_provenance.py<br>packages/chem_compute_core/src/chem_compute_core/provenance_events.py<br>packages/chem_compute_campaig... | uv run pytest packages/chem_compute_core/tests/test_artifact_provenance_receipt.py -q<br>uv run pytest packages/chem_compute_campaign/tests/test_mission_service.py -q<br>uv run pytest packages/chem_compute_lit/tests/t... |
 | PLAN-B003 | P3_knowledge_seed | completed | PLAN-B002 | chem_compute_knowledge | Bind local evidence and draft claims without releasing scientific claims. | 3 | 60 | packages/chem_compute_knowledge/src/chem_compute_knowledge/evidence_service.py<br>packages/chem_compute_knowledge/src/chem_compute_knowledge/claim_service.py<br>packages/chem_co... | uv run pytest packages/chem_compute_knowledge/tests/test_evidence_and_claim_basics.py -q<br>uv run pytest packages/chem_compute_core/tests/test_artifact_provenance_receipt.py -q |
@@ -154,9 +154,8 @@ Source reading anchors:
   - line 40: 3B. 开发前顶层硬门禁 (DESIGN-SEC-04357)
   - line 50: 4. 负责什么 (DESIGN-SEC-04358)
   - plus 4 additional section task(s) in JSON
-- `ChemCompute_全程序落地超级执行清单.md` (DESIGN-DOC-0222, indexed_missing): ChemCompute 全程序落地超级执行清单
-- `DOC_INDEX.yaml` (DESIGN-DOC-0223, indexed_present): DOC_INDEX
-- `README_从这里开始.md` (DESIGN-DOC-0224, indexed_present): 从这里开始
+- `DOC_INDEX.yaml` (DESIGN-DOC-0222, indexed_present): DOC_INDEX
+- `README_从这里开始.md` (DESIGN-DOC-0223, indexed_present): 从这里开始
   - line 3: 设计 (DESIGN-SEC-04373)
   - line 5: 1. 是什么 (DESIGN-SEC-04374)
   - line 9: 2. 为什么存在 (DESIGN-SEC-04375)
