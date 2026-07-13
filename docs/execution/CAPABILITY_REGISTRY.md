@@ -641,6 +641,38 @@ Promotion is stricter than task completion.
   - remove `md_system_preflight`, Gaussian manual molecule source contract validation, focused tests, and registry rows
 - last_verified: `2026-07-08`
 
+### capability.production.side_effect_entrypoint_audit
+
+- title: Production side-effect entrypoint audit
+- owner_package: `chem_compute_core`
+- capability_type: production_promotion_audit
+- status: `integration_validated`
+- promotion_level: `candidate`
+- validation_level: `unit`
+- closure_level: `production_gap_inventory_refreshed`
+- provides: structured inventory of known CLI, runner, queue, storage, compute, remote, authorization, developer-tooling, and MCP side-effect entrypoints with source refs, side-effect level, mutation/resource flags, current gate status, current gate strength, missing production blocker, next `PROM-T####` boundary, and exact next code/test files.
+- requires: `docs/execution/AGENT_PRODUCTION_PROMOTION_QUEUE.md`, `docs/execution/PRODUCTION_GAP_LEDGER.md`, `docs/14_REAL_COMPUTE_AUTHORIZATION.md`, and the existing `chem_compute_core._side_effect_entrypoint_audit` inventory.
+- consumes: existing side-effect audit entries from the closed `SYS-T0009` stage plus current `PROM-T0001` production-promotion queue requirements.
+- downstream_consumers: `PROM-T0002` authorization ticket enforcement, `PROM-T0003` receipt emission, runner transport promotion tasks, storage adapter promotion tasks, and engine qualification tasks.
+- contracts: private `SideEffectEntryPoint`, `SideEffectProductionGap`, `side_effect_entrypoint_audit`, and `audit_side_effect_entrypoint_coverage`.
+- fixtures: focused audit selector `packages/chem_compute_core/tests/test_side_effect_entrypoint_audit.py`.
+- evidence_refs: `PROM-T0001`, `TEST-0668`, `INIT-0288`.
+- mock_dependencies:
+  - none
+- dry_run_dependencies:
+  - audit-only static inventory; no side effects are executed.
+- real_dependencies:
+  - authorization-ticket enforcement, approval/refusal receipts, durable stores, queue consumers, runner transport, and engine real-compute qualification remain split into later `PROM-T####` tasks.
+- known_limitations:
+  - the audit is a production-promotion map, not an enforcement layer.
+  - it does not authorize or execute real compute, remote mutation, queue consumption, database/object-store/vector-store writes, model download/training, claim release, or capability promotion.
+- promotion_policy:
+  - usable as inventory evidence for `PROM-T0002` and later gated implementation tasks.
+  - blocked from dependable upstream promotion until unauthorized mutable paths are proven blocked and receipt contracts exist.
+- rollback_policy:
+  - revert `_side_effect_entrypoint_audit.py` production-gap fields, the focused audit assertions, and `PROM-T0001` queue/ledger updates.
+- last_verified: `2026-07-13`
+
 ### capability.mcp.side_effect_authorization
 
 - title: MCP VASP/Gaussian side-effect authorization gates

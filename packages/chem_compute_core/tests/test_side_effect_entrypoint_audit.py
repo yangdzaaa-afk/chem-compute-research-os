@@ -13,12 +13,17 @@ def test_side_effect_entrypoint_audit_covers_required_surfaces_and_gate_status()
 
     assert coverage["missing_required_surfaces"] == []
     assert coverage["ungated_high_risk_entrypoints"] == []
-    assert coverage["entrypoint_count"] >= 20
+    assert coverage["entrypoint_count"] >= 25
+    assert coverage["missing_production_gap_classification"] == []
 
     covered_surfaces = {entry.surface for entry in entries}
     assert set(REQUIRED_SIDE_EFFECT_SURFACES) <= covered_surfaces
     assert all(entry.source_refs for entry in entries)
     assert all(entry.current_gate_status for entry in entries)
+    assert all(entry.current_gate_strength for entry in entries)
+    assert all(entry.missing_production_blocker for entry in entries)
+    assert all(entry.next_code_files for entry in entries)
+    assert all(entry.next_test_files for entry in entries)
 
 
 def test_side_effect_entrypoint_audit_keeps_followup_boundaries_explicit() -> None:
@@ -30,7 +35,23 @@ def test_side_effect_entrypoint_audit_keeps_followup_boundaries_explicit() -> No
     assert entries["vasp.input_materialization.preview"].current_gate_status == (
         "blocked_by_design"
     )
+    assert entries["cli.run_local_fake_lifecycle"].current_gate_strength == (
+        "local_fake_authorization_required"
+    )
+    assert entries["cli.run_local_fake_lifecycle"].followup_task == "PROM-T0002"
     assert entries["mcp.remote_scheduler.mutation"].requires_authorization is True
-    assert entries["mcp.remote_scheduler.mutation"].followup_task == "SYS-T0011"
+    assert entries["mcp.remote_scheduler.mutation"].followup_task == "PROM-T0002"
+    assert entries["mcp.remote_scheduler.mutation"].next_code_files == (
+        "tools/mcp/chem_mcp_server.py",
+        "tools/mcp/chem_mcp_shared.py",
+        "tools/mcp/servers/remote_cluster.py",
+    )
     assert entries["mcp.authorization.record_execution"].mutates_state is True
     assert entries["gaussian.toolkit.write_input"].side_effect_level == "P1"
+
+    historical_followups = [
+        entry.followup_task
+        for entry in entries.values()
+        if entry.followup_task.startswith("SYS-T")
+    ]
+    assert historical_followups == []

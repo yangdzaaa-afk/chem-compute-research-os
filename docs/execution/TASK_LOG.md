@@ -1,5 +1,16 @@
 # Task Log
 
+## PROM-T0001 production side-effect entrypoint inventory
+
+- Status: completed after refreshing the structured production side-effect entrypoint audit and releasing `PROM-T0002` as the next gated task.
+- Operator: codex.
+- Readiness note: this task is audit-only with hard gate `none`; it is allowed to update inventory code, tests, queue state, and ledgers. The next task, `PROM-T0002`, changes authorization/security behavior and is split as a separate hard-gated task.
+- Summary: `_side_effect_entrypoint_audit.py` now carries production-promotion fields for every known CLI, runner, queue, storage, compute, remote, authorization, developer-tooling, and MCP side-effect family. Each record includes source refs, side-effect level, current gate status, current gate strength, missing production blocker, next `PROM-T####` boundary, and exact next code/test files. The audit also adds the `chem-compute run submit/observe/logs/collect/cancel` local fake-runner lifecycle path that was absent from the old `SYS-T0009` inventory.
+- Source anchors: `docs/execution/PRODUCTION_GAP_LEDGER.md:GAP-002`; `docs/14_REAL_COMPUTE_AUTHORIZATION.md`; `docs/03_CODEX_EXECUTION_PROTOCOL.md`; `03_执行与数据/03_审批_门禁_权限_人工接管.md`; `03_执行与数据/06_授权票据_审批记录_副作用字段规范.md`; `07_附录/08_授权与副作用票据模板.md`.
+- Scope boundary: no real compute, remote mutation, queue consumer, database/object-store/vector-store write, model download/training, authorization behavior change, public receipt contract change, claim release, final success, or capability promotion.
+- Validation: `TEST-0689` records the focused audit selector, Ruff, py_compile, structured queue check, text checks, repository contracts, and diff check.
+- Process delta: slow point: old `SYS-T####` audit metadata remained useful but stale for the new `PROM-T####` queue; repeated work: side-effect tasks need the same source/gate/blocker/files/tests matrix; reusable automation: future queue generation could seed audit follow-up task refs from `AGENT_PRODUCTION_PROMOTION_QUEUE.json`; proposed rule/script change: defer until after `PROM-T0002`, because enforcement may reshape the matrix; apply now: no.
+
 ## TASK-0113 MCP side-effect authorization hardening batch
 
 - Status: completed after focused VASP/Gaussian MCP validation and installed-router smoke

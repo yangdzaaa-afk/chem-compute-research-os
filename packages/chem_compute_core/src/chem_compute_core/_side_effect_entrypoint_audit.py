@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 REQUIRED_SIDE_EFFECT_SURFACES: tuple[str, ...] = (
     "authorization",
@@ -29,9 +29,22 @@ class SideEffectEntryPoint:
     current_gate_status: str
     followup_task: str
     notes: str
+    current_gate_strength: str = ""
+    missing_production_blocker: str = ""
+    next_code_files: tuple[str, ...] = ()
+    next_test_files: tuple[str, ...] = ()
 
 
-def side_effect_entrypoint_audit() -> tuple[SideEffectEntryPoint, ...]:
+@dataclass(frozen=True)
+class SideEffectProductionGap:
+    current_gate_strength: str
+    missing_production_blocker: str
+    followup_task: str
+    next_code_files: tuple[str, ...]
+    next_test_files: tuple[str, ...]
+
+
+def _side_effect_entrypoint_inventory() -> tuple[SideEffectEntryPoint, ...]:
     return (
         SideEffectEntryPoint(
             entrypoint_id="cli.dev_verify.local_process",
@@ -81,6 +94,29 @@ def side_effect_entrypoint_audit() -> tuple[SideEffectEntryPoint, ...]:
             current_gate_status="read_only_projection",
             followup_task="SYS-T0011",
             notes="Reads JSON input and emits projections or validation results without storing authoritative state.",
+        ),
+        SideEffectEntryPoint(
+            entrypoint_id="cli.run_local_fake_lifecycle",
+            surface="cli",
+            owner="chem_compute_cli,chem_compute_ops",
+            source_refs=(
+                "packages/chem_compute_cli/src/chem_compute_cli/main.py:224",
+                "packages/chem_compute_cli/src/chem_compute_cli/main.py:291",
+                "packages/chem_compute_cli/src/chem_compute_cli/main.py:329",
+                "packages/chem_compute_cli/src/chem_compute_cli/main.py:371",
+                "packages/chem_compute_cli/src/chem_compute_cli/main.py:426",
+            ),
+            trigger="chem-compute run submit, observe, logs, collect, and cancel",
+            side_effect_level="P2",
+            mutates_state=True,
+            consumes_real_resources=False,
+            requires_authorization=True,
+            current_gate_status="local_fake_runner_authorization_required",
+            followup_task="SYS-T0011",
+            notes=(
+                "CLI run commands require a local fake-runner authorization and block "
+                "non-local.fake profiles; cancellation is memory-only in this slice."
+            ),
         ),
         SideEffectEntryPoint(
             entrypoint_id="core.runner_protocols.submit_collect_ports",
@@ -478,6 +514,324 @@ def side_effect_entrypoint_audit() -> tuple[SideEffectEntryPoint, ...]:
     )
 
 
+def _gap(
+    *,
+    current_gate_strength: str,
+    missing_production_blocker: str,
+    followup_task: str,
+    next_code_files: tuple[str, ...],
+    next_test_files: tuple[str, ...],
+) -> SideEffectProductionGap:
+    return SideEffectProductionGap(
+        current_gate_strength=current_gate_strength,
+        missing_production_blocker=missing_production_blocker,
+        followup_task=followup_task,
+        next_code_files=next_code_files,
+        next_test_files=next_test_files,
+    )
+
+
+CORE_AUTH_FILES = ("packages/chem_compute_core/src/chem_compute_core/authorization.py",)
+CORE_AUTH_TESTS = (
+    "packages/chem_compute_core/tests/test_authorization_ticket.py",
+    "packages/chem_compute_core/tests/test_side_effect_entrypoint_audit.py",
+)
+CLI_RUN_FILES = ("packages/chem_compute_cli/src/chem_compute_cli/main.py",)
+CLI_RUN_TESTS = ("packages/chem_compute_cli/tests/test_run_cli.py",)
+RUNNER_FILES = (
+    "packages/chem_compute_core/src/chem_compute_core/contracts.py",
+    "packages/chem_compute_core/src/chem_compute_core/noop_runner.py",
+    "packages/chem_compute_ops/src/chem_compute_ops/local_fake_runner.py",
+    "packages/chem_compute_ops/src/chem_compute_ops/ssh_slurm_runner.py",
+)
+RUNNER_TESTS = (
+    "packages/chem_compute_core/tests/test_runner_port_contracts.py",
+    "packages/chem_compute_core/tests/test_noop_runner.py",
+    "packages/chem_compute_ops/tests/test_local_fake_runner.py",
+    "packages/chem_compute_ops/tests/test_ssh_slurm_runner.py",
+)
+STORAGE_FILES = (
+    "packages/chem_compute_core/src/chem_compute_core/object_store.py",
+    "packages/chem_compute_core/src/chem_compute_core/metadata_store.py",
+    "packages/chem_compute_knowledge/src/chem_compute_knowledge/vector_index.py",
+)
+STORAGE_TESTS = (
+    "packages/chem_compute_core/tests/test_object_store.py",
+    "packages/chem_compute_core/tests/test_metadata_store_profile.py",
+    "packages/chem_compute_knowledge/tests/test_vector_index.py",
+)
+MCP_REMOTE_FILES = (
+    "tools/mcp/chem_mcp_server.py",
+    "tools/mcp/chem_mcp_shared.py",
+    "tools/mcp/servers/remote_cluster.py",
+)
+MCP_REMOTE_TESTS = (
+    "packages/chem_compute_core/tests/test_project_mcp_remote.py",
+    "packages/chem_compute_core/tests/test_project_mcp_router.py",
+)
+
+
+SIDE_EFFECT_PRODUCTION_GAPS: dict[str, SideEffectProductionGap] = {
+    "cli.dev_verify.local_process": _gap(
+        current_gate_strength="developer_local_only",
+        missing_production_blocker="No production blocker is missing; keep dev verify outside product side-effect authority.",
+        followup_task="none",
+        next_code_files=("packages/chem_compute_cli/src/chem_compute_cli/main.py",),
+        next_test_files=(
+            "packages/chem_compute_cli/tests/test_import.py",
+            "packages/chem_compute_core/tests/test_side_effect_entrypoint_audit.py",
+        ),
+    ),
+    "cli.campaign_dry_run.noop_runner": _gap(
+        current_gate_strength="dry_run_local_authorization",
+        missing_production_blocker="PROM-T0002 must keep dry-run runner admission separate from real runner authority.",
+        followup_task="PROM-T0002",
+        next_code_files=(
+            "packages/chem_compute_campaign/src/chem_compute_campaign/cli_dry_run.py",
+            "packages/chem_compute_cli/src/chem_compute_cli/main.py",
+        ),
+        next_test_files=(
+            "packages/chem_compute_cli/tests/test_campaign_dry_run_cli.py",
+            "packages/chem_compute_campaign/tests/test_vasp_preview_bridge.py",
+        ),
+    ),
+    "cli.readonly_projection_and_validation": _gap(
+        current_gate_strength="read_only_no_mutation",
+        missing_production_blocker="No production blocker is missing; projection commands must stay P0 until explicit write workflows exist.",
+        followup_task="none",
+        next_code_files=("packages/chem_compute_cli/src/chem_compute_cli/main.py",),
+        next_test_files=(
+            "packages/chem_compute_cli/tests/test_ops_projection_cli.py",
+            "packages/chem_compute_cli/tests/test_campaign_plan_cli.py",
+        ),
+    ),
+    "cli.run_local_fake_lifecycle": _gap(
+        current_gate_strength="local_fake_authorization_required",
+        missing_production_blocker="PROM-T0002 must reject non-ticketed mutable runner CLI actions before submit, collect, or cancel.",
+        followup_task="PROM-T0002",
+        next_code_files=CLI_RUN_FILES,
+        next_test_files=CLI_RUN_TESTS,
+    ),
+    "core.runner_protocols.submit_collect_ports": _gap(
+        current_gate_strength="interface_only_no_enforcement",
+        missing_production_blocker="PROM-T0002 must require authorization-ticket validation before concrete runner side effects.",
+        followup_task="PROM-T0002",
+        next_code_files=RUNNER_FILES,
+        next_test_files=RUNNER_TESTS,
+    ),
+    "core.noop_runner.authorized_execute": _gap(
+        current_gate_strength="compute_authorization_gated_local",
+        missing_production_blocker="PROM-T0002 must use issued tickets rather than caller-built authorization DTOs on mutable paths.",
+        followup_task="PROM-T0002",
+        next_code_files=(
+            "packages/chem_compute_core/src/chem_compute_core/noop_runner.py",
+            "packages/chem_compute_core/src/chem_compute_core/authorization.py",
+        ),
+        next_test_files=(
+            "packages/chem_compute_core/tests/test_noop_runner.py",
+            "packages/chem_compute_core/tests/test_authorization_ticket.py",
+        ),
+    ),
+    "core.artifact_store.register_file_port": _gap(
+        current_gate_strength="interface_only_pending_store_gate",
+        missing_production_blocker="PROM-T0002 must block shared writes before any artifact-store implementation mutates storage.",
+        followup_task="PROM-T0002",
+        next_code_files=STORAGE_FILES,
+        next_test_files=STORAGE_TESTS,
+    ),
+    "core.authorization.ticket_models": _gap(
+        current_gate_strength="pure_contract_validation",
+        missing_production_blocker="PROM-T0003 must produce citeable approval, refusal, expired, wrong-scope, and manual-takeover receipts.",
+        followup_task="PROM-T0003",
+        next_code_files=CORE_AUTH_FILES,
+        next_test_files=CORE_AUTH_TESTS,
+    ),
+    "vasp.input_preview.no_write_bundle": _gap(
+        current_gate_strength="blocked_no_write_preview",
+        missing_production_blocker="PROM-T0029 must keep final VASP input materialization behind decision, structure, POTCAR, and ticket gates.",
+        followup_task="PROM-T0029",
+        next_code_files=("packages/chem_compute_vasp/src/chem_compute_vasp/input_compile.py",),
+        next_test_files=("packages/chem_compute_vasp/tests/test_input_preview_compile.py",),
+    ),
+    "vasp.input_materialization.preview": _gap(
+        current_gate_strength="blocked_no_write_authorization_preview",
+        missing_production_blocker="PROM-T0029 must replace preview-only authorization checks with approved final-input materialization gates.",
+        followup_task="PROM-T0029",
+        next_code_files=("packages/chem_compute_vasp/src/chem_compute_vasp/input_compile.py",),
+        next_test_files=("packages/chem_compute_vasp/tests/test_input_preview_compile.py",),
+    ),
+    "vasp.execution_preview.submit_block": _gap(
+        current_gate_strength="blocked_no_submit_preview",
+        missing_production_blocker="PROM-T0031 must submit only through promoted runner transport and compute authorization.",
+        followup_task="PROM-T0031",
+        next_code_files=("packages/chem_compute_vasp/src/chem_compute_vasp/execution_preview.py",),
+        next_test_files=("packages/chem_compute_vasp/tests/test_production_audit.py",),
+    ),
+    "gaussian.execution_preview.submit_block": _gap(
+        current_gate_strength="blocked_no_submit_preview",
+        missing_production_blocker="PROM-T0035 must submit only through promoted runner transport and compute authorization.",
+        followup_task="PROM-T0035",
+        next_code_files=("packages/chem_compute_gaussian/src/chem_compute_gaussian/execution_preview.py",),
+        next_test_files=("packages/chem_compute_gaussian/tests/test_production_audit.py",),
+    ),
+    "md.execution_preview.submit_block": _gap(
+        current_gate_strength="blocked_no_submit_preview",
+        missing_production_blocker="PROM-T0039 must submit only through promoted runner transport and compute authorization.",
+        followup_task="PROM-T0039",
+        next_code_files=("packages/chem_compute_md/src/chem_compute_md/execution_preview.py",),
+        next_test_files=("packages/chem_compute_md/tests/test_production_audit.py",),
+    ),
+    "ml.training_preview.registry_block": _gap(
+        current_gate_strength="blocked_no_registry_write_preview",
+        missing_production_blocker="PROM-T0043 must gate model downloads, training, and registry writes with authorization records.",
+        followup_task="PROM-T0043",
+        next_code_files=("packages/chem_compute_ml/src/chem_compute_ml/training_preview.py",),
+        next_test_files=("packages/chem_compute_ml/tests/test_production_audit.py",),
+    ),
+    "gaussian.toolkit.write_input": _gap(
+        current_gate_strength="explicit_local_output_path",
+        missing_production_blocker="PROM-T0033 must keep production Gaussian input approval separate from developer local file writes.",
+        followup_task="PROM-T0033",
+        next_code_files=("packages/chem_compute_gaussian/src/chem_compute_gaussian/toolkit.py",),
+        next_test_files=("packages/chem_compute_gaussian/tests/test_toolkit.py",),
+    ),
+    "ops.event_replay.projection_only": _gap(
+        current_gate_strength="blocked_replay_no_queue_publish",
+        missing_production_blocker="PROM-T0012 must gate queue consumers and event writes with authorization and idempotency.",
+        followup_task="PROM-T0012",
+        next_code_files=("packages/chem_compute_ops/src/chem_compute_ops/event_replay.py",),
+        next_test_files=("packages/chem_compute_ops/tests/test_event_replay.py",),
+    ),
+    "lit.crossref.dry_run_preview": _gap(
+        current_gate_strength="dry_run_no_network",
+        missing_production_blocker="No production blocker is missing for fixture preview; live provider calls require source and secret governance.",
+        followup_task="none",
+        next_code_files=("packages/chem_compute_lit/src/chem_compute_lit/crossref.py",),
+        next_test_files=(
+            "packages/chem_compute_lit/tests/test_crossref_dry_run_adapter.py",
+        ),
+    ),
+    "tools.execution_queue_writers": _gap(
+        current_gate_strength="operator_explicit_repo_write",
+        missing_production_blocker="No product blocker is missing; these tools must remain repository-maintenance writers, not runtime stores.",
+        followup_task="none",
+        next_code_files=("tools/agent_task_queue.py", "tools/system_completion_plan.py"),
+        next_test_files=("packages/chem_compute_core/tests/test_repo_contract_verifier.py",),
+    ),
+    "tools.local_validation_processes": _gap(
+        current_gate_strength="developer_local_process",
+        missing_production_blocker="No product blocker is missing; validation helpers must not become runtime execution ports.",
+        followup_task="none",
+        next_code_files=("tools/run_focused_tests.py", "tools/start_task_context.py"),
+        next_test_files=(
+            "packages/chem_compute_core/tests/test_run_focused_tests.py",
+            "packages/chem_compute_core/tests/test_start_task_context.py",
+        ),
+    ),
+    "mcp.authorization.create_ticket": _gap(
+        current_gate_strength="local_ticket_file_write",
+        missing_production_blocker="PROM-T0003 must emit stable approval/refusal receipts before ticket records become downstream evidence.",
+        followup_task="PROM-T0003",
+        next_code_files=("tools/mcp/servers/authorization.py", CORE_AUTH_FILES[0]),
+        next_test_files=(
+            "packages/chem_compute_core/tests/test_project_mcp_router.py",
+            "packages/chem_compute_core/tests/test_authorization_ticket.py",
+        ),
+    ),
+    "mcp.authorization.record_execution": _gap(
+        current_gate_strength="ticket_path_required_before_append",
+        missing_production_blocker="PROM-T0002 must reject execution recording without a valid authorization ticket and scoped append target.",
+        followup_task="PROM-T0002",
+        next_code_files=("tools/mcp/servers/authorization.py",),
+        next_test_files=("packages/chem_compute_core/tests/test_project_mcp_router.py",),
+    ),
+    "mcp.remote_shell.classified": _gap(
+        current_gate_strength="classified_remote_ticket_required",
+        missing_production_blocker="PROM-T0002 must keep P4/P5 shell mutations behind ticket validation before command execution.",
+        followup_task="PROM-T0002",
+        next_code_files=MCP_REMOTE_FILES,
+        next_test_files=MCP_REMOTE_TESTS,
+    ),
+    "mcp.remote_scheduler.mutation": _gap(
+        current_gate_strength="remote_scheduler_ticket_required",
+        missing_production_blocker="PROM-T0002 must block unauthorized sbatch, scancel, qsub, and qdel before scheduler mutation.",
+        followup_task="PROM-T0002",
+        next_code_files=MCP_REMOTE_FILES,
+        next_test_files=MCP_REMOTE_TESTS,
+    ),
+    "mcp.real_run.submit_cancel": _gap(
+        current_gate_strength="real_run_ticket_required",
+        missing_production_blocker="PROM-T0021 must bind real-run submit and cancel to the shared runner transport, not MCP-only shortcuts.",
+        followup_task="PROM-T0021",
+        next_code_files=("tools/mcp/chem_mcp_server.py", *RUNNER_FILES),
+        next_test_files=(*MCP_REMOTE_TESTS, *RUNNER_TESTS),
+    ),
+    "mcp.gaussian.remote_submit": _gap(
+        current_gate_strength="gaussian_remote_submit_ticket_required",
+        missing_production_blocker="PROM-T0035 must prove Gaussian qualification through promoted runner transport and durable evidence refs.",
+        followup_task="PROM-T0035",
+        next_code_files=("tools/mcp/chem_mcp_server.py", "packages/chem_compute_ops/src/chem_compute_ops/ssh_slurm_runner.py"),
+        next_test_files=(
+            "packages/chem_compute_core/tests/test_project_mcp_gaussian.py",
+            "packages/chem_compute_ops/tests/test_ssh_slurm_runner.py",
+        ),
+    ),
+    "mcp.remote_artifact_collect": _gap(
+        current_gate_strength="remote_collect_ticket_required",
+        missing_production_blocker="PROM-T0002 must block remote collection without ticket scope before files are copied locally.",
+        followup_task="PROM-T0002",
+        next_code_files=MCP_REMOTE_FILES,
+        next_test_files=MCP_REMOTE_TESTS,
+    ),
+    "mcp.remote_status_queue_probe": _gap(
+        current_gate_strength="remote_read_only_probe",
+        missing_production_blocker="No mutation blocker is missing; future P3 policy may require ticketed remote reads by profile.",
+        followup_task="PROM-T0021",
+        next_code_files=MCP_REMOTE_FILES,
+        next_test_files=MCP_REMOTE_TESTS,
+    ),
+    "mcp.local_artifact_writers": _gap(
+        current_gate_strength="explicit_local_developer_output",
+        missing_production_blocker="PROM-T0002 must separate developer local writes from product object-store writes and receipts.",
+        followup_task="PROM-T0002",
+        next_code_files=("tools/mcp/servers/report_render.py", "tools/mcp/servers/qc_workflow.py"),
+        next_test_files=("packages/chem_compute_core/tests/test_project_mcp_misc.py",),
+    ),
+    "mcp.remote_file_stage_and_snapshot": _gap(
+        current_gate_strength="remote_write_ticket_required",
+        missing_production_blocker="PROM-T0002 must keep remote staging and rewrites behind scoped ticket validation.",
+        followup_task="PROM-T0002",
+        next_code_files=MCP_REMOTE_FILES,
+        next_test_files=MCP_REMOTE_TESTS,
+    ),
+    "mcp.mlip.remote_runtime": _gap(
+        current_gate_strength="mlip_remote_ticket_required",
+        missing_production_blocker="PROM-T0043 must gate ML model/runtime downloads, remote runs, and collection with authorization records.",
+        followup_task="PROM-T0043",
+        next_code_files=("tools/mcp/servers/mlip.py",),
+        next_test_files=("packages/chem_compute_core/tests/test_project_mcp_mlip.py",),
+    ),
+}
+
+
+def side_effect_entrypoint_audit() -> tuple[SideEffectEntryPoint, ...]:
+    return tuple(
+        _attach_production_gap(entry) for entry in _side_effect_entrypoint_inventory()
+    )
+
+
+def _attach_production_gap(entry: SideEffectEntryPoint) -> SideEffectEntryPoint:
+    gap = SIDE_EFFECT_PRODUCTION_GAPS[entry.entrypoint_id]
+    return replace(
+        entry,
+        current_gate_strength=gap.current_gate_strength,
+        missing_production_blocker=gap.missing_production_blocker,
+        followup_task=gap.followup_task,
+        next_code_files=gap.next_code_files,
+        next_test_files=gap.next_test_files,
+    )
+
+
 def audit_side_effect_entrypoint_coverage(
     entries: Iterable[SideEffectEntryPoint] | None = None,
 ) -> dict[str, object]:
@@ -495,11 +849,22 @@ def audit_side_effect_entrypoint_coverage(
         and not entry.requires_authorization
         and not entry.current_gate_status.startswith("blocked")
     ]
+    missing_production_gap_classification = [
+        entry.entrypoint_id
+        for entry in audited_entries
+        if not entry.current_gate_strength
+        or not entry.missing_production_blocker
+        or not entry.next_code_files
+        or not entry.next_test_files
+    ]
     return {
         "entrypoint_count": len(audited_entries),
         "covered_surfaces": sorted(covered_surfaces),
         "missing_required_surfaces": missing_required_surfaces,
         "ungated_high_risk_entrypoints": ungated_high_risk,
+        "missing_production_gap_classification": (
+            missing_production_gap_classification
+        ),
         "mutating_entrypoint_count": sum(
             1 for entry in audited_entries if entry.mutates_state
         ),
