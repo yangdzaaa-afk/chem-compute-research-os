@@ -11,6 +11,7 @@ from _mcp_test_helpers import (
     call_mcp_tool,
     initialize_mcp,
     start_mcp_server,
+    vasp_submit_preflight_refs,
     write_completed_vasp_task,
     write_minimal_vasp_input_set,
 )
@@ -518,6 +519,9 @@ def test_preflight_vasp_submission_strategy_unifies_checks_and_node_policy(
                 "campaign_root": str(static_task.parent),
                 "logical_task_id": "static_child",
                 "task_family": "static",
+                **vasp_submit_preflight_refs(
+                    "static-child", workdir=static_task, task_family="static"
+                ),
                 "parent_workdir": str(parent),
                 "parent_accepted": True,
                 "authorized_nodes": ["cn7", "cn9"],
@@ -597,6 +601,9 @@ def test_preflight_vasp_submission_strategy_accepts_static_subdir_canonical_layo
                 "campaign_root": str(parent.parent),
                 "logical_task_id": "g-NH2O-static",
                 "task_family": "static",
+                **vasp_submit_preflight_refs(
+                    "g-nh2o-static", workdir=static_task, task_family="static"
+                ),
                 "parent_workdir": str(parent),
                 "parent_accepted": True,
                 "authorized_nodes": ["cn8", "cn10"],
@@ -643,6 +650,9 @@ def test_preflight_vasp_submission_strategy_supports_continuation_family(
                 "campaign_root": str(workdir.parent),
                 "logical_task_id": "relax_continuable",
                 "task_family": "continuation",
+                **vasp_submit_preflight_refs(
+                    "relax-continuable", workdir=workdir, task_family="restart"
+                ),
                 "authorized_nodes": ["cn8", "cn10"],
                 "fixture_sinfo_stdout": "cn8|idle|64|0/0/64/64|\ncn10|idle|104|0/0/104/104|\n",
             },
@@ -729,6 +739,9 @@ def test_preflight_vasp_submission_strategy_allows_fresh_remote_static_child(
                 "campaign_root": str(remote_root),
                 "logical_task_id": "static_child",
                 "task_family": "static",
+                **vasp_submit_preflight_refs(
+                    "remote-static-child", workdir=static_task, task_family="static"
+                ),
                 "parent_workdir": str(parent),
                 "parent_accepted": True,
                 "authorized_nodes": ["cn7", "cn9"],

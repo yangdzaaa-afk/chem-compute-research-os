@@ -1,8 +1,6 @@
 from __future__ import annotations
 
-import hashlib
 import json
-import re
 from pathlib import Path
 
 from _mcp_test_helpers import (
@@ -10,7 +8,10 @@ from _mcp_test_helpers import (
     import_vasp_server,
     initialize_mcp,
     mcp_request,
+    parameter_decision_refs,
     start_mcp_server,
+    vasp_submit_input_bundle_refs,
+    vasp_submit_structure_package_refs,
     write_adsorption_vasp_input_set,
     write_completed_vasp_task,
     write_minimal_vasp_input_set,
@@ -46,160 +47,6 @@ def write_vasp_submit_scope_ticket(path: Path, *, workdir_scope: str) -> Path:
         encoding="utf-8",
     )
     return path
-
-
-def file_sha256_ref(path: Path) -> str:
-    return "sha256:" + hashlib.sha256(path.read_bytes()).hexdigest()
-
-
-def vasp_poscar_symbols(path: Path) -> list[str]:
-    lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
-    return lines[5].split() if len(lines) > 5 else ["Pt", "H"]
-
-
-def vasp_potcar_symbols(path: Path) -> list[str]:
-    text = path.read_text(encoding="utf-8", errors="replace")
-    return re.findall(r"VRHFIN\s*=\s*([A-Za-z][A-Za-z]?)\s*:", text) or ["Pt", "H"]
-
-
-def parameter_decision_refs(ref: str = "fixture") -> dict[str, str]:
-    return {
-        "research_decision_package_ref": f"research-decision-package:{ref}",
-        "method_decision_ref": f"method-decision:{ref}",
-        "modeling_decision_ref": f"modeling-decision:{ref}",
-        "parameter_decision_set_ref": f"parameter-decision-set:{ref}",
-    }
-
-
-def vasp_submit_input_bundle_refs(ref: str, *, workdir: Path | None = None) -> dict[str, object]:
-    file_specs = {
-        "INCAR": ("control", f"sha256:{ref}-incar", 24),
-        "KPOINTS": ("kpoints", f"sha256:{ref}-kpoints", 26),
-        "POSCAR": ("structure", f"sha256:{ref}-poscar", 80),
-        "POTCAR": ("licensed_potential", f"sha256:{ref}-potcar", 24),
-    }
-    if workdir is not None:
-        file_specs = {
-            name: (role, file_sha256_ref(workdir / name), (workdir / name).stat().st_size)
-            for name, (role, _hash, _size) in file_specs.items()
-        }
-        poscar_symbols = vasp_poscar_symbols(workdir / "POSCAR")
-        potcar_symbols = vasp_potcar_symbols(workdir / "POTCAR")
-    else:
-        poscar_symbols = ["Pt", "H"]
-        potcar_symbols = ["Pt", "H"]
-    file_manifest = {
-        name: {"role": role, "content_hash": content_hash, "byte_size": byte_size}
-        for name, (role, content_hash, byte_size) in file_specs.items()
-    }
-    file_manifest["POTCAR"] = {
-        **file_manifest["POTCAR"],
-        "licensed_material": True,
-        "content_redacted": True,
-    }
-    potcar_hash = file_manifest["POTCAR"]["content_hash"]
-    potcar_size = file_manifest["POTCAR"]["byte_size"]
-    return {
-        "input_bundle_ref": f"input-bundle:{ref}",
-        "input_bundle_manifest_ref": f"input-bundle-manifest:{ref}",
-        "input_bundle_gate_ref": f"input-bundle-gate:{ref}",
-        "input_bundle_gate_status": "PASS",
-        "final_input_materialization_preflight_ref": f"vasp-final-input-preflight:{ref}",
-        "materialization_authorization_preview_ref": (
-            f"vasp-materialization-authorization-preview:{ref}"
-        ),
-        "input_bundle_summary": {
-            "input_bundle_ref": f"input-bundle:{ref}",
-            "input_bundle_manifest_ref": f"input-bundle-manifest:{ref}",
-            "input_bundle_gate_ref": f"input-bundle-gate:{ref}",
-            "input_bundle_gate_status": "PASS",
-            "final_input_materialization_preflight_ref": f"vasp-final-input-preflight:{ref}",
-            "materialization_authorization_preview_ref": (
-                f"vasp-materialization-authorization-preview:{ref}"
-            ),
-            "workdir": str(workdir) if workdir is not None else None,
-            "materialization_preflight": {
-                "preflight_ref": f"vasp-final-input-preflight:{ref}",
-                "status": "PASS",
-                "final_input_approved": False,
-                "materialization_permitted": False,
-            },
-            "materialization_authorization_preview": {
-                "authorization_preview_ref": (
-                    f"vasp-materialization-authorization-preview:{ref}"
-                ),
-                "status": "PASS",
-                "materialization_permitted": False,
-            },
-            "file_manifest": file_manifest,
-            "potcar_summary": {
-                "status": "ok",
-                "potcar_spec_ref": f"potcar-spec:{ref}",
-                "poscar_symbols": poscar_symbols,
-                "potcar_symbols": potcar_symbols,
-                "entry_count": len(potcar_symbols),
-                "content_hash": potcar_hash,
-                "byte_size": potcar_size,
-                "licensed_material": True,
-                "content_redacted": True,
-                "content_preview": None,
-                "problems": [],
-            },
-        },
-    }
-def vasp_submit_structure_package_refs(ref: str, *, task_family: str = "static") -> dict[str, object]:
-    return {
-        "structure_package_ref": f"structure-package:{ref}",
-        "source_artifact_ref": f"source-artifact:{ref}",
-        "canonical_object_ref": f"canonical-structure:{ref}",
-        "conversion_receipt_ref": f"conversion-receipt:{ref}",
-        "lineage_ref": f"structure-lineage:{ref}",
-        "task_family_structure_gate_ref": f"structure-gate:{ref}",
-        "task_family_structure_gate_status": "PASS",
-        "structure_package_summary": {
-            "structure_package_ref": f"structure-package:{ref}",
-            "source_artifact_ref": f"source-artifact:{ref}",
-            "canonical_object_ref": f"canonical-structure:{ref}",
-            "conversion_receipt_ref": f"conversion-receipt:{ref}",
-            "lineage_ref": f"structure-lineage:{ref}",
-            "task_family_structure_gate_ref": f"structure-gate:{ref}",
-            "task_family_structure_gate_status": "PASS",
-            "source_artifact": {
-                "source_artifact_ref": f"source-artifact:{ref}",
-                "content_hash": f"sha256:{ref}",
-            },
-            "canonical_object": {
-                "canonical_object_id": f"canonical-structure:{ref}",
-                "source_artifact_ref": f"source-artifact:{ref}",
-                "structure_hash": f"sha256:{ref}",
-            },
-            "conversion_receipt": {
-                "conversion_receipt_id": f"conversion-receipt:{ref}",
-                "input_ref": f"source-artifact:{ref}",
-                "output_ref": f"canonical-structure:{ref}",
-                "input_content_hash": f"sha256:{ref}",
-                "output_content_hash": f"sha256:{ref}",
-            },
-            "lineage": {
-                "lineage_ref": f"structure-lineage:{ref}",
-                "parent_refs": [f"source-artifact:{ref}"],
-                "output_ref": f"canonical-structure:{ref}",
-            },
-            "task_family_structure_gate": {
-                "gate_ref": f"structure-gate:{ref}",
-                "status": "PASS",
-                "task_family": task_family,
-            },
-            "handoff_manifest": {
-                "source_artifact": {"content_hash": f"sha256:{ref}"},
-                "canonical_object": {"structure_hash": f"sha256:{ref}"},
-                "conversion_receipt": {
-                    "input_content_hash": f"sha256:{ref}",
-                    "output_content_hash": f"sha256:{ref}",
-                },
-            },
-        },
-    }
 
 
 def test_vasp_parameter_reason_coverage_blocks_missing_encut_reason() -> None:
@@ -866,7 +713,7 @@ def test_vasp_compute_task_audit_accepts_profile_and_structure_preflight(
         process.kill()
 
 
-def test_vasp_compute_task_audit_normalizes_structure_preflight_findings(
+def test_vasp_compute_task_audit_does_not_require_adsorption_indices_for_static(
     tmp_path: Path,
 ) -> None:
     workdir = tmp_path / "static-h2"
@@ -885,11 +732,11 @@ def test_vasp_compute_task_audit_normalizes_structure_preflight_findings(
             },
         )
 
-        assert payload["sections"]["structure_preflight"]["status"] == "BLOCK"
+        assert payload["sections"]["structure_preflight"]["status"] == "PASS"
         check_ids = {finding["check_id"] for finding in payload["findings"]}
-        assert "structure_preflight.adsorbate_indices_required" in check_ids
-        assert any(
-            action.startswith("structure_preflight.adsorbate_indices_required:")
+        assert "structure_preflight.adsorbate_indices_required" not in check_ids
+        assert all(
+            not action.startswith("structure_preflight.adsorbate_indices_required:")
             for action in payload["recommended_actions"]
         )
     finally:

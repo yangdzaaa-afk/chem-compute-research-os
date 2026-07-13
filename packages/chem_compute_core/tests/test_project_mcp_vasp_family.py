@@ -12,13 +12,17 @@ from _mcp_test_helpers import (
     initialize_mcp,
     mcp_request,
     start_mcp_server,
+    vasp_submit_input_bundle_refs,
+    vasp_submit_structure_package_refs,
     write_adsorption_vasp_input_set,
     write_completed_vasp_task,
     write_minimal_vasp_input_set,
 )
 
 
-def vasp_result_qualification_refs(ref: str = "fixture") -> dict[str, str]:
+def vasp_result_qualification_refs(ref: str = "fixture") -> dict[str, object]:
+    structure_summary = vasp_submit_structure_package_refs(ref)["structure_package_summary"]
+    input_summary = vasp_submit_input_bundle_refs(ref)["input_bundle_summary"]
     return {
         "structure_package_ref": f"structure-package:{ref}",
         "input_bundle_ref": f"input-bundle:{ref}",
@@ -27,6 +31,8 @@ def vasp_result_qualification_refs(ref: str = "fixture") -> dict[str, str]:
         "convergence_gate_ref": f"convergence-gate:{ref}",
         "convergence_gate_status": "PASS",
         "evidence_packet_ref": f"evidence-packet:{ref}",
+        "structure_package_summary": structure_summary,
+        "input_bundle_summary": input_summary,
     }
 
 

@@ -75,6 +75,35 @@ VASP_FAMILY_REASON_PARAMS = {
 }
 
 
+def vasp_submit_chain_schema_properties() -> JsonDict:
+    return {
+        "structure_package_ref": {"type": "string"},
+        "source_artifact_ref": {"type": "string"},
+        "canonical_object_ref": {"type": "string"},
+        "conversion_receipt_ref": {"type": "string"},
+        "lineage_ref": {"type": "string"},
+        "task_family_structure_gate_ref": {"type": "string"},
+        "task_family_structure_gate_status": {"type": "string"},
+        "structure_package_summary": {"type": "object"},
+        "research_decision_package_ref": {"type": "string"},
+        "method_decision_ref": {"type": "string"},
+        "modeling_decision_ref": {"type": "string"},
+        "parameter_decision_set_ref": {"type": "string"},
+        "manual_reproduction_mode": {"type": "boolean"},
+        "manual_parameter_source_ref": {"type": "string"},
+        "manual_user_parameter_ref": {"type": "string"},
+        "manual_reproduction_qualification_ceiling": {"type": "string"},
+        "manual_reproduction_forbid_auto_upgrade": {"type": "boolean"},
+        "input_bundle_ref": {"type": "string"},
+        "input_bundle_manifest_ref": {"type": "string"},
+        "input_bundle_gate_ref": {"type": "string"},
+        "input_bundle_gate_status": {"type": "string"},
+        "final_input_materialization_preflight_ref": {"type": "string"},
+        "materialization_authorization_preview_ref": {"type": "string"},
+        "input_bundle_summary": {"type": "object"},
+    }
+
+
 def tools() -> list[ToolSpec]:
     return [
         ToolSpec(
@@ -700,6 +729,7 @@ def tools() -> list[ToolSpec]:
                     "parent_accepted": {"type": "boolean"},
                     "dependencies": {"type": "array", "items": {"type": "object"}},
                     "naming_policy": {"type": "string"},
+                    **vasp_submit_chain_schema_properties(),
                     "authorized_nodes": {"type": "array", "items": {"type": "string"}},
                     "partition_candidates": {"type": "array", "items": {"type": "string"}},
                     "resources": {"type": "object"},
@@ -771,30 +801,7 @@ def tools() -> list[ToolSpec]:
                     "naming_policy": {"type": "string"},
                     "authorization_ticket": {"type": "string"},
                     "authorization_ticket_path": {"type": "string"},
-                    "structure_package_ref": {"type": "string"},
-                    "source_artifact_ref": {"type": "string"},
-                    "canonical_object_ref": {"type": "string"},
-                    "conversion_receipt_ref": {"type": "string"},
-                    "lineage_ref": {"type": "string"},
-                    "task_family_structure_gate_ref": {"type": "string"},
-                    "task_family_structure_gate_status": {"type": "string"},
-                    "structure_package_summary": {"type": "object"},
-                    "research_decision_package_ref": {"type": "string"},
-                    "method_decision_ref": {"type": "string"},
-                    "modeling_decision_ref": {"type": "string"},
-                    "parameter_decision_set_ref": {"type": "string"},
-                    "manual_reproduction_mode": {"type": "boolean"},
-                    "manual_parameter_source_ref": {"type": "string"},
-                    "manual_user_parameter_ref": {"type": "string"},
-                    "manual_reproduction_qualification_ceiling": {"type": "string"},
-                    "manual_reproduction_forbid_auto_upgrade": {"type": "boolean"},
-                    "input_bundle_ref": {"type": "string"},
-                    "input_bundle_manifest_ref": {"type": "string"},
-                    "input_bundle_gate_ref": {"type": "string"},
-                    "input_bundle_gate_status": {"type": "string"},
-                    "final_input_materialization_preflight_ref": {"type": "string"},
-                    "materialization_authorization_preview_ref": {"type": "string"},
-                    "input_bundle_summary": {"type": "object"},
+                    **vasp_submit_chain_schema_properties(),
                     "authorized_nodes": {"type": "array", "items": {"type": "string"}},
                     "partition_candidates": {"type": "array", "items": {"type": "string"}},
                     "resources": {"type": "object"},
@@ -831,30 +838,7 @@ def tools() -> list[ToolSpec]:
                     "naming_policy": {"type": "string"},
                     "authorization_ticket": {"type": "string"},
                     "authorization_ticket_path": {"type": "string"},
-                    "structure_package_ref": {"type": "string"},
-                    "source_artifact_ref": {"type": "string"},
-                    "canonical_object_ref": {"type": "string"},
-                    "conversion_receipt_ref": {"type": "string"},
-                    "lineage_ref": {"type": "string"},
-                    "task_family_structure_gate_ref": {"type": "string"},
-                    "task_family_structure_gate_status": {"type": "string"},
-                    "structure_package_summary": {"type": "object"},
-                    "research_decision_package_ref": {"type": "string"},
-                    "method_decision_ref": {"type": "string"},
-                    "modeling_decision_ref": {"type": "string"},
-                    "parameter_decision_set_ref": {"type": "string"},
-                    "manual_reproduction_mode": {"type": "boolean"},
-                    "manual_parameter_source_ref": {"type": "string"},
-                    "manual_user_parameter_ref": {"type": "string"},
-                    "manual_reproduction_qualification_ceiling": {"type": "string"},
-                    "manual_reproduction_forbid_auto_upgrade": {"type": "boolean"},
-                    "input_bundle_ref": {"type": "string"},
-                    "input_bundle_manifest_ref": {"type": "string"},
-                    "input_bundle_gate_ref": {"type": "string"},
-                    "input_bundle_gate_status": {"type": "string"},
-                    "final_input_materialization_preflight_ref": {"type": "string"},
-                    "materialization_authorization_preview_ref": {"type": "string"},
-                    "input_bundle_summary": {"type": "object"},
+                    **vasp_submit_chain_schema_properties(),
                     "authorized_nodes": {"type": "array", "items": {"type": "string"}},
                     "partition_candidates": {"type": "array", "items": {"type": "string"}},
                     "resources": {"type": "object"},
@@ -2890,20 +2874,6 @@ def build_structure_preflight_section(workdir: Path, arguments: JsonDict) -> Jso
     force_structure_preflight = family in STRUCTURE_PACKAGE_REQUIRED_FAMILIES
     if not arguments.get("structure_preflight") and not force_structure_preflight:
         return None
-    model_type = normalize_vasp_structure_model_type(arguments, workdir)
-    if family not in STRUCTURE_PACKAGE_REQUIRED_FAMILIES and model_type in {
-        "parent",
-        "interface",
-        "bulk",
-    }:
-        return {
-            "status": "review",
-            "structure_path": str(workdir / "CONTCAR"),
-            "model_type": model_type,
-            "adsorption_rules_applied": False,
-            "problems": [],
-            "warnings": ["adsorption_preflight_skipped_for_non_adsorption_model"],
-        }
     structure_path, structure_source, warnings = select_structure_preflight_path(workdir)
     if structure_path is None:
         return {
