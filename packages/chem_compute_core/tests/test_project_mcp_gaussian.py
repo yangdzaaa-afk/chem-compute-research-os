@@ -318,7 +318,7 @@ def test_gaussian_high_level_tools_expose_authorization_manifest_and_workfiles(
         ),
         encoding="utf-8",
     )
-    work_root = tmp_path / "workfiles"
+    work_root = tmp_path / "pytest-1205" / "workfiles"
     indexed_task = work_root / "campaign" / "task_1"
     indexed_task.mkdir(parents=True)
     (indexed_task / "input.gjf").write_text("#p hf/sto-3g sp\n\n", encoding="utf-8")

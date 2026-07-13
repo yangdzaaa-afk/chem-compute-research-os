@@ -1908,7 +1908,7 @@ def gaussian_index_workfiles(arguments: JsonDict) -> JsonDict:
         )
         scheduler_jobs_for_task = scheduler_by_workdir.get(str(remote_dir or "").rstrip("/"), [])
         submitted_job_ids = sorted(
-            set(re.findall(r"\b\d{4,}\b", str(task_dir)))
+            set(re.findall(r"\b\d{4,}\b", rel_task))
             | {str(job.get("job_id")) for job in scheduler_jobs_for_task if job.get("job_id")}
         )
         latest_state = infer_gaussian_index_state(logs=logs, outs=outs, errs=errs)
