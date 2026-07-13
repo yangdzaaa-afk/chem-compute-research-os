@@ -1753,8 +1753,13 @@ def structure_run_atomsk(arguments: JsonDict) -> JsonDict:
 
 
 def structure_run_packmol(arguments: JsonDict) -> JsonDict:
+    args = [str(arg) for arg in arguments.get("args") or []]
+    stdin_path = None
+    if len(args) == 2 and args[0] in {"-i", "--input"}:
+        stdin_path = args[1]
+        args = []
     return run_process(
-        command=[local_command_path("packmol"), *[str(arg) for arg in arguments.get("args") or []]],
+        command=[packmol_binary_path(), *args],
         workdir=arguments.get("workdir"),
         timeout_seconds=int(arguments.get("timeout_seconds") or 120),
         expected_outputs=[str(path) for path in arguments.get("expected_outputs") or []],
@@ -1762,8 +1767,18 @@ def structure_run_packmol(arguments: JsonDict) -> JsonDict:
         env_id="windows-wrapper",
         side_effect_level="P2_local_science_tool",
         stdin_text=arguments.get("stdin_text"),
+        stdin_path=stdin_path,
         qualification_boundary="packmol command result only",
     )
+
+
+def packmol_binary_path() -> str:
+    try:
+        from packmol.cli import get_binary_path
+
+        return str(get_binary_path())
+    except (ImportError, FileNotFoundError):
+        return local_command_path("packmol")
 
 
 def structure_adsorption_preflight(arguments: JsonDict) -> JsonDict:

@@ -168,6 +168,8 @@ def test_structure_prepare_canonical_package_links_source_receipt_lineage_and_ga
         {
             "provider_id": "provider.cod",
             "record_id": "9008467",
+            "write_source_artifact": True,
+            "source_artifact_dir": str(tmp_path / "source-artifacts"),
             "fixture": {
                 "provider_id": "provider.cod",
                 "record_id": "cod-9008467",

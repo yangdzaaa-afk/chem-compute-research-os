@@ -6,7 +6,7 @@ import os
 import subprocess
 import time
 from collections.abc import Callable
-from contextlib import suppress
+from contextlib import ExitStack, suppress
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -124,8 +124,11 @@ def run_process(
     env_id: str,
     side_effect_level: str,
     stdin_text: str | None = None,
+    stdin_path: str | None = None,
     qualification_boundary: str = "tool execution result only",
 ) -> JsonDict:
+    if stdin_text is not None and stdin_path is not None:
+        raise ValueError("stdin_text and stdin_path are mutually exclusive")
     cwd = Path(workdir) if workdir else PROJECT_ROOT
     started = time.time()
     run_kwargs: dict[str, Any] = {
@@ -135,36 +138,42 @@ def run_process(
     }
     if os.name == "nt":
         run_kwargs["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP
-    if stdin_text is None:
-        run_kwargs["stdin"] = subprocess.DEVNULL
-    else:
-        run_kwargs["stdin"] = subprocess.PIPE
     try:
-        process = subprocess.Popen(command, **run_kwargs)
-        try:
-            stdout, stderr = process.communicate(
-                input=stdin_text.encode("utf-8") if stdin_text is not None else None,
-                timeout=timeout_seconds,
-            )
-        except subprocess.TimeoutExpired:
-            _kill_process_tree(process.pid)
-            stdout, stderr = process.communicate()
-            return {
-                "status": "failed",
-                "failure_class": "timeout",
-                "tool_id": tool_id,
-                "env_id": env_id,
-                "workdir": str(cwd),
-                "command_preview": command,
-                "side_effect_level": side_effect_level,
-                "exit_code": None,
-                "stdout": _tail_text(stdout),
-                "stderr": _tail_text(stderr),
-                "duration_seconds": round(time.time() - started, 3),
-                "artifacts": [],
-                "qualification_boundary": qualification_boundary,
-                "can_promote_to_success": False,
-            }
+        with ExitStack() as stack:
+            if stdin_path is not None:
+                resolved_stdin_path = Path(stdin_path)
+                if not resolved_stdin_path.is_absolute():
+                    resolved_stdin_path = cwd / resolved_stdin_path
+                run_kwargs["stdin"] = stack.enter_context(resolved_stdin_path.open("rb"))
+            elif stdin_text is None:
+                run_kwargs["stdin"] = subprocess.DEVNULL
+            else:
+                run_kwargs["stdin"] = subprocess.PIPE
+            process = subprocess.Popen(command, **run_kwargs)
+            try:
+                stdout, stderr = process.communicate(
+                    input=stdin_text.encode("utf-8") if stdin_text is not None else None,
+                    timeout=timeout_seconds,
+                )
+            except subprocess.TimeoutExpired:
+                _kill_process_tree(process.pid)
+                stdout, stderr = process.communicate()
+                return {
+                    "status": "failed",
+                    "failure_class": "timeout",
+                    "tool_id": tool_id,
+                    "env_id": env_id,
+                    "workdir": str(cwd),
+                    "command_preview": command,
+                    "side_effect_level": side_effect_level,
+                    "exit_code": None,
+                    "stdout": _tail_text(stdout),
+                    "stderr": _tail_text(stderr),
+                    "duration_seconds": round(time.time() - started, 3),
+                    "artifacts": [],
+                    "qualification_boundary": qualification_boundary,
+                    "can_promote_to_success": False,
+                }
     except subprocess.TimeoutExpired as exc:
         return {
             "status": "failed",
