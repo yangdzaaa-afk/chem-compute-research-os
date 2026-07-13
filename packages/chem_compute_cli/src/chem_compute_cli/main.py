@@ -4,7 +4,6 @@ import json
 import subprocess
 import sys
 from collections.abc import Mapping
-from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Annotated, NoReturn, TypeVar, cast
 
@@ -14,12 +13,18 @@ from chem_compute_core.artifact_provenance import (
     assemble_evidence_package,
     query_evidence_lineage,
 )
+from chem_compute_core.authorization import (
+    AuthorizationTicketModel,
+    build_compute_authorization_from_ticket,
+    validate_authorization_ticket_for_side_effect,
+)
 from chem_compute_core.contracts import (
     ArtifactRole,
     CollectionPackage,
     ComputeAuthorization,
     DomainRef,
     ExecutionPackage,
+    GateStatus,
     MaterializedInputBundle,
     RunHandle,
     RunnerArtifactCollectionRequest,
@@ -232,10 +237,13 @@ def run_submit(
 ) -> None:
     """Submit a local fake-runner request only when authorization is present."""
     authorization = _authorization_from_cli(
+        schema_version="chem_compute.cli.run_submit.v1",
         authorization_id=authorization_id,
         authorization_file=authorization_file,
         runner_profile=runner_profile,
-        action="run submit",
+        action="run.submit",
+        command=command,
+        side_effect_field="runner_submit_performed",
     )
     if authorization is None:
         _emit_authorization_required(
@@ -303,6 +311,7 @@ def run_observe(
         authorization_id=authorization_id,
         authorization_file=authorization_file,
         runner_profile=runner_profile,
+        command="fake-run",
     )
     _ensure_local_fake_runner_profile(
         schema_version="chem_compute.cli.run_observe.v1",
@@ -342,6 +351,7 @@ def run_logs(
         authorization_id=authorization_id,
         authorization_file=authorization_file,
         runner_profile=runner_profile,
+        command="fake-run",
     )
     _ensure_local_fake_runner_profile(
         schema_version="chem_compute.cli.run_logs.v1",
@@ -383,6 +393,7 @@ def run_collect(
         authorization_id=authorization_id,
         authorization_file=authorization_file,
         runner_profile=runner_profile,
+        command="fake-run",
     )
     _ensure_local_fake_runner_profile(
         schema_version="chem_compute.cli.run_collect.v1",
@@ -439,6 +450,7 @@ def run_cancel(
         authorization_id=authorization_id,
         authorization_file=authorization_file,
         runner_profile=runner_profile,
+        command="fake-run",
     )
     _ensure_local_fake_runner_profile(
         schema_version="chem_compute.cli.run_cancel.v1",
@@ -796,32 +808,66 @@ def _split_csv_option(value: str, option_name: str) -> list[str]:
 
 def _authorization_from_cli(
     *,
+    schema_version: str,
     authorization_id: str | None,
     authorization_file: Path | None,
     runner_profile: str,
     action: str,
+    command: str | None,
+    side_effect_field: str,
 ) -> ComputeAuthorization | None:
     if authorization_id is not None and authorization_file is not None:
         raise typer.BadParameter("provide only one of --authorization-id or --authorization-file")
+    if authorization_id is not None:
+        _emit_authorization_required(
+            schema_version=schema_version,
+            action=action,
+            runner_profile=runner_profile,
+            side_effect_field=side_effect_field,
+            failure_kind="authorization_ticket_required",
+            failure_message="provide --authorization-file containing AuthorizationTicketModel",
+        )
     if authorization_file is not None:
         payload = _load_json_object_option(authorization_file, "--authorization-file")
         try:
-            return ComputeAuthorization(**dict(payload))
+            ticket = AuthorizationTicketModel(**dict(payload))
         except ValidationError as exc:
-            raise typer.BadParameter(f"authorization file is invalid: {exc}") from exc
+            raise typer.BadParameter(
+                f"authorization file must contain AuthorizationTicketModel: {exc}"
+            ) from exc
+        purpose = f"Authorize local fake runner {action} only."
+        gate = validate_authorization_ticket_for_side_effect(
+            ticket,
+            action=action,
+            target_environment="local",
+            operator="chem-compute-cli",
+            purpose=purpose,
+            runner_profile_ref=runner_profile,
+            command=command,
+            requested_resources={
+                "max_walltime_minutes": 0,
+                "max_nodes": 0,
+                "max_cpus": 0,
+                "max_gpus": 0,
+                "max_storage_gb": 0.0,
+            },
+        )
+        if gate.status != GateStatus.PASS:
+            _emit_authorization_refused(
+                schema_version=schema_version,
+                action=action,
+                runner_profile=runner_profile,
+                side_effect_field=side_effect_field,
+                blockers=list(gate.blockers),
+            )
+        return build_compute_authorization_from_ticket(
+            ticket,
+            operator="chem-compute-cli",
+            purpose=purpose,
+        )
     if authorization_id is None:
         return None
-    return ComputeAuthorization(
-        authorization_id=authorization_id,
-        operator="chem-compute-cli",
-        purpose=f"Authorize local fake runner {action} only.",
-        allowed_plugins=["vasp.default"],
-        allowed_runner_profiles=[runner_profile],
-        max_walltime_minutes=5,
-        expires_at=datetime.now(UTC) + timedelta(hours=1),
-        allowed_commands=["fake-run"],
-        stop_conditions=["local fake runner only", "no remote mutation"],
-    )
+    return None
 
 
 def _require_cli_authorization(
@@ -831,12 +877,16 @@ def _require_cli_authorization(
     authorization_id: str | None,
     authorization_file: Path | None,
     runner_profile: str,
+    command: str | None,
 ) -> ComputeAuthorization:
     authorization = _authorization_from_cli(
+        schema_version=schema_version,
         authorization_id=authorization_id,
         authorization_file=authorization_file,
         runner_profile=runner_profile,
         action=action,
+        command=command,
+        side_effect_field="runner_action_performed",
     )
     if authorization is None:
         _emit_authorization_required(
@@ -871,6 +921,8 @@ def _emit_authorization_required(
     action: str,
     runner_profile: str,
     side_effect_field: str,
+    failure_kind: str = "authorization_required",
+    failure_message: str = "provide --authorization-file containing AuthorizationTicketModel",
 ) -> NoReturn:
     payload = {
         "schema_version": schema_version,
@@ -880,8 +932,36 @@ def _emit_authorization_required(
         "runner_profile": runner_profile,
         side_effect_field: False,
         "failure": {
-            "kind": "authorization_required",
-            "message": "provide --authorization-id or --authorization-file",
+            "kind": failure_kind,
+            "message": failure_message,
+            "retryable": False,
+        },
+        "scientific_success_claimed": False,
+        "remote_mutation_performed": False,
+    }
+    typer.echo(json.dumps(payload, indent=2, sort_keys=True))
+    raise typer.Exit(3)
+
+
+def _emit_authorization_refused(
+    *,
+    schema_version: str,
+    action: str,
+    runner_profile: str,
+    side_effect_field: str,
+    blockers: list[str],
+) -> NoReturn:
+    payload = {
+        "schema_version": schema_version,
+        "action": action,
+        "status": "blocked",
+        "authorization_required": True,
+        "runner_profile": runner_profile,
+        side_effect_field: False,
+        "failure": {
+            "kind": "authorization_ticket_refused",
+            "message": "authorization ticket validation failed",
+            "blockers": blockers,
             "retryable": False,
         },
         "scientific_success_claimed": False,

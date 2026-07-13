@@ -1,6 +1,12 @@
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 
+from chem_compute_core.authorization import (
+    AuthorizationTicketIssueRequest,
+    SideEffectLevel,
+    build_compute_authorization_from_ticket,
+    issue_authorization_ticket_from_decision,
+)
 from chem_compute_core.contracts import (
     ArtifactRole,
     CollectionPackage,
@@ -27,7 +33,46 @@ def _ref(ref_id: str, ref_type: str) -> DomainRef:
     return DomainRef(ref_id=ref_id, ref_type=ref_type)
 
 
-def _authorization(*, runner_profile: str = "local.fake") -> ComputeAuthorization:
+def _authorization(
+    *,
+    runner_profile: str = "local.fake",
+    allowed_commands: list[str] | None = None,
+) -> ComputeAuthorization:
+    ticket = issue_authorization_ticket_from_decision(
+        AuthorizationTicketIssueRequest(
+            authorization_ticket_id="ticket.local-fake-001",
+            approval_decision_ref="approval.local-fake-001",
+            side_effect_level=SideEffectLevel.P4,
+            allowed_actions=[
+                "run.submit",
+                "run.observe",
+                "run.logs",
+                "run.collect",
+                "run.cancel",
+            ],
+            runner_profile_refs=[runner_profile],
+            allowed_commands=allowed_commands or ["fake-run"],
+            resource_limits={
+                "plugins": ["vasp.default"],
+                "max_walltime_minutes": 5,
+                "max_nodes": 0,
+                "max_cpus": 0,
+                "max_gpus": 0,
+                "max_storage_gb": 0.0,
+            },
+            target_environment="local",
+            stop_conditions=["pytest local fake runner only"],
+            expires_at=datetime.now(UTC) + timedelta(hours=1),
+        )
+    )
+    return build_compute_authorization_from_ticket(
+        ticket,
+        operator="assistant.fixture",
+        purpose="Exercise the deterministic local fake runner only.",
+    )
+
+
+def _raw_authorization(*, runner_profile: str = "local.fake") -> ComputeAuthorization:
     return ComputeAuthorization(
         authorization_id="auth.local-fake-001",
         operator="assistant.fixture",
@@ -45,6 +90,7 @@ def _request(
     *,
     authorization: ComputeAuthorization | None = None,
     runner_profile: str = "local.fake",
+    command_preview: list[str] | None = None,
 ) -> RunnerSubmitRequest:
     return RunnerSubmitRequest(
         request_id="fake-runner-submit-001",
@@ -66,7 +112,7 @@ def _request(
         input_bundle=MaterializedInputBundle(
             task_id="task-001",
             workdir=tmp_path,
-            command_preview=["fake-run"],
+            command_preview=command_preview or ["fake-run"],
         ),
         authorization=authorization or _authorization(),
         runner_profile_id=runner_profile,
@@ -163,9 +209,38 @@ def test_local_fake_runner_cancellation_is_terminal_and_memory_only(tmp_path) ->
     assert list(tmp_path.iterdir()) == []
 
 
+def test_local_fake_runner_blocks_non_ticketed_authorization_before_handle(tmp_path) -> None:
+    runner = LocalFakeRunner()
+    submitted = runner.submit(_request(tmp_path, authorization=_raw_authorization()))
+
+    assert submitted.run_handle is None
+    assert submitted.queue_status.state == RunnerQueueState.BLOCKED
+    assert submitted.failure is not None
+    assert submitted.failure.kind == RunnerFailureKind.AUTHORIZATION_DENIED
+    assert "ticket-backed" in submitted.failure.message
+    assert list(tmp_path.iterdir()) == []
+
+
 def test_local_fake_runner_blocks_an_unauthorized_profile_without_a_handle(tmp_path) -> None:
     runner = LocalFakeRunner()
     submitted = runner.submit(_request(tmp_path, authorization=_authorization(runner_profile="other")))
+
+    assert submitted.run_handle is None
+    assert submitted.queue_status.state == RunnerQueueState.BLOCKED
+    assert submitted.failure is not None
+    assert submitted.failure.kind == RunnerFailureKind.AUTHORIZATION_DENIED
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_local_fake_runner_matches_the_complete_command_allowlist_entry(tmp_path) -> None:
+    runner = LocalFakeRunner()
+    submitted = runner.submit(
+        _request(
+            tmp_path,
+            authorization=_authorization(allowed_commands=["fake-run", "--safe"]),
+            command_preview=["--safe", "fake-run"],
+        )
+    )
 
     assert submitted.run_handle is None
     assert submitted.queue_status.state == RunnerQueueState.BLOCKED

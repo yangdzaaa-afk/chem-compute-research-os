@@ -673,6 +673,38 @@ Promotion is stricter than task completion.
   - revert `_side_effect_entrypoint_audit.py` production-gap fields, the focused audit assertions, and `PROM-T0001` queue/ledger updates.
 - last_verified: `2026-07-13`
 
+### capability.production.authorization_ticket_enforcement
+
+- title: Authorization ticket enforcement for mutable runner entrypoints
+- owner_package: `chem_compute_core`, `chem_compute_ops`, `chem_compute_campaign`, `chem_compute_cli`, `tools/mcp`
+- capability_type: authorization_security_gate
+- status: `integration_validated`
+- promotion_level: `candidate`
+- validation_level: `cross_package`
+- closure_level: `ticket_projection_enforced_before_mutable_runner_actions`
+- provides: ticket-file validation at the run CLI, issued-ticket default authorization for campaign no-op dry-run, and ticket-ref, action, target, expiry, runner-profile, resource, stop-condition, and complete-command-template enforcement before local runner mutation or SSH/Slurm transport calls; canonical Gaussian remote submit also denies missing authorization before any remote preflight or scheduler inspection.
+- requires: `capability.production.side_effect_entrypoint_audit`, the core authorization ticket validator/bridge, and the shared v1 `RunnerPort` contract.
+- consumes: `PROM-T0001` side-effect inventory and existing local storage, event replay, no-op runner, fake runner, and SSH/Slurm adapter denial boundaries.
+- downstream_consumers: `PROM-T0003` approval/refusal/manual-takeover receipts, `PROM-T0004` promotion review, and later production runner/storage tasks.
+- contracts: `ComputeAuthorization`; `AuthorizationTicketModel`; `validate_authorization_ticket_for_side_effect`; `build_compute_authorization_from_ticket`; runner request DTOs; `chem-compute run submit/observe/logs/collect/cancel`; `chem-compute campaign dry-run`; `remote_submit_canonical_gaussian_task` authorization-first remote blocker.
+- fixtures: authorization-ticket, no-op runner, local fake-runner, SSH/Slurm recording-executor, run CLI, campaign dry-run CLI, canonical Gaussian remote-submit blocker, object-store, metadata-store, vector-index, and event-replay negative tests.
+- evidence_refs: `PROM-T0002`, `TEST-0690`, `INIT-0289`, `6a3a5da`, `031d036`, `7590e0b`.
+- mock_dependencies:
+  - SSH/Slurm denial is verified with `RecordingRemoteExecutor`; no transport connection is needed because the asserted security property is that denied requests never reach transport.
+- dry_run_dependencies:
+  - queue and shared storage surfaces remain blocked or local-only; no durable production consumer/store exists yet.
+- real_dependencies:
+  - real runner transport remains `PROM-T0021`; durable object/database/vector adapters remain later storage tasks; citeable receipts remain `PROM-T0003`.
+- known_limitations:
+  - this task enforces ticket projections at current mutable runner/CLI entrypoints and authorization-first denial at canonical Gaussian remote submit, but does not create a persistent authorization service, signed ticket format, manual-takeover execution path, durable receipt store, or promoted real transport.
+  - it does not promote authorization as a dependable upstream; that decision remains `PROM-T0004` after receipt coverage.
+- promotion_policy:
+  - usable as candidate enforcement evidence for `PROM-T0003` and negative admission tests only.
+  - blocked from dependable upstream use until stable approval/refusal/manual-takeover receipts and explicit promotion evidence exist.
+- rollback_policy:
+  - revert ticket-projection fields/schema, CLI ticket-file validation, concrete-runner checks, focused tests, and this task's queue/ledger records as one scoped change.
+- last_verified: `2026-07-13`
+
 ### capability.mcp.side_effect_authorization
 
 - title: MCP VASP/Gaussian side-effect authorization gates

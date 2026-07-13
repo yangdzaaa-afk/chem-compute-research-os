@@ -1337,12 +1337,13 @@ def test_remote_canonical_gaussian_submit_returns_structured_blockers_for_bad_st
             1,
         )
         assert payload["status"] == "BLOCK"
-        assert "preflight_failed" in payload["blockers"]
-        assert "node_selection_failed" in payload["blockers"]
-        assert "authorization_ticket_required" in payload["blockers"]
+        assert payload["blockers"] == ["authorization_ticket_required"]
         assert payload["preflight"]["status"] == "BLOCK"
+        assert payload["preflight"]["reason"] == "authorization_required_before_remote_preflight"
         assert payload["node_strategy"]["status"] == "blocked"
+        assert payload["node_strategy"]["reason"] == "authorization_required_before_node_selection"
         assert payload["job_id"] is None
+        assert payload["remote_mutation_performed"] is False
         assert payload["can_promote_to_success"] is False
     finally:
         process.kill()

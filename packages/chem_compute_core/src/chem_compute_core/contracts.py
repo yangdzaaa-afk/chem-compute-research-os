@@ -1030,6 +1030,9 @@ class ComputeAuthorization(BaseModel):
     max_gpus: int = 0
     max_storage_gb: float = 0.0
     stop_conditions: list[str] = Field(default_factory=list)
+    authorization_ticket_ref: str | None = None
+    allowed_actions: list[str] = Field(default_factory=list)
+    target_environment: str = "local"
 
     def ref(self) -> DomainRef:
         return DomainRef(ref_id=self.authorization_id, ref_type="compute_authorization")

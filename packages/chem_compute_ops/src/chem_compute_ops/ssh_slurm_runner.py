@@ -83,6 +83,7 @@ class SshSlurmRunner(RunnerPort):
         command = list(request.input_bundle.command_preview)
         failure = self._authorization_failure(
             authorization=request.authorization,
+            action="run.submit",
             command=command,
             requested_profile_id=request.runner_profile_id,
         )
@@ -142,6 +143,7 @@ class SshSlurmRunner(RunnerPort):
         record = self._require_record(request.run_handle)
         failure = self._authorization_failure(
             authorization=request.authorization,
+            action="run.observe",
             command=["squeue", "-h", "-j", record.handle.external_id or ""],
             requested_profile_id=record.handle.runner_profile_id,
         )
@@ -189,6 +191,7 @@ class SshSlurmRunner(RunnerPort):
             ]
             failure = self._authorization_failure(
                 authorization=request.authorization,
+                action="run.observe",
                 command=sacct_command,
                 requested_profile_id=record.handle.runner_profile_id,
             )
@@ -244,6 +247,7 @@ class SshSlurmRunner(RunnerPort):
         filename = _log_filename(record.handle, request.stream.value)
         failure = self._authorization_failure(
             authorization=request.authorization,
+            action="run.logs",
             command=["tail", "-c", str(request.max_bytes), str(self.remote_workdir / filename)],
             requested_profile_id=record.handle.runner_profile_id,
         )
@@ -277,6 +281,7 @@ class SshSlurmRunner(RunnerPort):
         command = ["sha256sum", *expected_files]
         failure = self._authorization_failure(
             authorization=request.authorization,
+            action="run.collect",
             command=command,
             requested_profile_id=record.handle.runner_profile_id,
         )
@@ -358,6 +363,7 @@ class SshSlurmRunner(RunnerPort):
         record = self._require_record(request.run_handle)
         failure = self._authorization_failure(
             authorization=request.authorization,
+            action="run.cancel",
             command=["scancel", record.handle.external_id or ""],
             requested_profile_id=record.handle.runner_profile_id,
         )
@@ -403,9 +409,31 @@ class SshSlurmRunner(RunnerPort):
         self,
         *,
         authorization: ComputeAuthorization,
+        action: str,
         command: list[str],
         requested_profile_id: str,
     ) -> RunnerFailure | None:
+        if authorization.authorization_ticket_ref is None:
+            return _failure(
+                run_id="authorization",
+                kind=RunnerFailureKind.AUTHORIZATION_DENIED,
+                message="SSH/Slurm runner requires ticket-backed authorization.",
+                retryable=False,
+            )
+        if action not in authorization.allowed_actions:
+            return _failure(
+                run_id="authorization",
+                kind=RunnerFailureKind.AUTHORIZATION_DENIED,
+                message=f"Action {action} is not authorized by the ticket projection.",
+                retryable=False,
+            )
+        if authorization.target_environment != f"cluster:{self.target}":
+            return _failure(
+                run_id="authorization",
+                kind=RunnerFailureKind.AUTHORIZATION_DENIED,
+                message="SSH/Slurm runner target environment is not authorized.",
+                retryable=False,
+            )
         if authorization.expires_at <= datetime.now(UTC):
             return _failure(
                 run_id="authorization",

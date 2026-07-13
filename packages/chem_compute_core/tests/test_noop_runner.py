@@ -4,6 +4,7 @@ import pytest
 from chem_compute_core.authorization import (
     AuthorizationTicketIssueRequest,
     SideEffectLevel,
+    build_compute_authorization_from_ticket,
     issue_authorization_ticket_from_decision,
 )
 from chem_compute_core.contracts import (
@@ -24,6 +25,21 @@ from chem_compute_core.noop_runner import (
 
 
 def _authorization(
+    *,
+    allowed_runner_profiles: list[str] | None = None,
+    allowed_commands: list[str] | None = None,
+) -> ComputeAuthorization:
+    return build_compute_authorization_from_ticket(
+        _authorization_ticket(
+            runner_profile_refs=allowed_runner_profiles or ["local.noop"],
+            allowed_commands=allowed_commands or ["noop:render-and-complete"],
+        ),
+        operator="assistant",
+        purpose="Validate local no-op runner ledger flow without external compute.",
+    )
+
+
+def _raw_authorization(
     *,
     allowed_runner_profiles: list[str] | None = None,
     allowed_commands: list[str] | None = None,
@@ -107,7 +123,7 @@ def test_authorized_noop_runner_emits_auditable_receipt_without_side_effects(tmp
         ProvenanceEventKind.ARTIFACT_REGISTERED,
     ]
     assert all(
-        event.authorization_ref.ref_id == "auth.noop.task-0015"
+        event.authorization_ref.ref_id == "auth.ticket.noop.task-0015"
         for event in receipt.provenance_events
     )
     assert receipt.registry_entry.run_id == receipt.handle.run_id
@@ -115,7 +131,7 @@ def test_authorized_noop_runner_emits_auditable_receipt_without_side_effects(tmp
     assert receipt.registry_entry.artifact_ids == [receipt.artifact_receipts[0].artifact_id]
     assert "No external compute" in receipt.registry_entry.notes
     assert receipt.registry_entry.to_markdown_row().startswith(
-        "| run.noop.task.vasp.dry_run.local.noop | auth.noop.task-0015 |"
+        "| run.noop.task.vasp.dry_run.local.noop | auth.ticket.noop.task-0015 |"
     )
     assert list(tmp_path.iterdir()) == []
 
@@ -147,7 +163,7 @@ def test_noop_runner_admission_preview_does_not_submit(tmp_path) -> None:
 
     assert preview.admission_id == "runner.admission_preview.task.vasp.dry_run.local.noop"
     assert preview.task_id == "task.vasp.dry_run"
-    assert preview.authorization_id == "auth.noop.task-0015"
+    assert preview.authorization_id == "auth.ticket.noop.task-0015"
     assert preview.runner_profile_id == "local.noop"
     assert preview.plugin_id == "vasp.default"
     assert preview.command_preview == ["noop:render-and-complete"]
@@ -219,6 +235,20 @@ def test_noop_runner_ticket_helpers_block_wrong_target_before_handle(tmp_path) -
             runner=runner,
             operator="assistant.fixture",
             purpose="Admit the local no-op runner from an issued authorization ticket.",
+        )
+
+    assert runner._handles == {}
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_noop_runner_blocks_non_ticketed_authorization_before_handle(tmp_path) -> None:
+    runner = NoOpRunner(profile_id="local.noop", plugin_id="vasp.default")
+
+    with pytest.raises(ValueError, match="missing_authorization_ticket"):
+        execute_authorized_no_op_run(
+            bundle=_bundle(tmp_path),
+            authorization=_raw_authorization(),
+            runner=runner,
         )
 
     assert runner._handles == {}

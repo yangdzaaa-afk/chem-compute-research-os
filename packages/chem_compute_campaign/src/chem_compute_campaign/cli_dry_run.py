@@ -5,7 +5,12 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from chem_compute_core.authorization import AuthorizationTicketModel
+from chem_compute_core.authorization import (
+    AuthorizationTicketIssueRequest,
+    AuthorizationTicketModel,
+    build_compute_authorization_from_ticket,
+    issue_authorization_ticket_from_decision,
+)
 from chem_compute_core.contracts import (
     ArtifactReceipt,
     CalculationTask,
@@ -316,20 +321,38 @@ def build_campaign_dry_run_cli_payload_from_spec(
 
 
 def _dry_run_authorization(*, campaign_id: str, engine_id: str) -> ComputeAuthorization:
-    return ComputeAuthorization(
-        authorization_id=f"auth.cli.{_slug(campaign_id)}.dry_run",
-        operator="chem-compute-cli",
-        purpose="Emit a CLI campaign dry-run receipt without external compute.",
-        allowed_plugins=[engine_id],
-        allowed_runner_profiles=["local.noop"],
-        allowed_commands=_vasp_dry_run_command_preview(),
-        max_walltime_minutes=5,
-        expires_at=datetime.now(UTC) + timedelta(hours=1),
-        stop_conditions=[
-            "any external command requested",
-            "any network provider call requested",
-            "any persistent store write requested",
-        ],
+    operator = "chem-compute-cli"
+    purpose = "Emit a CLI campaign dry-run receipt without external compute."
+    stop_conditions = [
+        "any external command requested",
+        "any network provider call requested",
+        "any persistent store write requested",
+    ]
+    ticket = issue_authorization_ticket_from_decision(
+        AuthorizationTicketIssueRequest(
+            authorization_ticket_id=f"auth.ticket.cli.{_slug(campaign_id)}.dry_run",
+            approval_decision_ref=f"approval.decision.cli.{_slug(campaign_id)}.dry_run",
+            side_effect_level="P4",
+            allowed_actions=["noop_runner_admission"],
+            runner_profile_refs=["local.noop"],
+            allowed_commands=_vasp_dry_run_command_preview(),
+            resource_limits={
+                "plugins": [engine_id],
+                "max_walltime_minutes": 5,
+                "max_nodes": 0,
+                "max_cpus": 0,
+                "max_gpus": 0,
+                "max_storage_gb": 0.0,
+            },
+            target_environment="local",
+            stop_conditions=stop_conditions,
+            expires_at=datetime.now(UTC) + timedelta(hours=1),
+        )
+    )
+    return build_compute_authorization_from_ticket(
+        ticket,
+        operator=operator,
+        purpose=purpose,
     )
 
 

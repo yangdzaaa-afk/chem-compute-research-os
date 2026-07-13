@@ -3,6 +3,12 @@ from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from pathlib import PurePosixPath
 
+from chem_compute_core.authorization import (
+    AuthorizationTicketIssueRequest,
+    SideEffectLevel,
+    build_compute_authorization_from_ticket,
+    issue_authorization_ticket_from_decision,
+)
 from chem_compute_core.contracts import (
     ArtifactRole,
     CollectionPackage,
@@ -50,6 +56,52 @@ def _ref(ref_id: str, ref_type: str) -> DomainRef:
 
 
 def _authorization(
+    *,
+    expires_at: datetime | None = None,
+    runner_profile: str = "yzw-cluster.slurm",
+) -> ComputeAuthorization:
+    ticket = issue_authorization_ticket_from_decision(
+        AuthorizationTicketIssueRequest(
+            authorization_ticket_id="ticket.ssh-slurm-001",
+            approval_decision_ref="approval.ssh-slurm-001",
+            side_effect_level=SideEffectLevel.P4,
+            allowed_actions=[
+                "run.submit",
+                "run.observe",
+                "run.logs",
+                "run.collect",
+                "run.cancel",
+            ],
+            runner_profile_refs=[runner_profile],
+            allowed_commands=[
+                "sbatch *",
+                "squeue *",
+                "sacct *",
+                "tail *",
+                "sha256sum *",
+                "scancel *",
+            ],
+            resource_limits={
+                "plugins": ["ops.ssh_slurm"],
+                "max_walltime_minutes": 10,
+                "max_nodes": 1,
+                "max_cpus": 1,
+                "max_gpus": 0,
+                "max_storage_gb": 1.0,
+            },
+            target_environment="cluster:yzw-cluster",
+            stop_conditions=["stop on scheduler rejection or timeout"],
+            expires_at=expires_at or datetime.now(UTC) + timedelta(hours=1),
+        )
+    )
+    return build_compute_authorization_from_ticket(
+        ticket,
+        operator="assistant.fixture",
+        purpose="Exercise an authorized SSH/Slurm runner contract only.",
+    )
+
+
+def _raw_authorization(
     *,
     expires_at: datetime | None = None,
     runner_profile: str = "yzw-cluster.slurm",
@@ -149,6 +201,21 @@ def test_ssh_slurm_runner_blocks_expired_authorization_before_remote_execution(t
     assert submitted.queue_status.state == RunnerQueueState.BLOCKED
     assert submitted.failure is not None
     assert submitted.failure.kind == RunnerFailureKind.AUTHORIZATION_EXPIRED
+    assert executor.calls == []
+
+
+def test_ssh_slurm_runner_blocks_non_ticketed_authorization_before_remote_execution(tmp_path) -> None:
+    executor = RecordingRemoteExecutor(responses=[])
+    runner = _runner(executor)
+    authorization = _raw_authorization()
+
+    submitted = runner.submit(_request(tmp_path, authorization))
+
+    assert submitted.run_handle is None
+    assert submitted.queue_status.state == RunnerQueueState.BLOCKED
+    assert submitted.failure is not None
+    assert submitted.failure.kind == RunnerFailureKind.AUTHORIZATION_DENIED
+    assert "ticket-backed" in submitted.failure.message
     assert executor.calls == []
 
 

@@ -277,6 +277,26 @@ def test_authorization_ticket_validator_blocks_wrong_scope() -> None:
     assert "command_not_authorized" in result.blockers
 
 
+def test_authorization_ticket_validator_blocks_unapproved_manual_takeover() -> None:
+    now = datetime(2026, 7, 10, tzinfo=UTC)
+    ticket = _p4_ticket(now=now)
+
+    result = authorization_module.validate_authorization_ticket_for_side_effect(
+        ticket,
+        action="manual_takeover",
+        target_environment="cluster:yzw",
+        operator="assistant.fixture",
+        purpose="Request manual takeover of one scheduler run.",
+        runner_profile_ref="runner.slurm.clusterA",
+        command="scancel 12345",
+        requested_resources={"max_walltime_minutes": 0},
+        now=now,
+    )
+
+    assert result.status == GateStatus.FAIL
+    assert "action_not_authorized" in result.blockers
+
+
 def test_authorization_ticket_validator_blocks_over_budget_request() -> None:
     now = datetime(2026, 7, 10, tzinfo=UTC)
     ticket = _p4_ticket(now=now)

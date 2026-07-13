@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import fnmatch
 import hashlib
 import re
 from dataclasses import dataclass
@@ -59,7 +60,11 @@ class LocalFakeRunner(RunnerPort):
                 queue_status=_queue_status(run_id, RunnerQueueState.BLOCKED, failure),
                 failure=failure,
             )
-        failure = self._authorization_failure(request.authorization)
+        failure = self._authorization_failure(
+            request.authorization,
+            action="run.submit",
+            command=request.input_bundle.command_preview,
+        )
         if failure is not None:
             return RunnerSubmitResult(
                 request_id=request.request_id,
@@ -89,7 +94,10 @@ class LocalFakeRunner(RunnerPort):
         )
 
     def poll(self, request: RunnerPollRequest) -> RunnerQueueStatus:
-        failure = self._authorization_failure(request.authorization)
+        failure = self._authorization_failure(
+            request.authorization,
+            action="run.observe",
+        )
         if failure is not None:
             return _queue_status(request.run_handle.run_id, RunnerQueueState.BLOCKED, failure)
 
@@ -117,7 +125,10 @@ class LocalFakeRunner(RunnerPort):
         return _queue_status(record.handle.run_id, record.state)
 
     def stream_logs(self, request: RunnerLogStreamRequest) -> list[RunnerLogChunk]:
-        failure = self._authorization_failure(request.authorization)
+        failure = self._authorization_failure(
+            request.authorization,
+            action="run.logs",
+        )
         if failure is not None:
             raise ValueError(f"fake runner log access blocked: {failure.kind.value}")
 
@@ -138,7 +149,10 @@ class LocalFakeRunner(RunnerPort):
         self,
         request: RunnerArtifactCollectionRequest,
     ) -> RunnerArtifactCollectionResult:
-        failure = self._authorization_failure(request.authorization)
+        failure = self._authorization_failure(
+            request.authorization,
+            action="run.collect",
+        )
         if failure is not None:
             return RunnerArtifactCollectionResult(
                 request_id=request.request_id,
@@ -170,7 +184,10 @@ class LocalFakeRunner(RunnerPort):
         )
 
     def cancel(self, request: RunnerCancelRequest) -> RunnerCancelResult:
-        failure = self._authorization_failure(request.authorization)
+        failure = self._authorization_failure(
+            request.authorization,
+            action="run.cancel",
+        )
         if failure is not None:
             return RunnerCancelResult(
                 request_id=request.request_id,
@@ -198,7 +215,31 @@ class LocalFakeRunner(RunnerPort):
     def _authorization_failure(
         self,
         authorization: ComputeAuthorization,
+        *,
+        action: str,
+        command: list[str] | None = None,
     ) -> RunnerFailure | None:
+        if authorization.authorization_ticket_ref is None:
+            return _failure(
+                run_id="authorization",
+                kind=RunnerFailureKind.AUTHORIZATION_DENIED,
+                message="The fake runner requires ticket-backed authorization.",
+                retryable=False,
+            )
+        if action not in authorization.allowed_actions:
+            return _failure(
+                run_id="authorization",
+                kind=RunnerFailureKind.AUTHORIZATION_DENIED,
+                message=f"Action {action} is not authorized by the ticket projection.",
+                retryable=False,
+            )
+        if authorization.target_environment != "local":
+            return _failure(
+                run_id="authorization",
+                kind=RunnerFailureKind.AUTHORIZATION_DENIED,
+                message="The fake runner requires a local target environment.",
+                retryable=False,
+            )
         if authorization.expires_at <= datetime.now(UTC):
             return _failure(
                 run_id="authorization",
@@ -211,6 +252,16 @@ class LocalFakeRunner(RunnerPort):
                 run_id="authorization",
                 kind=RunnerFailureKind.AUTHORIZATION_DENIED,
                 message=f"Runner profile {self.profile_id} is not authorized.",
+                retryable=False,
+            )
+        if command is not None and not _commands_are_authorized(
+            command,
+            authorization.allowed_commands,
+        ):
+            return _failure(
+                run_id="authorization",
+                kind=RunnerFailureKind.AUTHORIZATION_DENIED,
+                message="The fake runner command is outside the authorization allowlist.",
                 retryable=False,
             )
         return None
@@ -270,6 +321,13 @@ def _parse_cursor(cursor: str | None, line_count: int) -> int:
     if value < 0 or value > line_count:
         raise ValueError("fake runner log cursor is outside the available log range")
     return value
+
+
+def _commands_are_authorized(command: list[str], allowed_commands: list[str]) -> bool:
+    command_text = " ".join(command)
+    return bool(command_text) and any(
+        fnmatch.fnmatchcase(command_text, pattern) for pattern in allowed_commands
+    )
 
 
 def _run_id(task_id: str, profile_id: str) -> str:

@@ -30,17 +30,17 @@ def test_side_effect_entrypoint_audit_keeps_followup_boundaries_explicit() -> No
     entries = {entry.entrypoint_id: entry for entry in side_effect_entrypoint_audit()}
 
     assert entries["core.noop_runner.authorized_execute"].current_gate_status == (
-        "gated_by_compute_authorization"
+        "gated_by_ticket_backed_compute_authorization"
     )
     assert entries["vasp.input_materialization.preview"].current_gate_status == (
         "blocked_by_design"
     )
     assert entries["cli.run_local_fake_lifecycle"].current_gate_strength == (
-        "local_fake_authorization_required"
+        "authorization_ticket_file_required"
     )
-    assert entries["cli.run_local_fake_lifecycle"].followup_task == "PROM-T0002"
+    assert entries["cli.run_local_fake_lifecycle"].followup_task == "PROM-T0003"
     assert entries["mcp.remote_scheduler.mutation"].requires_authorization is True
-    assert entries["mcp.remote_scheduler.mutation"].followup_task == "PROM-T0002"
+    assert entries["mcp.remote_scheduler.mutation"].followup_task == "PROM-T0021"
     assert entries["mcp.remote_scheduler.mutation"].next_code_files == (
         "tools/mcp/chem_mcp_server.py",
         "tools/mcp/chem_mcp_shared.py",

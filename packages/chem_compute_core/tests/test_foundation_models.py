@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import json
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 import pytest
 from chem_compute_core.contracts import (
@@ -115,6 +117,34 @@ def test_provenance_event_binds_task_run_artifacts_gates_and_authorization() -> 
 
     assert event.kind == ProvenanceEventKind.RUN_COMPLETED
     assert event.authorization_ref.ref_id == "auth.demo"
+
+
+def test_compute_authorization_schema_tracks_ticket_projection_fields() -> None:
+    authorization = ComputeAuthorization(
+        authorization_id="auth.ticket.demo",
+        operator="codex",
+        purpose="contract alignment test",
+        allowed_plugins=["vasp.default"],
+        allowed_runner_profiles=["local.fake"],
+        max_walltime_minutes=10,
+        expires_at=datetime.now(UTC) + timedelta(hours=1),
+        allowed_commands=["fake-run"],
+        stop_conditions=["local fake runner only"],
+        authorization_ticket_ref="ticket.demo",
+        allowed_actions=["run.submit"],
+        target_environment="local",
+    )
+    schema_path = Path(__file__).resolve().parents[3] / "schemas" / "compute_authorization.schema.json"
+    schema = json.loads(schema_path.read_text(encoding="utf-8"))
+
+    assert authorization.authorization_ticket_ref == "ticket.demo"
+    assert authorization.allowed_actions == ["run.submit"]
+    assert authorization.target_environment == "local"
+    assert {
+        "authorization_ticket_ref",
+        "allowed_actions",
+        "target_environment",
+    } <= schema["properties"].keys()
 
 
 def test_artifact_receipt_and_quantity_contracts_are_explicit() -> None:

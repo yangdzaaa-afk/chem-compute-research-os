@@ -320,4 +320,7 @@ def build_compute_authorization_from_ticket(
         max_gpus=int(limits.get("max_gpus", 0)),
         max_storage_gb=float(limits.get("max_storage_gb", 0.0)),
         stop_conditions=list(ticket.stop_conditions),
+        authorization_ticket_ref=ticket.authorization_ticket_id,
+        allowed_actions=list(ticket.allowed_actions),
+        target_environment=ticket.target_environment,
     )

@@ -25,7 +25,7 @@
     "GAP-016"
   ],
   "available_task_ids": [
-    "PROM-T0002"
+    "PROM-T0003"
   ],
   "blocked_task_ids": [],
   "packages": [
@@ -471,7 +471,7 @@
       "package_id": "PROM-P001",
       "package_title": "Authorization and side-effect production enforcement",
       "sequence_in_package": 2,
-      "status": "available",
+      "status": "completed",
       "depends_on_tasks": [
         "PROM-T0001"
       ],
@@ -500,10 +500,10 @@
       ],
       "hard_gate": "authorization_security_behavior",
       "claim": {
-        "claimed_by": "",
-        "claimed_at": "",
-        "completed_at": "",
-        "commit": ""
+        "claimed_by": "codex:019f49e7-0352-7f01-9e70-0ac39a1069fd",
+        "claimed_at": "2026-07-13T08:07:36+08:00",
+        "completed_at": "2026-07-13T13:54:53.4384573+08:00",
+        "commit": "INIT-0289"
       }
     },
     {
@@ -511,7 +511,7 @@
       "package_id": "PROM-P001",
       "package_title": "Authorization and side-effect production enforcement",
       "sequence_in_package": 3,
-      "status": "pending",
+      "status": "available",
       "depends_on_tasks": [
         "PROM-T0002"
       ],

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from chem_compute_cli.main import app
@@ -31,7 +32,32 @@ def test_run_submit_without_authorization_is_denied(tmp_path: Path) -> None:
     assert payload["failure"]["kind"] == "authorization_required"
 
 
-def test_run_submit_blocks_non_local_fake_runner_profile(tmp_path: Path) -> None:
+def test_run_submit_with_authorization_id_is_denied_as_non_ticketed(tmp_path: Path) -> None:
+    runner = CliRunner()
+
+    result = runner.invoke(
+        app,
+        [
+            "run",
+            "submit",
+            "--task-id",
+            "task.cli.fake.id-denied",
+            "--workdir",
+            str(tmp_path),
+            "--authorization-id",
+            "auth.cli.fake.id-only",
+        ],
+    )
+
+    assert result.exit_code == 3, result.output
+    payload = json.loads(result.output)
+    assert payload["schema_version"] == "chem_compute.cli.run_submit.v1"
+    assert payload["status"] == "blocked"
+    assert payload["runner_submit_performed"] is False
+    assert payload["failure"]["kind"] == "authorization_ticket_required"
+
+
+def test_run_submit_blocks_remote_profile_without_ticket_scope(tmp_path: Path) -> None:
     runner = CliRunner()
 
     result = runner.invoke(
@@ -45,23 +71,25 @@ def test_run_submit_blocks_non_local_fake_runner_profile(tmp_path: Path) -> None
             str(tmp_path),
             "--runner-profile",
             "slurm.cluster",
-            "--authorization-id",
-            "auth.cli.remote.blocked",
+            "--authorization-file",
+            str(_ticket_file(tmp_path)),
         ],
     )
 
-    assert result.exit_code == 4, result.output
+    assert result.exit_code == 3, result.output
     payload = json.loads(result.output)
     assert payload["schema_version"] == "chem_compute.cli.run_submit.v1"
     assert payload["status"] == "blocked"
     assert payload["runner_profile"] == "slurm.cluster"
     assert payload["runner_submit_performed"] is False
-    assert payload["failure"]["kind"] == "runner_profile_not_available"
+    assert payload["failure"]["kind"] == "authorization_ticket_refused"
+    assert "runner_profile_not_authorized" in payload["failure"]["blockers"]
     assert payload["remote_mutation_performed"] is False
 
 
 def test_run_fake_runner_submit_observe_logs_collect_and_cancel(tmp_path: Path) -> None:
     runner = CliRunner()
+    ticket_file = _ticket_file(tmp_path)
 
     submitted = runner.invoke(
         app,
@@ -72,8 +100,8 @@ def test_run_fake_runner_submit_observe_logs_collect_and_cancel(tmp_path: Path) 
             "task.cli.fake.alpha",
             "--workdir",
             str(tmp_path),
-            "--authorization-id",
-            "auth.cli.fake.alpha",
+            "--authorization-file",
+            str(ticket_file),
         ],
     )
 
@@ -94,8 +122,8 @@ def test_run_fake_runner_submit_observe_logs_collect_and_cancel(tmp_path: Path) 
             run_handle["run_id"],
             "--task-id",
             run_handle["task_id"],
-            "--authorization-id",
-            "auth.cli.fake.alpha",
+            "--authorization-file",
+            str(ticket_file),
         ],
     )
 
@@ -114,8 +142,8 @@ def test_run_fake_runner_submit_observe_logs_collect_and_cancel(tmp_path: Path) 
             run_handle["run_id"],
             "--task-id",
             run_handle["task_id"],
-            "--authorization-id",
-            "auth.cli.fake.alpha",
+            "--authorization-file",
+            str(ticket_file),
         ],
     )
 
@@ -133,8 +161,8 @@ def test_run_fake_runner_submit_observe_logs_collect_and_cancel(tmp_path: Path) 
             run_handle["run_id"],
             "--task-id",
             run_handle["task_id"],
-            "--authorization-id",
-            "auth.cli.fake.alpha",
+            "--authorization-file",
+            str(ticket_file),
         ],
     )
 
@@ -153,8 +181,8 @@ def test_run_fake_runner_submit_observe_logs_collect_and_cancel(tmp_path: Path) 
             run_handle["run_id"],
             "--task-id",
             run_handle["task_id"],
-            "--authorization-id",
-            "auth.cli.fake.alpha",
+            "--authorization-file",
+            str(ticket_file),
             "--reason",
             "operator test cancellation",
         ],
@@ -166,3 +194,34 @@ def test_run_fake_runner_submit_observe_logs_collect_and_cancel(tmp_path: Path) 
     assert cancel_payload["cancellation_accepted"] is True
     assert cancel_payload["queue_status"]["state"] == "cancelled"
     assert cancel_payload["remote_mutation_performed"] is False
+
+
+def _ticket_file(tmp_path: Path) -> Path:
+    payload = {
+        "authorization_ticket_id": "ticket.cli.local-fake.alpha",
+        "approval_decision_ref": "approval.cli.local-fake.alpha",
+        "side_effect_level": "P4",
+        "allowed_actions": [
+            "run.submit",
+            "run.observe",
+            "run.logs",
+            "run.collect",
+            "run.cancel",
+        ],
+        "runner_profile_refs": ["local.fake"],
+        "allowed_commands": ["fake-run"],
+        "resource_limits": {
+            "plugins": ["vasp.default"],
+            "max_walltime_minutes": 5,
+            "max_nodes": 0,
+            "max_cpus": 0,
+            "max_gpus": 0,
+            "max_storage_gb": 0.0,
+        },
+        "target_environment": "local",
+        "stop_conditions": ["pytest local fake runner only"],
+        "expires_at": (datetime.now(UTC) + timedelta(hours=1)).isoformat(),
+    }
+    path = tmp_path / "authorization-ticket.json"
+    path.write_text(json.dumps(payload), encoding="utf-8")
+    return path

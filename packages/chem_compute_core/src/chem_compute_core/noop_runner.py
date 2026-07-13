@@ -112,6 +112,15 @@ class NoOpRunner:
     ) -> GateResult:
         blockers: list[str] = []
         recommendations: list[str] = []
+        if authorization.authorization_ticket_ref is None:
+            blockers.append("missing_authorization_ticket")
+            recommendations.append("Build runner authorization from an issued ticket.")
+        if "noop_runner_admission" not in authorization.allowed_actions:
+            blockers.append("action_not_authorized")
+            recommendations.append("Authorize noop_runner_admission before local runner admission.")
+        if authorization.target_environment != "local":
+            blockers.append("target_environment_not_authorized")
+            recommendations.append("Use a ticket scoped to the local runner environment.")
         if self.plugin_id not in authorization.allowed_plugins:
             blockers.append("plugin_not_authorized")
             recommendations.append(f"Add {self.plugin_id} to allowed_plugins.")

@@ -6903,6 +6903,53 @@ def remote_submit_canonical_gaussian_task(arguments: JsonDict) -> JsonDict:
         optional_string(arguments.get("provenance_name")) or "chem_compute_gaussian_provenance.json"
     )
     authorization = validate_gaussian_authorization(arguments, action="submit_canonical_slurm")
+    if backend != "local" and authorization.get("status") != "authorized":
+        return gaussian_remote_boundary(
+            {
+                "backend": backend,
+                "target": target,
+                "workdir": raw_workdir,
+                "logical_task_id": logical_task_id,
+                "task_family": family,
+                "preflight": {
+                    "status": "BLOCK",
+                    "backend": backend,
+                    "target": target,
+                    "workdir": raw_workdir,
+                    "reason": "authorization_required_before_remote_preflight",
+                    "blockers": ["authorization_ticket_required"],
+                },
+                "node_strategy": {
+                    "status": "blocked",
+                    "reason": "authorization_required_before_node_selection",
+                    "blockers": ["authorization_ticket_required"],
+                },
+                "authorization": authorization,
+                "resource_contract": validate_gaussian_resource_contract(
+                    arguments.get("resources")
+                ),
+                "active_conflict": {
+                    "status": "SKIP",
+                    "reason": "authorization_required_before_remote_queue_inspection",
+                    "blockers": [],
+                },
+                "link0_check": {
+                    "status": "SKIP",
+                    "reason": "authorization_required_before_input_inspection",
+                    "blockers": [],
+                },
+                "module_preflight": {
+                    "status": "SKIP",
+                    "reason": "authorization_required_before_remote_module_probe",
+                    "blockers": [],
+                },
+                "job_id": None,
+                "remote_mutation_performed": False,
+                "blockers": ["authorization_ticket_required"],
+            },
+            status="BLOCK",
+            side_effect_level="P5_remote_scheduler_write",
+        )
     try:
         preflight = build_gaussian_submit_preflight(
             arguments,
