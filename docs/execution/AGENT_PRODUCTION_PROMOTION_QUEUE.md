@@ -11,7 +11,7 @@ It is not a replacement for `AGENT_SYSTEM_COMPLETION_QUEUE.md`. The old `SYS-T##
 - Package unit: `PROM-P###`.
 - Packages: `14`.
 - Tasks: `52`.
-- First available task: `PROM-T0004`; `PROM-T0003` completed in `INIT-0290`.
+- First available task: `PROM-T0005`; `PROM-T0004` completed in `INIT-0291` as a not-promoted capability review.
 - Source ledger: `docs/execution/PRODUCTION_GAP_LEDGER.md`.
 - Previous completion queue: `docs/execution/AGENT_SYSTEM_COMPLETION_QUEUE.md`.
 
@@ -28,8 +28,8 @@ It is not a replacement for `AGENT_SYSTEM_COMPLETION_QUEUE.md`. The old `SYS-T##
 
 | Package | Status | Source gaps | Depends on | Owner | Tasks | Goal |
 |---|---|---|---|---|---|---|
-| PROM-P001 | available | GAP-002 | none | core, ops, cli | PROM-T0001 to PROM-T0004 | Enforce production authorization and side-effect gates. |
-| PROM-P002 | pending | GAP-003 | PROM-P001 | core, ops | PROM-T0005 to PROM-T0008 | Persist artifacts, provenance, and evidence packages. |
+| PROM-P001 | completed | GAP-002 | none | core, ops, cli | PROM-T0001 to PROM-T0004 | Enforce production authorization and side-effect gates. |
+| PROM-P002 | available | GAP-003 | PROM-P001 | core, ops | PROM-T0005 to PROM-T0008 | Persist artifacts, provenance, and evidence packages. |
 | PROM-P003 | pending | GAP-004 | PROM-P001, PROM-P002 | ops, core | PROM-T0009 to PROM-T0012 | Add durable event topics, queue replay, and recovery state. |
 | PROM-P004 | pending | GAP-005 | PROM-P002, PROM-P003 | campaign, knowledge | PROM-T0013 to PROM-T0016 | Put ResearchDecisionPackage to executable TaskGraph on the mainline. |
 | PROM-P005 | pending | GAP-007 | PROM-P002, PROM-P004 | core | PROM-T0017 to PROM-T0020 | Qualify structure conversion, topology, reference states, and units. |
@@ -50,8 +50,8 @@ It is not a replacement for `AGENT_SYSTEM_COMPLETION_QUEUE.md`. The old `SYS-T##
 | PROM-T0001 Inventory production side-effect entry points | completed | PROM-P001 | none | none | Every side-effect path has a gate-strength and missing-blocker audit. |
 | PROM-T0002 Enforce authorization tickets across mutable entry points | completed | PROM-P001 | PROM-T0001 | authorization/security | Unauthorized real compute, remote mutation, queue consumption, and shared writes are blocked. |
 | PROM-T0003 Emit approval, refusal, and manual-takeover receipts | completed | PROM-P001 | PROM-T0002 | public contract | Authorization decisions produce stable receipts for downstream evidence. |
-| PROM-T0004 Promote authorization gate as dependable upstream | available | PROM-P001 | PROM-T0003 | capability promotion | Authorization is promoted only with evidence refs and remaining blockers. |
-| PROM-T0005 Implement durable artifact-store adapter contract | pending | PROM-P002 | PROM-T0004 | database/object-store write | Artifact round trips preserve hashes, roles, producer refs, and authorization. |
+| PROM-T0004 Promote authorization gate as dependable upstream | completed | PROM-P001 | PROM-T0003 | capability promotion | Authorization was reviewed with evidence refs, limited downstream scope, rollback plan, and remaining blockers; dependable-upstream promotion was not granted. |
+| PROM-T0005 Implement durable artifact-store adapter contract | available | PROM-P002 | PROM-T0004 | database/object-store write | Artifact round trips preserve hashes, roles, producer refs, and authorization. |
 | PROM-T0006 Persist provenance graph and lineage round trips | pending | PROM-P002 | PROM-T0005 | public contract | Result lineage reconstructs from stored refs and rejects tampering. |
 | PROM-T0007 Persist evidence packages with tamper checks | pending | PROM-P002 | PROM-T0006 | public contract | Evidence packages bind artifacts, logs, validations, source citations, and ceilings. |
 | PROM-T0008 Backfill prior real-smoke artifacts into durable evidence packages | pending | PROM-P002 | PROM-T0007 | database/object-store write | Existing VASP/Gaussian/MD/ML smoke artifacts get durable refs without silent promotion. |
@@ -107,4 +107,4 @@ It is not a replacement for `AGENT_SYSTEM_COMPLETION_QUEUE.md`. The old `SYS-T##
 | Every open production gap has a next promotion package. | `AGENT_PRODUCTION_PROMOTION_QUEUE.json` lists `GAP-002`, `GAP-003`, `GAP-004`, `GAP-005`, `GAP-007`, `GAP-008`, `GAP-009`, `GAP-010`, `GAP-011`, `GAP-012`, `GAP-013`, `GAP-014`, `GAP-015`, and `GAP-016`. | accepted |
 | The old system-completion queue remains closed. | This queue uses `PROM-T####` and points back to `AGENT_SYSTEM_COMPLETION_QUEUE` as previous completion evidence. | accepted |
 | Hard gates are preserved. | Each task records a hard gate; real compute, remote mutation, shared writes, scientific defaults, dependency adoption, model training, claim release, and promotion are split. | accepted |
-| The next actionable task is explicit. | `PROM-T0003` is completed; `available_task_ids` contains only `PROM-T0004`, which preserves the separate capability-promotion hard gate and its remaining-blocker review. | accepted |
+| The next actionable task is explicit. | `PROM-T0004` is completed as a not-promoted capability review; `available_task_ids` contains only `PROM-T0005`, which preserves the separate database/object-store write hard gate. | accepted |

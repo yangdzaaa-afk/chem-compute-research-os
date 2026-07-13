@@ -25,14 +25,14 @@
     "GAP-016"
   ],
   "available_task_ids": [
-    "PROM-T0004"
+    "PROM-T0005"
   ],
   "blocked_task_ids": [],
   "packages": [
     {
       "package_id": "PROM-P001",
       "title": "Authorization and side-effect production enforcement",
-      "status": "available",
+      "status": "completed",
       "source_gap_ids": [
         "GAP-002"
       ],
@@ -55,7 +55,7 @@
     {
       "package_id": "PROM-P002",
       "title": "Durable artifact, provenance, and evidence persistence",
-      "status": "pending",
+      "status": "available",
       "source_gap_ids": [
         "GAP-003"
       ],
@@ -549,7 +549,7 @@
       "package_id": "PROM-P001",
       "package_title": "Authorization and side-effect production enforcement",
       "sequence_in_package": 4,
-      "status": "available",
+      "status": "completed",
       "depends_on_tasks": [
         "PROM-T0003"
       ],
@@ -578,10 +578,10 @@
       ],
       "hard_gate": "capability_promotion",
       "claim": {
-        "claimed_by": "",
-        "claimed_at": "",
-        "completed_at": "",
-        "commit": ""
+        "claimed_by": "codex:019f49e7-0352-7f01-9e70-0ac39a1069fd",
+        "claimed_at": "2026-07-13T18:45:37.9515608+08:00",
+        "completed_at": "2026-07-13T20:18:00+08:00",
+        "commit": "INIT-0291"
       }
     },
     {
@@ -589,7 +589,7 @@
       "package_id": "PROM-P002",
       "package_title": "Durable artifact, provenance, and evidence persistence",
       "sequence_in_package": 1,
-      "status": "pending",
+      "status": "available",
       "depends_on_tasks": [
         "PROM-T0004"
       ],

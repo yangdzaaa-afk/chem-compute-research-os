@@ -1,5 +1,18 @@
 # Task Log
 
+## PROM-T0004 authorization dependable-upstream review
+
+- Status: completed as a standalone `capability_promotion` review; dependable-upstream promotion was not granted.
+- Operator: codex.
+- Readiness: dependency gate passed on `PROM-T0001` side-effect inventory, `PROM-T0002` ticket enforcement, and `PROM-T0003` stable decision receipts. Allowed mode was `promotion_allowed` for evidence review only; batching stopped because the next task, `PROM-T0005`, crosses the separate database/object-store write hard gate.
+- Review result: `capability.production.authorization_ticket_enforcement` and `capability.production.authorization_decision_receipts` remain `integration_validated` / `candidate`. Evidence refs are `PROM-T0001` through `PROM-T0004`, `TEST-0689` through `TEST-0692`, and `INIT-0288` through `INIT-0291`.
+- Approved downstream scope: later local runner, durable evidence-package, and negative-admission work may cite the ticket enforcement and receipt refs as candidate evidence only. They are not production authorization authority, real-run approval, manual-takeover approval, scientific evidence, claim-release evidence, or proof that every CLI/API/MCP entrypoint has converged.
+- Remaining blockers: process-local receipt lookup is not durable or tamper-verifiable; content-addressed receipt IDs are not signatures, trusted timestamps, or an authorization authority; real runner transport is not promoted; CLI pre-runner refusals and developer MCP file-ticket paths still do not emit the shared receipt contract; manual-takeover execution and rollback/recovery integration remain missing.
+- Rollback plan: remove the `PROM-T0004` review records and revert queue/task/ledger updates in `INIT-0291`; if the underlying ticket enforcement or receipt contract must roll back, use the scoped rollback policies recorded for `PROM-T0002` and `PROM-T0003`.
+- Validation: `TEST-0692` records the required registry text check and repository contract check.
+- Queue outcome: `PROM-T0004` completed in `INIT-0291` as `not_promoted`; `PROM-P001` is completed as an enforcement/receipt package, `GAP-002` remains open, and `PROM-T0005` is released as the next available task under its database/object-store write hard gate.
+- Process delta: slow point: promotion reviews require several registries to say the same boundary consistently; repeated work: every promotion/non-promotion needs evidence refs, downstream scope, rollback plan, and blockers; reusable automation: a future promotion-record linter could check those fields, but this is not yet repeated enough in the `PROM-T####` queue to justify new tooling; apply now: no.
+
 ## PROM-T0003 authorization decision receipts
 
 - Status: completed as a standalone public-contract `L2_capability_slice`; `PROM-T0004` is released under its separate capability-promotion hard gate.
