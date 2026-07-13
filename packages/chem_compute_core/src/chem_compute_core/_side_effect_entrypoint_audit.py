@@ -152,18 +152,25 @@ def _side_effect_entrypoint_inventory() -> tuple[SideEffectEntryPoint, ...]:
             ),
         ),
         SideEffectEntryPoint(
-            entrypoint_id="core.artifact_store.register_file_port",
+            entrypoint_id="core.artifact_store.write_port",
             surface="storage",
             owner="chem_compute_core",
-            source_refs=("packages/chem_compute_core/src/chem_compute_core/contracts.py:1334",),
-            trigger="ArtifactStore.register_file protocol implementations",
+            source_refs=(
+                "packages/chem_compute_core/src/chem_compute_core/contracts.py",
+                "packages/chem_compute_core/src/chem_compute_core/object_store.py",
+                "packages/chem_compute_ops/src/chem_compute_ops/local_artifact_store.py",
+            ),
+            trigger="ArtifactStore.write adapter implementations",
             side_effect_level="P1-P5",
             mutates_state=True,
             consumes_real_resources=False,
             requires_authorization=True,
-            current_gate_status="interface_only_pending_storage_gate",
-            followup_task="SYS-T0011",
-            notes="The protocol can register file artifacts, but durable store writes are not implemented in core yet.",
+            current_gate_status="ticket_and_receipt_gated_local_adapter",
+            followup_task="PROM-T0008",
+            notes=(
+                "The versioned port has an authorized local adapter with immutable content "
+                "and metadata round trips; shared S3/MinIO remains blocked."
+            ),
         ),
         SideEffectEntryPoint(
             entrypoint_id="core.authorization.ticket_models",
@@ -561,11 +568,13 @@ RUNNER_TESTS = (
 )
 STORAGE_FILES = (
     "packages/chem_compute_core/src/chem_compute_core/object_store.py",
+    "packages/chem_compute_ops/src/chem_compute_ops/local_artifact_store.py",
     "packages/chem_compute_core/src/chem_compute_core/metadata_store.py",
     "packages/chem_compute_knowledge/src/chem_compute_knowledge/vector_index.py",
 )
 STORAGE_TESTS = (
     "packages/chem_compute_core/tests/test_object_store.py",
+    "packages/chem_compute_ops/tests/test_local_artifact_store.py",
     "packages/chem_compute_core/tests/test_metadata_store_profile.py",
     "packages/chem_compute_knowledge/tests/test_vector_index.py",
 )
@@ -647,10 +656,13 @@ SIDE_EFFECT_PRODUCTION_GAPS: dict[str, SideEffectProductionGap] = {
             "packages/chem_compute_core/tests/test_authorization_ticket.py",
         ),
     ),
-    "core.artifact_store.register_file_port": _gap(
-        current_gate_strength="local_store_ticket_required_shared_writes_blocked",
-        missing_production_blocker="PROM-T0005 must implement durable artifact-store adapter contracts under authorization.",
-        followup_task="PROM-T0005",
+    "core.artifact_store.write_port": _gap(
+        current_gate_strength="versioned_local_round_trip_ticket_and_receipt_gated",
+        missing_production_blocker=(
+            "Shared S3/MinIO adapter qualification, retention/recovery policy, and "
+            "durable provenance/evidence binding remain required."
+        ),
+        followup_task="PROM-T0008",
         next_code_files=STORAGE_FILES,
         next_test_files=STORAGE_TESTS,
     ),

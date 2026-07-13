@@ -1,0 +1,92 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "chem_compute_core.artifact_store.v1",
+  "title": "ArtifactStoreManifestV1",
+  "type": "object",
+  "required": [
+    "contract_version",
+    "profile_id",
+    "namespace_id",
+    "object_key",
+    "object_uri",
+    "content_sha256",
+    "byte_size",
+    "media_type",
+    "role",
+    "producer_ref",
+    "producing_run_id",
+    "authorization_receipt_ref",
+    "idempotency_key"
+  ],
+  "properties": {
+    "contract_version": {
+      "type": "string",
+      "const": "chem_compute_core.artifact_store.v1"
+    },
+    "profile_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "namespace_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "object_key": {
+      "type": "string",
+      "minLength": 1
+    },
+    "object_uri": {
+      "type": "string",
+      "pattern": "^file://"
+    },
+    "content_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "byte_size": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "media_type": {
+      "type": "string",
+      "minLength": 1
+    },
+    "role": {
+      "type": "string",
+      "minLength": 1
+    },
+    "producer_ref": {
+      "type": "string",
+      "minLength": 1
+    },
+    "producing_run_id": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "authorization_receipt_ref": {
+      "type": "object",
+      "required": [
+        "ref_id",
+        "ref_type"
+      ],
+      "properties": {
+        "ref_id": {
+          "type": "string",
+          "pattern": "^authorization\\.receipt\\.v1\\.[0-9a-f]{64}$"
+        },
+        "ref_type": {
+          "type": "string",
+          "const": "authorization_receipt"
+        }
+      },
+      "additionalProperties": false
+    },
+    "idempotency_key": {
+      "type": "string",
+      "minLength": 1
+    }
+  },
+  "additionalProperties": false
+}

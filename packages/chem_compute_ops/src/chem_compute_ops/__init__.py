@@ -8,6 +8,7 @@ from chem_compute_ops.event_replay import (
     build_event_replay_plan,
     reduce_lifecycle_event_stream,
 )
+from chem_compute_ops.local_artifact_store import LocalArtifactStoreAdapter
 from chem_compute_ops.local_fake_runner import LocalFakeRunner
 from chem_compute_ops.local_metadata_store import (
     apply_local_metadata_migrations,
@@ -46,6 +47,7 @@ __all__ = [
     "EventReplayRequest",
     "LifecycleReplayReductionModel",
     "LifecycleReplayReductionRequest",
+    "LocalArtifactStoreAdapter",
     "LocalExecutionReadinessPackageModel",
     "LocalFakeRunner",
     "RemoteCommandExecutor",

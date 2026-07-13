@@ -1061,6 +1061,7 @@ class ArtifactReceipt(BaseModel):
     byte_size: int
     media_type: str
     role: ArtifactRole | str
+    producer_ref: str | None = None
     producing_run_id: str | None = None
 
 
@@ -1635,13 +1636,6 @@ class RunnerPort(Protocol):
     ) -> RunnerArtifactCollectionResult: ...
 
     def cancel(self, request: RunnerCancelRequest) -> RunnerCancelResult: ...
-
-
-@runtime_checkable
-class ArtifactStore(Protocol):
-    def register_file(
-        self, path: Path, role: str, producing_run_id: str | None = None
-    ) -> ArtifactReceipt: ...
 
 
 @runtime_checkable

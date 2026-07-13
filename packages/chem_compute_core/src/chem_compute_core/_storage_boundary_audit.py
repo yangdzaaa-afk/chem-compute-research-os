@@ -117,31 +117,38 @@ STORAGE_BOUNDARY_AUDIT: tuple[StorageBoundaryAuditFinding, ...] = (
         owner_package="chem_compute_core,chem_compute_ops",
         status=StorageBoundaryAuditStatus.PARTIAL,
         current_models=(
-            "contracts.ArtifactStore",
+            "object_store.ArtifactStore",
             "contracts.ArtifactReceipt",
             "artifact_provenance.ContentAddressedArtifactReferenceModel",
+            "object_store.ObjectStoreArtifactMetadata",
+            "object_store.ObjectStoreReadReceipt",
         ),
         implemented_boundaries=(
             "artifact receipt shape",
             "content-hash validation",
-            "artifact-store protocol",
+            "versioned artifact-store write/read port",
             "local object store profile",
             "local namespace policy",
             "local authorization-gated object write",
             "content-addressed local object path",
+            "immutable content and metadata manifest",
+            "read-time content and manifest hash verification",
+            "typed missing-artifact and integrity errors",
         ),
         missing_boundaries=(
             "S3/MinIO adapter",
             "shared object-store authorization profile",
-            "object retention and rollback policy",
+            "object retention and recovery policy",
+            "durable provenance and evidence binding",
         ),
         side_effect_level="P1-P5",
         requires_authorization=True,
-        next_task="SYS-T0064",
+        next_task="PROM-T0008",
         source_anchors=(STORAGE_PLACEMENT_ANCHOR, AUTHORIZATION_ANCHOR),
         notes=(
-            "SYS-T0064 implements local file-backed object writes for authorized "
-            "pytest/temp storage only; production S3/MinIO remains separately gated.",
+            "PROM-T0005 upgrades the local profile to a real ops adapter with versioned "
+            "write/read contracts, immutable metadata, authorization receipt refs, and "
+            "hash verification; production S3/MinIO remains separately gated.",
         ),
     ),
     StorageBoundaryAuditFinding(

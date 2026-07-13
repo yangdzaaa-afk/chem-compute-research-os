@@ -138,14 +138,24 @@ from chem_compute_core.noop_runner import (
     preview_no_op_runner_admission_from_ticket,
 )
 from chem_compute_core.object_store import (
+    ARTIFACT_STORE_CONTRACT_VERSION,
+    ArtifactStore,
+    ArtifactStoreError,
+    ArtifactStoreIntegrityError,
+    ArtifactStoreNotFoundError,
+    ObjectStoreArtifactMetadata,
     ObjectStoreBackend,
     ObjectStoreNamespacePolicy,
     ObjectStoreProfile,
+    ObjectStoreReadReceipt,
+    ObjectStoreReadRequest,
+    ObjectStoreWriteAdmission,
     ObjectStoreWriteReceipt,
     ObjectStoreWriteRequest,
     ObjectStoreWriteStatus,
+    build_denied_object_store_write_receipt,
     build_local_object_store_profile,
-    write_local_object_store_bytes,
+    evaluate_object_store_write_admission,
 )
 from chem_compute_core.provenance_events import (
     ProvenanceEventCreate,
@@ -189,6 +199,7 @@ from chem_compute_core.text_hygiene import (
 )
 
 __all__ = [
+    "ARTIFACT_STORE_CONTRACT_VERSION",
     "AUTHORIZATION_RECEIPT_SCHEMA_VERSION",
     "ApprovalDecisionCreate",
     "ApprovalDecisionModel",
@@ -197,6 +208,10 @@ __all__ = [
     "ApprovalState",
     "ArtifactReceiptCreate",
     "ArtifactReceiptModel",
+    "ArtifactStore",
+    "ArtifactStoreError",
+    "ArtifactStoreIntegrityError",
+    "ArtifactStoreNotFoundError",
     "AtomIdentityMap",
     "AuthorizationDecisionEvaluationModel",
     "AuthorizationEvidenceReceiptModel",
@@ -253,9 +268,13 @@ __all__ = [
     "NoOpRunner",
     "NoOpRunnerAdmissionPreview",
     "NodeExecutionState",
+    "ObjectStoreArtifactMetadata",
     "ObjectStoreBackend",
     "ObjectStoreNamespacePolicy",
     "ObjectStoreProfile",
+    "ObjectStoreReadReceipt",
+    "ObjectStoreReadRequest",
+    "ObjectStoreWriteAdmission",
     "ObjectStoreWriteReceipt",
     "ObjectStoreWriteRequest",
     "ObjectStoreWriteStatus",
@@ -324,6 +343,7 @@ __all__ = [
     "build_compute_authorization_evidence_receipt",
     "build_compute_authorization_from_ticket",
     "build_content_addressed_artifact_reference",
+    "build_denied_object_store_write_receipt",
     "build_dry_run_evidence_packet",
     "build_lifecycle_event",
     "build_lifecycle_event_envelope",
@@ -340,6 +360,7 @@ __all__ = [
     "build_task_graph_seed",
     "build_task_node",
     "evaluate_authorization_ticket_for_side_effect",
+    "evaluate_object_store_write_admission",
     "execute_authorized_no_op_run",
     "execute_authorized_no_op_run_from_ticket",
     "issue_authorization_ticket_from_decision",
@@ -351,7 +372,6 @@ __all__ = [
     "record_state_transition",
     "scan_text_inputs_in_workdir",
     "validate_side_effect_level",
-    "write_local_object_store_bytes",
     "write_text_lf",
 ]
 __version__ = "0.1.0"

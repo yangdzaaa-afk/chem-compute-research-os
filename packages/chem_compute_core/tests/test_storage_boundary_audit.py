@@ -47,7 +47,12 @@ def test_storage_boundary_audit_separates_local_only_and_authorized_actions() ->
     assert object_store.status == audit_module.StorageBoundaryAuditStatus.PARTIAL
     assert object_store.requires_authorization is True
     assert "local authorization-gated object write" in object_store.implemented_boundaries
+    assert "versioned artifact-store write/read port" in object_store.implemented_boundaries
+    assert "read-time content and manifest hash verification" in (
+        object_store.implemented_boundaries
+    )
     assert "S3/MinIO adapter" in object_store.missing_boundaries
+    assert object_store.next_task == "PROM-T0008"
 
     vector = findings["vector_index_persistence"]
     assert vector.status == audit_module.StorageBoundaryAuditStatus.PARTIAL

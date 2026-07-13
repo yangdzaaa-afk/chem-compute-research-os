@@ -1,145 +1,212 @@
 from __future__ import annotations
 
+import json
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from pathlib import Path
+from typing import get_type_hints
 
+import pytest
 from chem_compute_core.contracts import ArtifactRole
+from pydantic import ValidationError
 
 from chem_compute_core import (
+    ARTIFACT_STORE_CONTRACT_VERSION,
+    ArtifactStore,
     AuthorizationTicketModel,
+    ObjectStoreArtifactMetadata,
     ObjectStoreBackend,
     ObjectStoreNamespacePolicy,
     ObjectStoreProfile,
+    ObjectStoreReadReceipt,
+    ObjectStoreReadRequest,
+    ObjectStoreWriteReceipt,
     ObjectStoreWriteRequest,
-    ObjectStoreWriteStatus,
     SideEffectLevel,
     build_local_object_store_profile,
-    write_local_object_store_bytes,
+    evaluate_object_store_write_admission,
 )
 
 
-def test_local_object_store_writes_content_addressed_receipt(tmp_path: Path) -> None:
+def test_artifact_store_contract_is_versioned_round_trip_port() -> None:
+    assert ARTIFACT_STORE_CONTRACT_VERSION == "chem_compute_core.artifact_store.v1"
+    assert hasattr(ArtifactStore, "read")
+    assert hasattr(ArtifactStore, "write")
+    assert not hasattr(ArtifactStore, "register_file")
+    assert get_type_hints(ArtifactStore.write) == {
+        "request": ObjectStoreWriteRequest,
+        "return": ObjectStoreWriteReceipt,
+    }
+    assert get_type_hints(ArtifactStore.read) == {
+        "request": ObjectStoreReadRequest,
+        "return": ObjectStoreReadReceipt,
+    }
+
+
+def test_artifact_store_manifest_schema_tracks_persisted_metadata_contract() -> None:
+    schema_path = (
+        Path(__file__).resolve().parents[3]
+        / "schemas"
+        / "artifact_store_manifest.schema.json"
+    )
+    schema = json.loads(schema_path.read_text(encoding="utf-8"))
+
+    assert schema["$id"] == ARTIFACT_STORE_CONTRACT_VERSION
+    assert schema["properties"]["contract_version"]["const"] == (
+        ARTIFACT_STORE_CONTRACT_VERSION
+    )
+    assert set(schema["required"]) == set(ObjectStoreArtifactMetadata.model_fields)
+    assert schema["properties"]["content_sha256"]["pattern"] == "^[0-9a-f]{64}$"
+    assert schema["properties"]["authorization_receipt_ref"]["properties"][
+        "ref_id"
+    ]["pattern"] == "^authorization\\.receipt\\.v1\\.[0-9a-f]{64}$"
+    assert schema["additionalProperties"] is False
+
+
+def test_artifact_store_manifest_model_rejects_unknown_fields() -> None:
+    payload = {
+        "contract_version": ARTIFACT_STORE_CONTRACT_VERSION,
+        "profile_id": "artifact.local.prom-t0005",
+        "namespace_id": "mission-alpha",
+        "object_key": "raw/gaussian.com",
+        "object_uri": "file:///tmp/artifact",
+        "content_sha256": "0" * 64,
+        "byte_size": 1,
+        "media_type": "chemical/x-gaussian-input",
+        "role": ArtifactRole.RENDERED_INPUT,
+        "producer_ref": "task_node.gaussian.render",
+        "producing_run_id": "run.gaussian.alpha",
+        "authorization_receipt_ref": {
+            "ref_id": f"authorization.receipt.v1.{'1' * 64}",
+            "ref_type": "authorization_receipt",
+        },
+        "idempotency_key": "mission-alpha:raw/gaussian.com",
+        "unexpected": "must not be ignored",
+    }
+
+    with pytest.raises(ValidationError, match="unexpected"):
+        ObjectStoreArtifactMetadata.model_validate(payload)
+
+
+def test_local_object_store_admission_binds_hash_and_authorization_receipt(
+    tmp_path: Path,
+) -> None:
+    profile = _profile(tmp_path)
     content = b"rendered gaussian input\n"
-    digest = sha256(content).hexdigest()
-    profile = build_local_object_store_profile(
-        profile_id="object.local.sys-t0064",
-        base_path=str(tmp_path / "objects"),
-        authorization_ref="auth.sys-t0064-local-object-store-20260712",
-        max_storage_mb=1,
-    )
-    policy = ObjectStoreNamespacePolicy(
-        namespace_id="mission-alpha",
-        allowed_prefixes=("raw/",),
-        max_object_bytes=1024,
+    request = _request(
+        profile,
+        content=content,
+        authorization_ticket=_ticket(profile.profile_id, storage_bytes=1024),
     )
 
-    receipt = write_local_object_store_bytes(
-        ObjectStoreWriteRequest(
-            profile=profile,
-            namespace_policy=policy,
-            object_key="raw/gaussian.com",
-            content=content,
-            media_type="chemical/x-gaussian-input",
-            role=ArtifactRole.RENDERED_INPUT,
-            producing_run_id="run.gaussian.alpha",
-            authorization_ticket=_ticket(profile.profile_id, storage_bytes=1024),
-            operator="yangz / Codex",
-            purpose="SYS-T0064 local object store validation",
-            idempotency_key="mission-alpha:raw/gaussian.com",
-        )
+    admission = evaluate_object_store_write_admission(
+        request,
+        adapter_profile=profile,
     )
 
-    assert receipt.status == ObjectStoreWriteStatus.STORED
-    assert receipt.content_sha256 == digest
-    assert receipt.artifact_receipt is not None
-    assert receipt.artifact_receipt.artifact_id == f"artifact.sha256.{digest}"
-    assert receipt.artifact_receipt.sha256 == digest
-    assert receipt.artifact_receipt.byte_size == len(content)
-    assert receipt.object_uri is not None
-    assert Path(receipt.object_uri.removeprefix("file://")).read_bytes() == content
-    assert receipt.shared_infrastructure_touched is False
-
-
-def test_local_object_store_denies_namespace_escape(tmp_path: Path) -> None:
-    profile = build_local_object_store_profile(
-        profile_id="object.local.sys-t0064",
-        base_path=str(tmp_path / "objects"),
-        authorization_ref="auth.sys-t0064-local-object-store-20260712",
-    )
-    policy = ObjectStoreNamespacePolicy(
-        namespace_id="mission-alpha",
-        allowed_prefixes=("raw/",),
-        max_object_bytes=1024,
-    )
-
-    receipt = write_local_object_store_bytes(
-        ObjectStoreWriteRequest(
-            profile=profile,
-            namespace_policy=policy,
-            object_key="private/secret.out",
-            content=b"not allowed",
-            media_type="text/plain",
-            role=ArtifactRole.RAW_OUTPUT,
-            authorization_ticket=_ticket(profile.profile_id, storage_bytes=1024),
-            operator="yangz / Codex",
-            purpose="SYS-T0064 local object store validation",
-            idempotency_key="mission-alpha:private/secret.out",
-        )
-    )
-
-    assert receipt.status == ObjectStoreWriteStatus.DENIED
-    assert receipt.artifact_receipt is None
-    assert "object_key_prefix_not_allowed" in receipt.blockers
+    assert admission.allowed is True
+    assert admission.blockers == ()
+    assert admission.content_sha256 == sha256(content).hexdigest()
+    assert admission.authorization_gate.status == "pass"
+    assert admission.authorization_receipt_ref.ref_type == "authorization_receipt"
     assert not (tmp_path / "objects").exists()
 
 
-def test_s3_object_store_write_is_denied_without_implementation_or_ticket() -> None:
+def test_local_object_store_admission_denies_namespace_and_missing_ticket(
+    tmp_path: Path,
+) -> None:
+    profile = _profile(tmp_path)
+    request = _request(
+        profile,
+        content=b"not allowed",
+        authorization_ticket=None,
+        object_key="private/secret.out",
+    )
+
+    admission = evaluate_object_store_write_admission(
+        request,
+        adapter_profile=profile,
+    )
+
+    assert admission.allowed is False
+    assert "object_key_prefix_not_allowed" in admission.blockers
+    assert "missing_authorization_ticket" in admission.blockers
+    assert admission.authorization_receipt_ref.ref_type == "authorization_receipt"
+    assert not (tmp_path / "objects").exists()
+
+
+def test_s3_object_store_admission_is_denied_without_shared_adapter() -> None:
     profile = ObjectStoreProfile(
-        profile_id="object.local.sys-t0064",
+        profile_id="artifact.s3.prom-t0005",
         backend=ObjectStoreBackend.S3,
         base_uri="s3://chem-compute-prod/artifacts",
-        authorization_ref="auth.sys-t0064-local-object-store-20260712",
+        authorization_ref="auth.prom-t0005-local-artifact-store-20260713",
         local_only=False,
         shared_infrastructure_allowed=True,
         persistent_write_scope="s3_object_store",
     )
-
-    receipt = write_local_object_store_bytes(
-        ObjectStoreWriteRequest(
-            profile=profile,
-            namespace_policy=ObjectStoreNamespacePolicy(
-                namespace_id="mission-alpha",
-                allowed_prefixes=("raw/",),
-                max_object_bytes=1024,
-            ),
-            object_key="raw/OUTCAR",
-            content=b"remote object store is not wired in SYS-T0064",
-            media_type="text/plain",
-            role=ArtifactRole.RAW_OUTPUT,
-            authorization_ticket=None,
-            operator="yangz / Codex",
-            purpose="SYS-T0064 shared object store denial check",
-            idempotency_key="mission-alpha:raw/OUTCAR",
-        )
+    request = _request(
+        profile,
+        content=b"shared object store remains blocked",
+        authorization_ticket=None,
     )
 
-    assert receipt.status == ObjectStoreWriteStatus.DENIED
-    assert receipt.artifact_receipt is None
-    assert "missing_authorization_ticket" in receipt.blockers
-    assert "s3_adapter_not_implemented" in receipt.blockers
-    assert receipt.shared_infrastructure_touched is False
+    admission = evaluate_object_store_write_admission(
+        request,
+        adapter_profile=profile,
+    )
+
+    assert admission.allowed is False
+    assert "local_adapter_requires_local_file_backend" in admission.blockers
+    assert "shared_infrastructure_write_blocked" in admission.blockers
+    assert "missing_authorization_ticket" in admission.blockers
+
+
+def _profile(tmp_path: Path) -> ObjectStoreProfile:
+    return build_local_object_store_profile(
+        profile_id="artifact.local.prom-t0005",
+        base_path=str(tmp_path / "objects"),
+        authorization_ref="auth.prom-t0005-local-artifact-store-20260713",
+        max_storage_mb=1,
+    )
+
+
+def _request(
+    profile: ObjectStoreProfile,
+    *,
+    content: bytes,
+    authorization_ticket: AuthorizationTicketModel | None,
+    object_key: str = "raw/gaussian.com",
+) -> ObjectStoreWriteRequest:
+    return ObjectStoreWriteRequest(
+        profile=profile,
+        namespace_policy=ObjectStoreNamespacePolicy(
+            namespace_id="mission-alpha",
+            allowed_prefixes=("raw/",),
+            max_object_bytes=1024,
+        ),
+        object_key=object_key,
+        content=content,
+        media_type="chemical/x-gaussian-input",
+        role=ArtifactRole.RENDERED_INPUT,
+        producer_ref="task_node.gaussian.render",
+        producing_run_id="run.gaussian.alpha",
+        authorization_ticket=authorization_ticket,
+        operator="yangz / Codex",
+        purpose="PROM-T0005 local artifact-store validation",
+        idempotency_key="mission-alpha:raw/gaussian.com",
+    )
 
 
 def _ticket(profile_id: str, *, storage_bytes: int) -> AuthorizationTicketModel:
     return AuthorizationTicketModel(
-        authorization_ticket_id="ticket.sys-t0064.local-object-store",
-        approval_decision_ref="approval.sys-t0064.local-object-store",
+        authorization_ticket_id="ticket.prom-t0005.local-artifact-store",
+        approval_decision_ref="approval.prom-t0005.local-artifact-store",
         side_effect_level=SideEffectLevel.P3,
         allowed_actions=["object_store.write"],
         runner_profile_refs=[profile_id],
         resource_limits={"storage_bytes": storage_bytes},
         target_environment="local",
-        stop_conditions=["pytest temp object writes only"],
+        stop_conditions=["declared local artifact-store roots only"],
         expires_at=datetime.now(UTC) + timedelta(hours=1),
     )
