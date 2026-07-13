@@ -2874,6 +2874,7 @@ def build_structure_preflight_section(workdir: Path, arguments: JsonDict) -> Jso
     force_structure_preflight = family in STRUCTURE_PACKAGE_REQUIRED_FAMILIES
     if not arguments.get("structure_preflight") and not force_structure_preflight:
         return None
+    model_type = normalize_vasp_structure_model_type(arguments, workdir)
     structure_path, structure_source, warnings = select_structure_preflight_path(workdir)
     if structure_path is None:
         return {
@@ -2881,6 +2882,20 @@ def build_structure_preflight_section(workdir: Path, arguments: JsonDict) -> Jso
             "structure_path": str(workdir / "CONTCAR"),
             "problems": ["structure_file_missing"],
             "warnings": warnings,
+        }
+    if family not in STRUCTURE_PACKAGE_REQUIRED_FAMILIES and model_type in {
+        "parent",
+        "interface",
+        "bulk",
+    }:
+        return {
+            "status": "review",
+            "structure_path": str(structure_path),
+            "structure_source": structure_source,
+            "model_type": model_type,
+            "adsorption_rules_applied": False,
+            "problems": [],
+            "warnings": [*warnings, "adsorption_preflight_skipped_for_non_adsorption_model"],
         }
     structure_module = importlib.import_module("servers.structure")
     if family != "adsorption":

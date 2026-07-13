@@ -913,7 +913,7 @@ def test_vasp_compute_task_audit_running_empty_contcar_uses_poscar_for_structure
             },
         )
 
-        assert payload["structure"]["preflight"]["status"] in {"ok", "invalid"}
+        assert payload["structure"]["preflight"]["status"] == "review"
         assert payload["structure"]["preflight"]["structure_source"] == "POSCAR"
         assert (
             "contcar_unusable_fell_back_to_poscar" in payload["structure"]["preflight"]["warnings"]
