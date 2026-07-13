@@ -55,6 +55,13 @@ For every `L2_capability_slice` or `L3_real_compute_or_infra` task or capability
 
 Do not default to reading every architecture document. The fast-start context, design KB retrieval result, code graph context, and the task registry's required reading pack are the primary context budget controls. Developer-local design KB, code graph, Serena, and MCP results are navigation aids; after they point to relevant documents or symbols, read the original source documents or symbol bodies before changing product behavior.
 
+### Project-Owned Chem MCP Freshness Boundary
+
+- Chem Compute MCP routers and domain servers implemented in this repository, including source under `tools/mcp`, are mutable project runtime. Their installed or already running copies may be stale until explicitly synced and restarted.
+- Validate changes to those servers through current repository source entrypoints or source-backed subprocesses. An installed Chem MCP copy must not be cited as evidence for current source behavior unless the copy was intentionally synced and restarted and the tested commit was recorded.
+- An installed-copy smoke may supplement, but may not replace, source-backed implementation tests.
+- This boundary does not restrict independent MCPs or development tools not implemented by this repository. `code-review-graph`, Serena, browser automation, and external research connectors may be used normally under their own safety rules.
+
 ## Task Registration Rules
 
 Each non-trivial standalone task or capability milestone batch must have one row in `docs/execution/TASK_REGISTRY.md` with:

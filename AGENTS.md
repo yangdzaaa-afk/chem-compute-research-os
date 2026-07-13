@@ -80,6 +80,13 @@ If a fast-lane repair later proves to affect architecture, public contracts, aut
 - Use the design-tree vector index for semantic design retrieval, `code-review-graph` for project structure and impact analysis, and Serena for symbol-level navigation and edits.
 - Do not rebuild the design-tree vector index or refresh broad design docs for ordinary code-only progress updates.
 
+## Project-owned Chem MCP runtime freshness
+
+- Treat Chem Compute MCP routers and domain servers whose source lives in this repository, including `tools/mcp`, as mutable project runtime. An already installed or running copy may predate the current source because its process has not been synced or restarted.
+- During implementation, debugging, and validation of project-owned Chem MCP behavior, run the current repository source entrypoint or a source-backed subprocess. Do not use an installed Chem MCP copy as evidence for current source behavior unless it was intentionally synced and restarted and the tested commit is recorded.
+- Installed-copy smoke is supplemental evidence only after that sync/restart; source-backed tests remain the implementation authority.
+- This freshness restriction applies only to Chem MCP servers developed by this repository. Independent MCPs and development tools not owned by this repository, such as `code-review-graph`, Serena, browser automation, and external research connectors, may be used normally.
+
 ## Non-negotiable architecture rules
 
 1. `chem_compute_core` owns shared runtime abstractions, domain models, workflow primitives, artifact/provenance contracts, validation gates, policy, compute authorization, remote execution ports, and plugin registration.
