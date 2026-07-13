@@ -103,6 +103,13 @@ def test_authorized_noop_runner_emits_auditable_receipt_without_side_effects(tmp
     )
 
     assert receipt.authorization_gate.status == GateStatus.PASS
+    assert receipt.authorization_receipt.authorization_status == "approved"
+    assert receipt.authorization_receipt.receipt_kind.value == "approval"
+    assert receipt.authorization_receipt.ref() == receipt.admission_preview.authorization_receipt_ref
+    assert (
+        runner.get_authorization_receipt(receipt.authorization_receipt.ref())
+        == receipt.authorization_receipt
+    )
     assert receipt.resource_budget_gate.status == GateStatus.PASS
     assert receipt.admission_preview.admission_state == "admitted_for_noop_receipt_only"
     assert receipt.admission_preview.dispatch_permitted is False
@@ -127,6 +134,10 @@ def test_authorized_noop_runner_emits_auditable_receipt_without_side_effects(tmp
         for event in receipt.provenance_events
     )
     assert receipt.registry_entry.run_id == receipt.handle.run_id
+    assert (
+        receipt.registry_entry.authorization_receipt_ref
+        == receipt.authorization_receipt.receipt_id
+    )
     assert receipt.registry_entry.status == RunStatus.SUCCEEDED
     assert receipt.registry_entry.artifact_ids == [receipt.artifact_receipts[0].artifact_id]
     assert "No external compute" in receipt.registry_entry.notes
@@ -178,6 +189,23 @@ def test_noop_runner_admission_preview_does_not_submit(tmp_path) -> None:
     assert list(tmp_path.iterdir()) == []
 
 
+def test_noop_runner_resource_denial_emits_refusal_receipt(tmp_path) -> None:
+    runner = NoOpRunner(profile_id="local.noop", plugin_id="vasp.default")
+    authorization = _authorization().model_copy(update={"max_walltime_minutes": 0})
+
+    preview = preview_no_op_runner_admission(
+        bundle=_bundle(tmp_path),
+        authorization=authorization,
+        runner=runner,
+    )
+
+    receipt = runner.get_authorization_receipt(preview.authorization_receipt_ref)
+    assert preview.admission_state == "blocked"
+    assert "max_walltime_minutes_invalid" in preview.blockers
+    assert receipt.authorization_status == "refused"
+    assert "max_walltime_minutes_invalid" in receipt.blockers
+
+
 def test_authorization_ticket_can_preview_and_execute_noop_runner_admission(tmp_path) -> None:
     runner = NoOpRunner(profile_id="local.noop", plugin_id="vasp.default")
     ticket = _authorization_ticket()
@@ -220,6 +248,12 @@ def test_noop_runner_ticket_helpers_block_missing_ticket_before_admission(tmp_pa
             purpose="Admit the local no-op runner from an issued authorization ticket.",
         )
 
+    receipt_refs = runner.authorization_receipt_refs()
+    assert len(receipt_refs) == 1
+    refused = runner.get_authorization_receipt(receipt_refs[0])
+    assert refused.authorization_status == "refused"
+    assert refused.receipt_kind.value == "refusal"
+    assert refused.denied_reason == "missing_authorization_ticket"
     assert runner._handles == {}
     assert list(tmp_path.iterdir()) == []
 

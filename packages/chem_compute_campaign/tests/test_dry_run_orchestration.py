@@ -8,6 +8,7 @@ import pytest
 from chem_compute_core.authorization import (
     AuthorizationTicketIssueRequest,
     SideEffectLevel,
+    build_compute_authorization_from_ticket,
     issue_authorization_ticket_from_decision,
 )
 from chem_compute_core.contracts import (
@@ -112,16 +113,10 @@ class RecordingEngine:
 
 
 def _authorization() -> ComputeAuthorization:
-    return ComputeAuthorization(
-        authorization_id="auth.campaign.task-0016",
+    return build_compute_authorization_from_ticket(
+        _authorization_ticket(),
         operator="assistant",
         purpose="Validate campaign dry-run orchestration without external compute.",
-        allowed_plugins=["campaign.fake"],
-        allowed_runner_profiles=["local.noop"],
-        allowed_commands=["noop:campaign-dry-run"],
-        max_walltime_minutes=5,
-        expires_at=datetime.now(UTC) + timedelta(days=1),
-        stop_conditions=["any external command requested"],
     )
 
 
@@ -934,22 +929,36 @@ def test_campaign_dry_run_binds_vasp_parser_replay_evidence(tmp_path) -> None:
         ),
         plugin_registry=registry,
         runner=runner,
-        authorization=ComputeAuthorization(
-            authorization_id="auth.campaign.vasp.parser-replay",
+        authorization=build_compute_authorization_from_ticket(
+            issue_authorization_ticket_from_decision(
+                AuthorizationTicketIssueRequest(
+                    authorization_ticket_id="auth.ticket.campaign.vasp.parser-replay",
+                    approval_decision_ref="approval.decision.campaign.vasp.parser-replay",
+                    side_effect_level=SideEffectLevel.P4,
+                    allowed_actions=["noop_runner_admission"],
+                    runner_profile_refs=["local.noop"],
+                    allowed_commands=[
+                        "dry-run: render VASP input skeleton for profile vasp.dry_run.skeleton.v1",
+                        "required-input: POSCAR",
+                        "required-input: INCAR",
+                        "required-input: KPOINTS",
+                        "no-real-compute: VASP execution is delegated to an authorized RunnerPort",
+                    ],
+                    resource_limits={
+                        "plugins": ["vasp.default"],
+                        "max_walltime_minutes": 5,
+                        "max_nodes": 0,
+                        "max_cpus": 0,
+                        "max_gpus": 0,
+                        "max_storage_gb": 0,
+                    },
+                    target_environment="local",
+                    stop_conditions=["any external command requested"],
+                    expires_at=datetime.now(UTC) + timedelta(days=1),
+                )
+            ),
             operator="assistant",
             purpose="Validate campaign dry-run parser replay evidence without external compute.",
-            allowed_plugins=["vasp.default"],
-            allowed_runner_profiles=["local.noop"],
-            allowed_commands=[
-                "dry-run: render VASP input skeleton for profile vasp.dry_run.skeleton.v1",
-                "required-input: POSCAR",
-                "required-input: INCAR",
-                "required-input: KPOINTS",
-                "no-real-compute: VASP execution is delegated to an authorized RunnerPort",
-            ],
-            max_walltime_minutes=5,
-            expires_at=datetime.now(UTC) + timedelta(days=1),
-            stop_conditions=["any external command requested"],
         ),
         workdir=tmp_path,
     )

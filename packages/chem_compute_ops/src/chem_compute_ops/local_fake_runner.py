@@ -6,11 +6,19 @@ import re
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
+from chem_compute_core.authorization import (
+    AuthorizationEvidenceReceiptModel,
+    AuthorizationReceiptJournal,
+    build_compute_authorization_evidence_receipt,
+)
 from chem_compute_core.contracts import (
     ArtifactBundle,
     ArtifactReceipt,
     ArtifactRole,
     ComputeAuthorization,
+    DomainRef,
+    GateResult,
+    GateStatus,
     RunHandle,
     RunnerArtifactCollectionRequest,
     RunnerArtifactCollectionResult,
@@ -26,6 +34,7 @@ from chem_compute_core.contracts import (
     RunnerQueueStatus,
     RunnerSubmitRequest,
     RunnerSubmitResult,
+    Severity,
 )
 
 
@@ -36,40 +45,53 @@ class _FakeRunRecord:
     log_lines: list[str]
 
 
+@dataclass(frozen=True)
+class _AuthorizationDecision:
+    receipt_ref: DomainRef
+    failure: RunnerFailure | None
+
+
 class LocalFakeRunner(RunnerPort):
     """Deterministic in-memory RunnerPort implementation for local contract tests."""
 
     def __init__(self, *, profile_id: str = "local.fake") -> None:
         self.profile_id = profile_id
         self._runs: dict[str, _FakeRunRecord] = {}
+        self._authorization_receipts = AuthorizationReceiptJournal()
+
+    def get_authorization_receipt(
+        self,
+        receipt_ref: DomainRef | str,
+    ) -> AuthorizationEvidenceReceiptModel:
+        return self._authorization_receipts.get(receipt_ref)
+
+    def authorization_receipt_refs(self) -> list[DomainRef]:
+        return self._authorization_receipts.refs()
 
     def submit(self, request: RunnerSubmitRequest) -> RunnerSubmitResult:
         run_id = _run_id(request.input_bundle.task_id, self.profile_id)
-        if request.runner_profile_id != self.profile_id:
-            failure = _failure(
-                run_id=run_id,
-                kind=RunnerFailureKind.SUBMISSION_REJECTED,
-                message=(
-                    f"Runner profile {request.runner_profile_id} does not match "
-                    f"fake runner profile {self.profile_id}."
-                ),
-                retryable=False,
-            )
-            return RunnerSubmitResult(
-                request_id=request.request_id,
-                queue_status=_queue_status(run_id, RunnerQueueState.BLOCKED, failure),
-                failure=failure,
-            )
-        failure = self._authorization_failure(
-            request.authorization,
+        decision = self._authorization_decision(
+            authorization=request.authorization,
             action="run.submit",
+            authoritative_refs=[
+                request.execution_package.execution_package_id,
+                request.input_bundle.task_id,
+            ],
             command=request.input_bundle.command_preview,
+            requested_profile_id=request.runner_profile_id,
+            now=request.requested_at,
         )
-        if failure is not None:
+        if decision.failure is not None:
             return RunnerSubmitResult(
                 request_id=request.request_id,
-                queue_status=_queue_status(run_id, RunnerQueueState.BLOCKED, failure),
-                failure=failure,
+                queue_status=_queue_status(
+                    run_id,
+                    RunnerQueueState.BLOCKED,
+                    decision.failure,
+                    decision.receipt_ref,
+                ),
+                failure=decision.failure,
+                authorization_receipt_ref=decision.receipt_ref,
             )
 
         record = self._runs.get(run_id)
@@ -90,16 +112,29 @@ class LocalFakeRunner(RunnerPort):
         return RunnerSubmitResult(
             request_id=request.request_id,
             run_handle=record.handle,
-            queue_status=_queue_status(record.handle.run_id, record.state),
+            queue_status=_queue_status(
+                record.handle.run_id,
+                record.state,
+                authorization_receipt_ref=decision.receipt_ref,
+            ),
+            authorization_receipt_ref=decision.receipt_ref,
         )
 
     def poll(self, request: RunnerPollRequest) -> RunnerQueueStatus:
-        failure = self._authorization_failure(
-            request.authorization,
+        decision = self._authorization_decision(
+            authorization=request.authorization,
             action="run.observe",
+            authoritative_refs=[request.run_handle.run_id],
+            requested_profile_id=request.run_handle.runner_profile_id,
+            now=request.requested_at,
         )
-        if failure is not None:
-            return _queue_status(request.run_handle.run_id, RunnerQueueState.BLOCKED, failure)
+        if decision.failure is not None:
+            return _queue_status(
+                request.run_handle.run_id,
+                RunnerQueueState.BLOCKED,
+                decision.failure,
+                decision.receipt_ref,
+            )
 
         record = self._runs.get(request.run_handle.run_id)
         if record is None:
@@ -112,6 +147,7 @@ class LocalFakeRunner(RunnerPort):
                     message="The fake runner does not recognize this run handle.",
                     retryable=False,
                 ),
+                decision.receipt_ref,
             )
 
         next_state = {
@@ -122,15 +158,25 @@ class LocalFakeRunner(RunnerPort):
         if next_state is not None:
             record.state = next_state
             record.log_lines.append(f"{record.state.value}\n")
-        return _queue_status(record.handle.run_id, record.state)
+        return _queue_status(
+            record.handle.run_id,
+            record.state,
+            authorization_receipt_ref=decision.receipt_ref,
+        )
 
     def stream_logs(self, request: RunnerLogStreamRequest) -> list[RunnerLogChunk]:
-        failure = self._authorization_failure(
-            request.authorization,
+        decision = self._authorization_decision(
+            authorization=request.authorization,
             action="run.logs",
+            authoritative_refs=[request.run_handle.run_id],
+            requested_profile_id=request.run_handle.runner_profile_id,
         )
-        if failure is not None:
-            raise ValueError(f"fake runner log access blocked: {failure.kind.value}")
+        if decision.failure is not None:
+            raise ValueError(
+                "fake runner log access blocked: "
+                f"{decision.failure.kind.value}; "
+                f"authorization_receipt_ref={decision.receipt_ref.ref_id}"
+            )
 
         record = self._require_record(request.run_handle)
         cursor = _parse_cursor(request.cursor, len(record.log_lines))
@@ -142,6 +188,7 @@ class LocalFakeRunner(RunnerPort):
                 content=content,
                 cursor=str(len(record.log_lines)),
                 end_of_stream=True,
+                authorization_receipt_ref=decision.receipt_ref,
             )
         ]
 
@@ -149,20 +196,24 @@ class LocalFakeRunner(RunnerPort):
         self,
         request: RunnerArtifactCollectionRequest,
     ) -> RunnerArtifactCollectionResult:
-        failure = self._authorization_failure(
-            request.authorization,
+        decision = self._authorization_decision(
+            authorization=request.authorization,
             action="run.collect",
+            authoritative_refs=[request.run_handle.run_id, request.request_id],
+            requested_profile_id=request.run_handle.runner_profile_id,
         )
-        if failure is not None:
+        if decision.failure is not None:
             return RunnerArtifactCollectionResult(
                 request_id=request.request_id,
                 artifact_bundle=ArtifactBundle(run_id=request.run_handle.run_id),
                 queue_status=_queue_status(
                     request.run_handle.run_id,
                     RunnerQueueState.BLOCKED,
-                    failure,
+                    decision.failure,
+                    decision.receipt_ref,
                 ),
-                failure=failure,
+                failure=decision.failure,
+                authorization_receipt_ref=decision.receipt_ref,
             )
 
         record = self._require_record(request.run_handle)
@@ -180,25 +231,35 @@ class LocalFakeRunner(RunnerPort):
         return RunnerArtifactCollectionResult(
             request_id=request.request_id,
             artifact_bundle=ArtifactBundle(run_id=record.handle.run_id, artifacts=[artifact]),
-            queue_status=_queue_status(record.handle.run_id, record.state),
+            queue_status=_queue_status(
+                record.handle.run_id,
+                record.state,
+                authorization_receipt_ref=decision.receipt_ref,
+            ),
+            authorization_receipt_ref=decision.receipt_ref,
         )
 
     def cancel(self, request: RunnerCancelRequest) -> RunnerCancelResult:
-        failure = self._authorization_failure(
-            request.authorization,
+        decision = self._authorization_decision(
+            authorization=request.authorization,
             action="run.cancel",
+            authoritative_refs=[request.run_handle.run_id, request.request_id],
+            requested_profile_id=request.run_handle.runner_profile_id,
+            now=request.requested_at,
         )
-        if failure is not None:
+        if decision.failure is not None:
             return RunnerCancelResult(
                 request_id=request.request_id,
                 run_handle=request.run_handle,
                 queue_status=_queue_status(
                     request.run_handle.run_id,
                     RunnerQueueState.BLOCKED,
-                    failure,
+                    decision.failure,
+                    decision.receipt_ref,
                 ),
                 cancellation_accepted=False,
-                failure=failure,
+                failure=decision.failure,
+                authorization_receipt_ref=decision.receipt_ref,
             )
 
         record = self._require_record(request.run_handle)
@@ -208,63 +269,92 @@ class LocalFakeRunner(RunnerPort):
         return RunnerCancelResult(
             request_id=request.request_id,
             run_handle=record.handle,
-            queue_status=_queue_status(record.handle.run_id, record.state),
+            queue_status=_queue_status(
+                record.handle.run_id,
+                record.state,
+                authorization_receipt_ref=decision.receipt_ref,
+            ),
             cancellation_accepted=record.state == RunnerQueueState.CANCELLED,
+            authorization_receipt_ref=decision.receipt_ref,
         )
 
-    def _authorization_failure(
+    def _authorization_decision(
         self,
-        authorization: ComputeAuthorization,
         *,
+        authorization: ComputeAuthorization,
         action: str,
+        authoritative_refs: list[str],
         command: list[str] | None = None,
-    ) -> RunnerFailure | None:
+        requested_profile_id: str,
+        now: datetime | None = None,
+    ) -> _AuthorizationDecision:
+        gate = self._authorization_gate(
+            authorization=authorization,
+            action=action,
+            command=command,
+            requested_profile_id=requested_profile_id,
+            now=now,
+        )
+        receipt = build_compute_authorization_evidence_receipt(
+            authorization,
+            gate=gate,
+            action=action,
+            target_environment="local",
+            authoritative_refs=authoritative_refs,
+            runner_profile_ref=requested_profile_id,
+            command=" ".join(command) if command else None,
+            now=now,
+        )
+        receipt_ref = self._authorization_receipts.record(receipt)
+        failure = _authorization_failure_from_gate(gate, receipt_ref)
+        return _AuthorizationDecision(receipt_ref=receipt_ref, failure=failure)
+
+    def _authorization_gate(
+        self,
+        *,
+        authorization: ComputeAuthorization,
+        action: str,
+        command: list[str] | None,
+        requested_profile_id: str,
+        now: datetime | None,
+    ) -> GateResult:
+        if requested_profile_id != self.profile_id:
+            return _authorization_gate_result(
+                authorization,
+                blockers=["requested_runner_profile_mismatch"],
+            )
         if authorization.authorization_ticket_ref is None:
-            return _failure(
-                run_id="authorization",
-                kind=RunnerFailureKind.AUTHORIZATION_DENIED,
-                message="The fake runner requires ticket-backed authorization.",
-                retryable=False,
+            return _authorization_gate_result(
+                authorization,
+                blockers=["missing_authorization_ticket"],
             )
+        blockers: list[str] = []
         if action not in authorization.allowed_actions:
-            return _failure(
-                run_id="authorization",
-                kind=RunnerFailureKind.AUTHORIZATION_DENIED,
-                message=f"Action {action} is not authorized by the ticket projection.",
-                retryable=False,
-            )
+            blockers.append("action_not_authorized")
         if authorization.target_environment != "local":
-            return _failure(
-                run_id="authorization",
-                kind=RunnerFailureKind.AUTHORIZATION_DENIED,
-                message="The fake runner requires a local target environment.",
-                retryable=False,
-            )
-        if authorization.expires_at <= datetime.now(UTC):
-            return _failure(
-                run_id="authorization",
-                kind=RunnerFailureKind.AUTHORIZATION_EXPIRED,
-                message="The fake runner authorization is expired.",
-                retryable=False,
-            )
+            blockers.append("target_environment_not_authorized")
+        effective_now = now or datetime.now(UTC)
+        if effective_now.tzinfo is None:
+            effective_now = effective_now.replace(tzinfo=UTC)
+        else:
+            effective_now = effective_now.astimezone(UTC)
+        expires_at = authorization.expires_at
+        if expires_at.tzinfo is None:
+            expires_at = expires_at.replace(tzinfo=UTC)
+        else:
+            expires_at = expires_at.astimezone(UTC)
+        if expires_at <= effective_now:
+            blockers.append("compute_authorization_expired")
         if self.profile_id not in authorization.allowed_runner_profiles:
-            return _failure(
-                run_id="authorization",
-                kind=RunnerFailureKind.AUTHORIZATION_DENIED,
-                message=f"Runner profile {self.profile_id} is not authorized.",
-                retryable=False,
-            )
+            blockers.append("runner_profile_not_authorized")
         if command is not None and not _commands_are_authorized(
             command,
             authorization.allowed_commands,
         ):
-            return _failure(
-                run_id="authorization",
-                kind=RunnerFailureKind.AUTHORIZATION_DENIED,
-                message="The fake runner command is outside the authorization allowlist.",
-                retryable=False,
-            )
-        return None
+            blockers.append("command_not_authorized")
+        if not authorization.stop_conditions:
+            blockers.append("missing_stop_conditions")
+        return _authorization_gate_result(authorization, blockers=blockers)
 
     def _require_record(self, handle: RunHandle) -> _FakeRunRecord:
         record = self._runs.get(handle.run_id)
@@ -277,6 +367,7 @@ def _queue_status(
     run_id: str,
     state: RunnerQueueState,
     failure: RunnerFailure | None = None,
+    authorization_receipt_ref: DomainRef | None = None,
 ) -> RunnerQueueStatus:
     return RunnerQueueStatus(
         run_id=run_id,
@@ -284,6 +375,59 @@ def _queue_status(
         queue_position=1 if state == RunnerQueueState.QUEUED else None,
         scheduler_state=f"FAKE_{state.value.upper()}",
         failure=failure,
+        authorization_receipt_ref=authorization_receipt_ref,
+    )
+
+
+def _authorization_gate_result(
+    authorization: ComputeAuthorization,
+    *,
+    blockers: list[str],
+) -> GateResult:
+    return GateResult(
+        gate_id="ops.local_fake_runner.authorization",
+        status=GateStatus.PASS if not blockers else GateStatus.FAIL,
+        severity=Severity.INFO if not blockers else Severity.HIGH,
+        message=(
+            "Local fake runner authorization passed."
+            if not blockers
+            else "Local fake runner authorization failed."
+        ),
+        evidence_refs=[
+            authorization.authorization_ticket_ref or authorization.authorization_id
+        ],
+        blockers=blockers,
+    )
+
+
+def _authorization_failure_from_gate(
+    gate: GateResult,
+    receipt_ref: DomainRef,
+) -> RunnerFailure | None:
+    if gate.status == GateStatus.PASS:
+        return None
+    blocker = gate.blockers[0]
+    if blocker == "requested_runner_profile_mismatch":
+        kind = RunnerFailureKind.SUBMISSION_REJECTED
+        message = "Requested runner profile does not match the fake runner profile."
+    elif blocker == "compute_authorization_expired":
+        kind = RunnerFailureKind.AUTHORIZATION_EXPIRED
+        message = "The fake runner authorization is expired."
+    elif blocker == "missing_authorization_ticket":
+        kind = RunnerFailureKind.AUTHORIZATION_DENIED
+        message = "The fake runner requires ticket-backed authorization."
+    else:
+        kind = RunnerFailureKind.AUTHORIZATION_DENIED
+        message = f"The fake runner authorization was denied: {blocker}."
+    return _failure(
+        run_id="authorization",
+        kind=kind,
+        message=message,
+        retryable=False,
+        details={
+            "blockers": list(gate.blockers),
+            "authorization_receipt_ref": receipt_ref.model_dump(mode="json"),
+        },
     )
 
 
@@ -293,12 +437,14 @@ def _failure(
     kind: RunnerFailureKind,
     message: str,
     retryable: bool,
+    details: dict[str, object] | None = None,
 ) -> RunnerFailure:
     return RunnerFailure(
         failure_id=f"runner-failure.{_slug(run_id)}.{kind.value}",
         kind=kind,
         message=message,
         retryable=retryable,
+        details=details or {},
     )
 
 

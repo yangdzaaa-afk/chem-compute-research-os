@@ -1031,6 +1031,8 @@ class ComputeAuthorization(BaseModel):
     max_storage_gb: float = 0.0
     stop_conditions: list[str] = Field(default_factory=list)
     authorization_ticket_ref: str | None = None
+    approval_decision_ref: str | None = None
+    side_effect_level: str | None = Field(default=None, pattern="^P[0-6]$")
     allowed_actions: list[str] = Field(default_factory=list)
     target_environment: str = "local"
 
@@ -1141,6 +1143,7 @@ class RunnerQueueStatus(BaseModel):
     queue_position: int | None = Field(default=None, ge=0)
     scheduler_state: str | None = None
     failure: RunnerFailure | None = None
+    authorization_receipt_ref: DomainRef | None = None
 
     @property
     def is_terminal(self) -> bool:
@@ -1175,6 +1178,7 @@ class RunnerSubmitResult(BaseModel):
     queue_status: RunnerQueueStatus
     run_handle: RunHandle | None = None
     failure: RunnerFailure | None = None
+    authorization_receipt_ref: DomainRef | None = None
 
     @model_validator(mode="after")
     def validate_run_identity(self) -> RunnerSubmitResult:
@@ -1210,6 +1214,7 @@ class RunnerLogChunk(BaseModel):
     cursor: str | None = None
     end_of_stream: bool = False
     observed_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+    authorization_receipt_ref: DomainRef | None = None
 
 
 class RunnerArtifactCollectionRequest(BaseModel):
@@ -1230,6 +1235,7 @@ class RunnerArtifactCollectionResult(BaseModel):
     artifact_bundle: ArtifactBundle
     queue_status: RunnerQueueStatus
     failure: RunnerFailure | None = None
+    authorization_receipt_ref: DomainRef | None = None
 
     @model_validator(mode="after")
     def validate_artifact_run_identity(self) -> RunnerArtifactCollectionResult:
@@ -1252,6 +1258,7 @@ class RunnerCancelResult(BaseModel):
     queue_status: RunnerQueueStatus
     cancellation_accepted: bool
     failure: RunnerFailure | None = None
+    authorization_receipt_ref: DomainRef | None = None
 
     @model_validator(mode="after")
     def validate_cancel_run_identity(self) -> RunnerCancelResult:

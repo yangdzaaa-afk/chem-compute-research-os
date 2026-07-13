@@ -1,13 +1,24 @@
 from __future__ import annotations
 
+import json
 from collections.abc import Mapping
 from datetime import UTC, datetime
 from enum import StrEnum
+from hashlib import sha256
 from typing import Any
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
-from chem_compute_core.contracts import ComputeAuthorization, GateResult, GateStatus, Severity
+from chem_compute_core.contracts import (
+    ComputeAuthorization,
+    DomainRef,
+    GateResult,
+    GateStatus,
+    Severity,
+)
+
+AUTHORIZATION_RECEIPT_SCHEMA_VERSION = "chem_compute_core.authorization_receipt.v1"
+_AUTHORIZATION_RECEIPT_ID_PREFIX = "authorization.receipt.v1."
 
 
 class SideEffectLevel(StrEnum):
@@ -27,6 +38,15 @@ class ApprovalState(StrEnum):
     DENIED = "denied"
     EXPIRED = "expired"
     REVOKED = "revoked"
+
+
+class AuthorizationReceiptKind(StrEnum):
+    APPROVAL = "approval"
+    REFUSAL = "refusal"
+    EXPIRED = "expired"
+    WRONG_SCOPE = "wrong_scope"
+    OVER_BUDGET = "over_budget"
+    MANUAL_TAKEOVER = "manual_takeover"
 
 
 class ApprovalRequestCreate(BaseModel):
@@ -99,7 +119,13 @@ class AuthorizationTicketModel(AuthorizationTicketIssueRequest):
 
 
 class AuthorizationEvidenceReceiptModel(BaseModel):
+    schema_version: str = Field(
+        default=AUTHORIZATION_RECEIPT_SCHEMA_VERSION,
+        pattern="^chem_compute_core\\.authorization_receipt\\.v1$",
+    )
     receipt_id: str = Field(min_length=1)
+    content_sha256: str = Field(pattern="^[0-9a-f]{64}$")
+    receipt_kind: AuthorizationReceiptKind
     authorization_ticket_ref: str | None = None
     approval_decision_ref: str | None = None
     side_effect_level: SideEffectLevel | None = None
@@ -108,6 +134,9 @@ class AuthorizationEvidenceReceiptModel(BaseModel):
     target_environment: str = Field(min_length=1)
     operator: str = Field(min_length=1)
     purpose: str = Field(min_length=1)
+    runner_profile_ref: str | None = None
+    command: str | None = None
+    requested_resources: dict[str, float] = Field(default_factory=dict)
     gate_id: str = Field(min_length=1)
     gate_status: GateStatus
     denied_reason: str | None = None
@@ -115,6 +144,68 @@ class AuthorizationEvidenceReceiptModel(BaseModel):
     authoritative_refs: list[str] = Field(min_length=1)
     evidence_refs: list[str] = Field(default_factory=list)
     created_at: datetime
+
+    @model_validator(mode="after")
+    def validate_content_address(self) -> AuthorizationEvidenceReceiptModel:
+        expected_digest = _authorization_receipt_content_sha256(self)
+        if self.content_sha256 != expected_digest:
+            raise ValueError("authorization receipt content_sha256 does not match its content")
+        if self.receipt_id != f"{_AUTHORIZATION_RECEIPT_ID_PREFIX}{expected_digest}":
+            raise ValueError("authorization receipt_id does not match its content_sha256")
+        return self
+
+    def ref(self) -> DomainRef:
+        return DomainRef(ref_id=self.receipt_id, ref_type="authorization_receipt")
+
+
+class AuthorizationDecisionEvaluationModel(BaseModel):
+    gate: GateResult
+    receipt: AuthorizationEvidenceReceiptModel
+
+    @model_validator(mode="after")
+    def validate_gate_receipt_alignment(self) -> AuthorizationDecisionEvaluationModel:
+        if self.receipt.gate_id != self.gate.gate_id:
+            raise ValueError("authorization receipt gate_id must match the evaluated gate")
+        if self.receipt.gate_status != self.gate.status:
+            raise ValueError("authorization receipt gate_status must match the evaluated gate")
+        if self.receipt.blockers != self.gate.blockers:
+            raise ValueError("authorization receipt blockers must match the evaluated gate")
+        return self
+
+
+class AuthorizationReceiptJournal:
+    """Process-local receipt lookup for runner results; it performs no durable writes."""
+
+    def __init__(self) -> None:
+        self._receipts: dict[str, AuthorizationEvidenceReceiptModel] = {}
+
+    def record(self, receipt: AuthorizationEvidenceReceiptModel) -> DomainRef:
+        existing = self._receipts.get(receipt.receipt_id)
+        if existing is not None and existing.content_sha256 != receipt.content_sha256:
+            raise ValueError("authorization receipt id collision")
+        self._receipts[receipt.receipt_id] = receipt.model_copy(deep=True)
+        return receipt.ref()
+
+    def get(
+        self,
+        receipt_ref: DomainRef | str,
+    ) -> AuthorizationEvidenceReceiptModel:
+        if isinstance(receipt_ref, DomainRef):
+            if receipt_ref.ref_type != "authorization_receipt":
+                raise ValueError("authorization receipt lookup requires authorization_receipt ref_type")
+            receipt_id = receipt_ref.ref_id
+        else:
+            receipt_id = receipt_ref
+        try:
+            return self._receipts[receipt_id].model_copy(deep=True)
+        except KeyError as exc:
+            raise KeyError(f"unknown authorization receipt: {receipt_id}") from exc
+
+    def refs(self) -> list[DomainRef]:
+        return [
+            self._receipts[receipt_id].ref()
+            for receipt_id in sorted(self._receipts)
+        ]
 
 
 _SIDE_EFFECT_LEVEL_ORDER = {
@@ -248,9 +339,34 @@ def build_authorization_evidence_receipt(
     requested_resources: Mapping[str, int | float] | None = None,
     now: datetime | None = None,
 ) -> AuthorizationEvidenceReceiptModel:
-    created_at = now or datetime.now(UTC)
-    if created_at.tzinfo is None:
-        created_at = created_at.replace(tzinfo=UTC)
+    return evaluate_authorization_ticket_for_side_effect(
+        ticket,
+        action=action,
+        target_environment=target_environment,
+        operator=operator,
+        purpose=purpose,
+        authoritative_refs=authoritative_refs,
+        runner_profile_ref=runner_profile_ref,
+        command=command,
+        requested_resources=requested_resources,
+        now=now,
+    ).receipt
+
+
+def evaluate_authorization_ticket_for_side_effect(
+    ticket: AuthorizationTicketModel | None,
+    *,
+    action: str,
+    target_environment: str,
+    operator: str,
+    purpose: str,
+    authoritative_refs: list[str],
+    runner_profile_ref: str | None = None,
+    command: str | None = None,
+    requested_resources: Mapping[str, int | float] | None = None,
+    now: datetime | None = None,
+) -> AuthorizationDecisionEvaluationModel:
+    created_at = _normalized_utc_timestamp(now)
     gate = validate_authorization_ticket_for_side_effect(
         ticket,
         action=action,
@@ -262,27 +378,160 @@ def build_authorization_evidence_receipt(
         requested_resources=requested_resources,
         now=created_at,
     )
-    authorization_status = "approved" if gate.status == GateStatus.PASS else "refused"
-    ticket_ref = ticket.authorization_ticket_id if ticket is not None else None
-    receipt_ticket_ref = ticket_ref or "missing-ticket"
-    return AuthorizationEvidenceReceiptModel(
-        receipt_id=f"authorization.evidence.{receipt_ticket_ref}.{action}.{authorization_status}",
-        authorization_ticket_ref=ticket_ref,
+    receipt = _build_authorization_evidence_receipt_from_gate(
+        authorization_ticket_ref=(ticket.authorization_ticket_id if ticket is not None else None),
         approval_decision_ref=ticket.approval_decision_ref if ticket is not None else None,
         side_effect_level=ticket.side_effect_level if ticket is not None else None,
-        authorization_status=authorization_status,
         action=action,
         target_environment=target_environment,
         operator=operator,
         purpose=purpose,
-        gate_id=gate.gate_id,
-        gate_status=gate.status,
-        denied_reason=gate.blockers[0] if gate.blockers else None,
-        blockers=list(gate.blockers),
-        authoritative_refs=list(authoritative_refs),
-        evidence_refs=list(gate.evidence_refs),
+        authoritative_refs=authoritative_refs,
+        runner_profile_ref=runner_profile_ref,
+        command=command,
+        requested_resources=requested_resources,
+        gate=gate,
         created_at=created_at,
     )
+    return AuthorizationDecisionEvaluationModel(gate=gate, receipt=receipt)
+
+
+def build_compute_authorization_evidence_receipt(
+    authorization: ComputeAuthorization,
+    *,
+    gate: GateResult,
+    action: str,
+    target_environment: str,
+    authoritative_refs: list[str],
+    runner_profile_ref: str | None = None,
+    command: str | None = None,
+    requested_resources: Mapping[str, int | float] | None = None,
+    now: datetime | None = None,
+) -> AuthorizationEvidenceReceiptModel:
+    side_effect_level_value = getattr(authorization, "side_effect_level", None)
+    side_effect_level = (
+        SideEffectLevel(side_effect_level_value) if side_effect_level_value is not None else None
+    )
+    return _build_authorization_evidence_receipt_from_gate(
+        authorization_ticket_ref=authorization.authorization_ticket_ref,
+        approval_decision_ref=getattr(authorization, "approval_decision_ref", None),
+        side_effect_level=side_effect_level,
+        action=action,
+        target_environment=target_environment,
+        operator=authorization.operator,
+        purpose=authorization.purpose,
+        authoritative_refs=authoritative_refs,
+        runner_profile_ref=runner_profile_ref,
+        command=command,
+        requested_resources=requested_resources,
+        gate=gate,
+        created_at=_normalized_utc_timestamp(now),
+    )
+
+
+def _build_authorization_evidence_receipt_from_gate(
+    *,
+    authorization_ticket_ref: str | None,
+    approval_decision_ref: str | None,
+    side_effect_level: SideEffectLevel | None,
+    action: str,
+    target_environment: str,
+    operator: str,
+    purpose: str,
+    authoritative_refs: list[str],
+    runner_profile_ref: str | None,
+    command: str | None,
+    requested_resources: Mapping[str, int | float] | None,
+    gate: GateResult,
+    created_at: datetime,
+) -> AuthorizationEvidenceReceiptModel:
+    authorization_status = "approved" if gate.status == GateStatus.PASS else "refused"
+    payload = {
+        "schema_version": AUTHORIZATION_RECEIPT_SCHEMA_VERSION,
+        "receipt_kind": _authorization_receipt_kind(action=action, gate=gate),
+        "authorization_ticket_ref": authorization_ticket_ref,
+        "approval_decision_ref": approval_decision_ref,
+        "side_effect_level": side_effect_level,
+        "authorization_status": authorization_status,
+        "action": action,
+        "target_environment": target_environment,
+        "operator": operator,
+        "purpose": purpose,
+        "runner_profile_ref": runner_profile_ref,
+        "command": command,
+        "requested_resources": {
+            str(name): float(value) for name, value in (requested_resources or {}).items()
+        },
+        "gate_id": gate.gate_id,
+        "gate_status": gate.status,
+        "denied_reason": gate.blockers[0] if gate.blockers else None,
+        "blockers": list(gate.blockers),
+        "authoritative_refs": list(dict.fromkeys(authoritative_refs)),
+        "evidence_refs": list(dict.fromkeys(gate.evidence_refs)),
+        "created_at": created_at,
+    }
+    unaddressed_receipt = AuthorizationEvidenceReceiptModel.model_construct(
+        receipt_id="pending",
+        content_sha256="0" * 64,
+        **payload,
+    )
+    digest = _authorization_receipt_content_sha256(unaddressed_receipt)
+    return AuthorizationEvidenceReceiptModel(
+        receipt_id=f"{_AUTHORIZATION_RECEIPT_ID_PREFIX}{digest}",
+        content_sha256=digest,
+        **payload,
+    )
+
+
+def _authorization_receipt_kind(
+    *,
+    action: str,
+    gate: GateResult,
+) -> AuthorizationReceiptKind:
+    normalized_action = action.casefold().replace("-", "_").replace(".", "_")
+    blocker_set = set(gate.blockers)
+    if "manual_takeover" in normalized_action or "human_takeover" in normalized_action:
+        return AuthorizationReceiptKind.MANUAL_TAKEOVER
+    if gate.status == GateStatus.PASS:
+        return AuthorizationReceiptKind.APPROVAL
+    if "authorization_ticket_expired" in blocker_set or "compute_authorization_expired" in blocker_set:
+        return AuthorizationReceiptKind.EXPIRED
+    if any(blocker.startswith("resource_budget_exceeded:") for blocker in blocker_set):
+        return AuthorizationReceiptKind.OVER_BUDGET
+    wrong_scope_blockers = {
+        "action_not_authorized",
+        "target_environment_not_authorized",
+        "runner_profile_not_authorized",
+        "requested_runner_profile_mismatch",
+        "plugin_not_authorized",
+        "command_not_authorized",
+    }
+    if blocker_set & wrong_scope_blockers:
+        return AuthorizationReceiptKind.WRONG_SCOPE
+    return AuthorizationReceiptKind.REFUSAL
+
+
+def _normalized_utc_timestamp(value: datetime | None) -> datetime:
+    timestamp = value or datetime.now(UTC)
+    if timestamp.tzinfo is None:
+        return timestamp.replace(tzinfo=UTC)
+    return timestamp.astimezone(UTC)
+
+
+def _authorization_receipt_content_sha256(
+    value: AuthorizationEvidenceReceiptModel,
+) -> str:
+    payload = value.model_dump(
+        mode="json",
+        exclude={"receipt_id", "content_sha256"},
+    )
+    encoded = json.dumps(
+        payload,
+        ensure_ascii=True,
+        sort_keys=True,
+        separators=(",", ":"),
+    ).encode("utf-8")
+    return sha256(encoded).hexdigest()
 
 
 def build_approval_request(request: ApprovalRequestCreate) -> ApprovalRequestModel:
@@ -321,6 +570,8 @@ def build_compute_authorization_from_ticket(
         max_storage_gb=float(limits.get("max_storage_gb", 0.0)),
         stop_conditions=list(ticket.stop_conditions),
         authorization_ticket_ref=ticket.authorization_ticket_id,
+        approval_decision_ref=ticket.approval_decision_ref,
+        side_effect_level=ticket.side_effect_level.value,
         allowed_actions=list(ticket.allowed_actions),
         target_environment=ticket.target_environment,
     )

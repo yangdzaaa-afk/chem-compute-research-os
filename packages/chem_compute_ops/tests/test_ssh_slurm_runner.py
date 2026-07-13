@@ -187,6 +187,13 @@ def test_ssh_slurm_runner_blocks_unauthorized_submit_before_remote_execution(tmp
     assert submitted.queue_status.state == RunnerQueueState.BLOCKED
     assert submitted.failure is not None
     assert submitted.failure.kind == RunnerFailureKind.AUTHORIZATION_DENIED
+    assert submitted.authorization_receipt_ref is not None
+    refused_receipt = runner.get_authorization_receipt(
+        submitted.authorization_receipt_ref
+    )
+    assert refused_receipt.authorization_status == "refused"
+    assert refused_receipt.receipt_kind.value == "wrong_scope"
+    assert refused_receipt.denied_reason == "runner_profile_not_authorized"
     assert executor.calls == []
 
 
@@ -201,6 +208,28 @@ def test_ssh_slurm_runner_blocks_expired_authorization_before_remote_execution(t
     assert submitted.queue_status.state == RunnerQueueState.BLOCKED
     assert submitted.failure is not None
     assert submitted.failure.kind == RunnerFailureKind.AUTHORIZATION_EXPIRED
+    assert submitted.authorization_receipt_ref is not None
+    refused_receipt = runner.get_authorization_receipt(
+        submitted.authorization_receipt_ref
+    )
+    assert refused_receipt.receipt_kind.value == "expired"
+    assert refused_receipt.denied_reason == "compute_authorization_expired"
+    assert executor.calls == []
+
+
+def test_ssh_slurm_runner_classifies_naive_expiration_before_remote_execution(
+    tmp_path,
+) -> None:
+    executor = RecordingRemoteExecutor(responses=[])
+    runner = _runner(executor)
+    authorization = _authorization(expires_at=datetime(2020, 1, 1))
+
+    submitted = runner.submit(_request(tmp_path, authorization))
+
+    assert submitted.run_handle is None
+    assert submitted.failure is not None
+    assert submitted.failure.kind == RunnerFailureKind.AUTHORIZATION_EXPIRED
+    assert submitted.authorization_receipt_ref is not None
     assert executor.calls == []
 
 
@@ -238,9 +267,18 @@ def test_ssh_slurm_runner_delegates_submit_poll_logs_collect_and_cancel(tmp_path
     submitted = runner.submit(request)
     assert submitted.run_handle is not None
     assert submitted.run_handle.external_id == "123"
-    assert runner.poll(
+    assert submitted.authorization_receipt_ref is not None
+    approved_receipt = runner.get_authorization_receipt(
+        submitted.authorization_receipt_ref
+    )
+    assert approved_receipt.authorization_status == "approved"
+    assert approved_receipt.receipt_kind.value == "approval"
+    assert approved_receipt.authorization_ticket_ref == "ticket.ssh-slurm-001"
+    observed = runner.poll(
         RunnerPollRequest(run_handle=submitted.run_handle, authorization=authorization)
-    ).state == RunnerQueueState.RUNNING
+    )
+    assert observed.state == RunnerQueueState.RUNNING
+    assert observed.authorization_receipt_ref is not None
 
     chunks = runner.stream_logs(
         RunnerLogStreamRequest(
@@ -251,9 +289,11 @@ def test_ssh_slurm_runner_delegates_submit_poll_logs_collect_and_cancel(tmp_path
         )
     )
     assert chunks[0].content == "scheduler log\n"
+    assert chunks[0].authorization_receipt_ref is not None
 
     collection = runner.collect_artifacts(_collection_request(submitted.run_handle, authorization))
     assert collection.failure is None
+    assert collection.authorization_receipt_ref is not None
     assert collection.artifact_bundle.artifacts[0].sha256 == checksum
     assert collection.artifact_bundle.artifacts[0].uri.endswith("/slurm-123.out")
 
@@ -266,6 +306,7 @@ def test_ssh_slurm_runner_delegates_submit_poll_logs_collect_and_cancel(tmp_path
         )
     )
     assert cancelled.cancellation_accepted is True
+    assert cancelled.authorization_receipt_ref is not None
     assert [call[2][0] for call in executor.calls] == [
         "sbatch",
         "squeue",

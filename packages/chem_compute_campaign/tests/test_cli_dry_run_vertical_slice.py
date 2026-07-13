@@ -391,6 +391,7 @@ def _provenance_event(
     authorization_id: str,
     occurred_at: object,
     *,
+    authorization_receipt_ref: str,
     artifact_refs: list[dict[str, str]] | None = None,
     gate_refs: list[dict[str, str]] | None = None,
 ) -> dict[str, object]:
@@ -408,6 +409,7 @@ def _provenance_event(
             "runner_profile": "local.noop",
             "external_compute": False,
             "no_op": True,
+            "authorization_receipt_ref": authorization_receipt_ref,
         },
     }
 
@@ -419,6 +421,7 @@ def _assert_run_provenance_events(
     authorization_id: str,
 ) -> None:
     provenance_events = payload["run"]["provenance_events"]
+    authorization_receipt_ref = payload["run"]["authorization_receipt_ref"]["id"]
     assert provenance_events == [
         _provenance_event(
             f"prov.{run_id}.authorized",
@@ -427,6 +430,7 @@ def _assert_run_provenance_events(
             task_id,
             authorization_id,
             provenance_events[0]["occurred_at"],
+            authorization_receipt_ref=authorization_receipt_ref,
             gate_refs=[
                 _ref("core.noop_runner.compute_authorization", "gate_result"),
                 _ref("core.noop_runner.resource_budget", "gate_result"),
@@ -439,6 +443,7 @@ def _assert_run_provenance_events(
             task_id,
             authorization_id,
             provenance_events[1]["occurred_at"],
+            authorization_receipt_ref=authorization_receipt_ref,
         ),
         _provenance_event(
             f"prov.{run_id}.observed",
@@ -447,6 +452,7 @@ def _assert_run_provenance_events(
             task_id,
             authorization_id,
             provenance_events[2]["occurred_at"],
+            authorization_receipt_ref=authorization_receipt_ref,
         ),
         _provenance_event(
             f"prov.{run_id}.completed",
@@ -455,6 +461,7 @@ def _assert_run_provenance_events(
             task_id,
             authorization_id,
             provenance_events[3]["occurred_at"],
+            authorization_receipt_ref=authorization_receipt_ref,
         ),
         _provenance_event(
             f"prov.{run_id}.artifact_registered",
@@ -463,6 +470,7 @@ def _assert_run_provenance_events(
             task_id,
             authorization_id,
             provenance_events[4]["occurred_at"],
+            authorization_receipt_ref=authorization_receipt_ref,
             artifact_refs=[_ref(f"artifact.{run_id}.noop_log", "artifact")],
         ),
     ]
@@ -475,6 +483,7 @@ def _registry_entry(
     task_id: str,
     started: object,
     finished: object,
+    authorization_receipt_ref: str,
     markdown_row: str,
 ) -> dict[str, object]:
     artifact_id = f"artifact.{run_id}.noop_log"
@@ -495,6 +504,7 @@ def _registry_entry(
         "finished": finished,
         "status": "succeeded",
         "artifact_ids": [artifact_id],
+        "authorization_receipt_ref": authorization_receipt_ref,
         "notes": notes,
         "markdown_row": markdown_row,
     }
@@ -520,6 +530,7 @@ def _assert_run_registry_entry(
         task_id,
         registry_entry["started"],
         registry_entry["finished"],
+        registry_entry["authorization_receipt_ref"],
         markdown_row,
     )
     assert isinstance(registry_entry["started"], str)
@@ -693,14 +704,14 @@ def test_campaign_cli_payload_wires_lit_run_evidence_claim_and_projection(tmp_pa
             status="pass",
             severity="info",
             message="No-op runner authorization passed.",
-            evidence_refs=["auth.cli.campaign.helper.alpha.dry_run"],
+            evidence_refs=["auth.ticket.cli.campaign.helper.alpha.dry_run"],
         ),
         "resource_budget": _empty_metrics_gate(
             gate_id="core.noop_runner.resource_budget",
             status="pass",
             severity="info",
             message="No-op runner resource budget passed with zero external resource request.",
-            evidence_refs=["auth.cli.campaign.helper.alpha.dry_run"],
+            evidence_refs=["auth.ticket.cli.campaign.helper.alpha.dry_run"],
         ),
     }
     assert payload["runner_admission"]["admission_id"] == (
@@ -713,6 +724,9 @@ def test_campaign_cli_payload_wires_lit_run_evidence_claim_and_projection(tmp_pa
     assert payload["runner_admission"]["external_compute"] is False
     assert payload["runner_admission"]["runner_submit_performed"] is False
     assert payload["runner_admission"]["authorization_gate"]["status"] == "pass"
+    assert payload["runner_admission"]["authorization_receipt_ref"] == payload["run"][
+        "authorization_receipt_ref"
+    ]
     assert payload["runner_admission"]["resource_budget_gate"]["status"] == "pass"
     assert payload["workflow"]["nodes"] == [
         _workflow_node("hypothesis_refine", "hypothesis.helper.alpha", "hypothesis", []),
@@ -766,13 +780,13 @@ def test_campaign_cli_payload_wires_lit_run_evidence_claim_and_projection(tmp_pa
         payload,
         "run.noop.task.helper.vasp.alpha.local.noop",
         "task.helper.vasp.alpha",
-        "auth.cli.campaign.helper.alpha.dry_run",
+        "auth.ticket.cli.campaign.helper.alpha.dry_run",
     )
     _assert_run_registry_entry(
         payload,
         "run.noop.task.helper.vasp.alpha.local.noop",
         "task.helper.vasp.alpha",
-        "auth.cli.campaign.helper.alpha.dry_run",
+        "auth.ticket.cli.campaign.helper.alpha.dry_run",
     )
     assert payload["evidence"]["level"] == "dry_run"
     assert payload["evidence"]["summary"] == (
@@ -873,10 +887,11 @@ def test_campaign_cli_payload_wires_lit_run_evidence_claim_and_projection(tmp_pa
                 "provenance_event",
             ),
         ],
-        "context_refs": [
-            _ref("runner.admission_preview.task.helper.vasp.alpha.local.noop", "runner_admission"),
-            _ref("prov.parser_replay.artifact.fixture.oszicar.minimal", "provenance_event"),
-        ],
+            "context_refs": [
+                _ref("runner.admission_preview.task.helper.vasp.alpha.local.noop", "runner_admission"),
+                payload["run"]["authorization_receipt_ref"],
+                _ref("prov.parser_replay.artifact.fixture.oszicar.minimal", "provenance_event"),
+            ],
         "boundary_flags": {
             "external_compute": False,
             "persistent_writes": False,
@@ -1379,13 +1394,13 @@ def test_campaign_cli_payload_from_spec_wires_end_to_end_receipt(tmp_path) -> No
         payload,
         "run.noop.task.example.plan.vasp.alpha.local.noop",
         "task.example.plan.vasp.alpha",
-        "auth.cli.campaign.example.plan.alpha.dry_run",
+        "auth.ticket.cli.campaign.example.plan.alpha.dry_run",
     )
     _assert_run_registry_entry(
         payload,
         "run.noop.task.example.plan.vasp.alpha.local.noop",
         "task.example.plan.vasp.alpha",
-        "auth.cli.campaign.example.plan.alpha.dry_run",
+        "auth.ticket.cli.campaign.example.plan.alpha.dry_run",
     )
     assert payload["evidence"]["level"] == "dry_run"
     assert payload["evidence"]["artifact_refs"] == [

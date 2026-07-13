@@ -685,7 +685,7 @@ Promotion is stricter than task completion.
 - provides: ticket-file validation at the run CLI, issued-ticket default authorization for campaign no-op dry-run, and ticket-ref, action, target, expiry, runner-profile, resource, stop-condition, and complete-command-template enforcement before local runner mutation or SSH/Slurm transport calls; canonical Gaussian remote submit also denies missing authorization before any remote preflight or scheduler inspection.
 - requires: `capability.production.side_effect_entrypoint_audit`, the core authorization ticket validator/bridge, and the shared v1 `RunnerPort` contract.
 - consumes: `PROM-T0001` side-effect inventory and existing local storage, event replay, no-op runner, fake runner, and SSH/Slurm adapter denial boundaries.
-- downstream_consumers: `PROM-T0003` approval/refusal/manual-takeover receipts, `PROM-T0004` promotion review, and later production runner/storage tasks.
+- downstream_consumers: `capability.production.authorization_decision_receipts`, `PROM-T0004` promotion review, and later production runner/storage tasks.
 - contracts: `ComputeAuthorization`; `AuthorizationTicketModel`; `validate_authorization_ticket_for_side_effect`; `build_compute_authorization_from_ticket`; runner request DTOs; `chem-compute run submit/observe/logs/collect/cancel`; `chem-compute campaign dry-run`; `remote_submit_canonical_gaussian_task` authorization-first remote blocker.
 - fixtures: authorization-ticket, no-op runner, local fake-runner, SSH/Slurm recording-executor, run CLI, campaign dry-run CLI, canonical Gaussian remote-submit blocker, object-store, metadata-store, vector-index, and event-replay negative tests.
 - evidence_refs: `PROM-T0002`, `TEST-0690`, `INIT-0289`, `6a3a5da`, `031d036`, `7590e0b`.
@@ -694,15 +694,49 @@ Promotion is stricter than task completion.
 - dry_run_dependencies:
   - queue and shared storage surfaces remain blocked or local-only; no durable production consumer/store exists yet.
 - real_dependencies:
-  - real runner transport remains `PROM-T0021`; durable object/database/vector adapters remain later storage tasks; citeable receipts remain `PROM-T0003`.
+  - real runner transport remains `PROM-T0021`; durable object/database/vector adapters remain later storage tasks; durable/signed authorization receipt persistence and converged CLI/MCP entrypoints remain missing.
 - known_limitations:
-  - this task enforces ticket projections at current mutable runner/CLI entrypoints and authorization-first denial at canonical Gaussian remote submit, but does not create a persistent authorization service, signed ticket format, manual-takeover execution path, durable receipt store, or promoted real transport.
-  - it does not promote authorization as a dependable upstream; that decision remains `PROM-T0004` after receipt coverage.
+  - ticket enforcement and concrete runner receipts do not create a persistent authorization service, signed ticket format, manual-takeover execution path, durable receipt store, or promoted real transport.
+  - CLI refusals before runner admission and the developer MCP's separate file-ticket shape do not yet emit the shared core receipt contract.
+  - it does not promote authorization as a dependable upstream; that decision remains `PROM-T0004` after explicit blocker review.
 - promotion_policy:
-  - usable as candidate enforcement evidence for `PROM-T0003` and negative admission tests only.
-  - blocked from dependable upstream use until stable approval/refusal/manual-takeover receipts and explicit promotion evidence exist.
+  - usable as candidate enforcement evidence together with `capability.production.authorization_decision_receipts` for `PROM-T0004` review and negative admission tests only.
+  - blocked from dependable upstream use until durable receipt, CLI/MCP convergence, real-transport, rollback, and explicit promotion evidence are reviewed.
 - rollback_policy:
   - revert ticket-projection fields/schema, CLI ticket-file validation, concrete-runner checks, focused tests, and this task's queue/ledger records as one scoped change.
+- last_verified: `2026-07-13`
+
+### capability.production.authorization_decision_receipts
+
+- title: Versioned authorization decision receipts and runner linkage
+- owner_package: `chem_compute_core`, `chem_compute_ops`
+- capability_type: authorization_evidence_contract
+- status: `integration_validated`
+- promotion_level: `candidate`
+- validation_level: `cross_package`
+- closure_level: `stable_content_addressed_core_and_runner_receipt_refs`
+- provides: `chem_compute_core.authorization_receipt.v1` approval/refusal decision payloads with canonical content SHA-256 IDs, typed receipt kinds for approval, ordinary refusal, expiration, wrong scope, over-budget, and manual takeover, stable `authorization_receipt` `DomainRef` values, one-pass gate+receipt evaluation, projected approval/risk refs, shared runner response refs, and process-local defensive-copy lookup.
+- requires: `capability.production.authorization_ticket_enforcement`, the core authorization ticket validator/bridge, `GateResult`, `DomainRef`, and shared runner response DTOs.
+- consumes: issued `AuthorizationTicketModel` or concrete runner `ComputeAuthorization` plus the actual evaluated gate, action/target/operator/purpose context, authoritative refs, runner/command context, requested resources, and UTC decision time.
+- downstream_consumers: evidence-package `authorization_receipt_refs`, no-op provenance/compute-run records, `PROM-T0004` promotion review, later real runner transport, durable evidence stores, reporting, and operator workflow tasks.
+- contracts: `AUTHORIZATION_RECEIPT_SCHEMA_VERSION`; `AuthorizationReceiptKind`; `AuthorizationEvidenceReceiptModel`; `AuthorizationDecisionEvaluationModel`; `AuthorizationReceiptJournal`; `evaluate_authorization_ticket_for_side_effect`; `build_authorization_evidence_receipt`; `build_compute_authorization_evidence_receipt`; runner `authorization_receipt_ref` response fields.
+- fixtures: core authorization ticket/receipt tests, no-op runner tests, local fake-runner tests, SSH/Slurm injected recording-executor tests, foundation schema alignment, and side-effect audit tests.
+- evidence_refs: `PROM-T0003`, `TEST-0691`, `INIT-0290`.
+- mock_dependencies:
+  - `LocalFakeRunner`, no-op runner, and injected `RecordingRemoteExecutor` verify decision placement and no-call denial without real transport.
+- dry_run_dependencies:
+  - the lookup journal is process-local and non-durable; no signed receipt, persistent evidence store, or cross-process retrieval exists.
+- real_dependencies:
+  - persistent/tamper-verifiable receipt storage, real runner transport evidence, CLI pre-admission refusal convergence, developer MCP ticket/receipt convergence, and rollback/recovery integration remain missing.
+- known_limitations:
+  - content-addressed identity proves deterministic payload integrity inside the contract but is not a signature, trusted timestamp, or durable authorization authority.
+  - `manual_takeover` is a receipt classification only; there is no manual-takeover execution path.
+  - CLI pre-runner refusal payloads and the developer MCP file-ticket tools still do not emit this receipt contract and are explicit `PROM-T0004` blockers.
+- promotion_policy:
+  - usable as candidate receipt evidence and downstream local runner/evidence-package refs only.
+  - blocked from dependable upstream or production promotion until `PROM-T0004` records evidence refs, approved downstream scope, rollback plan, and all remaining blockers without weakening gates.
+- rollback_policy:
+  - revert receipt v1 models/builders/exports, projected approval/risk fields and schema entries, runner response refs/journals, no-op provenance/run-registry linkage, focused tests, and `PROM-T0003` registry/queue records as one scoped public-contract rollback.
 - last_verified: `2026-07-13`
 
 ### capability.mcp.side_effect_authorization

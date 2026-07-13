@@ -111,11 +111,12 @@ def _side_effect_entrypoint_inventory() -> tuple[SideEffectEntryPoint, ...]:
             mutates_state=True,
             consumes_real_resources=False,
             requires_authorization=True,
-            current_gate_status="local_fake_runner_ticket_required",
+            current_gate_status="local_fake_runner_ticket_and_receipt_ref",
             followup_task="SYS-T0011",
             notes=(
                 "CLI run commands require an authorization ticket file, reject id-only "
-                "authorization, and block non-local.fake profiles; cancellation is memory-only."
+                "authorization, block non-local.fake profiles, and expose runner decision "
+                "receipt refs; pre-runner CLI refusals still require promotion review."
             ),
         ),
         SideEffectEntryPoint(
@@ -142,9 +143,13 @@ def _side_effect_entrypoint_inventory() -> tuple[SideEffectEntryPoint, ...]:
             mutates_state=True,
             consumes_real_resources=False,
             requires_authorization=True,
-            current_gate_status="gated_by_ticket_backed_compute_authorization",
+            current_gate_status="ticket_and_receipt_gated",
             followup_task="SYS-T0010",
-            notes="Checks ticket projection, plugin, runner profile, expiry, command preview, and resource budget before local in-memory no-op receipts.",
+            notes=(
+                "Checks ticket projection, plugin, runner profile, expiry, command preview, "
+                "and resource budget, then emits a content-addressed authorization receipt "
+                "before any local in-memory no-op handle."
+            ),
         ),
         SideEffectEntryPoint(
             entrypoint_id="core.artifact_store.register_file_port",
@@ -170,9 +175,13 @@ def _side_effect_entrypoint_inventory() -> tuple[SideEffectEntryPoint, ...]:
             mutates_state=False,
             consumes_real_resources=False,
             requires_authorization=False,
-            current_gate_status="pure_contract_validation_only",
+            current_gate_status="versioned_content_addressed_decision_receipts",
             followup_task="SYS-T0010",
-            notes="Rejects unbounded scope and P4+ tickets without allowed commands; persistence is not part of these models.",
+            notes=(
+                "Rejects unbounded scope and P4+ tickets without allowed commands, and emits "
+                "versioned content-addressed approval/refusal receipts with stable DomainRef "
+                "identities; durable persistence is not part of these models."
+            ),
         ),
         SideEffectEntryPoint(
             entrypoint_id="vasp.input_preview.no_write_bundle",
@@ -606,9 +615,12 @@ SIDE_EFFECT_PRODUCTION_GAPS: dict[str, SideEffectProductionGap] = {
         ),
     ),
     "cli.run_local_fake_lifecycle": _gap(
-        current_gate_strength="authorization_ticket_file_required",
-        missing_production_blocker="PROM-T0003 must turn CLI approval and refusal decisions into stable downstream receipts.",
-        followup_task="PROM-T0003",
+        current_gate_strength="ticket_file_and_runner_receipt_ref",
+        missing_production_blocker=(
+            "PROM-T0004 must keep promotion blocked until CLI refusals that occur before "
+            "runner admission expose the same authorization receipt contract."
+        ),
+        followup_task="PROM-T0004",
         next_code_files=CLI_RUN_FILES,
         next_test_files=CLI_RUN_TESTS,
     ),
@@ -620,9 +632,12 @@ SIDE_EFFECT_PRODUCTION_GAPS: dict[str, SideEffectProductionGap] = {
         next_test_files=RUNNER_TESTS,
     ),
     "core.noop_runner.authorized_execute": _gap(
-        current_gate_strength="authorization_ticket_projection_required",
-        missing_production_blocker="PROM-T0003 must emit stable approval/refusal receipts around local runner decisions.",
-        followup_task="PROM-T0003",
+        current_gate_strength="ticket_projection_and_receipt_ref_required",
+        missing_production_blocker=(
+            "No PROM-T0003 receipt blocker remains; PROM-T0004 must review process-local "
+            "journal and real-transport debt before promotion."
+        ),
+        followup_task="PROM-T0004",
         next_code_files=(
             "packages/chem_compute_core/src/chem_compute_core/noop_runner.py",
             "packages/chem_compute_core/src/chem_compute_core/authorization.py",
@@ -640,9 +655,12 @@ SIDE_EFFECT_PRODUCTION_GAPS: dict[str, SideEffectProductionGap] = {
         next_test_files=STORAGE_TESTS,
     ),
     "core.authorization.ticket_models": _gap(
-        current_gate_strength="pure_contract_validation",
-        missing_production_blocker="PROM-T0003 must produce citeable approval, refusal, expired, wrong-scope, and manual-takeover receipts.",
-        followup_task="PROM-T0003",
+        current_gate_strength="versioned_content_addressed_decision_receipts",
+        missing_production_blocker=(
+            "No PROM-T0003 core receipt blocker remains; PROM-T0004 must review durable "
+            "persistence, signatures, and downstream entrypoint coverage before promotion."
+        ),
+        followup_task="PROM-T0004",
         next_code_files=CORE_AUTH_FILES,
         next_test_files=CORE_AUTH_TESTS,
     ),
@@ -730,8 +748,11 @@ SIDE_EFFECT_PRODUCTION_GAPS: dict[str, SideEffectProductionGap] = {
     ),
     "mcp.authorization.create_ticket": _gap(
         current_gate_strength="local_ticket_file_write",
-        missing_production_blocker="PROM-T0003 must emit stable approval/refusal receipts before ticket records become downstream evidence.",
-        followup_task="PROM-T0003",
+        missing_production_blocker=(
+            "PROM-T0004 must keep promotion blocked while the developer MCP still uses its "
+            "separate file-ticket shape without the core authorization receipt contract."
+        ),
+        followup_task="PROM-T0004",
         next_code_files=("tools/mcp/servers/authorization.py", CORE_AUTH_FILES[0]),
         next_test_files=(
             "packages/chem_compute_core/tests/test_project_mcp_router.py",
@@ -740,8 +761,11 @@ SIDE_EFFECT_PRODUCTION_GAPS: dict[str, SideEffectProductionGap] = {
     ),
     "mcp.authorization.record_execution": _gap(
         current_gate_strength="ticket_path_required_before_append",
-        missing_production_blocker="PROM-T0003 must produce stable authorization receipts that execution records can cite.",
-        followup_task="PROM-T0003",
+        missing_production_blocker=(
+            "PROM-T0004 must keep promotion blocked until developer MCP execution records "
+            "cite core authorization receipt refs instead of only ticket paths."
+        ),
+        followup_task="PROM-T0004",
         next_code_files=("tools/mcp/servers/authorization.py",),
         next_test_files=("packages/chem_compute_core/tests/test_project_mcp_router.py",),
     ),

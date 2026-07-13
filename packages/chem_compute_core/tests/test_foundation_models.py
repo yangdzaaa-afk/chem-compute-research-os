@@ -142,6 +142,8 @@ def test_compute_authorization_schema_tracks_ticket_projection_fields() -> None:
     assert authorization.target_environment == "local"
     assert {
         "authorization_ticket_ref",
+        "approval_decision_ref",
+        "side_effect_level",
         "allowed_actions",
         "target_environment",
     } <= schema["properties"].keys()

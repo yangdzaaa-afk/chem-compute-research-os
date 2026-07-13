@@ -189,6 +189,12 @@ def build_campaign_dry_run_cli_payload(
             "run_id": receipt.run_receipt.handle.run_id,
             "runner_profile": receipt.run_receipt.handle.runner_profile_id,
             "status": _string_value(receipt.run_receipt.completed_observation.status),
+            "authorization_receipt": receipt.run_receipt.authorization_receipt.model_dump(
+                mode="json"
+            ),
+            "authorization_receipt_ref": _domain_ref_payload(
+                receipt.run_receipt.authorization_receipt.ref()
+            ),
             "observations": {
                 "submitted": _run_observation_payload(receipt.run_receipt.submitted_observation),
                 "completed": _run_observation_payload(receipt.run_receipt.completed_observation),
@@ -499,6 +505,7 @@ def _compute_run_registry_entry_payload(entry: ComputeRunRegistryEntry) -> dict[
         "finished": entry.finished.isoformat(),
         "status": _string_value(entry.status),
         "artifact_ids": list(entry.artifact_ids),
+        "authorization_receipt_ref": entry.authorization_receipt_ref,
         "notes": entry.notes,
         "markdown_row": entry.to_markdown_row(),
     }
@@ -542,6 +549,9 @@ def _runner_admission_preview_payload(preview: Any) -> dict[str, object]:
         "plugin_id": preview.plugin_id,
         "command_preview": list(preview.command_preview),
         "authorization_gate": _gate_result_payload(preview.authorization_gate),
+        "authorization_receipt_ref": _domain_ref_payload(
+            preview.authorization_receipt_ref
+        ),
         "resource_budget_gate": _gate_result_payload(preview.resource_budget_gate),
         "admission_state": preview.admission_state,
         "dispatch_permitted": preview.dispatch_permitted,

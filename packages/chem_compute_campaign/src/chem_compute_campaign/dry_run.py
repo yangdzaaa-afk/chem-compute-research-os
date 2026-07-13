@@ -252,9 +252,11 @@ def _build_local_evidence_package(
         DomainRef(
             ref_id=run_receipt.admission_preview.admission_id,
             ref_type="runner_admission",
-        )
+        ),
+        run_receipt.authorization_receipt.ref(),
     ]
     context_metadata: dict[str, Any] = {
+        "authorization_receipt": run_receipt.authorization_receipt.model_dump(mode="json"),
         "runner_admission": {
             "admission_id": run_receipt.admission_preview.admission_id,
             "admission_state": run_receipt.admission_preview.admission_state,
