@@ -1,0 +1,79 @@
+authorization_id: auth.prom-t0006-local-provenance-store-20260715
+purpose: Validate the PROM-T0006 current-source provenance-store contract and
+  ArtifactStore-backed local adapter with one real canonical graph write, secure
+  idempotent retry, read, integrity verification, and result-package reconstruction.
+  This authorization does not permit S3, MinIO, shared database, vector-store,
+  queue, network, remote, or scientific compute actions.
+operator: yangz / Codex
+code_version: 316db2aae6fd939e7a525aeafbd2328e85133637 as the authorization
+  baseline; execution evidence must record the current working-tree source diff.
+runner_profile: local.provenance-store.prom-t0006
+allowed_task_families:
+- provenance_store_contract_tests
+- local_provenance_graph_round_trip
+allowed_environment:
+  test_roots: pytest temporary directories allocated by tools/run_focused_tests.py
+  smoke_root: B:\Chem_Compute\work\PROM-T0006\provenance-store
+resource_budget:
+  cpu_cores: 1
+  memory_mb: 512
+  max_storage_writes: 10MB total under the declared test and smoke roots only
+walltime_budget: 10 minutes per focused selector or direct local smoke command
+allowed_commands:
+- B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages\chem_compute_core\tests packages\chem_compute_ops\tests -q
+- B:\Chem_Compute\.venv-main\Scripts\python.exe source-backed local provenance-store smoke using chem_compute_core and chem_compute_ops from this working tree
+expected_artifacts:
+- canonical provenance graph JSON containing input, output, log, validation,
+  authorization-receipt, producing-node, and evidence edges
+- immutable ArtifactStore metadata manifest and content/manifest SHA-256 refs
+- provenance write, secure-retry, read, and reconstructed ResultPackage receipts
+- focused test output and repository validation evidence
+- compute run registry row with exact command, artifact refs, hashes, and outcome
+stop_condition: Stop before or during writes on missing or refused authorization,
+  profile or namespace mismatch, noncanonical object key, malformed graph, duplicate,
+  orphaned, cyclic, or ambiguous lineage, undeclared path, object-size budget breach,
+  existing content or metadata mismatch, hash or artifact-identity verification failure,
+  shared S3/MinIO/database/network access, overwrite/delete request, or any attempt
+  to infer scientific success, claim release, evidence-package persistence, or
+  production capability promotion.
+audit_destination:
+- docs/execution/COMPUTE_RUN_REGISTRY.md
+- docs/execution/TEST_EVIDENCE.md
+created_at: '2026-07-15T00:00:00+08:00'
+expires_at: '2026-08-15T23:59:59+08:00'
+actual_execution:
+  run_id: run.prom-t0006.local-provenance-store-20260715-v1
+  started_at: '2026-07-15T16:13:04+08:00'
+  finished_at: '2026-07-15T16:13:05+08:00'
+  source_mode: Current working-tree `chem_compute_core` and `chem_compute_ops`
+    source directories supplied through `PYTHONPATH`; no installed Chem Compute MCP
+    or installed package copy used as implementation evidence.
+  command: B:\Chem_Compute\.venv-main\Scripts\python.exe
+    work\PROM-T0006\run_provenance_smoke.py with current-source PYTHONPATH
+  failed_attempts:
+  - The first command imported non-exported `GateStatus` from the root package and
+    exited before adapter construction or any write. The maintained owner import
+    `chem_compute_core.contracts.GateStatus` was then used.
+  artifact_root: B:\Chem_Compute\work\PROM-T0006\provenance-store
+  graph_id: provenance.prom-t0006.local.001
+  result_package_id: result.prom-t0006.local.001
+  graph_sha256: 9268cce535d08e19e37f254b192b5534cb6eaa90d314e0f9f1495ea6ede81bb9
+  manifest_sha256: 20b20e2045316694c004f12373ae566b69c7d3979e4947a626315e929cc71d8c
+  retry_manifest_sha256: 20b20e2045316694c004f12373ae566b69c7d3979e4947a626315e929cc71d8c
+  authorization_receipt_ref: authorization.receipt.v1.ca16ef9f628db50e0f34b9bfe9e379ea47d0ce15fd3e599f141343f90fc4b497
+  artifact_write_authorization_receipt_ref: authorization.receipt.v1.217c589878639929bd0df6552aaf3eef59dc56593cdb37a829242293cc93a05b
+  byte_size: 2596
+  lineage_counts:
+    input: 1
+    output: 1
+    log: 1
+    validation: 1
+    authorization_receipt: 1
+    producing_node: 1
+  resource_usage: One local Python process, one canonical graph object, one metadata
+    manifest, 3627 total persisted bytes, and no network, SSH, SLURM, database,
+    S3, MinIO, queue, or scientific compute use.
+  outcome: stored, securely retried with the prior manifest hash, read back, and
+    reconstructed successfully; round_trip_equal=true; secure_retry_equal=true;
+    integrity_verified=true; shared_infrastructure_touched=false.
+  stop_condition_triggered: false

@@ -28,6 +28,7 @@ from chem_compute_core.contracts import (
     QuantityKind,
     ReportLevel,
     ReportPackage,
+    ResultPackage,
     ReviewKind,
     ReviewPackage,
     Severity,
@@ -85,8 +86,8 @@ def test_core_model_coverage_audit_identifies_current_gaps_without_public_export
         findings["Artifact"].missing_fields
     )
 
-    assert findings["ResultPackage"].status == audit_module.ModelCoverageStatus.MISSING
-    assert findings["ResultPackage"].current_models == ()
+    assert findings["ResultPackage"].status == audit_module.ModelCoverageStatus.IMPLEMENTED
+    assert findings["ResultPackage"].current_models == ("contracts.ResultPackage",)
 
     assert "audit_core_model_coverage" not in core.__all__
     assert not hasattr(core, "audit_core_model_coverage")
@@ -270,10 +271,30 @@ def test_report_handoff_review_and_negative_result_packages_keep_claim_boundarie
         )
 
 
+def test_result_package_requires_evidence_and_preserves_claim_boundary() -> None:
+    result = ResultPackage(
+        result_package_id="result.pkg.local.001",
+        result_state="completed",
+        evidence_refs=[_ref("evidence.pkg.local.001", "evidence_package")],
+        claim_refs=[_ref("claim.local.001", "claim")],
+        limitations=["local lineage reconstruction is not claim release"],
+    )
+
+    assert result.ref().ref_type == "result_package"
+    with pytest.raises(ValidationError, match="evidence refs must reference evidence"):
+        ResultPackage(
+            result_package_id="result.pkg.invalid.001",
+            result_state="completed",
+            evidence_refs=[_ref("artifact.invalid.001", "artifact")],
+            limitations=["invalid evidence ref"],
+        )
+
+
 def test_package_contracts_are_exported_from_core_package() -> None:
     assert core.ExecutionPackage is ExecutionPackage
     assert core.CollectionPackage is CollectionPackage
     assert core.EvidencePackage is EvidencePackage
+    assert core.ResultPackage is ResultPackage
     assert core.ReportPackage is ReportPackage
     assert core.HandoffPackage is HandoffPackage
     assert core.ReviewPackage is ReviewPackage
@@ -290,6 +311,7 @@ def test_shared_dto_schema_version_registry_accepts_current_and_rejects_unknown(
         "chem_compute_core.contracts.ExecutionPackage",
         "chem_compute_core.contracts.CollectionPackage",
         "chem_compute_core.contracts.EvidencePackage",
+        "chem_compute_core.contracts.ResultPackage",
         "chem_compute_core.contracts.ReportPackage",
         "chem_compute_core.contracts.HandoffPackage",
         "chem_compute_core.contracts.ReviewPackage",

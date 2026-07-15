@@ -11,7 +11,7 @@ It is not a replacement for `AGENT_SYSTEM_COMPLETION_QUEUE.md`. The old `SYS-T##
 - Package unit: `PROM-P###`.
 - Packages: `14`.
 - Tasks: `52`.
-- First available task: `PROM-T0006`; `PROM-T0005` completed in `INIT-0292` as an authorized real local artifact-store round trip without capability promotion.
+- First available task: `PROM-T0007`; `PROM-T0006` completed in `INIT-0293` as an authorized real local persisted-provenance round trip without capability promotion.
 - Source ledger: `docs/execution/PRODUCTION_GAP_LEDGER.md`.
 - Previous completion queue: `docs/execution/AGENT_SYSTEM_COMPLETION_QUEUE.md`.
 
@@ -52,8 +52,8 @@ It is not a replacement for `AGENT_SYSTEM_COMPLETION_QUEUE.md`. The old `SYS-T##
 | PROM-T0003 Emit approval, refusal, and manual-takeover receipts | completed | PROM-P001 | PROM-T0002 | public contract | Authorization decisions produce stable receipts for downstream evidence. |
 | PROM-T0004 Promote authorization gate as dependable upstream | completed | PROM-P001 | PROM-T0003 | capability promotion | Authorization was reviewed with evidence refs, limited downstream scope, rollback plan, and remaining blockers; dependable-upstream promotion was not granted. |
 | PROM-T0005 Implement durable artifact-store adapter contract | completed | PROM-P002 | PROM-T0004 | database/object-store write | Versioned write/read receipts, exact profile/ticket admission, immutable objects/manifests, secure retry, hash verification, producer/authorization refs, typed failures, and a real local round trip are recorded without shared infrastructure or promotion. |
-| PROM-T0006 Persist provenance graph and lineage round trips | available | PROM-P002 | PROM-T0005 | public contract | Result lineage reconstructs from stored refs and rejects tampering. |
-| PROM-T0007 Persist evidence packages with tamper checks | pending | PROM-P002 | PROM-T0006 | public contract | Evidence packages bind artifacts, logs, validations, source citations, and ceilings. |
+| PROM-T0006 Persist provenance graph and lineage round trips | completed | PROM-P002 | PROM-T0005 | public contract | Canonical graph refs reconstruct `ResultPackage` lineage and reject duplicate, orphaned, cyclic, tampered, noncanonical, or storage-misbound data; authorized local persistence is recorded without promotion. |
+| PROM-T0007 Persist evidence packages with tamper checks | available | PROM-P002 | PROM-T0006 | public contract | Evidence packages bind artifacts, logs, validations, source citations, and ceilings. |
 | PROM-T0008 Backfill prior real-smoke artifacts into durable evidence packages | pending | PROM-P002 | PROM-T0007 | database/object-store write | Existing VASP/Gaussian/MD/ML smoke artifacts get durable refs without silent promotion. |
 | PROM-T0009 Register durable lifecycle topics and broker profile | pending | PROM-P003 | PROM-T0008 | queue consumer | Topic policy rejects wrong-topic, duplicate, out-of-order, or unauthorized event writes. |
 | PROM-T0010 Replay lifecycle state from durable events | pending | PROM-P003 | PROM-T0009 | database/broker write | Lifecycle state reconstructs from durable event streams. |
@@ -107,4 +107,4 @@ It is not a replacement for `AGENT_SYSTEM_COMPLETION_QUEUE.md`. The old `SYS-T##
 | Every open production gap has a next promotion package. | `AGENT_PRODUCTION_PROMOTION_QUEUE.json` lists `GAP-002`, `GAP-003`, `GAP-004`, `GAP-005`, `GAP-007`, `GAP-008`, `GAP-009`, `GAP-010`, `GAP-011`, `GAP-012`, `GAP-013`, `GAP-014`, `GAP-015`, and `GAP-016`. | accepted |
 | The old system-completion queue remains closed. | This queue uses `PROM-T####` and points back to `AGENT_SYSTEM_COMPLETION_QUEUE` as previous completion evidence. | accepted |
 | Hard gates are preserved. | Each task records a hard gate; real compute, remote mutation, shared writes, scientific defaults, dependency adoption, model training, claim release, and promotion are split. | accepted |
-| The next actionable task is explicit. | `PROM-T0005` is completed as an authorized local storage candidate without promotion; `available_task_ids` contains only `PROM-T0006`, which preserves the separate public-contract hard gate. | accepted |
+| The next actionable task is explicit. | `PROM-T0006` is completed as an authorized local persisted-provenance candidate without promotion; `available_task_ids` contains only `PROM-T0007`, which preserves its separate public-contract hard gate. | accepted |

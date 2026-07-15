@@ -292,7 +292,7 @@ CORE_MODEL_COVERAGE_AUDIT: tuple[ModelCoverageFinding, ...] = (
     ),
     ModelCoverageFinding(
         design_object="ResultPackage",
-        status=ModelCoverageStatus.MISSING,
+        status=ModelCoverageStatus.IMPLEMENTED,
         required_fields=(
             "result_package_id",
             "result_state",
@@ -300,19 +300,19 @@ CORE_MODEL_COVERAGE_AUDIT: tuple[ModelCoverageFinding, ...] = (
             "claim_refs",
             "limitations",
         ),
-        current_models=(),
-        implemented_fields=(),
-        missing_fields=(
+        current_models=("contracts.ResultPackage",),
+        implemented_fields=(
             "result_package_id",
             "result_state",
             "evidence_refs",
             "claim_refs",
             "limitations",
         ),
+        missing_fields=(),
         source_anchors=(FIELD_DICTIONARY_ANCHOR,),
         notes=(
-            "Current core exposes ReportPackage, HandoffPackage, ReviewPackage, "
-            "and NegativeResultPackage, but no authoritative ResultPackage model.",
+            "The authoritative ResultPackage is reconstructed from validated "
+            "persisted provenance refs without performing claim release.",
         ),
     ),
 )

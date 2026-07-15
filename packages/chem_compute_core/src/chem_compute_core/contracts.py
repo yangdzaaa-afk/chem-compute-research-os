@@ -1294,6 +1294,28 @@ class EvidencePackage(BaseModel):
         return DomainRef(ref_id=self.evidence_package_id, ref_type="evidence_package")
 
 
+class ResultPackage(BaseModel):
+    result_package_id: str = Field(min_length=1)
+    result_state: str = Field(min_length=1)
+    evidence_refs: list[DomainRef] = Field(min_length=1)
+    claim_refs: list[DomainRef] = Field(default_factory=list)
+    limitations: list[str] = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def validate_result_references(self) -> ResultPackage:
+        if any(
+            ref.ref_type not in {"evidence_package", "evidence_record"}
+            for ref in self.evidence_refs
+        ):
+            raise ValueError("result package evidence refs must reference evidence")
+        if any(ref.ref_type != "claim" for ref in self.claim_refs):
+            raise ValueError("result package claim refs must reference claims")
+        return self
+
+    def ref(self) -> DomainRef:
+        return DomainRef(ref_id=self.result_package_id, ref_type="result_package")
+
+
 class ReportPackage(BaseModel):
     report_package_id: str = Field(min_length=1)
     mission_ref: DomainRef
@@ -1411,6 +1433,7 @@ _SCHEMA_VERSION_REGISTRY: dict[str, SchemaVersionRegistration] = {
         _shared_dto_schema("ExecutionPackage"),
         _shared_dto_schema("CollectionPackage"),
         _shared_dto_schema("EvidencePackage"),
+        _shared_dto_schema("ResultPackage"),
         _shared_dto_schema("ReportPackage"),
         _shared_dto_schema("HandoffPackage"),
         _shared_dto_schema("ReviewPackage"),
