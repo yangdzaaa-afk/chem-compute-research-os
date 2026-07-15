@@ -1,0 +1,82 @@
+authorization_id: auth.prom-t0009-local-jetstream-v8-20260716
+purpose: >-
+  Perform the final PROM-T0009 current-source validation in a fresh,
+  authenticated, local-only NATS JetStream v8 namespace after the second
+  security review. Prove independent provisioner and publisher credentials,
+  least-privilege broker ACLs, exact Stream configuration, authorized
+  publish/readback, duplicate-content conflict, optimistic concurrency,
+  acknowledgement-loss reconciliation, broker restart, retention expiry with
+  a trusted content-addressed sequence anchor, and refusal of unauthenticated
+  or out-of-role operations. Do not start consumers or replay side effects.
+operator: yangz / Codex
+operator_authorization_basis: >-
+  The operator authorized unrestricted use of idle resources for required
+  testing and explicitly directed production-first real validation rather than
+  dry-run-only evidence.
+code_version: >-
+  base commit 648b61f2996b5360189004d6ccf4528b25019ec0 plus the final scoped
+  PROM-T0009 working-tree implementation under review
+target: local Windows workspace and loopback network only
+runner_profile: local.nats-jetstream.prom-t0009.v8
+credential_boundary: >-
+  The fixed provisioner and publisher usernames are non-secret audit
+  principals. Two independently generated passwords are the only secret
+  values; they must remain process-environment-only and must not appear in
+  config, command arguments, receipts, logs, or repository files.
+resource_budget: >-
+  max_nodes=0; max_cpus=2 local logical CPUs; max_gpus=0; one nats-server
+  process at a time; loopback ports 14222 and 18222 only;
+  max_retained_message_capacity=1000; max_message_bytes=1048576;
+  max_storage_gb=0.25; all retained files must stay under
+  B:\Chem_Compute\work\PROM-T0009\local-jetstream-v8.
+walltime_budget: >-
+  Maximum 90 minutes for the local broker session and 30 minutes per validation
+  command; stop the broker immediately after evidence collection.
+allowed_commands:
+  - >-
+    Reuse the checksum-verified official nats-server v2.14.3 windows-amd64
+    archive and extracted binary only by copying them from the preserved
+    PROM-T0009 v7 root into the new v8 root after verifying archive SHA-256
+    94e338d742761272e31eab1efb1f767eac3a2e56e4c05a7933c65a73fe95a27b.
+  - >-
+    Create only the new v8 root, config, source-backed validation script, logs,
+    receipts, and bounded JetStream store. Generate two ephemeral passwords in
+    process environment variables and run nats-server.exe with loopback client
+    and monitoring bindings plus role-separated least-privilege permissions.
+  - >-
+    B:\Chem_Compute\.venv-main\Scripts\python.exe source-backed PROM-T0009 v8
+    registration, publish, exact payload/header readback, duplicate conflict,
+    concurrency, acknowledgement reconciliation, restart, retention anchor,
+    role-permission refusal, and independent audit using current repository
+    package sources and nats-py 2.15.0.
+  - >-
+    B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py
+    packages\chem_compute_core\tests packages\chem_compute_ops\tests -q
+  - >-
+    B:\Chem_Compute\.venv-main\Scripts\python.exe tools\verify_repo_contracts.py
+expected_artifacts:
+  - exact v8 registration and content-bound authorization receipt references
+  - separate provisioner and publisher connection and ACL evidence
+  - exact payload/header readback and duplicate-content conflict receipts
+  - publish acknowledgement-loss reconciliation receipt
+  - concurrent optimistic-concurrency refusal evidence
+  - unauthenticated, cross-role, consumer, update, delete, purge, and event-subscribe refusal evidence
+  - broker restart restore evidence before retention expiry
+  - trusted content-addressed sequence-anchor refusal and acceptance evidence after expiry
+  - bounded local JetStream files, server log, monitoring snapshots, and audit hashes
+rollback: >-
+  Stop the exact local nats-server process, preserve the immutable v8 work root
+  and logs for audit, and revert scoped code and registry changes. Do not delete
+  or purge Streams and do not touch v1-v7, another broker, or another process.
+stop_condition: >-
+  Stop immediately on any non-loopback or shared broker target, existing v8
+  namespace collision, missing or denied authorization, profile mismatch,
+  password persistence or logging, unbounded message or storage growth,
+  successful unauthenticated or out-of-role access, Stream overwrite, update,
+  purge, delete, consumer execution, replayed side effects, authoritative state
+  mutation, remote access, scientific acceptance, claim release, or capability
+  promotion.
+audit_destination: >-
+  examples/compute_authorizations/auth.prom-t0009-local-jetstream-v8-20260716.execution.jsonl
+created_at: '2026-07-16T02:48:44+08:00'
+expires_at: '2026-07-16T10:00:00+08:00'

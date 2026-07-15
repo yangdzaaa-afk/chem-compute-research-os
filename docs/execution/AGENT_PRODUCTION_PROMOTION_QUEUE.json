@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-07-15T22:44:14+08:00",
+  "generated_at": "2026-07-16T05:03:36+08:00",
   "queue_kind": "open_gap_production_promotion_queue",
   "status": "available",
   "source_gap_ledger": "docs/execution/PRODUCTION_GAP_LEDGER.md",
@@ -25,7 +25,7 @@
     "GAP-016"
   ],
   "available_task_ids": [
-    "PROM-T0009"
+    "PROM-T0010"
   ],
   "blocked_task_ids": [],
   "packages": [
@@ -748,7 +748,7 @@
       "package_id": "PROM-P003",
       "package_title": "Durable lifecycle event bus, queue replay, and recovery state",
       "sequence_in_package": 1,
-      "status": "available",
+      "status": "completed",
       "depends_on_tasks": [
         "PROM-T0008"
       ],
@@ -778,10 +778,10 @@
       ],
       "hard_gate": "queue_consumer",
       "claim": {
-        "claimed_by": "",
-        "claimed_at": "",
-        "completed_at": "",
-        "commit": ""
+        "claimed_by": "codex:019f49e7-0352-7f01-9e70-0ac39a1069fd",
+        "claimed_at": "2026-07-15T23:22:30+08:00",
+        "completed_at": "2026-07-16T05:03:36+08:00",
+        "commit": "INIT-0296"
       }
     },
     {
@@ -789,7 +789,7 @@
       "package_id": "PROM-P003",
       "package_title": "Durable lifecycle event bus, queue replay, and recovery state",
       "sequence_in_package": 2,
-      "status": "pending",
+      "status": "available",
       "depends_on_tasks": [
         "PROM-T0009"
       ],

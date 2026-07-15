@@ -22,6 +22,7 @@ from chem_compute_ops.local_metadata_store import (
     rollback_local_metadata_migrations,
     write_local_metadata_records,
 )
+from chem_compute_ops.nats_event_bus import NatsJetStreamEventBus
 from chem_compute_ops.projection_surface import (
     build_negative_result_surface_from_dry_run_payload,
     build_projection_gap_audit,
@@ -58,6 +59,7 @@ __all__ = [
     "LocalArtifactStoreAdapter",
     "LocalExecutionReadinessPackageModel",
     "LocalFakeRunner",
+    "NatsJetStreamEventBus",
     "RemoteCommandExecutor",
     "RemoteCommandResult",
     "SshSlurmRunner",

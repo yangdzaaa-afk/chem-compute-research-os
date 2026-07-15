@@ -60,6 +60,17 @@ Qdrant records must include back-pointers to authoritative PostgreSQL IDs and ar
 - ingest events
 - status broadcasts
 
+### Lifecycle event bus v1
+
+- The formal port is `chem_compute_core.lifecycle_event_bus.v1`; logical topic ownership remains in `LifecycleEventTopic` and `LifecycleEventStream`.
+- Each broker profile explicitly versions its subject namespace, stream-name prefix, retention age, message count, byte limit, duplicate window, maximum message size, storage type, replica count, target environment, authorization reference, and side-effect level.
+- Wire subjects use the registered namespace, lifecycle stream, and a SHA-256-derived ordering-key token. The full logical topic, object reference, authorization refs, and event content remain in the canonical envelope and headers rather than leaking the raw ordering key into the subject.
+- Registration and publication require exact adapter-profile binding and an authorization ticket at or above the profile's side-effect level. Registration reserves bounded stream/message/storage capacity; publication binds its authorization receipt to the exact event content hash.
+- NATS message IDs enforce duplicate refusal within the configured window. Expected-last-subject-sequence headers plus contiguous envelope sequence numbers enforce optimistic per-object ordering; wrong topic/stream, object kind, lifecycle state, ordering key, profile, ticket, resource budget, or sequence is rejected before a write.
+- Stream registration is create-or-verify only. Existing configuration drift is rejected; server-owned `_nats.*` metadata may be normalized, but Chem Compute or other user metadata may not change. Streams deny direct delete and purge through their registered config.
+- `SecretRef` is the only credential-reference shape. Shared profiles require TLS, environment-backed credentials, explicit shared-infrastructure admission, and `P4` or higher; the built-in local profile is `P3`, `127.0.0.1` only, one replica, and cannot claim shared readiness.
+- JetStream remains durable transport, not workflow or scientific state authority. `PROM-T0009` starts no consumer, performs no replay, mutates no authoritative state, and grants no claim release or capability promotion. Durable reconstruction and consumer lifecycle are owned by `PROM-T0010` to `PROM-T0012`.
+
 ## Redis responsibilities
 
 - non-authoritative cache

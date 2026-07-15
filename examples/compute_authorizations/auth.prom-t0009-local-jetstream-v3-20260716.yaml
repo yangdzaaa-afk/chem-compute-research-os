@@ -1,0 +1,66 @@
+authorization_id: auth.prom-t0009-local-jetstream-v3-20260716
+purpose: >-
+  Perform the final PROM-T0009 current-source validation in a clean local-only
+  NATS JetStream v3 namespace after preserving the v1 configuration-comparison
+  failure and the v2 preliminary rerun. Register nine bounded lifecycle streams,
+  prove authorized publish/readback and denial semantics, restart the broker,
+  and audit retained state without starting consumers or replaying side effects.
+operator: yangz / Codex
+operator_authorization_basis: >-
+  The operator authorized free use of idle resources for required testing and
+  explicitly directed production-first real validation rather than dry-run-only
+  evidence.
+code_version: >-
+  base commit 648b61f2996b5360189004d6ccf4528b25019ec0 plus scoped
+  PROM-T0009 working-tree changes
+target: local Windows workspace and loopback network only
+runner_profile: local.nats-jetstream.prom-t0009.v3
+resource_budget: >-
+  max_nodes=0; max_cpus=2 local logical CPUs; max_gpus=0; one nats-server
+  process at a time; loopback ports 14222 and 18222 only;
+  max_retained_message_capacity=1000; max_message_bytes=1048576;
+  max_storage_gb=0.25; all retained files must stay under
+  B:\Chem_Compute\work\PROM-T0009\local-jetstream-v3.
+walltime_budget: >-
+  Maximum 60 minutes for the local broker session and 30 minutes per validation
+  command; stop the broker immediately after evidence collection.
+allowed_commands:
+  - >-
+    Reuse the checksum-verified official nats-server v2.14.3 windows-amd64
+    archive with SHA-256
+    94e338d742761272e31eab1efb1f767eac3a2e56e4c05a7933c65a73fe95a27b
+    by copying it only from the preserved PROM-T0009 v2 root into the new v3 root.
+  - >-
+    Run nats-server.exe with the validated v3 config, JetStream enabled,
+    127.0.0.1:14222 client binding, 127.0.0.1:18222 monitoring binding, and a
+    new v3 store capped at 256 MiB.
+  - >-
+    B:\Chem_Compute\.venv-main\Scripts\python.exe source-backed PROM-T0009 v3
+    registration, publish, exact readback, restart, and audit using current
+    repository package sources and nats-py 2.15.0.
+  - >-
+    B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py
+    packages\chem_compute_core\tests packages\chem_compute_ops\tests -q
+  - >-
+    B:\Chem_Compute\.venv-main\Scripts\python.exe tools\verify_repo_contracts.py
+expected_artifacts:
+  - exact v3 registration and authorization receipt references
+  - accepted and denied publish receipts with content hashes
+  - concurrent optimistic-concurrency refusal evidence
+  - broker restart and three-message restore evidence
+  - four-message final Stream state with zero consumers
+  - bounded local JetStream files, server log, monitoring snapshots, and audit hashes
+rollback: >-
+  Stop the exact local nats-server process, preserve the immutable v3 work root
+  and logs for audit, and revert scoped code/registry changes. Do not delete or
+  purge streams and do not touch v1, v2, another broker, or another process.
+stop_condition: >-
+  Stop immediately on any non-loopback or shared broker target, existing v3
+  namespace collision, missing or denied authorization, profile mismatch,
+  secret exposure, unbounded message/storage growth, overwrite/purge/delete,
+  consumer execution, replayed side effects, authoritative state mutation,
+  remote access, scientific acceptance, claim release, or capability promotion.
+audit_destination: >-
+  examples/compute_authorizations/auth.prom-t0009-local-jetstream-v3-20260716.execution.jsonl
+created_at: '2026-07-16T00:14:53+08:00'
+expires_at: '2026-07-16T08:00:00+08:00'

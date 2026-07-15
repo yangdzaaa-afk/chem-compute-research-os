@@ -3,9 +3,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import StrEnum
-from typing import Any
+from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from chem_compute_core.authorization import SideEffectLevel
 
@@ -113,6 +113,12 @@ _TOPIC_STREAM_POLICY = {
 }
 
 
+def lifecycle_event_stream_for_topic(
+    topic: LifecycleEventTopic,
+) -> LifecycleEventStream:
+    return _TOPIC_STREAM_POLICY[topic]
+
+
 class StoragePlane(StrEnum):
     POSTGRESQL = "postgresql_metadata"
     S3 = "s3_object_payload"
@@ -165,7 +171,24 @@ class LifecycleEventEnvelopeCreate(BaseModel):
 class LifecycleEventEnvelopeModel(LifecycleEventEnvelopeCreate):
     occurred_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
     replay_metadata: dict[str, Any]
-    side_effects_replayable: bool = False
+    side_effects_replayable: Literal[False] = False
+
+    @model_validator(mode="after")
+    def validate_replay_boundary(self) -> LifecycleEventEnvelopeModel:
+        if self.requested_side_effect_level != SideEffectLevel.P0:
+            raise ValueError("lifecycle event envelopes require P0 metadata")
+        expected_metadata = {
+            "replay_policy": "projection_rebuild_only",
+            "ordering_key": self.ordering_key,
+            "stream": self.stream.value,
+            "topic": self.topic.value,
+        }
+        for key, expected in expected_metadata.items():
+            if key == "replay_policy" and key not in self.replay_metadata:
+                raise ValueError("replay metadata requires projection-only policy")
+            if key in self.replay_metadata and self.replay_metadata[key] != expected:
+                raise ValueError(f"replay metadata cannot override {key}")
+        return self
 
 
 class StoragePlacementRequest(BaseModel):
@@ -217,13 +240,17 @@ def build_lifecycle_event_envelope(
     if same_ordering_key and request.sequence_number <= max(same_ordering_key):
         raise ValueError(f"out-of-order event sequence for {request.ordering_key}")
 
-    replay_metadata = {
+    protected_replay_metadata = {
         "replay_policy": "projection_rebuild_only",
         "ordering_key": request.ordering_key,
         "stream": request.stream.value,
         "topic": request.topic.value,
     }
-    replay_metadata.update(request.replay_metadata)
+    for key, expected in protected_replay_metadata.items():
+        if key in request.replay_metadata and request.replay_metadata[key] != expected:
+            raise ValueError(f"replay metadata cannot override {key}")
+    replay_metadata = dict(request.replay_metadata)
+    replay_metadata.update(protected_replay_metadata)
     data = request.model_dump()
     data["replay_metadata"] = replay_metadata
     return LifecycleEventEnvelopeModel(**data)

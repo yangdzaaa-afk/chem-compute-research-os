@@ -8,7 +8,8 @@
 | PostgreSQL | service | ops/data | authoritative metadata/provenance | runtime | PostgreSQL license | official docs | accepted |
 | MinIO/AIStor or S3-compatible store | service | ops/data | artifact lake | runtime | deployment-dependent | official docs | accepted |
 | Qdrant | service | ops/data | vector retrieval | runtime | check before release | official docs | accepted |
-| NATS JetStream | service | ops/data | durable event stream | runtime | check before release | official docs | accepted |
+| NATS JetStream 2.14.3 | service | ops/data | durable event stream | runtime | Apache-2.0; official release archive verified against published SHA256SUMS | NATS official docs and `nats-io/nats-server` releases | accepted; local loopback v9 registration/ACL/publish/restart/retention tested in PROM-T0009, shared deployment still gated |
+| nats-py 2.15.x | Python package | chem_compute_ops | official async NATS JetStream client behind the core event-bus port | runtime | Apache-2.0 | `nats-io/nats.py`, official API docs, and PyPI metadata | accepted; locked at 2.15.0 in PROM-T0009 |
 | Redis | service | ops/data | cache/leases/rate limit | runtime | check before release | official docs | accepted |
 | pre-commit | Python package/tool | repo | local commit-time quality gates | dev | MIT license, check before release | official docs | accepted |
 | mcp | Python package | tools/mcp | official MCP stdio protocol/server SDK for project-owned Codex MCP servers | dev / developer-tool runtime | Apache-2.0 metadata to verify before release | Model Context Protocol official docs and PyPI package metadata | accepted |

@@ -200,6 +200,8 @@ For scientific or program semantics, research official documentation, maintained
 
 Local parsing, dependency installation, and real compute validation on authorized idle resources are allowed by default when they advance the registered capability. Do not pause to ask unless the action is destructive, consumes non-idle or shared resources, modifies other users' files or jobs, exposes credentials, mutates shared production data, or leaves the current authorization boundary. Public contract or scientific-default changes require contract, test, and ledger updates in the same task, not avoidance of production implementation. Log commands, job IDs, artifacts, and outcomes for every real infrastructure action.
 
+Before final acceptance of a real infrastructure adapter, verify that the authorization ID, exact runner/broker/storage profile ID, target namespace, and resource ceilings match the executed profile; read back the runtime-normalized configuration as well as the payload. If a preliminary real write exposes a mismatch or implementation defect, preserve that evidence, fix the defect, create or amend authorization before the next side effect, and rerun acceptance in a fresh namespace. Do not retroactively relabel preliminary evidence as the final authorized run.
+
 ### Controlled Self-Evolution
 
 After each completed capability batch, and after a high-risk standalone task, Codex must perform a short process delta and apply the smallest safe improvement when it would speed future tasks without weakening quality gates:
