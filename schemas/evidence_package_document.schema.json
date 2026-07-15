@@ -1,0 +1,379 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "chem_compute_core.evidence_store.v1",
+  "title": "EvidencePackageDocumentV1",
+  "$comment": "Cross-field artifact equality, gate/status cardinality, reference uniqueness, and the full evidence ceiling matrix are enforced by the chem_compute_core EvidencePackageDocument runtime validator.",
+  "type": "object",
+  "required": [
+    "contract_version",
+    "assembly",
+    "log_refs",
+    "citation_refs",
+    "provenance_graph_ref"
+  ],
+  "properties": {
+    "contract_version": {
+      "type": "string",
+      "const": "chem_compute_core.evidence_store.v1"
+    },
+    "assembly": {
+      "$ref": "#/$defs/EvidencePackageAssembly"
+    },
+    "log_refs": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "$ref": "#/$defs/ArtifactRef"
+      }
+    },
+    "citation_refs": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "$ref": "#/$defs/DomainRef"
+      }
+    },
+    "provenance_graph_ref": {
+      "$ref": "#/$defs/ProvenanceGraphStorageRef"
+    }
+  },
+  "$defs": {
+    "DomainRef": {
+      "type": "object",
+      "required": [
+        "ref_id",
+        "ref_type"
+      ],
+      "properties": {
+        "ref_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "ref_type": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "additionalProperties": false
+    },
+    "ArtifactRef": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/DomainRef"
+        },
+        {
+          "properties": {
+            "ref_type": {
+              "const": "artifact"
+            }
+          }
+        }
+      ]
+    },
+    "AuthorizationReceiptRef": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/DomainRef"
+        },
+        {
+          "properties": {
+            "ref_id": {
+              "pattern": "^authorization\\.receipt\\.v1\\.[0-9a-f]{64}$"
+            },
+            "ref_type": {
+              "const": "authorization_receipt"
+            }
+          }
+        }
+      ]
+    },
+    "GateRef": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/DomainRef"
+        },
+        {
+          "properties": {
+            "ref_type": {
+              "enum": [
+                "gate_result",
+                "validation_gate"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "EvidenceLevel": {
+      "type": "string",
+      "enum": [
+        "literature_background",
+        "fixture",
+        "dry_run",
+        "parser_replay",
+        "remote_receipt",
+        "model_prediction",
+        "primary_literature",
+        "curated_dataset",
+        "authorized_real_compute",
+        "reproduced_real_compute"
+      ]
+    },
+    "ClaimEligibility": {
+      "type": "string",
+      "enum": [
+        "background_only",
+        "engineering_validation",
+        "internal_review",
+        "accepted_claim",
+        "external_release"
+      ]
+    },
+    "GateStatus": {
+      "type": "string",
+      "enum": [
+        "pass",
+        "warn",
+        "fail",
+        "blocked",
+        "not_applicable"
+      ]
+    },
+    "EvidencePackage": {
+      "type": "object",
+      "required": [
+        "evidence_package_id",
+        "artifact_refs",
+        "parsed_result_refs",
+        "analysis_result_refs",
+        "gate_refs",
+        "reference_state_ref",
+        "source_quality_refs",
+        "evidence_level",
+        "claim_eligibility_ceiling",
+        "limitations"
+      ],
+      "properties": {
+        "evidence_package_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "artifact_refs": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/ArtifactRef"
+          }
+        },
+        "parsed_result_refs": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/DomainRef"
+          }
+        },
+        "analysis_result_refs": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/DomainRef"
+          }
+        },
+        "gate_refs": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/GateRef"
+          }
+        },
+        "reference_state_ref": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/DomainRef"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "source_quality_refs": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/DomainRef"
+          }
+        },
+        "evidence_level": {
+          "$ref": "#/$defs/EvidenceLevel"
+        },
+        "claim_eligibility_ceiling": {
+          "$ref": "#/$defs/ClaimEligibility"
+        },
+        "limitations": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "evidence_level": {
+                "const": "literature_background"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "claim_eligibility_ceiling": {
+                "const": "background_only"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "evidence_level": {
+                "enum": [
+                  "fixture",
+                  "dry_run",
+                  "parser_replay",
+                  "remote_receipt"
+                ]
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "claim_eligibility_ceiling": {
+                "enum": [
+                  "background_only",
+                  "engineering_validation"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "evidence_level": {
+                "const": "model_prediction"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "claim_eligibility_ceiling": {
+                "enum": [
+                  "background_only",
+                  "engineering_validation",
+                  "internal_review"
+                ]
+              }
+            }
+          }
+        }
+      ],
+      "additionalProperties": false
+    },
+    "EvidencePackageAssembly": {
+      "type": "object",
+      "required": [
+        "evidence_package",
+        "input_refs",
+        "output_artifact_refs",
+        "gate_statuses",
+        "authorization_receipt_refs"
+      ],
+      "properties": {
+        "evidence_package": {
+          "$ref": "#/$defs/EvidencePackage"
+        },
+        "input_refs": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/DomainRef"
+          }
+        },
+        "output_artifact_refs": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/ArtifactRef"
+          }
+        },
+        "gate_statuses": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/GateStatus"
+          }
+        },
+        "authorization_receipt_refs": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/AuthorizationReceiptRef"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "ProvenanceGraphStorageRef": {
+      "type": "object",
+      "required": [
+        "contract_version",
+        "graph_id",
+        "profile_id",
+        "namespace_id",
+        "object_key",
+        "content_sha256",
+        "manifest_sha256"
+      ],
+      "properties": {
+        "contract_version": {
+          "const": "chem_compute_core.provenance_store.v1"
+        },
+        "graph_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "profile_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "namespace_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "object_key": {
+          "type": "string",
+          "pattern": "^provenance/[0-9a-f]{64}\\.json$"
+        },
+        "content_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "manifest_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false
+}

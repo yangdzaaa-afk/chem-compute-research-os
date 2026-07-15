@@ -1,0 +1,86 @@
+authorization_id: auth.prom-t0007-local-evidence-store-20260715
+purpose: Validate the PROM-T0007 current-source evidence-store contract and
+  ArtifactStore-backed adapter with one real provenance-bound evidence package
+  write, secure idempotent retry, read, integrity verification, and read-only
+  projection. This authorization does not permit S3, MinIO, shared database,
+  vector-store, queue, network, remote, scientific compute, or claim release.
+operator: yangz / Codex
+code_version: d3baeb698c35a128d4a7ff544d72e8b8a0cac43d as the authorization
+  baseline; execution evidence must record the current working-tree source diff.
+runner_profile: local.evidence-store.prom-t0007
+allowed_task_families:
+- evidence_store_contract_tests
+- local_provenance_bound_evidence_round_trip
+allowed_environment:
+  test_roots: pytest temporary directories allocated by tools/run_focused_tests.py
+  smoke_root: B:\Chem_Compute\work\PROM-T0007\evidence-store
+resource_budget:
+  cpu_cores: 1
+  memory_mb: 512
+  max_storage_writes: 10MB total under the declared test and smoke roots only
+walltime_budget: 10 minutes per focused selector or direct local smoke command
+allowed_commands:
+- B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages\chem_compute_core\tests packages\chem_compute_ops\tests -q
+- B:\Chem_Compute\.venv-main\Scripts\python.exe source-backed local evidence-store smoke using chem_compute_core and chem_compute_ops from this working tree
+expected_artifacts:
+- canonical provenance graph JSON that cites the evidence package
+- canonical evidence package JSON binding artifacts, logs, validation status,
+  source citation, authorization receipt, evidence level, and claim ceiling
+- immutable ArtifactStore metadata manifests and content/manifest SHA-256 refs
+- provenance and evidence write, secure-retry, read, and read-only projection receipts
+- focused test output and repository validation evidence
+- compute run registry row with exact command, artifact refs, hashes, and outcome
+stop_condition: Stop before or during writes on missing or refused authorization,
+  profile or namespace mismatch, noncanonical object key, malformed evidence,
+  missing artifact/log/validation/citation/authorization binding, evidence ceiling
+  escalation, provenance/package mismatch, object-size budget breach, existing
+  content or metadata mismatch, hash or artifact-identity verification failure,
+  shared S3/MinIO/database/network access, overwrite/delete request, or any attempt
+  to infer scientific success, create or release a claim, or promote capability.
+audit_destination:
+- docs/execution/COMPUTE_RUN_REGISTRY.md
+- docs/execution/TEST_EVIDENCE.md
+created_at: '2026-07-15T17:52:00+08:00'
+expires_at: '2026-08-15T23:59:59+08:00'
+actual_execution:
+  run_id: run.prom-t0007.local-evidence-store-20260715-v1
+  started_at: '2026-07-15T17:55:30+08:00'
+  finished_at: '2026-07-15T17:55:32+08:00'
+  source_mode: Current working-tree `chem_compute_core` and `chem_compute_ops`
+    source directories supplied through `PYTHONPATH`; no installed Chem Compute MCP
+    or installed package copy used as implementation evidence.
+  command: B:\Chem_Compute\.venv-main\Scripts\python.exe
+    work\PROM-T0007\run_evidence_smoke.py with current-source PYTHONPATH
+  artifact_root: B:\Chem_Compute\work\PROM-T0007\evidence-store
+  graph_id: provenance.prom-t0007.local.001
+  graph_sha256: 26423c0c2efed2653ac199983e2d3dd679fa127f206d529939dd12ba7242df8b
+  graph_manifest_sha256: 142dc35a30ad1596aa8287b721fbd202d8889167d9150350f298c5c72cd355ec
+  graph_byte_size: 2598
+  evidence_package_id: evidence.package.prom-t0007.local.001
+  evidence_package_sha256: c1c1843a4699fc46c448047a6e8dcfe6dfcfc9022a53375df757dd3044eb1441
+  evidence_manifest_sha256: a49ca04ba5d5296be313fd9670cc63f781230a2b637b89252ffeb5ab7e8edfa7
+  evidence_byte_size: 1830
+  authorization_receipt_ref: authorization.receipt.v1.31d80271666e2418fe2ebf4095cc24ef95b4a8bba5b15fe30145c8cdbcd28d66
+  provenance_artifact_authorization_receipt_ref: authorization.receipt.v1.f887c324038180f731a30188b94b80644b5ae9f19125f4841e863d56c94b14ff
+  evidence_artifact_authorization_receipt_ref: authorization.receipt.v1.cf32cca27b2a7900a426146dc60cf3197b11a841af457e6c571476d3f8008b76
+  bindings:
+    artifact_refs: 1
+    log_refs: 1
+    validation_refs: 1
+    authorization_receipt_refs: 1
+    citation_refs: 1
+    evidence_level: fixture
+    claim_eligibility_ceiling: engineering_validation
+  resource_usage: One local Python process, one canonical provenance graph, one
+    canonical evidence package, two metadata manifests, 6466 total persisted
+    bytes, and no network, SSH, SLURM, database, S3, MinIO, queue, scientific
+    compute, or claim-release use.
+  independent_file_hash_check: Four files were enumerated with Get-FileHash;
+    both content and both manifest SHA-256 values matched the source receipts.
+  outcome: provenance and evidence objects stored, securely retried with their
+    prior manifest hashes, read back, provenance binding verified, and read-only
+    projection reconstructed successfully; round_trip_equal=true;
+    provenance_secure_retry_equal=true; evidence_secure_retry_equal=true;
+    integrity_verified=true; read_only=true; claim_release_performed=false;
+    shared_infrastructure_touched=false.
+  stop_condition_triggered: false

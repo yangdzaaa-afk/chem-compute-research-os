@@ -1,5 +1,8 @@
 """Ops, health, deployment, runner profiles."""
 
+from chem_compute_ops.artifact_backed_evidence_store import (
+    ArtifactBackedEvidenceStore,
+)
 from chem_compute_ops.artifact_backed_provenance_store import (
     ArtifactBackedProvenanceStore,
 )
@@ -46,6 +49,7 @@ from chem_compute_ops.task_center import (
 )
 
 __all__ = [
+    "ArtifactBackedEvidenceStore",
     "ArtifactBackedProvenanceStore",
     "EventReplayPlanModel",
     "EventReplayRequest",

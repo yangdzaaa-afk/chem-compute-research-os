@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-07-12T23:15:35+08:00",
+  "generated_at": "2026-07-15T18:52:22+08:00",
   "queue_kind": "open_gap_production_promotion_queue",
   "status": "available",
   "source_gap_ledger": "docs/execution/PRODUCTION_GAP_LEDGER.md",
@@ -25,7 +25,7 @@
     "GAP-016"
   ],
   "available_task_ids": [
-    "PROM-T0007"
+    "PROM-T0008"
   ],
   "blocked_task_ids": [],
   "packages": [
@@ -669,7 +669,7 @@
       "package_id": "PROM-P002",
       "package_title": "Durable artifact, provenance, and evidence persistence",
       "sequence_in_package": 3,
-      "status": "available",
+      "status": "completed",
       "depends_on_tasks": [
         "PROM-T0006"
       ],
@@ -697,10 +697,10 @@
       ],
       "hard_gate": "public_contract_change",
       "claim": {
-        "claimed_by": "",
-        "claimed_at": "",
-        "completed_at": "",
-        "commit": ""
+        "claimed_by": "codex:019f49e7-0352-7f01-9e70-0ac39a1069fd",
+        "claimed_at": "2026-07-15T17:20:08.9104969+08:00",
+        "completed_at": "2026-07-15T18:52:22+08:00",
+        "commit": "INIT-0294"
       }
     },
     {
@@ -708,7 +708,7 @@
       "package_id": "PROM-P002",
       "package_title": "Durable artifact, provenance, and evidence persistence",
       "sequence_in_package": 4,
-      "status": "pending",
+      "status": "available",
       "depends_on_tasks": [
         "PROM-T0007"
       ],

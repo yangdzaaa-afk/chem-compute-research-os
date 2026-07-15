@@ -42,6 +42,12 @@ external_release
 
 Dry-runs, fixtures, parser replays, remote receipts, model predictions, and background literature are useful engineering or review evidence. They are not accepted scientific-result evidence unless combined with eligible primary evidence and released through `ClaimReleasePolicy`.
 
+## Persisted evidence package v1
+
+`chem_compute_core.evidence_store.v1` persists the existing `EvidencePackage` boundary without changing its evidence level or claim-eligibility ceiling. A persisted `EvidencePackageDocument` must bind output artifact refs, log refs, validation refs and statuses, authorization receipt refs, source citation refs, limitations, and a verified provenance graph ref. `chem_compute_ops.ArtifactBackedEvidenceStore` may persist only through `ArtifactStore`, must reject unauthorized writes before provenance reads, and must verify the exact input/output/log/validation/authorization role refs plus package node through `ProvenanceStore` before write and after read.
+
+Stable serialization, content and manifest hashes, canonical bytes, non-empty and unique refs, evidence-ceiling revalidation, lower-store read/write receipt identity and integrity, media/role identity, exact provenance storage-ref binding, and provenance-package linkage are contract-tested. Read helpers recompute and revalidate a projection with `read_only=true`, empty side effects, and `claim_release_performed=false`. Persistence alone cannot create a claim, release a claim, qualify a scientific result, or promote a capability.
+
 ## Fixtures
 
 Fixtures must be:
