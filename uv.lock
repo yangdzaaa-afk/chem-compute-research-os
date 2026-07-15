@@ -249,10 +249,14 @@ version = "0.1.0"
 source = { editable = "packages/chem_compute_ops" }
 dependencies = [
     { name = "chem-compute-core" },
+    { name = "pyyaml" },
 ]
 
 [package.metadata]
-requires-dist = [{ name = "chem-compute-core", editable = "packages/chem_compute_core" }]
+requires-dist = [
+    { name = "chem-compute-core", editable = "packages/chem_compute_core" },
+    { name = "pyyaml", specifier = ">=6.0" },
+]
 
 [[package]]
 name = "chem-compute-research-os"

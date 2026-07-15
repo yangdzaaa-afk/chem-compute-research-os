@@ -1,0 +1,659 @@
+authorization_id: auth.prom-t0008-recorded-smoke-backfill-20260715
+purpose: >-
+  Validate and execute the PROM-T0008 current-source local ingestion flow for
+  the already recorded SYS-T0079 VASP, SYS-T0080 Gaussian, SYS-T0081 MD, and
+  SYS-T0082 ML smoke artifacts. Read the existing local manifests and files,
+  verify every selected source path, size, and SHA-256, then persist immutable
+  artifact, provenance, and evidence refs without raising their scientific
+  qualification or claim ceiling.
+operator: yangz / Codex
+code_version: >-
+  e3a96ed0fc47087cef7d545f0d9f7d695fa2b3dc as the authorization baseline;
+  execution evidence must record the current working-tree source diff.
+runner_profile: local.recorded-smoke-backfill.prom-t0008
+allowed_task_families:
+  - recorded_smoke_backfill_tests
+  - local_recorded_smoke_artifact_ingestion
+allowed_environment:
+  source_roots:
+    - B:\Chem_Compute\work\SYS-P019\vasp\sys_t0079_si_relax_smoke
+    - B:\Chem_Compute\work\SYS-P019\gaussian\sys_t0080_h2_sp_smoke
+    - B:\Chem_Compute\work\SYS-P019\md\sys_t0081_gromacs_smoke_job_41305
+    - B:\Chem_Compute\work\SYS-P019\ml\sys_t0082_sklearn_smoke_20260712
+    - B:\Chem_Compute\models\SYS-P019\sys_t0082_sklearn_smoke_20260712
+    - D:\SYSTEM\Desktop\chem_compute_codex_workspace\examples\compute_authorizations
+  test_roots: pytest temporary directories allocated by tools/run_focused_tests.py
+  destination_root: B:\Chem_Compute\work\PROM-T0008\recorded-smoke-backfill
+resource_budget:
+  cpu_cores: 1
+  memory_mb: 1024
+  max_source_bytes_read: 16MB
+  max_persistent_storage_writes: 16MB total under the destination root
+  max_object_count: 100
+walltime_budget: 20 minutes per focused selector or direct local backfill command
+allowed_actions:
+  - recorded_smoke.backfill
+  - object_store.write
+allowed_commands:
+  - >-
+    B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py
+    packages\chem_compute_ops\tests\test_recorded_smoke_backfill.py -q
+  - >-
+    B:\Chem_Compute\.venv-main\Scripts\python.exe source-backed local
+    recorded-smoke backfill using chem_compute_core and chem_compute_ops from
+    this working tree
+expected_artifacts:
+  - immutable content-addressed copies of verified non-empty unique smoke files
+  - immutable source manifest objects preserving zero-byte and duplicate entries
+  - one provenance graph and one evidence package for each engine family
+  - original task, run, authorization, path, size, SHA-256, skipped-file, and limitation refs
+  - engineering-only evidence ceilings and blocked production-qualification gates
+  - read-back receipts with claim_release_performed=false
+  - compute run registry row with exact durable object, graph, and evidence refs
+rollback_and_recovery: >-
+  Stop new writes and preserve any already installed immutable objects and
+  manifests for audit. Do not delete or overwrite partial content-addressed
+  objects. Repair the source/profile/authorization issue and resume only with
+  prior receipt hashes or a separately authorized new namespace.
+stop_condition: >-
+  Stop before the first write on missing or refused authorization, source root
+  escape, missing file, manifest/task/run/authorization mismatch, size or
+  SHA-256 mismatch, conflicting duplicate roles, missing non-empty output/log,
+  byte/object budget breach, shared infrastructure access, overwrite/delete,
+  remote access, evidence-level or claim-ceiling escalation, scientific
+  acceptance, claim release, artifact promotion, or capability promotion.
+audit_destination:
+  - docs/execution/COMPUTE_RUN_REGISTRY.md
+  - docs/execution/TEST_EVIDENCE.md
+created_at: '2026-07-15T19:18:00+08:00'
+expires_at: '2026-08-15T23:59:59+08:00'
+pre_authorization_test_note: >-
+  Before this YAML file was materialized, one focused GREEN run wrote only to
+  pytest-owned temporary directories under the operator's standing task
+  authorization and the in-progress TASK_REGISTRY readiness boundary. It
+  passed 13 tests and touched no durable B-drive destination, network, remote,
+  shared store, claim, or promotion surface. This record was created before
+  any persistent PROM-T0008 destination write.
+preliminary_execution:
+  run_id: run.prom-t0008.recorded-smoke-backfill-20260715-v1
+  started_at: '2026-07-15T19:26:02.9323959+08:00'
+  finished_at: '2026-07-15T19:26:06.9348792+08:00'
+  source_mode: >-
+    Current working-tree chem_compute_core and chem_compute_ops source supplied
+    through PYTHONPATH; no installed Chem Compute MCP or installed package copy
+    used as implementation evidence.
+  command: >-
+    B:\Chem_Compute\.venv-main\Scripts\python.exe
+    work\PROM-T0008\run_recorded_smoke_backfill.py with current-source PYTHONPATH
+  destination_root: B:\Chem_Compute\work\PROM-T0008\recorded-smoke-backfill
+  source_preflight:
+    manifest_count: 4
+    recorded_artifact_count: 61
+    recorded_artifact_bytes: 2525499
+    missing_size_or_sha256_mismatches: 0
+  persisted:
+    non_empty_unique_artifact_objects: 51
+    provenance_graphs: 4
+    evidence_packages: 4
+    total_content_objects: 59
+    metadata_manifests: 59
+    total_files: 118
+    content_bytes: 2601609
+    content_plus_metadata_bytes: 2667997
+    artifact_object_readbacks: 51
+    zero_or_duplicate_artifacts_preserved_by_source_manifest: 14
+  engine_results:
+    vasp:
+      source_task_id: SYS-T0079
+      source_run_id: SYS-T0079-vasp-si-relax-smoke-41299
+      artifact_objects: 9
+      provenance_sha256: eb3709739f827912784cae0a918bb8080188d87af3cb13a6704b451ad72c1eb3
+      provenance_manifest_sha256: 221944cf1624a9772f2874fa7edfd5a7979c202cf477875e407b2486beef2189
+      evidence_sha256: 1bb0c453d819ea75dc69b071df482855bbbc7e436d760758bf3381e5e7a311e7
+      evidence_manifest_sha256: e8930d69a933fa7048e7983d4b583bfdabb9a7b42aabbebd2606e70e01376490
+      authorization_receipt_ref: authorization.receipt.v1.7e9493feac2f0a94f909cfa691ebbadeceab99b882590f6a717ab47b79e96003
+      evidence_level: authorized_real_compute
+      claim_eligibility_ceiling: engineering_validation
+      validation_statuses: [pass, blocked]
+    gaussian:
+      source_task_id: SYS-T0080
+      source_run_id: run.sys-t0080-gaussian-h2-sp-41300
+      artifact_objects: 7
+      provenance_sha256: f245d59c8f756cda2316dedf049074d4358efaad73cb57885f92ea0c81df75fb
+      provenance_manifest_sha256: 1297bc1c5dc5b1b8e84fd8f21aa11e8834307a806687fdb8eda4e4f5429cb320
+      evidence_sha256: f9a478b62725aa3ace23d22e4f31fc67f8d0dfef5755db4ecd0a1daa983fd578
+      evidence_manifest_sha256: a6605f5b1ff64ec5cf2fe4c1f7bd3d77a2d7db0c271f0f78d712cd8afbbd5d47
+      authorization_receipt_ref: authorization.receipt.v1.c9a0f35d6364858e3f2043b4ebf0163759c2153649687b68c1d746f5fe66499e
+      evidence_level: authorized_real_compute
+      claim_eligibility_ceiling: engineering_validation
+      validation_statuses: [pass, blocked]
+      skipped_empty_files: 2
+    md:
+      source_task_id: SYS-T0081
+      source_run_id: run.sys-t0081-md-gromacs-smoke-41305
+      artifact_objects: 23
+      provenance_sha256: 1fd804d7d599a1b1b9ac0ff17ec321e0849156386a53306dcd9e97a1258d8bea
+      provenance_manifest_sha256: e4d1f9a9396d702f335da9aa35feab4f3989970222ead76e25ac6c4418e5ece2
+      evidence_sha256: 56f63eb72e743c908bd1baeda653b981a4c77fde95ae34f35c31e8b8c71bb36e
+      evidence_manifest_sha256: 93d977af710507261f25cffc890eecc711c1b468c121bf1de4112bc81b5c7e8f
+      authorization_receipt_ref: authorization.receipt.v1.1179ed20bda7dc4d439fdf52a48b0d3fd49781dbbc05502f326732adf89fe577
+      evidence_level: authorized_real_compute
+      claim_eligibility_ceiling: engineering_validation
+      validation_statuses: [pass, blocked]
+      skipped_empty_or_duplicate_files: 12
+    ml:
+      source_task_id: SYS-T0082
+      source_run_id: run.sys-t0082-ml-sklearn-smoke-20260712
+      artifact_objects: 12
+      provenance_sha256: 016fe680a4361f76ec10c9aa5121df10a966ede3d78279744254d68bd1730f9b
+      provenance_manifest_sha256: 74b4f8e7a5a16bd92430c7bb807518970cc4e65d6e07743a5ee64923b4fda699
+      evidence_sha256: 1adfee26d6671bfb8e5f9d5566d3bc65bce159eb78b46a3dba0871283e60f912
+      evidence_manifest_sha256: 32163880fda57170ad660fba6b855d989afff6436d880d799f19e3d0a03ac3bd
+      authorization_receipt_ref: authorization.receipt.v1.f5560df6e079c3c2676fda98fb839c61ec5ea7b994c817e484b6b2a53f53cb33
+      evidence_level: model_prediction
+      claim_eligibility_ceiling: engineering_validation
+      validation_statuses: [pass, blocked]
+  independent_store_audit: >-
+    Enumerated 59 metadata manifests and their 59 content objects; every
+    metadata content_sha256 and byte_size matched the local object. Namespace
+    counts were VASP 11, Gaussian 9, MD 25, and ML 14. failure_count=0.
+  resource_usage: >-
+    One local Python process for about four seconds; 2,667,997 persisted bytes;
+    no network, SSH, SLURM, database, S3, MinIO, queue, new scientific compute,
+    overwrite, delete, claim release, or capability promotion.
+  outcome: >-
+    Four source manifests and every selected non-empty unique artifact were
+    verified before writes, persisted through ArtifactStore, read back, linked
+    through four ProvenanceStore graphs, and projected through four EvidenceStore
+    packages. Every package has [pass, blocked] validation, an engineering-only
+    claim ceiling, read_only=true, claim_release_performed=false,
+    capability_promotion_performed=false, and shared_infrastructure_touched=false.
+  stop_condition_triggered: false
+  review_disposition: >-
+    Preserved as immutable preliminary evidence but superseded for task
+    acceptance. Review found missing immediate write-receipt/readback binding,
+    incomplete engine-success checks, caller-declared source authorization
+    linkage, and no cumulative object-count gate. The final execution below
+    uses the repaired source and a new subdirectory; no v1 object was changed.
+superseded_v2_execution:
+  run_id: run.prom-t0008.recorded-smoke-backfill-20260715-v2
+  started_at: '2026-07-15T20:14:30.6964460+08:00'
+  finished_at: '2026-07-15T20:14:35.6006115+08:00'
+  source_mode: >-
+    Current working-tree chem_compute_core and chem_compute_ops source supplied
+    through PYTHONPATH; no installed Chem Compute MCP or installed package copy
+    used as implementation evidence.
+  command: >-
+    B:\Chem_Compute\.venv-main\Scripts\python.exe
+    work\PROM-T0008\run_recorded_smoke_backfill.py with current-source PYTHONPATH
+  destination_root: >-
+    B:\Chem_Compute\work\PROM-T0008\recorded-smoke-backfill\verified-bindings-v2
+  trusted_source_registry:
+    path: >-
+      D:\SYSTEM\Desktop\chem_compute_codex_workspace\examples\compute_authorizations\prom_t0008_recorded_smoke_source_registry.json
+    sha256: 57e40bbd33dde5b2a27b1491ded57fc1de01dc622830d579bee423af13862993
+    binding_count: 4
+  preflight:
+    source_manifest_count: 4
+    recorded_artifact_row_count: 61
+    trusted_authorization_record_count: 4
+    trusted_execution_record_count: 4
+    missing_size_or_sha256_mismatches: 0
+    planned_unique_object_count: 68
+    planned_authorization_storage_bytes: 10987040
+    authorized_object_limit: 100
+    authorized_storage_bytes: 16777216
+  prewrite_rejections:
+    - >-
+      First v2 attempt rejected before object-store writes because the ML
+      JSONL legitimately contained multiple lifecycle rows for one run.
+    - >-
+      Second v2 attempt rejected before object-store writes because the ML
+      completed row uses event=completed plus metric evidence and has no
+      generic return_code field. Focused regression tests were added before
+      accepting this engine-specific completion shape.
+    - persistent_objects_created: 0
+  persisted:
+    unique_artifact_objects: 60
+    provenance_graphs: 4
+    evidence_packages: 4
+    total_content_objects: 68
+    metadata_manifests: 68
+    total_files: 136
+    content_bytes: 2653131
+    metadata_bytes: 78826
+    content_plus_metadata_bytes: 2731957
+    logical_artifact_readbacks: 63
+    independently_audited_object_pairs: 68
+    zero_or_duplicate_artifacts_preserved_by_source_manifest: 14
+  engine_results:
+    vasp:
+      source_task_id: SYS-T0079
+      source_run_id: SYS-T0079-vasp-si-relax-smoke-41299
+      artifact_refs: 12
+      provenance_sha256: 460513e4d9d89fa4f96b37a81d22a954cde872c6e0c87b52131983e34bd92ced
+      provenance_manifest_sha256: fca6fe51a46614e9dbcc6991af3b34756566debad3871a6d6ffbaaca9d042b9e
+      evidence_sha256: 28e2cbf0374606cfc87f63b88fbc5acff91a3672ca081280a4911eb730af9d8c
+      evidence_manifest_sha256: 5d14033a4092d2c2f7095fc22ca0e9681ad86d401e4d39e28852e89e63909a71
+      evidence_level: authorized_real_compute
+      claim_eligibility_ceiling: engineering_validation
+      validation_statuses: [pass, blocked]
+    gaussian:
+      source_task_id: SYS-T0080
+      source_run_id: run.sys-t0080-gaussian-h2-sp-41300
+      artifact_refs: 10
+      provenance_sha256: f576e41377201cc2024f8a06719e5e1da03b286cc82cc7da1ee04057d1b365de
+      provenance_manifest_sha256: f9eacf8eae51e99e373a7dd4e6b18a74d68242f8c24c474f810a1c10db1f097f
+      evidence_sha256: 54c57ab19a03ef8a0df50644573e78bb1b261a441f4b96219545b2fc7599a3c1
+      evidence_manifest_sha256: bc19d02acc99f669f5ddb75183386c3412f5d9d6b7d76d814244a0ae198891e8
+      evidence_level: authorized_real_compute
+      claim_eligibility_ceiling: engineering_validation
+      validation_statuses: [pass, blocked]
+    md:
+      source_task_id: SYS-T0081
+      source_run_id: run.sys-t0081-md-gromacs-smoke-41305
+      artifact_refs: 26
+      provenance_sha256: d780aa2e1471ee85a975b2431e6856c901a2da477f4f3cda8dffdfa490e076e4
+      provenance_manifest_sha256: 9c8f2f9b5881c0c9cacf902f42fb1c6dee1cde8a771d2237d4ce62829a30af2d
+      evidence_sha256: 4e308a0c416e37db0f6503c614ab5642023b3a90647e2dfd05acd27ece836ba1
+      evidence_manifest_sha256: c5bf18e6e1cc1686a4a6df22006fe5436859bd8a936ab59212dd048d3933a75c
+      evidence_level: authorized_real_compute
+      claim_eligibility_ceiling: engineering_validation
+      validation_statuses: [pass, blocked]
+    ml:
+      source_task_id: SYS-T0082
+      source_run_id: run.sys-t0082-ml-sklearn-smoke-20260712
+      artifact_refs: 15
+      provenance_sha256: a259891e3d94e115ea5bbdc85a58c555a289807017211c0a1ff7d7ea0a63d8cd
+      provenance_manifest_sha256: 6c0391f1f203bb1dc2bfe74da08244b746a21e7690055f1647904139bf35ad3e
+      evidence_sha256: f009ec2178aea0e78828e925d323e883550f9347640d28442d50c51a580bc453
+      evidence_manifest_sha256: 7f2edf597907e3249cfa1adbfe540b149ab1e5d5af6971d198f55eac076f8105
+      evidence_level: model_prediction
+      claim_eligibility_ceiling: engineering_validation
+      validation_statuses: [pass, blocked]
+  authorization_receipt_ref: >-
+    authorization.receipt.v1.32858e4b7869dc36f3b5a07a5599e7de7a59dbd3637f978b423188f2c3f98efc
+  independent_store_audit: >-
+    Enumerated 68 metadata manifests and their 68 content objects. Every
+    content SHA-256 and byte size matched metadata; counts were 60 recorded
+    source artifacts, 4 provenance graphs, and 4 evidence packages;
+    failure_count=0.
+  resource_usage: >-
+    One local Python process for about ten seconds; 2,731,957 persisted bytes;
+    no network, SSH, SLURM, database, S3, MinIO, queue, new scientific compute,
+    overwrite, delete, claim release, or capability promotion.
+  outcome: >-
+    Four trusted bindings independently fixed engine, task, run, source
+    authorization, manifest, authorization-record, and execution-record hashes.
+    All 61 source rows were verified before one batch authorization admitted 68
+    unique objects. Every artifact was immediately read back before provenance
+    or evidence persistence. VASP, Gaussian, and MD remain authorized real
+    compute evidence; ML remains model prediction; all ceilings are engineering
+    validation and every production qualification remains blocked.
+  stop_condition_triggered: false
+  review_disposition: >-
+    Preserved as immutable superseded evidence. Final safety review found that
+    authorization-file IDs were not parsed, source-read bytes were not admitted,
+    derived write receipts could report shared infrastructure before a later
+    aggregate check, and provenance was not read back before evidence writes. No
+    v2 object was modified or deleted; acceptance uses the separately authorized
+    v3 namespace below.
+superseded_v3_execution:
+  run_id: run.prom-t0008.recorded-smoke-backfill-20260715-v3
+  started_at: '2026-07-15T21:11:16.7029106+08:00'
+  finished_at: '2026-07-15T21:11:22.9794307+08:00'
+  source_mode: >-
+    Current working-tree chem_compute_core and chem_compute_ops source supplied
+    through PYTHONPATH; no installed Chem Compute MCP or installed package copy
+    was used as implementation evidence.
+  command: >-
+    B:\Chem_Compute\.venv-main\Scripts\python.exe
+    work\PROM-T0008\run_recorded_smoke_backfill.py with current-source PYTHONPATH
+  destination_root: >-
+    B:\Chem_Compute\work\PROM-T0008\recorded-smoke-backfill\verified-bindings-v3
+  trusted_source_registry:
+    path: >-
+      D:\SYSTEM\Desktop\chem_compute_codex_workspace\examples\compute_authorizations\prom_t0008_recorded_smoke_source_registry.json
+    sha256: 57e40bbd33dde5b2a27b1491ded57fc1de01dc622830d579bee423af13862993
+    binding_count: 4
+  preflight:
+    source_manifest_count: 4
+    recorded_artifact_row_count: 61
+    trusted_authorization_record_count: 4
+    trusted_execution_record_count: 4
+    missing_size_or_sha256_mismatches: 0
+    known_source_read_bytes: 121096
+    planned_source_read_bytes: 2646595
+    authorized_source_read_bytes: 16777216
+    planned_unique_object_count: 68
+    planned_authorization_storage_bytes: 10987040
+    authorized_object_limit: 100
+    authorized_storage_bytes: 16777216
+  persisted:
+    unique_artifact_objects: 60
+    provenance_graphs: 4
+    evidence_packages: 4
+    total_content_objects: 68
+    metadata_manifests: 68
+    total_files: 136
+    content_bytes: 2653131
+    metadata_bytes: 78826
+    content_plus_metadata_bytes: 2731957
+    logical_artifact_readbacks: 63
+    independently_audited_object_pairs: 68
+    zero_or_duplicate_artifacts_preserved_by_source_manifest: 14
+  engine_results:
+    vasp:
+      source_task_id: SYS-T0079
+      source_run_id: SYS-T0079-vasp-si-relax-smoke-41299
+      artifact_refs: 12
+      provenance_sha256: b1739f90bb3ceee626556a020b3127e260796295de45dd8d73928d78cb7e9d14
+      provenance_manifest_sha256: ed9698f67bf503fbda66bb77ca377faaa0c9d00c627418de216f7513efe73eb2
+      evidence_sha256: 64dd76905f5783d8fe8d45fab40d0b083796b89b2d282d7d500679e51cd97d30
+      evidence_manifest_sha256: 5bf0a8bdbc00d6cd338f1d36e9617fe6daa3a22fb9c8806079d14fd3f005a921
+      evidence_level: authorized_real_compute
+      claim_eligibility_ceiling: engineering_validation
+      validation_statuses: [pass, blocked]
+    gaussian:
+      source_task_id: SYS-T0080
+      source_run_id: run.sys-t0080-gaussian-h2-sp-41300
+      artifact_refs: 10
+      provenance_sha256: 29ec99c86b5046e468b9684457e2de864c6f5967d5fc4dac17013f981e9ba4f1
+      provenance_manifest_sha256: 63751159fb10cb3a5bf1f47d644ea6c475824f08919baf4912b2e37e1fa8ba83
+      evidence_sha256: 6f0943767c0d3ffc0c771510a76d72c437e70afad40efd79adcee510829f7b52
+      evidence_manifest_sha256: 67b514d2bfc296822de63ad6199e257c34c254c9d1061c25e4b2fc8c4c3d110f
+      evidence_level: authorized_real_compute
+      claim_eligibility_ceiling: engineering_validation
+      validation_statuses: [pass, blocked]
+    md:
+      source_task_id: SYS-T0081
+      source_run_id: run.sys-t0081-md-gromacs-smoke-41305
+      artifact_refs: 26
+      provenance_sha256: ed8e39bdce5b9d846818c1b9eac441ea00a9b4915bbcd0c4018314600d8a5844
+      provenance_manifest_sha256: 6b6b4936745b454f96047f97b66f06aa863397b508956f4e899bb8cb1b3225c7
+      evidence_sha256: 9c513dc4d66bba2026b43af550569335abc898ce8e58ee028bf5cfaf75c60495
+      evidence_manifest_sha256: fa8a28baabc8ff29fea74164e8195ea3fe7bf60f5a3300be58892c30f09c3b7e
+      evidence_level: authorized_real_compute
+      claim_eligibility_ceiling: engineering_validation
+      validation_statuses: [pass, blocked]
+    ml:
+      source_task_id: SYS-T0082
+      source_run_id: run.sys-t0082-ml-sklearn-smoke-20260712
+      artifact_refs: 15
+      provenance_sha256: e6e32157881bf4123605bf9f7752794c5da2a85b22f3744c7494d838444b17f7
+      provenance_manifest_sha256: f3fed9f71870525e1551c98a79870a1f12ec0faf9f8bd528b67fe727cd398033
+      evidence_sha256: 7d201fd01c6488902825f6a77cce4a2c8d71e6b28de92fbacde32dd0b2386df7
+      evidence_manifest_sha256: 210d4dc4ae3a1bd555460f01a9bd514780a07849794aa1af9f94bdcfedaa29fa
+      evidence_level: model_prediction
+      claim_eligibility_ceiling: engineering_validation
+      validation_statuses: [pass, blocked]
+  authorization_receipt_ref: >-
+    authorization.receipt.v1.64f04f0c75664a45a1b4ee23f57d67c722b575997056eb475123f925cd780ebc
+  independent_store_audit: >-
+    work\PROM-T0008\audit_recorded_smoke_store.ps1 independently enumerated
+    68 metadata manifests and their 68 content objects. Every content SHA-256,
+    byte size, namespace, profile, run ID, and authorization-ref shape matched;
+    counts were 60 recorded source artifacts, 4 provenance graphs, and 4
+    evidence packages across 136 files and 2,731,957 bytes; failure_count=0.
+  validation:
+    focused_recorded_smoke_tests: 36 passed
+    full_chem_compute_ops_tests: 129 passed
+  resource_usage: >-
+    One local Python process for about six seconds; 2,646,595 planned source-read
+    bytes and 2,731,957 persisted bytes; no network, SSH, SLURM, database, S3,
+    MinIO, queue, new scientific compute, overwrite, delete, claim release, or
+    capability promotion.
+  outcome: >-
+    Four trusted bindings independently fixed engine, task, run, source
+    authorization, manifest, authorization-record, and execution-record hashes.
+    Authorization-file IDs were parsed, all source reads were admitted before
+    full ingestion, and every source/graph/package write receipt plus immediate
+    readback was identity-checked before the next persistence stage. VASP,
+    Gaussian, and MD remain authorized real-compute evidence; ML remains model
+    prediction; all ceilings remain engineering validation with production
+    qualification blocked.
+  stop_condition_triggered: false
+  review_disposition: >-
+    Preserved as immutable superseded evidence. Final source-read review proved
+    that a source file growing after admission could be fully read before its
+    size/hash refusal. v4 adds a cumulative bounded reader that checks path and
+    open-handle sizes before reading, reads only admitted bytes, and requires
+    actual reads to equal the plan. No v3 object was modified or deleted.
+superseded_v4_execution:
+  run_id: run.prom-t0008.recorded-smoke-backfill-20260715-v4
+  started_at: '2026-07-15T21:50:32.7315373+08:00'
+  finished_at: '2026-07-15T21:50:37.7133874+08:00'
+  source_mode: >-
+    Current working-tree chem_compute_core and chem_compute_ops source supplied
+    through PYTHONPATH; no installed Chem Compute MCP or installed package copy
+    was used as implementation evidence.
+  command: >-
+    B:\Chem_Compute\.venv-main\Scripts\python.exe
+    work\PROM-T0008\run_recorded_smoke_backfill.py with current-source PYTHONPATH
+  destination_root: >-
+    B:\Chem_Compute\work\PROM-T0008\recorded-smoke-backfill\verified-bindings-v4
+  trusted_source_registry:
+    path: >-
+      D:\SYSTEM\Desktop\chem_compute_codex_workspace\examples\compute_authorizations\prom_t0008_recorded_smoke_source_registry.json
+    sha256: 57e40bbd33dde5b2a27b1491ded57fc1de01dc622830d579bee423af13862993
+    binding_count: 4
+  preflight:
+    source_manifest_count: 4
+    recorded_artifact_row_count: 61
+    trusted_authorization_record_count: 4
+    trusted_execution_record_count: 4
+    missing_size_or_sha256_mismatches: 0
+    known_source_read_bytes: 121096
+    planned_source_read_bytes: 2646595
+    actual_bounded_source_read_bytes: 2646595
+    authorized_source_read_bytes: 16777216
+    planned_unique_object_count: 68
+    planned_authorization_storage_bytes: 10987040
+    authorized_object_limit: 100
+    authorized_storage_bytes: 16777216
+  persisted:
+    unique_artifact_objects: 60
+    provenance_graphs: 4
+    evidence_packages: 4
+    total_content_objects: 68
+    metadata_manifests: 68
+    total_files: 136
+    content_bytes: 2653131
+    metadata_bytes: 78826
+    content_plus_metadata_bytes: 2731957
+    logical_artifact_readbacks: 63
+    independently_audited_object_pairs: 68
+    zero_or_duplicate_artifacts_preserved_by_source_manifest: 14
+  engine_results:
+    vasp:
+      source_task_id: SYS-T0079
+      source_run_id: SYS-T0079-vasp-si-relax-smoke-41299
+      artifact_refs: 12
+      provenance_sha256: 2fd13d5201ac768894ab0c229c1d3d24fded874ea83dcd7699c9ad35f4eb4298
+      provenance_manifest_sha256: e19526088a5f1af5552f8cca9bdf63ad4319833984c5b87a0f779d185cc22929
+      evidence_sha256: d8e2ba26d5e78c5aa589d264fd42f1e1707329cb664984f8d454fc4571ecbcce
+      evidence_manifest_sha256: 3d1309a5eede31583be13ecd7e91429df270aa1a193c9378a1dbb713c8fa38a2
+      evidence_level: authorized_real_compute
+      claim_eligibility_ceiling: engineering_validation
+      validation_statuses: [pass, blocked]
+    gaussian:
+      source_task_id: SYS-T0080
+      source_run_id: run.sys-t0080-gaussian-h2-sp-41300
+      artifact_refs: 10
+      provenance_sha256: 815eac60647e1cd74738a829fab45b8d000b35f7ad155714e500f5f8afd03181
+      provenance_manifest_sha256: 529681bef66b3d7cc763415c895ee926eeabe18cb2e70c711c8b3925a631e476
+      evidence_sha256: 580f4cf1a7eb68f344e6604d084f16c4f5ba844f79bf995828ee04061d46ac31
+      evidence_manifest_sha256: 8dceae0faed67273cd056b073a53a46aee93db3dc8667b93e36f599c1dfeabb7
+      evidence_level: authorized_real_compute
+      claim_eligibility_ceiling: engineering_validation
+      validation_statuses: [pass, blocked]
+    md:
+      source_task_id: SYS-T0081
+      source_run_id: run.sys-t0081-md-gromacs-smoke-41305
+      artifact_refs: 26
+      provenance_sha256: 2268620ca429c249cadd30e7273a0d4b6e931e3078ee1a9ee05296edaba17920
+      provenance_manifest_sha256: 55f33d12ad6bde9b89139f215eaf9a1f42704a11dac4e444a1badf1380aa33a8
+      evidence_sha256: 937267166062e69552c3a1e22bbdf0b9c02a5b1cbe72eb36222d8a14beeccb9d
+      evidence_manifest_sha256: 6ca1bc435ab3d5b1ebc8bd1033bc6772ff36b604e590527c12757f7572856122
+      evidence_level: authorized_real_compute
+      claim_eligibility_ceiling: engineering_validation
+      validation_statuses: [pass, blocked]
+    ml:
+      source_task_id: SYS-T0082
+      source_run_id: run.sys-t0082-ml-sklearn-smoke-20260712
+      artifact_refs: 15
+      provenance_sha256: 35b14701bc3e816aba9e7c561ed5017bb3c874d59f7816657ce65031248d0f18
+      provenance_manifest_sha256: 9fcc19fc6b9f24df5fd8a90bb4cef0b81102c653fce44e744a18df12e1f30897
+      evidence_sha256: 0b1f01cab42eae437ce4648ede0495331a3ed24af2b9603f999f51ea66ba57ef
+      evidence_manifest_sha256: 8d37e471dc497173d7eb4a630d9f0aa589546d404027b8a9b04e9226d0eb4d22
+      evidence_level: model_prediction
+      claim_eligibility_ceiling: engineering_validation
+      validation_statuses: [pass, blocked]
+  authorization_receipt_ref: >-
+    authorization.receipt.v1.c6f65a5422eba8779be067b19cd0f127f6d662064ac7b79c45045ec947747b3d
+  independent_store_audit: >-
+    work\PROM-T0008\audit_recorded_smoke_store.ps1 independently enumerated
+    68 metadata manifests and their 68 content objects. Every content SHA-256,
+    byte size, namespace, profile, run ID, and authorization-ref shape matched;
+    counts were 60 recorded source artifacts, 4 provenance graphs, and 4
+    evidence packages across 136 files and 2,731,957 bytes; failure_count=0.
+  validation:
+    focused_recorded_smoke_tests: 37 passed
+    full_chem_compute_ops_tests: 130 passed
+  resource_usage: >-
+    One local Python process for about five seconds; 2,646,595 planned and
+    actual bounded source-read bytes plus 2,731,957 persisted bytes; no network,
+    SSH, SLURM, database, S3, MinIO, queue, new scientific compute, overwrite,
+    delete, claim release, or capability promotion.
+  outcome: >-
+    Four trusted bindings independently fixed engine, task, run, source
+    authorization, manifest, authorization-record, and execution-record hashes.
+    Authorization-file IDs were parsed; every planned source read was bounded
+    and cumulatively accounted; and every source/graph/package write receipt
+    plus immediate readback was identity-checked before the next persistence
+    stage. VASP, Gaussian, and MD remain authorized real-compute evidence; ML
+    remains model prediction; all ceilings remain engineering validation with
+    production qualification blocked.
+  stop_condition_triggered: false
+  review_disposition: >-
+    Preserved as immutable superseded evidence. The successful path and all
+    persisted bytes remain valid, but a final failure-class review changed a
+    non-integer source_read_bytes ticket from integrity failure to explicit
+    authorization denial. No v4 object was modified or deleted.
+final_execution:
+  run_id: run.prom-t0008.recorded-smoke-backfill-20260715-v5
+  started_at: '2026-07-15T22:05:30.0062559+08:00'
+  finished_at: '2026-07-15T22:05:35.4874682+08:00'
+  source_mode: >-
+    Current working-tree chem_compute_core and chem_compute_ops source supplied
+    through PYTHONPATH; no installed Chem Compute MCP or installed package copy
+    was used as implementation evidence.
+  command: >-
+    B:\Chem_Compute\.venv-main\Scripts\python.exe
+    work\PROM-T0008\run_recorded_smoke_backfill.py with current-source PYTHONPATH
+  destination_root: >-
+    B:\Chem_Compute\work\PROM-T0008\recorded-smoke-backfill\verified-bindings-v5
+  trusted_source_registry:
+    path: >-
+      D:\SYSTEM\Desktop\chem_compute_codex_workspace\examples\compute_authorizations\prom_t0008_recorded_smoke_source_registry.json
+    sha256: 57e40bbd33dde5b2a27b1491ded57fc1de01dc622830d579bee423af13862993
+    binding_count: 4
+  preflight:
+    source_manifest_count: 4
+    recorded_artifact_row_count: 61
+    trusted_authorization_record_count: 4
+    trusted_execution_record_count: 4
+    missing_size_or_sha256_mismatches: 0
+    known_source_read_bytes: 121096
+    planned_source_read_bytes: 2646595
+    actual_bounded_source_read_bytes: 2646595
+    authorized_source_read_bytes: 16777216
+    planned_unique_object_count: 68
+    planned_authorization_storage_bytes: 10987040
+    authorized_object_limit: 100
+    authorized_storage_bytes: 16777216
+  persisted:
+    unique_artifact_objects: 60
+    provenance_graphs: 4
+    evidence_packages: 4
+    total_content_objects: 68
+    metadata_manifests: 68
+    total_files: 136
+    content_bytes: 2653131
+    metadata_bytes: 78826
+    content_plus_metadata_bytes: 2731957
+    logical_artifact_readbacks: 63
+    independently_audited_object_pairs: 68
+    zero_or_duplicate_artifacts_preserved_by_source_manifest: 14
+  engine_results:
+    vasp:
+      source_task_id: SYS-T0079
+      source_run_id: SYS-T0079-vasp-si-relax-smoke-41299
+      artifact_refs: 12
+      provenance_sha256: 2664aa2997b7ee0c0d1b17283f34c3f26556f32b7fa18997d8703a466ab62672
+      provenance_manifest_sha256: 4bae05f6a674e7af4c006e6239a36e78a452ef8b291e2522b56dbe12054c81d0
+      evidence_sha256: a6207478a78ed21e8b6c94bfa9799ff70f093bc6dbd188b2280991995ed98468
+      evidence_manifest_sha256: 8d679c63b0a4da961379d70e38bb80b83e9a00479495eb9f72448d66cdda6852
+      evidence_level: authorized_real_compute
+      claim_eligibility_ceiling: engineering_validation
+      validation_statuses: [pass, blocked]
+    gaussian:
+      source_task_id: SYS-T0080
+      source_run_id: run.sys-t0080-gaussian-h2-sp-41300
+      artifact_refs: 10
+      provenance_sha256: 0d4c611d25d9edba2aa6427f55f8263589ae2baf6afa10c40d137ccee107cc7c
+      provenance_manifest_sha256: 2e2a423058cae53d3ab86dd19f4fd9193fa856ca3513cbc7bf0cd29b4f83e8cc
+      evidence_sha256: c6cedf6cecfb5003a6eeeb655266d14c04c38a15a80b4475da555ed88ad15057
+      evidence_manifest_sha256: 1aa26b22d9713a5300cca2e9151ea8fd7337743b0b4e6aa071b0a6706530d070
+      evidence_level: authorized_real_compute
+      claim_eligibility_ceiling: engineering_validation
+      validation_statuses: [pass, blocked]
+    md:
+      source_task_id: SYS-T0081
+      source_run_id: run.sys-t0081-md-gromacs-smoke-41305
+      artifact_refs: 26
+      provenance_sha256: a826e97719de60629945f735cd2d50e71552b447631bfbbd230989459f00d9a4
+      provenance_manifest_sha256: c8a47c2485610721ad3bf7baf51f0de3fa77bc0c2011ef06a25031f547599e00
+      evidence_sha256: f248b40c145f30bc55f53e321677af40b6eb9ec91dc4b964bc9e3d6e7864ed55
+      evidence_manifest_sha256: 5e0661d509e6bff5b2d301d0aa93f84947de90a87185e1ff536106c86e7f2de5
+      evidence_level: authorized_real_compute
+      claim_eligibility_ceiling: engineering_validation
+      validation_statuses: [pass, blocked]
+    ml:
+      source_task_id: SYS-T0082
+      source_run_id: run.sys-t0082-ml-sklearn-smoke-20260712
+      artifact_refs: 15
+      provenance_sha256: 6febf51649ea32fdc462e8a9e02c914c1145c5f6f9f5a60d35819ab77d818bc0
+      provenance_manifest_sha256: f9ba9cd4e19462d75563e19333a2beabbed36f7b9f5ee7e58f3650a4b8fcf7b4
+      evidence_sha256: 3658ad9906aca4b77d43849973763c752f5233d15b70bc4cf3ec5636af5de385
+      evidence_manifest_sha256: d2dc18eb65e9c30f41811b538558753b5226b83fec391254d940d6fbe6637862
+      evidence_level: model_prediction
+      claim_eligibility_ceiling: engineering_validation
+      validation_statuses: [pass, blocked]
+  authorization_receipt_ref: >-
+    authorization.receipt.v1.3557748380066f44433b0b6bbfed65eadbd87685aac6e6e17b8d026015495573
+  independent_store_audit: >-
+    work\PROM-T0008\audit_recorded_smoke_store.ps1 independently enumerated
+    68 metadata manifests and their 68 content objects. Every content SHA-256,
+    byte size, namespace, profile, run ID, and authorization-ref shape matched;
+    counts were 60 recorded source artifacts, 4 provenance graphs, and 4
+    evidence packages across 136 files and 2,731,957 bytes; failure_count=0.
+  validation:
+    focused_recorded_smoke_tests: 37 passed
+    full_chem_compute_ops_tests: 130 passed
+  resource_usage: >-
+    One local Python process for about five seconds; 2,646,595 planned and
+    actual bounded source-read bytes plus 2,731,957 persisted bytes; no network,
+    SSH, SLURM, database, S3, MinIO, queue, new scientific compute, overwrite,
+    delete, claim release, or capability promotion.
+  outcome: >-
+    Four trusted bindings independently fixed engine, task, run, source
+    authorization, manifest, authorization-record, and execution-record hashes.
+    Authorization-file IDs were parsed; invalid source-read limits are explicit
+    authorization denials; every planned source read was bounded and cumulatively
+    accounted; and every source/graph/package write receipt plus immediate
+    readback was identity-checked before the next persistence stage. VASP,
+    Gaussian, and MD remain authorized real-compute evidence; ML remains model
+    prediction; all ceilings remain engineering validation with production
+    qualification blocked.
+  stop_condition_triggered: false

@@ -5,6 +5,7 @@ description = "Ops, health, deployment, runner profiles."
 requires-python = ">=3.11,<3.13"
 dependencies = [
   "chem-compute-core",
+  "PyYAML>=6.0",
 ]
 
 [build-system]

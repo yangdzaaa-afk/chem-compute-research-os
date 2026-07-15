@@ -11,7 +11,7 @@ It is not a replacement for `AGENT_SYSTEM_COMPLETION_QUEUE.md`. The old `SYS-T##
 - Package unit: `PROM-P###`.
 - Packages: `14`.
 - Tasks: `52`.
-- First available task: `PROM-T0008`; `PROM-T0007` completed in `INIT-0294` as an authorized real local provenance-bound evidence-package round trip without claim release or capability promotion.
+- First available task: `PROM-T0009`; `PROM-T0008` completed in `INIT-0295` as a trusted, authorized four-engine local backfill with source-read admission plus immediate source/graph/package readback, blocked production qualification, and no claim release or capability promotion.
 - Source ledger: `docs/execution/PRODUCTION_GAP_LEDGER.md`.
 - Previous completion queue: `docs/execution/AGENT_SYSTEM_COMPLETION_QUEUE.md`.
 
@@ -29,8 +29,8 @@ It is not a replacement for `AGENT_SYSTEM_COMPLETION_QUEUE.md`. The old `SYS-T##
 | Package | Status | Source gaps | Depends on | Owner | Tasks | Goal |
 |---|---|---|---|---|---|---|
 | PROM-P001 | completed | GAP-002 | none | core, ops, cli | PROM-T0001 to PROM-T0004 | Enforce production authorization and side-effect gates. |
-| PROM-P002 | available | GAP-003 | PROM-P001 | core, ops | PROM-T0005 to PROM-T0008 | Persist artifacts, provenance, and evidence packages. |
-| PROM-P003 | pending | GAP-004 | PROM-P001, PROM-P002 | ops, core | PROM-T0009 to PROM-T0012 | Add durable event topics, queue replay, and recovery state. |
+| PROM-P002 | completed | GAP-003 | PROM-P001 | core, ops | PROM-T0005 to PROM-T0008 | Persist artifacts, provenance, and evidence packages. |
+| PROM-P003 | available | GAP-004 | PROM-P001, PROM-P002 | ops, core | PROM-T0009 to PROM-T0012 | Add durable event topics, queue replay, and recovery state. |
 | PROM-P004 | pending | GAP-005 | PROM-P002, PROM-P003 | campaign, knowledge | PROM-T0013 to PROM-T0016 | Put ResearchDecisionPackage to executable TaskGraph on the mainline. |
 | PROM-P005 | pending | GAP-007 | PROM-P002, PROM-P004 | core | PROM-T0017 to PROM-T0020 | Qualify structure conversion, topology, reference states, and units. |
 | PROM-P006 | pending | GAP-008 | PROM-P001, PROM-P002, PROM-P003 | core, ops | PROM-T0021 to PROM-T0024 | Bind SSH/SLURM runner transport through the shared port. |
@@ -54,8 +54,8 @@ It is not a replacement for `AGENT_SYSTEM_COMPLETION_QUEUE.md`. The old `SYS-T##
 | PROM-T0005 Implement durable artifact-store adapter contract | completed | PROM-P002 | PROM-T0004 | database/object-store write | Versioned write/read receipts, exact profile/ticket admission, immutable objects/manifests, secure retry, hash verification, producer/authorization refs, typed failures, and a real local round trip are recorded without shared infrastructure or promotion. |
 | PROM-T0006 Persist provenance graph and lineage round trips | completed | PROM-P002 | PROM-T0005 | public contract | Canonical graph refs reconstruct `ResultPackage` lineage and reject duplicate, orphaned, cyclic, tampered, noncanonical, or storage-misbound data; authorized local persistence is recorded without promotion. |
 | PROM-T0007 Persist evidence packages with tamper checks | completed | PROM-P002 | PROM-T0006 | public contract | Canonical packages bind artifacts, logs, validations, source citations, authorization receipts, exact provenance roles, and evidence ceilings; tampered, unverified, noncanonical, or storage-misbound data is rejected before a read-only projection. |
-| PROM-T0008 Backfill prior real-smoke artifacts into durable evidence packages | available | PROM-P002 | PROM-T0007 | database/object-store write | Existing VASP/Gaussian/MD/ML smoke artifacts get durable refs without silent promotion. |
-| PROM-T0009 Register durable lifecycle topics and broker profile | pending | PROM-P003 | PROM-T0008 | queue consumer | Topic policy rejects wrong-topic, duplicate, out-of-order, or unauthorized event writes. |
+| PROM-T0008 Backfill prior real-smoke artifacts into durable evidence packages | completed | PROM-P002 | PROM-T0007 | database/object-store write | Trusted VASP/Gaussian/MD/ML smoke sources, authorization/execution records, artifacts, graphs, and evidence packages round-trip without silent promotion. |
+| PROM-T0009 Register durable lifecycle topics and broker profile | available | PROM-P003 | PROM-T0008 | queue consumer | Topic policy rejects wrong-topic, duplicate, out-of-order, or unauthorized event writes. |
 | PROM-T0010 Replay lifecycle state from durable events | pending | PROM-P003 | PROM-T0009 | database/broker write | Lifecycle state reconstructs from durable event streams. |
 | PROM-T0011 Connect retry, cancellation, and recovery reconstruction | pending | PROM-P003 | PROM-T0010 | public contract | Failed and repaired branches cannot silently become success. |
 | PROM-T0012 Gate queue consumers with authorization and idempotency | pending | PROM-P003 | PROM-T0011 | capability promotion | Queue consumers preserve authorization, idempotency, replay, and shutdown rules. |
@@ -107,4 +107,4 @@ It is not a replacement for `AGENT_SYSTEM_COMPLETION_QUEUE.md`. The old `SYS-T##
 | Every open production gap has a next promotion package. | `AGENT_PRODUCTION_PROMOTION_QUEUE.json` lists `GAP-002`, `GAP-003`, `GAP-004`, `GAP-005`, `GAP-007`, `GAP-008`, `GAP-009`, `GAP-010`, `GAP-011`, `GAP-012`, `GAP-013`, `GAP-014`, `GAP-015`, and `GAP-016`. | accepted |
 | The old system-completion queue remains closed. | This queue uses `PROM-T####` and points back to `AGENT_SYSTEM_COMPLETION_QUEUE` as previous completion evidence. | accepted |
 | Hard gates are preserved. | Each task records a hard gate; real compute, remote mutation, shared writes, scientific defaults, dependency adoption, model training, claim release, and promotion are split. | accepted |
-| The next actionable task is explicit. | `PROM-T0007` is completed as an authorized local persisted-evidence candidate without claim release or promotion; `available_task_ids` contains only `PROM-T0008`, which preserves its separate database/object-store-write hard gate. | accepted |
+| The next actionable task is explicit. | `PROM-T0008` is completed as an authorized trusted-source local backfill candidate with final v5 bounded-read and failure-class evidence and no claim release or promotion; `available_task_ids` contains only `PROM-T0009`, which preserves its separate queue-consumer hard gate. | accepted |
