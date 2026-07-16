@@ -11,8 +11,8 @@ It is not a replacement for `AGENT_SYSTEM_COMPLETION_QUEUE.md`. The old `SYS-T##
 - Package unit: `PROM-P###`.
 - Packages: `14`.
 - Tasks: `52`.
-- First available task: `PROM-T0012`; it is released under its separate capability-promotion hard gate after the scoped `INIT-0298` closeout of `PROM-T0011`.
-- Active claim: none. `PROM-T0011` completed at `2026-07-16T14:21:39+08:00` as read-only recovery reconstruction and resume-only reentry evidence; no consumer, authoritative state, recovery execution, or capability promotion authority is inherited.
+- First available task: `PROM-T0013`; it is released under its separate public-contract hard gate after the scoped `INIT-0299` closeout of `PROM-T0012`.
+- Active claim: none. `PROM-T0012` completed at `2026-07-16T17:37:54+08:00` with local source-backed consumer evidence only; no authoritative state, recovery execution, shared broker readiness, dependable-upstream use, or promotion authority is inherited.
 - Source ledger: `docs/execution/PRODUCTION_GAP_LEDGER.md`.
 - Previous completion queue: `docs/execution/AGENT_SYSTEM_COMPLETION_QUEUE.md`.
 
@@ -31,8 +31,8 @@ It is not a replacement for `AGENT_SYSTEM_COMPLETION_QUEUE.md`. The old `SYS-T##
 |---|---|---|---|---|---|---|
 | PROM-P001 | completed | GAP-002 | none | core, ops, cli | PROM-T0001 to PROM-T0004 | Enforce production authorization and side-effect gates. |
 | PROM-P002 | completed | GAP-003 | PROM-P001 | core, ops | PROM-T0005 to PROM-T0008 | Persist artifacts, provenance, and evidence packages. |
-| PROM-P003 | available | GAP-004 | PROM-P001, PROM-P002 | ops, core | PROM-T0009 to PROM-T0012 | Add durable event topics, queue replay, and recovery state. |
-| PROM-P004 | pending | GAP-005 | PROM-P002, PROM-P003 | campaign, knowledge | PROM-T0013 to PROM-T0016 | Put ResearchDecisionPackage to executable TaskGraph on the mainline. |
+| PROM-P003 | completed | GAP-004 | PROM-P001, PROM-P002 | ops, core | PROM-T0009 to PROM-T0012 | Add durable event topics, queue replay, and recovery state. |
+| PROM-P004 | available | GAP-005 | PROM-P002, PROM-P003 | campaign, knowledge | PROM-T0013 to PROM-T0016 | Put ResearchDecisionPackage to executable TaskGraph on the mainline. |
 | PROM-P005 | pending | GAP-007 | PROM-P002, PROM-P004 | core | PROM-T0017 to PROM-T0020 | Qualify structure conversion, topology, reference states, and units. |
 | PROM-P006 | pending | GAP-008 | PROM-P001, PROM-P002, PROM-P003 | core, ops | PROM-T0021 to PROM-T0024 | Bind SSH/SLURM runner transport through the shared port. |
 | PROM-P007 | pending | GAP-014 | PROM-P001, PROM-P002, PROM-P003 | core, ops, knowledge | PROM-T0025 to PROM-T0028 | Add production storage adapters and rollback paths. |
@@ -59,8 +59,8 @@ It is not a replacement for `AGENT_SYSTEM_COMPLETION_QUEUE.md`. The old `SYS-T##
 | PROM-T0009 Register durable lifecycle topics and broker profile | completed | PROM-P003 | PROM-T0008 | queue consumer | Versioned topic/retention/profile contracts and the NATS adapter reject wrong-topic, semantic mismatch, conflicting duplicate, non-contiguous, low-level, profile-spoofed, or unauthorized writes; final v9 real evidence proves exact two-role ACLs, lost-ack reconciliation, restart, bounded retention, and authoritative-state re-anchoring without starting consumers. |
 | PROM-T0010 Replay lifecycle state from durable events | completed | PROM-P003 | PROM-T0009 | database/broker write | Authorized direct reads reconstruct success, failure, retry, cancel, timeout, and re-entry projections only after durable authorization-receipt restoration, exact Stream configuration, dedicated read-only credentials, canonical event validation, and explicitly non-authoritative state comparison pass. |
 | PROM-T0011 Connect retry, cancellation, and recovery reconstruction | completed | PROM-P003 | PROM-T0010 | public contract | Replay-bound recovery branches preserve failure/cancellation history, reject reused retry refs, and cannot silently become success without complete evidence. |
-| PROM-T0012 Gate queue consumers with authorization and idempotency | available | PROM-P003 | PROM-T0011 | capability promotion | Queue consumers preserve authorization, idempotency, replay, and shutdown rules. |
-| PROM-T0013 Bind research-question intake to source and evidence refs | pending | PROM-P004 | PROM-T0012 | public contract | Research decisions reject missing source, evidence, and operator refs. |
+| PROM-T0012 Gate queue consumers with authorization and idempotency | completed | PROM-P003 | PROM-T0011 | capability promotion | Queue consumers preserve authorization, idempotency, replay, and shutdown rules; local candidate evidence was accepted while dependable-upstream promotion was denied with explicit blockers. |
+| PROM-T0013 Bind research-question intake to source and evidence refs | available | PROM-P004 | PROM-T0012 | public contract | Research decisions reject missing source, evidence, and operator refs. |
 | PROM-T0014 Require MethodDecision, ModelingDecision, and ParameterDecisionSet | pending | PROM-P004 | PROM-T0013 | scientific default | Executable planning cannot use fixed templates without explicit decisions. |
 | PROM-T0015 Compile evidence-bound ResearchDecisionPackage into executable TaskGraph | pending | PROM-P004 | PROM-T0014 | public contract | Every executable node has decision, evidence, and recovery refs. |
 | PROM-T0016 Promote research-decision mainline readiness | pending | PROM-P004 | PROM-T0015 | capability promotion | Downstream engine work is approved only if evidence-bound compilation is verified. |
@@ -108,4 +108,4 @@ It is not a replacement for `AGENT_SYSTEM_COMPLETION_QUEUE.md`. The old `SYS-T##
 | Every open production gap has a next promotion package. | `AGENT_PRODUCTION_PROMOTION_QUEUE.json` lists `GAP-002`, `GAP-003`, `GAP-004`, `GAP-005`, `GAP-007`, `GAP-008`, `GAP-009`, `GAP-010`, `GAP-011`, `GAP-012`, `GAP-013`, `GAP-014`, `GAP-015`, and `GAP-016`. | accepted |
 | The old system-completion queue remains closed. | This queue uses `PROM-T####` and points back to `AGENT_SYSTEM_COMPLETION_QUEUE` as previous completion evidence. | accepted |
 | Hard gates are preserved. | Each task records a hard gate; real compute, remote mutation, shared writes, scientific defaults, dependency adoption, model training, claim release, and promotion are split. | accepted |
-| The next actionable task is explicit. | `PROM-T0011` is completed as a source-tested read-only recovery candidate. It binds typed failures, retry policy/request hashes, distinct per-retry refs, repair verification, completion evidence, and resume-only reentry without starting consumers or replacing history; `available_task_ids` contains only `PROM-T0012` under its capability-promotion gate. | accepted |
+| The next actionable task is explicit. | `PROM-T0012` is completed as a source-backed local consumer candidate. It refuses unauthorized starts before connect, binds exact durable configuration, persists and reads back external effect receipts before ACK, NAKs failures, deduplicates restart replay, and rolls back only adapter-created consumers. Dependable-upstream promotion remains denied for missing production durable idempotency storage, authoritative-state reconciliation, shared TLS/HA, and recovery dispatch; `available_task_ids` contains only `PROM-T0013`. | accepted |

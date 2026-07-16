@@ -1,0 +1,102 @@
+authorization_id: auth.prom-t0012-local-consumer-v2-20260716
+purpose: >-
+  Validate the repaired PROM-T0012 authorization-gated lifecycle queue
+  consumer from current repository source against a fresh loopback-only NATS
+  JetStream namespace. This v2 run supersedes the failed v1 input construction
+  attempt without modifying or reusing its broker store. Prove
+  authorization-before-connect, explicit ACK only after an external effect
+  receipt is stored and read back, NAK/redelivery, replay idempotency across
+  broker restart, exact consumer configuration, scoped shutdown,
+  least-privilege ACLs, and deletion of only consumers created by the current
+  adapter.
+operator: yangz / Codex
+operator_authorization_basis: >-
+  The operator authorized unrestricted use of idle resources for required real
+  validation and directed production-first execution.
+code_version: >-
+  base commit a7f004d6440872f0a7b64fee0ef4e92658c2293d plus the scoped
+  PROM-T0012 working-tree implementation and v2 validation helper
+target: local Windows workspace and 127.0.0.1 loopback network only
+runner_profile: local.nats-jetstream.prom-t0012.v2
+credential_boundary: >-
+  Four fixed non-secret audit usernames and four independent ephemeral
+  passwords are generated or bound only inside the validation process. All
+  eight runtime values must be pairwise distinct. Passwords must not appear in
+  config command arguments, receipts, logs, repository files, or retained
+  validation artifacts.
+resource_budget: >-
+  max_nodes=0; max_cpus=2; max_gpus=0; one nats-server process at a time;
+  loopback ports 14513 and 18513 only; stream_count=9; consumer_count=1 at a
+  time; max_deliver=4; ack_wait_seconds=5; max_ack_pending=1;
+  max_message_fetches=16; max_payload_bytes=2097152; max_storage_gb=0.25;
+  all retained files under
+  B:\Chem_Compute\work\PROM-T0012\local-consumer-v2.
+walltime_budget: >-
+  Maximum 60 minutes for the local broker session and 30 minutes per validation
+  command; stop the exact process immediately after evidence collection.
+allowed_commands:
+  - >-
+    Create only the fresh authorized v2 root, copy the checksum-inspected
+    official NATS 2.14.3 binary from the retained PROM-T0010 local evidence
+    root, and write task-local config, helper, receipt, log, PID, and audit
+    files.
+  - >-
+    Generate four pairwise-distinct runtime role passwords in one PowerShell
+    process, bind only 127.0.0.1 ports 14513 and 18513, and launch or stop only
+    the exact task-local nats-server process.
+  - >-
+    Run a no-broker source-backed admission preflight for both corrected
+    lifecycle envelopes, requiring idempotency_key to equal event_id before any
+    v2 broker process starts.
+  - >-
+    Run the current repository core and ops source through explicit PYTHONPATH
+    to register bounded Streams, publish two P0 lifecycle envelopes, start the
+    exact durable pull consumer, fetch, send progress ACKs, ACK only after
+    external receipt store readback, NAK an injected first handler failure,
+    redeliver, stop, restart, replay-deduplicate, and close connections.
+  - >-
+    Delete only the exact PROM_T0012_EXECUTION_V2 consumer when the current
+    adapter has recorded successful creation and a separate rollback ticket
+    passes; recreate it only in the fresh namespace to verify restart
+    idempotency.
+  - >-
+    Attempt consumer-role event publication, Stream creation, and out-of-scope
+    consumer creation/deletion only as negative ACL probes; stop if any probe
+    is permitted.
+  - >-
+    Read back runtime-normalized Stream and consumer configuration, inspect
+    message and consumer state, scan retained artifacts for protected password
+    values, hash evidence files, verify released ports, and run scoped
+    source-backed tests, Ruff, mypy, compile, repository contracts, and
+    structured checks.
+expected_artifacts:
+  - source-backed no-broker admission preflight for both corrected events
+  - authorization refusal with zero broker connection attempts
+  - exact nine-Stream and one-consumer configuration evidence
+  - two publication authorization receipts and canonical lifecycle payloads
+  - external content-addressed effect receipts and readback-before-ACK ordering
+  - one NAK followed by broker redelivery and successful receipt persistence
+  - restart replay with handler call count unchanged for duplicate effects
+  - two authorized exact-consumer rollback receipts and zero residual consumers
+  - consumer-role ACL refusals for publish, Stream create, and out-of-scope consumer operations
+  - exact broker PID records, released ports, zero password occurrences, and evidence hashes
+  - explicit no authoritative-state mutation, recovery dispatch, scientific success, claim release, or capability promotion
+rollback: >-
+  Stop the exact PROM-T0012 v2 process, preserve the immutable validation root
+  and logs, and revert only scoped source and registry changes. Consumer
+  deletion is allowed only through the adapter's authorized rollback path; do
+  not delete or purge Streams or touch any v1, PROM-T0009, or PROM-T0010
+  evidence root.
+stop_condition: >-
+  Stop immediately on non-loopback/shared targets, an existing v2 root,
+  missing/expired authorization, profile/namespace/resource mismatch,
+  credential reuse or password persistence, failed corrected-event admission,
+  unauthorized connection or consumer deletion, ACK before matching
+  effect-receipt readback, duplicate handler effect, permitted negative ACL
+  probe, budget overrun, unbounded growth, remote access, authoritative-state
+  mutation, runner/recovery dispatch, scientific acceptance, claim release, or
+  capability promotion.
+audit_destination: >-
+  examples/compute_authorizations/auth.prom-t0012-local-consumer-v2-20260716.execution.jsonl
+created_at: '2026-07-16T17:21:06+08:00'
+expires_at: '2026-07-16T23:00:00+08:00'

@@ -23,6 +23,18 @@ from chem_compute_ops.local_metadata_store import (
     write_local_metadata_records,
 )
 from chem_compute_ops.nats_event_bus import NatsJetStreamEventBus
+from chem_compute_ops.nats_event_consumer import (
+    LIFECYCLE_EVENT_CONSUMER_CONTRACT_VERSION,
+    LifecycleConsumerDeliveryContext,
+    LifecycleConsumerEffectReceipt,
+    LifecycleConsumerRollbackReceipt,
+    LifecycleConsumerRollbackRequest,
+    LifecycleConsumerRunReceipt,
+    LifecycleConsumerRunRequest,
+    NatsLifecycleConsumerProfile,
+    NatsLifecycleEventConsumer,
+    build_lifecycle_consumer_effect_receipt,
+)
 from chem_compute_ops.nats_event_replay import (
     DurableLifecycleReplayInvalidMessage,
     DurableLifecycleReplayReceipt,
@@ -62,6 +74,7 @@ from chem_compute_ops.task_center import (
 )
 
 __all__ = [
+    "LIFECYCLE_EVENT_CONSUMER_CONTRACT_VERSION",
     "ArtifactBackedEvidenceStore",
     "ArtifactBackedProvenanceStore",
     "DurableLifecycleReplayInvalidMessage",
@@ -73,12 +86,20 @@ __all__ = [
     "DurableRecoveryReconstructionRequest",
     "EventReplayPlanModel",
     "EventReplayRequest",
+    "LifecycleConsumerDeliveryContext",
+    "LifecycleConsumerEffectReceipt",
+    "LifecycleConsumerRollbackReceipt",
+    "LifecycleConsumerRollbackRequest",
+    "LifecycleConsumerRunReceipt",
+    "LifecycleConsumerRunRequest",
     "LifecycleReplayReductionModel",
     "LifecycleReplayReductionRequest",
     "LocalArtifactStoreAdapter",
     "LocalExecutionReadinessPackageModel",
     "LocalFakeRunner",
     "NatsJetStreamEventBus",
+    "NatsLifecycleConsumerProfile",
+    "NatsLifecycleEventConsumer",
     "RemoteCommandExecutor",
     "RemoteCommandResult",
     "SshSlurmRunner",
@@ -90,6 +111,7 @@ __all__ = [
     "admit_task_graph_to_task_center",
     "apply_local_metadata_migrations",
     "build_event_replay_plan",
+    "build_lifecycle_consumer_effect_receipt",
     "build_local_execution_readiness_package",
     "build_negative_result_surface_from_dry_run_payload",
     "build_projection_gap_audit",
