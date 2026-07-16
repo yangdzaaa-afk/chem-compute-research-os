@@ -33,6 +33,23 @@ A compute authorization must declare:
 - artifact destination gate
 - runner readiness gate
 
+## Pre-side-effect harness preflight
+
+Validate real-run helpers before creating the authorization-scoped final evidence namespace or contacting the target. Use a disposable staging location that is not later presented as run evidence. This preflight must not start a broker, submit or cancel a job, connect to a remote service, consume a queue, or write a database, object store, vector store, or shared runtime.
+
+The preflight must verify:
+
+- current repository source entrypoints and dependency versions;
+- schema, semantic, idempotency, authorization-request, and resource admission for every planned payload;
+- Python and PowerShell syntax plus broker/scheduler/config validation;
+- exact authorization ID, runner/broker/storage profile, target namespace, paths, ports, commands, budgets, expiry, and stop conditions;
+- required output markers, deterministic hashes when applicable, and absence of stale version/path/profile tokens;
+- cleanup commands target only the exact process, job, consumer, or namespace created by the authorized run.
+
+Prefer a parameterized helper and structured configuration. Do not create a final harness by broadly replacing text in a prior run script. Any unavoidable narrow transformation must normalize line endings, validate expected replacement counts, reject stale tokens, and parse the complete transformed output before the final namespace is written.
+
+A failed staging-only preflight is not a compute run and may be repaired in place. After the final authorized namespace is created or the first external side effect occurs, the attempt becomes immutable execution evidence: preserve its logs and receipts, record the failure, and use a fresh authorized namespace for another attempt. The final orchestrator must execute or verify the complete preflight exactly once immediately before its first side effect and record its result or hash.
+
 ## Required records after execution
 
 - command or job submission descriptor

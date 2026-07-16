@@ -259,6 +259,34 @@ When a task is covered by already-written target design, Codex should implement 
 
 The research pass must produce implementation choices, file surfaces, selected batch window, and focused validation commands. It should not create standalone process documents, extra task rows, or ledger entries. Use read-only subagents for broad investigation when that is faster. Split the work only for public contract changes, scientific defaults, authorization/security behavior, real compute or remote mutation, dependency adoption, capability promotion, or unrelated dominant risks.
 
+### Resumed-Task and Real-Run Fast Path
+
+For a resumed task with a structured handoff, first compare the handoff against live `git status`, `HEAD`, the authoritative queue row, and the exact runtime target. If they agree, continue from the named pending command. The handoff replaces repeated navigation; it does not replace live verification. Reopen architecture, reuse, graph, or symbol discovery only when a live mismatch or unexplained failure makes that context necessary.
+
+For a closeout-only resume where implementation and focused tests are already present, use this fixed sequence:
+
+1. Verify the scoped diff, task claim, authorization expiry, and exact process/port/job state.
+2. Run the pending no-side-effect harness preflight.
+3. Start the authorized real validation or state one concrete blocker within ten minutes of takeover.
+4. Read and structurally audit the resulting receipt; preserve any real-run failure.
+5. Update the required closeout records once.
+6. Run the task-required suite and static/contract checks once, then commit and restore a clean tree.
+
+Real-run harnesses must be staged before the final evidence namespace exists. The staging preflight must prove:
+
+- current repository source is imported, not an installed Chem MCP copy;
+- every payload passes its model, semantic, authorization-request, and resource-admission checks without connecting to the real target;
+- Python, PowerShell, shell/config, and generated files parse or compile;
+- authorization ID, profile ID, namespace, paths, ports, resource ceilings, commands, and stop conditions are exact;
+- expected markers exist and stale version/path/profile tokens do not;
+- generated content is deterministic or hash-recorded.
+
+Use a parameterized helper or structured template. Broad string replacement of an earlier run script is forbidden for final harness generation. If a narrow substitution is unavoidable, perform it outside the final namespace, normalize line endings first, validate replacement counts and stale-token absence, parse the complete output, and only then write the authorized final copy.
+
+The final orchestrator owns the final preflight and executes or verifies it exactly once immediately before the first side effect. A staging-only failure may be repaired in place. Once the final authorized namespace is created or any broker, scheduler, remote, database, object-store, vector-store, or queue side effect occurs, preserve that attempt and move the next attempt to a fresh authorized namespace.
+
+Validation containment is mandatory. Focused RED/GREEN checks belong to implementation. If the required closeout package suite contains those selectors and no code changed afterward, the package suite supersedes a repeated focused GREEN run. A normal real-infrastructure closeout consists of one final orchestrator, one structured post-run audit, one required test suite, and one static/contract pass. Repeat only for a newly observed failure, a relevant post-check edit, or a separately required hard gate.
+
 Default implementation priority is:
 
 1. Research-decision chain: `ResearchQuestion`, `ResearchContextPackage`, `CandidateWorkflowSet`, `WorkflowScoreMatrix`, `MethodDecision`, `ModelingDecision`, `ParameterDecisionSet`, and `ResearchDecisionPackage`.
