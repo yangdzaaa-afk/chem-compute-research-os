@@ -78,4 +78,8 @@ Self-repair records must include a `RepairAttempt` with:
 - validation evidence refs
 - capability promotion record when a parser, validator, runner, method profile, or policy is promoted
 
+Durable repair re-entry additionally requires one content-bound recovery branch with the trigger failure, repair admission and attempt, patch artifact, rollback plan, reproduce evidence, focused-fix evidence, contract/regression evidence, validation commands/result, capability-restore decision, and re-entry decision. The same re-entry decision must bind the resumed execution event and any later completion event. A completed event without these bindings remains `completion_observed`, not verified success.
+
+Repair approval permits resume only. It must preserve prior failure/cancellation history and cannot replace mainline state or imply capability promotion.
+
 Promotion to internal or production capability requires fixture replay or stronger validation.

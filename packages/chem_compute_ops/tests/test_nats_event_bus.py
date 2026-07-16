@@ -11,6 +11,9 @@ from typing import Any
 import pytest
 import yaml
 from chem_compute_core.contracts import SecretRef, SecretScope
+from chem_compute_ops.nats_event_replay import (
+    _replay_request_sha256,
+)
 from nats.js.api import (
     Header,
     PubAck,
@@ -40,6 +43,7 @@ from chem_compute_core import (
     LifecycleEventStream,
     LifecycleEventTopic,
     LifecycleObjectKind,
+    RecoveryRetryPolicyModel,
     SideEffectLevel,
     build_lifecycle_event_topic_registry,
     build_local_lifecycle_event_broker_profile,
@@ -854,6 +858,30 @@ def test_durable_replay_denies_missing_authorization_before_broker_connection() 
     assert connect_calls == []
 
 
+def test_durable_replay_authorization_receipt_binds_recovery_retry_policies() -> None:
+    profile = _profile()
+    registry = build_lifecycle_event_topic_registry()
+    request = _replay_request(
+        profile,
+        registry,
+        replay_id="replay.prom-t0011.policy-binding",
+    )
+    policy_request = request.model_copy(
+        update={
+            "recovery_retry_policies": {
+                "attempt.retry": RecoveryRetryPolicyModel(
+                    policy_ref="retry.policy.attempt.retry",
+                    policy_version="v1",
+                    object_ref="attempt.retry",
+                    retry_limit=1,
+                )
+            }
+        }
+    )
+
+    assert _replay_request_sha256(request) != _replay_request_sha256(policy_request)
+
+
 def test_durable_replay_reads_events_rebuilds_projection_and_records_broker_gaps(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -888,6 +916,11 @@ def test_durable_replay_reads_events_rebuilds_projection_and_records_broker_gaps
         _envelope(
             event_id="event.gap.filler",
             object_ref="attempt.gap",
+        ),
+        _envelope(
+            event_id="event.gap.remaining",
+            object_ref="attempt.gap",
+            sequence_number=2,
         ),
         _envelope(
             event_id="event.attempt.success.completed",
@@ -931,7 +964,10 @@ def test_durable_replay_reads_events_rebuilds_projection_and_records_broker_gaps
             object_ref="attempt.timeout",
             topic=LifecycleEventTopic.NODE_RUNNING,
             lifecycle_state=LifecycleEventState.FAILED,
-            payload_summary={"failure_class": "timeout"},
+            payload_summary={
+                "failure_classification": "timeout",
+                "failure_evidence_refs": ["evidence.attempt.timeout"],
+            },
         ),
         _envelope(
             event_id="event.attempt.reentry.cancelled",
@@ -1052,7 +1088,7 @@ def test_durable_replay_reads_events_rebuilds_projection_and_records_broker_gaps
     assert receipt.reduction.object_markers["attempt.retry"] == [
         "failed",
         "retried",
-        "successful",
+        "completion_observed",
     ]
     assert receipt.reduction.object_markers["attempt.cancel"] == ["cancelled"]
     assert receipt.reduction.object_markers["attempt.timeout"] == ["failed", "timeout"]
@@ -1062,13 +1098,30 @@ def test_durable_replay_reads_events_rebuilds_projection_and_records_broker_gaps
     ]
     assert receipt.reduction.divergence_warnings == [
         "caller-supplied state comparison for attempt.failure: "
-        "expected completed, got failed"
+        "expected completed, got failed",
+        "lifecycle history incomplete for attempt.gap: first retained sequence is 2",
     ]
     assert (
         receipt.reduction.state_comparison_basis
         == "caller_supplied_non_authoritative"
     )
     assert receipt.reduction.authoritative_divergence_checked is False
+    assert receipt.recovery_reconstruction is not None
+    assert receipt.recovery_reconstruction.source_event_set_sha256 == (
+        receipt.event_set_sha256
+    )
+    assert receipt.recovery_reconstruction.replay_reduction == receipt.reduction
+    assert set(receipt.recovery_reconstruction.branches) == {
+        "attempt.failure",
+        "attempt.retry",
+        "attempt.cancel",
+        "attempt.timeout",
+        "attempt.reentry",
+    }
+    assert all(
+        branch.completion_admissible is False
+        for branch in receipt.recovery_reconstruction.branches.values()
+    )
     assert receipt.consumer_started is False
     assert receipt.direct_reads is True
     assert receipt.side_effects_replayed is False

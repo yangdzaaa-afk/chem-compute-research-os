@@ -35,6 +35,11 @@ from chem_compute_ops.projection_surface import (
     build_projection_gap_audit,
     build_projection_surface_from_dry_run_payload,
 )
+from chem_compute_ops.recovery_reconstruction import (
+    DurableRecoveryReconstructionModel,
+    DurableRecoveryReconstructionRequest,
+    reconstruct_durable_recovery_state,
+)
 from chem_compute_ops.repair_ops import (
     admit_repair_branch,
     plan_recovery_admission_events,
@@ -64,6 +69,8 @@ __all__ = [
     "DurableLifecycleReplayRequest",
     "DurableLifecycleReplayStatus",
     "DurableLifecycleReplayStreamAudit",
+    "DurableRecoveryReconstructionModel",
+    "DurableRecoveryReconstructionRequest",
     "EventReplayPlanModel",
     "EventReplayRequest",
     "LifecycleReplayReductionModel",
@@ -90,6 +97,7 @@ __all__ = [
     "explain_task_center_admission_state",
     "plan_recovery_admission_events",
     "read_local_metadata_record",
+    "reconstruct_durable_recovery_state",
     "record_reentry_decision",
     "record_repair_attempt",
     "reduce_lifecycle_event_stream",

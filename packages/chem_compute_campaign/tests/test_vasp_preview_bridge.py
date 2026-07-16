@@ -26,6 +26,12 @@ from chem_compute_campaign.vasp_preview_bridge import (
     compile_vasp_preview_from_research_decision,
     compile_vasp_preview_from_task_center_readiness,
 )
+from chem_compute_core.authorization import (
+    AuthorizationTicketIssueRequest,
+    SideEffectLevel,
+    build_compute_authorization_from_ticket,
+    issue_authorization_ticket_from_decision,
+)
 from chem_compute_core.contracts import CalculationTask, ComputeAuthorization, EngineFamily
 from chem_compute_core.noop_runner import NoOpRunner
 from chem_compute_core.plugin import PluginRegistry
@@ -233,36 +239,72 @@ def _readiness_for_bridge_request(
 
 
 def _vasp_dry_run_authorization() -> ComputeAuthorization:
-    return ComputeAuthorization(
-        authorization_id="auth.campaign.vasp.preview.bridge",
+    purpose = "Validate readiness-gated VASP preview dry-run binding without external compute."
+    ticket = issue_authorization_ticket_from_decision(
+        AuthorizationTicketIssueRequest(
+            authorization_ticket_id="auth.ticket.campaign.vasp.preview.bridge",
+            approval_decision_ref="approval.decision.campaign.vasp.preview.bridge",
+            side_effect_level=SideEffectLevel.P4,
+            allowed_actions=["noop_runner_admission"],
+            runner_profile_refs=["local.noop"],
+            allowed_commands=[
+                "dry-run: render VASP input skeleton for profile vasp.dry_run.skeleton.v1",
+                "required-input: POSCAR",
+                "required-input: INCAR",
+                "required-input: KPOINTS",
+                "no-real-compute: VASP execution is delegated to an authorized RunnerPort",
+            ],
+            resource_limits={
+                "plugins": ["vasp.default"],
+                "max_walltime_minutes": 5,
+                "max_nodes": 0,
+                "max_cpus": 0,
+                "max_gpus": 0,
+                "max_storage_gb": 0,
+            },
+            target_environment="local",
+            stop_conditions=["any external command requested"],
+            expires_at=datetime.now(UTC) + timedelta(days=1),
+        )
+    )
+    return build_compute_authorization_from_ticket(
+        ticket,
         operator="assistant",
-        purpose="Validate readiness-gated VASP preview dry-run binding without external compute.",
-        allowed_plugins=["vasp.default"],
-        allowed_runner_profiles=["local.noop"],
-        allowed_commands=[
-            "dry-run: render VASP input skeleton for profile vasp.dry_run.skeleton.v1",
-            "required-input: POSCAR",
-            "required-input: INCAR",
-            "required-input: KPOINTS",
-            "no-real-compute: VASP execution is delegated to an authorized RunnerPort",
-        ],
-        max_walltime_minutes=5,
-        expires_at=datetime.now(UTC) + timedelta(days=1),
-        stop_conditions=["any external command requested"],
+        purpose=purpose,
     )
 
 
 def _vasp_materialization_authorization() -> ComputeAuthorization:
-    return ComputeAuthorization(
-        authorization_id="auth.campaign.vasp.materialization.preview.bridge",
+    purpose = "Validate VASP materialization preflight boundary without file writes."
+    ticket = issue_authorization_ticket_from_decision(
+        AuthorizationTicketIssueRequest(
+            authorization_ticket_id=(
+                "auth.ticket.campaign.vasp.materialization.preview.bridge"
+            ),
+            approval_decision_ref=(
+                "approval.decision.campaign.vasp.materialization.preview.bridge"
+            ),
+            side_effect_level=SideEffectLevel.P3,
+            allowed_actions=["vasp.input.materialize"],
+            runner_profile_refs=["local.noop"],
+            allowed_commands=["vasp.input.materialize"],
+            resource_limits={
+                "plugins": ["vasp.default"],
+                "max_walltime_minutes": 5,
+                "max_nodes": 0,
+                "max_cpus": 0,
+                "max_gpus": 0,
+                "max_storage_gb": 0,
+            },
+            target_environment="local",
+            stop_conditions=["stop before filesystem materialization"],
+            expires_at=datetime.now(UTC) + timedelta(days=1),
+        )
+    )
+    return build_compute_authorization_from_ticket(
+        ticket,
         operator="assistant",
-        purpose="Validate VASP materialization preflight boundary without file writes.",
-        allowed_plugins=["vasp.default"],
-        allowed_runner_profiles=["local.noop"],
-        allowed_commands=["vasp.input.materialize"],
-        max_walltime_minutes=5,
-        expires_at=datetime.now(UTC) + timedelta(days=1),
-        stop_conditions=["stop before filesystem materialization"],
+        purpose=purpose,
     )
 
 

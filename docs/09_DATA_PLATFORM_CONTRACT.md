@@ -71,6 +71,13 @@ Qdrant records must include back-pointers to authoritative PostgreSQL IDs and ar
 - `SecretRef` is the only credential-reference shape. The built-in local profile requires separate provisioner, publisher, and replay-reader user/password references and six pairwise-distinct runtime values; the reader receives only Stream-info/direct-get/inbox permissions. Shared profiles require TLS, environment-backed credentials, explicit shared-infrastructure admission, and `P4` or higher. The local profile is `P3`, `127.0.0.1` only, one replica, and cannot claim shared readiness.
 - JetStream remains durable transport, not workflow or scientific state authority. `PROM-T0009` starts no consumer, performs no replay, mutates no authoritative state, and grants no claim release or capability promotion. `PROM-T0010` may perform an authorization-gated direct-read projection rebuild and divergence check without starting a consumer, acknowledging messages, replaying side effects, or mutating authoritative state. Durable recovery/re-entry and consumer lifecycle remain owned by `PROM-T0011` and `PROM-T0012`.
 
+### Durable recovery reconstruction v1
+
+- The formal shared contract is `chem_compute_core.durable_recovery_reconstruction.v1`. Core owns the failure-family enum, versioned retry-policy binding, complete repair-verification evidence, and immutable per-branch recovery facts; ops reconstructs those facts from validated durable envelopes and campaign consumes only the core branch model.
+- A durable replay receipt now carries a read-only recovery reconstruction bound to its replay receipt ref, broker event-set SHA-256, canonical reconstruction-event SHA-256, and explicit per-object retry policy/version. The policy set is part of the replay authorization-request hash. Missing classification, failure evidence, retry policy, recovery proposal, one distinct authorization ref per retry, repair admission, reproduce/focused/contract evidence, patch, rollback plan, capability-restore decision, re-entry decision, or completion evidence is a blocker.
+- `COMPLETED` after failure or cancellation is only `completion_observed` until the recovery branch proves its retry limit, authorization, evidence, and re-entry bindings. Failed, cancelled, timed-out, and repair history is retained; `mainline_state_replacement_allowed` is always false.
+- This contract reconstructs and gates metadata only. It starts no consumer, acknowledges no message, dispatches no runner, retries no task, writes no authoritative state, releases no claim, and promotes no capability. Consumer admission, idempotency, shutdown/rollback, shared broker operation, and promotion remain under `PROM-T0012`.
+
 ## Redis responsibilities
 
 - non-authoritative cache

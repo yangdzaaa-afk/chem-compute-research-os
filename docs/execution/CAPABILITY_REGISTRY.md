@@ -1243,34 +1243,34 @@ Promotion is stricter than task completion.
 
 ### capability.ops.repair_admission_and_reentry
 
-- title: Repair admission and reentry model seeds
+- title: Durable repair admission and resume-only reentry contract
 - owner_package: `chem_compute_ops` with core contracts in `chem_compute_core`
 - capability_type: repair_boundary
-- status: `experimental`
+- status: `integration_validated`
 - promotion_level: `candidate`
-- validation_level: `unit`
-- provides: fixture-level `RepairAdmissionRecordModel`, `RepairAttemptModel`, `ReentryDecisionModel`, request models, `RepairState`, and pure builders for local repair admission, validation attempt recording, approved reentry, and rejected reentry construction
-- requires: `capability.core.authoritative_state_models` and `capability.core.authorization_ticket` for fixture-level refs only
-- consumes: local failure refs, sandbox refs, admitted/forbidden scopes, optional authorization ticket refs, optional patch artifact refs, validation command previews, validation result refs, decision reasons, reentry target refs, and monitoring refs
-- downstream_consumers: future TaskCenter repair admission, sandbox lifecycle, repair validation evidence packages, capability restore gates, evidence/claim review, qualified reports, and API/Web projections
-- contracts: `RepairAdmissionRequest`, `RepairAdmissionRecordModel`, `RepairAttemptRecordRequest`, `RepairAttemptModel`, `ReentryDecisionRequest`, `ReentryDecisionModel`, `RepairState`, `build_repair_admission_record`, `build_repair_attempt_record`, `build_reentry_decision_record`, `admit_repair_branch`, `record_repair_attempt`, `record_reentry_decision`
+- validation_level: `integration`
+- provides: versioned `chem_compute_core.durable_recovery_reconstruction.v1` failure/retry/repair facts, durable replay receipt and hash binding, typed failure families, versioned retry policies, complete repair-verification evidence, and resume-only campaign reentry that cannot replace prior history
+- requires: candidate use of `capability.ops.durable_lifecycle_projection_replay`, core authorization tickets/receipts, lifecycle envelopes, and existing repair admission/reentry contracts; no authoritative state dependency is inferred
+- consumes: validated durable lifecycle events, replay receipt/event hashes, authorization-hashed retry policy refs and limits, failure/cancellation evidence, recovery proposals and one distinct authorization ref per retry, repair admission/attempt/patch/rollback/validation/restore/reentry refs, and completion evidence refs
+- downstream_consumers: `PROM-T0012` queue-consumer admission may consume the immutable reconstruction as candidate input; later TaskCenter/state authority, sandbox execution, and repair execution remain gated
+- contracts: `RecoveryFailureClassification`, `RecoveryRetryPolicyModel`, `RepairVerificationEvidenceModel`, `DurableRecoveryBranchModel`, `DurableRecoveryReconstructionRequest`, `DurableRecoveryReconstructionModel`, `reconstruct_durable_recovery_state`, `RecoveryAdmissionEventRequest.durable_recovery_branch`, `CampaignRepairBranchRequest.durable_recovery_branch`, and existing repair admission/attempt/reentry contracts
 - fixtures: `fixtures/ops/repair_admission_minimal.json`
-- evidence_refs: task row `TASK-OPS-001`
+- evidence_refs: task row `TASK-OPS-001`, `SYS-T0060`, `PROM-T0010`, `PROM-T0011`, `TEST-0699`, `INIT-0298`
 - mock_dependencies:
   - none
 - dry_run_dependencies:
-  - fixture-only local model construction
+  - pure event reconstruction and fake-JetStream direct-read integration; no recovery action is executed
 - real_dependencies:
-  - persistent state center, TaskCenter, sandbox runtime, file patching, validation command execution, artifact/provenance persistence, evidence ledger, repair ledger, authorization enforcement, runner collection, claim review, and capability promotion remain missing
+  - authorized consumers, ACK/idempotency, authoritative state center, TaskCenter, sandbox runtime, file patching, validation command execution, recovery dispatch, shared broker, claim review, and capability promotion remain missing
 - known_limitations:
-  - models are local repair-boundary seeds only and do not create a sandbox runtime, apply patches, run validation commands, write repair ledgers, reenter mainline runtime, create accepted claims, prove scientific conclusions, or promote capabilities
-  - approved reentry target refs are local records only and do not approve downstream use without later validation and promotion evidence
+  - reconstruction is read-only candidate evidence and does not create a sandbox runtime, apply patches, run validation commands, retry/cancel tasks, write authoritative state, create accepted claims, prove scientific conclusions, or promote capabilities
+  - `completion_observed` and `approved_for_reentry` are not success or promotion; reentry is resume-only and preserves failure/cancellation history
 - promotion_policy:
-  - usable as a fixture-level upstream for TaskCenter/repair admission scaffolding only
-  - blocked from internal or production promotion until persistent state ownership, sandbox execution boundaries, authorization enforcement, artifact/provenance/evidence binding, and integration validation exist
+  - usable only as candidate read-only input for `PROM-T0012` consumer admission and later state-authority work
+  - blocked from dependable-upstream or production promotion until authorized consumers, persistent state reconciliation, sandbox/recovery execution, shared deployment, rollback evidence, and promotion review exist
 - rollback_policy:
-  - remove `chem_compute_core.repair_contracts`, `chem_compute_ops.repair_ops`, exports, fixture, tests, and registry rows
-- last_verified: `2026-06-25`
+  - revert the v1 recovery additions, restore retry completion markers to the prior projection-only behavior, and return repair admission/reentry to fixture-local records; preserve prior replay evidence
+- last_verified: `2026-07-16`
 
 ### capability.ops.taskcenter_admission_gate
 
@@ -2294,3 +2294,17 @@ Promotion is stricter than task completion.
 - mock_debt_remaining: durable recovery/re-entry contract integration, queue-consumer authorization/idempotency/shutdown/rollback, shared broker credentials/TLS/HA, authoritative metadata reconciliation, operational monitoring, claim release, and promotion review remain open.
 - rollback_plan: stop new replays, preserve v1-v6 Stream stores/logs/receipts for audit, revert `INIT-0297` replay adapter/contracts/registries, and return `PROM-T0010` plus `GAP-004` to durable transport without replay. Do not delete or purge retained Streams without new authorization.
 - process_delta: slow point: preliminary real runs exposed stop-wait, case-normalization, and username/secret-classification assumptions; repeated work: PROM-T0009 already established fixed non-secret audit principals and password-only leakage checks; reusable automation: the retained v6 helper records both PIDs, receipt restoration, role connections, ACL refusals, source/evidence hashes, password scanning, and final stop; proposed rule/script change: inspect the latest successful same-broker helper before authoring another task-local runner; apply now: yes, v6 reused that pattern without adding a framework.
+
+### PROM-T0011 durable recovery reconstruction snapshot
+
+- completed_at: `2026-07-16`
+- capability_id: `capability.ops.durable_recovery_reconstruction`
+- maturity: `L4 integration_validated` / `candidate`; no dependable-upstream or production capability promotion was requested or granted.
+- evidence_base: `chem_compute_core.durable_recovery_reconstruction.v1`, the retained `PROM-T0010` v6 replay receipt/event-set evidence as candidate input, fake-JetStream direct-read integration, focused recovery/campaign tests, `TEST-0699`, and `INIT-0298`.
+- dependency_gate_result: pass for candidate use of typed lifecycle envelopes, the authorization-gated durable replay receipt, existing repair admission/attempt/reentry records, and campaign repair orchestration; fail for consumers, ACKs, automatic retry/cancel/repair execution, authoritative-state mutation, shared broker operation, claim release, or promotion.
+- closure_gate_result: core now owns typed failure families, versioned retry-policy bindings, complete repair verification evidence, and immutable replay/hash-bound recovery branches. Ops reconstructs failed/cancelled/timeout histories, retry count/limit, recovery proposals and distinct per-retry authorization refs, repair admission/patch/rollback/reproduce/focused/contract/restore/reentry refs, and completion evidence from validated durable events. The replay authorization hash includes the retry-policy set, and replay warnings remain identical on the receipt and reconstruction. JetStream replay receipts carry the read-only reconstruction. Campaign and the lower recovery planner both require the same durable branch, revalidate copied models at function boundaries, permit resume only, and keep `mainline_state_replacement_allowed=false`.
+- validation_evidence: RED tests exposed false retry success markers, mainline replacement, missing reconstruction API, incomplete repair evidence, unbound reentry decisions, `model_copy` bypasses, missing durable-branch/replay integration, reused retry refs, contradictory cancelled-resume disposition, unbound retry-policy hashes, and replay-warning drift. GREEN selectors passed 27 focused recovery/replay/campaign tests; the required ops+campaign suite passed `267`; core passed `508` with one existing Python 3.14 tar extraction warning. The first required suite run also exposed two stale ticketless VASP campaign fixtures; they were migrated to the current ticket bridge without weakening authorization, after which the suite passed.
+- downstream_usability: `PROM-T0012` may consume this reconstruction as candidate read-only admission input. It may not infer consumer idempotency, recovery execution, authoritative state, shared readiness, scientific success, claim release, or capability promotion.
+- mock_debt_remaining: authorized consumer start, ACK/idempotency, shutdown/rollback, authoritative metadata reconciliation, shared TLS/HA broker operation, actual recovery dispatch, persistent repair/evidence authority, and promotion review remain open.
+- rollback_plan: revert the v1 models/reconstructor/replay receipt field/campaign binding, restore the prior marker semantics, and return `PROM-T0011` plus `GAP-004` to projection replay only; preserve all `PROM-T0010` v1-v6 evidence unchanged.
+- process_delta: slow point: the first implementation allowed the low-level repair planner to accept hand-built evidence without a durable branch; repeated work: prior tasks already established content/hash-bound trust boundaries and function-boundary revalidation; reusable automation: recovery tests now cover event/replay hash binding, policy versions, retry limits, complete repair evidence, reentry consistency, copied-model forgery, and no-history-replacement; proposed rule/script change: no new framework, retain these contract tests as the reusable boundary; apply now: yes.

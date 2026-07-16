@@ -165,7 +165,7 @@ def _lifecycle_markers(events: list[LifecycleEventEnvelopeModel]) -> list[str]:
         markers.append("failed")
     if any(
         event.lifecycle_state == LifecycleEventState.FAILED
-        and event.payload_summary.get("failure_class") == "timeout"
+        and event.payload_summary.get("failure_classification") == "timeout"
         for event in events
     ):
         markers.append("timeout")
@@ -194,7 +194,12 @@ def _lifecycle_markers(events: list[LifecycleEventEnvelopeModel]) -> list[str]:
     ):
         markers.append("reentered")
     if states[-1] == LifecycleEventState.COMPLETED:
-        markers.append("successful")
+        markers.append(
+            "completion_observed"
+            if LifecycleEventState.FAILED in states
+            or LifecycleEventState.CANCELLED in states
+            else "successful"
+        )
     return markers
 
 

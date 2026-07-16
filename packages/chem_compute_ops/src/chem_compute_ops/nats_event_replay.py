@@ -8,7 +8,14 @@ from typing import Any, Literal
 
 from nats.js.api import Header
 from nats.js.errors import NotFoundError
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    ValidationError,
+    field_validator,
+    model_validator,
+)
 
 from chem_compute_core import (
     LIFECYCLE_EVENT_BUS_CONTRACT_VERSION,
@@ -20,6 +27,7 @@ from chem_compute_core import (
     LifecycleEventState,
     LifecycleEventStream,
     LifecycleEventTopicRegistry,
+    RecoveryRetryPolicyModel,
     SideEffectLevel,
     canonical_lifecycle_event_bytes,
     evaluate_authorization_ticket_for_side_effect,
@@ -30,6 +38,11 @@ from chem_compute_ops.event_replay import (
     LifecycleReplayReductionModel,
     LifecycleReplayReductionRequest,
     reduce_lifecycle_event_stream,
+)
+from chem_compute_ops.recovery_reconstruction import (
+    DurableRecoveryReconstructionModel,
+    DurableRecoveryReconstructionRequest,
+    reconstruct_durable_recovery_state,
 )
 
 _REPLAY_READ_ACTION = "event_bus.replay_read"
@@ -60,6 +73,9 @@ class DurableLifecycleReplayRequest(BaseModel):
     authoritative_state_refs: list[str] = Field(min_length=1)
     artifact_receipt_refs: list[str] = Field(default_factory=list)
     expected_states: dict[str, LifecycleEventState] = Field(default_factory=dict)
+    recovery_retry_policies: dict[str, RecoveryRetryPolicyModel] = Field(
+        default_factory=dict
+    )
     streams: tuple[LifecycleEventStream, ...] = Field(
         default_factory=lambda: tuple(LifecycleEventStream),
         min_length=1,
@@ -75,6 +91,16 @@ class DurableLifecycleReplayRequest(BaseModel):
     ) -> tuple[LifecycleEventStream, ...]:
         if len(value) != len(set(value)):
             raise ValueError("durable replay streams must be unique")
+        return value
+
+    @field_validator("recovery_retry_policies")
+    @classmethod
+    def validate_recovery_retry_policies(
+        cls,
+        value: dict[str, RecoveryRetryPolicyModel],
+    ) -> dict[str, RecoveryRetryPolicyModel]:
+        if any(object_ref != policy.object_ref for object_ref, policy in value.items()):
+            raise ValueError("recovery retry policy keys must match object refs")
         return value
 
 
@@ -121,12 +147,24 @@ class DurableLifecycleReplayReceipt(BaseModel):
     )
     invalid_messages: tuple[DurableLifecycleReplayInvalidMessage, ...] = ()
     reduction: LifecycleReplayReductionModel | None = None
+    recovery_reconstruction: DurableRecoveryReconstructionModel | None = None
     blockers: tuple[str, ...] = ()
     failure_class: str | None = None
     consumer_started: Literal[False] = False
     direct_reads: bool = False
     side_effects_replayed: Literal[False] = False
     state_authority_mutated: Literal[False] = False
+
+    @model_validator(mode="after")
+    def validate_recovery_reduction_binding(self) -> DurableLifecycleReplayReceipt:
+        if self.recovery_reconstruction is not None:
+            if self.reduction is None:
+                raise ValueError("recovery reconstruction requires replay reduction")
+            if self.recovery_reconstruction.replay_reduction != self.reduction:
+                raise ValueError(
+                    "recovery reconstruction must preserve the replay reduction"
+                )
+        return self
 
 
 def snapshot_durable_lifecycle_replay_request(
@@ -429,13 +467,35 @@ async def read_and_reduce_durable_lifecycle_events(
     )
     sequence_warnings = _logical_sequence_warnings(event_locations)
     if sequence_warnings:
-        reduction = reduction.model_copy(
-            update={
+        reduction = LifecycleReplayReductionModel.model_validate(
+            reduction.model_dump()
+            | {
                 "divergence_warnings": [
                     *reduction.divergence_warnings,
                     *sequence_warnings,
                 ]
             }
+        )
+    recovery_reconstruction = reconstruct_durable_recovery_state(
+        DurableRecoveryReconstructionRequest(
+            reconstruction_id=f"recovery.reconstruction.{request.replay_id}",
+            replay_id=request.replay_id,
+            source_replay_receipt_ref=(
+                "durable_replay_receipt:"
+                f"{request.profile.profile_id}:{request.replay_id}:{event_set_sha256}"
+            ),
+            source_event_set_sha256=event_set_sha256,
+            events=tuple(events),
+            authoritative_state_refs=tuple(request.authoritative_state_refs),
+            artifact_receipt_refs=tuple(request.artifact_receipt_refs),
+            retry_policies=dict(request.recovery_retry_policies),
+            expected_states=dict(request.expected_states),
+        )
+    )
+    if sequence_warnings:
+        recovery_reconstruction = DurableRecoveryReconstructionModel.model_validate(
+            recovery_reconstruction.model_dump()
+            | {"replay_reduction": reduction}
         )
     has_gaps = any(audit.missing_broker_sequences for audit in stream_audits)
     return DurableLifecycleReplayReceipt(
@@ -449,6 +509,7 @@ async def read_and_reduce_durable_lifecycle_events(
         payload_bytes_read=payload_bytes_read,
         event_set_sha256=event_set_sha256,
         reduction=reduction,
+        recovery_reconstruction=recovery_reconstruction,
         direct_reads=total_read_attempts > 0,
     )
 
@@ -656,6 +717,10 @@ def _replay_request_sha256(request: DurableLifecycleReplayRequest) -> str:
         "artifact_receipt_refs": request.artifact_receipt_refs,
         "expected_states": {
             key: value.value for key, value in sorted(request.expected_states.items())
+        },
+        "recovery_retry_policies": {
+            key: policy.model_dump(mode="json")
+            for key, policy in sorted(request.recovery_retry_policies.items())
         },
         "max_message_reads": request.max_message_reads,
         "max_payload_bytes": request.max_payload_bytes,

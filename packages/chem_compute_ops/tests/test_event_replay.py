@@ -242,7 +242,11 @@ def test_lifecycle_replay_reducer_reconstructs_success_failure_retry_cancel_reen
     assert reduction.object_states["node.reenter"] == LifecycleEventState.RUNNING
     assert reduction.object_markers["node.success"] == ["successful"]
     assert reduction.object_markers["node.failed"] == ["failed"]
-    assert reduction.object_markers["node.retry"] == ["failed", "retried", "successful"]
+    assert reduction.object_markers["node.retry"] == [
+        "failed",
+        "retried",
+        "completion_observed",
+    ]
     assert reduction.object_markers["node.cancel"] == ["cancelled"]
     assert reduction.object_markers["node.reenter"] == ["cancelled", "reentered"]
     assert reduction.object_timelines["node.retry"] == [
