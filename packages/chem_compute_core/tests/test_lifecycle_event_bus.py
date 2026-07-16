@@ -7,6 +7,7 @@ import pytest
 from chem_compute_core.contracts import SecretRef, SecretScope
 from pydantic import ValidationError
 
+import chem_compute_core as core
 from chem_compute_core import (
     LIFECYCLE_EVENT_BUS_CONTRACT_VERSION,
     AuthorizationTicketModel,
@@ -204,6 +205,30 @@ def test_registration_admission_binds_profile_registry_and_storage_budget() -> N
     )
     assert low_level.allowed is False
     assert "insufficient_side_effect_level" in low_level.blockers
+
+
+def test_shared_event_semantic_validator_covers_replay_safe_fields() -> None:
+    validator = getattr(core, "lifecycle_event_envelope_semantic_blockers", None)
+    assert validator is not None, "shared lifecycle event semantic validator is missing"
+    profile = _profile()
+    registry = build_lifecycle_event_topic_registry()
+    envelope = _envelope(sequence_number=1).model_copy(
+        update={
+            "object_kind": LifecycleObjectKind.MISSION,
+            "lifecycle_state": LifecycleEventState.COMPLETED,
+            "ordering_key": "node.other",
+            "idempotency_key": "event.other",
+        }
+    )
+
+    blockers = validator(envelope, profile=profile, topic_registry=registry)
+
+    assert {
+        "topic_object_kind_mismatch",
+        "topic_state_mismatch",
+        "ordering_key_object_ref_mismatch",
+        "event_idempotency_key_mismatch",
+    }.issubset(set(blockers))
 
 
 def test_publish_admission_rejects_semantic_mismatch_and_sequence_gaps() -> None:
@@ -502,8 +527,47 @@ def test_local_profile_requires_separate_environment_backed_roles() -> None:
                 "provisioner_password": shared_ref,
                 "publisher_user": shared_ref,
                 "publisher_password": shared_ref,
+                "replay_reader_user": shared_ref,
+                "replay_reader_password": shared_ref,
             },
         )
+
+
+def test_local_profile_requires_dedicated_replay_reader_role() -> None:
+    credential_refs = _credential_refs()
+    credential_refs.update(
+        {
+            "replay_reader_user": SecretRef(
+                secret_id="secret.prom-t0009.nats-replay-reader-user",
+                env_var="CHEM_COMPUTE_PROM_T0009_NATS_REPLAY_READER_USER",
+                scope=SecretScope.LOCAL_DEV,
+            ),
+            "replay_reader_password": SecretRef(
+                secret_id="secret.prom-t0009.nats-replay-reader-password",
+                env_var="CHEM_COMPUTE_PROM_T0009_NATS_REPLAY_READER_PASSWORD",
+                scope=SecretScope.LOCAL_DEV,
+            ),
+        }
+    )
+
+    profile = build_local_lifecycle_event_broker_profile(
+        profile_id="event-bus.local.prom-t0009",
+        servers=("nats://127.0.0.1:14222",),
+        stream_name_prefix="PROM_T0009",
+        subject_prefix="chem_compute.prom_t0009",
+        authorization_ref="auth.prom-t0009-local-jetstream-20260715",
+        retention=_retention(),
+        credential_refs=credential_refs,
+    )
+
+    assert set(profile.credential_refs) == {
+        "provisioner_user",
+        "provisioner_password",
+        "publisher_user",
+        "publisher_password",
+        "replay_reader_user",
+        "replay_reader_password",
+    }
 
 
 def _profile() -> LifecycleEventBrokerProfile:
@@ -548,6 +612,16 @@ def _credential_refs() -> dict[str, SecretRef]:
         "publisher_password": SecretRef(
             secret_id="secret.prom-t0009.nats-publisher-password",
             env_var="CHEM_COMPUTE_PROM_T0009_NATS_PUBLISHER_PASSWORD",
+            scope=SecretScope.LOCAL_DEV,
+        ),
+        "replay_reader_user": SecretRef(
+            secret_id="secret.prom-t0009.nats-replay-reader-user",
+            env_var="CHEM_COMPUTE_PROM_T0009_NATS_REPLAY_READER_USER",
+            scope=SecretScope.LOCAL_DEV,
+        ),
+        "replay_reader_password": SecretRef(
+            secret_id="secret.prom-t0009.nats-replay-reader-password",
+            env_var="CHEM_COMPUTE_PROM_T0009_NATS_REPLAY_READER_PASSWORD",
             scope=SecretScope.LOCAL_DEV,
         ),
     }

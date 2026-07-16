@@ -127,6 +127,7 @@ from chem_compute_core.lifecycle_event_bus import (
     evaluate_lifecycle_event_bus_registration_admission,
     evaluate_lifecycle_event_publish_admission,
     lifecycle_event_broker_stream_name,
+    lifecycle_event_envelope_semantic_blockers,
     lifecycle_event_subject_filter,
     lifecycle_event_wire_subject,
 )
@@ -499,6 +500,7 @@ __all__ = [
     "execute_authorized_no_op_run_from_ticket",
     "issue_authorization_ticket_from_decision",
     "lifecycle_event_broker_stream_name",
+    "lifecycle_event_envelope_semantic_blockers",
     "lifecycle_event_stream_for_topic",
     "lifecycle_event_subject_filter",
     "lifecycle_event_wire_subject",

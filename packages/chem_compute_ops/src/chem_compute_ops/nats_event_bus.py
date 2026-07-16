@@ -46,9 +46,18 @@ from chem_compute_core import (
     lifecycle_event_broker_stream_name,
     lifecycle_event_subject_filter,
 )
+from chem_compute_ops.nats_event_replay import (
+    DurableLifecycleReplayReceipt,
+    DurableLifecycleReplayRequest,
+    denied_durable_lifecycle_replay_receipt,
+    evaluate_durable_lifecycle_replay_authorization,
+    failed_durable_lifecycle_replay_receipt,
+    read_and_reduce_durable_lifecycle_events,
+    snapshot_durable_lifecycle_replay_request,
+)
 
 _ConnectFactory = Callable[..., Awaitable[Any]]
-_ConnectionRole = Literal["provisioner", "publisher"]
+_ConnectionRole = Literal["provisioner", "publisher", "replay_reader"]
 
 
 class _SequenceAnchorResolver(Protocol):
@@ -56,6 +65,13 @@ class _SequenceAnchorResolver(Protocol):
         self,
         ref: DomainRef,
     ) -> LifecycleEventSequenceAnchor | None: ...
+
+
+class _AuthorizationReceiptResolver(Protocol):
+    def get(
+        self,
+        receipt_ref: DomainRef | str,
+    ) -> AuthorizationEvidenceReceiptModel: ...
 
 
 class NatsJetStreamEventBus:
@@ -68,6 +84,7 @@ class NatsJetStreamEventBus:
         *,
         connect_factory: _ConnectFactory | None = None,
         sequence_anchor_resolver: _SequenceAnchorResolver | None = None,
+        authorization_receipt_resolver: _AuthorizationReceiptResolver | None = None,
     ) -> None:
         validated_profile = _snapshot_broker_profile(profile)
         validated_registry = _snapshot_topic_registry(topic_registry)
@@ -83,6 +100,7 @@ class NatsJetStreamEventBus:
         self._connect_factory = connect_factory or nats.connect
         self._sequence_anchor_resolver = sequence_anchor_resolver
         self._authorization_receipt_journal = AuthorizationReceiptJournal()
+        self._authorization_receipt_resolver = authorization_receipt_resolver
         self._connections: dict[_ConnectionRole, Any] = {}
         self._jetstreams: dict[_ConnectionRole, Any] = {}
 
@@ -590,12 +608,98 @@ class NatsJetStreamEventBus:
                 failure_class=_failure_class(exc),
             )
 
+    async def replay(
+        self,
+        request: DurableLifecycleReplayRequest,
+    ) -> DurableLifecycleReplayReceipt:
+        adapter_profile = LifecycleEventBrokerProfile.model_validate_json(
+            self._profile_json
+        )
+        topic_registry = LifecycleEventTopicRegistry.model_validate_json(
+            self._topic_registry_json
+        )
+        request = snapshot_durable_lifecycle_replay_request(request)
+        blockers, authorization_receipt_ref = (
+            evaluate_durable_lifecycle_replay_authorization(
+                request,
+                adapter_profile=adapter_profile,
+                adapter_topic_registry=topic_registry,
+            )
+        )
+        if blockers:
+            return denied_durable_lifecycle_replay_receipt(
+                request,
+                authorization_receipt_ref=authorization_receipt_ref,
+                blockers=blockers,
+            )
+
+        try:
+            jetstream = await self._ensure_jetstream(
+                "replay_reader",
+                adapter_profile,
+            )
+            policy_by_stream = {
+                policy.stream: policy for policy in topic_registry.streams
+            }
+            stream_infos: list[tuple[LifecycleEventStream, str, Any]] = []
+            config_blockers: list[str] = []
+            for stream in request.streams:
+                stream_name = lifecycle_event_broker_stream_name(
+                    adapter_profile,
+                    stream,
+                )
+                info = await jetstream.stream_info(stream_name)
+                expected = self._stream_config(
+                    policy_by_stream[stream],
+                    profile=adapter_profile,
+                    topic_registry=topic_registry,
+                )
+                stream_infos.append((stream, stream_name, info))
+                config_blockers.extend(_stream_config_conflicts(info, expected))
+            return await read_and_reduce_durable_lifecycle_events(
+                jetstream,
+                request,
+                authorization_receipt_ref=authorization_receipt_ref,
+                authorization_receipt_resolver=(
+                    self._resolve_authorization_receipt
+                ),
+                stream_infos=tuple(stream_infos),
+                stream_config_blockers=tuple(config_blockers),
+            )
+        except (APIError, NatsError, OSError, TimeoutError, ValueError) as exc:
+            return failed_durable_lifecycle_replay_receipt(
+                request,
+                authorization_receipt_ref=authorization_receipt_ref,
+                blockers=("durable_replay_broker_read_failed",),
+                failure_class=_failure_class(exc),
+            )
+
     async def close(self) -> None:
         for connection in self._connections.values():
             if not connection.is_closed:
                 await connection.close()
         self._connections.clear()
         self._jetstreams.clear()
+
+    def get_authorization_receipt(
+        self,
+        receipt_ref: DomainRef | str,
+    ) -> AuthorizationEvidenceReceiptModel:
+        receipt = self._resolve_authorization_receipt(receipt_ref)
+        return AuthorizationEvidenceReceiptModel.model_validate_json(
+            receipt.model_dump_json()
+        )
+
+    def _resolve_authorization_receipt(
+        self,
+        receipt_ref: DomainRef | str,
+    ) -> AuthorizationEvidenceReceiptModel:
+        try:
+            return self._authorization_receipt_journal.get(receipt_ref)
+        except (KeyError, ValueError):
+            if self._authorization_receipt_resolver is None:
+                raise
+            return self._authorization_receipt_resolver.get(receipt_ref)
 
     async def _reset_connection(self, role: _ConnectionRole) -> None:
         connection = self._connections.pop(role, None)
@@ -832,6 +936,8 @@ def _resolved_local_role_credentials(
         "provisioner_password",
         "publisher_user",
         "publisher_password",
+        "replay_reader_user",
+        "replay_reader_password",
     ):
         secret_ref = profile.credential_refs[key]
         value = os.environ.get(secret_ref.env_var)

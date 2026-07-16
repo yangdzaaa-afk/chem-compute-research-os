@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import Literal
+
 from chem_compute_core.lifecycle_events import (
     LifecycleEventEnvelopeModel,
     LifecycleEventModel,
@@ -62,6 +64,10 @@ class LifecycleReplayReductionModel(BaseModel):
     object_markers: dict[str, list[str]]
     deduplicated_event_ids: list[str]
     divergence_warnings: list[str]
+    state_comparison_basis: Literal["caller_supplied_non_authoritative"] = (
+        "caller_supplied_non_authoritative"
+    )
+    authoritative_divergence_checked: Literal[False] = False
     side_effects_replayed: bool = False
     authoritative_state_refs: list[str]
     artifact_receipt_refs: list[str]
@@ -114,7 +120,7 @@ def reduce_lifecycle_event_stream(
     seen_idempotency_keys: set[str] = set()
     object_states: dict[str, LifecycleEventState] = {}
     object_timelines: dict[str, list[str]] = {}
-    object_state_paths: dict[str, list[LifecycleEventState]] = {}
+    object_event_paths: dict[str, list[LifecycleEventEnvelopeModel]] = {}
     deduplicated_event_ids: list[str] = []
 
     ordered_events = sorted(
@@ -128,12 +134,12 @@ def reduce_lifecycle_event_stream(
         seen_idempotency_keys.add(event.idempotency_key)
         object_states[event.object_ref] = event.lifecycle_state
         object_timelines.setdefault(event.object_ref, []).append(event.event_id)
-        object_state_paths.setdefault(event.object_ref, []).append(event.lifecycle_state)
+        object_event_paths.setdefault(event.object_ref, []).append(event)
 
     object_markers = {
         object_ref: markers
-        for object_ref, states in object_state_paths.items()
-        if (markers := _lifecycle_markers(states))
+        for object_ref, events in object_event_paths.items()
+        if (markers := _lifecycle_markers(events))
     }
     divergence_warnings = _state_divergence_warnings(
         actual_states=object_states,
@@ -152,10 +158,17 @@ def reduce_lifecycle_event_stream(
     )
 
 
-def _lifecycle_markers(states: list[LifecycleEventState]) -> list[str]:
+def _lifecycle_markers(events: list[LifecycleEventEnvelopeModel]) -> list[str]:
+    states = [event.lifecycle_state for event in events]
     markers: list[str] = []
     if LifecycleEventState.FAILED in states:
         markers.append("failed")
+    if any(
+        event.lifecycle_state == LifecycleEventState.FAILED
+        and event.payload_summary.get("failure_class") == "timeout"
+        for event in events
+    ):
+        markers.append("timeout")
     if _has_later_state(
         states,
         LifecycleEventState.FAILED,
@@ -208,10 +221,12 @@ def _state_divergence_warnings(
         actual_state = actual_states.get(object_ref)
         if actual_state is None:
             warnings.append(
-                f"state divergence for {object_ref}: expected {expected_state.value}, got missing"
+                "caller-supplied state comparison for "
+                f"{object_ref}: expected {expected_state.value}, got missing"
             )
         elif actual_state != expected_state:
             warnings.append(
-                f"state divergence for {object_ref}: expected {expected_state.value}, got {actual_state.value}"
+                "caller-supplied state comparison for "
+                f"{object_ref}: expected {expected_state.value}, got {actual_state.value}"
             )
     return warnings

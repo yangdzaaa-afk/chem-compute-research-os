@@ -261,6 +261,8 @@ class LifecycleEventBrokerProfile(BaseModel):
             "provisioner_password",
             "publisher_user",
             "publisher_password",
+            "replay_reader_user",
+            "replay_reader_password",
         }
         if not set(value).issubset(allowed_keys):
             raise ValueError("unsupported broker credential environment reference")
@@ -271,6 +273,8 @@ class LifecycleEventBrokerProfile(BaseModel):
             "provisioner_password",
             "publisher_user",
             "publisher_password",
+            "replay_reader_user",
+            "replay_reader_password",
         }.issubset(value)
         if value and not (
             has_user_password or has_single_credential or has_separate_roles
@@ -284,6 +288,8 @@ class LifecycleEventBrokerProfile(BaseModel):
                     "provisioner_password",
                     "publisher_user",
                     "publisher_password",
+                    "replay_reader_user",
+                    "replay_reader_password",
                 )
             ]
             if len({ref.secret_id for ref in role_refs}) != len(role_refs) or len(
@@ -328,10 +334,13 @@ class LifecycleEventBrokerProfile(BaseModel):
                 "provisioner_password",
                 "publisher_user",
                 "publisher_password",
+                "replay_reader_user",
+                "replay_reader_password",
             }:
                 raise ValueError(
                     "local broker profiles require separate environment-backed "
-                    "provisioner and publisher user/password credentials"
+                    "provisioner, publisher, and replay reader user/password "
+                    "credentials"
                 )
         else:
             if not self.shared_infrastructure_allowed:
@@ -677,22 +686,14 @@ def evaluate_lifecycle_event_bus_registration_admission(
     )
 
 
-def evaluate_lifecycle_event_publish_admission(
-    request: LifecycleEventPublishRequest,
+def lifecycle_event_envelope_semantic_blockers(
+    envelope: LifecycleEventEnvelopeModel,
     *,
-    adapter_profile: LifecycleEventBrokerProfile,
+    profile: LifecycleEventBrokerProfile,
     topic_registry: LifecycleEventTopicRegistry,
-    prior_envelopes: Sequence[LifecycleEventEnvelopeModel] = (),
-    sequence_history_complete: bool = True,
-    require_authoritative_sequence_anchor: bool = False,
-    resolved_sequence_anchor: LifecycleEventSequenceAnchor | None = None,
-) -> LifecycleEventPublishAdmission:
-    envelope = request.envelope
+) -> tuple[str, ...]:
     content = canonical_lifecycle_event_bytes(envelope)
-    content_sha256 = sha256(content).hexdigest()
     blockers: list[str] = []
-    if request.profile != adapter_profile:
-        blockers.append("adapter_profile_mismatch")
     if lifecycle_event_stream_for_topic(envelope.topic) != envelope.stream:
         blockers.append("topic_stream_mismatch")
     registered_topics = {
@@ -708,8 +709,33 @@ def evaluate_lifecycle_event_publish_admission(
         blockers.append("ordering_key_object_ref_mismatch")
     if envelope.idempotency_key != envelope.event_id:
         blockers.append("event_idempotency_key_mismatch")
-    if len(content) > request.profile.retention.max_message_bytes:
+    if len(content) > profile.retention.max_message_bytes:
         blockers.append("message_size_exceeded")
+    return tuple(blockers)
+
+
+def evaluate_lifecycle_event_publish_admission(
+    request: LifecycleEventPublishRequest,
+    *,
+    adapter_profile: LifecycleEventBrokerProfile,
+    topic_registry: LifecycleEventTopicRegistry,
+    prior_envelopes: Sequence[LifecycleEventEnvelopeModel] = (),
+    sequence_history_complete: bool = True,
+    require_authoritative_sequence_anchor: bool = False,
+    resolved_sequence_anchor: LifecycleEventSequenceAnchor | None = None,
+) -> LifecycleEventPublishAdmission:
+    envelope = request.envelope
+    content = canonical_lifecycle_event_bytes(envelope)
+    content_sha256 = sha256(content).hexdigest()
+    blockers = list(
+        lifecycle_event_envelope_semantic_blockers(
+            envelope,
+            profile=request.profile,
+            topic_registry=topic_registry,
+        )
+    )
+    if request.profile != adapter_profile:
+        blockers.append("adapter_profile_mismatch")
     if any(prior.event_id == envelope.event_id for prior in prior_envelopes):
         blockers.append("duplicate_event_id")
     if any(
@@ -922,6 +948,7 @@ __all__ = [
     "evaluate_lifecycle_event_bus_registration_admission",
     "evaluate_lifecycle_event_publish_admission",
     "lifecycle_event_broker_stream_name",
+    "lifecycle_event_envelope_semantic_blockers",
     "lifecycle_event_subject_filter",
     "lifecycle_event_wire_subject",
 ]

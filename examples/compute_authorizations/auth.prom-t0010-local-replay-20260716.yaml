@@ -1,0 +1,69 @@
+authorization_id: auth.prom-t0010-local-replay-20260716
+purpose: >-
+  Validate PROM-T0010 from the current repository source in a fresh,
+  authenticated, loopback-only NATS JetStream namespace. Register bounded
+  lifecycle Streams, publish mission, task-graph, execution-attempt, artifact,
+  and evidence events, restart the broker, then reconstruct projection-only
+  lifecycle state through direct durable reads. Prove success, failure, retry,
+  cancel, timeout, re-entry, divergence detection, canonical payload and header
+  validation, zero consumers, and zero authoritative-state writes.
+operator: yangz / Codex
+operator_authorization_basis: >-
+  The operator authorized unrestricted use of idle resources for required real
+  validation and directed production-first execution.
+code_version: >-
+  base commit 8e89751de7760fb92e5b67d17b075676009395bb plus the scoped
+  PROM-T0010 working-tree implementation
+target: local Windows workspace and loopback network only
+runner_profile: local.nats-jetstream.prom-t0010.v1
+credential_boundary: >-
+  Fixed provisioner and publisher usernames are non-secret audit principals.
+  Independently generated passwords are process-environment-only and must not
+  appear in config, command arguments, receipts, logs, or repository files.
+resource_budget: >-
+  max_nodes=0; max_cpus=2; max_gpus=0; one nats-server process at a time;
+  loopback ports 14322 and 18322 only; stream_count=9;
+  max_retained_message_capacity=576; max_message_bytes=131072;
+  max_message_reads=128; max_payload_bytes_read=2097152; max_storage_gb=0.25;
+  all retained files under B:\Chem_Compute\work\PROM-T0010\local-jetstream-v1.
+walltime_budget: >-
+  Maximum 60 minutes for the local broker session and 30 minutes per validation
+  command; stop the exact process immediately after evidence collection.
+allowed_commands:
+  - >-
+    Copy the checksum-verified official nats-server v2.14.3 binary and license
+    from the preserved PROM-T0009 v9 inputs into the fresh PROM-T0010 root.
+  - >-
+    Create only the PROM-T0010 local NATS config, source-backed validation
+    scripts, logs, receipts, and bounded JetStream store; generate two ephemeral
+    passwords in process environment variables; bind only loopback ports.
+  - >-
+    Use B:\Chem_Compute\.venv-main\Scripts\python.exe with current repository
+    core and ops source paths for registration, publication, broker restart,
+    direct durable reads, projection rebuild, divergence checks, and audits.
+  - >-
+    Run focused tests, affected package tests, Ruff, Mypy, repository contracts,
+    compile checks, config checks, and structured evidence checks.
+expected_artifacts:
+  - registration and per-event publish receipts from current source
+  - broker restart evidence with retained event counts
+  - durable replay receipt with Stream sequence ranges, hashes, and reduction
+  - success, failure, retry, cancel, timeout, and re-entry projection evidence
+  - expected-versus-replayed divergence evidence
+  - canonical payload and required header validation evidence
+  - zero consumers, no side-effect replay, no state-authority mutation
+  - released ports, stopped exact process, log and receipt hashes
+rollback: >-
+  Stop the exact PROM-T0010 process, preserve the immutable validation root and
+  logs, and revert scoped source and registry changes. Do not delete or purge
+  Streams and do not touch PROM-T0009 v1-v9, another broker, or another process.
+stop_condition: >-
+  Stop immediately on non-loopback/shared targets, an existing PROM-T0010 root,
+  missing or expired authorization, profile mismatch, credential persistence,
+  budget overrun, unbounded growth, consumer creation, acknowledgement, queue
+  work, replayed side effects, authoritative-state mutation, remote access,
+  scientific acceptance, claim release, or capability promotion.
+audit_destination: >-
+  examples/compute_authorizations/auth.prom-t0010-local-replay-20260716.execution.jsonl
+created_at: '2026-07-16T06:03:32+08:00'
+expires_at: '2026-07-16T14:00:00+08:00'

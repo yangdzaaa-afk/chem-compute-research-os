@@ -11,10 +11,22 @@ from typing import Any
 import pytest
 import yaml
 from chem_compute_core.contracts import SecretRef, SecretScope
-from nats.js.api import Header, PubAck, RawStreamMsg, StreamConfig, StreamInfo, StreamState
+from nats.js.api import (
+    Header,
+    PubAck,
+    RawStreamMsg,
+    RetentionPolicy,
+    StorageType,
+    StreamConfig,
+    StreamInfo,
+    StreamSource,
+    StreamState,
+)
 from nats.js.errors import APIError, NotFoundError
 
+import chem_compute_ops as ops
 from chem_compute_core import (
+    AuthorizationReceiptJournal,
     AuthorizationTicketModel,
     DomainRef,
     LifecycleEventBus,
@@ -31,6 +43,8 @@ from chem_compute_core import (
     SideEffectLevel,
     build_lifecycle_event_topic_registry,
     build_local_lifecycle_event_broker_profile,
+    canonical_lifecycle_event_bytes,
+    lifecycle_event_wire_subject,
 )
 from chem_compute_ops import NatsJetStreamEventBus
 
@@ -133,6 +147,8 @@ def test_development_nats_profile_is_versioned_bounded_and_loopback_only() -> No
         "NATS_PROVISIONER_PASSWORD": "${CHEM_COMPUTE_NATS_PROVISIONER_PASSWORD:?set CHEM_COMPUTE_NATS_PROVISIONER_PASSWORD}",
         "NATS_PUBLISHER_USER": "${CHEM_COMPUTE_NATS_PUBLISHER_USER:?set CHEM_COMPUTE_NATS_PUBLISHER_USER}",
         "NATS_PUBLISHER_PASSWORD": "${CHEM_COMPUTE_NATS_PUBLISHER_PASSWORD:?set CHEM_COMPUTE_NATS_PUBLISHER_PASSWORD}",
+        "NATS_REPLAY_READER_USER": "${CHEM_COMPUTE_NATS_REPLAY_READER_USER:?set CHEM_COMPUTE_NATS_REPLAY_READER_USER}",
+        "NATS_REPLAY_READER_PASSWORD": "${CHEM_COMPUTE_NATS_REPLAY_READER_PASSWORD:?set CHEM_COMPUTE_NATS_REPLAY_READER_PASSWORD}",
     }
     assert "Development-only" in config
     assert "max_memory_store: 256MB" in config
@@ -142,6 +158,8 @@ def test_development_nats_profile_is_versioned_bounded_and_loopback_only() -> No
     assert "password: $NATS_PROVISIONER_PASSWORD" in config
     assert "user: $NATS_PUBLISHER_USER" in config
     assert "password: $NATS_PUBLISHER_PASSWORD" in config
+    assert "user: $NATS_REPLAY_READER_USER" in config
+    assert "password: $NATS_REPLAY_READER_PASSWORD" in config
     assert '"$JS.API.STREAM.CREATE.PROM_T0009_execution_stream"' in config
     assert '"$JS.API.STREAM.INFO.PROM_T0009_execution_stream"' in config
     assert '"$JS.API.DIRECT.GET.PROM_T0009_execution_stream"' in config
@@ -152,6 +170,15 @@ def test_development_nats_profile_is_versioned_bounded_and_loopback_only() -> No
     assert '"chem_compute.>"' not in config
     assert '"$JS.API.CONSUMER.>"' not in config
     assert 'subscribe: ["_INBOX.>"]' in config
+    replay_reader_config = config.split("user: $NATS_REPLAY_READER_USER", 1)[1]
+    assert '"$JS.API.DIRECT.GET.PROM_T0009_execution_stream"' in replay_reader_config
+    assert '"$JS.API.STREAM.MSG.GET.' not in replay_reader_config
+    assert '"chem_compute.' not in replay_reader_config
+    assert '"$JS.API.STREAM.CREATE.' not in replay_reader_config
+    assert '"$JS.API.STREAM.UPDATE.' not in replay_reader_config
+    assert '"$JS.API.STREAM.DELETE.' not in replay_reader_config
+    assert '"$JS.API.STREAM.PURGE.' not in replay_reader_config
+    assert '"$JS.API.CONSUMER.' not in replay_reader_config
 
 
 def test_adapter_registers_and_publishes_through_authenticated_connection(
@@ -644,6 +671,14 @@ def test_runtime_role_principals_must_be_distinct_before_connect(
         "CHEM_COMPUTE_PROM_T0009_NATS_PUBLISHER_PASSWORD",
         "prom-t0009-publisher-password",
     )
+    monkeypatch.setenv(
+        "CHEM_COMPUTE_PROM_T0010_NATS_REPLAY_READER_USER",
+        "prom-t0010-replay-reader-user",
+    )
+    monkeypatch.setenv(
+        "CHEM_COMPUTE_PROM_T0010_NATS_REPLAY_READER_PASSWORD",
+        "prom-t0010-replay-reader-password",
+    )
     adapter = NatsJetStreamEventBus(
         profile,
         registry,
@@ -683,6 +718,14 @@ def test_runtime_role_credential_values_must_be_pairwise_distinct_before_connect
     monkeypatch.setenv(
         "CHEM_COMPUTE_PROM_T0009_NATS_PUBLISHER_PASSWORD",
         "prom-t0009-cross-role-value",
+    )
+    monkeypatch.setenv(
+        "CHEM_COMPUTE_PROM_T0010_NATS_REPLAY_READER_USER",
+        "prom-t0010-replay-reader-user",
+    )
+    monkeypatch.setenv(
+        "CHEM_COMPUTE_PROM_T0010_NATS_REPLAY_READER_PASSWORD",
+        "prom-t0010-replay-reader-password",
     )
     adapter = NatsJetStreamEventBus(
         profile,
@@ -767,6 +810,767 @@ def test_publish_timeout_without_readback_reports_unknown_outcome(
     assert "publish_outcome_unknown" in receipt.blockers
 
 
+def test_durable_replay_denies_missing_authorization_before_broker_connection() -> None:
+    profile = _profile()
+    registry = build_lifecycle_event_topic_registry()
+    connect_calls: list[object] = []
+
+    async def forbidden_connect(**kwargs: object) -> object:
+        connect_calls.append(kwargs)
+        raise AssertionError("denied replay reads must not connect")
+
+    request_type = getattr(ops, "DurableLifecycleReplayRequest", None)
+    assert request_type is not None, "durable replay request contract is missing"
+    adapter = NatsJetStreamEventBus(
+        profile,
+        registry,
+        connect_factory=forbidden_connect,
+    )
+    replay = getattr(adapter, "replay", None)
+    assert replay is not None, "durable replay entry point is missing"
+
+    receipt = asyncio.run(
+        replay(
+            request_type(
+                replay_id="replay.prom-t0010.denied",
+                profile=profile,
+                topic_registry=registry,
+                authorization_ticket=None,
+                operator="yangz / Codex",
+                purpose="PROM-T0010 denied durable replay test",
+                authoritative_state_refs=["state.authority.prom-t0010"],
+                max_message_reads=32,
+                max_payload_bytes=1024 * 1024,
+            )
+        )
+    )
+
+    assert receipt.status == "denied"
+    assert "missing_authorization_ticket" in receipt.blockers
+    assert receipt.consumer_started is False
+    assert receipt.direct_reads is False
+    assert receipt.side_effects_replayed is False
+    assert receipt.state_authority_mutated is False
+    assert connect_calls == []
+
+
+def test_durable_replay_reads_events_rebuilds_projection_and_records_broker_gaps(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    profile = _profile()
+    registry = build_lifecycle_event_topic_registry()
+    jetstream = _FakeJetStream()
+    adapter = _adapter(profile, registry, jetstream, monkeypatch)
+    replay = getattr(adapter, "replay", None)
+    assert replay is not None, "durable replay entry point is missing"
+
+    events = [
+        _envelope(
+            event_id="event.mission.created",
+            stream=LifecycleEventStream.MISSION,
+            topic=LifecycleEventTopic.MISSION_CREATED,
+            object_kind=LifecycleObjectKind.MISSION,
+            object_ref="mission.alpha",
+            lifecycle_state=LifecycleEventState.CREATED,
+        ),
+        _envelope(
+            event_id="event.task_graph.validated",
+            stream=LifecycleEventStream.PLANNING,
+            topic=LifecycleEventTopic.TASK_GRAPH_VALIDATED,
+            object_kind=LifecycleObjectKind.TASK_GRAPH,
+            object_ref="task_graph.alpha",
+            lifecycle_state=LifecycleEventState.PREPARED,
+        ),
+        _envelope(
+            event_id="event.attempt.success.submitted",
+            object_ref="attempt.success",
+        ),
+        _envelope(
+            event_id="event.gap.filler",
+            object_ref="attempt.gap",
+        ),
+        _envelope(
+            event_id="event.attempt.success.completed",
+            object_ref="attempt.success",
+            topic=LifecycleEventTopic.NODE_COLLECTED,
+            lifecycle_state=LifecycleEventState.COMPLETED,
+            sequence_number=2,
+        ),
+        _envelope(
+            event_id="event.attempt.failure.failed",
+            object_ref="attempt.failure",
+            topic=LifecycleEventTopic.NODE_RUNNING,
+            lifecycle_state=LifecycleEventState.FAILED,
+        ),
+        _envelope(
+            event_id="event.attempt.retry.failed",
+            object_ref="attempt.retry",
+            topic=LifecycleEventTopic.NODE_RUNNING,
+            lifecycle_state=LifecycleEventState.FAILED,
+        ),
+        _envelope(
+            event_id="event.attempt.retry.resubmitted",
+            object_ref="attempt.retry",
+            sequence_number=2,
+        ),
+        _envelope(
+            event_id="event.attempt.retry.completed",
+            object_ref="attempt.retry",
+            topic=LifecycleEventTopic.NODE_COLLECTED,
+            lifecycle_state=LifecycleEventState.COMPLETED,
+            sequence_number=3,
+        ),
+        _envelope(
+            event_id="event.attempt.cancel.cancelled",
+            object_ref="attempt.cancel",
+            topic=LifecycleEventTopic.NODE_RUNNING,
+            lifecycle_state=LifecycleEventState.CANCELLED,
+        ),
+        _envelope(
+            event_id="event.attempt.timeout.failed",
+            object_ref="attempt.timeout",
+            topic=LifecycleEventTopic.NODE_RUNNING,
+            lifecycle_state=LifecycleEventState.FAILED,
+            payload_summary={"failure_class": "timeout"},
+        ),
+        _envelope(
+            event_id="event.attempt.reentry.cancelled",
+            object_ref="attempt.reentry",
+            topic=LifecycleEventTopic.NODE_RUNNING,
+            lifecycle_state=LifecycleEventState.CANCELLED,
+        ),
+        _envelope(
+            event_id="event.attempt.reentry.running",
+            object_ref="attempt.reentry",
+            topic=LifecycleEventTopic.NODE_RUNNING,
+            lifecycle_state=LifecycleEventState.RUNNING,
+            sequence_number=2,
+        ),
+        _envelope(
+            event_id="event.artifact.registered",
+            stream=LifecycleEventStream.ARTIFACT,
+            topic=LifecycleEventTopic.ARTIFACT_REGISTERED,
+            object_kind=LifecycleObjectKind.ARTIFACT,
+            object_ref="artifact.alpha",
+            lifecycle_state=LifecycleEventState.RECORDED,
+        ),
+        _envelope(
+            event_id="event.evidence.bound",
+            stream=LifecycleEventStream.EVIDENCE,
+            topic=LifecycleEventTopic.EVIDENCE_BOUND,
+            object_kind=LifecycleObjectKind.EVIDENCE_RECORD,
+            object_ref="evidence.alpha",
+            lifecycle_state=LifecycleEventState.RECORDED,
+        ),
+    ]
+
+    async def exercise() -> object:
+        registration = await adapter.register(_registration_request(profile))
+        assert registration.status == LifecycleEventBusWriteStatus.REGISTERED
+        for event in events:
+            publication = await adapter.publish(_publish_request(profile, event))
+            assert publication.status == LifecycleEventBusWriteStatus.STORED
+
+        execution_stream = (
+            f"{profile.stream_name_prefix}_{LifecycleEventStream.EXECUTION.value}"
+        )
+        removed = [
+            message
+            for message in jetstream.messages[execution_stream]
+            if b'"event_id":"event.gap.filler"' in (message.data or b"")
+        ]
+        assert len(removed) == 1
+        jetstream.messages[execution_stream] = [
+            message
+            for message in jetstream.messages[execution_stream]
+            if message is not removed[0]
+        ]
+
+        return await replay(
+            _replay_request(
+                profile,
+                registry,
+                replay_id="replay.prom-t0010.lifecycle",
+                expected_states={
+                    "attempt.failure": LifecycleEventState.COMPLETED,
+                },
+            )
+        )
+
+    receipt = asyncio.run(exercise())
+
+    assert receipt.status == "completed_with_gaps"
+    assert receipt.event_count == len(events) - 1
+    assert len(receipt.event_set_sha256) == 64
+    assert receipt.invalid_messages == ()
+    execution_audit = next(
+        audit
+        for audit in receipt.streams
+        if audit.stream == LifecycleEventStream.EXECUTION
+    )
+    assert execution_audit.missing_broker_sequences == (2,)
+    assert receipt.reduction is not None
+    assert receipt.reduction.object_states["mission.alpha"] == LifecycleEventState.CREATED
+    assert (
+        receipt.reduction.object_states["task_graph.alpha"]
+        == LifecycleEventState.PREPARED
+    )
+    assert (
+        receipt.reduction.object_states["attempt.success"]
+        == LifecycleEventState.COMPLETED
+    )
+    assert (
+        receipt.reduction.object_states["attempt.failure"]
+        == LifecycleEventState.FAILED
+    )
+    assert (
+        receipt.reduction.object_states["attempt.retry"]
+        == LifecycleEventState.COMPLETED
+    )
+    assert (
+        receipt.reduction.object_states["attempt.cancel"]
+        == LifecycleEventState.CANCELLED
+    )
+    assert (
+        receipt.reduction.object_states["attempt.timeout"]
+        == LifecycleEventState.FAILED
+    )
+    assert (
+        receipt.reduction.object_states["attempt.reentry"]
+        == LifecycleEventState.RUNNING
+    )
+    assert (
+        receipt.reduction.object_states["artifact.alpha"]
+        == LifecycleEventState.RECORDED
+    )
+    assert (
+        receipt.reduction.object_states["evidence.alpha"]
+        == LifecycleEventState.RECORDED
+    )
+    assert receipt.reduction.object_markers["attempt.success"] == ["successful"]
+    assert receipt.reduction.object_markers["attempt.failure"] == ["failed"]
+    assert receipt.reduction.object_markers["attempt.retry"] == [
+        "failed",
+        "retried",
+        "successful",
+    ]
+    assert receipt.reduction.object_markers["attempt.cancel"] == ["cancelled"]
+    assert receipt.reduction.object_markers["attempt.timeout"] == ["failed", "timeout"]
+    assert receipt.reduction.object_markers["attempt.reentry"] == [
+        "cancelled",
+        "reentered",
+    ]
+    assert receipt.reduction.divergence_warnings == [
+        "caller-supplied state comparison for attempt.failure: "
+        "expected completed, got failed"
+    ]
+    assert (
+        receipt.reduction.state_comparison_basis
+        == "caller_supplied_non_authoritative"
+    )
+    assert receipt.reduction.authoritative_divergence_checked is False
+    assert receipt.consumer_started is False
+    assert receipt.direct_reads is True
+    assert receipt.side_effects_replayed is False
+    assert receipt.state_authority_mutated is False
+    assert "consumer" not in jetstream.connect_options_by_role
+    assert True in jetstream.get_msg_direct_flags
+
+
+def test_durable_replay_rejects_noncanonical_payload_and_header_misbinding(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    profile = _profile()
+    registry = build_lifecycle_event_topic_registry()
+    jetstream = _FakeJetStream()
+    adapter = _adapter(profile, registry, jetstream, monkeypatch)
+    replay = getattr(adapter, "replay", None)
+    assert replay is not None, "durable replay entry point is missing"
+
+    async def exercise() -> object:
+        registration = await adapter.register(_registration_request(profile))
+        assert registration.status == LifecycleEventBusWriteStatus.REGISTERED
+        for event in (
+            _envelope(event_id="event.tamper.payload", object_ref="attempt.payload"),
+            _envelope(event_id="event.tamper.header", object_ref="attempt.header"),
+        ):
+            publication = await adapter.publish(_publish_request(profile, event))
+            assert publication.status == LifecycleEventBusWriteStatus.STORED
+
+        execution_stream = (
+            f"{profile.stream_name_prefix}_{LifecycleEventStream.EXECUTION.value}"
+        )
+        payload_message, header_message = jetstream.messages[execution_stream]
+        assert payload_message.data is not None
+        payload_message.data = json.dumps(
+            json.loads(payload_message.data),
+            indent=2,
+        ).encode("utf-8")
+        assert header_message.headers is not None
+        header_message.headers["Chem-Compute-Topic"] = (
+            LifecycleEventTopic.NODE_COLLECTED.value
+        )
+
+        return await replay(
+            _replay_request(
+                profile,
+                registry,
+                replay_id="replay.prom-t0010.tampered",
+            )
+        )
+
+    receipt = asyncio.run(exercise())
+
+    assert receipt.status == "invalid"
+    assert receipt.reduction is None
+    assert len(receipt.invalid_messages) == 2
+    invalid_reasons = {
+        reason
+        for invalid in receipt.invalid_messages
+        for reason in invalid.reasons
+    }
+    assert "canonical_payload_mismatch" in invalid_reasons
+    assert "header_mismatch:Chem-Compute-Topic" in invalid_reasons
+    assert receipt.consumer_started is False
+    assert receipt.direct_reads is True
+    assert receipt.side_effects_replayed is False
+    assert receipt.state_authority_mutated is False
+
+
+def test_durable_replay_rejects_wrong_prior_subject_sequence_header(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    profile = _profile()
+    registry = build_lifecycle_event_topic_registry()
+    jetstream = _FakeJetStream()
+    adapter = _adapter(profile, registry, jetstream, monkeypatch)
+    replay = getattr(adapter, "replay", None)
+    assert replay is not None, "durable replay entry point is missing"
+
+    async def exercise() -> object:
+        registration = await adapter.register(_registration_request(profile))
+        assert registration.status == LifecycleEventBusWriteStatus.REGISTERED
+        for event in (
+            _envelope(
+                event_id="event.sequence.first",
+                object_ref="attempt.sequence",
+                sequence_number=1,
+            ),
+            _envelope(
+                event_id="event.sequence.second",
+                object_ref="attempt.sequence",
+                sequence_number=2,
+            ),
+        ):
+            publication = await adapter.publish(_publish_request(profile, event))
+            assert publication.status == LifecycleEventBusWriteStatus.STORED
+
+        execution_stream = (
+            f"{profile.stream_name_prefix}_{LifecycleEventStream.EXECUTION.value}"
+        )
+        assert jetstream.messages[execution_stream][1].headers is not None
+        jetstream.messages[execution_stream][1].headers[
+            Header.EXPECTED_LAST_SUBJECT_SEQUENCE.value
+        ] = "0"
+        return await replay(
+            _replay_request(
+                profile,
+                registry,
+                replay_id="replay.prom-t0010.wrong-prior-sequence",
+            )
+        )
+
+    receipt = asyncio.run(exercise())
+
+    assert receipt.status == "invalid"
+    assert len(receipt.invalid_messages) == 1
+    assert (
+        f"header_mismatch:{Header.EXPECTED_LAST_SUBJECT_SEQUENCE.value}"
+        in receipt.invalid_messages[0].reasons
+    )
+    assert receipt.reduction is None
+
+
+def test_durable_replay_rejects_malformed_authorization_receipt_header(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    profile = _profile()
+    registry = build_lifecycle_event_topic_registry()
+    jetstream = _FakeJetStream()
+    adapter = _adapter(profile, registry, jetstream, monkeypatch)
+    replay = getattr(adapter, "replay", None)
+    assert replay is not None, "durable replay entry point is missing"
+
+    async def exercise() -> object:
+        registration = await adapter.register(_registration_request(profile))
+        assert registration.status == LifecycleEventBusWriteStatus.REGISTERED
+        publication = await adapter.publish(
+            _publish_request(
+                profile,
+                _envelope(
+                    event_id="event.malformed.authorization",
+                    object_ref="attempt.malformed.authorization",
+                ),
+            )
+        )
+        assert publication.status == LifecycleEventBusWriteStatus.STORED
+        execution_stream = (
+            f"{profile.stream_name_prefix}_{LifecycleEventStream.EXECUTION.value}"
+        )
+        assert jetstream.messages[execution_stream][0].headers is not None
+        jetstream.messages[execution_stream][0].headers[
+            "Chem-Compute-Authorization-Receipt"
+        ] = "authorization.receipt.v1.not-a-digest"
+        return await replay(
+            _replay_request(
+                profile,
+                registry,
+                replay_id="replay.prom-t0010.malformed-authorization",
+            )
+        )
+
+    receipt = asyncio.run(exercise())
+
+    assert receipt.status == "invalid"
+    assert receipt.reduction is None
+    assert receipt.invalid_messages[0].reasons == (
+        "header_mismatch:Chem-Compute-Authorization-Receipt",
+    )
+
+
+def test_durable_replay_uses_dedicated_reader_credentials(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    profile = _profile()
+    registry = build_lifecycle_event_topic_registry()
+    jetstream = _FakeJetStream()
+    adapter = _adapter(profile, registry, jetstream, monkeypatch)
+
+    async def exercise() -> object:
+        registration = await adapter.register(_registration_request(profile))
+        assert registration.status == LifecycleEventBusWriteStatus.REGISTERED
+        publication = await adapter.publish(
+            _publish_request(
+                profile,
+                _envelope(
+                    event_id="event.reader.role",
+                    object_ref="attempt.reader.role",
+                ),
+            )
+        )
+        assert publication.status == LifecycleEventBusWriteStatus.STORED
+        return await adapter.replay(
+            _replay_request(
+                profile,
+                registry,
+                replay_id="replay.prom-t0010.reader-role",
+            )
+        )
+
+    receipt = asyncio.run(exercise())
+
+    assert receipt.status == "completed"
+    reader_options = jetstream.connect_options_by_role["replay_reader"]
+    assert reader_options["user"] == "prom-t0010-replay-reader"
+    assert reader_options["password"] == "prom-t0010-replay-reader-password"
+
+
+def test_durable_replay_rejects_unresolved_authorization_receipt(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    profile = _profile()
+    registry = build_lifecycle_event_topic_registry()
+    jetstream = _FakeJetStream()
+    adapter = _adapter(profile, registry, jetstream, monkeypatch)
+
+    async def exercise() -> object:
+        registration = await adapter.register(_registration_request(profile))
+        assert registration.status == LifecycleEventBusWriteStatus.REGISTERED
+        publication = await adapter.publish(
+            _publish_request(
+                profile,
+                _envelope(
+                    event_id="event.forged.authorization",
+                    object_ref="attempt.forged.authorization",
+                ),
+            )
+        )
+        assert publication.status == LifecycleEventBusWriteStatus.STORED
+        execution_stream = (
+            f"{profile.stream_name_prefix}_{LifecycleEventStream.EXECUTION.value}"
+        )
+        message = jetstream.messages[execution_stream][0]
+        assert message.headers is not None
+        message.headers["Chem-Compute-Authorization-Receipt"] = (
+            "authorization.receipt.v1." + "f" * 64
+        )
+        return await adapter.replay(
+            _replay_request(
+                profile,
+                registry,
+                replay_id="replay.prom-t0010.forged-authorization",
+            )
+        )
+
+    receipt = asyncio.run(exercise())
+
+    assert receipt.status == "invalid"
+    assert "authorization_receipt_unresolved" in receipt.invalid_messages[0].reasons
+
+
+def test_durable_replay_accepts_receipts_from_injected_resolver_after_restart(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    profile = _profile()
+    registry = build_lifecycle_event_topic_registry()
+    jetstream = _FakeJetStream()
+    publisher = _adapter(profile, registry, jetstream, monkeypatch)
+
+    async def exercise() -> object:
+        registration = await publisher.register(_registration_request(profile))
+        assert registration.status == LifecycleEventBusWriteStatus.REGISTERED
+        publication = await publisher.publish(
+            _publish_request(
+                profile,
+                _envelope(
+                    event_id="event.persisted.authorization",
+                    object_ref="attempt.persisted.authorization",
+                ),
+            )
+        )
+        assert publication.status == LifecycleEventBusWriteStatus.STORED
+        assert publication.authorization_receipt_ref is not None
+        resolver = AuthorizationReceiptJournal()
+        resolver.record(
+            publisher.get_authorization_receipt(
+                publication.authorization_receipt_ref
+            )
+        )
+        await publisher.close()
+        replay_adapter = _adapter(
+            profile,
+            registry,
+            jetstream,
+            monkeypatch,
+            authorization_receipt_resolver=resolver,
+        )
+        return await replay_adapter.replay(
+            _replay_request(
+                profile,
+                registry,
+                replay_id="replay.prom-t0010.persisted-authorization",
+            )
+        )
+
+    receipt = asyncio.run(exercise())
+
+    assert receipt.status == "completed"
+    assert receipt.event_count == 1
+
+
+def test_durable_replay_rejects_authorization_receipt_content_misbinding(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    profile = _profile()
+    registry = build_lifecycle_event_topic_registry()
+    jetstream = _FakeJetStream()
+    adapter = _adapter(profile, registry, jetstream, monkeypatch)
+
+    async def exercise() -> object:
+        registration = await adapter.register(_registration_request(profile))
+        assert registration.status == LifecycleEventBusWriteStatus.REGISTERED
+        event = _envelope(
+            event_id="event.authorization.content",
+            object_ref="attempt.authorization.content",
+        )
+        publication = await adapter.publish(_publish_request(profile, event))
+        assert publication.status == LifecycleEventBusWriteStatus.STORED
+        execution_stream = (
+            f"{profile.stream_name_prefix}_{LifecycleEventStream.EXECUTION.value}"
+        )
+        message = jetstream.messages[execution_stream][0]
+        message.data = canonical_lifecycle_event_bytes(
+            event.model_copy(
+                update={"payload_summary": {"tampered_after_approval": True}}
+            )
+        )
+        return await adapter.replay(
+            _replay_request(
+                profile,
+                registry,
+                replay_id="replay.prom-t0010.authorization-content-misbinding",
+            )
+        )
+
+    receipt = asyncio.run(exercise())
+
+    assert receipt.status == "invalid"
+    assert "authorization_receipt_binding_mismatch" in (
+        receipt.invalid_messages[0].reasons
+    )
+
+
+def test_durable_replay_revalidates_event_publication_semantics(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    profile = _profile()
+    registry = build_lifecycle_event_topic_registry()
+    jetstream = _FakeJetStream()
+    adapter = _adapter(profile, registry, jetstream, monkeypatch)
+    events = [
+        _envelope(
+            event_id="event.semantic.object-kind",
+            object_ref="attempt.semantic.object-kind",
+        ),
+        _envelope(
+            event_id="event.semantic.state",
+            object_ref="attempt.semantic.state",
+        ),
+        _envelope(
+            event_id="event.semantic.ordering",
+            object_ref="attempt.semantic.ordering",
+        ),
+        _envelope(
+            event_id="event.semantic.idempotency",
+            object_ref="attempt.semantic.idempotency",
+        ),
+    ]
+
+    async def exercise() -> object:
+        registration = await adapter.register(_registration_request(profile))
+        assert registration.status == LifecycleEventBusWriteStatus.REGISTERED
+        for event in events:
+            publication = await adapter.publish(_publish_request(profile, event))
+            assert publication.status == LifecycleEventBusWriteStatus.STORED
+
+        execution_stream = (
+            f"{profile.stream_name_prefix}_{LifecycleEventStream.EXECUTION.value}"
+        )
+        tampered_events = (
+            events[0].model_copy(update={"object_kind": LifecycleObjectKind.MISSION}),
+            events[1].model_copy(update={"lifecycle_state": LifecycleEventState.COMPLETED}),
+            events[2].model_copy(update={"ordering_key": "attempt.semantic.other"}),
+            events[3].model_copy(update={"idempotency_key": "event.semantic.other"}),
+        )
+        for message, tampered in zip(
+            jetstream.messages[execution_stream],
+            tampered_events,
+            strict=True,
+        ):
+            message.data = canonical_lifecycle_event_bytes(tampered)
+            message.subject = lifecycle_event_wire_subject(profile, tampered)
+            assert message.headers is not None
+            message.headers[Header.MSG_ID.value] = tampered.idempotency_key
+            message.headers["Chem-Compute-Ordering-Key-SHA256"] = (
+                message.subject.rsplit(".", 1)[-1]
+            )
+
+        return await adapter.replay(
+            _replay_request(
+                profile,
+                registry,
+                replay_id="replay.prom-t0010.semantic-validation",
+            )
+        )
+
+    receipt = asyncio.run(exercise())
+
+    assert receipt.status == "invalid"
+    reasons = {
+        reason
+        for invalid_message in receipt.invalid_messages
+        for reason in invalid_message.reasons
+    }
+    assert {
+        "topic_object_kind_mismatch",
+        "topic_state_mismatch",
+        "ordering_key_object_ref_mismatch",
+        "event_idempotency_key_mismatch",
+    }.issubset(reasons)
+
+
+def test_durable_replay_rejects_exact_stream_configuration_drift(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    profile = _profile()
+    registry = build_lifecycle_event_topic_registry()
+    jetstream = _FakeJetStream()
+    adapter = _adapter(profile, registry, jetstream, monkeypatch)
+    registration = asyncio.run(adapter.register(_registration_request(profile)))
+    assert registration.status == LifecycleEventBusWriteStatus.REGISTERED
+    stream_name = registration.streams[0].broker_stream_name
+    original = jetstream.configs[stream_name]
+    drift_cases = (
+        ("subjects", [*(original.subjects or []), "foreign.>"]),
+        ("retention", RetentionPolicy.WORK_QUEUE),
+        ("storage", StorageType.MEMORY),
+        ("num_replicas", 2),
+        ("deny_delete", False),
+        ("deny_purge", False),
+        ("mirror", StreamSource(name="FOREIGN_MIRROR")),
+        ("sources", [StreamSource(name="FOREIGN_SOURCE")]),
+    )
+
+    for field, value in drift_cases:
+        jetstream.configs[stream_name] = replace(original, **{field: value})
+        receipt = asyncio.run(
+            adapter.replay(
+                _replay_request(
+                    profile,
+                    registry,
+                    replay_id=f"replay.prom-t0010.stream-drift.{field}",
+                )
+            )
+        )
+        assert receipt.status == "invalid", field
+        assert any(field in blocker for blocker in receipt.blockers), field
+        jetstream.configs[stream_name] = original
+
+
+def test_durable_replay_refuses_payload_budget_before_message_read(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    profile = _profile()
+    registry = build_lifecycle_event_topic_registry()
+    jetstream = _FakeJetStream()
+    adapter = _adapter(profile, registry, jetstream, monkeypatch)
+
+    async def exercise() -> object:
+        registration = await adapter.register(_registration_request(profile))
+        assert registration.status == LifecycleEventBusWriteStatus.REGISTERED
+        publication = await adapter.publish(
+            _publish_request(
+                profile,
+                _envelope(
+                    event_id="event.payload.budget",
+                    object_ref="attempt.payload.budget",
+                ),
+            )
+        )
+        assert publication.status == LifecycleEventBusWriteStatus.STORED
+        execution_stream = (
+            f"{profile.stream_name_prefix}_{LifecycleEventStream.EXECUTION.value}"
+        )
+        payload = jetstream.messages[execution_stream][0].data
+        assert payload is not None
+        jetstream.get_msg_direct_flags.clear()
+        return await adapter.replay(
+            _replay_request(
+                profile,
+                registry,
+                replay_id="replay.prom-t0010.payload-budget",
+                max_payload_bytes=len(payload) - 1,
+            )
+        )
+
+    receipt = asyncio.run(exercise())
+
+    assert receipt.status == "failed"
+    assert receipt.failure_class == "durable_replay_payload_budget_exceeded"
+    assert receipt.direct_reads is False
+    assert jetstream.get_msg_direct_flags == []
+
+
 def _profile():
     return build_local_lifecycle_event_broker_profile(
         profile_id="event-bus.local.prom-t0009",
@@ -802,6 +1606,16 @@ def _profile():
                 env_var="CHEM_COMPUTE_PROM_T0009_NATS_PUBLISHER_PASSWORD",
                 scope=SecretScope.LOCAL_DEV,
             ),
+            "replay_reader_user": SecretRef(
+                secret_id="secret.prom-t0010.nats-replay-reader-user",
+                env_var="CHEM_COMPUTE_PROM_T0010_NATS_REPLAY_READER_USER",
+                scope=SecretScope.LOCAL_DEV,
+            ),
+            "replay_reader_password": SecretRef(
+                secret_id="secret.prom-t0010.nats-replay-reader-password",
+                env_var="CHEM_COMPUTE_PROM_T0010_NATS_REPLAY_READER_PASSWORD",
+                scope=SecretScope.LOCAL_DEV,
+            ),
         },
     )
 
@@ -826,6 +1640,23 @@ def _ticket(profile) -> AuthorizationTicketModel:
     )
 
 
+def _replay_ticket(profile: Any) -> AuthorizationTicketModel:
+    ticket = _ticket(profile)
+    return ticket.model_copy(
+        update={
+            "authorization_ticket_id": "ticket.prom-t0010.local-replay",
+            "approval_decision_ref": "approval.prom-t0010.local-replay",
+            "allowed_actions": ["event_bus.replay_read"],
+            "resource_limits": {
+                **ticket.resource_limits,
+                "stream_reads": len(LifecycleEventStream),
+                "message_reads": 128,
+                "payload_bytes": 2 * 1024 * 1024,
+            },
+        }
+    )
+
+
 def _registration_request(
     profile: Any,
 ) -> LifecycleEventBusRegistrationRequest:
@@ -835,6 +1666,31 @@ def _registration_request(
         authorization_ticket=_ticket(profile),
         operator="yangz / Codex",
         purpose="PROM-T0009 authenticated registration test",
+    )
+
+
+def _replay_request(
+    profile: Any,
+    registry: Any,
+    *,
+    replay_id: str,
+    expected_states: dict[str, LifecycleEventState] | None = None,
+    max_payload_bytes: int = 2 * 1024 * 1024,
+) -> object:
+    request_type = getattr(ops, "DurableLifecycleReplayRequest", None)
+    assert request_type is not None, "durable replay request contract is missing"
+    return request_type(
+        replay_id=replay_id,
+        profile=profile,
+        topic_registry=registry,
+        authorization_ticket=_replay_ticket(profile),
+        operator="yangz / Codex",
+        purpose="PROM-T0010 authenticated durable replay test",
+        authoritative_state_refs=["state.authority.prom-t0010"],
+        artifact_receipt_refs=["artifact.prom-t0010.audit"],
+        expected_states=expected_states or {},
+        max_message_reads=128,
+        max_payload_bytes=max_payload_bytes,
     )
 
 
@@ -857,23 +1713,28 @@ def _publish_request(
 def _envelope(
     *,
     event_id: str = "event.node.submitted.1",
+    stream: LifecycleEventStream = LifecycleEventStream.EXECUTION,
     topic: LifecycleEventTopic = LifecycleEventTopic.NODE_SUBMITTED,
+    object_kind: LifecycleObjectKind = LifecycleObjectKind.NODE_EXECUTION,
+    object_ref: str = "node.alpha",
     lifecycle_state: LifecycleEventState = LifecycleEventState.SUBMITTED,
     sequence_number: int = 1,
     idempotency_key: str | None = None,
+    payload_summary: dict[str, object] | None = None,
 ) -> LifecycleEventEnvelopeModel:
     return LifecycleEventEnvelopeModel(
         event_id=event_id,
-        stream=LifecycleEventStream.EXECUTION,
+        stream=stream,
         topic=topic,
-        object_kind=LifecycleObjectKind.NODE_EXECUTION,
-        object_ref="node.alpha",
+        object_kind=object_kind,
+        object_ref=object_ref,
         lifecycle_state=lifecycle_state,
-        ordering_key="node.alpha",
+        ordering_key=object_ref,
         sequence_number=sequence_number,
         idempotency_key=idempotency_key or event_id,
         authoritative_refs=["task_graph.alpha", "authorization.ticket.alpha"],
         replay_metadata={"replay_policy": "projection_rebuild_only"},
+        payload_summary=payload_summary or {},
     )
 
 
@@ -883,6 +1744,7 @@ def _adapter(
     jetstream: _FakeJetStream,
     monkeypatch: pytest.MonkeyPatch,
     sequence_anchors: tuple[LifecycleEventSequenceAnchor, ...] = (),
+    authorization_receipt_resolver: Any | None = None,
 ) -> NatsJetStreamEventBus:
     monkeypatch.setenv(
         "CHEM_COMPUTE_PROM_T0009_NATS_PROVISIONER_USER",
@@ -900,6 +1762,14 @@ def _adapter(
         "CHEM_COMPUTE_PROM_T0009_NATS_PUBLISHER_PASSWORD",
         "prom-t0009-publisher-password",
     )
+    monkeypatch.setenv(
+        "CHEM_COMPUTE_PROM_T0010_NATS_REPLAY_READER_USER",
+        "prom-t0010-replay-reader",
+    )
+    monkeypatch.setenv(
+        "CHEM_COMPUTE_PROM_T0010_NATS_REPLAY_READER_PASSWORD",
+        "prom-t0010-replay-reader-password",
+    )
 
     async def connect_factory(**kwargs: object) -> _FakeConnection:
         role = str(kwargs["name"]).rsplit(":", 1)[-1]
@@ -911,6 +1781,7 @@ def _adapter(
         registry,
         connect_factory=connect_factory,
         sequence_anchor_resolver=_FakeSequenceAnchorResolver(sequence_anchors),
+        authorization_receipt_resolver=authorization_receipt_resolver,
     )
 
 
@@ -959,6 +1830,7 @@ class _FakeJetStream:
         self.on_get_last = on_get_last
         self.add_calls = 0
         self.connect_options_by_role: dict[str, dict[str, object]] = {}
+        self.get_msg_direct_flags: list[bool] = []
         self._get_last_barrier_remaining = 0
         self._get_last_barrier: asyncio.Event | None = None
 
@@ -1070,7 +1942,14 @@ class _FakeJetStream:
             return PubAck(stream=stream, seq=sequence, duplicate=True)
         return PubAck(stream=stream, seq=sequence, duplicate=False)
 
-    async def get_msg(self, stream_name: str, *, seq: int) -> RawStreamMsg:
+    async def get_msg(
+        self,
+        stream_name: str,
+        *,
+        seq: int,
+        direct: bool = False,
+    ) -> RawStreamMsg:
+        self.get_msg_direct_flags.append(direct)
         if self.fail_readback:
             raise TimeoutError("injected readback timeout")
         for message in self.messages.get(stream_name, []):
