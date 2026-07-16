@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Final
 
@@ -14,6 +14,9 @@ from chem_compute_knowledge import (
 )
 from chem_compute_lit import SourceQualityGate, SourceRoutePackage
 
+RESEARCH_INPUT_PROVENANCE_CONTRACT_VERSION: Final = (
+    "chem_compute_campaign.research_input_provenance.v1"
+)
 _FORBIDDEN_RESEARCH_QUESTION_OUTPUTS: Final = [
     "TaskGraphModel",
     "final_domain_input",
@@ -51,6 +54,10 @@ _RESEARCH_DECISION_DESIGN_FIELDS: Final[dict[str, tuple[str, ...]]] = {
         "budget_constraints",
         "required_outputs",
         "ambiguity_flags",
+        "source_refs",
+        "operator_ref",
+        "method_refs",
+        "evidence_refs",
     ),
     "ResearchContextPackage": (
         "context_id",
@@ -62,6 +69,9 @@ _RESEARCH_DECISION_DESIGN_FIELDS: Final[dict[str, tuple[str, ...]]] = {
         "parameter_evidence",
         "conflicting_evidence",
         "evidence_ceiling",
+        "operator_ref",
+        "method_refs",
+        "evidence_refs",
     ),
     "CandidateWorkflow": (
         "workflow_id",
@@ -77,6 +87,12 @@ _RESEARCH_DECISION_DESIGN_FIELDS: Final[dict[str, tuple[str, ...]]] = {
         "expected_evidence_level",
         "score_breakdown",
         "rejection_or_selection_rationale",
+        "research_question_ref",
+        "research_context_ref",
+        "source_refs",
+        "operator_ref",
+        "method_refs",
+        "evidence_refs",
     ),
     "WorkflowScoreMatrix": (
         "score_matrix_id",
@@ -145,8 +161,6 @@ _RESEARCH_DECISION_FIELD_BRIDGES: Final[dict[str, str]] = {
     "ModelingDecision.assumptions": "ModelingDecision.modeling_assumptions",
 }
 _RESEARCH_DECISION_PROVENANCE_LINK_GAPS: Final = (
-    "CandidateWorkflow.source_route_refs",
-    "WorkflowScoreMatrix.score_records_to_source_records",
     "SelectedWorkflowDecision.rationale_refs",
 )
 _RESEARCH_DECISION_TASKGRAPH_INPUT_GAPS: Final = (
@@ -185,6 +199,9 @@ class ResearchContextPackageModel(BaseModel):
     context_id: str
     research_question_ref: str
     source_records: list[str]
+    operator_ref: str
+    method_refs: list[str]
+    evidence_refs: list[str]
     old_project_refs: list[str] = Field(default_factory=list)
     tool_capability_refs: list[str] = Field(default_factory=list)
     background_evidence: list[dict[str, object]] = Field(default_factory=list)
@@ -205,7 +222,10 @@ class ResearchContextPackageModel(BaseModel):
     def _validate_context(self) -> ResearchContextPackageModel:
         _require_non_empty(self.context_id, "context_id")
         _require_non_empty(self.research_question_ref, "research_question_ref")
-        _require_non_empty_list(self.source_records, "source_records")
+        _require_unique_refs(self.source_records, "source_records")
+        _require_non_empty(self.operator_ref, "operator_ref")
+        _require_unique_refs(self.method_refs, "method_refs")
+        _require_unique_refs(self.evidence_refs, "evidence_refs")
         return self
 
 
@@ -215,6 +235,12 @@ class CandidateWorkflowModel(BaseModel):
     workflow_id: str
     workflow_type: str
     target_property: str
+    research_question_ref: str
+    research_context_ref: str
+    source_refs: list[str]
+    operator_ref: str
+    method_refs: list[str]
+    evidence_refs: list[str]
     modeling_assumptions: list[str]
     method_profile_candidates: list[str]
     parameter_decision_candidates: list[str]
@@ -235,6 +261,12 @@ class CandidateWorkflowModel(BaseModel):
         _require_non_empty(self.workflow_id, "workflow_id")
         _require_non_empty(self.workflow_type, "workflow_type")
         _require_non_empty(self.target_property, "target_property")
+        _require_non_empty(self.research_question_ref, "research_question_ref")
+        _require_non_empty(self.research_context_ref, "research_context_ref")
+        _require_unique_refs(self.source_refs, "source_refs")
+        _require_non_empty(self.operator_ref, "operator_ref")
+        _require_unique_refs(self.method_refs, "method_refs")
+        _require_unique_refs(self.evidence_refs, "evidence_refs")
         _require_non_empty_list(self.modeling_assumptions, "modeling_assumptions")
         _require_non_empty_list(self.method_profile_candidates, "method_profile_candidates")
         _require_non_empty_list(self.parameter_decision_candidates, "parameter_decision_candidates")
@@ -635,6 +667,10 @@ class ResearchQuestionModel(BaseModel):
     research_question_id: str
     mission_ref: str
     user_goal_text: str
+    source_refs: list[str]
+    operator_ref: str
+    method_refs: list[str]
+    evidence_refs: list[str]
     normalized_question: str
     target_system: dict[str, object]
     target_properties: list[str]
@@ -653,6 +689,10 @@ class ResearchQuestionModel(BaseModel):
         _require_non_empty(self.research_question_id, "research_question_id")
         _require_non_empty(self.mission_ref, "mission_ref")
         _require_non_empty(self.user_goal_text, "user_goal_text")
+        _require_unique_refs(self.source_refs, "source_refs")
+        _require_non_empty(self.operator_ref, "operator_ref")
+        _require_unique_refs(self.method_refs, "method_refs")
+        _require_unique_refs(self.evidence_refs, "evidence_refs")
         _require_non_empty(self.normalized_question, "normalized_question")
         if not self.target_system:
             raise ValueError("target_system must be a non-empty mapping")
@@ -776,6 +816,7 @@ def build_research_context_package(request: Mapping[str, Any]) -> ResearchContex
     question = request.get("research_question")
     if not isinstance(question, ResearchQuestionModel):
         raise ValueError("research_question must be a ResearchQuestionModel")
+    question = ResearchQuestionModel.model_validate(question.model_dump(mode="python"))
     source_needs = request.get("source_needs")
     if not isinstance(source_needs, SourceNeedSet):
         raise ValueError("source_needs must be a SourceNeedSet")
@@ -789,6 +830,18 @@ def build_research_context_package(request: Mapping[str, Any]) -> ResearchContex
             *source_quality_gate.accepted_source_refs,
             *source_quality_gate.background_only_source_refs,
         ]
+    allowed_source_refs = {
+        *question.source_refs,
+        *source_quality_gate.accepted_source_refs,
+        *source_quality_gate.background_only_source_refs,
+    }
+    unbacked_source_refs = sorted(set(source_records) - allowed_source_refs)
+    if unbacked_source_refs:
+        raise ValueError(
+            "source_records must be backed by research question or source quality gate: "
+            + ", ".join(unbacked_source_refs)
+        )
+    source_records = _unique_strs([*question.source_refs, *source_records])
     method_evidence = _evidence_records(source_quality_gate.method_evidence_source_refs)
     parameter_evidence = _evidence_records(source_quality_gate.parameter_evidence_source_refs)
     background_evidence = _evidence_records(source_quality_gate.background_only_source_refs)
@@ -802,6 +855,9 @@ def build_research_context_package(request: Mapping[str, Any]) -> ResearchContex
         context_id=f"context.{question.research_question_id}",
         research_question_ref=question.research_question_id,
         source_records=source_records,
+        operator_ref=question.operator_ref,
+        method_refs=list(question.method_refs),
+        evidence_refs=_unique_strs([*question.evidence_refs, source_quality_gate.gate_id]),
         old_project_refs=_optional_str_list(request, "old_project_refs"),
         tool_capability_refs=_optional_str_list(request, "tool_capability_refs"),
         background_evidence=background_evidence,
@@ -823,11 +879,12 @@ def generate_candidate_workflows(
     question = request.get("research_question")
     if not isinstance(question, ResearchQuestionModel):
         raise ValueError("research_question must be a ResearchQuestionModel")
+    question = ResearchQuestionModel.model_validate(question.model_dump(mode="python"))
     context = request.get("research_context_package")
     if not isinstance(context, ResearchContextPackageModel):
         raise ValueError("research_context_package must be a ResearchContextPackageModel")
-    if context.research_question_ref != question.research_question_id:
-        raise ValueError("research_context_package must match research_question")
+    context = ResearchContextPackageModel.model_validate(context.model_dump(mode="python"))
+    _validate_question_context_provenance(question=question, context=context)
 
     manual_reproduction_mode = bool(request.get("manual_reproduction_mode", False))
     requested_route_types = _optional_str_list(request, "candidate_route_types")
@@ -883,9 +940,25 @@ def generate_candidate_workflows(
 
 
 def score_candidate_workflows(request: Mapping[str, Any]) -> WorkflowScoreMatrixModel:
+    question = request.get("research_question")
+    if not isinstance(question, ResearchQuestionModel):
+        raise ValueError("research_question must be a ResearchQuestionModel")
+    question = ResearchQuestionModel.model_validate(question.model_dump(mode="python"))
+    context = request.get("research_context_package")
+    if not isinstance(context, ResearchContextPackageModel):
+        raise ValueError("research_context_package must be a ResearchContextPackageModel")
+    context = ResearchContextPackageModel.model_validate(context.model_dump(mode="python"))
     workflow_set = request.get("candidate_workflow_set")
     if not isinstance(workflow_set, CandidateWorkflowSetModel):
         raise ValueError("candidate_workflow_set must be a CandidateWorkflowSetModel")
+    workflow_set = CandidateWorkflowSetModel.model_validate(
+        workflow_set.model_dump(mode="python")
+    )
+    _validate_candidate_scoring_provenance(
+        question=question,
+        context=context,
+        workflow_set=workflow_set,
+    )
     if workflow_set.blocked:
         raise ValueError("blocked candidate workflow sets cannot be scored")
     user_constraints = _optional_mapping(request, "user_constraints")
@@ -920,9 +993,8 @@ def select_candidate_workflow(request: Mapping[str, Any]) -> SelectedWorkflowDec
             workflow_type=record.workflow_type,
             total_score=record.total_score,
             rationale=(
-                "lower score or higher review burden than selected workflow"
-                if record.workflow_ref != selected.workflow_ref
-                else "selected"
+                f"{record.rationale}; rejected because {selected.workflow_ref} ranked "
+                f"ahead with score {selected.total_score} versus {record.total_score}"
             ),
             evidence_refs=record.evidence_refs,
             human_review_required=record.human_review_required,
@@ -1209,6 +1281,10 @@ def compile_task_graph_from_research_decision(
 def build_research_question_from_mission(mission: Mapping[str, Any]) -> ResearchQuestionModel:
     mission_ref = _mapping_str(mission, "mission_id")
     user_goal_text = _mapping_str(mission, "user_goal_text")
+    source_refs = _required_request_str_list(mission, "source_refs")
+    operator_ref = _required_request_str(mission, "operator_ref")
+    method_refs = _required_request_str_list(mission, "method_refs")
+    evidence_refs = _required_request_str_list(mission, "evidence_refs")
     classification = _classify_goal(user_goal_text)
     ambiguity_flags = _ambiguity_flags(classification)
     blocks_taskgraph = bool(ambiguity_flags)
@@ -1216,6 +1292,10 @@ def build_research_question_from_mission(mission: Mapping[str, Any]) -> Research
         research_question_id=f"rq.{mission_ref}",
         mission_ref=mission_ref,
         user_goal_text=user_goal_text,
+        source_refs=source_refs,
+        operator_ref=operator_ref,
+        method_refs=method_refs,
+        evidence_refs=evidence_refs,
         normalized_question=classification.normalized_question,
         target_system={
             "research_task_kind": classification.research_task_kind,
@@ -1641,6 +1721,12 @@ def _candidate_from_route_spec(
         workflow_id=(f"candidate.{question.research_question_id}.{sequence:02d}.{workflow_type}"),
         workflow_type=workflow_type,
         target_property=target_property,
+        research_question_ref=question.research_question_id,
+        research_context_ref=context.context_id,
+        source_refs=list(context.source_records),
+        operator_ref=context.operator_ref,
+        method_refs=list(context.method_refs),
+        evidence_refs=list(context.evidence_refs),
         modeling_assumptions=_spec_str_list(route_spec, "modeling_assumptions"),
         method_profile_candidates=_spec_str_list(route_spec, "method_profile_candidates"),
         parameter_decision_candidates=_spec_str_list(route_spec, "parameter_decision_candidates"),
@@ -1687,6 +1773,7 @@ def _score_candidate_workflow(
         compute_cost_label=_compute_cost_label(candidate.workflow_type),
         scientific_scope_conflicts=scientific_scope_conflicts,
     )
+    review_rationale = ", ".join(review_reasons) if review_reasons else "none"
     return WorkflowScoreRecordModel(
         workflow_ref=candidate.workflow_id,
         workflow_type=candidate.workflow_type,
@@ -1697,8 +1784,9 @@ def _score_candidate_workflow(
         human_review_required=bool(review_reasons),
         review_reasons=review_reasons,
         rationale=(
-            "transparent fixture score over scientific fit, evidence, cost, "
-            "risk, capability, source support, and user constraints"
+            f"{candidate.workflow_type} transparent fixture score over scientific fit, "
+            "evidence, cost, risk, capability, source support, and user constraints; "
+            f"route review reasons: {review_rationale}"
         ),
     )
 
@@ -1718,13 +1806,7 @@ def _ranked_score_record_refs(score_records: list[WorkflowScoreRecordModel]) -> 
 
 
 def _candidate_score_evidence_refs(candidate: CandidateWorkflowModel) -> list[str]:
-    evidence_refs = [
-        *candidate.method_profile_candidates,
-        *candidate.parameter_decision_candidates,
-        *candidate.required_capabilities,
-        *candidate.required_tools,
-    ]
-    return list(dict.fromkeys(evidence_refs))
+    return list(candidate.evidence_refs)
 
 
 def _scientific_fit_score(workflow_type: str) -> int:
@@ -1936,6 +2018,49 @@ def _has_parameter_authority(source_record: Mapping[str, object]) -> bool:
     )
 
 
+def _validate_question_context_provenance(
+    *,
+    question: ResearchQuestionModel,
+    context: ResearchContextPackageModel,
+) -> None:
+    if context.research_question_ref != question.research_question_id:
+        raise ValueError("research_context_package must match research_question")
+    if context.operator_ref != question.operator_ref:
+        raise ValueError("research context operator_ref must match research question")
+    if not set(question.source_refs).issubset(context.source_records):
+        raise ValueError("research context source_records must include research question refs")
+    if not set(question.method_refs).issubset(context.method_refs):
+        raise ValueError("research context method_refs must include research question refs")
+    if not set(question.evidence_refs).issubset(context.evidence_refs):
+        raise ValueError("research context evidence_refs must include research question refs")
+
+
+def _validate_candidate_scoring_provenance(
+    *,
+    question: ResearchQuestionModel,
+    context: ResearchContextPackageModel,
+    workflow_set: CandidateWorkflowSetModel,
+) -> None:
+    _validate_question_context_provenance(question=question, context=context)
+    if workflow_set.research_question_ref != question.research_question_id:
+        raise ValueError("candidate_workflow_set must match research_question")
+    if workflow_set.research_context_ref != context.context_id:
+        raise ValueError("candidate_workflow_set must match research_context_package")
+    for candidate in workflow_set.candidates:
+        if candidate.research_question_ref != question.research_question_id:
+            raise ValueError("candidate research_question_ref must match research question")
+        if candidate.research_context_ref != context.context_id:
+            raise ValueError("candidate research_context_ref must match research context")
+        if candidate.source_refs != context.source_records:
+            raise ValueError("candidate source_refs must match research context")
+        if candidate.operator_ref != context.operator_ref:
+            raise ValueError("candidate operator_ref must match research context")
+        if candidate.method_refs != context.method_refs:
+            raise ValueError("candidate method_refs must match research context")
+        if candidate.evidence_refs != context.evidence_refs:
+            raise ValueError("candidate evidence_refs must match research context")
+
+
 def _validate_research_decision_chain(
     *,
     question: ResearchQuestionModel,
@@ -1945,12 +2070,11 @@ def _validate_research_decision_chain(
     selected_workflow: SelectedWorkflowDecisionModel,
     method_parameter_decision: MethodModelingParameterDecisionModel,
 ) -> None:
-    if context.research_question_ref != question.research_question_id:
-        raise ValueError("research_context_package must match research_question")
-    if workflow_set.research_question_ref != question.research_question_id:
-        raise ValueError("candidate_workflow_set must match research_question")
-    if workflow_set.research_context_ref != context.context_id:
-        raise ValueError("candidate_workflow_set must match research_context_package")
+    _validate_candidate_scoring_provenance(
+        question=question,
+        context=context,
+        workflow_set=workflow_set,
+    )
     if score_matrix.candidate_workflow_set_ref != workflow_set.candidate_workflow_set_id:
         raise ValueError("workflow_score_matrix must match candidate_workflow_set")
     if selected_workflow.selected_workflow_ref not in {
@@ -2123,7 +2247,7 @@ def _optional_mapping_str(payload: Mapping[str, Any], key: str) -> str | None:
     return value
 
 
-def _optional_mapping(payload: Mapping[str, Any], key: str) -> Mapping[str, object]:
+def _optional_mapping(payload: Mapping[str, Any], key: str) -> dict[str, object]:
     value = payload.get(key, {})
     if not isinstance(value, Mapping):
         raise ValueError(f"{key} must be an object")
@@ -2166,11 +2290,17 @@ def _tool_availability_records(tool_refs: list[str]) -> list[dict[str, object]]:
     return [{"tool_ref": tool_ref, "authority": "availability_only"} for tool_ref in tool_refs]
 
 
-def _require_non_empty(value: str, field_name: str) -> None:
+def _require_non_empty(value: object, field_name: str) -> None:
     if not isinstance(value, str) or not value.strip():
         raise ValueError(f"{field_name} must be a non-empty string")
 
 
-def _require_non_empty_list(value: list[str], field_name: str) -> None:
+def _require_non_empty_list(value: Sequence[object], field_name: str) -> None:
     if not value:
         raise ValueError(f"{field_name} must be non-empty")
+
+
+def _require_unique_refs(value: list[str], field_name: str) -> None:
+    _coerce_required_str_list(value, field_name)
+    if len(value) != len(set(value)):
+        raise ValueError(f"{field_name} must not contain duplicate refs")

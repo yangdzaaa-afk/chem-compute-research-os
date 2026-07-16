@@ -129,29 +129,29 @@ Promotion is stricter than task completion.
 - capability_type: research_decision
 - status: `experimental`
 - promotion_level: `candidate`
-- validation_level: `unit`
-- provides: fixture-level `ResearchQuestionModel` construction, normalized target system/property fields, and ambiguity flags that block TaskGraph compilation
+- validation_level: `integration`
+- provides: versioned `ResearchQuestionModel` construction that requires source/operator/intake-method/evidence refs, normalizes target system/property fields, and emits ambiguity flags that block TaskGraph compilation
 - requires: mission-like local input mapping; full `capability.campaign.mission_service` remains incomplete
-- consumes: user goal text and local mission metadata
+- consumes: user goal text, local mission metadata, and caller-supplied non-empty `source_refs`, `operator_ref`, `method_refs`, and `evidence_refs`
 - downstream_consumers: `capability.research.context_package`, `capability.research.candidate_workflows`, `capability.research.decision_package_to_taskgraph`
 - contracts: `ResearchQuestionModel`, `build_research_question_from_mission`
 - fixtures: adsorption, diffusion, thermochemistry, defect stability, ML screening, ambiguous goal
-- evidence_refs: task row `TASK-C2-001`
+- evidence_refs: task rows `TASK-C2-001`, `PROM-T0013`; `TEST-0701`; contract `chem_compute_campaign.research_input_provenance.v1`
 - mock_dependencies:
   - none
 - dry_run_dependencies:
   - none
 - real_dependencies:
-  - full mission service, research context package, candidate workflow generation, scoring, method/modeling/parameter decisions, and ResearchDecisionPackage compilation remain missing
+  - full mission service, live/durable source and evidence resolution, policy-backed method/modeling/parameter decisions, and production-ready ResearchDecisionPackage compilation remain missing
 - known_limitations:
-  - local fixture classifier only; not a literature, tool, route, method, parameter, execution, or claim authority
+  - local classifier and reference-shape validation only; refs are not resolved as literature, tool, scientific method, parameter, execution, or claim authority
   - no executable TaskGraph or final domain input may be compiled from this object alone
 - promotion_policy:
-  - usable as a fixture-level upstream for the next C2 slice only
-  - blocked from internal or production promotion until the complete C2 chain is validated
+  - usable as a provenance-bound local candidate upstream for context/candidate/scoring integration only
+  - blocked from dependable-upstream or production promotion until live source authority, decision policy, TaskGraph compilation, and the complete C2 chain are validated
 - rollback_policy:
   - remove `chem_compute_campaign.research_decision` exports and tests
-- last_verified: `2026-06-24`
+- last_verified: `2026-07-16`
 
 ### capability.lit.source_route_and_quality
 
@@ -191,14 +191,14 @@ Promotion is stricter than task completion.
 - capability_type: research_decision
 - status: `experimental`
 - promotion_level: `candidate`
-- validation_level: `unit`
-- provides: fixture-level `SourceNeedSet` inference, `ResearchContextPackageModel` construction, background/method/parameter evidence separation, tool availability records, and explicit method/parameter evidence gap blockers
+- validation_level: `integration`
+- provides: `SourceNeedSet` inference plus `ResearchContextPackageModel` construction that freshly validates the question, retains its source/operator/method/evidence refs, adds the source-quality gate ref, separates background/method/parameter evidence and tool availability, and exposes explicit evidence-gap blockers
 - requires: `capability.research.question_intake` and `capability.lit.source_route_and_quality` at fixture-level candidate use only
-- consumes: `ResearchQuestionModel`, `SourceQualityGate`, source refs, tool audit refs, legacy refs
+- consumes: provenance-bound `ResearchQuestionModel`, `SourceQualityGate`, source refs, tool audit refs, and legacy refs
 - downstream_consumers: `capability.research.candidate_workflows`
 - contracts: `SourceNeedSet`, `ResearchContextPackageModel`, `infer_source_needs_for_research_question`, `build_research_context_package`
 - fixtures: adsorption question with journal-article method evidence, editorial background evidence, official-documentation parameter evidence, and review-only parameter gap
-- evidence_refs: task row `TASK-C2-002`
+- evidence_refs: task rows `TASK-C2-002`, `PROM-T0013`; `TEST-0701`; contract `chem_compute_campaign.research_input_provenance.v1`
 - mock_dependencies:
   - none
 - dry_run_dependencies:
@@ -209,11 +209,11 @@ Promotion is stricter than task completion.
   - cannot select routes, methods, modeling choices, parameters, TaskGraph nodes, final inputs, accepted claims, or scientific conclusions
   - tool availability refs are availability-only and never parameter authority
 - promotion_policy:
-  - usable as a fixture-level upstream for `capability.research.candidate_workflows`
-  - blocked from internal or production promotion until live source/tool ingestion and downstream C2 decisions exist
+  - usable as a provenance-bound local candidate upstream for `capability.research.candidate_workflows`
+  - blocked from dependable-upstream or production promotion until live source/tool ingestion, durable evidence resolution, and downstream C2 decisions exist
 - rollback_policy:
   - remove context package/source need models, exports, and tests
-- last_verified: `2026-06-24`
+- last_verified: `2026-07-16`
 
 ### capability.research.candidate_workflows
 
@@ -222,14 +222,14 @@ Promotion is stricter than task completion.
 - capability_type: research_decision
 - status: `experimental`
 - promotion_level: `candidate`
-- validation_level: `unit`
-- provides: fixture-level `CandidateWorkflowSetModel` generation with multiple route candidates, modeling assumptions, method/profile candidates, parameter-decision candidates, required capabilities/tools/authorizations, expected artifacts, expected evidence levels, score placeholders, and rationale placeholders
+- validation_level: `integration`
+- provides: `CandidateWorkflowSetModel` generation with multiple route candidates whose question/context IDs and source/operator/method/evidence refs exact-bind the validated context, alongside modeling assumptions, method/profile and parameter candidates, capabilities/tools/authorizations, artifacts, evidence ceilings, and score placeholders
 - requires: `capability.research.question_intake` and `capability.research.context_package` at fixture-level candidate use only
-- consumes: `ResearchQuestionModel`, `ResearchContextPackageModel`, method/parameter evidence refs, tool availability refs, and local route type requests for explicit manual reproduction mode
+- consumes: provenance-bound `ResearchQuestionModel`, `ResearchContextPackageModel`, method/parameter evidence records, tool availability refs, and local route type requests for explicit manual reproduction mode
 - downstream_consumers: `capability.research.workflow_score_matrix`, `capability.research.method_modeling_parameter_decisions`, `capability.research.decision_package_to_taskgraph`
 - contracts: `CandidateWorkflowModel`, `CandidateWorkflowSetModel`, `generate_candidate_workflows`
 - fixtures: adsorption, diffusion, and thermochemistry route generation with at least three route candidates; evidence-gap blocker; manual reproduction single-route exception
-- evidence_refs: task row `TASK-C2-003`
+- evidence_refs: task rows `TASK-C2-003`, `PROM-T0013`; `TEST-0701`; contract `chem_compute_campaign.research_input_provenance.v1`
 - mock_dependencies:
   - none
 - dry_run_dependencies:
@@ -238,14 +238,14 @@ Promotion is stricter than task completion.
   - live capability registry, tool audit refresh, resource envelope, score matrix, method/modeling/parameter decisions, compute authorization, and ResearchDecisionPackage compilation remain missing
 - known_limitations:
   - route candidates are planning records only and cannot select routes, methods, modeling choices, parameters, TaskGraph nodes, final inputs, accepted claims, or scientific conclusions
-  - score fields and selection/rejection rationale are placeholders for `TASK-C2-004`
+  - candidate score/rationale fields remain pre-score placeholders and cannot substitute for a matching `WorkflowScoreMatrixModel`
   - required authorizations are refs only and do not approve real compute
 - promotion_policy:
-  - usable as a fixture-level upstream for `capability.research.workflow_score_matrix`
-  - blocked from internal or production promotion until scoring, decision packages, and stronger integration validation exist
+  - usable as a provenance-bound local candidate upstream for `capability.research.workflow_score_matrix`
+  - blocked from dependable-upstream or production promotion until policy-backed scientific decisions, executable compilation, and live evidence resolution exist
 - rollback_policy:
   - remove candidate workflow models, generator, exports, tests, and registry rows
-- last_verified: `2026-06-24`
+- last_verified: `2026-07-16`
 
 ### capability.research.workflow_score_matrix
 
@@ -254,14 +254,14 @@ Promotion is stricter than task completion.
 - capability_type: research_decision
 - status: `experimental`
 - promotion_level: `candidate`
-- validation_level: `unit`
-- provides: fixture-level workflow scoring across scientific_fit, evidence_strength, compute_cost, setup_risk, execution_risk, recovery_ease, available_capability, source_support, and user_constraint_fit, plus selected/rejected rationale records and human-review flags
-- requires: `capability.research.candidate_workflows` at fixture-level candidate use only
-- consumes: `CandidateWorkflowSetModel`, candidate route fields, user constraint hints, and explicit scientific scope conflict route types
+- validation_level: `integration`
+- provides: workflow scoring across scientific fit, evidence strength, cost, risk, capability, source support, and user constraints only after fresh question/context/candidate validation; score citations use trusted evidence refs, and selected/rejected records preserve route-specific rationale plus human-review reasons
+- requires: `capability.research.question_intake`, `capability.research.context_package`, and `capability.research.candidate_workflows` at local candidate use only
+- consumes: matching `ResearchQuestionModel`, `ResearchContextPackageModel`, `CandidateWorkflowSetModel`, candidate route fields, user constraint hints, and explicit scientific scope conflict route types
 - downstream_consumers: `capability.research.method_modeling_parameter_decisions`, `capability.research.decision_package_to_taskgraph`
 - contracts: `WorkflowScoreRecordModel`, `WorkflowScoreMatrixModel`, `RejectedWorkflowRecordModel`, `SelectedWorkflowDecisionModel`, `score_candidate_workflows`, `select_candidate_workflow`
 - fixtures: adsorption score matrix with all required dimensions, diffusion selected/rejected rationale, thermochemistry scope-conflict human-review gate
-- evidence_refs: task row `TASK-C2-004`
+- evidence_refs: task rows `TASK-C2-004`, `PROM-T0013`; `TEST-0701`; contract `chem_compute_campaign.research_input_provenance.v1`
 - mock_dependencies:
   - none
 - dry_run_dependencies:
@@ -272,11 +272,11 @@ Promotion is stricter than task completion.
   - scores and ranks are policy/explainability records only and cannot approve execution, select final scientific methods, compile TaskGraph nodes, or support accepted claims
   - high-cost or scope-conflicting route flags require later approval/policy handling before real compute
 - promotion_policy:
-  - usable as a fixture-level upstream for method/modeling/parameter decision scaffolding
-  - blocked from internal or production promotion until policy-backed scoring, approval gates, and stronger integration validation exist
+  - usable as a provenance-bound local candidate upstream for method/modeling/parameter decision work
+  - blocked from dependable-upstream or production promotion until policy-backed scoring, scientific decisions, approval gates, executable compilation, and live evidence resolution exist
 - rollback_policy:
   - remove score/decision models, scoring/selection functions, exports, tests, and registry rows
-- last_verified: `2026-06-24`
+- last_verified: `2026-07-16`
 
 ### capability.research.method_modeling_parameter_decisions
 
@@ -2323,3 +2323,17 @@ Promotion is stricter than task completion.
 - mock_debt_remaining: production durable idempotency/effect-receipt store, cross-process authorization authority, authoritative TaskCenter/state reconciliation, shared broker credentials/TLS/HA, operational monitoring and disaster recovery, actual recovery dispatch, and promotion evidence remain open.
 - rollback_plan: stop new local consumers, preserve immutable v1-v3 roots and authorization/execution records, revert the ops consumer module/exports/registries, and return `PROM-T0012` plus `GAP-004` to read-only recovery reconstruction. Never delete retained Streams or consumer evidence without a new explicit authorization.
 - process_delta: slow point: model admission and generated-helper checks occurred too late in v1/v2; repeated work: preliminary real-write failures already require immutable replacement namespaces; reusable automation: source-backed preflight, syntax checks, marker checks, and exact resource-release audit now precede/close the real run; proposed rule/script change: reuse this task-local harness pattern without adding a framework; apply now: yes.
+
+### PROM-T0013 research-input provenance snapshot
+
+- completed_at: `2026-07-16`
+- capability_id: `capability.research.input_provenance_chain`
+- maturity: `L4 integration_validated` / `candidate`; no dependable-upstream or production capability promotion was requested or granted.
+- evidence_base: `chem_compute_campaign.research_input_provenance.v1`, `ResearchQuestionModel`, `ResearchContextPackageModel`, `CandidateWorkflowModel`, score-admission reconstruction and chain validation, campaign/knowledge integration tests, `TEST-0701`, and `INIT-0300`.
+- dependency_gate_result: pass for candidate use of the current campaign research-decision models, lit-owned `SourceQualityGate`, knowledge evidence binding, and installed Pydantic validation; fail for live or durable source/evidence authority, policy-backed scientific method/model/parameter decisions, executable TaskGraph readiness, authoritative state, real compute, claim release, dependable-upstream status, or production promotion.
+- closure_gate_result: mission intake rejects absent source/operator/intake-method/evidence refs; context construction reconstructs the question, retains its refs, merges source-quality records, and cites the gate decision; candidates exact-bind question/context IDs and inherit complete ref lists; scoring requires all three objects, reconstructs copied models, rejects missing/empty/mismatched links, and emits only trusted evidence refs; rejected routes retain score rationale and review reasons.
+- validation_evidence: initial RED produced `20 failed, 19 passed` because the fields and admission checks were absent; a separate RED refused the missing public version constant; final review RED proved an unverified context source was still admitted. Focused GREEN passed `40`; adjacent VASP preview and TaskCenter consumers passed `20`; the required campaign+knowledge selector passed `120`. Touched Ruff, targeted mypy, compile, queue/text/structured checks, repository contracts, and diff validation passed at closeout.
+- downstream_usability: `PROM-T0014` may consume the provenance-bound local candidate chain while implementing its separate scientific-default gate. Downstream code may not treat refs as resolved durable authority, use fixed scientific templates, infer TaskGraph execution readiness, release claims, or claim production promotion.
+- mock_debt_remaining: mission service integration, live provider/source retrieval, durable source/evidence lookup, source/operator/method/evidence ref resolvers, policy-backed scoring, explicit scientific decisions, executable TaskGraph compilation, approval/authorization integration, and formal promotion review remain open.
+- rollback_plan: revert the v1 fields/version export/scoring admission, restore prior test callers and registry records, and return `PROM-T0013` plus `GAP-005` to unbound local decision fixtures; do not alter completed `PROM-P002` or `PROM-P003` evidence.
+- process_delta: slow point: copied Pydantic models can bypass validators at trust boundaries; repeated work: equivalent copied-model risks were already fixed in persistence and durable recovery; reusable automation: the existing module now owns question/context/candidate reconstruction and equality checks with negative copy tests; proposed rule/script change: no new framework, retain these validators as the reusable boundary; apply now: yes.

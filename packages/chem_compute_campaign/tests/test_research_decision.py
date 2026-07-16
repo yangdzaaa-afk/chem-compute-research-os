@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import pytest
 from chem_compute_campaign.research_decision import (
+    RESEARCH_INPUT_PROVENANCE_CONTRACT_VERSION,
     CampaignSpecModel,
     CandidateWorkflowModel,
     CandidateWorkflowSetModel,
@@ -33,10 +34,20 @@ from chem_compute_campaign.task_graph import (
 )
 
 from chem_compute_lit import (
+    SourceQualityGate,
     SourceQualityGateRequest,
     build_source_route_package,
     evaluate_source_quality_gate,
 )
+
+
+def _intake_refs(mission_ref: str) -> dict[str, object]:
+    return {
+        "source_refs": [f"source:user-goal.{mission_ref}"],
+        "operator_ref": "operator:test-suite",
+        "method_refs": ["method:research-question-normalization.v1"],
+        "evidence_refs": [f"evidence:intake.{mission_ref}"],
+    }
 
 
 @pytest.mark.parametrize(
@@ -84,6 +95,7 @@ def test_build_research_question_from_mission_normalizes_supported_goal_fixtures
         {
             "mission_id": mission_ref,
             "user_goal_text": goal,
+            **_intake_refs(mission_ref),
             "accuracy_expectation": "engineering_validation",
             "budget_constraints": {"max_walltime_minutes": 30},
             "required_outputs": ["table", "report"],
@@ -100,6 +112,10 @@ def test_build_research_question_from_mission_normalizes_supported_goal_fixtures
     assert question.accuracy_expectation == "engineering_validation"
     assert question.budget_constraints == {"max_walltime_minutes": 30}
     assert question.required_outputs == ["table", "report"]
+    assert question.source_refs == [f"source:user-goal.{mission_ref}"]
+    assert question.operator_ref == "operator:test-suite"
+    assert question.method_refs == ["method:research-question-normalization.v1"]
+    assert question.evidence_refs == [f"evidence:intake.{mission_ref}"]
     assert question.ambiguity_flags == []
     assert question.blocks_taskgraph_compilation is False
     assert question.forbidden_outputs == [
@@ -116,10 +132,19 @@ def test_build_research_question_from_mission_normalizes_supported_goal_fixtures
 def test_audit_research_decision_objects_lists_design_gaps() -> None:
     audit = audit_research_decision_contracts()
 
+    assert (
+        RESEARCH_INPUT_PROVENANCE_CONTRACT_VERSION
+        == "chem_compute_campaign.research_input_provenance.v1"
+    )
     assert isinstance(audit, ResearchDecisionContractAuditStatus)
     assert audit.qualification_ceiling == "audit_only"
     assert audit.no_execution_boundary is True
     assert "ResearchQuestion.target_system" in audit.implemented_decision_fields
+    assert "ResearchQuestion.source_refs" in audit.implemented_decision_fields
+    assert "ResearchQuestion.operator_ref" in audit.implemented_decision_fields
+    assert "ResearchContextPackage.evidence_refs" in audit.implemented_decision_fields
+    assert "CandidateWorkflow.research_context_ref" in audit.implemented_decision_fields
+    assert "CandidateWorkflow.evidence_refs" in audit.implemented_decision_fields
     assert "CandidateWorkflow.score_breakdown" in audit.implemented_decision_fields
     assert audit.semantic_field_bridges[
         "MethodDecision.selected_method_profile"
@@ -132,6 +157,8 @@ def test_audit_research_decision_objects_lists_design_gaps() -> None:
         "forbidden_auto_upgrade",
     ]
     assert "SelectedWorkflowDecision.rationale_refs" in audit.provenance_link_gaps
+    assert "CandidateWorkflow.source_route_refs" not in audit.provenance_link_gaps
+    assert "WorkflowScoreMatrix.score_records_to_source_records" not in audit.provenance_link_gaps
     assert "ResearchDecisionPackage.evidence_package_refs" not in audit.provenance_link_gaps
     assert (
         "TaskGraph.domain_node_requires_method_modeling_parameter_decision_refs"
@@ -153,6 +180,7 @@ def test_ambiguous_research_question_blocks_taskgraph_compilation() -> None:
         {
             "mission_id": "mission.ambiguous",
             "user_goal_text": "Run the usual calculation for my system.",
+            **_intake_refs("mission.ambiguous"),
         }
     )
 
@@ -176,6 +204,7 @@ def test_research_question_model_rejects_missing_required_scientific_fields() ->
             normalized_question="surface_adsorption question",
             target_system={},
             target_properties=["adsorption_energy"],
+            **_intake_refs("mission.invalid"),
         )
 
     with pytest.raises(ValueError, match="target_properties must be non-empty"):
@@ -186,7 +215,32 @@ def test_research_question_model_rejects_missing_required_scientific_fields() ->
             normalized_question="surface_adsorption question",
             target_system={"research_task_kind": "surface_adsorption"},
             target_properties=[],
+            **_intake_refs("mission.invalid"),
         )
+
+
+@pytest.mark.parametrize(
+    ("field_name", "invalid_value"),
+    [
+        ("source_refs", []),
+        ("operator_ref", ""),
+        ("method_refs", []),
+        ("evidence_refs", []),
+    ],
+)
+def test_research_question_intake_rejects_missing_provenance_refs(
+    field_name: str,
+    invalid_value: object,
+) -> None:
+    mission = {
+        "mission_id": "mission.provenance-required",
+        "user_goal_text": "Calculate CO2 adsorption energy on Ni(111).",
+        **_intake_refs("mission.provenance-required"),
+    }
+    mission[field_name] = invalid_value
+
+    with pytest.raises(ValueError, match=field_name):
+        build_research_question_from_mission(mission)
 
 
 def _adsorption_question() -> ResearchQuestionModel:
@@ -194,11 +248,12 @@ def _adsorption_question() -> ResearchQuestionModel:
         {
             "mission_id": "mission.adsorption.co2.ni111",
             "user_goal_text": "Calculate CO2 adsorption energy on Ni(111) and report adsorption sites.",
+            **_intake_refs("mission.adsorption.co2.ni111"),
         }
     )
 
 
-def _source_quality_gate() -> object:
+def _source_quality_gate() -> SourceQualityGate:
     route_package = build_source_route_package(
         {
             "route_id": "source-route.co2.adsorption",
@@ -234,11 +289,12 @@ def _question_for_goal(mission_id: str, user_goal_text: str) -> ResearchQuestion
         {
             "mission_id": mission_id,
             "user_goal_text": user_goal_text,
+            **_intake_refs(mission_id),
         }
     )
 
 
-def _source_quality_gate_for_question(question: ResearchQuestionModel) -> object:
+def _source_quality_gate_for_question(question: ResearchQuestionModel) -> SourceQualityGate:
     return evaluate_source_quality_gate(
         SourceQualityGateRequest(
             route_package=build_source_route_package(
@@ -356,6 +412,7 @@ def test_build_research_context_package_separates_evidence_and_tool_availability
     assert context.context_id == "context.rq.mission.adsorption.co2.ni111"
     assert context.research_question_ref == question.research_question_id
     assert context.source_records == [
+        *question.source_refs,
         "doi:10.1038/s41929-023-01008-0",
         "doi:10.1021/example-editorial",
         "docs:vasp-incar",
@@ -363,6 +420,9 @@ def test_build_research_context_package_separates_evidence_and_tool_availability
     assert context.background_evidence == [{"source_ref": "doi:10.1021/example-editorial"}]
     assert context.method_evidence == [{"source_ref": "doi:10.1038/s41929-023-01008-0"}]
     assert context.parameter_evidence == [{"source_ref": "docs:vasp-incar"}]
+    assert context.operator_ref == question.operator_ref
+    assert context.method_refs == question.method_refs
+    assert context.evidence_refs == [*question.evidence_refs, gate.gate_id]
     assert context.tool_availability == [
         {"tool_ref": "tool-audit:vasp", "authority": "availability_only"},
         {"tool_ref": "tool-audit:crossref", "authority": "availability_only"},
@@ -371,6 +431,20 @@ def test_build_research_context_package_separates_evidence_and_tool_availability
     assert context.blocks_candidate_workflows is False
     assert context.no_claim_boundary is True
     assert context.forbidden_outputs == source_needs.forbidden_outputs
+
+
+def test_research_context_package_rejects_unverified_source_records() -> None:
+    question = _adsorption_question()
+
+    with pytest.raises(ValueError, match="source_records must be backed"):
+        build_research_context_package(
+            {
+                "research_question": question,
+                "source_needs": infer_source_needs_for_research_question(question),
+                "source_quality_gate": _source_quality_gate_for_question(question),
+                "source_records": ["source:unverified-context-input"],
+            }
+        )
 
 
 def test_research_context_package_blocks_missing_parameter_evidence() -> None:
@@ -458,6 +532,12 @@ def test_generate_candidate_workflows_emits_multiple_plausible_routes(
         assert isinstance(candidate, CandidateWorkflowModel)
         assert candidate.workflow_id.startswith(f"candidate.{question.research_question_id}.")
         assert candidate.target_property in question.target_properties
+        assert candidate.research_question_ref == question.research_question_id
+        assert candidate.research_context_ref == context.context_id
+        assert candidate.source_refs == context.source_records
+        assert candidate.operator_ref == context.operator_ref
+        assert candidate.method_refs == context.method_refs
+        assert candidate.evidence_refs == context.evidence_refs
         assert candidate.modeling_assumptions
         assert candidate.method_profile_candidates
         assert candidate.parameter_decision_candidates
@@ -541,15 +621,18 @@ def test_single_candidate_requires_manual_reproduction_mode() -> None:
 
 def test_score_candidate_workflows_covers_required_dimensions() -> None:
     question = _adsorption_question()
+    context = _context_for_question(question)
     workflow_set = generate_candidate_workflows(
         {
             "research_question": question,
-            "research_context_package": _context_for_question(question),
+            "research_context_package": context,
         }
     )
 
     score_matrix = score_candidate_workflows(
         {
+            "research_question": question,
+            "research_context_package": context,
             "candidate_workflow_set": workflow_set,
             "user_constraints": {"max_compute_cost": "preview_or_single_dft"},
         }
@@ -583,13 +666,12 @@ def test_score_candidate_workflows_covers_required_dimensions() -> None:
         "source_support",
         "user_constraint_fit",
     }
+    candidates_by_ref = {candidate.workflow_id: candidate for candidate in workflow_set.candidates}
     for score_record in score_matrix.score_records:
         assert set(score_record.score_breakdown) == required_dimensions
         assert score_record.total_score > 0
         assert score_record.rationale
-        assert score_record.evidence_refs
-        assert any(ref.startswith("method.") for ref in score_record.evidence_refs)
-        assert any(ref.startswith("parameter.") for ref in score_record.evidence_refs)
+        assert score_record.evidence_refs == candidates_by_ref[score_record.workflow_ref].evidence_refs
         assert score_record.execution_approved is False
 
     high_cost_records = [
@@ -599,18 +681,87 @@ def test_score_candidate_workflows_covers_required_dimensions() -> None:
     assert all(record.human_review_required for record in high_cost_records)
 
 
+@pytest.mark.parametrize(
+    ("field_name", "invalid_value"),
+    [
+        ("source_records", []),
+        ("operator_ref", ""),
+        ("method_refs", []),
+        ("evidence_refs", []),
+    ],
+)
+def test_score_candidate_workflows_revalidates_context_provenance(
+    field_name: str,
+    invalid_value: object,
+) -> None:
+    question = _adsorption_question()
+    context = _context_for_question(question)
+    workflow_set = generate_candidate_workflows(
+        {
+            "research_question": question,
+            "research_context_package": context,
+        }
+    )
+    invalid_context = context.model_copy(update={field_name: invalid_value})
+
+    with pytest.raises(ValueError, match=field_name):
+        score_candidate_workflows(
+            {
+                "research_question": question,
+                "research_context_package": invalid_context,
+                "candidate_workflow_set": workflow_set,
+            }
+        )
+
+
+def test_score_candidate_workflows_rejects_missing_and_tampered_chain_refs() -> None:
+    question = _adsorption_question()
+    context = _context_for_question(question)
+    workflow_set = generate_candidate_workflows(
+        {
+            "research_question": question,
+            "research_context_package": context,
+        }
+    )
+
+    with pytest.raises(ValueError, match="research_question"):
+        score_candidate_workflows({"candidate_workflow_set": workflow_set})
+
+    tampered_candidate = workflow_set.candidates[0].model_copy(
+        update={"evidence_refs": ["evidence:tampered"]}
+    )
+    tampered_workflow_set = workflow_set.model_copy(
+        update={"candidates": [tampered_candidate, *workflow_set.candidates[1:]]}
+    )
+    with pytest.raises(ValueError, match="candidate evidence_refs must match research context"):
+        score_candidate_workflows(
+            {
+                "research_question": question,
+                "research_context_package": context,
+                "candidate_workflow_set": tampered_workflow_set,
+            }
+        )
+
+
 def test_select_candidate_workflow_returns_selected_and_rejected_rationale() -> None:
     question = _question_for_goal(
         "mission.diffusion.scoring",
         "Estimate Li diffusion barrier through a layered oxide cathode.",
     )
+    context = _context_for_question(question)
     workflow_set = generate_candidate_workflows(
         {
             "research_question": question,
-            "research_context_package": _context_for_question(question),
+            "research_context_package": context,
         }
     )
-    score_matrix = score_candidate_workflows({"candidate_workflow_set": workflow_set})
+    score_matrix = score_candidate_workflows(
+        {
+            "research_question": question,
+            "research_context_package": context,
+            "candidate_workflow_set": workflow_set,
+        }
+    )
 
     decision = select_candidate_workflow({"workflow_score_matrix": score_matrix})
 
@@ -625,6 +776,15 @@ def test_select_candidate_workflow_returns_selected_and_rejected_rationale() -> 
     )
     assert all(rejected.rationale for rejected in decision.rejected_workflows)
     assert all(rejected.evidence_refs for rejected in decision.rejected_workflows)
+    records_by_ref = {record.workflow_ref: record for record in score_matrix.score_records}
+    assert all(
+        records_by_ref[rejected.workflow_ref].rationale in rejected.rationale
+        for rejected in decision.rejected_workflows
+    )
+    assert all(
+        rejected.review_reasons == records_by_ref[rejected.workflow_ref].review_reasons
+        for rejected in decision.rejected_workflows
+    )
     assert decision.execution_approved is False
     assert decision.no_claim_boundary is True
     assert "accepted_claim" in decision.forbidden_outputs
@@ -635,14 +795,17 @@ def test_scope_conflict_requires_human_review_instead_of_auto_execution() -> Non
         "mission.thermochemistry.scope",
         "Compare gas phase methanol formation thermochemistry for candidate mechanisms.",
     )
+    context = _context_for_question(question)
     workflow_set = generate_candidate_workflows(
         {
             "research_question": question,
-            "research_context_package": _context_for_question(question),
+            "research_context_package": context,
         }
     )
     score_matrix = score_candidate_workflows(
         {
+            "research_question": question,
+            "research_context_package": context,
             "candidate_workflow_set": workflow_set,
             "scientific_scope_conflicts": ["cross_domain_validation"],
         }
@@ -678,7 +841,13 @@ def _selected_adsorption_decision_inputs() -> tuple[
             "research_context_package": context,
         }
     )
-    score_matrix = score_candidate_workflows({"candidate_workflow_set": workflow_set})
+    score_matrix = score_candidate_workflows(
+        {
+            "research_question": question,
+            "research_context_package": context,
+            "candidate_workflow_set": workflow_set,
+        }
+    )
     selected_workflow = select_candidate_workflow({"workflow_score_matrix": score_matrix})
     selected_candidate = next(
         candidate
@@ -769,7 +938,13 @@ def test_ml_method_decision_only_proposes_downstream_validation() -> None:
             "manual_reproduction_mode": True,
         }
     )
-    score_matrix = score_candidate_workflows({"candidate_workflow_set": workflow_set})
+    score_matrix = score_candidate_workflows(
+        {
+            "research_question": question,
+            "research_context_package": context,
+            "candidate_workflow_set": workflow_set,
+        }
+    )
     selected_workflow = select_candidate_workflow({"workflow_score_matrix": score_matrix})
 
     decision = select_method_and_parameters(
@@ -808,7 +983,13 @@ def _research_decision_chain_for_adsorption() -> tuple[
             "research_context_package": context,
         }
     )
-    score_matrix = score_candidate_workflows({"candidate_workflow_set": workflow_set})
+    score_matrix = score_candidate_workflows(
+        {
+            "research_question": question,
+            "research_context_package": context,
+            "candidate_workflow_set": workflow_set,
+        }
+    )
     selected_workflow = select_candidate_workflow({"workflow_score_matrix": score_matrix})
     method_parameter_decision = select_method_and_parameters(
         {

@@ -84,6 +84,10 @@ def _adsorption_question() -> ResearchQuestionModel:
         {
             "mission_id": "mission.adsorption.co2.ni111",
             "user_goal_text": "Calculate CO2 adsorption energy on Ni(111) and report adsorption sites.",
+            "source_refs": ["source:user-goal.mission.adsorption.co2.ni111"],
+            "operator_ref": "operator:test-suite",
+            "method_refs": ["method:research-question-normalization.v1"],
+            "evidence_refs": ["evidence:intake.mission.adsorption.co2.ni111"],
         }
     )
 
@@ -151,7 +155,13 @@ def _research_decision_chain_for_adsorption() -> tuple[
             "research_context_package": context,
         }
     )
-    score_matrix = score_candidate_workflows({"candidate_workflow_set": workflow_set})
+    score_matrix = score_candidate_workflows(
+        {
+            "research_question": question,
+            "research_context_package": context,
+            "candidate_workflow_set": workflow_set,
+        }
+    )
     selected_workflow = select_candidate_workflow({"workflow_score_matrix": score_matrix})
     method_parameter_decision = select_method_and_parameters(
         {

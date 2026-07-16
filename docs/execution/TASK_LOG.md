@@ -1,5 +1,17 @@
 # Task Log
 
+## PROM-T0013 evidence-bound research input provenance
+
+- Status: completed as a standalone public-contract-gated `L2_capability_slice` at `L4 integration_validated` / `candidate`; no dependable-upstream or production capability promotion was requested or granted.
+- Readiness: candidate use of the existing campaign research-decision chain, lit-owned source-quality gate, knowledge evidence binding, and Pydantic validators passed. Live/durable source authority, scientific method/model/parameter decisions, executable TaskGraph mainline readiness, real compute, claim release, and promotion remain blocked.
+- Implementation: added `chem_compute_campaign.research_input_provenance.v1`. Research-question intake now requires caller-supplied source, operator, intake-method, and evidence refs. Context construction revalidates the question, merges source records, preserves operator/method refs, and binds the source-quality gate as evidence. Every candidate exact-binds the question/context IDs and inherits the complete ref lists.
+- Score admission: scoring now requires the matching question, context, and candidate set; reconstructs copied models through Pydantic validation; rejects missing, empty, or mismatched refs; and uses only candidate `evidence_refs` as score citations instead of method/parameter/tool/capability identifiers.
+- Rejection evidence: each rejected route retains its original score rationale and review reasons, then adds the selected-route rank/score comparison rather than replacing the route-specific explanation with a generic message.
+- Validation: `TEST-0701` records expected RED `20 failed, 19 passed`, a separate version-record import RED, a review RED for an unverified context source, focused GREEN `40 passed`, cross-package regression `20 passed`, required campaign+knowledge `120 passed`, touched Ruff, targeted mypy, compile, structured/text checks, repository contracts, and diff validation.
+- Reuse decision: extended current Chem Compute contracts with installed Pydantic `2.13.4`; W3C PROV and RO-Crate were reviewed as semantic/packaging references but not adopted because a second provenance ontology or archive model would duplicate core ownership. No dependency or legacy compatibility layer was added.
+- Boundary: this task resolves reference presence and chain consistency only. It does not prove that a string ref resolves to durable authority, does not choose scientific methods or parameters, does not compile an executable TaskGraph, and does not perform any side effect.
+- Process delta: slow point: copied Pydantic models can bypass validators unless trust-boundary functions reconstruct them; repeated work: the same copied-model risk appeared in persistence and durable-recovery tasks; reusable automation: shared question/context/candidate chain validators plus negative `model_copy` tests; proposed rule/script change: keep trust-boundary reconstruction in the existing module rather than add a framework; apply now: yes.
+
 ## PROM-T0012 authorization-gated durable lifecycle consumer
 
 - Status: completed as a standalone capability-promotion-gated `L3_real_compute_or_infra` task at `L5 local_real_execution_validated` / `candidate`; dependable-upstream and production promotion were reviewed and denied.
