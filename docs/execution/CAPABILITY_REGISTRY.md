@@ -552,29 +552,29 @@ Promotion is stricter than task completion.
 - capability_type: runner_transport
 - status: `integration_validated`
 - promotion_level: `candidate`
-- validation_level: `local_no_network_integration`
-- closure_level: `L4 transport_profile_bound`
-- provides: frozen `chem_compute_ops.ssh_slurm_transport_profile.v1`; exact runner-profile/SSH-target/remote-root/real-executable/lifecycle-command/timeout/plugin/source-ref binding; defensive copied-profile reconstruction; executor-profile equality; default concrete OpenSSH transport; `shell=False` local argument lists; POSIX remote quoting; strict host-key, no-TTY, no-forwarding, no-local-command options; `sbatch`-only submit; ticket-first no-transport refusal; current-source MCP profile projection; warning-free tar data-filter extraction for source-backed remote collection helpers
+- validation_level: `local_lifecycle_reference_integration`
+- closure_level: `L4 lifecycle_refs_validated`
+- provides: frozen `chem_compute_ops.ssh_slurm_transport_profile.v1`; exact runner-profile/SSH-target/remote-root/real-executable/lifecycle-command/timeout/plugin/source-ref binding; defensive copied-profile reconstruction; executor-profile equality; default concrete OpenSSH transport; `shell=False` local argument lists; POSIX remote quoting; strict host-key, no-TTY, no-forwarding, no-local-command options; `sbatch`-only submit; ticket-first no-transport refusal; current-source MCP profile projection; warning-free tar data-filter extraction; simulated submit/status/log/checksum/cancel results bound to action-scoped authorization receipts, ordered P0 lifecycle-event refs, artifact refs, read-only fixture evidence lineage, and typed operational failure classes
 - requires: shared `RunnerPort`; `SshSlurmRunner` lifecycle skeleton from `SYS-T0036`; candidate ticket/decision-receipt enforcement from `PROM-T0002`/`PROM-T0003`; bounded storage/replay prerequisites from `PROM-T0008`/`PROM-T0012`; configured system OpenSSH; current-source MCP profile metadata
 - consumes: `RunnerSubmitRequest`, `RunnerPollRequest`, `RunnerLogStreamRequest`, `RunnerArtifactCollectionRequest`, `RunnerCancelRequest`, ticket-projected `ComputeAuthorization`, and one authorization-scoped remote workdir under the configured root
-- downstream_consumers: `PROM-T0022` integration-reference tests, `PROM-T0023` authorized idle-node runner lifecycle, and `PROM-T0024` promotion review; later engine materialization and qualification tasks may depend only after the separate promotion decision
+- downstream_consumers: `PROM-T0023` authorized idle-node runner lifecycle and `PROM-T0024` promotion review; later engine materialization and qualification tasks may depend only after the separate promotion decision
 - contracts: `chem_compute_ops.ssh_slurm_transport_profile.v1`; `IF-0002`; `IF-0118`; component `Profile-bound SSH/Slurm runner`
-- fixtures: profile-copy/target/path/executable/command/timeout refusal tests; argument-list and POSIX-quoting capture; local timeout/missing-executable normalization; existing submit/poll/log/checksum/cancel/accounting recording executor; current-source MCP profile subprocess; safe tar extraction and unsafe-link rejection
-- evidence_refs: `PROM-T0021`; `TEST-0709`; `INIT-0308`; historical `SYS-T0036`, `SYS-T0037`, job `41293`, `PROM-T0002`, `PROM-T0003`, `PROM-T0008`, and `PROM-T0012`
+- fixtures: profile-copy/target/path/executable/command/timeout refusal tests; argument-list and POSIX-quoting capture; local timeout/missing-executable normalization; submit/poll/log/checksum/cancel/accounting recording executor; coherent receipt/event/artifact/evidence lineage; typed submit/scheduler/collection/cancel failure matrix; current-source MCP profile subprocess; safe tar extraction and unsafe-link rejection
+- evidence_refs: `PROM-T0021`; `TEST-0709`; `INIT-0308`; `PROM-T0022`; `TEST-0710`; `INIT-0309`; historical `SYS-T0036`, `SYS-T0037`, job `41293`, `PROM-T0002`, `PROM-T0003`, `PROM-T0008`, and `PROM-T0012`
 - mock_dependencies:
-  - `RecordingRemoteExecutor` still supplies scheduler responses for full lifecycle unit tests; it is now profile-bound and cannot stand in for real SSH/Slurm evidence
+  - `RecordingRemoteExecutor` supplies scheduler responses for the integrated lifecycle reference tests; it is profile-bound and cannot stand in for real SSH/Slurm evidence
 - dry_run_dependencies:
   - concrete OpenSSH subprocess invocation is monkeypatched in `PROM-T0021`; current-source MCP profile retrieval reads local metadata only and opens no SSH connection
 - real_dependencies:
   - exact host-key/credential availability, remote root admission, scheduler lifecycle, log/artifact checksum readback, accounting, resource usage, and stop behavior must be proven by `PROM-T0023`
 - known_limitations:
-  - no SSH connection, scheduler read/mutation, remote filesystem access, or real compute occurred in `PROM-T0021`
+  - no SSH connection, scheduler read/mutation, remote filesystem access, or real compute occurred in `PROM-T0021` or `PROM-T0022`
   - generic MCP remote shell/scheduler/transfer tools remain separately authorized developer/operator surfaces and cannot be cited as product RunnerPort evidence
-  - runner state and authorization receipt journal remain process-local; durable attempt/event/artifact/evidence binding is incomplete
+  - runner state and authorization receipt journal remain process-local; local event/artifact/evidence refs compose, but durable external binding is incomplete
   - input staging, artifact byte transfer/storage, recovery dispatch, engine science, claim release, dependable-upstream use, and capability promotion are not provided
 - promotion_policy:
-  - usable only as a candidate implementation dependency for `PROM-T0022` and preflight construction for `PROM-T0023`
-  - blocked from dependable-upstream or production use until `PROM-T0022` references, `PROM-T0023` real evidence, and the explicit `PROM-T0024` promotion decision pass
+  - usable only as a candidate implementation dependency for `PROM-T0023` preflight and authorized validation
+  - blocked from dependable-upstream or production use until `PROM-T0023` real evidence and the explicit `PROM-T0024` promotion decision pass
 - rollback_policy:
   - remove the transport profile and concrete executor, restore the injected-only runner skeleton, remove current-source MCP profile projection, and return `PROM-T0021` to available; do not add a legacy constructor compatibility layer
 - last_verified: `2026-07-17`

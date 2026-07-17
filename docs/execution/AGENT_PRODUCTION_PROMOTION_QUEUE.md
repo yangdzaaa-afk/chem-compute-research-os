@@ -11,8 +11,8 @@ It is not a replacement for `AGENT_SYSTEM_COMPLETION_QUEUE.md`. The old `SYS-T##
 - Package unit: `PROM-P###`.
 - Packages: `14`.
 - Tasks: `52`.
-- First available task: `PROM-T0022`, which adds local integration evidence for the profile-bound runner without remote mutation.
-- Active claim: none. `PROM-T0021` completed in `INIT-0308`; the authorized idle-node lifecycle remains separately gated by `PROM-T0023`.
+- First available task: `PROM-T0023`, the separately authorized idle-node lifecycle smoke through the product `SshSlurmRunner`.
+- Active claim: none. `PROM-T0022` completed in `INIT-0309` with local simulated lifecycle reference integration only.
 - Source ledger: `docs/execution/PRODUCTION_GAP_LEDGER.md`.
 - Previous completion queue: `docs/execution/AGENT_SYSTEM_COMPLETION_QUEUE.md`.
 
@@ -69,8 +69,8 @@ It is not a replacement for `AGENT_SYSTEM_COMPLETION_QUEUE.md`. The old `SYS-T##
 | PROM-T0019 Build calibrated reference-state package examples | completed | PROM-P005 | PROM-T0018 | scientific default | Job `41472` and the incomplete prior job `41300` fixtures bind units, explicit or missing conditions, versioned methods, source/gate hashes, and engineering-only evidence ceilings without scientific promotion. |
 | PROM-T0020 Gate final domain input approval on structure evidence | completed | PROM-P005 | PROM-T0019, PROM-T0016 | public contract | `chem_compute_core.final_input_approval.v1` requires candidate ref/content SHA-256, candidate-owned canonical/coordinate/method bindings, typed conversion/topology/unit/reference/calibration/decision refs, and four passing shared gates with reconstructed method-engine evidence; MD hashes system+protocol and ML retains the frozen dataset snapshot. This is candidate-level only, not materialized file-byte proof. |
 | PROM-T0021 Bind SshSlurmRunner transport to authorized profile | completed | PROM-P006 | PROM-T0012, PROM-T0008 | authorization/security | Frozen deployment profiles bind the shared runner to one SSH target, remote root, executable, command allowlist, timeout policy, and source ref; copied-profile drift, path escape, command substitution, direct engine bypass, and unsafe tar extraction fail closed. No SSH or scheduler action occurred. |
-| PROM-T0022 Add runner transport integration tests | available | PROM-P006 | PROM-T0021 | none | Submit, status, logs, collect, cancel, timeout, and failure classes normalize. |
-| PROM-T0023 Run authorized idle-node runner lifecycle smoke | pending | PROM-P006 | PROM-T0022 | real compute/remote mutation | Compute registry records job id, node, workdir, logs, artifacts, accounting, and outcome. |
+| PROM-T0022 Add runner transport integration tests | completed | PROM-P006 | PROM-T0021 | none | One simulated lifecycle now verifies coherent run/status/log/checksum/cancel refs, five action-scoped authorization receipts, ordered P0 lifecycle events, a read-only fixture evidence lineage, and typed submission/scheduler/collection/cancellation failures. |
+| PROM-T0023 Run authorized idle-node runner lifecycle smoke | available | PROM-P006 | PROM-T0022 | real compute/remote mutation | Compute registry records job id, node, workdir, logs, artifacts, accounting, and outcome. |
 | PROM-T0024 Promote runner transport readiness | pending | PROM-P006 | PROM-T0023 | capability promotion | Runner transport is dependable only with lifecycle evidence and rollback scope. |
 | PROM-T0025 Add production metadata database adapter profile | pending | PROM-P007 | PROM-T0008, PROM-T0012 | database write | Migration tests prove schema creation, rollback, idempotency, and authorization refusal. |
 | PROM-T0026 Add production object-store retention and rollback profile | pending | PROM-P007 | PROM-T0025 | object-store write | Object-store tests prove checksum, retention, rollback, and no secret leakage. |
@@ -108,4 +108,4 @@ It is not a replacement for `AGENT_SYSTEM_COMPLETION_QUEUE.md`. The old `SYS-T##
 | Every open production gap has a next promotion package. | `AGENT_PRODUCTION_PROMOTION_QUEUE.json` lists `GAP-002`, `GAP-003`, `GAP-004`, `GAP-008`, `GAP-009`, `GAP-010`, `GAP-011`, `GAP-012`, `GAP-013`, `GAP-014`, `GAP-015`, and `GAP-016`; `GAP-005` closed in `INIT-0303` and bounded `GAP-007` closed in `INIT-0307`. | accepted |
 | The old system-completion queue remains closed. | This queue uses `PROM-T####` and points back to `AGENT_SYSTEM_COMPLETION_QUEUE` as previous completion evidence. | accepted |
 | Hard gates are preserved. | Each task records a hard gate; real compute, remote mutation, shared writes, scientific defaults, dependency adoption, model training, claim release, and promotion are split. | accepted |
-| The next actionable task is explicit. | `INIT-0308` completes the no-side-effect profile-bound runner implementation and removes the Python 3.14 tar extraction warning without performing SSH or scheduler work. `available_task_ids` contains only local integration task `PROM-T0022`; authorized idle-node validation and capability promotion remain under `PROM-T0023` and `PROM-T0024`. | accepted |
+| The next actionable task is explicit. | `INIT-0309` completes local runner lifecycle reference integration without network or remote side effects. `available_task_ids` contains only real-compute/remote-mutation task `PROM-T0023`; capability promotion remains separate under `PROM-T0024`. | accepted |

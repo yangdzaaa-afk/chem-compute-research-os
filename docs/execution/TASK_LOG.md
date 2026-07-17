@@ -1,5 +1,17 @@
 # Task Log
 
+## PROM-T0022 runner lifecycle integration references
+
+- Status: completed as a local no-side-effect integration-test slice. No production source or public contract changed; the task qualifies the `PROM-T0021` profile-bound adapter through existing shared contracts.
+- Lifecycle chain: one deterministic `RecordingRemoteExecutor` scenario covers `sbatch` submit, normalized running status, log content/cursor, SHA-256 artifact collection, and cancellation with one coherent run ID. Each result carries the exact action-scoped authorization receipt, and nested queue-status receipt refs match their parent results.
+- Event and evidence chain: submit, running, and collected results build ordered P0 `LifecycleEventEnvelopeModel` records whose authoritative refs cite the run and authorization receipts; the collected event cites the checksum artifact. Those event refs, all five authorization receipt refs, the artifact ref, and the passing gate ref assemble into a read-only fixture `EvidencePackageAssemblyModel` and queryable lineage without publish, persistence, claim release, or replayed side effects.
+- Failure matrix: submit rejection is non-retryable; scheduler-unreachable, collection-failed, and cancellation-failed results are retryable and retain approved authorization receipt refs. Existing tests continue to cover submission timeout and Slurm accounting `TIMEOUT` normalization.
+- Boundary: scheduler responses are simulated. No OpenSSH subprocess, installed Chem MCP, scheduler command, remote read/write, durable event/evidence store, real compute, scientific result, claim release, dependable-upstream use, or capability promotion occurred.
+- Evidence: `TEST-0710` records initial integration-test RED `1 failed, 16 passed`, focused GREEN `17 passed`, adjacent shared-contract `38 passed`, final core+ops `760 passed` with no warning, Ruff, targeted Mypy, compile, queue/text/repository, and diff checks.
+- Reuse: existing `RunnerPort` results, authorization receipt journal, lifecycle-event envelopes, artifact receipts, evidence-package assembly, and lineage query were composed directly. No dependency, new integration DTO, framework, compatibility layer, legacy code, or installed Chem MCP copy was added.
+- Queue outcome: `PROM-T0022` completes in `INIT-0309`; `PROM-T0023` is available under its separate real-compute/remote-mutation gate, and `PROM-T0024` remains the separate capability-promotion decision.
+- Process delta: slow point: the required core+ops selector takes about 20 minutes because it includes existing source-MCP subprocess coverage; repeated work: temporary claimed queue metadata caused the prior task's only full-suite failure; reusable automation: close the verified queue row and run the exact routing-contract selector before the one final package run; proposed rule/script change: the existing resume/no-duplicate validation rules already encode this path; apply now: no additional rule or script change.
+
 ## PROM-T0021 profile-bound SSH/Slurm runner transport
 
 - Status: completed as a standalone authorization/security capability slice. `chem_compute_ops.ssh_slurm_transport_profile.v1` freezes the runner profile ID, SSH target, remote root, OpenSSH executable, command allowlist, connect/command timeouts, and source profile ref before any runner lifecycle request is admitted.
