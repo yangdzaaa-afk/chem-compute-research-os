@@ -550,33 +550,33 @@ Promotion is stricter than task completion.
 - title: Profile-bound SSH/Slurm runner transport
 - owner_package: `chem_compute_ops`
 - capability_type: runner_transport
-- status: `integration_validated`
+- status: `authorized_real_validated`
 - promotion_level: `candidate`
-- validation_level: `local_lifecycle_reference_integration`
-- closure_level: `L4 lifecycle_refs_validated`
-- provides: frozen `chem_compute_ops.ssh_slurm_transport_profile.v1`; exact runner-profile/SSH-target/remote-root/real-executable/lifecycle-command/timeout/plugin/source-ref binding; defensive copied-profile reconstruction; executor-profile equality; default concrete OpenSSH transport; `shell=False` local argument lists; POSIX remote quoting; strict host-key, no-TTY, no-forwarding, no-local-command options; `sbatch`-only submit; ticket-first no-transport refusal; current-source MCP profile projection; warning-free tar data-filter extraction; simulated submit/status/log/checksum/cancel results bound to action-scoped authorization receipts, ordered P0 lifecycle-event refs, artifact refs, read-only fixture evidence lineage, and typed operational failure classes
+- validation_level: `authorized_external_hpc_runner_lifecycle`
+- closure_level: `L6 authorized_external_or_hpc_validated`
+- provides: frozen `chem_compute_ops.ssh_slurm_transport_profile.v1`; exact runner-profile/SSH-target/remote-root/real-executable/lifecycle-command/timeout/plugin/source-ref binding; defensive copied-profile reconstruction; executor-profile equality; default concrete OpenSSH transport; `shell=False` local argument lists; POSIX remote quoting; strict host-key, no-TTY, no-forwarding, no-local-command options; `sbatch`-only submit; ticket-first no-transport refusal; current-source MCP profile projection; warning-free tar data-filter extraction; simulated submit/status/log/checksum/cancel results bound to action-scoped authorization receipts, ordered P0 lifecycle-event refs, artifact refs, read-only fixture evidence lineage, and typed operational failure classes; one authorized current-source idle-node lifecycle with normal completion, owned cancellation, real logs, six SHA-256 receipts, rich accounting, 19 product authorization receipts, and preserved execution evidence
 - requires: shared `RunnerPort`; `SshSlurmRunner` lifecycle skeleton from `SYS-T0036`; candidate ticket/decision-receipt enforcement from `PROM-T0002`/`PROM-T0003`; bounded storage/replay prerequisites from `PROM-T0008`/`PROM-T0012`; configured system OpenSSH; current-source MCP profile metadata
 - consumes: `RunnerSubmitRequest`, `RunnerPollRequest`, `RunnerLogStreamRequest`, `RunnerArtifactCollectionRequest`, `RunnerCancelRequest`, ticket-projected `ComputeAuthorization`, and one authorization-scoped remote workdir under the configured root
-- downstream_consumers: `PROM-T0023` authorized idle-node runner lifecycle and `PROM-T0024` promotion review; later engine materialization and qualification tasks may depend only after the separate promotion decision
+- downstream_consumers: `PROM-T0024` promotion review may consume the authorized lifecycle evidence; later engine materialization and qualification tasks may depend only after that separate promotion decision approves a bounded scope
 - contracts: `chem_compute_ops.ssh_slurm_transport_profile.v1`; `IF-0002`; `IF-0118`; component `Profile-bound SSH/Slurm runner`
 - fixtures: profile-copy/target/path/executable/command/timeout refusal tests; argument-list and POSIX-quoting capture; local timeout/missing-executable normalization; submit/poll/log/checksum/cancel/accounting recording executor; coherent receipt/event/artifact/evidence lineage; typed submit/scheduler/collection/cancel failure matrix; current-source MCP profile subprocess; safe tar extraction and unsafe-link rejection
-- evidence_refs: `PROM-T0021`; `TEST-0709`; `INIT-0308`; `PROM-T0022`; `TEST-0710`; `INIT-0309`; historical `SYS-T0036`, `SYS-T0037`, job `41293`, `PROM-T0002`, `PROM-T0003`, `PROM-T0008`, and `PROM-T0012`
+- evidence_refs: `PROM-T0021`; `TEST-0709`; `INIT-0308`; `PROM-T0022`; `TEST-0710`; `INIT-0309`; `PROM-T0023`; `auth.prom-t0023-runner-lifecycle-20260717-v1`; execution JSONL; jobs `41482` and `41483`; manifest sha256 `48214347b99364b0b651a48789766efd8a5c0b1f9945645d7cf9e0ca6b7ec4dc`; `TEST-0711`; `INIT-0310`; historical `SYS-T0036`, `SYS-T0037`, job `41293`, `PROM-T0002`, `PROM-T0003`, `PROM-T0008`, and `PROM-T0012`
 - mock_dependencies:
-  - `RecordingRemoteExecutor` supplies scheduler responses for the integrated lifecycle reference tests; it is profile-bound and cannot stand in for real SSH/Slurm evidence
+  - `RecordingRemoteExecutor` remains regression coverage for failure classes and reference binding; real lifecycle acceptance no longer depends on it
 - dry_run_dependencies:
-  - concrete OpenSSH subprocess invocation is monkeypatched in `PROM-T0021`; current-source MCP profile retrieval reads local metadata only and opens no SSH connection
+  - the deterministic preflight performs current-source/profile/payload admission without side effects; it cannot replace the recorded real lifecycle
 - real_dependencies:
-  - exact host-key/credential availability, remote root admission, scheduler lifecycle, log/artifact checksum readback, accounting, resource usage, and stop behavior must be proven by `PROM-T0023`
+  - system `OpenSSH_for_Windows_9.5p1`, configured `yzw-cluster` host key/credentials, Slurm, and idle `cn8` were exercised through `yzw-cluster.slurm`; job `41482` completed and owned job `41483` was cancelled after startup observation, each with one node and one CPU
 - known_limitations:
-  - no SSH connection, scheduler read/mutation, remote filesystem access, or real compute occurred in `PROM-T0021` or `PROM-T0022`
+  - real validation covers one cluster, account, profile, namespace, scheduler, and short non-science marker workload; multi-cluster failover and sustained operations are unproven
   - generic MCP remote shell/scheduler/transfer tools remain separately authorized developer/operator surfaces and cannot be cited as product RunnerPort evidence
-  - runner state and authorization receipt journal remain process-local; local event/artifact/evidence refs compose, but durable external binding is incomplete
+  - runner state and authorization receipt journal remain process-local and were exported to immutable evidence; durable external state/receipt authority is incomplete
   - input staging, artifact byte transfer/storage, recovery dispatch, engine science, claim release, dependable-upstream use, and capability promotion are not provided
 - promotion_policy:
-  - usable only as a candidate implementation dependency for `PROM-T0023` preflight and authorized validation
-  - blocked from dependable-upstream or production use until `PROM-T0023` real evidence and the explicit `PROM-T0024` promotion decision pass
+  - usable as candidate evidence for the explicit `PROM-T0024` review only
+  - blocked from dependable-upstream or production use until `PROM-T0024` records approved downstream scope, rollback, and remaining blockers
 - rollback_policy:
-  - remove the transport profile and concrete executor, restore the injected-only runner skeleton, remove current-source MCP profile projection, and return `PROM-T0021` to available; do not add a legacy constructor compatibility layer
+  - disable downstream profile registration/use, preserve authorization/job/log/hash/accounting evidence and the remote namespace, remove the transport profile/concrete executor only through a separately reviewed change, and do not add a legacy compatibility layer or delete audit artifacts
 - last_verified: `2026-07-17`
 
 ### capability.vasp.oszicar_fixture_replay

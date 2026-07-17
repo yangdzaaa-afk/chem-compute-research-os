@@ -1,0 +1,142 @@
+authorization_id: auth.prom-t0023-runner-lifecycle-20260717-v1
+task_id: PROM-T0023
+status: authorized
+purpose: >-
+  Validate the current-source product SshSlurmRunner on idle yzw-cluster
+  resources with one completed non-science marker job and one owned cancellation
+  job. Record scheduler state, logs, artifact hashes, accounting, authorization
+  receipts, and outcome without scientific execution or capability promotion.
+operator: yangz / Codex
+operator_authority: >-
+  The operator explicitly authorized free use of idle cluster nodes as needed.
+  This task narrows that authority to the limits below.
+code_version:
+  commit: 8b6d953
+  branch: codex/mcp-remote-audit-fixes
+  source_mode: current repository source only
+  installed_chem_mcp_allowed: false
+runner_profile:
+  contract_version: chem_compute_ops.ssh_slurm_transport_profile.v1
+  profile_id: yzw-cluster.slurm
+  plugin_id: ops.ssh_slurm
+  ssh_target: yzw-cluster
+  remote_root: /home/gengzi/yzw
+  source_profile_ref: mcp.remote_cluster_profile:yzw-cluster
+target_namespace:
+  remote_workdir: /home/gengzi/yzw/chem_compute_runner_smoke/PROM-T0023/20260717_v1
+  local_evidence_root: B:\Chem_Compute\work\PROM-T0023\runner_lifecycle_20260717_v1
+  execution_record: examples/compute_authorizations/auth.prom-t0023-runner-lifecycle-20260717-v1.execution.jsonl
+resource_budget:
+  max_jobs: 2
+  max_nodes_per_job: 1
+  max_cpus_per_job: 52
+  max_gpus_per_job: 0
+  max_walltime_per_job: '00:05:00'
+  max_total_scheduler_minutes: 10
+  max_remote_storage_gb: 0.1
+  arrays_allowed: false
+  paid_cloud_allowed: false
+  idle_nodes_only: true
+  allowed_partitions:
+    - compute
+    - 52cores2
+    - 52cores1
+    - 48cores
+    - 64cores
+    - 104cores
+planned_jobs:
+  - role: completion
+    job_name: prom_t0023_complete
+    requested_nodes: 1
+    requested_cpus: 1
+    requested_gpus: 0
+    requested_walltime: '00:02:00'
+    requested_memory: 64M
+    expected_terminal_state: COMPLETED
+  - role: cancellation
+    job_name: prom_t0023_cancel
+    requested_nodes: 1
+    requested_cpus: 1
+    requested_gpus: 0
+    requested_walltime: '00:03:00'
+    requested_memory: 64M
+    expected_terminal_state: CANCELLED
+allowed_commands:
+  discovery:
+    - sinfo -N -h -o %N|%P|%T|%c|%C
+    - squeue -h -u $USER -o %i|%T|%P|%N|%j
+    - test ! -e /home/gengzi/yzw/chem_compute_runner_smoke/PROM-T0023/20260717_v1
+  namespace_bootstrap:
+    - mkdir -p -- /home/gengzi/yzw/chem_compute_runner_smoke/PROM-T0023/20260717_v1
+  runner_templates:
+    - sbatch --job-name=prom_t0023_complete *
+    - sbatch --job-name=prom_t0023_cancel *
+    - squeue *
+    - sacct *
+    - tail *
+    - sha256sum *
+    - scancel *
+  accounting_templates:
+    - sacct -n -X -P -j * --format=JobIDRaw,JobName,Partition,State,ExitCode,Elapsed,AllocCPUS,NNodes,NodeList,Submit,Start,End,WorkDir
+expected_artifacts:
+  - preflight report and SHA-256
+  - completion and cancellation job IDs
+  - product runner authorization receipts
+  - normalized queue status timeline
+  - Slurm stdout and stderr log content
+  - completion and cancellation marker files
+  - product artifact checksum receipts
+  - rich sacct accounting rows
+  - local structured evidence manifest and execution JSONL
+stop_conditions:
+  - Stop before first SSH if authorization, source, profile, target, namespace, command, budget, expiry, or harness preflight differs.
+  - Stop before submission if no allowed partition reports an idle node or if scheduler/account pressure makes the smoke inappropriate.
+  - Stop and cancel only the exact owned job if a submitted job exceeds its planned duration, reports an unknown state, or leaves the authorized namespace.
+  - Stop on host-key or credential failure, scheduler rejection, log or checksum failure, secret output, unexpected file path, or resource readback mismatch.
+  - Never delete remote files, cancel another job, submit an array, run a scientific engine, mutate shared data, or perform claim release or capability promotion.
+rollback:
+  automatic_remote_delete: false
+  allowed: >-
+    Cancel only a job ID returned by this authorization and preserve the remote
+    namespace plus all failed evidence for audit. A retry after first side effect
+    requires a fresh authorization version and namespace.
+audit_destination:
+  compute_registry: docs/execution/COMPUTE_RUN_REGISTRY.md
+  test_evidence: docs/execution/TEST_EVIDENCE.md
+  authorization_record: examples/compute_authorizations/auth.prom-t0023-runner-lifecycle-20260717-v1.execution.jsonl
+product_ticket:
+  authorization_ticket_id: auth.prom-t0023-runner-lifecycle-20260717-v1
+  approval_decision_ref: operator.yangz.idle-cluster-authorization.20260717
+  side_effect_level: P4
+  allowed_actions:
+    - run.submit
+    - run.observe
+    - run.logs
+    - run.collect
+    - run.cancel
+  runner_profile_refs:
+    - yzw-cluster.slurm
+  allowed_commands:
+    - sbatch --job-name=prom_t0023_complete *
+    - sbatch --job-name=prom_t0023_cancel *
+    - squeue *
+    - sacct *
+    - tail *
+    - sha256sum *
+    - scancel *
+  resource_limits:
+    plugins:
+      - ops.ssh_slurm
+    max_walltime_minutes: 5
+    max_nodes: 1
+    max_cpus: 52
+    max_gpus: 0
+    max_storage_gb: 0.1
+  target_environment: cluster:yzw-cluster
+  stop_conditions:
+    - stop on scheduler rejection or timeout
+    - cancel only the job created by this authorization
+    - preserve all remote and local evidence; do not delete
+  expires_at: '2026-07-18T00:10:57+08:00'
+created_at: '2026-07-17T20:10:57+08:00'
+expires_at: '2026-07-18T00:10:57+08:00'
