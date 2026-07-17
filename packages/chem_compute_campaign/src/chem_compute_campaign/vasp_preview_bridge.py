@@ -3,7 +3,6 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-from chem_compute_core.contracts import WorkflowGraph
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from chem_compute_campaign.research_decision import (
@@ -11,6 +10,7 @@ from chem_compute_campaign.research_decision import (
     MethodModelingParameterDecisionModel,
     ResearchDecisionPackageModel,
 )
+from chem_compute_campaign.task_graph import ResearchDecisionTaskGraphModel
 from chem_compute_vasp import (
     VaspInputPreviewReceipt,
     VaspInputPreviewRequest,
@@ -25,7 +25,7 @@ class VaspPreviewBridgeRequest(BaseModel):
     request_id: str
     research_decision_package: ResearchDecisionPackageModel
     campaign_spec: CampaignSpecModel
-    task_graph: WorkflowGraph
+    task_graph: ResearchDecisionTaskGraphModel
     method_modeling_parameter_decision: MethodModelingParameterDecisionModel
     task_family_decision: VaspTaskFamilyDecision
     authorization_ticket_ref: str
@@ -36,16 +36,7 @@ class VaspPreviewBridgeRequest(BaseModel):
 
     @model_validator(mode="after")
     def validate_bridge_request(self) -> VaspPreviewBridgeRequest:
-        _require_non_empty(self.request_id, "request_id")
-        _require_non_empty(self.authorization_ticket_ref, "authorization_ticket_ref")
-        _require_non_empty(self.periodic_structure_ref, "periodic_structure_ref")
-        if not self.research_decision_package.decision_approved_for_taskgraph:
-            raise ValueError(
-                "ResearchDecisionPackage must be approved for TaskGraph planning"
-            )
-        _validate_campaign_spec(self)
-        _validate_method_modeling_parameter_decision(self)
-        _validate_domain_node_binding(self)
+        _validate_bridge_request(self)
         return self
 
 
@@ -61,9 +52,32 @@ class VaspPreviewReadinessGateRequest(BaseModel):
         return self
 
 
+def _validate_bridge_request(request: VaspPreviewBridgeRequest) -> None:
+    ResearchDecisionPackageModel.model_validate(
+        request.research_decision_package.model_dump(mode="python")
+    )
+    ResearchDecisionTaskGraphModel.model_validate(request.task_graph.model_dump(mode="python"))
+    MethodModelingParameterDecisionModel.model_validate(
+        request.method_modeling_parameter_decision.model_dump(mode="python")
+    )
+    _require_non_empty(request.request_id, "request_id")
+    _require_non_empty(request.authorization_ticket_ref, "authorization_ticket_ref")
+    _require_non_empty(request.periodic_structure_ref, "periodic_structure_ref")
+    if not request.research_decision_package.decision_approved_for_taskgraph:
+        raise ValueError("ResearchDecisionPackage must be approved for TaskGraph planning")
+    request.task_graph.validate_source_binding(
+        request.research_decision_package,
+        request.campaign_spec,
+    )
+    _validate_campaign_spec(request)
+    _validate_method_modeling_parameter_decision(request)
+    _validate_domain_node_binding(request)
+
+
 def compile_vasp_preview_from_research_decision(
     request: VaspPreviewBridgeRequest,
 ) -> VaspInputPreviewReceipt:
+    _validate_bridge_request(request)
     method_decision = request.method_modeling_parameter_decision.method_decision
     parameter_decision_set = (
         request.method_modeling_parameter_decision.parameter_decision_set
@@ -74,7 +88,7 @@ def compile_vasp_preview_from_research_decision(
             request.research_decision_package.research_decision_package_id
         ),
         campaign_spec_ref=request.campaign_spec.campaign_id,
-        task_graph_ref=request.task_graph.graph_id,
+        task_graph_ref=request.task_graph.task_graph_id,
         task_node_ref=request.task_node_ref or _domain_task_graph_node_id(request),
         method_decision_ref=method_decision.method_decision_id,
         modeling_decision_ref=(
@@ -96,6 +110,7 @@ def compile_vasp_preview_from_research_decision(
 def compile_vasp_preview_from_task_center_readiness(
     request: VaspPreviewReadinessGateRequest,
 ) -> VaspInputPreviewReceipt:
+    _validate_task_center_readiness(request)
     task_node_id = _domain_task_graph_node_id(request.bridge_request)
     bridge_request = request.bridge_request.model_copy(
         update={"request_id": task_node_id}
@@ -126,7 +141,7 @@ def _validate_task_center_readiness(
     _require_equal(
         "task_center_readiness.task_graph_ref",
         _object_field(readiness, "task_graph_ref"),
-        bridge_request.task_graph.graph_id,
+        bridge_request.task_graph.task_graph_id,
     )
     task_node_ref = (
         bridge_request.task_node_ref or _domain_task_graph_node_id(bridge_request)
@@ -162,7 +177,7 @@ def _validate_campaign_spec(request: VaspPreviewBridgeRequest) -> None:
     _require_equal(
         "campaign_spec.task_graph_ref",
         campaign_spec.task_graph_ref,
-        request.task_graph.graph_id,
+        request.task_graph.task_graph_id,
     )
 
 
@@ -213,7 +228,7 @@ def _validate_domain_node_binding(request: VaspPreviewBridgeRequest) -> None:
     if parameter_refs != package.parameter_decision_set_refs:
         raise ValueError("domain_node.parameter_decision_set_refs must match package")
     domain_node_id = _mapping_str(domain_node, "node_id")
-    graph_ref_ids = {node.task_ref.ref_id for node in request.task_graph.nodes}
+    graph_ref_ids = {node.task_ref_id for node in request.task_graph.nodes}
     if domain_node_id not in graph_ref_ids:
         raise ValueError("task_graph must include the campaign domain node ref")
 
@@ -224,7 +239,7 @@ def _domain_task_graph_node_id(request: VaspPreviewBridgeRequest) -> str:
     )
     domain_node_id = _mapping_str(domain_node, "node_id")
     for node in request.task_graph.nodes:
-        if node.task_ref.ref_id == domain_node_id:
+        if node.task_ref_id == domain_node_id:
             return node.node_id
     raise ValueError("task_graph must include the campaign domain node ref")
 

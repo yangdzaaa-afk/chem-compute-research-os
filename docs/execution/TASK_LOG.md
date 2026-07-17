@@ -1,5 +1,16 @@
 # Task Log
 
+## PROM-T0015 evidence-bound ResearchDecisionPackage to typed TaskGraph
+
+- Status: completed as a standalone public-contract-gated `L2_capability_slice` at `L4 integration_validated` / `candidate`; no dependable-upstream or production capability promotion was requested or granted.
+- Implementation: added `chem_compute_campaign.research_decision_task_graph.v1`. Evidence-bound packages carry a canonical binding digest plus recovery/provenance refs; the public compiler returns a deterministic typed graph with source-package and graph hashes, complete decision/evidence/recovery/provenance refs on every node, and role/readiness/invalidation semantics on every edge. Only the engine task-plan node is executable.
+- Admission: the low-level compiler requires a complete revalidated `CampaignSpecModel`. TaskCenter and the VASP preview bridge now require source-backed package/spec/typed-graph objects, revalidate their binding, reject handwritten requests, generic `WorkflowGraph` downgrade, copied or hash-mismatched content, non-engine executable nodes, and CampaignSpec-divergent payloads, and retain graph digests through readiness and campaign evidence metadata.
+- Validation: `TEST-0703` records the expected contract RED, focused/intermediate GREEN runs, the complete-suite discovery and repair of two stale readiness fixtures, copied-request execution-boundary refusals, final campaign `127 passed`, final ops `193 passed`, and closeout static/structured/repository checks.
+- Reuse decision: extended existing Chem Compute campaign graph, TaskCenter, VASP preview, and Pydantic reconstruction patterns. NetworkX, jobflow, Prefect, FireWorks, AiiDA, and a second workflow/provenance runtime remained behavior references only; no dependency, vendor code, legacy import, compatibility layer, or third-party public object was added.
+- Boundary: graph hashes and local fixture refs do not create durable source/policy authority, a persisted TaskGraph or TaskCenter service, approved final inputs, execution authorization, runner dispatch, accepted science, claim release, dependable-upstream use, or capability promotion.
+- Queue outcome: `PROM-T0015` completed in `INIT-0302`; `PROM-T0016` is released under its separate capability-promotion hard gate, and `GAP-005` remains open until that review records approved scope or blockers.
+- Process delta: slow point: the complete campaign suite found two downstream readiness fixtures missed by narrower selectors; repeated work: public-contract fields must propagate through fixture constructors and evidence whitelists; reusable automation: existing package suites and source-binding negative tests now cover both paths; proposed rule/script change: no new framework; apply now: yes.
+
 ## PROM-T0014 explicit scientific method, modeling, and parameter decisions
 
 - Status: completed as a standalone scientific-default-gated `L2_capability_slice` at `L4 integration_validated` / `candidate`; no dependable-upstream or production capability promotion was requested or granted.

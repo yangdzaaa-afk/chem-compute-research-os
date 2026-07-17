@@ -71,12 +71,14 @@ from chem_compute_campaign.research_decision import (
     select_method_and_parameters,
 )
 from chem_compute_campaign.task_graph import (
+    RESEARCH_DECISION_TASK_GRAPH_CONTRACT_VERSION,
     CampaignDagNodeResult,
     CampaignDagNodeSpec,
     CampaignDagNodeState,
     CampaignDagSchedule,
     CampaignDagScheduledNode,
     CampaignDagScheduleStatus,
+    ResearchDecisionTaskEdgeModel,
     ResearchDecisionTaskGraphModel,
     ResearchDecisionTaskNodeModel,
     TaskGraphModel,
@@ -92,6 +94,7 @@ from chem_compute_campaign.vasp_preview_bridge import (
 )
 
 __all__ = [
+    "RESEARCH_DECISION_TASK_GRAPH_CONTRACT_VERSION",
     "RESEARCH_INPUT_PROVENANCE_CONTRACT_VERSION",
     "SCIENTIFIC_DECISION_CONTRACT_VERSION",
     "CampaignDagNodeResult",
@@ -125,6 +128,7 @@ __all__ = [
     "ResearchDecisionContractAuditFinding",
     "ResearchDecisionContractAuditStatus",
     "ResearchDecisionPackageModel",
+    "ResearchDecisionTaskEdgeModel",
     "ResearchDecisionTaskGraphModel",
     "ResearchDecisionTaskNodeModel",
     "ResearchQuestionModel",

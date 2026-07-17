@@ -1,4 +1,12 @@
 {
+  "schema_version": "chem_compute.fixture_payload.v1",
+  "payload_kind": "task_center_admission_template",
+  "expected_behavior": "Supplies scalar admission fields only; source-backed ResearchDecisionPackageModel, CampaignSpecModel, and ResearchDecisionTaskGraphModel objects are mandatory at runtime, and the raw template must be rejected.",
+  "required_runtime_contracts": [
+    "ResearchDecisionPackageModel",
+    "CampaignSpecModel",
+    "ResearchDecisionTaskGraphModel"
+  ],
   "admission_request": {
     "admission_id": "taskcenter.admission.adsorption.001",
     "research_decision_package_ref": "research-decision.rq.mission.adsorption.co2.ni111",

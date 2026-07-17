@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-07-17T08:34:03+08:00",
+  "generated_at": "2026-07-17T10:56:03+08:00",
   "queue_kind": "open_gap_production_promotion_queue",
   "status": "available",
   "source_gap_ledger": "docs/execution/PRODUCTION_GAP_LEDGER.md",
@@ -25,7 +25,7 @@
     "GAP-016"
   ],
   "available_task_ids": [
-    "PROM-T0015"
+    "PROM-T0016"
   ],
   "blocked_task_ids": [],
   "packages": [
@@ -986,7 +986,7 @@
       "package_id": "PROM-P004",
       "package_title": "Research decision package to executable TaskGraph mainline",
       "sequence_in_package": 3,
-      "status": "available",
+      "status": "completed",
       "depends_on_tasks": [
         "PROM-T0014"
       ],
@@ -1006,7 +1006,9 @@
       ],
       "target_files": [
         "packages/chem_compute_campaign/src/chem_compute_campaign/",
-        "packages/chem_compute_campaign/tests/"
+        "packages/chem_compute_campaign/tests/",
+        "packages/chem_compute_ops/src/chem_compute_ops/task_center.py",
+        "packages/chem_compute_ops/tests/test_task_center_admission.py"
       ],
       "acceptance": "End-to-end tests create a durable TaskGraph from a decision package and prove every node has decision, evidence, and recovery refs.",
       "validation_commands": [
@@ -1014,10 +1016,10 @@
       ],
       "hard_gate": "public_contract_change",
       "claim": {
-        "claimed_by": "",
-        "claimed_at": "",
-        "completed_at": "",
-        "commit": ""
+        "claimed_by": "codex:019f49e7-0352-7f01-9e70-0ac39a1069fd",
+        "claimed_at": "2026-07-17T09:02:40+08:00",
+        "completed_at": "2026-07-17T10:56:03+08:00",
+        "commit": "INIT-0302"
       }
     },
     {
@@ -1025,7 +1027,7 @@
       "package_id": "PROM-P004",
       "package_title": "Research decision package to executable TaskGraph mainline",
       "sequence_in_package": 4,
-      "status": "pending",
+      "status": "available",
       "depends_on_tasks": [
         "PROM-T0015"
       ],

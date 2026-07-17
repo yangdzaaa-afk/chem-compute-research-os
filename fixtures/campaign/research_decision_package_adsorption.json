@@ -1,7 +1,7 @@
 {
   "schema_version": "chem_compute.fixture_payload.v1",
   "payload_kind": "research_decision_package",
-  "expected_behavior": "Compiles a full adsorption ResearchDecisionPackage for TaskGraph planning while keeping execution false.",
+  "expected_behavior": "Compiles an evidence-bound adsorption ResearchDecisionPackage into a versioned typed TaskGraph while keeping final-input and execution approval false.",
   "evidence_level": "engineering_validation_only",
   "side_effect_level": "P0",
   "qualification_ceiling": "engineering_validation_only",
@@ -22,19 +22,41 @@
       "approval.request.candidate.rq.mission.adsorption.co2.ni111.01.structure_preview_only"
     ],
     "fallback_plan_ref": null,
-    "source_route_refs": [],
-    "captured_source_refs": [],
-    "decision_source_refs": [],
-    "evidence_package_refs": [],
-    "evidence_record_refs": [],
-    "claim_qualification_ref": null,
+    "evidence_binding_ref": "evidence-binding.research-decision.rq.mission.adsorption.co2.ni111",
+    "evidence_binding_sha256": "096daee0a5c532e640fc0522c61c59f5462a29b971c58eeecfe55bbd3e93e836",
+    "source_route_refs": [
+      "source-route.context.rq.mission.adsorption.co2.ni111"
+    ],
+    "captured_source_refs": [
+      "source:user-goal.mission.adsorption.co2.ni111",
+      "doi:10.1038/s41929-023-01008-0",
+      "docs:engine-method-parameters"
+    ],
+    "decision_source_refs": [
+      "source:user-goal.mission.adsorption.co2.ni111",
+      "doi:10.1038/s41929-023-01008-0",
+      "docs:engine-method-parameters"
+    ],
+    "evidence_package_refs": [
+      "evidence-package.research-decision.adsorption"
+    ],
+    "evidence_record_refs": [
+      "evidence-record.research-decision.adsorption"
+    ],
+    "claim_qualification_ref": "claim.qualification.research-decision.adsorption",
+    "recovery_refs": [
+      "recovery-plan.research-decision.adsorption.v1"
+    ],
+    "provenance_refs": [
+      "provenance-graph.research-decision.adsorption.v1"
+    ],
     "qualification_ceiling": "engineering_validation_only",
     "decision_approved_for_taskgraph": true,
     "execution_approved": false,
     "final_input_compilation_approved": false,
     "allowed_outputs": [
       "CampaignSpecModel",
-      "WorkflowGraph"
+      "ResearchDecisionTaskGraphModel"
     ],
     "forbidden_outputs": [
       "TaskGraphModel",

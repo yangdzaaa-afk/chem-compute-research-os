@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import json
 from collections.abc import Mapping
 from enum import StrEnum
+from hashlib import sha256
 from typing import Any, Final
 
 from chem_compute_core.contracts import DomainRef, WorkflowEdge, WorkflowGraph, WorkflowNode
@@ -15,7 +17,35 @@ _TASK_NODE_SEQUENCE: Final = (
     "artifact_evidence_plan",
     "qualification_boundary",
 )
+RESEARCH_DECISION_TASK_GRAPH_CONTRACT_VERSION: Final = (
+    "chem_compute_campaign.research_decision_task_graph.v1"
+)
 
+
+class ResearchDecisionTaskEdgeModel(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    source_node_id: str
+    target_node_id: str
+    relation: str
+    artifact_or_evidence_role: str
+    readiness_condition: str
+    invalidation_condition: str
+
+    @model_validator(mode="after")
+    def validate_research_decision_edge(self) -> ResearchDecisionTaskEdgeModel:
+        _require_non_empty(self.source_node_id, "source_node_id")
+        _require_non_empty(self.target_node_id, "target_node_id")
+        _require_non_empty(self.relation, "relation")
+        _require_non_empty(
+            self.artifact_or_evidence_role,
+            "artifact_or_evidence_role",
+        )
+        _require_non_empty(self.readiness_condition, "readiness_condition")
+        _require_non_empty(self.invalidation_condition, "invalidation_condition")
+        if self.source_node_id == self.target_node_id:
+            raise ValueError("ResearchDecision TaskGraph edges cannot be self-referential")
+        return self
 
 class ResearchDecisionTaskNodeModel(BaseModel):
     model_config = ConfigDict(frozen=True)
@@ -38,6 +68,11 @@ class ResearchDecisionTaskNodeModel(BaseModel):
     artifact_expectation_refs: list[str] = Field(default_factory=list)
     evidence_expectation_refs: list[str] = Field(default_factory=list)
     expected_artifacts: list[str] = Field(default_factory=list)
+    decision_refs: list[str] = Field(min_length=1)
+    evidence_refs: list[str] = Field(min_length=1)
+    recovery_refs: list[str] = Field(min_length=1)
+    provenance_refs: list[str] = Field(min_length=1)
+    is_executable: bool = True
     qualification_ceiling: str
     final_domain_input_ready: bool = False
     execution_approved: bool = False
@@ -55,6 +90,14 @@ class ResearchDecisionTaskNodeModel(BaseModel):
             "research_decision_package_ref",
         )
         _require_non_empty(self.qualification_ceiling, "qualification_ceiling")
+        _require_unique_refs(self.decision_refs, "decision_refs")
+        _require_unique_refs(self.evidence_refs, "evidence_refs")
+        _require_unique_refs(self.recovery_refs, "recovery_refs")
+        _require_unique_refs(self.provenance_refs, "provenance_refs")
+        if self.node_type == "engine_task_plan" and not self.is_executable:
+            raise ValueError("engine_task_plan is_executable must remain true")
+        if self.node_type != "engine_task_plan" and self.is_executable:
+            raise ValueError("non-engine TaskGraph nodes cannot be executable")
         if self.final_domain_input_ready:
             raise ValueError("research decision task nodes cannot approve final inputs")
         if self.execution_approved:
@@ -85,30 +128,31 @@ class ResearchDecisionTaskNodeModel(BaseModel):
             )
         return self
 
-    def to_workflow_node(self) -> WorkflowNode:
-        return WorkflowNode(
-            node_id=self.node_id,
-            task_ref=DomainRef(ref_id=self.task_ref_id, ref_type=self.task_ref_type),
-            depends_on=self.depends_on,
-        )
-
-
 class ResearchDecisionTaskGraphModel(BaseModel):
     model_config = ConfigDict(frozen=True)
 
+    contract_version: str = RESEARCH_DECISION_TASK_GRAPH_CONTRACT_VERSION
     task_graph_id: str
     campaign_ref: str
     research_decision_package_ref: str
     selected_workflow_ref: str
     selected_workflow_type: str
+    source_package_sha256: str
+    decision_refs: list[str] = Field(min_length=1)
+    evidence_refs: list[str] = Field(min_length=1)
+    recovery_refs: list[str] = Field(min_length=1)
+    provenance_refs: list[str] = Field(min_length=1)
     nodes: list[ResearchDecisionTaskNodeModel] = Field(min_length=1)
-    edges: list[WorkflowEdge] = Field(default_factory=list)
+    edges: list[ResearchDecisionTaskEdgeModel] = Field(min_length=1)
     qualification_ceiling: str
     final_input_compilation_approved: bool = False
     execution_approved: bool = False
+    graph_sha256: str
 
     @model_validator(mode="after")
     def validate_research_decision_graph(self) -> ResearchDecisionTaskGraphModel:
+        if self.contract_version != RESEARCH_DECISION_TASK_GRAPH_CONTRACT_VERSION:
+            raise ValueError("unsupported ResearchDecision TaskGraph contract_version")
         _require_non_empty(self.task_graph_id, "task_graph_id")
         _require_non_empty(self.campaign_ref, "campaign_ref")
         _require_non_empty(
@@ -117,32 +161,109 @@ class ResearchDecisionTaskGraphModel(BaseModel):
         )
         _require_non_empty(self.selected_workflow_ref, "selected_workflow_ref")
         _require_non_empty(self.selected_workflow_type, "selected_workflow_type")
+        _require_sha256(self.source_package_sha256, "source_package_sha256")
+        _require_unique_refs(self.decision_refs, "decision_refs")
+        _require_unique_refs(self.evidence_refs, "evidence_refs")
+        _require_unique_refs(self.recovery_refs, "recovery_refs")
+        _require_unique_refs(self.provenance_refs, "provenance_refs")
         _require_non_empty(self.qualification_ceiling, "qualification_ceiling")
         if self.final_input_compilation_approved:
             raise ValueError("ResearchDecision TaskGraph cannot approve final inputs")
         if self.execution_approved:
             raise ValueError("ResearchDecision TaskGraph cannot approve execution")
-        node_ids = {node.node_id for node in self.nodes}
-        if node_ids != set(_TASK_NODE_SEQUENCE):
+        ordered_node_ids = tuple(node.node_id for node in self.nodes)
+        if ordered_node_ids != _TASK_NODE_SEQUENCE:
             raise ValueError("ResearchDecision TaskGraph nodes must match required plan")
+        node_ids = set(ordered_node_ids)
+        for node in self.nodes:
+            if node.research_decision_package_ref != self.research_decision_package_ref:
+                raise ValueError("TaskGraph node package refs must match the graph")
+            if node.decision_refs != self.decision_refs:
+                raise ValueError("TaskGraph node decision_refs must match the graph")
+            if node.evidence_refs != self.evidence_refs:
+                raise ValueError("TaskGraph node evidence_refs must match the graph")
+            if node.recovery_refs != self.recovery_refs:
+                raise ValueError("TaskGraph node recovery_refs must match the graph")
+            if node.provenance_refs != self.provenance_refs:
+                raise ValueError("TaskGraph node provenance_refs must match the graph")
+            if node.qualification_ceiling != self.qualification_ceiling:
+                raise ValueError("TaskGraph node qualification_ceiling must match the graph")
+        edge_pairs: set[tuple[str, str]] = set()
         for edge in self.edges:
             if edge.source_node_id not in node_ids or edge.target_node_id not in node_ids:
                 raise ValueError("ResearchDecision TaskGraph edges must reference known nodes")
+            pair = (edge.source_node_id, edge.target_node_id)
+            if pair in edge_pairs:
+                raise ValueError("ResearchDecision TaskGraph edges must be unique")
+            edge_pairs.add(pair)
+        dependency_pairs = {
+            (dependency, node.node_id)
+            for node in self.nodes
+            for dependency in node.depends_on
+        }
+        if edge_pairs != dependency_pairs:
+            raise ValueError("ResearchDecision TaskGraph edges must match node dependencies")
         engine_nodes = [node for node in self.nodes if node.node_type == "engine_task_plan"]
         if len(engine_nodes) != 1:
             raise ValueError("ResearchDecision TaskGraph must include one engine_task_plan node")
+        executable_nodes = [node for node in self.nodes if node.is_executable]
+        if executable_nodes != engine_nodes:
+            raise ValueError("only the engine_task_plan node may be executable")
+        _require_sha256(self.graph_sha256, "graph_sha256")
+        if self.graph_sha256 != _research_decision_graph_sha256(self):
+            raise ValueError("ResearchDecision TaskGraph graph_sha256 does not match content")
         return self
 
-    def to_workflow_graph(self) -> WorkflowGraph:
-        ordered_nodes = sorted(
-            self.nodes,
-            key=lambda node: _TASK_NODE_SEQUENCE.index(node.node_id),
+    @property
+    def graph_id(self) -> str:
+        return self.task_graph_id
+
+    def validate_source_binding(
+        self,
+        research_decision_package: object,
+        campaign_spec: object,
+    ) -> None:
+        package = _revalidate_model(
+            research_decision_package,
+            "ResearchDecisionPackageModel",
         )
-        return WorkflowGraph(
-            graph_id=self.task_graph_id,
-            nodes=[node.to_workflow_node() for node in ordered_nodes],
-            edges=self.edges,
+        campaign = _revalidate_model(campaign_spec, "CampaignSpecModel")
+        if self.source_package_sha256 != _source_model_sha256(package):
+            raise ValueError("TaskGraph source_package_sha256 does not match package")
+        _require_field_match(
+            package,
+            "research_decision_package_id",
+            self.research_decision_package_ref,
         )
+        _require_field_match(
+            package,
+            "selected_workflow_ref",
+            self.selected_workflow_ref,
+        )
+        _require_field_match(
+            package,
+            "selected_workflow_type",
+            self.selected_workflow_type,
+        )
+        if self.decision_refs != _decision_refs_from_package(package):
+            raise ValueError("TaskGraph decision_refs do not match package")
+        if self.evidence_refs != _evidence_refs_from_package(package):
+            raise ValueError("TaskGraph evidence_refs do not match package")
+        if self.recovery_refs != _required_field_str_list(package, "recovery_refs"):
+            raise ValueError("TaskGraph recovery_refs do not match package")
+        if self.provenance_refs != _required_field_str_list(package, "provenance_refs"):
+            raise ValueError("TaskGraph provenance_refs do not match package")
+        _require_field_match(
+            campaign,
+            "research_decision_package_ref",
+            self.research_decision_package_ref,
+        )
+        _require_field_match(campaign, "campaign_id", self.campaign_ref)
+        _require_field_match(campaign, "task_graph_ref", self.task_graph_id)
+        domain_node = _campaign_domain_node(campaign)
+        engine_node = next(node for node in self.nodes if node.is_executable)
+        if engine_node.task_ref_id != _mapping_str(domain_node, "node_id"):
+            raise ValueError("TaskGraph executable task ref does not match CampaignSpec")
 
 
 class CampaignDagNodeState(StrEnum):
@@ -361,10 +482,13 @@ def schedule_multi_engine_campaign_dag(
 def compile_research_decision_task_graph(
     research_decision_package: object,
     *,
-    task_graph_id: str | None = None,
-    campaign_ref: str | None = None,
-    domain_node: Mapping[str, object] | None = None,
+    campaign_spec: object,
 ) -> ResearchDecisionTaskGraphModel:
+    research_decision_package = _revalidate_model(
+        research_decision_package,
+        "ResearchDecisionPackageModel",
+    )
+    campaign_spec = _revalidate_model(campaign_spec, "CampaignSpecModel")
     package_id = _required_field_str(
         research_decision_package,
         "research_decision_package_id",
@@ -389,6 +513,19 @@ def compile_research_decision_task_graph(
         research_decision_package,
         "parameter_decision_set_refs",
     )
+    if "ResearchDecisionTaskGraphModel" not in _field_str_list(
+        research_decision_package,
+        "allowed_outputs",
+    ):
+        raise ValueError("ResearchDecisionPackage must be evidence-bound for TaskGraph")
+    recovery_refs = _required_field_str_list(
+        research_decision_package,
+        "recovery_refs",
+    )
+    provenance_refs = _required_field_str_list(
+        research_decision_package,
+        "provenance_refs",
+    )
     approval_refs = _field_str_list(
         research_decision_package,
         "approval_request_refs",
@@ -401,6 +538,27 @@ def compile_research_decision_task_graph(
         raise ValueError("ResearchDecisionPackage cannot approve final input compilation")
     if _field_bool(research_decision_package, "execution_approved"):
         raise ValueError("ResearchDecisionPackage cannot approve execution")
+    if not _field_bool(research_decision_package, "decision_approved_for_taskgraph"):
+        raise ValueError("ResearchDecisionPackage is not approved for TaskGraph planning")
+    decision_refs = _decision_refs_from_package(research_decision_package)
+    evidence_refs = _evidence_refs_from_package(research_decision_package)
+
+    _require_field_match(
+        campaign_spec,
+        "research_decision_package_ref",
+        package_id,
+    )
+    _require_field_match(
+        campaign_spec,
+        "selected_workflow_ref",
+        selected_workflow_ref,
+    )
+    _require_field_match(
+        campaign_spec,
+        "selected_workflow_type",
+        selected_workflow_type,
+    )
+    domain_node = _campaign_domain_node(campaign_spec)
 
     domain_node_spec = _domain_node_spec(
         domain_node=domain_node,
@@ -416,8 +574,8 @@ def compile_research_decision_task_graph(
     engine_family, owner_package = _engine_binding_for_workflow_type(
         selected_workflow_type
     )
-    graph_id = task_graph_id or f"task-graph.{package_id}"
-    campaign_id = campaign_ref or f"campaign.{package_id}"
+    graph_id = _required_field_str(campaign_spec, "task_graph_ref")
+    campaign_id = _required_field_str(campaign_spec, "campaign_id")
     nodes = [
         ResearchDecisionTaskNodeModel(
             node_id="research_decision_package",
@@ -427,6 +585,11 @@ def compile_research_decision_task_graph(
             task_ref_id=package_id,
             task_ref_type="research_decision_package",
             research_decision_package_ref=package_id,
+            decision_refs=decision_refs,
+            evidence_refs=evidence_refs,
+            recovery_refs=recovery_refs,
+            provenance_refs=provenance_refs,
+            is_executable=False,
             qualification_ceiling=qualification_ceiling,
         ),
         ResearchDecisionTaskNodeModel(
@@ -445,6 +608,11 @@ def compile_research_decision_task_graph(
                 domain_node_spec,
                 "preflight_gate_refs",
             ),
+            decision_refs=decision_refs,
+            evidence_refs=evidence_refs,
+            recovery_refs=recovery_refs,
+            provenance_refs=provenance_refs,
+            is_executable=False,
             qualification_ceiling=qualification_ceiling,
         ),
         ResearchDecisionTaskNodeModel(
@@ -475,6 +643,10 @@ def compile_research_decision_task_graph(
                 "evidence_expectation_refs",
             ),
             expected_artifacts=_mapping_str_list(domain_node_spec, "expected_artifacts"),
+            decision_refs=decision_refs,
+            evidence_refs=evidence_refs,
+            recovery_refs=recovery_refs,
+            provenance_refs=provenance_refs,
             qualification_ceiling=qualification_ceiling,
         ),
         ResearchDecisionTaskNodeModel(
@@ -496,6 +668,11 @@ def compile_research_decision_task_graph(
                 domain_node_spec,
                 "evidence_expectation_refs",
             ),
+            decision_refs=decision_refs,
+            evidence_refs=evidence_refs,
+            recovery_refs=recovery_refs,
+            provenance_refs=provenance_refs,
+            is_executable=False,
             qualification_ceiling=qualification_ceiling,
         ),
         ResearchDecisionTaskNodeModel(
@@ -513,46 +690,132 @@ def compile_research_decision_task_graph(
                 domain_node_spec,
                 "evidence_expectation_refs",
             ),
+            decision_refs=decision_refs,
+            evidence_refs=evidence_refs,
+            recovery_refs=recovery_refs,
+            provenance_refs=provenance_refs,
+            is_executable=False,
             qualification_ceiling=qualification_ceiling,
         ),
     ]
     edges = [
-        WorkflowEdge(
+        ResearchDecisionTaskEdgeModel(
             source_node_id="research_decision_package",
             target_node_id="preflight_gate",
             relation="decision_package_to_preflight",
+            artifact_or_evidence_role="decision_and_evidence_admission",
+            readiness_condition="source_package_and_evidence_binding_validated",
+            invalidation_condition="source_package_or_evidence_authority_changed",
         ),
-        WorkflowEdge(
+        ResearchDecisionTaskEdgeModel(
             source_node_id="preflight_gate",
             target_node_id="domain_task_plan",
             relation="preflight_to_domain_task",
+            artifact_or_evidence_role="preflight_gate_results",
+            readiness_condition="all_preflight_gates_passed",
+            invalidation_condition="preflight_gate_or_authorization_changed",
         ),
-        WorkflowEdge(
+        ResearchDecisionTaskEdgeModel(
             source_node_id="domain_task_plan",
             target_node_id="artifact_evidence_plan",
             relation="domain_task_to_artifact_evidence_expectations",
+            artifact_or_evidence_role="domain_artifact_and_evidence_expectations",
+            readiness_condition="domain_task_result_refs_available",
+            invalidation_condition="domain_task_inputs_or_results_changed",
         ),
-        WorkflowEdge(
+        ResearchDecisionTaskEdgeModel(
             source_node_id="artifact_evidence_plan",
             target_node_id="qualification_boundary",
             relation="artifact_evidence_to_qualification_boundary",
+            artifact_or_evidence_role="qualification_evidence",
+            readiness_condition="artifact_evidence_and_provenance_verified",
+            invalidation_condition="artifact_evidence_or_provenance_changed",
         ),
     ]
-    return ResearchDecisionTaskGraphModel(
-        task_graph_id=graph_id,
-        campaign_ref=campaign_id,
-        research_decision_package_ref=package_id,
-        selected_workflow_ref=selected_workflow_ref,
-        selected_workflow_type=selected_workflow_type,
-        nodes=nodes,
-        edges=edges,
-        qualification_ceiling=qualification_ceiling,
+    graph_payload: dict[str, object] = {
+        "contract_version": RESEARCH_DECISION_TASK_GRAPH_CONTRACT_VERSION,
+        "task_graph_id": graph_id,
+        "campaign_ref": campaign_id,
+        "research_decision_package_ref": package_id,
+        "selected_workflow_ref": selected_workflow_ref,
+        "selected_workflow_type": selected_workflow_type,
+        "source_package_sha256": _source_model_sha256(research_decision_package),
+        "decision_refs": decision_refs,
+        "evidence_refs": evidence_refs,
+        "recovery_refs": recovery_refs,
+        "provenance_refs": provenance_refs,
+        "nodes": [node.model_dump(mode="json") for node in nodes],
+        "edges": [edge.model_dump(mode="json") for edge in edges],
+        "qualification_ceiling": qualification_ceiling,
+        "final_input_compilation_approved": False,
+        "execution_approved": False,
+    }
+    return ResearchDecisionTaskGraphModel.model_validate(
+        graph_payload | {"graph_sha256": _canonical_sha256(graph_payload)}
     )
+
+
+def _revalidate_model(source: object, model_name: str) -> object:
+    model_dump = getattr(source, "model_dump", None)
+    model_validate = getattr(type(source), "model_validate", None)
+    if not callable(model_dump) or not callable(model_validate):
+        raise ValueError(f"{model_name} must be a validated model")
+    return model_validate(model_dump(mode="python"))
+
+
+def _decision_refs_from_package(package: object) -> list[str]:
+    return _unique_refs(
+        [
+            _required_field_str(package, "research_question_ref"),
+            _required_field_str(package, "context_package_ref"),
+            _required_field_str(package, "candidate_workflow_set_ref"),
+            _required_field_str(package, "score_matrix_ref"),
+            _required_field_str(package, "selected_workflow_ref"),
+            _required_field_str(package, "method_decision_ref"),
+            _required_field_str(package, "modeling_decision_ref"),
+            *_required_field_str_list(package, "parameter_decision_set_refs"),
+            *_field_str_list(package, "approval_request_refs"),
+        ]
+    )
+
+
+def _evidence_refs_from_package(package: object) -> list[str]:
+    return _unique_refs(
+        [
+            _required_field_str(package, "evidence_binding_ref"),
+            *_required_field_str_list(package, "source_route_refs"),
+            *_required_field_str_list(package, "captured_source_refs"),
+            *_required_field_str_list(package, "decision_source_refs"),
+            *_required_field_str_list(package, "evidence_package_refs"),
+            *_required_field_str_list(package, "evidence_record_refs"),
+            _required_field_str(package, "claim_qualification_ref"),
+        ]
+    )
+
+
+def _require_field_match(
+    source: object,
+    field_name: str,
+    expected_value: str,
+) -> None:
+    if _required_field_str(source, field_name) != expected_value:
+        raise ValueError(f"{field_name} must match ResearchDecisionPackage")
+
+
+def _campaign_domain_node(campaign_spec: object) -> Mapping[str, object]:
+    domain_nodes = _field(campaign_spec, "domain_nodes")
+    if (
+        not isinstance(domain_nodes, list)
+        or len(domain_nodes) != 1
+        or not isinstance(domain_nodes[0], Mapping)
+    ):
+        raise ValueError("CampaignSpecModel must contain one domain node")
+    return domain_nodes[0]
 
 
 def _domain_node_spec(
     *,
-    domain_node: Mapping[str, object] | None,
+    domain_node: Mapping[str, object],
     package_id: str,
     selected_workflow_ref: str,
     selected_workflow_type: str,
@@ -562,31 +825,6 @@ def _domain_node_spec(
     approval_refs: list[str],
     qualification_ceiling: str,
 ) -> dict[str, object]:
-    if domain_node is None:
-        return {
-            "node_id": f"domain-node.{selected_workflow_ref}",
-            "research_decision_package_ref": package_id,
-            "selected_workflow_ref": selected_workflow_ref,
-            "selected_workflow_type": selected_workflow_type,
-            "method_decision_ref": method_decision_ref,
-            "modeling_decision_ref": modeling_decision_ref,
-            "parameter_decision_set_refs": parameter_decision_set_refs,
-            "approval_refs": approval_refs,
-            "preflight_gate_refs": [
-                f"schema_gate.{package_id}",
-                f"compute_authorization_gate.{package_id}",
-                f"resource_budget_gate.{package_id}",
-                f"artifact_destination_gate.{package_id}",
-            ],
-            "expected_artifacts": [
-                "input_bundle_manifest",
-                "raw_output_artifact_refs",
-                "parsed_result_refs",
-            ],
-            "artifact_expectation_refs": [f"artifact.expectation.{package_id}"],
-            "evidence_expectation_refs": [f"evidence.expectation.{package_id}"],
-            "qualification_ceiling": qualification_ceiling,
-        }
     spec = dict(domain_node)
     _require_mapping_match(
         spec,
@@ -599,6 +837,10 @@ def _domain_node_spec(
     _require_mapping_match(spec, "modeling_decision_ref", modeling_decision_ref)
     if _mapping_str_list(spec, "parameter_decision_set_refs") != parameter_decision_set_refs:
         raise ValueError("parameter_decision_set_refs must match ResearchDecisionPackage")
+    if _mapping_str_list(spec, "approval_refs") != approval_refs:
+        raise ValueError("approval_refs must match ResearchDecisionPackage")
+    if _mapping_str(spec, "qualification_ceiling") != qualification_ceiling:
+        raise ValueError("qualification_ceiling must match ResearchDecisionPackage")
     return spec
 
 
@@ -894,13 +1136,56 @@ def _coerce_str_list(value: object, field_name: str) -> list[str]:
     return list(value)
 
 
+def _unique_refs(values: list[str]) -> list[str]:
+    return list(dict.fromkeys(values))
+
+
+def _require_unique_refs(values: list[str], field_name: str) -> None:
+    _require_non_empty_list(values, field_name)
+    if len(values) != len(set(values)):
+        raise ValueError(f"{field_name} must not contain duplicate refs")
+
+
+def _require_sha256(value: str, field_name: str) -> None:
+    if len(value) != 64 or any(character not in "0123456789abcdef" for character in value):
+        raise ValueError(f"{field_name} must be a lowercase SHA-256 digest")
+
+
+def _source_model_sha256(source: object) -> str:
+    model_dump = getattr(source, "model_dump", None)
+    if not callable(model_dump):
+        raise ValueError("ResearchDecisionPackage must support canonical serialization")
+    payload = model_dump(mode="json")
+    if not isinstance(payload, Mapping):
+        raise ValueError("ResearchDecisionPackage canonical payload must be a mapping")
+    return _canonical_sha256(payload)
+
+
+def _research_decision_graph_sha256(graph: ResearchDecisionTaskGraphModel) -> str:
+    return _canonical_sha256(
+        graph.model_dump(mode="json", exclude={"graph_sha256"})
+    )
+
+
+def _canonical_sha256(payload: Mapping[str, object]) -> str:
+    canonical = json.dumps(
+        payload,
+        ensure_ascii=True,
+        separators=(",", ":"),
+        sort_keys=True,
+    ).encode("utf-8")
+    return sha256(canonical).hexdigest()
+
+
 __all__ = [
+    "RESEARCH_DECISION_TASK_GRAPH_CONTRACT_VERSION",
     "CampaignDagNodeResult",
     "CampaignDagNodeSpec",
     "CampaignDagNodeState",
     "CampaignDagSchedule",
     "CampaignDagScheduleStatus",
     "CampaignDagScheduledNode",
+    "ResearchDecisionTaskEdgeModel",
     "ResearchDecisionTaskGraphModel",
     "ResearchDecisionTaskNodeModel",
     "TaskGraphModel",

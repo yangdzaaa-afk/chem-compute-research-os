@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 from datetime import UTC, datetime, timedelta
+from hashlib import sha256
 from pathlib import Path
 from typing import Any
 
@@ -14,6 +15,7 @@ from chem_compute_campaign.research_decision import (
     ResearchContextPackageModel,
     ResearchDecisionPackageModel,
     ResearchQuestionModel,
+    bind_research_decision_evidence,
     build_research_context_package,
     build_research_question_from_mission,
     compile_campaign_spec_from_research_decision,
@@ -118,36 +120,45 @@ def _adsorption_question() -> ResearchQuestionModel:
     )
 
 
+def _source_route_package_for_question(question: ResearchQuestionModel) -> object:
+    return build_source_route_package(
+        {
+            "route_id": f"source-route.{question.research_question_id}",
+            "research_question_ref": question.research_question_id,
+            "query_intent": "Find method and parameter evidence.",
+            "provider_candidates": ["provider.crossref", "provider.openalex"],
+            "source_candidates": [
+                {
+                    "source_ref": question.source_refs[0],
+                    "source_type": "journal-article",
+                    "evidence_role": "intake_source",
+                },
+                {
+                    "source_ref": "doi:10.1038/s41929-023-01008-0",
+                    "source_type": "journal-article",
+                    "evidence_role": "method",
+                },
+                {
+                    "source_ref": "docs:engine-method-parameters",
+                    "source_type": "official-documentation",
+                    "evidence_role": "parameter",
+                },
+            ],
+            "tool_capability_refs": [
+                "tool-audit:vasp",
+                "tool-audit:gaussian",
+                "tool-audit:md",
+                "tool-audit:ml",
+            ],
+            "old_project_refs": ["legacy.route.reference"],
+        }
+    )
+
+
 def _source_quality_gate_for_question(question: ResearchQuestionModel) -> object:
     return evaluate_source_quality_gate(
         SourceQualityGateRequest(
-            route_package=build_source_route_package(
-                {
-                    "route_id": f"source-route.{question.research_question_id}",
-                    "research_question_ref": question.research_question_id,
-                    "query_intent": "Find method and parameter evidence.",
-                    "provider_candidates": ["provider.crossref", "provider.openalex"],
-                    "source_candidates": [
-                        {
-                            "source_ref": "doi:10.1038/s41929-023-01008-0",
-                            "source_type": "journal-article",
-                            "evidence_role": "method",
-                        },
-                        {
-                            "source_ref": "docs:engine-method-parameters",
-                            "source_type": "official-documentation",
-                            "evidence_role": "parameter",
-                        },
-                    ],
-                    "tool_capability_refs": [
-                        "tool-audit:vasp",
-                        "tool-audit:gaussian",
-                        "tool-audit:md",
-                        "tool-audit:ml",
-                    ],
-                    "old_project_refs": ["legacy.route.reference"],
-                }
-            )
+            route_package=_source_route_package_for_question(question)
         )
     )
 
@@ -207,7 +218,36 @@ def _research_decision_chain_for_adsorption() -> tuple[
             "method_modeling_parameter_decision": method_parameter_decision,
         }
     )
+    package = bind_research_decision_evidence(
+        {
+            "research_decision_package": package,
+            "research_context_package": context,
+            "method_modeling_parameter_decision": method_parameter_decision,
+            "source_route_packages": [_source_route_package_for_question(question)],
+            "evidence_package_refs": ["evidence-package.vasp-preview.adsorption"],
+            "evidence_record_refs": ["evidence-record.vasp-preview.adsorption"],
+            "claim_qualification_ref": "claim.qualification.vasp-preview.adsorption",
+            "recovery_refs": ["recovery-plan.vasp-preview.adsorption.v1"],
+            "provenance_refs": ["provenance-graph.vasp-preview.adsorption.v1"],
+        }
+    )
     return package, method_parameter_decision
+
+
+def _rehashed_bound_package(
+    package: ResearchDecisionPackageModel,
+    **updates: object,
+) -> ResearchDecisionPackageModel:
+    payload = package.model_dump(mode="json") | updates
+    payload.pop("evidence_binding_sha256")
+    canonical = json.dumps(
+        payload,
+        ensure_ascii=True,
+        separators=(",", ":"),
+        sort_keys=True,
+    ).encode("utf-8")
+    payload["evidence_binding_sha256"] = sha256(canonical).hexdigest()
+    return ResearchDecisionPackageModel.model_validate(payload)
 
 
 def _bridge_request(**overrides: Any) -> VaspPreviewBridgeRequest:
@@ -250,18 +290,27 @@ def _readiness_for_bridge_request(
         research_decision_package_ref=(
             request.research_decision_package.research_decision_package_id
         ),
+        research_decision_package=request.research_decision_package,
+        campaign_spec=request.campaign_spec,
+        task_graph=request.task_graph,
         campaign_ref=request.campaign_spec.campaign_id,
-        task_graph_ref=request.task_graph.graph_id,
-        task_node_refs=[node.node_id for node in request.task_graph.nodes],
+        task_graph_ref=request.task_graph.task_graph_id,
+        task_node_refs=[
+            node.node_id for node in request.task_graph.nodes if node.is_executable
+        ],
         node_payloads=request.campaign_spec.domain_nodes,
         authorization_ticket_refs=(
             authorization_ticket_refs
             if authorization_ticket_refs is not None
             else [request.authorization_ticket_ref]
         ),
-        artifact_expectation_refs=["artifact.expectation.vasp-preview"],
-        provenance_expectation_refs=["provenance.expectation.vasp-preview"],
-        evidence_expectation_refs=["evidence.expectation.vasp-preview"],
+        artifact_expectation_refs=request.campaign_spec.domain_nodes[0][
+            "artifact_expectation_refs"
+        ],
+        provenance_expectation_refs=request.research_decision_package.provenance_refs,
+        evidence_expectation_refs=request.campaign_spec.domain_nodes[0][
+            "evidence_expectation_refs"
+        ],
         operator=request.operator_ref or "operator.codex.fixture",
     )
     admission = admit_task_graph_to_task_center(admission_request)
@@ -370,7 +419,7 @@ def test_vasp_preview_bridge_compiles_receipt_from_research_decision_objects() -
         receipt.research_decision_package_ref
         == request.research_decision_package.research_decision_package_id
     )
-    assert receipt.task_graph_ref == request.task_graph.graph_id
+    assert receipt.task_graph_ref == request.task_graph.task_graph_id
     assert (
         receipt.method_decision_ref
         == request.method_modeling_parameter_decision.method_decision.method_decision_id
@@ -683,19 +732,50 @@ def test_readiness_gated_vasp_preview_bridge_rejects_authorization_mismatch() ->
 
 def test_vasp_preview_bridge_rejects_mismatched_task_graph_ref() -> None:
     request = _bridge_request()
-    mismatched_graph = request.task_graph.model_copy(update={"graph_id": "task-graph.other"})
+    mismatched_campaign_spec = request.campaign_spec.model_copy(
+        update={"task_graph_ref": "task-graph.other"}
+    )
 
     with pytest.raises(ValueError, match="task_graph_ref"):
         VaspPreviewBridgeRequest(
-            **request.model_dump(exclude={"task_graph"}),
-            task_graph=mismatched_graph,
+            **request.model_dump(exclude={"campaign_spec"}),
+            campaign_spec=mismatched_campaign_spec,
         )
+
+
+def test_vasp_preview_bridge_rejects_different_valid_bound_package() -> None:
+    request = _bridge_request()
+    other_package = _rehashed_bound_package(
+        request.research_decision_package,
+        recovery_refs=["recovery-plan.vasp-preview.other.v1"],
+    )
+
+    with pytest.raises(ValueError, match="source_package_sha256"):
+        VaspPreviewBridgeRequest(
+            **request.model_dump(exclude={"research_decision_package"}),
+            research_decision_package=other_package,
+        )
+
+
+def test_vasp_preview_bridge_revalidates_a_copied_request_at_compile_boundary() -> None:
+    request = _bridge_request()
+    other_package = _rehashed_bound_package(
+        request.research_decision_package,
+        recovery_refs=["recovery-plan.vasp-preview.other.v1"],
+    )
+    copied_request = request.model_copy(
+        update={"research_decision_package": other_package}
+    )
+
+    with pytest.raises(ValueError, match="source_package_sha256"):
+        compile_vasp_preview_from_research_decision(copied_request)
 
 
 def test_vasp_preview_bridge_rejects_unapproved_research_decision_package() -> None:
     request = _bridge_request()
-    blocked_package = request.research_decision_package.model_copy(
-        update={"decision_approved_for_taskgraph": False}
+    blocked_package = _rehashed_bound_package(
+        request.research_decision_package,
+        decision_approved_for_taskgraph=False,
     )
 
     with pytest.raises(ValueError, match="approved for TaskGraph"):
@@ -707,12 +787,15 @@ def test_vasp_preview_bridge_rejects_unapproved_research_decision_package() -> N
 
 def test_vasp_preview_bridge_rejects_method_ref_mismatch() -> None:
     request = _bridge_request()
-    mismatched_package = request.research_decision_package.model_copy(
-        update={"method_decision_ref": "method-decision.other"}
+    mismatched_method = request.method_modeling_parameter_decision.method_decision.model_copy(
+        update={"method_decision_id": "method-decision.other"}
+    )
+    mismatched_decision = request.method_modeling_parameter_decision.model_copy(
+        update={"method_decision": mismatched_method}
     )
 
     with pytest.raises(ValueError, match="method_decision_ref"):
         VaspPreviewBridgeRequest(
-            **request.model_dump(exclude={"research_decision_package"}),
-            research_decision_package=mismatched_package,
+            **request.model_dump(exclude={"method_modeling_parameter_decision"}),
+            method_modeling_parameter_decision=mismatched_decision,
         )

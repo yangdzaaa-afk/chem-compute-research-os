@@ -218,9 +218,12 @@
       "path": "fixtures/ops/task_center_admission_minimal.json",
       "media_type": "application/json",
       "owner_package": "chem_compute_ops",
-      "payload_kind": "task_center_admission",
+      "payload_kind": "task_center_admission_template",
       "contract_refs": [
-        "TaskCenterAdmissionRequest"
+        "TaskCenterAdmissionRequest",
+        "ResearchDecisionPackageModel",
+        "CampaignSpecModel",
+        "ResearchDecisionTaskGraphModel"
       ],
       "validation_command": "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages\\chem_compute_ops\\tests\\test_task_center_admission.py -q",
       "authoritative_refs": [
@@ -228,7 +231,7 @@
       ],
       "side_effect_level": "P0",
       "qualification_ceiling": "engineering_validation_only",
-      "expected_behavior": "Parses TaskCenter admission examples without mutating shared queues."
+      "expected_behavior": "Uses the JSON as scalar admission template only; runtime admission requires source-backed typed package, CampaignSpec, and TaskGraph objects and rejects the raw handwritten template without mutating shared queues."
     },
     {
       "entry_id": "fixture.knowledge.evidence_claim_minimal",
@@ -562,14 +565,15 @@
       "media_type": "application/json",
       "owner_package": "chem_compute_campaign",
       "payload_kind": "research_decision_package",
-      "expected_behavior": "Compiles a full adsorption ResearchDecisionPackage for TaskGraph planning while keeping execution false.",
+      "expected_behavior": "Compiles an evidence-bound adsorption ResearchDecisionPackage into a versioned typed TaskGraph while keeping final-input and execution approval false.",
       "contract_refs": [
         "ResearchQuestionModel",
         "ResearchContextPackageModel",
         "CandidateWorkflowSetModel",
         "WorkflowScoreMatrixModel",
         "MethodModelingParameterDecisionModel",
-        "ResearchDecisionPackageModel"
+        "ResearchDecisionPackageModel",
+        "ResearchDecisionTaskGraphModel"
       ],
       "validation_command": "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages\\chem_compute_campaign\\tests\\test_research_decision.py -q",
       "authoritative_refs": [

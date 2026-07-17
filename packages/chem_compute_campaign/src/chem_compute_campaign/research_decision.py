@@ -1,13 +1,17 @@
 from __future__ import annotations
 
+import json
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from hashlib import sha256
 from typing import Any, Final
 
-from chem_compute_core.contracts import WorkflowGraph
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from chem_compute_campaign.task_graph import compile_research_decision_task_graph
+from chem_compute_campaign.task_graph import (
+    ResearchDecisionTaskGraphModel,
+    compile_research_decision_task_graph,
+)
 from chem_compute_knowledge import (
     ResearchDecisionEvidenceBindingCreate,
     build_research_decision_evidence_binding,
@@ -704,12 +708,16 @@ class ResearchDecisionPackageModel(BaseModel):
     parameter_decision_set_refs: list[str]
     approval_request_refs: list[str] = Field(default_factory=list)
     fallback_plan_ref: str | None = None
+    evidence_binding_ref: str | None = None
+    evidence_binding_sha256: str | None = None
     source_route_refs: list[str] = Field(default_factory=list)
     captured_source_refs: list[str] = Field(default_factory=list)
     decision_source_refs: list[str] = Field(default_factory=list)
     evidence_package_refs: list[str] = Field(default_factory=list)
     evidence_record_refs: list[str] = Field(default_factory=list)
     claim_qualification_ref: str | None = None
+    recovery_refs: list[str] = Field(default_factory=list)
+    provenance_refs: list[str] = Field(default_factory=list)
     qualification_ceiling: str = "engineering_validation_only"
     decision_approved_for_taskgraph: bool = False
     execution_approved: bool = False
@@ -731,12 +739,48 @@ class ResearchDecisionPackageModel(BaseModel):
         _require_non_empty(self.method_decision_ref, "method_decision_ref")
         _require_non_empty(self.modeling_decision_ref, "modeling_decision_ref")
         _require_non_empty_list(self.parameter_decision_set_refs, "parameter_decision_set_refs")
-        if self.evidence_package_refs:
+        binding_fields_present = any(
+            (
+                self.evidence_binding_ref,
+                self.evidence_binding_sha256,
+                self.source_route_refs,
+                self.captured_source_refs,
+                self.decision_source_refs,
+                self.evidence_package_refs,
+                self.evidence_record_refs,
+                self.claim_qualification_ref,
+                self.recovery_refs,
+                self.provenance_refs,
+            )
+        )
+        if binding_fields_present:
+            _require_non_empty(self.evidence_binding_ref, "evidence_binding_ref")
+            _require_sha256(
+                self.evidence_binding_sha256,
+                "evidence_binding_sha256",
+            )
             _require_non_empty_list(self.source_route_refs, "source_route_refs")
             _require_non_empty_list(self.captured_source_refs, "captured_source_refs")
             _require_non_empty_list(self.decision_source_refs, "decision_source_refs")
+            _require_non_empty_list(self.evidence_package_refs, "evidence_package_refs")
             _require_non_empty_list(self.evidence_record_refs, "evidence_record_refs")
             _require_non_empty(self.claim_qualification_ref, "claim_qualification_ref")
+            _require_unique_refs(self.source_route_refs, "source_route_refs")
+            _require_unique_refs(self.captured_source_refs, "captured_source_refs")
+            _require_unique_refs(self.decision_source_refs, "decision_source_refs")
+            _require_unique_refs(self.evidence_package_refs, "evidence_package_refs")
+            _require_unique_refs(self.evidence_record_refs, "evidence_record_refs")
+            _require_unique_refs(self.recovery_refs, "recovery_refs")
+            _require_unique_refs(self.provenance_refs, "provenance_refs")
+            if (
+                self.fallback_plan_ref is not None
+                and self.fallback_plan_ref not in self.recovery_refs
+            ):
+                raise ValueError("fallback_plan_ref must be included in recovery_refs")
+            if self.evidence_binding_sha256 != _evidence_bound_package_sha256(self):
+                raise ValueError(
+                    "evidence_binding_sha256 does not match ResearchDecisionPackage"
+                )
         uncaptured_source_refs = sorted(
             set(self.decision_source_refs) - set(self.captured_source_refs)
         )
@@ -751,6 +795,15 @@ class ResearchDecisionPackageModel(BaseModel):
             raise ValueError("ResearchDecisionPackage cannot approve final input compilation")
         if "TaskGraphModel" in self.allowed_outputs:
             raise ValueError("ResearchDecisionPackage cannot claim TaskGraph success")
+        if "WorkflowGraph" in self.allowed_outputs:
+            raise ValueError("ResearchDecisionPackage cannot emit metadata-losing WorkflowGraph")
+        if (
+            "ResearchDecisionTaskGraphModel" in self.allowed_outputs
+            and not binding_fields_present
+        ):
+            raise ValueError(
+                "ResearchDecisionTaskGraphModel requires an evidence-bound package"
+            )
         return self
 
 
@@ -1336,7 +1389,7 @@ def compile_research_decision_package(
         approval_request_refs=approval_request_refs,
         qualification_ceiling="engineering_validation_only",
         decision_approved_for_taskgraph=not bool(block_reasons),
-        allowed_outputs=["CampaignSpecModel", "WorkflowGraph"],
+        allowed_outputs=["CampaignSpecModel"],
         forbidden_outputs=method_parameter_decision.forbidden_outputs,
     )
 
@@ -1362,6 +1415,8 @@ def bind_research_decision_evidence(
     evidence_package_refs = _required_request_str_list(request, "evidence_package_refs")
     evidence_record_refs = _required_request_str_list(request, "evidence_record_refs")
     claim_qualification_ref = _required_request_str(request, "claim_qualification_ref")
+    recovery_refs = _required_request_str_list(request, "recovery_refs")
+    provenance_refs = _required_request_str_list(request, "provenance_refs")
     captured_source_refs = _captured_source_refs_from_routes(source_route_packages)
     decision_source_refs = _decision_source_refs_for_binding(
         context=context,
@@ -1385,12 +1440,26 @@ def bind_research_decision_evidence(
     payload = package.model_dump()
     payload.update(
         {
+            "evidence_binding_ref": binding.binding_id,
             "source_route_refs": binding.source_route_refs,
             "captured_source_refs": binding.captured_source_refs,
             "decision_source_refs": binding.decision_source_refs,
             "evidence_package_refs": binding.evidence_package_refs,
             "evidence_record_refs": binding.evidence_record_refs,
             "claim_qualification_ref": binding.claim_qualification_ref,
+            "recovery_refs": recovery_refs,
+            "provenance_refs": provenance_refs,
+            "allowed_outputs": [
+                "CampaignSpecModel",
+                "ResearchDecisionTaskGraphModel",
+            ],
+        }
+    )
+    payload["evidence_binding_sha256"] = _canonical_sha256(
+        {
+            key: value
+            for key, value in payload.items()
+            if key != "evidence_binding_sha256"
         }
     )
     return ResearchDecisionPackageModel(**payload)
@@ -1418,18 +1487,16 @@ def compile_campaign_spec_from_research_decision(
 
 def compile_task_graph_from_research_decision(
     request: Mapping[str, Any],
-) -> WorkflowGraph:
+) -> ResearchDecisionTaskGraphModel:
     package = _research_decision_package_from_request(request)
     campaign_spec = compile_campaign_spec_from_research_decision(
         {"research_decision_package": package}
     )
     typed_task_graph = compile_research_decision_task_graph(
         package,
-        task_graph_id=campaign_spec.task_graph_ref,
-        campaign_ref=campaign_spec.campaign_id,
-        domain_node=campaign_spec.domain_nodes[0],
+        campaign_spec=campaign_spec,
     )
-    return typed_task_graph.to_workflow_graph()
+    return typed_task_graph
 
 
 def build_research_question_from_mission(mission: Mapping[str, Any]) -> ResearchQuestionModel:
@@ -2194,7 +2261,9 @@ def _research_decision_package_from_request(
     package = request.get("research_decision_package")
     if not isinstance(package, ResearchDecisionPackageModel):
         raise ValueError("research_decision_package must be a ResearchDecisionPackageModel")
-    return package
+    return ResearchDecisionPackageModel.model_validate(
+        package.model_dump(mode="python")
+    )
 
 
 def _source_route_packages_from_request(
@@ -2389,6 +2458,34 @@ def _evidence_records(source_refs: list[str]) -> list[dict[str, object]]:
 
 def _tool_availability_records(tool_refs: list[str]) -> list[dict[str, object]]:
     return [{"tool_ref": tool_ref, "authority": "availability_only"} for tool_ref in tool_refs]
+
+
+def _evidence_bound_package_sha256(package: ResearchDecisionPackageModel) -> str:
+    return _canonical_sha256(
+        package.model_dump(
+            mode="json",
+            exclude={"evidence_binding_sha256"},
+        )
+    )
+
+
+def _canonical_sha256(payload: Mapping[str, object]) -> str:
+    canonical = json.dumps(
+        payload,
+        ensure_ascii=True,
+        separators=(",", ":"),
+        sort_keys=True,
+    ).encode("utf-8")
+    return sha256(canonical).hexdigest()
+
+
+def _require_sha256(value: object, field_name: str) -> None:
+    if (
+        not isinstance(value, str)
+        or len(value) != 64
+        or any(character not in "0123456789abcdef" for character in value)
+    ):
+        raise ValueError(f"{field_name} must be a lowercase SHA-256 digest")
 
 
 def _require_versioned_ref(value: str, field_name: str) -> None:

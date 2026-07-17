@@ -10,6 +10,7 @@ from chem_compute_campaign.research_decision import (
     ModelingDecisionModel,
     ParameterDecisionSetModel,
     ResearchDecisionPackageModel,
+    bind_research_decision_evidence,
     build_research_context_package,
     build_research_question_from_mission,
     compile_campaign_spec_from_research_decision,
@@ -21,6 +22,7 @@ from chem_compute_campaign.research_decision import (
     select_candidate_workflow,
     select_method_and_parameters,
 )
+from chem_compute_core.contracts import DomainRef, WorkflowGraph, WorkflowNode
 from chem_compute_ops.task_center import (
     TaskCenterAdmissionRequest,
     TaskCenterAdmissionState,
@@ -132,7 +134,10 @@ def _explicit_vasp_scientific_decisions(
     }
 
 
-def _compiled_adsorption_package() -> ResearchDecisionPackageModel:
+def _compiled_adsorption_package(
+    *,
+    recovery_ref: str = "recovery-plan.taskcenter.adsorption.v1",
+) -> ResearchDecisionPackageModel:
     question = build_research_question_from_mission(
         {
             "mission_id": "mission.adsorption.co2.ni111",
@@ -150,6 +155,11 @@ def _compiled_adsorption_package() -> ResearchDecisionPackageModel:
             "query_intent": "Find method and parameter evidence for TaskCenter admission fixture.",
             "provider_candidates": ["provider.crossref", "provider.openalex"],
             "source_candidates": [
+                {
+                    "source_ref": question.source_refs[0],
+                    "source_type": "journal-article",
+                    "evidence_role": "intake_source",
+                },
                 {
                     "source_ref": "doi:10.1038/s41929-023-01008-0",
                     "source_type": "journal-article",
@@ -202,7 +212,7 @@ def _compiled_adsorption_package() -> ResearchDecisionPackageModel:
             ),
         }
     )
-    return compile_research_decision_package(
+    package = compile_research_decision_package(
         {
             "research_question": question,
             "research_context_package": context,
@@ -210,6 +220,19 @@ def _compiled_adsorption_package() -> ResearchDecisionPackageModel:
             "workflow_score_matrix": score_matrix,
             "selected_workflow_decision": selected_workflow,
             "method_modeling_parameter_decision": method_parameter_decision,
+        }
+    )
+    return bind_research_decision_evidence(
+        {
+            "research_decision_package": package,
+            "research_context_package": context,
+            "method_modeling_parameter_decision": method_parameter_decision,
+            "source_route_packages": [route_package],
+            "evidence_package_refs": ["evidence-package.taskcenter.adsorption"],
+            "evidence_record_refs": ["evidence-record.taskcenter.adsorption"],
+            "claim_qualification_ref": "claim.qualification.taskcenter.adsorption",
+            "recovery_refs": [recovery_ref],
+            "provenance_refs": ["provenance-graph.taskcenter.adsorption.v1"],
         }
     )
 
@@ -229,9 +252,21 @@ def _admission_request_for_package(
             | {
                 "research_decision_package_ref": package.research_decision_package_id,
                 "campaign_ref": campaign_spec.campaign_id,
-                "task_graph_ref": task_graph.graph_id,
-                "task_node_refs": [node.node_id for node in task_graph.nodes],
+                "task_graph_ref": task_graph.task_graph_id,
+                "research_decision_package": package,
+                "campaign_spec": campaign_spec,
+                "task_graph": task_graph,
+                "task_node_refs": [
+                    node.node_id for node in task_graph.nodes if node.is_executable
+                ],
                 "node_payloads": node_payloads or campaign_spec.domain_nodes,
+                "artifact_expectation_refs": campaign_spec.domain_nodes[0][
+                    "artifact_expectation_refs"
+                ],
+                "provenance_expectation_refs": package.provenance_refs,
+                "evidence_expectation_refs": campaign_spec.domain_nodes[0][
+                    "evidence_expectation_refs"
+                ],
             }
         )
     )
@@ -240,29 +275,20 @@ def _admission_request_for_package(
 
 def test_fixture_admits_decision_gated_task_graph_without_forbidden_outputs() -> None:
     package = _compiled_adsorption_package()
-    campaign_spec = compile_campaign_spec_from_research_decision(
-        {"research_decision_package": package}
-    )
-    task_graph = compile_task_graph_from_research_decision({"research_decision_package": package})
-    payload = _load_fixture()["admission_request"]
-    request = TaskCenterAdmissionRequest(
-        **(
-            payload
-            | {
-                "research_decision_package_ref": package.research_decision_package_id,
-                "campaign_ref": campaign_spec.campaign_id,
-                "task_graph_ref": task_graph.graph_id,
-                "task_node_refs": [node.node_id for node in task_graph.nodes],
-                "node_payloads": campaign_spec.domain_nodes,
-            }
-        )
-    )
+    _campaign_spec, task_graph, request = _admission_request_for_package(package)
 
     admission = admit_task_graph_to_task_center(request)
 
     assert admission.admission_state == TaskCenterAdmissionState.ADMITTED
     assert admission.research_decision_package_ref == package.research_decision_package_id
-    assert admission.task_graph_ref == task_graph.graph_id
+    assert admission.task_graph_ref == task_graph.task_graph_id
+    assert request.task_node_refs == ["domain_task_plan"]
+    assert (
+        admission.task_graph_contract_version
+        == "chem_compute_campaign.research_decision_task_graph.v1"
+    )
+    assert admission.source_package_sha256 == task_graph.source_package_sha256
+    assert admission.task_graph_sha256 == task_graph.graph_sha256
     assert admission.node_readiness["domain_task_plan"] == "admitted"
     assert admission.next_actions == ["await_taskcenter_persistence_slice"]
     assert admission.blockers == []
@@ -276,28 +302,12 @@ def test_fixture_admits_decision_gated_task_graph_without_forbidden_outputs() ->
 
 def test_task_center_admission_builds_state_explanation() -> None:
     package = _compiled_adsorption_package()
-    campaign_spec = compile_campaign_spec_from_research_decision(
-        {"research_decision_package": package}
-    )
-    task_graph = compile_task_graph_from_research_decision({"research_decision_package": package})
-    payload = _load_fixture()["admission_request"]
-    request = TaskCenterAdmissionRequest(
-        **(
-            payload
-            | {
-                "research_decision_package_ref": package.research_decision_package_id,
-                "campaign_ref": campaign_spec.campaign_id,
-                "task_graph_ref": task_graph.graph_id,
-                "task_node_refs": [node.node_id for node in task_graph.nodes],
-                "node_payloads": campaign_spec.domain_nodes,
-            }
-        )
-    )
+    _campaign_spec, task_graph, request = _admission_request_for_package(package)
     admission = admit_task_graph_to_task_center(request)
 
     explanation = explain_task_center_admission_state(admission)
 
-    assert explanation.authoritative_ref == task_graph.graph_id
+    assert explanation.authoritative_ref == task_graph.task_graph_id
     assert explanation.state_family == "task_graph"
     assert explanation.previous_state == "validated"
     assert explanation.current_state == "ready_to_dispatch"
@@ -312,29 +322,123 @@ def test_task_center_admission_builds_state_explanation() -> None:
     assert explanation.metadata["admission_id"] == "taskcenter.admission.adsorption.001"
     assert explanation.metadata["task_center_state_ref"].startswith("taskcenter.state.")
     assert explanation.metadata["node_readiness"]["domain_task_plan"] == "admitted"
-    assert explanation.metadata["node_readiness"]["research_decision_package"] == "admitted"
+    assert "research_decision_package" not in explanation.metadata["node_readiness"]
     dumped = explanation.model_dump()
     assert FORBIDDEN_OUTPUT_FIELDS.isdisjoint(dumped)
 
 
 def test_task_center_admission_requires_research_decision_package_ref() -> None:
-    payload = _load_fixture()["admission_request"]
+    package = _compiled_adsorption_package()
+    campaign_spec, task_graph, _request = _admission_request_for_package(package)
+    payload = _load_fixture()["admission_request"] | {
+        "research_decision_package": package,
+        "campaign_spec": campaign_spec,
+        "task_graph": task_graph,
+        "task_node_refs": [
+            node.node_id for node in task_graph.nodes if node.is_executable
+        ],
+        "node_payloads": campaign_spec.domain_nodes,
+        "artifact_expectation_refs": campaign_spec.domain_nodes[0][
+            "artifact_expectation_refs"
+        ],
+        "provenance_expectation_refs": package.provenance_refs,
+        "evidence_expectation_refs": campaign_spec.domain_nodes[0][
+            "evidence_expectation_refs"
+        ],
+    }
 
     with pytest.raises(ValueError, match="research_decision_package_ref"):
         TaskCenterAdmissionRequest(**(payload | {"research_decision_package_ref": ""}))
 
 
-def test_task_center_admission_blocks_nodes_missing_decision_refs() -> None:
+def test_task_center_admission_rejects_handwritten_request_without_typed_inputs() -> None:
     payload = _load_fixture()["admission_request"]
-    node_payload = dict(payload["node_payloads"][0])
-    node_payload.pop("parameter_decision_set_refs")
 
-    admission = admit_task_graph_to_task_center(
-        TaskCenterAdmissionRequest(**(payload | {"node_payloads": [node_payload]}))
+    with pytest.raises(ValueError, match="research_decision_package"):
+        TaskCenterAdmissionRequest(**payload)
+
+
+def test_task_center_admission_rejects_metadata_losing_workflow_graph() -> None:
+    package = _compiled_adsorption_package()
+    _campaign_spec, task_graph, request = _admission_request_for_package(package)
+    generic_graph = WorkflowGraph(
+        graph_id=task_graph.task_graph_id,
+        nodes=[
+            WorkflowNode(
+                node_id=node.node_id,
+                task_ref=DomainRef(
+                    ref_id=node.task_ref_id,
+                    ref_type=node.task_ref_type,
+                ),
+                depends_on=node.depends_on,
+            )
+            for node in task_graph.nodes
+        ],
+        edges=[],
+    )
+    payload = dict(request.__dict__)
+    payload["task_graph"] = generic_graph
+
+    with pytest.raises(ValueError, match="ResearchDecisionTaskGraphModel"):
+        TaskCenterAdmissionRequest(**payload)
+
+
+def test_task_center_admission_revalidates_task_graph_hash() -> None:
+    package = _compiled_adsorption_package()
+    _campaign_spec, task_graph, request = _admission_request_for_package(package)
+    payload = dict(request.__dict__)
+    payload["task_graph"] = task_graph.model_copy(update={"graph_sha256": "0" * 64})
+
+    with pytest.raises(ValueError, match="graph_sha256"):
+        TaskCenterAdmissionRequest(**payload)
+
+
+def test_task_center_admission_rejects_a_different_valid_source_package() -> None:
+    package = _compiled_adsorption_package()
+    replacement_package = _compiled_adsorption_package(
+        recovery_ref="recovery-plan.taskcenter.adsorption.v2"
+    )
+    _campaign_spec, _task_graph, request = _admission_request_for_package(package)
+    payload = dict(request.__dict__)
+    payload["research_decision_package"] = replacement_package
+
+    with pytest.raises(ValueError, match="source_package_sha256"):
+        TaskCenterAdmissionRequest(**payload)
+
+
+def test_task_center_admission_revalidates_a_copied_request_at_execution_boundary() -> None:
+    package = _compiled_adsorption_package()
+    replacement_package = _compiled_adsorption_package(
+        recovery_ref="recovery-plan.taskcenter.adsorption.v2"
+    )
+    _campaign_spec, _task_graph, request = _admission_request_for_package(package)
+    copied_request = request.model_copy(
+        update={"research_decision_package": replacement_package}
     )
 
+    with pytest.raises(ValueError, match="source_package_sha256"):
+        admit_task_graph_to_task_center(copied_request)
+
+
+def test_task_center_admission_blocks_nodes_missing_decision_refs() -> None:
+    package = _compiled_adsorption_package()
+    campaign_spec = compile_campaign_spec_from_research_decision(
+        {"research_decision_package": package}
+    )
+    node_payload = dict(campaign_spec.domain_nodes[0])
+    node_payload.pop("parameter_decision_set_refs")
+    _campaign_spec, _task_graph, request = _admission_request_for_package(
+        package,
+        node_payloads=[node_payload],
+    )
+    admission = admit_task_graph_to_task_center(request)
+
     assert admission.admission_state == TaskCenterAdmissionState.BLOCKED
-    assert "missing_parameter_decision_set_ref:domain_task_plan" in admission.blockers
+    assert (
+        f"missing_parameter_decision_set_ref:{node_payload['node_id']}"
+        in admission.blockers
+    )
+    assert "node_payloads_not_campaign_bound" in admission.blockers
     assert admission.next_actions == ["return_to_research_decision_or_parameter_gate"]
     dumped = admission.model_dump()
     assert FORBIDDEN_OUTPUT_FIELDS.isdisjoint(dumped)
@@ -343,7 +447,10 @@ def test_task_center_admission_blocks_nodes_missing_decision_refs() -> None:
 
     assert explanation.previous_state == "validated"
     assert explanation.current_state == "blocked"
-    assert "missing_parameter_decision_set_ref:domain_task_plan" in explanation.blockers
+    assert (
+        f"missing_parameter_decision_set_ref:{node_payload['node_id']}"
+        in explanation.blockers
+    )
     assert explanation.next_actions == ["return_to_research_decision_or_parameter_gate"]
     assert explanation.participant_status == {"taskcenter": "failed"}
     assert explanation.metadata["admission_state"] == "blocked"
@@ -372,7 +479,7 @@ def test_local_execution_readiness_package_preserves_admitted_chain_refs() -> No
     assert readiness.dispatch_approval_state == "not_dispatch_approved"
     assert readiness.research_decision_package_ref == package.research_decision_package_id
     assert readiness.campaign_ref == campaign_spec.campaign_id
-    assert readiness.task_graph_ref == task_graph.graph_id
+    assert readiness.task_graph_ref == task_graph.task_graph_id
     assert readiness.task_center_admission_ref == admission.admission_id
     assert readiness.task_center_state_ref == admission.task_center_state_ref
     assert (
@@ -415,7 +522,10 @@ def test_local_execution_readiness_package_preserves_blockers_and_next_actions()
 
     assert readiness.admission_state == TaskCenterAdmissionState.BLOCKED
     assert readiness.state_explanation_current_state == "blocked"
-    assert readiness.blockers == [f"missing_parameter_decision_set_ref:{blocked_node_id}"]
+    assert readiness.blockers == [
+        f"missing_parameter_decision_set_ref:{blocked_node_id}",
+        "node_payloads_not_campaign_bound",
+    ]
     assert readiness.next_actions == ["return_to_research_decision_or_parameter_gate"]
     assert readiness.node_readiness[blocked_node_id] == "blocked"
 
@@ -440,17 +550,28 @@ def test_local_execution_readiness_package_omits_execution_outputs() -> None:
 
 
 def test_task_center_admission_blocks_execution_ready_payloads() -> None:
-    payload = _load_fixture()["admission_request"]
-    node_payload = payload["node_payloads"][0] | {
+    package = _compiled_adsorption_package()
+    campaign_spec = compile_campaign_spec_from_research_decision(
+        {"research_decision_package": package}
+    )
+    node_payload = campaign_spec.domain_nodes[0] | {
         "execution_approved": True,
         "final_domain_input_ready": True,
     }
-
-    admission = admit_task_graph_to_task_center(
-        TaskCenterAdmissionRequest(**(payload | {"node_payloads": [node_payload]}))
+    _campaign_spec, _task_graph, request = _admission_request_for_package(
+        package,
+        node_payloads=[node_payload],
     )
+    admission = admit_task_graph_to_task_center(request)
 
     assert admission.admission_state == TaskCenterAdmissionState.BLOCKED
-    assert "execution_approved_before_taskcenter_gate:domain_task_plan" in admission.blockers
-    assert "final_domain_input_ready_before_taskcenter_gate:domain_task_plan" in admission.blockers
+    assert (
+        f"execution_approved_before_taskcenter_gate:{node_payload['node_id']}"
+        in admission.blockers
+    )
+    assert (
+        f"final_domain_input_ready_before_taskcenter_gate:{node_payload['node_id']}"
+        in admission.blockers
+    )
+    assert "node_payloads_not_campaign_bound" in admission.blockers
     assert admission.next_actions == ["return_to_research_decision_or_parameter_gate"]

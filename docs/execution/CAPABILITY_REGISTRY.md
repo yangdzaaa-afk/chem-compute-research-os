@@ -315,31 +315,32 @@ Promotion is stricter than task completion.
 - title: ResearchDecisionPackage-gated CampaignSpec and TaskGraph compiler
 - owner_package: `chem_compute_campaign`
 - capability_type: research_decision
-- status: `experimental`
+- status: `integration_validated`
 - promotion_level: `candidate`
-- validation_level: `unit`
-- provides: fixture-level `ResearchDecisionPackageModel`, `CampaignSpecModel`, `compile_research_decision_package`, `compile_campaign_spec_from_research_decision`, and `compile_task_graph_from_research_decision` that attach research/method/modeling/parameter refs, approval/preflight refs, artifact/evidence expectations, and qualification boundaries to compiled planning nodes
-- requires: `capability.research.method_modeling_parameter_decisions` at fixture-level candidate use only
-- consumes: full C2 fixture chain from `ResearchQuestionModel` through `MethodModelingParameterDecisionModel`
-- downstream_consumers: future campaign TaskCenter, authorization gate, artifact/provenance, engine final input compilation, and execution slices
-- contracts: `ResearchDecisionPackageModel`, `CampaignSpecModel`, `compile_research_decision_package`, `compile_campaign_spec_from_research_decision`, `compile_task_graph_from_research_decision`
-- fixtures: adsorption decision package compilation; direct TaskGraph compile rejection without `ResearchDecisionPackageModel`; CampaignSpec/core WorkflowGraph nodes carrying decision refs and no-execution/final-input boundaries
-- evidence_refs: task row `TASK-C2-006`
+- validation_level: `integration`
+- provides: `chem_compute_campaign.research_decision_task_graph.v1`; canonical evidence-binding and graph digests; deterministic typed TaskGraph nodes and edges that retain complete decision/evidence/recovery/provenance refs plus edge role/readiness/invalidation semantics; source-backed TaskCenter and VASP-preview admission without a metadata-losing `WorkflowGraph` downgrade
+- requires: `capability.research.input_provenance_chain` and `capability.research.method_modeling_parameter_decisions` at local candidate use only
+- consumes: a freshly revalidated evidence-bound `ResearchDecisionPackageModel` and matching `CampaignSpecModel` from the full local C2 decision chain
+- downstream_consumers: `PROM-T0016` promotion review; fixture-local TaskCenter admission, VASP preview, and campaign observability only until that review
+- contracts: `RESEARCH_DECISION_TASK_GRAPH_CONTRACT_VERSION`, `ResearchDecisionPackageModel`, `CampaignSpecModel`, `ResearchDecisionTaskGraphModel`, `ResearchDecisionTaskNodeModel`, `ResearchDecisionTaskEdgeModel`, `bind_research_decision_evidence`, `compile_research_decision_task_graph`, `compile_task_graph_from_research_decision`
+- fixtures: evidence-bound adsorption package and payload index; deterministic graph JSON round trip; missing/tampered ref, copied package, generic graph, handwritten request, non-engine executable-node, and package/graph mismatch refusals
+- evidence_refs: `PROM-T0015`, `TEST-0703`, `INIT-0302`
 - mock_dependencies:
   - none
 - dry_run_dependencies:
-  - local fixture C2 decision chain and core `WorkflowGraph` planning records only
+  - local fixture source/evidence/recovery/provenance refs and no-write TaskCenter/VASP-preview/campaign observability records
 - real_dependencies:
-  - policy-backed approvals, authorization gates, resource budgets, artifact destination validation, final input rendering, TaskCenter state, runner submission, provenance emission, and authorized validation remain missing
+  - live/durable source and policy authority, persistent TaskGraph/TaskCenter services, policy-backed approvals, authorization gates, resource budgets, artifact destinations, final input rendering, runner submission, provenance emission, and authorized scientific validation remain missing
 - known_limitations:
-  - compiled CampaignSpec/WorkflowGraph records are planning records only and cannot approve execution, render final inputs, submit runners, register artifacts, promote capabilities, or support accepted claims
-  - direct Mission/CLI/Web/MCP/template to executable TaskGraph remains forbidden and unimplemented
+  - the typed TaskGraph is a deterministic serializable local integration record, not a persisted authoritative graph or dispatch approval
+  - direct Mission/CLI/Web/MCP/template to executable TaskGraph remains forbidden; engines cannot bypass this contract to render final inputs or invoke runners
+  - local hashes and fixture refs do not establish live evidence authority, scientific acceptance, claim release, dependable-upstream use, or production readiness
 - promotion_policy:
-  - usable as a fixture-level upstream for TaskCenter/authorization/artifact-provenance scaffolding
-  - blocked from internal or production promotion until approvals, authorization, artifact/provenance, state center integration, final input compilation gates, and stronger integration validation exist
+  - usable as a local candidate input to the explicit `PROM-T0016` capability-promotion review
+  - blocked from dependable-upstream or production use until that review records approved scope or blockers and the required live authority, persistence, approval, authorization, final-input, and validation evidence exists
 - rollback_policy:
-  - remove ResearchDecisionPackage/CampaignSpec compiler models, compiler functions, exports, tests, and registry rows
-- last_verified: `2026-06-24`
+  - revert `chem_compute_campaign.research_decision_task_graph.v1`, restore `PROM-T0015` and `GAP-005` to the metadata-losing compiler state for audit only, and do not restore handwritten or generic-WorkflowGraph bypasses as accepted behavior
+- last_verified: `2026-07-17`
 
 ### capability.source.crossref_dry_run_search
 
@@ -2352,3 +2353,17 @@ Promotion is stricter than task completion.
 - mock_debt_remaining: no autonomous scientific decision provider, live source/policy resolver, approval authority, durable decision persistence, evidence/recovery-complete executable TaskGraph, TaskCenter authority, final-input compiler, real validation, or formal promotion review exists.
 - rollback_plan: revert the v1 version export/model fields/explicit selector and fixtures, and return `PROM-T0014` plus `GAP-005` to a blocked state. Do not restore automatic method/parameter/default synthesis as an accepted production path.
 - process_delta: slow point: downstream fixtures encoded implicit selector output; repeated work: copied-model trust-boundary bypass recurred from prior provenance/recovery work; reusable automation: explicit versioned fixtures and model reconstruction assertions now cover both selection and package compilation; proposed rule/script change: retain this local pattern without adding a new framework; apply now: yes.
+
+### PROM-T0015 evidence-bound TaskGraph compiler snapshot
+
+- completed_at: `2026-07-17`
+- capability_id: `capability.research.decision_package_to_taskgraph`
+- maturity: `L4 integration_validated` / `candidate`; no dependable-upstream or production capability promotion was requested or granted.
+- evidence_base: `chem_compute_campaign.research_decision_task_graph.v1`, canonical package/graph digests, typed node/edge contracts, source-backed TaskCenter and VASP-preview admission, fixture/payload updates, `TEST-0703`, and `INIT-0302`.
+- dependency_gate_result: pass for local candidate use of the `PROM-T0013` provenance chain, `PROM-T0014` explicit decisions, installed Pydantic validation, and existing TaskCenter/VASP-preview boundaries; fail for live/durable evidence or policy authority, persistent graph/state services, final inputs, authorization, runner dispatch, real compute, claim release, dependable-upstream status, or production promotion.
+- closure_gate_result: an evidence-bound package now compiles deterministically to a versioned typed graph whose nodes retain decision/evidence/recovery/provenance refs and whose edges retain role/readiness/invalidation semantics. Source-package and graph hashes are revalidated; handwritten requests, generic graph downgrade, copied tampering, package/graph mismatch, non-engine executable nodes, and CampaignSpec-divergent payloads fail closed.
+- validation_evidence: initial contract RED produced `4 failed, 51 deselected`; focused research-decision GREEN passed `55`; intermediate campaign passed `115`; research-decision/VASP-preview/TaskCenter integration passed `89`; first complete campaign closeout exposed two stale readiness fixtures at `2 failed, 124 passed`; the repaired fixture selector passed `3` and the copied-request execution-boundary selector passed `2`; final campaign passed `127`, and final ops passed `193`. Touched Ruff, five-file targeted mypy, compile, structured/text/repository checks, and diff validation passed at closeout; the broader six-source mypy probe retained 11 pre-existing `dry_run.py` findings outside the three edited whitelist lines.
+- downstream_usability: `PROM-T0016` may review this local candidate for a narrowly approved downstream scope. Until then, engine production work may not infer persistent authority, final-input readiness, dispatch approval, real compute success, accepted science, claim release, or production promotion.
+- mock_debt_remaining: fixture-local source/evidence/recovery/provenance refs, no live resolver or policy authority, no durable TaskGraph/TaskCenter store, no final-input compiler approval, no authorized scientific run, and no formal promotion decision.
+- rollback_plan: revert the v1 typed compiler/binding/handoff changes and return `PROM-T0015` plus `GAP-005` to blocked metadata-losing planning evidence; never restore handwritten or generic-WorkflowGraph bypasses as accepted production behavior.
+- process_delta: slow point: complete package testing exposed two readiness fixtures that narrow feature selectors did not cover; repeated work: public-contract additions must propagate through downstream fixture constructors and evidence whitelists; reusable automation: package suites plus source-binding negative tests now cover that path; proposed rule/script change: no new framework, retain downstream constructor and evidence-whitelist checks in the existing package suites; apply now: yes.
