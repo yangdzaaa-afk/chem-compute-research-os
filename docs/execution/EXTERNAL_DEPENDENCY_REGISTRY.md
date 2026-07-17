@@ -4,6 +4,10 @@
 |---|---|---|---|---|---|---|---|
 | uv | tool | repo | workspace package/environment manager | dev/runtime tool | check before release | Astral official docs | accepted |
 | Pydantic | Python package | core / campaign | boundary validation models, including C2 research-decision intake models | runtime | check before release | official docs and locked package metadata | accepted |
+| ASE 3.29.x | Python package | chem_compute_core | general atomistic `Atoms` and structure I/O interoperability behind the lazy `structure` extra | optional runtime / adapter | LGPL-2.1-or-later; no vendoring | ASE official repository, documentation, PyPI metadata, and installed metadata | accepted; locked at 3.29.0 in PROM-T0017; not a canonical topology or scientific-decision authority |
+| Pint 0.25.x | Python package | chem_compute_core | explicit unit parsing and conversion behind the lazy `structure` extra | optional runtime / adapter | BSD; no vendoring | Pint official repository, documentation, PyPI metadata, and installed metadata | accepted; locked at 0.25.3 in PROM-T0017; unit policy and required units remain Chem Compute gates |
+| pymatgen 2026.5.x | Python package | chem_compute_core | periodic materials, CIF/POSCAR conversion, cells, periodic boundaries, and VASP I/O behind the lazy `structure` extra | optional runtime / adapter | MIT; no vendoring | Materials Project pymatgen repository, documentation, PyPI metadata, and installed metadata | accepted; locked at 2026.5.4 in PROM-T0017; third-party structures stay inside adapters |
+| RDKit 2026.3.x | Python package | chem_compute_core | molecular formats, chemical graph, bond topology, standardization, and conformer interoperability behind the lazy `structure` extra | optional runtime / adapter | BSD-3-Clause; no vendoring | RDKit official repository, documentation, PyPI metadata, and installed metadata | accepted; locked at 2026.3.4 in PROM-T0017; cannot silently choose charge, spin, protonation, conformation, or scientific status |
 | Typer | Python package | cli | public CLI | runtime | check before release | official docs | accepted |
 | PostgreSQL | service | ops/data | authoritative metadata/provenance | runtime | PostgreSQL license | official docs | accepted |
 | MinIO/AIStor or S3-compatible store | service | ops/data | artifact lake | runtime | deployment-dependent | official docs | accepted |
@@ -14,7 +18,7 @@
 | pre-commit | Python package/tool | repo | local commit-time quality gates | dev | MIT license, check before release | official docs | accepted |
 | mcp | Python package | tools/mcp | official MCP stdio protocol/server SDK for project-owned Codex MCP servers | dev / developer-tool runtime | Apache-2.0 metadata to verify before release | Model Context Protocol official docs and PyPI package metadata | accepted |
 | cclib in main Python | Python package | gaussian / tools/mcp | Gaussian and QC log/fchk parsing through MCP toolkit adapters | developer-tool runtime | check before release | audited local main-Python environment and project tool audit | accepted |
-| RDKit/OpenBabel-class structure tooling in main Python | Python packages/tools | structure / gaussian / tools/mcp | SMILES, conformers, connectivity, atom-order, and structure conversion helpers for Gaussian workflows | developer-tool runtime | check before release | audited local main-Python environment and project tool audit | accepted |
+| RDKit/OpenBabel-class structure tooling in main Python | Python packages/tools | structure / gaussian / tools/mcp | SMILES, conformers, connectivity, atom-order, and structure conversion helpers for Gaussian workflows | developer-tool runtime | package-specific license check required before production adoption | audited local main-Python environment and project tool audit | accepted only as historical developer-tool availability; PROM-T0017 separately accepts RDKit and rejects GPL Open Babel as a core production dependency |
 | basis-set-exchange | Python package | gaussian / method-advisor / tools/mcp | basis set and ECP lookup/audit support for Gaussian input generation and method advice | developer-tool runtime | check before release | audited local main-Python and optking environments | accepted |
 | QCEngine/geomeTRIC/optking/xTB/morfeus environment | D: conda environment | gaussian / structure / method-advisor / tools/mcp | lightweight local QC optimization, descriptors, and method-helper support without putting heavy solver stacks into the project venv | developer-tool runtime | check before release | `D:\ProgramData\chem-tools\conda-envs\optking` audit | accepted |
 | Gaussian/16.A03 remote module | remote system/toolchain | gaussian / remote-ops / tools/mcp | remote `g16`, `formchk`, `cubegen`, `chkchk`, and `newzmat` utility execution through SSH/module wrappers | remote developer-tool runtime | licensed cluster software; use only where authorized | `yzw-cluster` module/tool audit | accepted |
@@ -26,12 +30,12 @@ These are not automatically accepted dependencies. They are preferred candidates
 
 | Candidate | Domain | Likely owner package | Potential use | Default mode | Status |
 |---|---|---|---|---|---|
-| ASE | atomistic structures/calculators | core / engine adapters | Atoms model bridge, calculators, input/output helpers | optional dependency / adapter | candidate |
-| pymatgen | materials/VASP | vasp / core structures | VASP I/O, structures, transformations | dependency or optional dependency | candidate |
+| ASE | atomistic structures/calculators | core / engine adapters | Atoms model bridge, calculators, input/output helpers | optional dependency / adapter | accepted in PROM-T0017; see accepted registry above |
+| pymatgen | materials/VASP | vasp / core structures | VASP I/O, structures, transformations | dependency or optional dependency | accepted in PROM-T0017; see accepted registry above |
 | cclib | quantum chemistry parsing | gaussian | Gaussian and other QC log parsing | dependency / adapter | candidate |
 | MDAnalysis | trajectory analysis | md | topology and trajectory analysis | optional dependency | candidate |
 | MDTraj | trajectory analysis | md | trajectory analysis and features | optional dependency | candidate |
-| RDKit | cheminformatics | lit / ml / campaign | molecules, fingerprints, conformers | optional dependency | candidate |
+| RDKit | cheminformatics | core / engine adapters | molecules, chemical graph, topology, standardization, conformers | optional dependency / adapter | accepted in PROM-T0017; see accepted registry above |
 | OpenMM | MD engine | md | MD execution and simulation setup | optional dependency / adapter | candidate |
 | custodian | recovery | vasp / gaussian / core patterns | error handling and recovery behavior | behavior reference or dependency | candidate |
 | jobflow | workflow | campaign | job/flow inspiration or optional integration | behavior reference unless ADR-approved | candidate |

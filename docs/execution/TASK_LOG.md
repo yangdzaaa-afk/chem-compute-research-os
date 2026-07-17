@@ -1,5 +1,15 @@
 # Task Log
 
+## PROM-T0017 structure conversion and topology dependency path
+
+- Status: completed as a standalone dependency-adoption hard gate. The core `structure` extra now locks `pymatgen 2026.5.4`, `RDKit 2026.3.4`, `ASE 3.29.0`, and `Pint 0.25.3`; the same versions are installed in `B:\Chem_Compute\.venv-main`.
+- Selected path: `pymatgen` owns periodic materials and CIF/POSCAR/VASP interoperability; RDKit owns molecular graph, bond-topology, standardization, and conformer interoperability; ASE is a non-authoritative general `Atoms`/I/O bridge; Pint performs explicit unit parsing and conversion.
+- Adapter boundary: future lazy imports must keep all third-party objects inside `chem_compute_core` adapters and emit only Chem Compute contracts such as `CanonicalStructure`, `CanonicalMolecule`, `TopologyDescriptor`, `StructureUnitConversion`, `ConversionReceipt`, `TopologyReviewPacket`, and gate refs. No engine package may expose or treat a third-party object as authoritative state.
+- Rejected/deferred options: GPL-2.0-only Open Babel is rejected as a core production dependency; MDAnalysis and MDTraj remain deferred to `chem_compute_md` trajectory tasks. Legacy VASP bridges and structure-provider frameworks remain behavior references only; no old package, import path, CLI, cache, state, or conversion framework was reused.
+- Scientific boundary: this task does not choose charge, spin, protonation, conformation, cell/surface termination, reference state, method profile, scientific validity, final-input approval, or production readiness. `PROM-T0018` remains the separate scientific-default gate for topology, units, reference-state, and method-profile validation behavior.
+- Evidence: `TEST-0705` records the lock/install/version checks, five real-library behavior and lazy-load tests, full core `513 passed, 1 warning`, and closeout checks. `LR-0054` and the PROM-T0017 OSS row record the legacy/OSS comparison.
+- Process delta: slow point: the full core suite took `950.96s` for a metadata/test-only dependency gate; repeated work: optional-dependency tasks need version, behavior, lazy-load, lock, and contract checks but not unrelated remote MCP regressions; reusable automation: `test_structure_optional_dependencies.py`; proposed rule/script change: add a dependency-adoption-only focused-validation exception to the core package rules; apply now: yes.
+
 ## PROM-T0016 bounded research-decision mainline promotion
 
 - Status: completed as a standalone capability-promotion hard gate. `PROM-T0016-001` promotes `capability.research.decision_package_to_taskgraph` from `integration_validated` / `candidate` to `promoted_internal` / `internal` only for deterministic no-side-effect compilation and source-backed admission behavior.
