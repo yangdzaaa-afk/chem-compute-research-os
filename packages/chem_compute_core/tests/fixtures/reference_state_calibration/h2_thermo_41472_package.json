@@ -759,7 +759,7 @@
       "gate_id": "core.structure.method_profile.v1",
       "status": "pass",
       "evaluated_at": "2026-07-17T06:24:39.056411+00:00",
-      "payload_sha256": "066e93e8a2cc31c65e89116f88046b02dba73b12f96f8bd11110b301c0147ea2"
+      "payload_sha256": "6747ab40bcec6b749f651aaa6afc3c556dea3cd7050b36e9014210c38756c794"
     }
   ],
   "parsed_projection": {

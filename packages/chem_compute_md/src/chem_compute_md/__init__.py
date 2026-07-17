@@ -10,6 +10,7 @@ from chem_compute_md.execution_preview import (
     MdExecutionPreview,
     build_md_execution_preview,
 )
+from chem_compute_md.final_input_approval import validate_md_final_input_approval
 from chem_compute_md.preflight import (
     MdLocalPreflightPackage,
     evaluate_md_local_preflight,
@@ -73,5 +74,6 @@ __all__ = [
     "index_md_trajectory_fixture",
     "prepare_md_system_preview",
     "preview_md_backend",
+    "validate_md_final_input_approval",
 ]
 __version__ = "0.1.0"

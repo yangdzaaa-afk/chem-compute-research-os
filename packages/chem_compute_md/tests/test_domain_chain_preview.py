@@ -8,6 +8,7 @@ import pytest
 from chem_compute_core.contracts import (
     ArtifactReceipt,
     ArtifactRole,
+    DomainRef,
     FailureRecord,
     GateStatus,
     ScientificSystem,
@@ -15,6 +16,7 @@ from chem_compute_core.contracts import (
     TopologyReviewPacket,
 )
 
+import chem_compute_core as core
 import chem_compute_md as md
 
 BACKEND_FIXTURE_PATH = (
@@ -24,6 +26,12 @@ BACKEND_FIXTURE_PATH = (
     / "diffusion_backend_preview_request.json"
 )
 METRICS_FIXTURE_PATH = Path(__file__).parent / "fixtures" / "md_diffusion_metrics.json"
+FINAL_INPUT_APPROVAL_FIXTURE_PATH = (
+    Path(__file__).resolve().parents[3]
+    / "fixtures"
+    / "core"
+    / "final_input_approval_complete_request.json"
+)
 
 
 def _backend_fixture_payload() -> dict[str, Any]:
@@ -45,6 +53,10 @@ def _scientific_system() -> ScientificSystem:
         system_id="system.md.li-electrolyte.fixture",
         kind=SystemKind.OTHER,
         composition="LiPF6 in EC/DMC",
+        structure_ref=DomainRef(
+            ref_id="canonical-structure.md.li-electrolyte.fixture",
+            ref_type="canonical_structure",
+        ),
         metadata={
             "components": ["Li+", "PF6-", "EC", "DMC"],
             "box": "periodic_solution_fixture",
@@ -76,7 +88,12 @@ def _system_preparation_request(**overrides: Any) -> md.MdSystemPreparationReque
         "task_node_ref": "node.md.system.fixture",
         "task_family_decision": "diffusion",
         "method_profile_ref": "method-profile.md.diffusion.fixture.v1",
+        "method_profile_sha256": "a" * 64,
         "scientific_system": _scientific_system(),
+        "coordinate_set_ref": DomainRef(
+            ref_id="coordinates.md.li-electrolyte.fixture",
+            ref_type="coordinate_set",
+        ),
         "topology_review_packet": _topology_review(),
         "force_field_ref": "forcefield.md.opls.fixture",
         "topology_asset_refs": ["artifact.fixture.md.system.top"],
@@ -142,6 +159,54 @@ def _protocol_preview() -> md.MdProtocolPreviewPackage:
             source_refs=["DESIGN-DOC-0066", "PLAN-B010"],
         )
     )
+
+
+def _final_input_approval(
+    system_preview: md.MdSystemPreparationPreview,
+    protocol_preview: md.MdProtocolPreviewPackage,
+) -> core.FinalInputApprovalDecision:
+    payload = json.loads(FINAL_INPUT_APPROVAL_FIXTURE_PATH.read_text(encoding="utf-8"))
+    old_canonical_ref = payload["canonical_object_ref"]["ref_id"]
+    payload["engine_family"] = "md"
+    payload["input_candidate_ref"] = {
+        "ref_id": protocol_preview.protocol_preview_id,
+        "ref_type": "md_protocol_preview",
+    }
+    payload["input_candidate_sha256"] = core.final_input_candidate_sha256(
+        system_preview,
+        protocol_preview,
+    )
+    payload["canonical_object_ref"] = {
+        "ref_id": system_preview.canonical_object_ref,
+        "ref_type": "canonical_structure",
+    }
+    old_coordinate_ref = payload["coordinate_set_ref"]["ref_id"]
+    payload["coordinate_set_ref"] = {
+        "ref_id": system_preview.coordinate_set_ref,
+        "ref_type": "coordinate_set",
+    }
+    payload["research_decision_package_ref"]["ref_id"] = (
+        protocol_preview.research_decision_package_ref
+    )
+    payload["method_profile_ref"]["ref_id"] = system_preview.method_profile_ref
+    payload["method_profile_engine_family"] = system_preview.method_profile_engine_family.value
+    payload["method_profile_sha256"] = system_preview.method_profile_sha256
+    for gate in payload["structure_gates"]:
+        gate["evidence_refs"] = [
+            system_preview.canonical_object_ref
+            if ref == old_canonical_ref
+            else system_preview.coordinate_set_ref
+            if ref == old_coordinate_ref
+            else ref
+            for ref in gate["evidence_refs"]
+        ]
+    payload["structure_gates"][-1]["evidence_refs"] = [
+        f"method_profile:{system_preview.method_profile_ref}",
+        f"method_profile_engine_family:{system_preview.method_profile_engine_family.value}",
+        f"method_profile_sha256:{system_preview.method_profile_sha256}",
+    ]
+    request = core.FinalInputApprovalRequest.model_validate(payload)
+    return core.evaluate_final_input_approval(request)
 
 
 def test_md_system_preparation_preview_keeps_system_local_and_not_simulation_ready() -> None:
@@ -484,3 +549,51 @@ def test_md_trajectory_index_blocks_unknown_unit_system() -> None:
     assert "unit_system_not_supported" in indexed.trajectory_quality_gate.blockers
     assert indexed.evidence_record.gate_statuses == [GateStatus.BLOCKED]
     assert "unit_validation_required" in analysis.gate_results[0].blockers
+
+
+def test_md_final_input_approval_consumes_only_bound_core_decisions() -> None:
+    system_preview = _system_preview()
+    protocol_preview = _protocol_preview()
+    approval = _final_input_approval(system_preview, protocol_preview)
+
+    accepted = md.validate_md_final_input_approval(
+        system_preview,
+        protocol_preview,
+        approval,
+    )
+    missing_topology_gate = core.evaluate_final_input_approval(
+        approval.request.model_copy(
+            update={"structure_gates": approval.request.structure_gates[1:]}
+        )
+    )
+    blocked = md.validate_md_final_input_approval(
+        system_preview,
+        protocol_preview,
+        missing_topology_gate,
+    )
+    mismatched = md.validate_md_final_input_approval(
+        system_preview,
+        protocol_preview.model_copy(update={"protocol_preview_id": "md-protocol.other"}),
+        approval,
+    )
+    changed_content = md.validate_md_final_input_approval(
+        system_preview,
+        protocol_preview.model_copy(update={"duration_ps": 100.0}),
+        approval,
+    )
+    changed_system = md.validate_md_final_input_approval(
+        system_preview.model_copy(update={"force_field_ref": "forcefield.md.other"}),
+        protocol_preview,
+        approval,
+    )
+
+    assert accepted.blockers == []
+    assert accepted.status == GateStatus.PASS
+    assert blocked.status == GateStatus.BLOCKED
+    assert "missing_structure_gate:core.structure.topology.v1" in blocked.blockers
+    assert mismatched.status == GateStatus.FAIL
+    assert "final_input_approval_candidate_mismatch" in mismatched.blockers
+    assert changed_content.status == GateStatus.FAIL
+    assert "final_input_approval_candidate_content_mismatch" in changed_content.blockers
+    assert changed_system.status == GateStatus.FAIL
+    assert "final_input_approval_candidate_content_mismatch" in changed_system.blockers

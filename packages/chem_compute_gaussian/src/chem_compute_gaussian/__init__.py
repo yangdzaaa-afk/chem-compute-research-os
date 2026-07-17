@@ -4,6 +4,9 @@ from chem_compute_gaussian.execution_preview import (
     GaussianExecutionPreview,
     build_gaussian_execution_preview,
 )
+from chem_compute_gaussian.final_input_approval import (
+    validate_gaussian_final_input_approval,
+)
 from chem_compute_gaussian.input_preview import (
     GaussianGjfRenderingReceipt,
     GaussianGjfRenderingRequest,
@@ -79,5 +82,6 @@ __all__ = [
     "evaluate_gaussian_local_preflight",
     "parse_gaussian_log_fixture",
     "render_gaussian_gjf_preview",
+    "validate_gaussian_final_input_approval",
 ]
 __version__ = "0.1.0"

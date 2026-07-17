@@ -12,8 +12,12 @@ from chem_compute_core.contracts import (
     RunnerSubmitRequest,
     Severity,
 )
+from chem_compute_core.final_input_approval import FinalInputApprovalDecision
 from pydantic import BaseModel, Field, model_validator
 
+from chem_compute_gaussian.final_input_approval import (
+    validate_gaussian_final_input_approval,
+)
 from chem_compute_gaussian.input_preview import GaussianInputPreviewPackage
 from chem_compute_gaussian.molecule_ops import GaussianForbiddenSideEffectError
 
@@ -51,7 +55,7 @@ class GaussianRunnerSubmitPreflightRequest(BaseModel):
     capability_ref: DomainRef
     input_preview: GaussianInputPreviewPackage
     materialized_input_bundle: MaterializedInputBundle
-    final_input_approval_ref: DomainRef | None = None
+    final_input_approval: FinalInputApprovalDecision | None = None
     authorization: ComputeAuthorization
     resource_envelope: GaussianResourceEnvelope
     expected_artifact_roles: list[str] = Field(min_length=1)
@@ -105,6 +109,8 @@ class GaussianRunnerSubmitPackage(BaseModel):
                 )
             if self.execution_package is None or self.runner_submit_request is None:
                 raise ValueError("passing Gaussian preflight requires core request data")
+            if self.final_input_approval_ref is None:
+                raise ValueError("passing Gaussian preflight requires final input approval")
             if self.execution_package.expected_artifact_roles != self.expected_artifact_roles:
                 raise ValueError(
                     "execution_package expected_artifact_roles must match the Gaussian package"
@@ -121,10 +127,14 @@ class GaussianRunnerSubmitPackage(BaseModel):
 def build_gaussian_runner_submit_package(
     request: GaussianRunnerSubmitPreflightRequest,
 ) -> GaussianRunnerSubmitPackage:
+    final_input_approval_gate = validate_gaussian_final_input_approval(
+        request.input_preview,
+        request.final_input_approval,
+    )
     gates = [
         _input_preview_gate(request.input_preview),
         _materialized_input_gate(request.materialized_input_bundle),
-        _final_input_approval_gate(request.final_input_approval_ref),
+        final_input_approval_gate,
         _expected_artifacts_gate(request.expected_artifact_roles),
         _authorization_gate(request),
     ]
@@ -132,6 +142,12 @@ def build_gaussian_runner_submit_package(
     preflight_passed = all(gate.status == GateStatus.PASS for gate in gates)
     execution_package = None
     runner_submit_request = None
+    final_input_approval_ref = None
+    if (
+        final_input_approval_gate.status == GateStatus.PASS
+        and request.final_input_approval is not None
+    ):
+        final_input_approval_ref = request.final_input_approval.ref()
     if preflight_passed:
         execution_package = _build_execution_package(request)
         runner_submit_request = RunnerSubmitRequest(
@@ -145,7 +161,7 @@ def build_gaussian_runner_submit_package(
         preflight_id=f"gaussian-runner-submit-preflight.{request.request_id}",
         request_id=request.request_id,
         input_preview_ref=request.input_preview.input_preview_id,
-        final_input_approval_ref=request.final_input_approval_ref,
+        final_input_approval_ref=final_input_approval_ref,
         resource_envelope=request.resource_envelope,
         expected_artifact_roles=list(request.expected_artifact_roles),
         gates=gates,
@@ -184,17 +200,6 @@ def _materialized_input_gate(bundle: MaterializedInputBundle) -> GateResult:
         evidence_ref=bundle.task_id,
         passed_message="Gaussian materialized-input manifest contains a GJF input.",
         blocked_message="Gaussian materialized-input manifest is incomplete.",
-    )
-
-
-def _final_input_approval_gate(approval_ref: DomainRef | None) -> GateResult:
-    blockers = [] if approval_ref is not None else ["final_input_approval_ref_required"]
-    return _gate(
-        gate_id="gaussian.runner_submit.final_input_approval",
-        blockers=blockers,
-        evidence_ref=approval_ref.ref_id if approval_ref is not None else "missing",
-        passed_message="Final Gaussian input approval reference is present.",
-        blocked_message="Final Gaussian input approval reference is required.",
     )
 
 

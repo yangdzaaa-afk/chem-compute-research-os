@@ -42,6 +42,7 @@
   "acceptance_pack": {
     "validation_commands": [
       "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages\\chem_compute_core\\tests\\test_payload_library_index.py -q",
+      "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages\\chem_compute_core\\tests\\test_final_input_approval.py -q",
       "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages\\chem_compute_core\\tests\\test_authoritative_state_models.py -q",
       "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages\\chem_compute_core\\tests\\test_authorization_ticket.py -q",
       "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages\\chem_compute_core\\tests\\test_artifact_provenance_receipt.py -q",
@@ -61,6 +62,26 @@
     ]
   },
   "entries": [
+    {
+      "entry_id": "fixture.core.final_input_approval_complete_request",
+      "path": "fixtures/core/final_input_approval_complete_request.json",
+      "media_type": "application/json",
+      "owner_package": "chem_compute_core",
+      "payload_kind": "final_input_approval_request",
+      "contract_refs": [
+        "chem_compute_core.final_input_approval.v1",
+        "FinalInputApprovalRequest",
+        "FinalInputApprovalDecision",
+        "core.final_input_approval.consume.v1"
+      ],
+      "validation_command": "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages\\chem_compute_core\\tests\\test_final_input_approval.py -q",
+      "authoritative_refs": [
+        "final-input-approval-request.fixture"
+      ],
+      "side_effect_level": "P0",
+      "qualification_ceiling": "engineering_validation_only",
+      "expected_behavior": "Approves only an exact content-hashed, method-engine-matched, fully evidence-bound engine input candidate while keeping materialization, execution, scientific success, claim release, and promotion false."
+    },
     {
       "entry_id": "fixture.core.mission_campaign_taskgraph_minimal",
       "path": "fixtures/core/mission_campaign_taskgraph_minimal.json",

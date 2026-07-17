@@ -382,10 +382,10 @@ Promotion is stricter than task completion.
 - promotion_level: `candidate`
 - validation_level: `integration`
 - closure_level: `L2 contract_validated`
-- provides: stable `GateResult` IDs for topology/ref/count/review consistency, explicit coordinate units and Pint-verified conversion factors, source/value/unit/condition/policy/method-bound reference-state completeness, implicit-default refusal, same-version method-profile drift refusal, copied-model revalidation, and canonical method-profile SHA-256 evidence
+- provides: stable `GateResult` IDs for topology/ref/count/review consistency, explicit coordinate units and Pint-verified conversion factors, source/value/unit/condition/policy/method-bound reference-state completeness, implicit-default refusal, same-version method-profile drift refusal, copied-model revalidation, and canonical method-profile SHA-256 plus reconstructed engine-family evidence
 - requires: caller-supplied `CanonicalStructure` or `CanonicalMolecule`, `CoordinateSet`, `TopologyDescriptor`, `TopologyReviewPacket`, `StructureUnitConversion`, `ReferenceState`, `StructureConditionSet`, and `MethodProfile`; lazy Pint from the PROM-T0017 `structure` extra
 - consumes: `capability.common.source_knowledge_structure_contracts`; PROM-T0017 dependency path; caller-owned explicit scientific decisions from PROM-T0014
-- downstream_consumers: completed `PROM-T0019` calibrated reference-state examples and `PROM-T0020` final-input structure evidence admission at candidate scope only
+- downstream_consumers: completed `PROM-T0019` calibrated reference-state examples and `capability.structure.final_input_approval` at candidate scope only
 - contracts: `chem_compute_core.structure_scientific_validation.v1`; `core.structure.topology.v1`; `core.structure.units.v1`; `core.structure.reference_state.v1`; `core.structure.method_profile.v1`
 - fixtures: in-memory explicit water topology, coordinate conversion, reference-state/condition, and Gaussian method-profile records in `packages/chem_compute_core/tests/test_structure_scientific_validation.py`; recorded-real H2 job `41472` with explicit `298.15 K`, `1 atm`, method profile, units, source hashes, gate hashes, and engineering-only release policy; prior H2 job `41300` remains a negative fixture because its thermochemical conditions were absent
 - evidence_refs: `PROM-T0018`; `PROM-T0019`; `TEST-0706`; `TEST-0707`; `run.prom-t0019-gaussian-h2-thermo-41472`; interface `IF-0012`; interface `IF-0152`; component `Structure scientific validation gates v1`
@@ -394,16 +394,50 @@ Promotion is stricter than task completion.
 - dry_run_dependencies:
   - local caller-supplied fixture records, recorded-real H2 projection, and optional dependency APIs only; no persisted authority or transferable scientific calibration
 - real_dependencies:
-  - one authorized H2 engineering calibration package is available; multi-system/multi-method calibration, authoritative source/evidence resolution, persistent validation/profile records, engine-specific final-input admission, and real scientific qualification remain missing
+  - one authorized H2 engineering calibration package is available; multi-system/multi-method calibration, authoritative source/evidence resolution, persistent validation/profile records, final-input materialization, and real scientific qualification remain missing
 - known_limitations:
   - gate PASS proves only internal consistency of supplied records, not that topology, reference values, conditions, or method choices are scientifically correct
   - H2 at HF/STO-3G is a single low-level execution calibration and does not establish transferability, accuracy, accepted science, or publication readiness
   - no topology repair, charge/spin/protonation/conformer selection, reference-state creation, final-input approval, runner dispatch, claim release, or production readiness is provided
 - promotion_policy:
-  - usable as a candidate fail-closed validation dependency for PROM-T0019 and PROM-T0020 implementation/tests
-  - blocked from internal or production promotion until broader calibrated reference evidence, cross-engine final-input admission, authoritative persistence, and real scientific qualification exist
+  - usable as a candidate fail-closed validation dependency for calibrated examples and final-input approval implementation/tests
+  - blocked from internal or production promotion until broader calibrated reference evidence, authoritative persistence, engine qualification, and real scientific qualification exist
 - rollback_policy:
   - remove `structure_validation.py`, its core exports/tests, and IF-0152/component/document registry rows; retain the underlying shared DTOs and PROM-T0017 optional dependencies
+- last_verified: `2026-07-17`
+
+### capability.structure.final_input_approval
+
+- title: Shared evidence-bound final input approval
+- owner_package: `chem_compute_core`
+- capability_type: final_input_evidence_admission
+- status: `fixture_validated`
+- promotion_level: `candidate`
+- validation_level: `integration`
+- closure_level: `L2 contract_validated`
+- provides: one versioned core request/decision contract that binds a VASP, Gaussian, MD, or ML input candidate ref and canonical content SHA-256 to typed canonical-object, coordinate, conversion, unit, topology/review, condition, reference-state, consistency, method-profile/reconstructed-engine/digest, calibrated-reference, ResearchDecisionPackage, MethodDecision, ModelingDecision, ParameterDecisionSet, and four passing structure-gate refs; deterministic SHA-256 approval IDs; copied-model and ref-time nested-content reconstruction; engine/candidate ref/content binding; MD system+protocol composite hashing; ML frozen DatasetSnapshot retention; engine-local exposed-ref checks; complete-decision VASP/Gaussian submit preflight admission
+- requires: `capability.structure.scientific_validation_gates`; one explicit calibration evidence ref from `PROM-T0019`; the internally promoted no-side-effect research decision compiler/admission contract from `PROM-T0016`; caller-owned engine preview/render receipt identity
+- consumes: `FinalInputApprovalRequest`, `FinalInputApprovalDecision`, `GateResult`, `DomainRef`, and existing VASP/Gaussian/MD/ML preview contracts only
+- downstream_consumers: candidate final-input materialization and qualification tasks `PROM-T0029`, `PROM-T0033`, and `PROM-T0037`; future ML job-spec materialization after its separate model registry/dependency gates
+- contracts: `chem_compute_core.final_input_approval.v1`; `core.final_input_approval.consume.v1`; interface `IF-0153`
+- fixtures: `fixtures/core/final_input_approval_complete_request.json`; core missing/ref-type/duplicate/gate/digest/engine/copy/nested-mutation/candidate tests; VASP/Gaussian canonical-object/coordinate/method binding tests; MD system+protocol mutation tests; ML frozen-dataset mutation tests; VASP/Gaussian complete-decision submit-preflight and tamper refusals
+- evidence_refs: `PROM-T0020`; `PROM-T0016`; `PROM-T0018`; `PROM-T0019`; `TEST-0708`; interface `IF-0153`; component `Final input approval contract v1`
+- mock_dependencies:
+  - none
+- dry_run_dependencies:
+  - caller-supplied in-memory refs, gates, and engine previews; the complete fixture uses representative IDs and the recorded H2 calibration ref without resolving a persistent authority
+- real_dependencies:
+  - authoritative structure/conversion/decision/calibration/evidence lookup, persistent approval records, authorized input materialization, POTCAR/checkpoint/force-field/model artifacts, production storage, runner transport, and engine scientific qualification remain missing
+- known_limitations:
+  - typed refs and deterministic hashes prevent local omission, substitution, copied-model, same-ID content mutation, cross-engine method-profile declaration, and cross-candidate bypasses but are not signatures or persistent authority resolution
+  - an approval proves only that the supplied candidate package is internally complete at an `engineering_validation` ceiling; it does not prove the supplied scientific evidence is correct or transferable
+  - the candidate digest is not a digest of later materialized VASP or Gaussian file bytes; POSCAR/INCAR/KPOINTS/POTCAR and GJF artifact equality remains blocked on `PROM-T0029` and `PROM-T0033`
+  - no file write, input materialization, compute authorization, runner dispatch, remote mutation, scientific success, claim release, dependable-upstream promotion, or capability promotion is provided
+- promotion_policy:
+  - usable as a candidate fail-closed contract by downstream engine materialization tasks only when those tasks preserve their separate scientific-default, authorization, storage, real-compute, and promotion gates
+  - blocked from dependable-upstream or production promotion until authoritative resolution/persistence and engine qualification evidence exist
+- rollback_policy:
+  - remove `final_input_approval.py` from core and engines, restore VASP/Gaussian preflight fields only through a new versioned contract rather than a naked-ref compatibility layer, and remove IF-0153/component/fixture/test rows
 - last_verified: `2026-07-17`
 
 ### capability.structure.source_provider_catalog_mcp

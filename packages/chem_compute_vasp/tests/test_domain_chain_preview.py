@@ -4,12 +4,14 @@ from hashlib import sha256
 from pathlib import Path
 from typing import Any
 
+import pytest
 from chem_compute_core.contracts import (
     ArtifactReceipt,
     ArtifactRole,
     CanonicalStructure,
     ComputeAuthorization,
     DomainRef,
+    EngineFamily,
     FailureRecord,
     GateResult,
     GateStatus,
@@ -17,7 +19,9 @@ from chem_compute_core.contracts import (
     MaterializedInputFile,
     Severity,
 )
+from pydantic import ValidationError
 
+import chem_compute_core as core
 import chem_compute_vasp as vasp
 from chem_compute_vasp import (
     VaspInputPreviewRequest,
@@ -36,6 +40,13 @@ FIXTURE_PATH = (
     / "adsorption_minimal_request.json"
 )
 OSZICAR_FIXTURE_PATH = Path(__file__).parent / "fixtures" / "oszicar_minimal_converged.txt"
+FINAL_INPUT_APPROVAL_FIXTURE_PATH = (
+    Path(__file__).resolve().parents[3]
+    / "fixtures"
+    / "core"
+    / "final_input_approval_complete_request.json"
+)
+METHOD_PROFILE_SHA256 = "a" * 64
 
 
 def _fixture_payload() -> dict[str, Any]:
@@ -102,11 +113,15 @@ def _rendering_receipt() -> VaspInputRenderingReceipt:
 
     return VaspInputRenderingReceipt(
         render_id="vasp-render.domain-preflight.fixture",
+        canonical_object_ref=_canonical_structure().canonical_object_id,
+        coordinate_set_ref=_canonical_structure().coordinate_ref.ref_id,
         research_decision_package_ref="research-decision.vasp.fixture",
         method_decision_ref="method-decision.vasp.fixture",
         modeling_decision_ref="modeling-decision.vasp.fixture",
         parameter_decision_set_refs=["parameter-decision-set.vasp.fixture"],
         method_profile_ref="vasp.fixture.explicit.v1@1.0.0",
+        method_profile_engine_family=EngineFamily.VASP,
+        method_profile_sha256=METHOD_PROFILE_SHA256,
         potcar_policy_ref="potcar-policy.vasp.fixture",
         rendered_files=[
             rendered_file("POSCAR", "structure_input", "poscar"),
@@ -117,6 +132,56 @@ def _rendering_receipt() -> VaspInputRenderingReceipt:
             ),
         ],
     )
+
+
+def _final_input_approval(
+    receipt: VaspInputRenderingReceipt,
+) -> core.FinalInputApprovalDecision:
+    payload = json.loads(FINAL_INPUT_APPROVAL_FIXTURE_PATH.read_text(encoding="utf-8"))
+    payload["engine_family"] = "vasp"
+    payload["input_candidate_ref"] = {
+        "ref_id": receipt.render_id,
+        "ref_type": "vasp_rendered_input",
+    }
+    payload["input_candidate_sha256"] = core.final_input_candidate_sha256(receipt)
+    old_canonical_ref = payload["canonical_object_ref"]["ref_id"]
+    old_coordinate_ref = payload["coordinate_set_ref"]["ref_id"]
+    payload["canonical_object_ref"] = {
+        "ref_id": receipt.canonical_object_ref,
+        "ref_type": "canonical_structure",
+    }
+    payload["coordinate_set_ref"] = {
+        "ref_id": receipt.coordinate_set_ref,
+        "ref_type": "coordinate_set",
+    }
+    payload["research_decision_package_ref"]["ref_id"] = (
+        receipt.research_decision_package_ref
+    )
+    payload["method_decision_ref"]["ref_id"] = receipt.method_decision_ref
+    payload["modeling_decision_ref"]["ref_id"] = receipt.modeling_decision_ref
+    payload["parameter_decision_set_refs"] = [
+        {"ref_id": ref, "ref_type": "parameter_decision_set"}
+        for ref in receipt.parameter_decision_set_refs
+    ]
+    payload["method_profile_ref"]["ref_id"] = receipt.method_profile_ref
+    payload["method_profile_engine_family"] = receipt.method_profile_engine_family.value
+    payload["method_profile_sha256"] = receipt.method_profile_sha256
+    for gate in payload["structure_gates"]:
+        gate["evidence_refs"] = [
+            receipt.canonical_object_ref
+            if ref == old_canonical_ref
+            else receipt.coordinate_set_ref
+            if ref == old_coordinate_ref
+            else ref
+            for ref in gate["evidence_refs"]
+        ]
+    payload["structure_gates"][-1]["evidence_refs"] = [
+        f"method_profile:{receipt.method_profile_ref}",
+        f"method_profile_engine_family:{receipt.method_profile_engine_family.value}",
+        f"method_profile_sha256:{receipt.method_profile_sha256}",
+    ]
+    request = core.FinalInputApprovalRequest.model_validate(payload)
+    return core.evaluate_final_input_approval(request)
 
 
 def _materialized_input_bundle(tmp_path) -> MaterializedInputBundle:
@@ -144,7 +209,7 @@ def _materialized_input_bundle(tmp_path) -> MaterializedInputBundle:
 def _runner_submit_preflight_request(
     tmp_path,
     *,
-    final_input_approval_ref: DomainRef | None,
+    final_input_approval: core.FinalInputApprovalDecision | None,
     potcar_policy_status: GateStatus,
 ) -> VaspRunnerSubmitPreflightRequest:
     return VaspRunnerSubmitPreflightRequest(
@@ -155,7 +220,7 @@ def _runner_submit_preflight_request(
         capability_ref=DomainRef(ref_id="capability.vasp.fixture", ref_type="capability"),
         rendered_input_receipt=_rendering_receipt(),
         materialized_input_bundle=_materialized_input_bundle(tmp_path),
-        final_input_approval_ref=final_input_approval_ref,
+        final_input_approval=final_input_approval,
         potcar_policy_gate=GateResult(
             gate_id="vasp.potcar.policy.fixture",
             status=potcar_policy_status,
@@ -361,7 +426,7 @@ def test_vasp_parse_analyze_and_recovery_stay_fixture_bound() -> None:
 def test_vasp_runner_submit_preflight_blocks_incomplete_final_inputs(tmp_path) -> None:
     request = _runner_submit_preflight_request(
         tmp_path,
-        final_input_approval_ref=None,
+        final_input_approval=None,
         potcar_policy_status=GateStatus.BLOCKED,
     )
 
@@ -369,7 +434,7 @@ def test_vasp_runner_submit_preflight_blocks_incomplete_final_inputs(tmp_path) -
 
     assert package.preflight_passed is False
     assert package.runner_submit_request is None
-    assert "final_input_approval_ref_required" in package.blockers
+    assert "final_input_approval_required" in package.blockers
     assert "potcar_policy_gate_not_passed" in package.blockers
     assert package.runner_dispatch_permitted is False
     assert package.remote_mutation_permitted is False
@@ -378,10 +443,7 @@ def test_vasp_runner_submit_preflight_blocks_incomplete_final_inputs(tmp_path) -
 def test_vasp_runner_submit_preflight_builds_core_request_without_dispatch(tmp_path) -> None:
     request = _runner_submit_preflight_request(
         tmp_path,
-        final_input_approval_ref=DomainRef(
-            ref_id="final-input-approval.vasp.fixture",
-            ref_type="final_input_approval",
-        ),
+        final_input_approval=_final_input_approval(_rendering_receipt()),
         potcar_policy_status=GateStatus.PASS,
     )
 
@@ -409,10 +471,7 @@ def test_vasp_runner_submit_preflight_builds_core_request_without_dispatch(tmp_p
 def test_vasp_runner_submit_preflight_blocks_missing_materialized_file(tmp_path) -> None:
     request = _runner_submit_preflight_request(
         tmp_path,
-        final_input_approval_ref=DomainRef(
-            ref_id="final-input-approval.vasp.fixture",
-            ref_type="final_input_approval",
-        ),
+        final_input_approval=_final_input_approval(_rendering_receipt()),
         potcar_policy_status=GateStatus.PASS,
     )
     incomplete_bundle = request.materialized_input_bundle.model_copy(
@@ -437,10 +496,7 @@ def test_vasp_runner_submit_preflight_blocks_missing_materialized_file(tmp_path)
 def test_vasp_runner_submit_preflight_blocks_authorization_scope_mismatch(tmp_path) -> None:
     request = _runner_submit_preflight_request(
         tmp_path,
-        final_input_approval_ref=DomainRef(
-            ref_id="final-input-approval.vasp.fixture",
-            ref_type="final_input_approval",
-        ),
+        final_input_approval=_final_input_approval(_rendering_receipt()),
         potcar_policy_status=GateStatus.PASS,
     )
     unauthorized = request.authorization.model_copy(update={"allowed_commands": []})
@@ -457,10 +513,7 @@ def test_vasp_runner_submit_preflight_blocks_authorization_scope_mismatch(tmp_pa
 def test_vasp_runner_submit_preflight_blocks_resource_budget_excess(tmp_path) -> None:
     request = _runner_submit_preflight_request(
         tmp_path,
-        final_input_approval_ref=DomainRef(
-            ref_id="final-input-approval.vasp.fixture",
-            ref_type="final_input_approval",
-        ),
+        final_input_approval=_final_input_approval(_rendering_receipt()),
         potcar_policy_status=GateStatus.PASS,
     )
     over_budget = request.resource_envelope.model_copy(update={"cpu_count": 17})
@@ -479,10 +532,7 @@ def test_vasp_runner_submit_preflight_blocks_missing_authorized_stop_condition(
 ) -> None:
     request = _runner_submit_preflight_request(
         tmp_path,
-        final_input_approval_ref=DomainRef(
-            ref_id="final-input-approval.vasp.fixture",
-            ref_type="final_input_approval",
-        ),
+        final_input_approval=_final_input_approval(_rendering_receipt()),
         potcar_policy_status=GateStatus.PASS,
     )
     incomplete_stop_conditions = request.resource_envelope.model_copy(
@@ -501,3 +551,48 @@ def test_vasp_runner_submit_preflight_blocks_missing_authorized_stop_condition(
     assert package.preflight_passed is False
     assert package.runner_submit_request is None
     assert "authorization_stop_conditions_incomplete" in package.blockers
+
+
+def test_vasp_final_input_approval_consumes_only_bound_core_decisions() -> None:
+    receipt = _rendering_receipt()
+    approval = _final_input_approval(receipt)
+
+    accepted = vasp.validate_vasp_final_input_approval(receipt, approval)
+    missing_conversion = core.evaluate_final_input_approval(
+        approval.request.model_copy(update={"conversion_receipt_refs": []})
+    )
+    blocked = vasp.validate_vasp_final_input_approval(receipt, missing_conversion)
+    mismatched = vasp.validate_vasp_final_input_approval(
+        receipt.model_copy(update={"render_id": "vasp-render.other"}),
+        approval,
+    )
+    changed_content = vasp.validate_vasp_final_input_approval(
+        receipt.model_copy(update={"potcar_policy_ref": "potcar-policy.other"}),
+        approval,
+    )
+    changed_structure = vasp.validate_vasp_final_input_approval(
+        receipt.model_copy(update={"canonical_object_ref": "canonical-structure.other"}),
+        approval,
+    )
+
+    assert accepted.status == GateStatus.PASS
+    assert blocked.status == GateStatus.BLOCKED
+    assert "missing_conversion_receipt_refs" in blocked.blockers
+    assert mismatched.status == GateStatus.FAIL
+    assert "final_input_approval_candidate_mismatch" in mismatched.blockers
+    assert changed_content.status == GateStatus.FAIL
+    assert "final_input_approval_candidate_content_mismatch" in changed_content.blockers
+    assert changed_structure.status == GateStatus.FAIL
+    assert "final_input_approval_candidate_content_mismatch" in changed_structure.blockers
+
+
+def test_vasp_runner_submit_preflight_rejects_tampered_core_approval(tmp_path) -> None:
+    approval = _final_input_approval(_rendering_receipt())
+    tampered = approval.model_copy(update={"execution_authorized": True})
+
+    with pytest.raises(ValidationError, match="cannot authorize side effects"):
+        _runner_submit_preflight_request(
+            tmp_path,
+            final_input_approval=tampered,
+            potcar_policy_status=GateStatus.PASS,
+        )

@@ -395,6 +395,9 @@ def validate_method_profile_integrity(
         )
 
     evidence_refs.append(_method_profile_evidence_ref(checked_profile))
+    evidence_refs.append(
+        f"method_profile_engine_family:{checked_profile.engine_family.value}"
+    )
     evidence_refs.append(_method_profile_digest_ref(checked_profile))
     if not checked_profile.profile_id.strip():
         failures.append("missing_method_profile_id")
@@ -595,14 +598,19 @@ def _method_profile_evidence_ref(profile: MethodProfile) -> str:
     return f"method_profile:{profile.profile_id}@{profile.version}"
 
 
-def _method_profile_digest_ref(profile: MethodProfile) -> str:
+def method_profile_sha256(profile: MethodProfile) -> str:
+    checked_profile = MethodProfile.model_validate(profile.model_dump(mode="python"))
     payload = json.dumps(
-        profile.model_dump(mode="json"),
+        checked_profile.model_dump(mode="json"),
         ensure_ascii=True,
         sort_keys=True,
         separators=(",", ":"),
     ).encode("utf-8")
-    return f"method_profile_sha256:{sha256(payload).hexdigest()}"
+    return sha256(payload).hexdigest()
+
+
+def _method_profile_digest_ref(profile: MethodProfile) -> str:
+    return f"method_profile_sha256:{method_profile_sha256(profile)}"
 
 
 @lru_cache(maxsize=1)

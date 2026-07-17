@@ -1,10 +1,15 @@
 from datetime import UTC, datetime, timedelta
 
+from chem_compute_core.authorization import (
+    AuthorizationTicketIssueRequest,
+    SideEffectLevel,
+    build_compute_authorization_from_ticket,
+    issue_authorization_ticket_from_decision,
+)
 from chem_compute_core.contracts import (
     ArtifactRole,
     CalculationTask,
     CollectionPackage,
-    ComputeAuthorization,
     DomainRef,
     EngineFamily,
     ExecutionPackage,
@@ -130,15 +135,31 @@ def test_vasp_engine_delegates_execution_lifecycle_to_runner_port(tmp_path) -> N
         method_profile=VASP_DRY_RUN_METHOD_PROFILE.ref(),
     )
     bundle = engine.render_inputs(task, tmp_path)
-    authorization = ComputeAuthorization(
-        authorization_id="auth.vasp.runner-port-001",
+    ticket = issue_authorization_ticket_from_decision(
+        AuthorizationTicketIssueRequest(
+            authorization_ticket_id="ticket.vasp-runner-port-001",
+            approval_decision_ref="approval.vasp-runner-port-001",
+            side_effect_level=SideEffectLevel.P4,
+            allowed_actions=["run.submit", "run.observe", "run.collect"],
+            runner_profile_refs=["local.fake"],
+            allowed_commands=[" ".join(bundle.command_preview)],
+            resource_limits={
+                "plugins": ["vasp.default"],
+                "max_walltime_minutes": 5,
+                "max_nodes": 0,
+                "max_cpus": 0,
+                "max_gpus": 0,
+                "max_storage_gb": 0.0,
+            },
+            target_environment="local",
+            stop_conditions=["pytest local fake runner only"],
+            expires_at=datetime.now(UTC) + timedelta(hours=1),
+        )
+    )
+    authorization = build_compute_authorization_from_ticket(
+        ticket,
         operator="assistant.fixture",
         purpose="Exercise VASP runner-port delegation without external execution.",
-        allowed_plugins=["vasp.default"],
-        allowed_runner_profiles=["local.fake"],
-        max_walltime_minutes=5,
-        expires_at=datetime.now(UTC) + timedelta(hours=1),
-        allowed_commands=[bundle.command_preview[0]],
     )
     request = RunnerSubmitRequest(
         request_id="vasp-runner-port-submit-001",
@@ -150,7 +171,7 @@ def test_vasp_engine_delegates_execution_lifecycle_to_runner_port(tmp_path) -> N
             capability_ref=DomainRef(ref_id="capability.vasp", ref_type="capability"),
             engine_or_provider_ref=DomainRef(ref_id="engine.vasp.default", ref_type="engine"),
             authorization_ticket_ref=DomainRef(
-                ref_id="ticket.vasp-001",
+                ref_id=ticket.authorization_ticket_id,
                 ref_type="authorization_ticket",
             ),
             materialized_input_refs=[DomainRef(ref_id="artifact.input-001", ref_type="artifact")],

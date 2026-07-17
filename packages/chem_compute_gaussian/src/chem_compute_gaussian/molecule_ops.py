@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Final
 
-from chem_compute_core.contracts import CanonicalMolecule, EvidenceLevel
+from chem_compute_core.contracts import CanonicalMolecule, EngineFamily, EvidenceLevel
 from pydantic import BaseModel, Field, model_validator
 
 from chem_compute_gaussian.route_compile import GaussianRoutePreview
@@ -90,6 +90,10 @@ class GaussianMoleculePreview(BaseModel):
     task_graph_ref: str
     modeling_decision_ref: str
     parameter_decision_set_refs: list[str]
+    method_decision_ref: str
+    method_profile_ref: str
+    method_profile_engine_family: EngineFamily
+    method_profile_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     job_type: str
     route_lines: list[str] = Field(min_length=1)
     charge: int
@@ -119,6 +123,10 @@ class GaussianMoleculePreview(BaseModel):
         _require_non_empty(self.preview_id, "preview_id")
         _require_non_empty(self.request_id, "request_id")
         _require_non_empty(self.canonical_molecule_ref, "canonical_molecule_ref")
+        _require_non_empty(self.method_decision_ref, "method_decision_ref")
+        _require_non_empty(self.method_profile_ref, "method_profile_ref")
+        if self.method_profile_engine_family != EngineFamily.GAUSSIAN:
+            raise ValueError("Gaussian molecule preview requires a Gaussian method profile")
         if self.geometry_materialized:
             raise GaussianForbiddenSideEffectError(
                 "Gaussian molecule preview must not materialize geometry"
@@ -186,6 +194,10 @@ def build_gaussian_molecule_preview(
         task_graph_ref=request.route_preview.task_graph_ref,
         modeling_decision_ref=request.modeling_decision_ref,
         parameter_decision_set_refs=list(request.parameter_decision_set_refs),
+        method_decision_ref=request.route_preview.method_decision_ref,
+        method_profile_ref=request.route_preview.method_profile_ref,
+        method_profile_engine_family=request.route_preview.method_profile_engine_family,
+        method_profile_sha256=request.route_preview.method_profile_sha256,
         job_type=request.route_preview.job_type.value,
         route_lines=list(request.route_preview.route_lines),
         charge=molecule.charge,

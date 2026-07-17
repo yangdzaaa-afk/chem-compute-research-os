@@ -23,6 +23,7 @@ from chem_compute_ml.dataset_ops import (
     SplitStrategySpec,
     freeze_dataset_snapshot,
 )
+from chem_compute_ml.final_input_approval import validate_ml_final_input_approval
 from chem_compute_ml.input_objects import (
     MlInputObjectPreview,
     MlInputObjectPreviewRequest,
@@ -87,5 +88,6 @@ __all__ = [
     "compile_ml_training_evaluation_preview",
     "freeze_dataset_snapshot",
     "prepare_ml_input_object_preview",
+    "validate_ml_final_input_approval",
 ]
 __version__ = "0.1.0"

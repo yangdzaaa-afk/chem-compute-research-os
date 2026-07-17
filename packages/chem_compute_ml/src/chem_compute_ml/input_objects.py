@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from chem_compute_core.contracts import EvidenceLevel
+from chem_compute_core.contracts import DomainRef, EngineFamily, EvidenceLevel
 from pydantic import BaseModel, Field, model_validator
 
 from chem_compute_ml.dataset_ops import DatasetSnapshot
@@ -23,6 +23,11 @@ class MlInputObjectPreviewRequest(BaseModel):
     research_question_ref: str
     task_graph_ref: str
     task_family_decision: str
+    canonical_object_ref: DomainRef
+    coordinate_set_ref: DomainRef
+    method_decision_ref: str
+    method_profile_ref: str
+    method_profile_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     dataset_snapshot: DatasetSnapshot
     target_spec: dict[str, Any] = Field(min_length=1)
     feature_spec: dict[str, Any] = Field(min_length=1)
@@ -40,6 +45,19 @@ class MlInputObjectPreviewRequest(BaseModel):
         require_non_empty(self.research_question_ref, "research_question_ref")
         require_non_empty(self.task_graph_ref, "task_graph_ref")
         require_non_empty(self.task_family_decision, "task_family_decision")
+        require_non_empty(self.method_decision_ref, "method_decision_ref")
+        require_non_empty(self.method_profile_ref, "method_profile_ref")
+        if self.canonical_object_ref.ref_type not in {
+            "canonical_structure",
+            "canonical_molecule",
+        }:
+            raise MlQualificationBoundaryError(
+                "ML input preview requires a canonical object ref"
+            )
+        if self.coordinate_set_ref.ref_type != "coordinate_set":
+            raise MlQualificationBoundaryError(
+                "ML input preview requires a coordinate-set ref"
+            )
         require_non_empty(self.benchmark_suite_ref, "benchmark_suite_ref")
         if self.dataset_snapshot.row_count <= 0:
             raise MlQualificationBoundaryError(
@@ -55,7 +73,14 @@ class MlInputObjectPreview(BaseModel):
     research_question_ref: str
     task_graph_ref: str
     task_family: str
+    canonical_object_ref: DomainRef
+    coordinate_set_ref: DomainRef
+    method_decision_ref: str
+    method_profile_ref: str
+    method_profile_engine_family: EngineFamily = EngineFamily.ML
+    method_profile_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     dataset_ref: str
+    dataset_snapshot: DatasetSnapshot
     target_spec: dict[str, Any]
     feature_spec: dict[str, Any]
     split_spec: dict[str, Any]
@@ -83,6 +108,16 @@ class MlInputObjectPreview(BaseModel):
     def enforce_input_boundary(self) -> MlInputObjectPreview:
         require_non_empty(self.preview_id, "preview_id")
         require_non_empty(self.request_id, "request_id")
+        require_non_empty(self.method_decision_ref, "method_decision_ref")
+        require_non_empty(self.method_profile_ref, "method_profile_ref")
+        if self.method_profile_engine_family != EngineFamily.ML:
+            raise MlQualificationBoundaryError(
+                "ML input preview requires an ML method profile"
+            )
+        if self.dataset_ref != self.dataset_snapshot.dataset_id:
+            raise MlQualificationBoundaryError(
+                "ML input preview dataset ref must match its frozen snapshot"
+            )
         if self.modeling_success:
             raise MlQualificationBoundaryError(
                 "ML input preview cannot mark modeling success"
@@ -131,7 +166,13 @@ def prepare_ml_input_object_preview(
         research_question_ref=request.research_question_ref,
         task_graph_ref=request.task_graph_ref,
         task_family=normalize_ml_task_family(request.task_family_decision).value,
+        canonical_object_ref=request.canonical_object_ref,
+        coordinate_set_ref=request.coordinate_set_ref,
+        method_decision_ref=request.method_decision_ref,
+        method_profile_ref=request.method_profile_ref,
+        method_profile_sha256=request.method_profile_sha256,
         dataset_ref=request.dataset_snapshot.dataset_id,
+        dataset_snapshot=request.dataset_snapshot,
         target_spec=dict(request.target_spec),
         feature_spec=dict(request.feature_spec),
         split_spec=dict(request.split_spec),

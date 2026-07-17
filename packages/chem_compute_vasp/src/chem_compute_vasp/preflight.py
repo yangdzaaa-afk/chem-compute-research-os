@@ -12,8 +12,10 @@ from chem_compute_core.contracts import (
     RunnerSubmitRequest,
     Severity,
 )
+from chem_compute_core.final_input_approval import FinalInputApprovalDecision
 from pydantic import BaseModel, Field, model_validator
 
+from chem_compute_vasp.final_input_approval import validate_vasp_final_input_approval
 from chem_compute_vasp.input_compile import (
     VaspFinalInputMaterializationPreflight,
     VaspInputRenderingReceipt,
@@ -49,7 +51,7 @@ class VaspRunnerSubmitPreflightRequest(BaseModel):
     capability_ref: DomainRef
     rendered_input_receipt: VaspInputRenderingReceipt
     materialized_input_bundle: MaterializedInputBundle
-    final_input_approval_ref: DomainRef | None = None
+    final_input_approval: FinalInputApprovalDecision | None = None
     potcar_policy_gate: GateResult
     authorization: ComputeAuthorization
     resource_envelope: VaspResourceEnvelope
@@ -104,6 +106,8 @@ class VaspRunnerSubmitPackage(BaseModel):
                 raise ForbiddenSideEffectError("passing VASP preflight cannot retain blockers")
             if self.execution_package is None or self.runner_submit_request is None:
                 raise ValueError("passing VASP preflight requires core runner package data")
+            if self.final_input_approval_ref is None:
+                raise ValueError("passing VASP preflight requires final input approval")
             if self.execution_package.expected_artifact_roles != self.expected_artifact_roles:
                 raise ValueError(
                     "execution_package expected_artifact_roles must match the VASP package"
@@ -122,10 +126,14 @@ class VaspRunnerSubmitPackage(BaseModel):
 def build_vasp_runner_submit_package(
     request: VaspRunnerSubmitPreflightRequest,
 ) -> VaspRunnerSubmitPackage:
+    final_input_approval_gate = validate_vasp_final_input_approval(
+        request.rendered_input_receipt,
+        request.final_input_approval,
+    )
     gates = [
         _rendered_input_gate(request.rendered_input_receipt),
         _materialized_input_gate(request.materialized_input_bundle),
-        _final_input_approval_gate(request.final_input_approval_ref),
+        final_input_approval_gate,
         _potcar_policy_gate(request.potcar_policy_gate),
         _authorization_gate(request),
     ]
@@ -133,6 +141,12 @@ def build_vasp_runner_submit_package(
     preflight_passed = all(gate.status == GateStatus.PASS for gate in gates)
     execution_package = None
     runner_submit_request = None
+    final_input_approval_ref = None
+    if (
+        final_input_approval_gate.status == GateStatus.PASS
+        and request.final_input_approval is not None
+    ):
+        final_input_approval_ref = request.final_input_approval.ref()
     if preflight_passed:
         execution_package = _build_execution_package(request)
         runner_submit_request = RunnerSubmitRequest(
@@ -146,7 +160,7 @@ def build_vasp_runner_submit_package(
         preflight_id=f"vasp-runner-submit-preflight.{request.request_id}",
         request_id=request.request_id,
         rendered_input_ref=request.rendered_input_receipt.render_id,
-        final_input_approval_ref=request.final_input_approval_ref,
+        final_input_approval_ref=final_input_approval_ref,
         resource_envelope=request.resource_envelope,
         expected_artifact_roles=list(request.expected_artifact_roles),
         gates=gates,
@@ -185,17 +199,6 @@ def _materialized_input_gate(bundle: MaterializedInputBundle) -> GateResult:
         evidence_ref=bundle.task_id,
         passed_message="VASP materialized-input manifest contains all required files.",
         blocked_message="VASP materialized-input manifest is incomplete.",
-    )
-
-
-def _final_input_approval_gate(approval_ref: DomainRef | None) -> GateResult:
-    blockers = [] if approval_ref is not None else ["final_input_approval_ref_required"]
-    return _gate(
-        gate_id="vasp.runner_submit.final_input_approval",
-        blockers=blockers,
-        evidence_ref=approval_ref.ref_id if approval_ref is not None else "missing",
-        passed_message="Final VASP input approval reference is present.",
-        blocked_message="Final VASP input approval reference is required.",
     )
 
 

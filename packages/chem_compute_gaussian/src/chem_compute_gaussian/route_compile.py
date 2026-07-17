@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from enum import StrEnum
 
+from chem_compute_core.contracts import EngineFamily
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
@@ -31,6 +32,9 @@ class GaussianRoutePreviewRequest(BaseModel):
     research_decision_package_ref: str
     task_graph_ref: str
     task_node_ref: str | None = None
+    method_decision_ref: str
+    method_profile_ref: str
+    method_profile_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     method_ref: str
     basis_ref: str
     job_type: GaussianJobType
@@ -45,6 +49,8 @@ class GaussianRoutePreviewRequest(BaseModel):
             self.research_decision_package_ref, "research_decision_package_ref"
         )
         _require_non_empty(self.task_graph_ref, "task_graph_ref")
+        _require_non_empty(self.method_decision_ref, "method_decision_ref")
+        _require_non_empty(self.method_profile_ref, "method_profile_ref")
         _require_non_empty(self.method_ref, "method_ref")
         _require_non_empty(self.basis_ref, "basis_ref")
         _require_non_empty(self.charge_ref, "charge_ref")
@@ -59,6 +65,10 @@ class GaussianRoutePreview(BaseModel):
     request_id: str
     research_decision_package_ref: str
     task_graph_ref: str
+    method_decision_ref: str
+    method_profile_ref: str
+    method_profile_engine_family: EngineFamily = EngineFamily.GAUSSIAN
+    method_profile_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     method_ref: str
     basis_ref: str
     job_type: GaussianJobType
@@ -70,6 +80,12 @@ class GaussianRoutePreview(BaseModel):
     side_effect_level: str = "P0"
     remote_submit_permitted: bool = False
 
+    @model_validator(mode="after")
+    def validate_method_profile_engine(self) -> GaussianRoutePreview:
+        if self.method_profile_engine_family != EngineFamily.GAUSSIAN:
+            raise ValueError("Gaussian route preview requires a Gaussian method profile")
+        return self
+
 
 def compile_gaussian_route_preview(
     request: GaussianRoutePreviewRequest,
@@ -80,6 +96,9 @@ def compile_gaussian_route_preview(
         request_id=request.request_id,
         research_decision_package_ref=request.research_decision_package_ref,
         task_graph_ref=request.task_graph_ref,
+        method_decision_ref=request.method_decision_ref,
+        method_profile_ref=request.method_profile_ref,
+        method_profile_sha256=request.method_profile_sha256,
         method_ref=request.method_ref,
         basis_ref=request.basis_ref,
         job_type=request.job_type,

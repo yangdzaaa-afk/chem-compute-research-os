@@ -20,6 +20,7 @@ from chem_compute_core.contracts import (
     MethodProfile,
     Severity,
 )
+from chem_compute_core.structure_validation import method_profile_sha256
 from pydantic import BaseModel, Field, model_validator
 
 from chem_compute_vasp.task_families import (
@@ -190,11 +191,15 @@ class VaspInputRenderingRequest(BaseModel):
 
 class VaspInputRenderingReceipt(BaseModel):
     render_id: str
+    canonical_object_ref: str
+    coordinate_set_ref: str
     research_decision_package_ref: str
     method_decision_ref: str
     modeling_decision_ref: str
     parameter_decision_set_refs: list[str]
     method_profile_ref: str
+    method_profile_engine_family: EngineFamily
+    method_profile_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     potcar_policy_ref: str
     rendered_files: list[VaspRenderedInputFile]
     filesystem_materialized: bool = False
@@ -213,9 +218,13 @@ class VaspInputRenderingReceipt(BaseModel):
     @model_validator(mode="after")
     def validate_render_receipt(self) -> VaspInputRenderingReceipt:
         _require_non_empty(self.render_id, "render_id")
+        _require_non_empty(self.canonical_object_ref, "canonical_object_ref")
+        _require_non_empty(self.coordinate_set_ref, "coordinate_set_ref")
         _require_non_empty(self.method_profile_ref, "method_profile_ref")
         _require_non_empty(self.potcar_policy_ref, "potcar_policy_ref")
         _require_non_empty_list(self.parameter_decision_set_refs, "parameter_decision_set_refs")
+        if self.method_profile_engine_family != EngineFamily.VASP:
+            raise ValueError("VASP rendering receipt requires a VASP method profile")
         if {item.relative_path for item in self.rendered_files} != {
             "POSCAR",
             "INCAR",
@@ -265,11 +274,15 @@ def render_vasp_input_bundle(
     ]
     return VaspInputRenderingReceipt(
         render_id=request.render_id,
+        canonical_object_ref=request.canonical_structure.canonical_object_id,
+        coordinate_set_ref=request.coordinate_set.coordinate_set_id,
         research_decision_package_ref=request.research_decision_package_ref,
         method_decision_ref=request.method_decision_ref,
         modeling_decision_ref=request.modeling_decision_ref,
         parameter_decision_set_refs=list(request.parameter_decision_set_refs),
         method_profile_ref=f"{request.method_profile.profile_id}@{request.method_profile.version}",
+        method_profile_engine_family=request.method_profile.engine_family,
+        method_profile_sha256=method_profile_sha256(request.method_profile),
         potcar_policy_ref=request.potcar_policy.policy_ref,
         rendered_files=rendered_files,
     )

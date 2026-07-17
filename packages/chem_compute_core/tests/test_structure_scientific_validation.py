@@ -17,6 +17,7 @@ from chem_compute_core.contracts import (
 )
 from chem_compute_core.structure_validation import (
     STRUCTURE_SCIENTIFIC_VALIDATION_CONTRACT_VERSION,
+    method_profile_sha256,
     validate_coordinate_unit_consistency,
     validate_method_profile_integrity,
     validate_reference_state_completeness,
@@ -358,6 +359,8 @@ def test_method_profile_gate_rejects_implicit_defaults_and_unversioned_drift() -
     assert len(
         [ref for ref in gate.evidence_refs if ref.startswith("method_profile_sha256:")]
     ) == 2
+    assert "method_profile_engine_family:gaussian" in gate.evidence_refs
+    assert method_profile_sha256(previous) != method_profile_sha256(changed)
 
 
 def test_method_profile_gate_accepts_explicit_version_bump() -> None:

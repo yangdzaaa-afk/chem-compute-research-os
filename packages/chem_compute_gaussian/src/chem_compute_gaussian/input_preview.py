@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from chem_compute_core.contracts import EngineFamily
 from pydantic import BaseModel, Field, model_validator
 
 from chem_compute_gaussian.molecule_ops import (
@@ -11,11 +12,17 @@ from chem_compute_gaussian.molecule_ops import (
 
 class GaussianInputPreviewPackage(BaseModel):
     input_preview_id: str
+    canonical_object_ref: str
+    coordinate_set_ref: str
     molecule_preview_ref: str
     route_preview_ref: str
     research_decision_package_ref: str
     modeling_decision_ref: str
     parameter_decision_set_refs: list[str]
+    method_decision_ref: str
+    method_profile_ref: str
+    method_profile_engine_family: EngineFamily
+    method_profile_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     task_graph_ref: str
     route_lines: list[str] = Field(min_length=1)
     input_sections: list[str] = Field(min_length=1)
@@ -46,6 +53,16 @@ class GaussianInputPreviewPackage(BaseModel):
 
     @model_validator(mode="after")
     def enforce_input_preview_boundary(self) -> GaussianInputPreviewPackage:
+        for field_name in (
+            "canonical_object_ref",
+            "coordinate_set_ref",
+            "method_decision_ref",
+            "method_profile_ref",
+        ):
+            if not getattr(self, field_name).strip():
+                raise ValueError(f"{field_name} must be a non-empty string")
+        if self.method_profile_engine_family != EngineFamily.GAUSSIAN:
+            raise ValueError("Gaussian input preview requires a Gaussian method profile")
         if self.writes_files:
             raise GaussianForbiddenSideEffectError(
                 "Gaussian input preview must not write files"
@@ -96,11 +113,17 @@ def build_gaussian_input_preview(
     )
     return GaussianInputPreviewPackage(
         input_preview_id=f"gaussian-input-preview.{molecule_preview.request_id}",
+        canonical_object_ref=molecule_preview.canonical_molecule_ref,
+        coordinate_set_ref=molecule_preview.coordinate_ref or "",
         molecule_preview_ref=molecule_preview.preview_id,
         route_preview_ref=molecule_preview.route_preview_ref,
         research_decision_package_ref=molecule_preview.research_decision_package_ref,
         modeling_decision_ref=molecule_preview.modeling_decision_ref,
         parameter_decision_set_refs=list(molecule_preview.parameter_decision_set_refs),
+        method_decision_ref=molecule_preview.method_decision_ref,
+        method_profile_ref=molecule_preview.method_profile_ref,
+        method_profile_engine_family=molecule_preview.method_profile_engine_family,
+        method_profile_sha256=molecule_preview.method_profile_sha256,
         task_graph_ref=molecule_preview.task_graph_ref,
         route_lines=list(molecule_preview.route_lines),
         input_sections=[

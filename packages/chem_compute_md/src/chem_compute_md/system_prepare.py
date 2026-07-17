@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 from chem_compute_core.contracts import (
+    DomainRef,
+    EngineFamily,
     EvidenceLevel,
     GateStatus,
     ScientificSystem,
@@ -26,7 +28,9 @@ class MdSystemPreparationRequest(BaseModel):
     task_graph_ref: str
     task_family_decision: str
     method_profile_ref: str
+    method_profile_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     scientific_system: ScientificSystem
+    coordinate_set_ref: DomainRef
     topology_review_packet: TopologyReviewPacket
     force_field_ref: str
     topology_asset_refs: list[str] = Field(min_length=1)
@@ -50,6 +54,17 @@ class MdSystemPreparationRequest(BaseModel):
         require_non_empty(self.task_graph_ref, "task_graph_ref")
         require_non_empty(self.task_family_decision, "task_family_decision")
         require_non_empty(self.method_profile_ref, "method_profile_ref")
+        if (
+            self.scientific_system.structure_ref is None
+            or self.scientific_system.structure_ref.ref_type != "canonical_structure"
+        ):
+            raise MdQualificationBoundaryError(
+                "MD system preparation requires a canonical structure ref"
+            )
+        if self.coordinate_set_ref.ref_type != "coordinate_set":
+            raise MdQualificationBoundaryError(
+                "MD system preparation requires a coordinate-set ref"
+            )
         require_non_empty(self.force_field_ref, "force_field_ref")
         require_non_empty_list(self.topology_asset_refs, "topology_asset_refs")
         require_non_empty_list(self.coordinate_asset_refs, "coordinate_asset_refs")
@@ -81,10 +96,14 @@ class MdSystemPreparationPreview(BaseModel):
     preview_id: str
     request_id: str
     system_ref: str
+    canonical_object_ref: str
+    coordinate_set_ref: str
     topology_review_ref: str
     research_decision_package_ref: str
     task_graph_ref: str
     method_profile_ref: str
+    method_profile_engine_family: EngineFamily = EngineFamily.MD
+    method_profile_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     task_family: str
     force_field_ref: str
     topology_asset_refs: list[str]
@@ -119,7 +138,13 @@ class MdSystemPreparationPreview(BaseModel):
         require_non_empty(self.preview_id, "preview_id")
         require_non_empty(self.request_id, "request_id")
         require_non_empty(self.system_ref, "system_ref")
+        require_non_empty(self.canonical_object_ref, "canonical_object_ref")
+        require_non_empty(self.coordinate_set_ref, "coordinate_set_ref")
         require_non_empty(self.method_profile_ref, "method_profile_ref")
+        if self.method_profile_engine_family != EngineFamily.MD:
+            raise MdQualificationBoundaryError(
+                "MD system preview requires an MD method profile"
+            )
         require_non_empty_list(self.topology_asset_refs, "topology_asset_refs")
         require_non_empty_list(self.coordinate_asset_refs, "coordinate_asset_refs")
         _require_explicit_scientific_ref(self.solvent_model_ref, "solvent_model_ref")
@@ -171,16 +196,24 @@ class MdSystemPreparationPreview(BaseModel):
 def prepare_md_system_preview(
     request: MdSystemPreparationRequest,
 ) -> MdSystemPreparationPreview:
+    structure_ref = request.scientific_system.structure_ref
+    if structure_ref is None:
+        raise MdQualificationBoundaryError(
+            "MD system preparation requires a canonical structure ref"
+        )
     topology_complete = _topology_complete(request.topology_review_packet)
     blockers = _system_blockers(request.topology_review_packet, topology_complete)
     return MdSystemPreparationPreview(
         preview_id=f"{request.request_id}.preview",
         request_id=request.request_id,
         system_ref=request.scientific_system.system_id,
+        canonical_object_ref=structure_ref.ref_id,
+        coordinate_set_ref=request.coordinate_set_ref.ref_id,
         topology_review_ref=request.topology_review_packet.topology_review_packet_id,
         research_decision_package_ref=request.research_decision_package_ref,
         task_graph_ref=request.task_graph_ref,
         method_profile_ref=request.method_profile_ref,
+        method_profile_sha256=request.method_profile_sha256,
         task_family=normalize_md_task_family(request.task_family_decision).value,
         force_field_ref=request.force_field_ref,
         topology_asset_refs=list(request.topology_asset_refs),

@@ -5,6 +5,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+import pytest
 from chem_compute_core.contracts import (
     ArtifactReceipt,
     ArtifactRole,
@@ -16,7 +17,9 @@ from chem_compute_core.contracts import (
     MaterializedInputBundle,
     MaterializedInputFile,
 )
+from pydantic import ValidationError
 
+import chem_compute_core as core
 import chem_compute_gaussian as gaussian
 
 FIXTURE_PATH = (
@@ -26,6 +29,12 @@ FIXTURE_PATH = (
     / "opt_freq_minimal_request.json"
 )
 LOG_FIXTURE_PATH = Path(__file__).parent / "fixtures" / "gaussian_opt_freq_minimal.txt"
+FINAL_INPUT_APPROVAL_FIXTURE_PATH = (
+    Path(__file__).resolve().parents[3]
+    / "fixtures"
+    / "core"
+    / "final_input_approval_complete_request.json"
+)
 
 
 def _fixture_payload() -> dict[str, Any]:
@@ -81,10 +90,60 @@ def _input_preview() -> gaussian.GaussianInputPreviewPackage:
     return gaussian.build_gaussian_input_preview(_molecule_preview())
 
 
+def _final_input_approval(
+    preview: gaussian.GaussianInputPreviewPackage,
+) -> core.FinalInputApprovalDecision:
+    payload = json.loads(FINAL_INPUT_APPROVAL_FIXTURE_PATH.read_text(encoding="utf-8"))
+    payload["engine_family"] = "gaussian"
+    payload["input_candidate_ref"] = {
+        "ref_id": preview.input_preview_id,
+        "ref_type": "gaussian_input_preview",
+    }
+    payload["input_candidate_sha256"] = core.final_input_candidate_sha256(preview)
+    old_canonical_ref = payload["canonical_object_ref"]["ref_id"]
+    old_coordinate_ref = payload["coordinate_set_ref"]["ref_id"]
+    payload["canonical_object_ref"] = {
+        "ref_id": preview.canonical_object_ref,
+        "ref_type": "canonical_molecule",
+    }
+    payload["coordinate_set_ref"] = {
+        "ref_id": preview.coordinate_set_ref,
+        "ref_type": "coordinate_set",
+    }
+    payload["research_decision_package_ref"]["ref_id"] = (
+        preview.research_decision_package_ref
+    )
+    payload["modeling_decision_ref"]["ref_id"] = preview.modeling_decision_ref
+    payload["method_decision_ref"]["ref_id"] = preview.method_decision_ref
+    payload["parameter_decision_set_refs"] = [
+        {"ref_id": ref, "ref_type": "parameter_decision_set"}
+        for ref in preview.parameter_decision_set_refs
+    ]
+    payload["method_profile_ref"]["ref_id"] = preview.method_profile_ref
+    payload["method_profile_engine_family"] = preview.method_profile_engine_family.value
+    payload["method_profile_sha256"] = preview.method_profile_sha256
+    for gate in payload["structure_gates"]:
+        gate["evidence_refs"] = [
+            preview.canonical_object_ref
+            if ref == old_canonical_ref
+            else preview.coordinate_set_ref
+            if ref == old_coordinate_ref
+            else ref
+            for ref in gate["evidence_refs"]
+        ]
+    payload["structure_gates"][-1]["evidence_refs"] = [
+        f"method_profile:{preview.method_profile_ref}",
+        f"method_profile_engine_family:{preview.method_profile_engine_family.value}",
+        f"method_profile_sha256:{preview.method_profile_sha256}",
+    ]
+    request = core.FinalInputApprovalRequest.model_validate(payload)
+    return core.evaluate_final_input_approval(request)
+
+
 def _gaussian_runner_submit_preflight_request(
     tmp_path: Path,
     *,
-    final_input_approval_ref: DomainRef | None = None,
+    final_input_approval: core.FinalInputApprovalDecision | None = None,
     expected_artifact_roles: list[str] | None = None,
 ) -> gaussian.GaussianRunnerSubmitPreflightRequest:
     return gaussian.GaussianRunnerSubmitPreflightRequest(
@@ -120,7 +179,7 @@ def _gaussian_runner_submit_preflight_request(
                 )
             ],
         ),
-        final_input_approval_ref=final_input_approval_ref,
+        final_input_approval=final_input_approval,
         authorization=ComputeAuthorization(
             authorization_id="authorization.gaussian.runner-submit.fixture",
             operator="codex-gpt-5",
@@ -251,7 +310,7 @@ def test_gaussian_runner_submit_preflight_blocks_missing_final_approval(tmp_path
 
     assert package.preflight_passed is False
     assert package.runner_submit_request is None
-    assert "final_input_approval_ref_required" in package.blockers
+    assert "final_input_approval_required" in package.blockers
     assert package.runner_dispatch_permitted is False
     assert package.remote_mutation_permitted is False
     assert package.next_actions == [
@@ -265,10 +324,7 @@ def test_gaussian_runner_submit_preflight_builds_core_request_without_dispatch(
 ) -> None:
     request = _gaussian_runner_submit_preflight_request(
         tmp_path,
-        final_input_approval_ref=DomainRef(
-            ref_id="final-input-approval.gaussian.fixture",
-            ref_type="final_input_approval",
-        ),
+        final_input_approval=_final_input_approval(_input_preview()),
     )
 
     package = gaussian.build_gaussian_runner_submit_package(request)
@@ -306,10 +362,7 @@ def test_gaussian_runner_submit_preflight_blocks_missing_gjf_manifest(
 ) -> None:
     request = _gaussian_runner_submit_preflight_request(
         tmp_path,
-        final_input_approval_ref=DomainRef(
-            ref_id="final-input-approval.gaussian.fixture",
-            ref_type="final_input_approval",
-        ),
+        final_input_approval=_final_input_approval(_input_preview()),
     )
     incomplete_bundle = request.materialized_input_bundle.model_copy(
         update={"file_manifest": []}
@@ -329,10 +382,7 @@ def test_gaussian_runner_submit_preflight_blocks_missing_expected_log_and_checkp
 ) -> None:
     request = _gaussian_runner_submit_preflight_request(
         tmp_path,
-        final_input_approval_ref=DomainRef(
-            ref_id="final-input-approval.gaussian.fixture",
-            ref_type="final_input_approval",
-        ),
+        final_input_approval=_final_input_approval(_input_preview()),
         expected_artifact_roles=["gjf_input", "gaussian_log"],
     )
 
@@ -348,10 +398,7 @@ def test_gaussian_runner_submit_preflight_blocks_authorization_scope_mismatch(
 ) -> None:
     request = _gaussian_runner_submit_preflight_request(
         tmp_path,
-        final_input_approval_ref=DomainRef(
-            ref_id="final-input-approval.gaussian.fixture",
-            ref_type="final_input_approval",
-        ),
+        final_input_approval=_final_input_approval(_input_preview()),
     )
     unauthorized = request.authorization.model_copy(update={"allowed_commands": []})
 
@@ -369,10 +416,7 @@ def test_gaussian_runner_submit_preflight_blocks_resource_budget_excess(
 ) -> None:
     request = _gaussian_runner_submit_preflight_request(
         tmp_path,
-        final_input_approval_ref=DomainRef(
-            ref_id="final-input-approval.gaussian.fixture",
-            ref_type="final_input_approval",
-        ),
+        final_input_approval=_final_input_approval(_input_preview()),
     )
     over_budget = request.resource_envelope.model_copy(update={"cpu_count": 33})
 
@@ -390,10 +434,7 @@ def test_gaussian_runner_submit_preflight_blocks_missing_authorized_stop_conditi
 ) -> None:
     request = _gaussian_runner_submit_preflight_request(
         tmp_path,
-        final_input_approval_ref=DomainRef(
-            ref_id="final-input-approval.gaussian.fixture",
-            ref_type="final_input_approval",
-        ),
+        final_input_approval=_final_input_approval(_input_preview()),
     )
     incomplete_stop_conditions = request.authorization.model_copy(
         update={
@@ -465,3 +506,52 @@ def test_gaussian_parse_thermochemistry_and_recovery_stay_fixture_bound() -> Non
     assert recovery.gate_result is not None
     assert recovery.gate_result.status == GateStatus.BLOCKED
     assert "add_scf_xqc" in recovery.actions
+
+
+def test_gaussian_final_input_approval_consumes_only_bound_core_decisions() -> None:
+    preview = _input_preview()
+    approval = _final_input_approval(preview)
+
+    accepted = gaussian.validate_gaussian_final_input_approval(preview, approval)
+    missing_reference = core.evaluate_final_input_approval(
+        approval.request.model_copy(update={"reference_state_ref": None})
+    )
+    blocked = gaussian.validate_gaussian_final_input_approval(
+        preview,
+        missing_reference,
+    )
+    mismatched = gaussian.validate_gaussian_final_input_approval(
+        preview.model_copy(update={"input_preview_id": "gaussian-input-preview.other"}),
+        approval,
+    )
+    changed_content = gaussian.validate_gaussian_final_input_approval(
+        preview.model_copy(update={"route_lines": ["#p hf/sto-3g"]}),
+        approval,
+    )
+    changed_structure = gaussian.validate_gaussian_final_input_approval(
+        preview.model_copy(update={"canonical_object_ref": "canonical-molecule.other"}),
+        approval,
+    )
+
+    assert accepted.status == GateStatus.PASS
+    assert blocked.status == GateStatus.BLOCKED
+    assert "missing_reference_state_ref" in blocked.blockers
+    assert mismatched.status == GateStatus.FAIL
+    assert "final_input_approval_candidate_mismatch" in mismatched.blockers
+    assert changed_content.status == GateStatus.FAIL
+    assert "final_input_approval_candidate_content_mismatch" in changed_content.blockers
+    assert changed_structure.status == GateStatus.FAIL
+    assert "final_input_approval_candidate_content_mismatch" in changed_structure.blockers
+
+
+def test_gaussian_runner_submit_preflight_rejects_tampered_core_approval(
+    tmp_path: Path,
+) -> None:
+    approval = _final_input_approval(_input_preview())
+    tampered = approval.model_copy(update={"execution_authorized": True})
+
+    with pytest.raises(ValidationError, match="cannot authorize side effects"):
+        _gaussian_runner_submit_preflight_request(
+            tmp_path,
+            final_input_approval=tampered,
+        )

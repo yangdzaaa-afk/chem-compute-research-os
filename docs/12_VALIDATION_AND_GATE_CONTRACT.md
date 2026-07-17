@@ -80,10 +80,40 @@ no-side-effect gates over caller-supplied shared contracts:
 | `core.structure.topology.v1` | Revalidate canonical structure, coordinates, topology descriptor, and review packet; reject ref, atom-count, bond-count, missing-topology, failed review, or human-review-required inputs. |
 | `core.structure.units.v1` | Require explicit coordinate units and, when labels differ, one source-bound length conversion whose scale and dimensionality match Pint. |
 | `core.structure.reference_state.v1` | Require a source-bound reference value, compatible unit system, explicit condition set and summary, consistency policy, and exact method-profile ref. |
-| `core.structure.method_profile.v1` | Reject missing or implicit `auto/default/unspecified` settings and reject normalized content drift under the same `(profile_id, version)` while emitting canonical SHA-256 evidence. |
+| `core.structure.method_profile.v1` | Reject missing or implicit `auto/default/unspecified` settings and reject normalized content drift under the same `(profile_id, version)` while emitting canonical SHA-256 and reconstructed engine-family evidence. |
 
 These gates validate existing records only. They do not infer or repair topology,
 select charge/spin/protonation/conformation, create or calibrate a reference state,
-choose a method profile, approve final domain inputs, release claims, or promote a
-capability. Calibrated examples remain owned by `PROM-T0019`; final-input admission
-remains owned by `PROM-T0020`.
+choose a method profile, release claims, or promote a capability. Calibrated examples
+remain owned by `PROM-T0019`.
+
+## Final input approval v1
+
+`chem_compute_core.final_input_approval.v1` aggregates the four structure gates only
+after the caller supplies typed conversion, topology, unit, reference-state,
+calibration, method-profile, and research-decision refs. Approval fails when a
+required ref is missing, duplicated, has the wrong type, is not evidenced by its
+corresponding structure gate, when the candidate content SHA-256 is missing or
+invalid, when the declared method-profile engine differs from the candidate engine,
+or when any required gate is absent or non-passing.
+
+The consumer gate `core.final_input_approval.consume.v1` reconstructs copied
+Pydantic requests and decisions before use and binds the decision to one engine and
+one input-candidate ref plus its canonical content SHA-256. Engine adapters
+reconstruct their preview models, recompute that digest, and additionally compare
+the canonical-object, coordinate-set, method-profile, method-decision, and other
+decision refs their preview contracts expose. MD hashes the system and protocol
+previews together; ML retains its full frozen dataset snapshot. A copied decision
+that changes approval content, a same-ID candidate whose content changed, a method
+gate whose reconstructed engine differs, or any forbidden side-effect flag is
+invalid. `FinalInputApprovalDecision.ref()` performs the same full reconstruction
+before returning a ref, so nested list mutation cannot reuse a cached approval.
+
+Final-input approval means only that the supplied candidate has a complete and
+internally consistent evidence package at an `engineering_validation` ceiling. It
+does not write or materialize input files, select missing scientific values, issue a
+compute authorization, permit runner dispatch, prove scientific correctness or
+success, release a claim, or promote a capability.
+It also does not prove that later materialized VASP or Gaussian file bytes equal the
+approved candidate; those byte/artifact bindings belong to the downstream engine
+materialization tasks.

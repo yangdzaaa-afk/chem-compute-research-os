@@ -5,15 +5,22 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from chem_compute_core.contracts import FailureRecord, GateStatus
+from chem_compute_core.contracts import DomainRef, FailureRecord, GateStatus
 from pydantic import ValidationError
 
+import chem_compute_core as core
 import chem_compute_ml as ml
 
 DATASET_FIXTURE_PATH = (
     Path(__file__).resolve().parents[3] / "fixtures" / "ml" / "minimal_dataset_snapshot.csv"
 )
 BENCHMARK_FIXTURE_PATH = Path(__file__).parent / "fixtures" / "ml_screening_metrics.json"
+FINAL_INPUT_APPROVAL_FIXTURE_PATH = (
+    Path(__file__).resolve().parents[3]
+    / "fixtures"
+    / "core"
+    / "final_input_approval_complete_request.json"
+)
 
 
 def _benchmark_payload() -> dict[str, Any]:
@@ -52,6 +59,17 @@ def _input_preview() -> ml.MlInputObjectPreview:
             research_question_ref="rq.ml.screen.fixture",
             task_graph_ref="task-graph.ml.fixture",
             task_family_decision="active_learning",
+            canonical_object_ref=DomainRef(
+                ref_id="canonical-structure.ml.screen.fixture",
+                ref_type="canonical_structure",
+            ),
+            coordinate_set_ref=DomainRef(
+                ref_id="coordinates.ml.screen.fixture",
+                ref_type="coordinate_set",
+            ),
+            method_decision_ref="method-decision.ml.screen.fixture",
+            method_profile_ref="ml.fixture.active-learning.v1@1.0.0",
+            method_profile_sha256="a" * 64,
             dataset_snapshot=_dataset_snapshot(),
             target_spec={
                 "column": "target",
@@ -70,6 +88,45 @@ def _input_preview() -> ml.MlInputObjectPreview:
             source_refs=["DESIGN-DOC-0075", "PLAN-B011"],
         )
     )
+
+
+def _final_input_approval(
+    preview: ml.MlInputObjectPreview,
+) -> core.FinalInputApprovalDecision:
+    payload = json.loads(FINAL_INPUT_APPROVAL_FIXTURE_PATH.read_text(encoding="utf-8"))
+    payload["engine_family"] = "ml"
+    payload["input_candidate_ref"] = {
+        "ref_id": preview.preview_id,
+        "ref_type": "ml_input_object_preview",
+    }
+    payload["input_candidate_sha256"] = core.final_input_candidate_sha256(preview)
+    old_canonical_ref = payload["canonical_object_ref"]["ref_id"]
+    old_coordinate_ref = payload["coordinate_set_ref"]["ref_id"]
+    payload["canonical_object_ref"] = preview.canonical_object_ref.model_dump(mode="json")
+    payload["coordinate_set_ref"] = preview.coordinate_set_ref.model_dump(mode="json")
+    payload["research_decision_package_ref"]["ref_id"] = (
+        preview.research_decision_package_ref
+    )
+    payload["method_decision_ref"]["ref_id"] = preview.method_decision_ref
+    payload["method_profile_ref"]["ref_id"] = preview.method_profile_ref
+    payload["method_profile_engine_family"] = preview.method_profile_engine_family.value
+    payload["method_profile_sha256"] = preview.method_profile_sha256
+    for gate in payload["structure_gates"]:
+        gate["evidence_refs"] = [
+            preview.canonical_object_ref.ref_id
+            if ref == old_canonical_ref
+            else preview.coordinate_set_ref.ref_id
+            if ref == old_coordinate_ref
+            else ref
+            for ref in gate["evidence_refs"]
+        ]
+    payload["structure_gates"][-1]["evidence_refs"] = [
+        f"method_profile:{preview.method_profile_ref}",
+        f"method_profile_engine_family:{preview.method_profile_engine_family.value}",
+        f"method_profile_sha256:{preview.method_profile_sha256}",
+    ]
+    request = core.FinalInputApprovalRequest.model_validate(payload)
+    return core.evaluate_final_input_approval(request)
 
 
 def _training_preview() -> ml.MlTrainingEvaluationPreview:
@@ -384,3 +441,42 @@ def test_ml_active_learning_blocks_campaign_tasks_without_uncertainty() -> None:
     assert bridge.registry_candidate is False
     assert bridge.campaign_task_proposals == ()
     assert "candidate_uncertainty_required" in bridge.bridge_quality_gate.blockers
+
+
+def test_ml_final_input_approval_consumes_only_bound_core_decisions() -> None:
+    preview = _input_preview()
+    approval = _final_input_approval(preview)
+
+    accepted = ml.validate_ml_final_input_approval(preview, approval)
+    missing_decisions = core.evaluate_final_input_approval(
+        approval.request.model_copy(update={"method_decision_ref": None})
+    )
+    blocked = ml.validate_ml_final_input_approval(preview, missing_decisions)
+    mismatched = ml.validate_ml_final_input_approval(
+        preview.model_copy(update={"preview_id": "ml-input-preview.other"}),
+        approval,
+    )
+    changed_content = ml.validate_ml_final_input_approval(
+        preview.model_copy(update={"target_spec": {"column": "other"}}),
+        approval,
+    )
+    changed_dataset = ml.validate_ml_final_input_approval(
+        preview.model_copy(
+            update={
+                "dataset_snapshot": preview.dataset_snapshot.model_copy(
+                    update={"content_hash": "f" * 64}
+                )
+            }
+        ),
+        approval,
+    )
+
+    assert accepted.status == GateStatus.PASS
+    assert blocked.status == GateStatus.BLOCKED
+    assert "missing_method_decision_ref" in blocked.blockers
+    assert mismatched.status == GateStatus.FAIL
+    assert "final_input_approval_candidate_mismatch" in mismatched.blockers
+    assert changed_content.status == GateStatus.FAIL
+    assert "final_input_approval_candidate_content_mismatch" in changed_content.blockers
+    assert changed_dataset.status == GateStatus.FAIL
+    assert "final_input_approval_candidate_content_mismatch" in changed_dataset.blockers

@@ -8,6 +8,7 @@ from chem_compute_vasp.execution_preview import (
     VaspExecutionPreview,
     build_vasp_execution_preview,
 )
+from chem_compute_vasp.final_input_approval import validate_vasp_final_input_approval
 from chem_compute_vasp.input_compile import (
     VaspFinalInputMaterializationPreflight,
     VaspInputMaterializationAuthorizationPreview,
@@ -111,5 +112,6 @@ __all__ = [
     "parse_vasp_output_fixture_bundle",
     "preview_vasp_input_materialization_authorization",
     "render_vasp_input_bundle",
+    "validate_vasp_final_input_approval",
 ]
 __version__ = "0.1.0"
