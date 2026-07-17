@@ -1,0 +1,94 @@
+authorization_id: auth.prom-t0019-gaussian-h2-thermo-20260717
+purpose: >-
+  Run one minimal H2 Gaussian optimization and frequency calculation for
+  PROM-T0019 so a reference-state calibration fixture can bind an authorized
+  real input, explicit thermochemical conditions, parsed values, and artifact
+  hashes. This is calibration and engineering evidence only, not a production
+  scientific claim.
+operator: yangz / Codex
+target: yzw-cluster
+code_version: >-
+  e911b47d3380d10acf8072a9a1fa467dddfbabc0 baseline; the source-backed
+  preflight records the authorization, plan, helper, and Gaussian input hashes
+  before the first real side effect.
+runner_profile: yzw-cluster.gaussian.reference-state-calibration.v1
+allowed_task_families:
+  - gaussian_reference_state_calibration
+  - opt_freq
+allowed_environment:
+  target: yzw-cluster
+  remote_root: /home/gengzi/yzw/gaussian/projects/PROM-T0019/h2_thermo_20260717_v1
+  local_artifact_root: B:\Chem_Compute\work\PROM-T0019\gaussian\h2_thermo_20260717_v1
+resource_budget: >-
+  max_nodes=1 max_ntasks=1 nodes=1 ntasks=1 cpus=52 cpus_per_task=52
+  nprocshared=52 mem=120GB max_walltime=00:10:00 scheduler_jobs=1
+  gpu_count=0 max_storage_writes=2GB. Use one idle full node only; do not
+  preempt, share disruptively, or modify another user's job or files.
+resource_details:
+  max_nodes: 1
+  max_ntasks: 1
+  nodes: 1
+  ntasks: 1
+  cpus_per_task: 52
+  nprocshared: 52
+  mem: 120GB
+  max_walltime: 00:10:00
+  scheduler_jobs: one H2 Opt/Freq job; no retry without preserving the first run
+    and amending this authorization or creating a fresh authorized namespace.
+  gpu_count: 0
+  max_storage_writes: 2GB under the exact allowed roots only.
+  idle_resources_policy: >-
+    The operator permits unrestricted use of idle nodes, cores, and duration,
+    but this run requests one idle full node for at most ten minutes and must
+    not preempt, share disruptively, or modify another user's job or files.
+walltime_budget: >-
+  Request 00:10:00. Stop or cancel only the owned job if the budget is reached,
+  the scheduler reports an execution fault, or Gaussian emits a fatal error.
+allowed_commands:
+  - remote_validate_compute_authorization for this ticket and exact PROM-T0019 roots.
+  - remote_node_status and remote_slurm_queue read-only checks on yzw-cluster.
+  - remote_project_tree read-only absence check for /home/gengzi/yzw/gaussian/projects/PROM-T0019/h2_thermo_20260717_v1.
+  - remote_gaussian_module_probe for Gaussian/16.A03 and g16.
+  - remote_gaussian_scratch_check for /home/gengzi/gaussian_scratch/$USER.
+  - stage_gaussian_bundle remote_workdir=/home/gengzi/yzw/gaussian/projects/PROM-T0019/h2_thermo_20260717_v1
+  - remote_stage_gaussian_bundle remote_workdir=/home/gengzi/yzw/gaussian/projects/PROM-T0019/h2_thermo_20260717_v1
+  - submit_canonical_slurm workdir=/home/gengzi/yzw/gaussian/projects/PROM-T0019/h2_thermo_20260717_v1
+  - remote_submit_canonical_gaussian_task workdir=/home/gengzi/yzw/gaussian/projects/PROM-T0019/h2_thermo_20260717_v1
+  - remote_scheduler:squeue for the owned PROM-T0019 job.
+  - remote_scheduler:sacct for the owned PROM-T0019 job.
+  - remote_scheduler:scontrol show job for the owned PROM-T0019 job.
+  - remote_job_detail job_id=*
+  - remote_gaussian_progress job_id=*
+  - remote_tail_file under /home/gengzi/yzw/gaussian/projects/PROM-T0019/h2_thermo_20260717_v1.
+  - collect_gaussian_outputs remote_workdir=/home/gengzi/yzw/gaussian/projects/PROM-T0019/h2_thermo_20260717_v1
+  - remote_collect_gaussian_outputs remote_workdir=/home/gengzi/yzw/gaussian/projects/PROM-T0019/h2_thermo_20260717_v1
+  - remote_gaussian_hash_check under the exact PROM-T0019 remote root.
+  - parser and minimum/thermochemistry qualification tools for the collected H2 log.
+  - authorization_record_execution for this ticket and run only.
+  - remote_cancel_own_gaussian_job for the owned PROM-T0019 job only when a stop condition is met.
+expected_artifacts:
+  - h2_thermo.gjf
+  - h2_thermo.log
+  - h2_thermo.chk
+  - gaussian scheduler stdout and stderr
+  - chem_compute_gaussian_submit.sbatch
+  - chem_compute_gaussian_provenance.json
+  - Gaussian stage and collection manifests with SHA-256, size, path, and role
+  - scheduler detail and bounded Gaussian progress records
+  - cclib/text parser receipt and minimum/thermochemistry gate receipts
+  - PROM-T0019 artifact manifest and authorization execution JSONL
+stop_condition: >-
+  Stop before the first remote action if the source-backed preflight, ticket
+  scope, target, exact roots, resources, method/route reasons, Link0 mapping,
+  charge/spin, explicit 298.15 K and 1 atm conditions, scale factor 1.0,
+  isotope lines, or expected output markers do not match. After submission,
+  stop and preserve evidence on timeout, scheduler/account pressure, Gaussian
+  fatal error, missing artifacts, parser failure, imaginary frequency, absent
+  thermochemistry, or condition mismatch. Do not delete shared files, change
+  methods or conditions silently, release a claim, approve final engine input,
+  or promote capability maturity.
+audit_destination:
+  - examples/compute_authorizations/auth.prom-t0019-gaussian-h2-thermo-20260717.execution.jsonl
+  - docs/execution/COMPUTE_RUN_REGISTRY.md
+created_at: '2026-07-17T13:34:00+08:00'
+expires_at: '2026-08-17T23:59:59+08:00'

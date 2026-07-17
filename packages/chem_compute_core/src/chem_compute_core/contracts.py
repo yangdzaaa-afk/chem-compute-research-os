@@ -672,8 +672,17 @@ class ClaimReleasePolicy(BaseModel):
             return True
 
         required = self.minimum_eligibility_by_state[target_state]
+
+        def effective_rank(record: EvidenceRecord) -> int:
+            rank = ELIGIBILITY_RANK[record.claim_eligibility]
+            if record.level in self.background_only_levels:
+                rank = min(rank, ELIGIBILITY_RANK[ClaimEligibility.BACKGROUND_ONLY])
+            if record.level in self.engineering_only_levels:
+                rank = min(rank, ELIGIBILITY_RANK[ClaimEligibility.ENGINEERING_VALIDATION])
+            return rank
+
         return any(
-            ELIGIBILITY_RANK[record.claim_eligibility] >= ELIGIBILITY_RANK[required]
+            effective_rank(record) >= ELIGIBILITY_RANK[required]
             for record in evidence_records
         )
 

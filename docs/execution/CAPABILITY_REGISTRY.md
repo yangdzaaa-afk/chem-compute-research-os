@@ -385,22 +385,23 @@ Promotion is stricter than task completion.
 - provides: stable `GateResult` IDs for topology/ref/count/review consistency, explicit coordinate units and Pint-verified conversion factors, source/value/unit/condition/policy/method-bound reference-state completeness, implicit-default refusal, same-version method-profile drift refusal, copied-model revalidation, and canonical method-profile SHA-256 evidence
 - requires: caller-supplied `CanonicalStructure` or `CanonicalMolecule`, `CoordinateSet`, `TopologyDescriptor`, `TopologyReviewPacket`, `StructureUnitConversion`, `ReferenceState`, `StructureConditionSet`, and `MethodProfile`; lazy Pint from the PROM-T0017 `structure` extra
 - consumes: `capability.common.source_knowledge_structure_contracts`; PROM-T0017 dependency path; caller-owned explicit scientific decisions from PROM-T0014
-- downstream_consumers: `PROM-T0019` calibrated reference-state examples and `PROM-T0020` final-input structure evidence admission at candidate scope only
+- downstream_consumers: completed `PROM-T0019` calibrated reference-state examples and `PROM-T0020` final-input structure evidence admission at candidate scope only
 - contracts: `chem_compute_core.structure_scientific_validation.v1`; `core.structure.topology.v1`; `core.structure.units.v1`; `core.structure.reference_state.v1`; `core.structure.method_profile.v1`
-- fixtures: in-memory explicit water topology, coordinate conversion, reference-state/condition, and Gaussian method-profile records in `packages/chem_compute_core/tests/test_structure_scientific_validation.py`
-- evidence_refs: `PROM-T0018`; `TEST-0706`; interface `IF-0152`; component `Structure scientific validation gates v1`
+- fixtures: in-memory explicit water topology, coordinate conversion, reference-state/condition, and Gaussian method-profile records in `packages/chem_compute_core/tests/test_structure_scientific_validation.py`; recorded-real H2 job `41472` with explicit `298.15 K`, `1 atm`, method profile, units, source hashes, gate hashes, and engineering-only release policy; prior H2 job `41300` remains a negative fixture because its thermochemical conditions were absent
+- evidence_refs: `PROM-T0018`; `PROM-T0019`; `TEST-0706`; `TEST-0707`; `run.prom-t0019-gaussian-h2-thermo-41472`; interface `IF-0012`; interface `IF-0152`; component `Structure scientific validation gates v1`
 - mock_dependencies:
   - none
 - dry_run_dependencies:
-  - local caller-supplied fixture records and optional dependency APIs only; no persisted authority or scientific calibration
+  - local caller-supplied fixture records, recorded-real H2 projection, and optional dependency APIs only; no persisted authority or transferable scientific calibration
 - real_dependencies:
-  - calibrated reference-state packages, authoritative source/evidence resolution, persistent validation/profile records, engine-specific final-input admission, and real scientific qualification remain missing
+  - one authorized H2 engineering calibration package is available; multi-system/multi-method calibration, authoritative source/evidence resolution, persistent validation/profile records, engine-specific final-input admission, and real scientific qualification remain missing
 - known_limitations:
   - gate PASS proves only internal consistency of supplied records, not that topology, reference values, conditions, or method choices are scientifically correct
+  - H2 at HF/STO-3G is a single low-level execution calibration and does not establish transferability, accuracy, accepted science, or publication readiness
   - no topology repair, charge/spin/protonation/conformer selection, reference-state creation, final-input approval, runner dispatch, claim release, or production readiness is provided
 - promotion_policy:
   - usable as a candidate fail-closed validation dependency for PROM-T0019 and PROM-T0020 implementation/tests
-  - blocked from internal or production promotion until calibrated reference examples, cross-engine final-input admission, authoritative persistence, and real scientific qualification exist
+  - blocked from internal or production promotion until broader calibrated reference evidence, cross-engine final-input admission, authoritative persistence, and real scientific qualification exist
 - rollback_policy:
   - remove `structure_validation.py`, its core exports/tests, and IF-0152/component/document registry rows; retain the underlying shared DTOs and PROM-T0017 optional dependencies
 - last_verified: `2026-07-17`

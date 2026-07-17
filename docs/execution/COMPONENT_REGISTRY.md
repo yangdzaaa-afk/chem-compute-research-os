@@ -9,7 +9,7 @@
 | Source provider registry | chem_compute_core + docs/execution | core | source/provider identity, capabilities, auth scheme, license/rate notes, selected option rationale, and secret references | provider-specific API client implementation |
 | Secret references | chem_compute_core | core | environment variable and future secret-manager references without storing secret values | secret values, credential rotation, or provider-specific auth flows |
 | Evidence ledger | chem_compute_core | core | evidence records, evidence levels, claim eligibility ceilings, source artifact and gate references | claim release policy or storage implementation |
-| Claim release policy | chem_compute_core | core | state eligibility rules for draft, internal review, accepted, and external release claims | human review workflow UI |
+| Claim release policy | chem_compute_core | core | state eligibility rules for draft, internal review, accepted, and external release claims, including enforced background-only and engineering-only evidence-level ceilings | human review workflow UI or caller-controlled eligibility escalation |
 | Scientific rule kernel | chem_compute_core | core | versioned references to scientific rules, gates, method profiles, and claim release policy | engine-specific scientific defaults |
 | Reference state | chem_compute_core | core | immutable reference snapshot binding rule kernel, evidence ledger, release policy, and method profiles | mutable runtime cache |
 | Self-repair governance | chem_compute_core | core | repair attempts, diff records, rollback plans, validation levels, and capability promotion contracts | automatic code mutation or production deployment |

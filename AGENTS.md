@@ -125,6 +125,13 @@ Before running VASP, Gaussian, MD, ML training, SSH, SLURM, object-store writes,
 
 After execution, append actual commands, run IDs, artifact IDs, logs, cost/resource usage, and outcome.
 
+Authorization timeline evidence must use one clock domain for ordering. Before
+the first side effect, preflight must verify that the ticket's declared
+`created_at` is not later than the same-host preflight time and must bind the
+ticket hash. Preserve scheduler and remote-host timestamps as raw evidence, but
+do not use them to reorder local authorization and submission events unless a
+clock-offset or synchronization record is also captured.
+
 ## Codex execution protocol
 
 For every task or capability milestone batch:

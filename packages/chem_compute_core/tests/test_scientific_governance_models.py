@@ -99,6 +99,35 @@ def test_claim_release_policy_enforces_evidence_eligibility_by_state() -> None:
         )
 
 
+def test_claim_release_policy_applies_policy_specific_evidence_level_ceilings() -> None:
+    policy = ClaimReleasePolicy.default(
+        policy_id="policy.reference-calibration.engineering-only.v1",
+        version="1.0.0",
+    ).model_copy(
+        update={
+            "engineering_only_levels": {
+                EvidenceLevel.DRY_RUN,
+                EvidenceLevel.FIXTURE,
+                EvidenceLevel.PARSER_REPLAY,
+                EvidenceLevel.REMOTE_RECEIPT,
+                EvidenceLevel.AUTHORIZED_REAL_COMPUTE,
+            }
+        }
+    )
+    calibration = EvidenceRecord(
+        evidence_id="evidence.h2.calibration",
+        level=EvidenceLevel.AUTHORIZED_REAL_COMPUTE,
+        claim_eligibility=ClaimEligibility.EXTERNAL_RELEASE,
+        artifact_refs=[DomainRef(ref_id="artifact.h2.log", ref_type="artifact")],
+        summary="Authorized H2 calibration run.",
+        limitations=["Policy limits this run to engineering validation."],
+    )
+
+    assert not policy.allows_state([calibration], ClaimReleaseState.INTERNAL_REVIEW)
+    assert not policy.allows_state([calibration], ClaimReleaseState.ACCEPTED)
+    assert not policy.allows_state([calibration], ClaimReleaseState.EXTERNAL_RELEASE)
+
+
 def test_evidence_ledger_rule_kernel_and_reference_state_are_first_class_refs() -> None:
     policy = ClaimReleasePolicy.default(policy_id="policy.claim-release.default", version="1.0.0")
     rule_kernel = ScientificRuleKernel(

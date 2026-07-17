@@ -40,7 +40,7 @@ accepted_claim
 external_release
 ```
 
-Dry-runs, fixtures, parser replays, remote receipts, model predictions, and background literature are useful engineering or review evidence. They are not accepted scientific-result evidence unless combined with eligible primary evidence and released through `ClaimReleasePolicy`.
+Dry-runs, fixtures, parser replays, remote receipts, model predictions, and background literature are useful engineering or review evidence. They are not accepted scientific-result evidence unless combined with eligible primary evidence and released through `ClaimReleasePolicy`. Policy-specific `background_only_levels` and `engineering_only_levels` cap the effective eligibility used by release decisions; a caller cannot bypass those ceilings by placing a stronger `claim_eligibility` value on the record.
 
 ## Persisted evidence package v1
 

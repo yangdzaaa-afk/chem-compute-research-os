@@ -1,0 +1,798 @@
+{
+  "schema_version": "chem_compute_core.reference_state_calibration_fixture.v1",
+  "calibration_id": "calibration.gaussian.h2.41472.v1",
+  "captured_at": "2026-07-17T06:24:39.056411+00:00",
+  "source": {
+    "task_id": "PROM-T0019",
+    "run_id": "run.prom-t0019-gaussian-h2-thermo-41472",
+    "job_id": "41472",
+    "authorization_id": "auth.prom-t0019-gaussian-h2-thermo-20260717-v3",
+    "runner_profile": "yzw-cluster.gaussian.reference-state-calibration.v3",
+    "source_commit": "e911b47d3380d10acf8072a9a1fa467dddfbabc0",
+    "scheduler_state": "COMPLETED",
+    "normal_termination": true,
+    "artifact_manifest_sha256": "ec0757a803382f4e4483bff4ad82a435c1c121e2a7099ab4902c0fad297210d3",
+    "preflight_sha256": "2212918189470cf5e982ae60c2ff4bed1589d6dc788fabb385d02b69eca872a3",
+    "authorization_declared_created_at": "2026-07-17T14:19:00+08:00",
+    "preflight_evaluated_at": "2026-07-17T06:22:46.881574+00:00",
+    "orchestration_started_at": "2026-07-17T06:23:20.110305+00:00",
+    "authorization_timeline_basis": "same_host_declared_time_preflight_and_orchestrator_sequence"
+  },
+  "source_artifacts": [
+    {
+      "artifact_id": "artifact.gaussian.h2.41472.input",
+      "role": "input",
+      "source_path": "D:\\SYSTEM\\Desktop\\chem_compute_codex_workspace\\packages\\chem_compute_core\\tests\\fixtures\\reference_state_calibration\\h2_thermo_41472.gjf",
+      "size": 245,
+      "sha256": "ba4a71a268c348f97910729a7171e3582359f3a9274958ab166d15caffcd2241",
+      "fixture_path": "h2_thermo_41472.gjf",
+      "remote_sha256": "ba4a71a268c348f97910729a7171e3582359f3a9274958ab166d15caffcd2241"
+    },
+    {
+      "artifact_id": "artifact.gaussian.h2.41472.log",
+      "role": "log",
+      "source_path": "D:\\SYSTEM\\Desktop\\chem_compute_codex_workspace\\packages\\chem_compute_core\\tests\\fixtures\\reference_state_calibration\\h2_thermo_41472.log",
+      "size": 70068,
+      "sha256": "daafa238ce033491766cb6ce9aef2867e559e8a43882a27041aada942c3125cc",
+      "fixture_path": "h2_thermo_41472.log",
+      "remote_sha256": "daafa238ce033491766cb6ce9aef2867e559e8a43882a27041aada942c3125cc"
+    },
+    {
+      "artifact_id": "artifact.gaussian.h2.41472.chk",
+      "role": "checkpoint",
+      "source_path": "B:\\Chem_Compute\\work\\PROM-T0019\\gaussian\\h2_thermo_20260717_v3\\collected_41472\\h2_thermo.chk",
+      "size": 2097152,
+      "sha256": "f2efc3407e39f1ad874c69c06c82191ebbcc3215fdcb703c90f7cdbe387169ab",
+      "remote_sha256": "f2efc3407e39f1ad874c69c06c82191ebbcc3215fdcb703c90f7cdbe387169ab"
+    },
+    {
+      "artifact_id": "artifact.authorization.prom-t0019.h2.v3",
+      "role": "authorization",
+      "source_path": "D:\\SYSTEM\\Desktop\\chem_compute_codex_workspace\\examples\\compute_authorizations\\auth.prom-t0019-gaussian-h2-thermo-20260717-v3.yaml",
+      "size": 5958,
+      "sha256": "59cb46fef68a6202fc860ff0aa6c58010aecf50b5ea0e73f75c3fd59cf1a60c3",
+      "tracked_path": "examples/compute_authorizations/auth.prom-t0019-gaussian-h2-thermo-20260717-v3.yaml"
+    },
+    {
+      "artifact_id": "artifact.authorization-execution.prom-t0019.h2.41472",
+      "role": "authorization_execution",
+      "source_path": "D:\\SYSTEM\\Desktop\\chem_compute_codex_workspace\\examples\\compute_authorizations\\auth.prom-t0019-gaussian-h2-thermo-20260717-v3.execution.jsonl",
+      "size": 1953,
+      "sha256": "60f16948584f14ac5338ee8a2a7d0f89ba6ffded4042ed7295c0bbb574bebff6",
+      "tracked_path": "examples/compute_authorizations/auth.prom-t0019-gaussian-h2-thermo-20260717-v3.execution.jsonl"
+    },
+    {
+      "artifact_id": "artifact.preflight.prom-t0019.h2.v3",
+      "role": "preflight",
+      "source_path": "B:\\Chem_Compute\\work\\PROM-T0019\\gaussian\\h2_thermo_20260717_v3\\preflight.json",
+      "size": 20549,
+      "sha256": "17e2613a1f4a6899a18ef46c96ec5e5755e48795e5309343278df60064ee5a46"
+    },
+    {
+      "artifact_id": "artifact.manifest.prom-t0019.h2.41472",
+      "role": "artifact_manifest",
+      "source_path": "B:\\Chem_Compute\\work\\PROM-T0019\\gaussian\\h2_thermo_20260717_v3\\artifact_manifest.json",
+      "size": 9469,
+      "sha256": "ec0757a803382f4e4483bff4ad82a435c1c121e2a7099ab4902c0fad297210d3"
+    },
+    {
+      "artifact_id": "artifact.collection-manifest.prom-t0019.h2.41472",
+      "role": "collection_manifest",
+      "source_path": "B:\\Chem_Compute\\work\\PROM-T0019\\gaussian\\h2_thermo_20260717_v3\\collected_41472\\gaussian_collect_manifest.json",
+      "size": 5091,
+      "sha256": "36e0c212bd25991ad5103b56567361317f6caae706021f26d4e96d0f332ac1ef"
+    },
+    {
+      "artifact_id": "artifact.parser.prom-t0019.h2.41472",
+      "role": "parsed_result",
+      "source_path": "B:\\Chem_Compute\\work\\PROM-T0019\\gaussian\\h2_thermo_20260717_v3\\parse_result.json",
+      "size": 2896,
+      "sha256": "5b12d7708787226cfb962d61e16307701fea580248cb747201b51113cd0bf5a0"
+    },
+    {
+      "artifact_id": "artifact.submit.prom-t0019.h2.41472",
+      "role": "scheduler_receipt",
+      "source_path": "B:\\Chem_Compute\\work\\PROM-T0019\\gaussian\\h2_thermo_20260717_v3\\submit_result.json",
+      "size": 20731,
+      "sha256": "57eaab6ae86872d2b2ddba618785eb6bf17c5b2f51384c2cd384fcf8d603c1e5"
+    }
+  ],
+  "canonical_molecule": {
+    "canonical_object_id": "canonical.molecule.h2.41472",
+    "source_artifact_ref": {
+      "ref_id": "artifact.gaussian.h2.41472.input",
+      "ref_type": "artifact"
+    },
+    "representation_kind": "molecule",
+    "element_symbols": [
+      "H",
+      "H"
+    ],
+    "coordinate_ref": {
+      "ref_id": "coordinates.gaussian.h2.41472.optimized",
+      "ref_type": "coordinate_set"
+    },
+    "coordinate_units": "angstrom",
+    "cell_ref": null,
+    "charge": 0,
+    "spin_multiplicity": 1,
+    "provenance_refs": [
+      {
+        "ref_id": "run.prom-t0019-gaussian-h2-thermo-41472",
+        "ref_type": "compute_run"
+      }
+    ],
+    "atom_identity_map_ref": null,
+    "topology_ref": {
+      "ref_id": "topology.gaussian.h2.41472",
+      "ref_type": "topology_descriptor"
+    },
+    "condition_set_ref": {
+      "ref_id": "condition.gaussian.h2.41472.thermochemistry",
+      "ref_type": "condition_set"
+    },
+    "periodic_boundary_flags": null,
+    "source_metadata": {},
+    "limitations": [],
+    "metadata": {}
+  },
+  "coordinate_set": {
+    "coordinate_set_id": "coordinates.gaussian.h2.41472.optimized",
+    "coordinate_system": "cartesian",
+    "unit": "angstrom",
+    "atom_labels": [
+      "H",
+      "H"
+    ],
+    "coordinates": [
+      [
+        0.0,
+        0.0,
+        0.013882
+      ],
+      [
+        0.0,
+        0.0,
+        0.726118
+      ]
+    ],
+    "source_ref": {
+      "ref_id": "artifact.gaussian.h2.41472.log",
+      "ref_type": "artifact"
+    },
+    "metadata": {
+      "parser": "cclib 1.8.1",
+      "geometry_steps": 4
+    }
+  },
+  "topology_descriptor": {
+    "topology_descriptor_id": "topology.gaussian.h2.41472",
+    "system_ref": {
+      "ref_id": "canonical.molecule.h2.41472",
+      "ref_type": "canonical_molecule"
+    },
+    "atom_count": 2,
+    "bond_count": 1,
+    "source_ref": {
+      "ref_id": "artifact.gaussian.h2.41472.input",
+      "ref_type": "artifact"
+    },
+    "bond_refs": [
+      {
+        "ref_id": "bond.gaussian.h2.41472.h-h",
+        "ref_type": "bond"
+      }
+    ],
+    "missing_bond_refs": [],
+    "metadata": {}
+  },
+  "topology_review_packet": {
+    "topology_review_packet_id": "topology.review.gaussian.h2.41472",
+    "system_ref": {
+      "ref_id": "canonical.molecule.h2.41472",
+      "ref_type": "canonical_molecule"
+    },
+    "missing_atoms": [],
+    "missing_bonds": [],
+    "charge_balance_status": "pass",
+    "parameterization_status": "pass",
+    "human_review_required": false,
+    "blockers": [],
+    "warnings": [],
+    "metadata": {
+      "scope": "two-atom H2 calibration topology"
+    }
+  },
+  "unit_conversions": [
+    {
+      "unit_conversion_id": "unit.gaussian.h2.41472.angstrom.identity",
+      "quantity_kind": "length",
+      "input_unit": "angstrom",
+      "output_unit": "angstrom",
+      "scale_factor": 1.0,
+      "offset": 0.0,
+      "source_ref": {
+        "ref_id": "dependency.pint.0.25.3",
+        "ref_type": "software_dependency"
+      },
+      "metadata": {}
+    },
+    {
+      "unit_conversion_id": "unit.gaussian.h2.41472.hartree.identity",
+      "quantity_kind": "energy",
+      "input_unit": "hartree",
+      "output_unit": "hartree",
+      "scale_factor": 1.0,
+      "offset": 0.0,
+      "source_ref": {
+        "ref_id": "dependency.pint.0.25.3",
+        "ref_type": "software_dependency"
+      },
+      "metadata": {}
+    }
+  ],
+  "method_profile": {
+    "profile_id": "gaussian.h2.hf-sto3g.opt-freq.readisotopes.v1",
+    "version": "1.0.0",
+    "engine_family": "gaussian",
+    "software_versions": [
+      "Gaussian 16.A03",
+      "cclib 1.8.1",
+      "Pint 0.25.3"
+    ],
+    "parameters": {
+      "method": "HF",
+      "basis": "STO-3G",
+      "route": "#p HF/STO-3G Opt Freq=ReadIsotopes SCF=Tight NoSymm",
+      "job_type": "opt_freq",
+      "charge": 0,
+      "multiplicity": 1,
+      "temperature_kelvin": 298.15,
+      "pressure_atm": 1.0,
+      "frequency_scale_factor": 1.0,
+      "isotope_mass_numbers": [
+        1,
+        1
+      ],
+      "standard_state": "ideal_gas_1_atm",
+      "solvent_model": "vacuum",
+      "nprocshared": 48,
+      "memory": "1GB"
+    },
+    "convergence": {
+      "scf": "tight",
+      "optimization_completed": true,
+      "stationary_point_found": true,
+      "frequency_count": 1,
+      "imaginary_frequency_count": 0
+    },
+    "validator_gate_ids": [
+      "core.structure.topology.v1",
+      "core.structure.units.v1",
+      "core.structure.reference_state.v1",
+      "core.structure.method_profile.v1",
+      "gaussian.minimum",
+      "gaussian.thermochemistry"
+    ],
+    "citation_refs": [
+      "https://gaussian.com/freq/"
+    ],
+    "known_limitations": [
+      "HF/STO-3G is a low-level engineering calibration method.",
+      "One H2 run does not establish transferability or production accuracy.",
+      "The evidence is limited to engineering validation and cannot release claims."
+    ]
+  },
+  "method_profile_sha256": "5877b36f0625196a77db01400a8a3ee852130a3bf337b37a077233b906d7c2a2",
+  "condition_set": {
+    "condition_set_id": "condition.gaussian.h2.41472.thermochemistry",
+    "temperature": {
+      "kind": "temperature",
+      "value": 298.15,
+      "unit": "K",
+      "uncertainty": null
+    },
+    "pressure": {
+      "kind": "pressure",
+      "value": 1.0,
+      "unit": "atm",
+      "uncertainty": null
+    },
+    "standard_state": "ideal_gas_1_atm",
+    "solvent_model": "vacuum",
+    "electrochemical_context": {
+      "applicable": false
+    },
+    "metadata": {
+      "frequency_scale_factor": 1.0,
+      "isotope_mass_numbers": [
+        1,
+        1
+      ],
+      "source_artifact_ref": "artifact.gaussian.h2.41472.input"
+    }
+  },
+  "reference_state": {
+    "reference_state_id": "reference.gaussian.h2.41472.gibbs-298k-1atm",
+    "rule_kernel_ref": {
+      "ref_id": "rule-kernel.reference-calibration.h2.v1",
+      "ref_type": "scientific_rule_kernel"
+    },
+    "evidence_ledger_ref": {
+      "ref_id": "ledger.gaussian.h2.41472.reference-calibration",
+      "ref_type": "evidence_ledger"
+    },
+    "claim_release_policy_ref": {
+      "ref_id": "policy.reference-calibration.engineering-only.v1",
+      "ref_type": "claim_release_policy"
+    },
+    "method_profile_refs": [
+      {
+        "profile_id": "gaussian.h2.hf-sto3g.opt-freq.readisotopes.v1",
+        "version": "1.0.0"
+      }
+    ],
+    "source_object_ref": {
+      "ref_id": "analysis.gaussian.h2.41472.thermochemistry",
+      "ref_type": "analysis_result"
+    },
+    "reference_value": {
+      "kind": "energy",
+      "value": -1.116427,
+      "unit": "hartree",
+      "uncertainty": null
+    },
+    "unit_system": "hartree",
+    "condition_refs": [
+      {
+        "ref_id": "condition.gaussian.h2.41472.thermochemistry",
+        "ref_type": "condition_set"
+      }
+    ],
+    "condition_summary": {
+      "temperature": {
+        "value": 298.15,
+        "unit": "K"
+      },
+      "pressure": {
+        "value": 1.0,
+        "unit": "atm"
+      },
+      "standard_state": "ideal_gas_1_atm",
+      "solvent_model": "vacuum",
+      "frequency_scale_factor": 1.0,
+      "isotope_mass_numbers": [
+        1,
+        1
+      ],
+      "electrochemical_context": {
+        "applicable": false
+      }
+    },
+    "consistency_policy_ref": {
+      "ref_id": "policy.reference-state-consistency.explicit.v1",
+      "ref_type": "consistency_policy"
+    },
+    "captured_at": "2026-07-17T06:24:39.056411+00:00",
+    "metadata": {
+      "reference_value_kind": "sum_electronic_thermal_gibbs_hartree",
+      "engineering_calibration_only": true
+    }
+  },
+  "claim_release_policy": {
+    "policy_id": "policy.reference-calibration.engineering-only.v1",
+    "version": "1.0.0",
+    "minimum_eligibility_by_state": {
+      "draft": "background_only",
+      "internal_review": "internal_review",
+      "accepted": "accepted_claim",
+      "external_release": "external_release",
+      "rejected": "background_only",
+      "superseded": "background_only",
+      "needs_more_evidence": "background_only"
+    },
+    "background_only_levels": [
+      "literature_background"
+    ],
+    "engineering_only_levels": [
+      "parser_replay",
+      "dry_run",
+      "remote_receipt",
+      "fixture",
+      "authorized_real_compute"
+    ]
+  },
+  "scientific_rule_kernel": {
+    "kernel_id": "rule-kernel.reference-calibration.h2.v1",
+    "version": "1.0.0",
+    "rule_refs": [
+      {
+        "ref_id": "rule.reference-state.explicit-conditions.v1",
+        "ref_type": "scientific_rule"
+      },
+      {
+        "ref_id": "rule.reference-calibration.engineering-ceiling.v1",
+        "ref_type": "scientific_rule"
+      }
+    ],
+    "gate_ids": [
+      "core.structure.topology.v1",
+      "core.structure.units.v1",
+      "core.structure.reference_state.v1",
+      "core.structure.method_profile.v1",
+      "gaussian.minimum",
+      "gaussian.thermochemistry"
+    ],
+    "claim_release_policy_ref": {
+      "ref_id": "policy.reference-calibration.engineering-only.v1",
+      "ref_type": "claim_release_policy"
+    },
+    "method_profile_refs": [
+      {
+        "profile_id": "gaussian.h2.hf-sto3g.opt-freq.readisotopes.v1",
+        "version": "1.0.0"
+      }
+    ],
+    "metadata": {}
+  },
+  "evidence_record": {
+    "evidence_id": "evidence.gaussian.h2.41472.reference-calibration",
+    "level": "authorized_real_compute",
+    "claim_eligibility": "engineering_validation",
+    "artifact_refs": [
+      {
+        "ref_id": "artifact.gaussian.h2.41472.input",
+        "ref_type": "artifact"
+      },
+      {
+        "ref_id": "artifact.gaussian.h2.41472.log",
+        "ref_type": "artifact"
+      },
+      {
+        "ref_id": "artifact.gaussian.h2.41472.chk",
+        "ref_type": "artifact"
+      },
+      {
+        "ref_id": "artifact.authorization.prom-t0019.h2.v3",
+        "ref_type": "artifact"
+      },
+      {
+        "ref_id": "artifact.authorization-execution.prom-t0019.h2.41472",
+        "ref_type": "artifact"
+      },
+      {
+        "ref_id": "artifact.preflight.prom-t0019.h2.v3",
+        "ref_type": "artifact"
+      },
+      {
+        "ref_id": "artifact.manifest.prom-t0019.h2.41472",
+        "ref_type": "artifact"
+      },
+      {
+        "ref_id": "artifact.collection-manifest.prom-t0019.h2.41472",
+        "ref_type": "artifact"
+      },
+      {
+        "ref_id": "artifact.parser.prom-t0019.h2.41472",
+        "ref_type": "artifact"
+      },
+      {
+        "ref_id": "artifact.submit.prom-t0019.h2.41472",
+        "ref_type": "artifact"
+      }
+    ],
+    "artifact_roles": [
+      "input",
+      "log",
+      "other",
+      "evidence_packet",
+      "evidence_packet",
+      "evidence_packet",
+      "evidence_packet",
+      "evidence_packet",
+      "parsed_result",
+      "evidence_packet"
+    ],
+    "gate_refs": [
+      {
+        "ref_id": "core.structure.topology.v1",
+        "ref_type": "gate_result"
+      },
+      {
+        "ref_id": "core.structure.units.v1",
+        "ref_type": "gate_result"
+      },
+      {
+        "ref_id": "core.structure.reference_state.v1",
+        "ref_type": "gate_result"
+      },
+      {
+        "ref_id": "core.structure.method_profile.v1",
+        "ref_type": "gate_result"
+      },
+      {
+        "ref_id": "gaussian.minimum",
+        "ref_type": "gate_result"
+      },
+      {
+        "ref_id": "gaussian.thermochemistry",
+        "ref_type": "gate_result"
+      }
+    ],
+    "gate_statuses": [
+      "pass",
+      "pass",
+      "pass",
+      "pass",
+      "pass",
+      "pass"
+    ],
+    "provenance_event_refs": [],
+    "extraction_method": "current-source Chem MCP plus cclib 1.8.1 and text thermochemistry projection",
+    "confidence": "single_run_engineering_calibration",
+    "summary": "Authorized H2 Opt/Freq run binds explicit conditions and a thermal Gibbs reference value for reference-state contract calibration.",
+    "limitations": [
+      "HF/STO-3G is a low-level engineering calibration method.",
+      "One H2 run does not establish transferability or production accuracy.",
+      "The evidence is limited to engineering validation and cannot release claims."
+    ],
+    "metadata": {
+      "job_id": "41472",
+      "authorization_id": "auth.prom-t0019-gaussian-h2-thermo-20260717-v3",
+      "runner_profile": "yzw-cluster.gaussian.reference-state-calibration.v3",
+      "scheduler_state": "COMPLETED",
+      "normal_termination": true,
+      "publication_ready": false,
+      "claim_release_performed": false
+    }
+  },
+  "evidence_ledger": {
+    "ledger_id": "ledger.gaussian.h2.41472.reference-calibration",
+    "records": [
+      {
+        "evidence_id": "evidence.gaussian.h2.41472.reference-calibration",
+        "level": "authorized_real_compute",
+        "claim_eligibility": "engineering_validation",
+        "artifact_refs": [
+          {
+            "ref_id": "artifact.gaussian.h2.41472.input",
+            "ref_type": "artifact"
+          },
+          {
+            "ref_id": "artifact.gaussian.h2.41472.log",
+            "ref_type": "artifact"
+          },
+          {
+            "ref_id": "artifact.gaussian.h2.41472.chk",
+            "ref_type": "artifact"
+          },
+          {
+            "ref_id": "artifact.authorization.prom-t0019.h2.v3",
+            "ref_type": "artifact"
+          },
+          {
+            "ref_id": "artifact.authorization-execution.prom-t0019.h2.41472",
+            "ref_type": "artifact"
+          },
+          {
+            "ref_id": "artifact.preflight.prom-t0019.h2.v3",
+            "ref_type": "artifact"
+          },
+          {
+            "ref_id": "artifact.manifest.prom-t0019.h2.41472",
+            "ref_type": "artifact"
+          },
+          {
+            "ref_id": "artifact.collection-manifest.prom-t0019.h2.41472",
+            "ref_type": "artifact"
+          },
+          {
+            "ref_id": "artifact.parser.prom-t0019.h2.41472",
+            "ref_type": "artifact"
+          },
+          {
+            "ref_id": "artifact.submit.prom-t0019.h2.41472",
+            "ref_type": "artifact"
+          }
+        ],
+        "artifact_roles": [
+          "input",
+          "log",
+          "other",
+          "evidence_packet",
+          "evidence_packet",
+          "evidence_packet",
+          "evidence_packet",
+          "evidence_packet",
+          "parsed_result",
+          "evidence_packet"
+        ],
+        "gate_refs": [
+          {
+            "ref_id": "core.structure.topology.v1",
+            "ref_type": "gate_result"
+          },
+          {
+            "ref_id": "core.structure.units.v1",
+            "ref_type": "gate_result"
+          },
+          {
+            "ref_id": "core.structure.reference_state.v1",
+            "ref_type": "gate_result"
+          },
+          {
+            "ref_id": "core.structure.method_profile.v1",
+            "ref_type": "gate_result"
+          },
+          {
+            "ref_id": "gaussian.minimum",
+            "ref_type": "gate_result"
+          },
+          {
+            "ref_id": "gaussian.thermochemistry",
+            "ref_type": "gate_result"
+          }
+        ],
+        "gate_statuses": [
+          "pass",
+          "pass",
+          "pass",
+          "pass",
+          "pass",
+          "pass"
+        ],
+        "provenance_event_refs": [],
+        "extraction_method": "current-source Chem MCP plus cclib 1.8.1 and text thermochemistry projection",
+        "confidence": "single_run_engineering_calibration",
+        "summary": "Authorized H2 Opt/Freq run binds explicit conditions and a thermal Gibbs reference value for reference-state contract calibration.",
+        "limitations": [
+          "HF/STO-3G is a low-level engineering calibration method.",
+          "One H2 run does not establish transferability or production accuracy.",
+          "The evidence is limited to engineering validation and cannot release claims."
+        ],
+        "metadata": {
+          "job_id": "41472",
+          "authorization_id": "auth.prom-t0019-gaussian-h2-thermo-20260717-v3",
+          "runner_profile": "yzw-cluster.gaussian.reference-state-calibration.v3",
+          "scheduler_state": "COMPLETED",
+          "normal_termination": true,
+          "publication_ready": false,
+          "claim_release_performed": false
+        }
+      }
+    ],
+    "rule_kernel_ref": {
+      "ref_id": "rule-kernel.reference-calibration.h2.v1",
+      "ref_type": "scientific_rule_kernel"
+    },
+    "metadata": {
+      "qualification_ceiling": "engineering_validation"
+    }
+  },
+  "consistency_check": {
+    "consistency_check_id": "consistency.gaussian.h2.41472.reference-calibration",
+    "input_refs": [
+      {
+        "ref_id": "analysis.gaussian.h2.41472.thermochemistry",
+        "ref_type": "analysis_result"
+      }
+    ],
+    "reference_state_ref": {
+      "ref_id": "reference.gaussian.h2.41472.gibbs-298k-1atm",
+      "ref_type": "reference_state"
+    },
+    "unit_conversion_refs": [
+      {
+        "ref_id": "unit.gaussian.h2.41472.hartree.identity",
+        "ref_type": "unit_transformation"
+      }
+    ],
+    "input_unit": "hartree",
+    "reference_unit": "hartree",
+    "condition_signature": {
+      "temperature": {
+        "value": 298.15,
+        "unit": "K"
+      },
+      "pressure": {
+        "value": 1.0,
+        "unit": "atm"
+      },
+      "standard_state": "ideal_gas_1_atm",
+      "solvent_model": "vacuum",
+      "frequency_scale_factor": 1.0,
+      "isotope_mass_numbers": [
+        1,
+        1
+      ],
+      "electrochemical_context": {
+        "applicable": false
+      }
+    },
+    "reference_condition_signature": {
+      "temperature": {
+        "value": 298.15,
+        "unit": "K"
+      },
+      "pressure": {
+        "value": 1.0,
+        "unit": "atm"
+      },
+      "standard_state": "ideal_gas_1_atm",
+      "solvent_model": "vacuum",
+      "frequency_scale_factor": 1.0,
+      "isotope_mass_numbers": [
+        1,
+        1
+      ],
+      "electrochemical_context": {
+        "applicable": false
+      }
+    },
+    "status": "pass",
+    "blockers": [],
+    "warnings": [],
+    "metadata": {
+      "scope": "single-source reference-state calibration"
+    }
+  },
+  "gate_evidence": [
+    {
+      "gate_id": "core.structure.topology.v1",
+      "status": "pass",
+      "evaluated_at": "2026-07-17T06:24:39.056411+00:00",
+      "payload_sha256": "534d69e0d82a89537cd2c1ddc908b499ce9cb5e24175560d67bf349b023667bc"
+    },
+    {
+      "gate_id": "core.structure.units.v1",
+      "status": "pass",
+      "evaluated_at": "2026-07-17T06:24:39.056411+00:00",
+      "payload_sha256": "c39312ddcd5ccb154554cea85a0edf1da0b98f7ee2fc0e1cab19a7f8d4e95f62"
+    },
+    {
+      "gate_id": "core.structure.reference_state.v1",
+      "status": "pass",
+      "evaluated_at": "2026-07-17T06:24:39.056411+00:00",
+      "payload_sha256": "223fa95de53d9add3add52ffcb2c8318581add7bb84939685b05ad9cf0815fe8"
+    },
+    {
+      "gate_id": "core.structure.method_profile.v1",
+      "status": "pass",
+      "evaluated_at": "2026-07-17T06:24:39.056411+00:00",
+      "payload_sha256": "066e93e8a2cc31c65e89116f88046b02dba73b12f96f8bd11110b301c0147ea2"
+    }
+  ],
+  "parsed_projection": {
+    "last_scf_energy_hartree": -1.11750588511,
+    "frequency_count": 1,
+    "frequencies_cm1": [
+      5481.1263
+    ],
+    "imaginary_frequency_count": 0,
+    "optimization_completed": true,
+    "stationary_point_found": true,
+    "sum_electronic_thermal_gibbs_hartree": -1.116427
+  },
+  "expected_log_markers": [
+    "Optimization completed.",
+    "Stationary point found.",
+    "Frequencies --",
+    "Temperature   298.150 Kelvin.  Pressure   1.00000 Atm.",
+    "Sum of electronic and thermal Free Energies=",
+    "Normal termination of Gaussian"
+  ],
+  "qualification_ceiling": "engineering_validation",
+  "claim_ref": {
+    "ref_id": "claim.gaussian.h2.reference-calibration",
+    "ref_type": "claim"
+  },
+  "final_input_approved": false,
+  "publication_ready": false,
+  "claim_release_performed": false,
+  "capability_promotion_performed": false,
+  "limitations": [
+    "HF/STO-3G is a low-level engineering calibration method.",
+    "One H2 run does not establish transferability or production accuracy.",
+    "The evidence is limited to engineering validation and cannot release claims."
+  ]
+}
