@@ -26,7 +26,7 @@
         "total_score": 35,
         "compute_cost_label": "low",
         "evidence_refs": [
-          "method.literature.review.thermochemistry",
+          "method.literature.review.thermochemistry.v1",
           "parameter.source_scope.primary_methods",
           "parameter.source_scope.official_docs",
           "capability.lit.source_route_and_quality",
@@ -56,7 +56,7 @@
         "total_score": 32,
         "compute_cost_label": "high",
         "evidence_refs": [
-          "method.gaussian.opt_freq.thermochemistry",
+          "method.gaussian.opt_freq.thermochemistry.v1",
           "parameter.gaussian.functional",
           "parameter.gaussian.basis_set",
           "parameter.gaussian.charge_spin",
@@ -91,8 +91,8 @@
         "total_score": 29,
         "compute_cost_label": "high",
         "evidence_refs": [
-          "method.vasp.static_reference",
-          "method.gaussian.reaction_profile",
+          "method.vasp.static_reference.v1",
+          "method.gaussian.reaction_profile.v1",
           "parameter.vasp.reference_state",
           "parameter.gaussian.reaction_coordinate",
           "capability.vasp.input_rendering",

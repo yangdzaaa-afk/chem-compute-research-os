@@ -6,6 +6,9 @@ from typing import Any
 
 import pytest
 from chem_compute_campaign.research_decision import (
+    MethodDecisionModel,
+    ModelingDecisionModel,
+    ParameterDecisionSetModel,
     ResearchDecisionPackageModel,
     build_research_context_package,
     build_research_question_from_mission,
@@ -58,6 +61,75 @@ READINESS_FORBIDDEN_OUTPUT_FIELDS = FORBIDDEN_OUTPUT_FIELDS | {
 
 def _load_fixture() -> dict[str, Any]:
     return json.loads(FIXTURE_PATH.read_text(encoding="utf-8"))
+
+
+def _explicit_vasp_scientific_decisions(
+    *,
+    context: Any,
+    selected_candidate: Any,
+) -> dict[str, object]:
+    method_source_refs = [
+        str(record["source_ref"])
+        for record in context.method_evidence
+        if record.get("source_ref")
+    ]
+    parameter_source_ref = str(context.parameter_evidence[0]["source_ref"])
+    method_profile_ref = selected_candidate.method_profile_candidates[0]
+    parameter_values: dict[str, object] = {
+        parameter_ref: f"explicit-value:{parameter_ref}"
+        for parameter_ref in selected_candidate.parameter_decision_candidates
+    }
+    parameter_sources: dict[str, dict[str, object]] = {
+        parameter_ref: {
+            "source_ref": parameter_source_ref,
+            "human_decision_ref": f"decision:test-suite.{parameter_ref}.v1",
+        }
+        for parameter_ref in selected_candidate.parameter_decision_candidates
+    }
+    return {
+        "method_decision": MethodDecisionModel(
+            method_decision_id=f"method-decision.{selected_candidate.workflow_id}",
+            selected_workflow_ref=selected_candidate.workflow_id,
+            selected_workflow_type=selected_candidate.workflow_type,
+            method_profile_ref=method_profile_ref,
+            method_family="vasp",
+            method_source_refs=method_source_refs,
+            decision_basis=["selected_workflow_decision", "explicit_method_decision"],
+            rejected_method_profiles=selected_candidate.method_profile_candidates[1:],
+            approval_required=False,
+            forbidden_outputs=selected_candidate.forbidden_outputs,
+        ),
+        "modeling_decision": ModelingDecisionModel(
+            modeling_decision_id=f"modeling-decision.{selected_candidate.workflow_id}",
+            selected_workflow_ref=selected_candidate.workflow_id,
+            selected_workflow_type=selected_candidate.workflow_type,
+            system_model_type="slab",
+            structure_refs=["structure:fixture.explicit-system.v1"],
+            surface_model={"slab_ref": "structure:fixture.explicit-system.v1"},
+            modeling_assumptions=selected_candidate.modeling_assumptions,
+            modeling_basis_refs=[*method_source_refs, method_profile_ref],
+            forbidden_outputs=selected_candidate.forbidden_outputs,
+        ),
+        "parameter_decision_set": ParameterDecisionSetModel(
+            parameter_decision_set_id=(
+                f"parameter-decisions.{selected_candidate.workflow_id}"
+            ),
+            selected_workflow_ref=selected_candidate.workflow_id,
+            selected_workflow_type=selected_candidate.workflow_type,
+            domain="vasp",
+            parameter_values=parameter_values,
+            parameter_sources=parameter_sources,
+            confidence="medium",
+            requires_preflight=True,
+            requires_approval=False,
+            forbidden_auto_upgrade=[
+                "final_input_compilation",
+                "execution_approval",
+                "scientific_claim",
+            ],
+            forbidden_outputs=selected_candidate.forbidden_outputs,
+        ),
+    }
 
 
 def _compiled_adsorption_package() -> ResearchDecisionPackageModel:
@@ -118,11 +190,16 @@ def _compiled_adsorption_package() -> ResearchDecisionPackageModel:
         }
     )
     selected_workflow = select_candidate_workflow({"workflow_score_matrix": score_matrix})
+    selected_candidate = workflow_set.candidates[0]
     method_parameter_decision = select_method_and_parameters(
         {
             "research_context_package": context,
             "candidate_workflow_set": workflow_set,
             "selected_workflow_decision": selected_workflow,
+            **_explicit_vasp_scientific_decisions(
+                context=context,
+                selected_candidate=selected_candidate,
+            ),
         }
     )
     return compile_research_decision_package(

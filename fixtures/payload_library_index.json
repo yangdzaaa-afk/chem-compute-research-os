@@ -518,6 +518,7 @@
       "payload_kind": "method_modeling_parameter_decision",
       "expected_behavior": "Binds adsorption method, modeling, and parameter decisions to explicit source-backed refs.",
       "contract_refs": [
+        "chem_compute_campaign.scientific_decision.v1",
         "ResearchQuestionModel",
         "ResearchContextPackageModel",
         "CandidateWorkflowSetModel",
@@ -540,6 +541,7 @@
       "payload_kind": "method_modeling_parameter_decision",
       "expected_behavior": "Blocks real execution and final input compilation when parameter source parameter-decisions.candidate.rq.mission.adsorption.co2.ni111.01.structure_preview_only is absent.",
       "contract_refs": [
+        "chem_compute_campaign.scientific_decision.v1",
         "ResearchQuestionModel",
         "ResearchContextPackageModel",
         "CandidateWorkflowSetModel",

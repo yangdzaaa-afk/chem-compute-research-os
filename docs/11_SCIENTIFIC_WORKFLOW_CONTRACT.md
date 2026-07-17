@@ -21,6 +21,19 @@ A method profile is a versioned scientific configuration. It must include:
 - recommended citations or documentation sources
 - owner/reviewer
 
+## Scientific decision admission
+
+`chem_compute_campaign.scientific_decision.v1` is the campaign-owned contract between selected workflow scoring and ResearchDecisionPackage compilation.
+
+- Callers must provide explicit `MethodDecisionModel`, `ModelingDecisionModel`, and `ParameterDecisionSetModel` objects.
+- Selected and rejected method profiles must use numeric `.vN` versions.
+- Decision admission must bind the selected workflow, method profile, model assumptions, parameter domain/values, and source records before creating the aggregate decision.
+- The selector must not choose the first candidate method, hard-code parameter values, synthesize evidence, or create rule/default parameter-source records.
+- Missing parameter authority, unresolved modeling choices, or explicit approval requirements block real execution and final-input compilation.
+- Copied Pydantic objects must be reconstructed and revalidated at decision and package-compilation trust boundaries.
+
+This contract is local decision-admission evidence only. It does not approve a final input, compile the evidence/recovery-complete executable TaskGraph mainline, authorize execution, validate science, release a claim, or promote a capability.
+
 ## Structure and molecule normalization
 
 Before compute planning, structures must be normalized with explicit records for:

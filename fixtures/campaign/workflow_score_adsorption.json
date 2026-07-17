@@ -26,7 +26,7 @@
         "total_score": 37,
         "compute_cost_label": "low",
         "evidence_refs": [
-          "method.structure_preview.surface_adsorbate",
+          "method.structure_preview.surface_adsorbate.v1",
           "parameter.preview.slab_size",
           "parameter.preview.adsorption_site_grid",
           "capability.structure.preview",
@@ -56,7 +56,7 @@
         "total_score": 32,
         "compute_cost_label": "high",
         "evidence_refs": [
-          "method.vasp.surface_adsorption.relax_static",
+          "method.vasp.surface_adsorption.relax_static.v1",
           "parameter.vasp.exchange_correlation",
           "parameter.vasp.kpoints",
           "parameter.vasp.energy_cutoff",
@@ -91,7 +91,7 @@
         "total_score": 29,
         "compute_cost_label": "high",
         "evidence_refs": [
-          "method.gaussian.cluster_sp_opt_freq",
+          "method.gaussian.cluster_sp_opt_freq.v1",
           "parameter.gaussian.functional",
           "parameter.gaussian.basis_set",
           "parameter.cluster_model_boundary",

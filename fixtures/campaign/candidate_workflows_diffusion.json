@@ -19,7 +19,7 @@
           "preview cannot establish a migration barrier"
         ],
         "method_profile_candidates": [
-          "method.structure_preview.diffusion_path"
+          "method.structure_preview.diffusion_path.v1"
         ],
         "parameter_decision_candidates": [
           "parameter.preview.endpoint_selection",
@@ -68,7 +68,7 @@
           "solid-state cell and defect/ion positions require explicit modeling decision"
         ],
         "method_profile_candidates": [
-          "method.vasp.neb.migration_barrier"
+          "method.vasp.neb.migration_barrier.v1"
         ],
         "parameter_decision_candidates": [
           "parameter.vasp.neb_images",
@@ -123,7 +123,7 @@
           "force field, ensemble, and sampling length require later parameter decision"
         ],
         "method_profile_candidates": [
-          "method.md.diffusion_sampling"
+          "method.md.diffusion_sampling.v1"
         ],
         "parameter_decision_candidates": [
           "parameter.md.backend",

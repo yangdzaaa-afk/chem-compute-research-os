@@ -19,7 +19,7 @@
           "preview cannot establish adsorption energy"
         ],
         "method_profile_candidates": [
-          "method.structure_preview.surface_adsorbate"
+          "method.structure_preview.surface_adsorbate.v1"
         ],
         "parameter_decision_candidates": [
           "parameter.preview.slab_size",
@@ -68,7 +68,7 @@
           "adsorbate binding site alternatives must remain explicit"
         ],
         "method_profile_candidates": [
-          "method.vasp.surface_adsorption.relax_static"
+          "method.vasp.surface_adsorption.relax_static.v1"
         ],
         "parameter_decision_candidates": [
           "parameter.vasp.exchange_correlation",
@@ -123,7 +123,7 @@
           "cross-domain result is validation evidence, not a replacement for slab DFT"
         ],
         "method_profile_candidates": [
-          "method.gaussian.cluster_sp_opt_freq"
+          "method.gaussian.cluster_sp_opt_freq.v1"
         ],
         "parameter_decision_candidates": [
           "parameter.gaussian.functional",

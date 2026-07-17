@@ -41,6 +41,7 @@ from chem_compute_campaign.repair_orchestration import (
 )
 from chem_compute_campaign.research_decision import (
     RESEARCH_INPUT_PROVENANCE_CONTRACT_VERSION,
+    SCIENTIFIC_DECISION_CONTRACT_VERSION,
     CampaignSpecModel,
     CandidateWorkflowModel,
     CandidateWorkflowSetModel,
@@ -92,6 +93,7 @@ from chem_compute_campaign.vasp_preview_bridge import (
 
 __all__ = [
     "RESEARCH_INPUT_PROVENANCE_CONTRACT_VERSION",
+    "SCIENTIFIC_DECISION_CONTRACT_VERSION",
     "CampaignDagNodeResult",
     "CampaignDagNodeSpec",
     "CampaignDagNodeState",

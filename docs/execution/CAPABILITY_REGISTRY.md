@@ -283,31 +283,32 @@ Promotion is stricter than task completion.
 - title: MethodDecision, ModelingDecision, and ParameterDecisionSet
 - owner_package: `chem_compute_campaign`
 - capability_type: research_decision
-- status: `experimental`
+- status: `integration_validated`
 - promotion_level: `candidate`
-- validation_level: `unit`
-- provides: fixture-level method, modeling, and parameter decision records for a selected workflow, per-parameter provenance records, missing-parameter-source blockers, and ML proposal-only downstream validation boundaries
-- requires: `capability.research.workflow_score_matrix` at fixture-level candidate use only
-- consumes: `ResearchContextPackageModel`, `CandidateWorkflowSetModel`, `SelectedWorkflowDecisionModel`, method evidence refs, parameter evidence refs, and explicit parameter source overrides for blocker tests
+- validation_level: `integration`
+- provides: `chem_compute_campaign.scientific_decision.v1`; explicit and freshly revalidated method, modeling, and parameter decision admission for a selected workflow; versioned selected/rejected method profiles; system-model details and unresolved-choice blockers; per-domain parameter values/sources/confidence/preflight/approval/auto-upgrade boundaries; and ML proposal-only downstream validation boundaries
+- requires: `capability.research.workflow_score_matrix` and `capability.research.input_provenance_chain` at local candidate use only
+- consumes: provenance-bound `ResearchContextPackageModel`, `CandidateWorkflowSetModel`, `SelectedWorkflowDecisionModel`, and caller-supplied `MethodDecisionModel`, `ModelingDecisionModel`, and `ParameterDecisionSetModel`
 - downstream_consumers: `capability.research.decision_package_to_taskgraph`
 - contracts: `MethodDecisionModel`, `ModelingDecisionModel`, `ParameterDecisionSetModel`, `MethodModelingParameterDecisionModel`, `select_method_and_parameters`
-- fixtures: adsorption method/modeling/parameter decisions with source-bound parameter records; missing parameter provenance blocker; ML screening route that proposes VASP/Gaussian/MD validation instead of replacing it
-- evidence_refs: task row `TASK-C2-005`
+- fixtures: explicit versioned adsorption method/modeling/parameter decisions; missing parameter provenance blocker; versioned adsorption/diffusion/scoring candidate fixtures; ML screening route that proposes VASP/Gaussian/MD validation instead of replacing it
+- evidence_refs: task rows `TASK-C2-005`, `PROM-T0014`; `TEST-0702`; contract `chem_compute_campaign.scientific_decision.v1`; `INIT-0301`
 - mock_dependencies:
   - none
 - dry_run_dependencies:
-  - local fixture candidate routes, fixture parameter value map, and context evidence refs only
+  - caller-authored local fixture decisions and context evidence refs only
 - real_dependencies:
-  - ResearchDecisionPackage compilation, policy-backed method profiles, live source extraction, source registry persistence, resource envelopes, compute authorization, final input rendering, and authorized validation remain missing
+  - durable/live source and policy authority, approved method profiles, source registry persistence, resource envelopes, ResearchDecisionPackage-to-executable-TaskGraph compilation, compute authorization, final input rendering, and authorized validation remain missing
 - known_limitations:
-  - decisions are fixture-level records only and cannot compile TaskGraph nodes, render final VASP/Gaussian/MD/ML inputs, approve execution, promote capabilities, or support accepted claims
+  - decisions are local integration records only and cannot establish live source authority, compile a durable executable TaskGraph mainline, render final VASP/Gaussian/MD/ML inputs, approve execution, promote capabilities, or support accepted claims
+  - no automatic scientific decision provider exists; callers must supply the three explicit decision objects, and missing/ambiguous decisions block rather than fall back to templates
   - ML screening records can only propose downstream validation candidates and cannot replace VASP/Gaussian/MD validation
 - promotion_policy:
-  - usable as a fixture-level upstream for `capability.research.decision_package_to_taskgraph`
-  - blocked from internal or production promotion until ResearchDecisionPackage compilation, method-profile policy, source extraction, authorization gates, and stronger integration validation exist
+  - usable as a local candidate upstream for `PROM-T0015` and `capability.research.decision_package_to_taskgraph` only
+  - blocked from dependable-upstream or production promotion until durable evidence-bound TaskGraph compilation, approved method-profile policy, live source extraction, authorization/final-input gates, and explicit `PROM-T0016` review exist
 - rollback_policy:
-  - remove method/modeling/parameter decision models, selector, exports, tests, and registry rows
-- last_verified: `2026-06-24`
+  - revert `chem_compute_campaign.scientific_decision.v1`, restore the prior fixture contracts only for audit recovery, and return `PROM-T0014` plus `GAP-005` to the fixed-template-blocked state; never restore automatic parameter/default synthesis as accepted production behavior
+- last_verified: `2026-07-17`
 
 ### capability.research.decision_package_to_taskgraph
 
@@ -2337,3 +2338,17 @@ Promotion is stricter than task completion.
 - mock_debt_remaining: mission service integration, live provider/source retrieval, durable source/evidence lookup, source/operator/method/evidence ref resolvers, policy-backed scoring, explicit scientific decisions, executable TaskGraph compilation, approval/authorization integration, and formal promotion review remain open.
 - rollback_plan: revert the v1 fields/version export/scoring admission, restore prior test callers and registry records, and return `PROM-T0013` plus `GAP-005` to unbound local decision fixtures; do not alter completed `PROM-P002` or `PROM-P003` evidence.
 - process_delta: slow point: copied Pydantic models can bypass validators at trust boundaries; repeated work: equivalent copied-model risks were already fixed in persistence and durable recovery; reusable automation: the existing module now owns question/context/candidate reconstruction and equality checks with negative copy tests; proposed rule/script change: no new framework, retain these validators as the reusable boundary; apply now: yes.
+
+### PROM-T0014 explicit scientific-decision snapshot
+
+- completed_at: `2026-07-17`
+- capability_id: `capability.research.method_modeling_parameter_decisions`
+- maturity: `L4 integration_validated` / `candidate`; no dependable-upstream or production capability promotion was requested or granted.
+- evidence_base: `chem_compute_campaign.scientific_decision.v1`, explicit method/modeling/parameter models, versioned candidate route fixtures, copied-model reconstruction at selection/package boundaries, existing TaskGraph decision-ref admission, `TEST-0702`, and `INIT-0301`.
+- dependency_gate_result: pass for local candidate use of the `PROM-T0013` provenance-bound question/context/candidate/scoring chain and installed Pydantic validation; fail for live/durable source authority, policy-approved method profiles, approval service, executable durable TaskGraph mainline, final inputs, authorization, real compute, claim release, dependable-upstream status, or production promotion.
+- closure_gate_result: production selection no longer takes the first method candidate, hard-codes parameter values, fabricates method evidence, or generates rule/default parameter sources. All three decision objects are mandatory, selected/rejected method profiles are versioned, model and parameter fields match design, route/profile/domain/assumption/value/source boundaries are checked, and missing authority/unresolved choices/explicit approvals propagate blockers.
+- validation_evidence: initial focused RED produced `10 failed, 38 deselected`; copied-decision package admission separately produced `1 failed`. Final decision tests passed `49`, explicit fixture validation passed `2`, required campaign tests passed `111`, and adjacent TaskCenter tests passed `8`. Touched Ruff and targeted production-source mypy passed. The broader test-inclusive mypy probe retained 53 existing unrelated findings rather than expanding scope.
+- downstream_usability: `PROM-T0015` may consume these local explicit decisions and existing engine-node ref gates while implementing its separately versioned evidence/recovery-bound TaskGraph contract. Downstream code may not infer durable source authority, final-input readiness, execution approval, real compute success, claim release, or promotion.
+- mock_debt_remaining: no autonomous scientific decision provider, live source/policy resolver, approval authority, durable decision persistence, evidence/recovery-complete executable TaskGraph, TaskCenter authority, final-input compiler, real validation, or formal promotion review exists.
+- rollback_plan: revert the v1 version export/model fields/explicit selector and fixtures, and return `PROM-T0014` plus `GAP-005` to a blocked state. Do not restore automatic method/parameter/default synthesis as an accepted production path.
+- process_delta: slow point: downstream fixtures encoded implicit selector output; repeated work: copied-model trust-boundary bypass recurred from prior provenance/recovery work; reusable automation: explicit versioned fixtures and model reconstruction assertions now cover both selection and package compilation; proposed rule/script change: retain this local pattern without adding a new framework; apply now: yes.

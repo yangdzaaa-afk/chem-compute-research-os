@@ -1,5 +1,6 @@
 {
   "schema_version": "chem_compute.fixture_payload.v1",
+  "contract_version": "chem_compute_campaign.scientific_decision.v1",
   "payload_kind": "method_modeling_parameter_decision",
   "expected_behavior": "Blocks real execution and final input compilation when parameter source parameter-decisions.candidate.rq.mission.adsorption.co2.ni111.01.structure_preview_only is absent.",
   "evidence_level": "engineering_validation_only",
@@ -13,7 +14,7 @@
       "method_decision_id": "method-decision.candidate.rq.mission.adsorption.co2.ni111.01.structure_preview_only",
       "selected_workflow_ref": "candidate.rq.mission.adsorption.co2.ni111.01.structure_preview_only",
       "selected_workflow_type": "structure_preview_only",
-      "method_profile_ref": "method.structure_preview.surface_adsorbate",
+      "method_profile_ref": "method.structure_preview.surface_adsorbate.v1",
       "method_family": "structure_preview",
       "method_source_refs": [
         "doi:10.1038/s41929-023-01008-0"
@@ -21,8 +22,10 @@
       "decision_basis": [
         "selected_workflow_decision",
         "method_evidence",
-        "fixture_method_profile"
+        "explicit_method_decision"
       ],
+      "rejected_method_profiles": [],
+      "approval_required": false,
       "execution_approved": false,
       "no_claim_boundary": true,
       "forbidden_outputs": [
@@ -39,14 +42,28 @@
       "modeling_decision_id": "modeling-decision.candidate.rq.mission.adsorption.co2.ni111.01.structure_preview_only",
       "selected_workflow_ref": "candidate.rq.mission.adsorption.co2.ni111.01.structure_preview_only",
       "selected_workflow_type": "structure_preview_only",
+      "system_model_type": "slab",
+      "structure_refs": [
+        "structure:fixture.explicit-system.v1"
+      ],
+      "charge_spin": {},
+      "surface_model": {
+        "slab_ref": "structure:fixture.explicit-system.v1"
+      },
+      "defect_model": {},
+      "md_system_model": {},
+      "ml_data_model": {},
       "modeling_assumptions": [
         "surface slab and adsorbate geometry need inspection before DFT",
         "preview cannot establish adsorption energy"
       ],
       "modeling_basis_refs": [
         "doi:10.1038/s41929-023-01008-0",
-        "method.structure_preview.surface_adsorbate"
+        "method.structure_preview.surface_adsorbate.v1"
       ],
+      "unresolved_choices": [],
+      "blocks_real_execution": false,
+      "blocks_final_input_compilation": false,
       "downstream_validation_required": false,
       "ml_prediction_replaces_validation": false,
       "proposed_downstream_validation_nodes": [],
@@ -65,6 +82,7 @@
       "parameter_decision_set_id": "parameter-decisions.candidate.rq.mission.adsorption.co2.ni111.01.structure_preview_only",
       "selected_workflow_ref": "candidate.rq.mission.adsorption.co2.ni111.01.structure_preview_only",
       "selected_workflow_type": "structure_preview_only",
+      "domain": "structure",
       "parameter_values": {
         "parameter.preview.slab_size": "fixture_surface_cell_review",
         "parameter.preview.adsorption_site_grid": "top_bridge_hollow_candidates"
@@ -76,6 +94,14 @@
           "rule_ref": "rule:fixture-source-bound.parameter.preview.adsorption_site_grid"
         }
       },
+      "confidence": "low",
+      "requires_preflight": true,
+      "requires_approval": false,
+      "forbidden_auto_upgrade": [
+        "final_input_compilation",
+        "execution_approval",
+        "scientific_claim"
+      ],
       "missing_parameter_sources": [
         "parameter.preview.slab_size"
       ],

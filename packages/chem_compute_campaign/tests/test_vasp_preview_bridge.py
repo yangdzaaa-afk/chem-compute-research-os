@@ -1,11 +1,16 @@
 from __future__ import annotations
 
+import json
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import Any
 
 import pytest
 from chem_compute_campaign.research_decision import (
+    MethodDecisionModel,
     MethodModelingParameterDecisionModel,
+    ModelingDecisionModel,
+    ParameterDecisionSetModel,
     ResearchContextPackageModel,
     ResearchDecisionPackageModel,
     ResearchQuestionModel,
@@ -69,6 +74,27 @@ FORBIDDEN_OUTPUTS = {
     "capability_promoted",
     "final_success",
 }
+
+
+def _explicit_adsorption_scientific_decisions() -> dict[str, object]:
+    fixture_path = (
+        Path(__file__).resolve().parents[3]
+        / "fixtures"
+        / "campaign"
+        / "method_modeling_parameter_adsorption.json"
+    )
+    payload = json.loads(fixture_path.read_text(encoding="utf-8"))["payload"]
+    return {
+        "method_decision": MethodDecisionModel.model_validate(payload["method_decision"]),
+        "modeling_decision": ModelingDecisionModel.model_validate(
+            payload["modeling_decision"]
+        ),
+        "parameter_decision_set": ParameterDecisionSetModel.model_validate(
+            payload["parameter_decision_set"]
+        ),
+    }
+
+
 FORBIDDEN_SIDE_EFFECTS = {
     "network_call",
     "remote_scheduler_submit",
@@ -168,6 +194,7 @@ def _research_decision_chain_for_adsorption() -> tuple[
             "research_context_package": context,
             "candidate_workflow_set": workflow_set,
             "selected_workflow_decision": selected_workflow,
+            **_explicit_adsorption_scientific_decisions(),
         }
     )
     package = compile_research_decision_package(

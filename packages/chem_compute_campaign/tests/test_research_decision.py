@@ -1,5 +1,9 @@
 from __future__ import annotations
 
+import json
+from pathlib import Path
+
+import chem_compute_campaign.research_decision as research_decision_module
 import pytest
 from chem_compute_campaign.research_decision import (
     RESEARCH_INPUT_PROVENANCE_CONTRACT_VERSION,
@@ -133,6 +137,10 @@ def test_audit_research_decision_objects_lists_design_gaps() -> None:
     audit = audit_research_decision_contracts()
 
     assert (
+        getattr(research_decision_module, "SCIENTIFIC_DECISION_CONTRACT_VERSION", None)
+        == "chem_compute_campaign.scientific_decision.v1"
+    )
+    assert (
         RESEARCH_INPUT_PROVENANCE_CONTRACT_VERSION
         == "chem_compute_campaign.research_input_provenance.v1"
     )
@@ -149,13 +157,9 @@ def test_audit_research_decision_objects_lists_design_gaps() -> None:
     assert audit.semantic_field_bridges[
         "MethodDecision.selected_method_profile"
     ] == "MethodDecision.method_profile_ref"
-    assert audit.missing_decision_fields_by_object["ParameterDecisionSet"] == [
-        "domain",
-        "confidence",
-        "requires_preflight",
-        "requires_approval",
-        "forbidden_auto_upgrade",
-    ]
+    assert audit.missing_decision_fields_by_object["MethodDecision"] == []
+    assert audit.missing_decision_fields_by_object["ModelingDecision"] == []
+    assert audit.missing_decision_fields_by_object["ParameterDecisionSet"] == []
     assert "SelectedWorkflowDecision.rationale_refs" in audit.provenance_link_gaps
     assert "CandidateWorkflow.source_route_refs" not in audit.provenance_link_gaps
     assert "WorkflowScoreMatrix.score_records_to_source_records" not in audit.provenance_link_gaps
@@ -857,9 +861,327 @@ def _selected_adsorption_decision_inputs() -> tuple[
     return context, workflow_set, selected_candidate, selected_workflow
 
 
-def test_select_method_and_parameters_returns_provenance_bound_decisions() -> None:
+def _versioned_method_profile_ref(profile_ref: str) -> str:
+    version = profile_ref.rsplit(".v", maxsplit=1)
+    return profile_ref if len(version) == 2 and version[1].isdigit() else f"{profile_ref}.v1"
+
+
+def _explicit_scientific_decisions(
+    *,
+    context: ResearchContextPackageModel,
+    selected_candidate: CandidateWorkflowModel,
+    parameter_source_overrides: dict[str, dict[str, object]] | None = None,
+    unresolved_choices: list[str] | None = None,
+) -> dict[str, object]:
+    method_profile_ref = _versioned_method_profile_ref(
+        selected_candidate.method_profile_candidates[0]
+    )
+    rejected_method_profiles = [
+        _versioned_method_profile_ref(profile_ref)
+        for profile_ref in selected_candidate.method_profile_candidates[1:]
+    ]
+    method_source_refs = [
+        str(record["source_ref"])
+        for record in context.method_evidence
+        if record.get("source_ref")
+    ]
+    parameter_source_ref = str(context.parameter_evidence[0]["source_ref"])
+    parameter_sources: dict[str, dict[str, object]] = {
+        parameter_ref: {
+            "source_ref": parameter_source_ref,
+            "decision_ref": f"decision:test-suite.{parameter_ref}.v1",
+        }
+        for parameter_ref in selected_candidate.parameter_decision_candidates
+    }
+    parameter_sources.update(parameter_source_overrides or {})
+    parameter_values: dict[str, object] = {
+        parameter_ref: f"explicit-value:{parameter_ref}"
+        for parameter_ref in selected_candidate.parameter_decision_candidates
+    }
+    missing_parameter_sources = [
+        parameter_ref
+        for parameter_ref, source_record in parameter_sources.items()
+        if not any(
+            source_record.get(key)
+            for key in (
+                "source_ref",
+                "rule_ref",
+                "default_profile_ref",
+                "human_decision_ref",
+            )
+        )
+    ]
+    unresolved = list(unresolved_choices or [])
+    is_ml = selected_candidate.workflow_type == "ml_screening"
+    is_md = selected_candidate.workflow_type.startswith("md_")
+    is_gaussian = selected_candidate.workflow_type.startswith("gaussian_")
+    if is_ml:
+        system_model_type = "dataset"
+        domain = "ml"
+        method_family = "ml"
+    elif is_md:
+        system_model_type = "trajectory"
+        domain = "md"
+        method_family = "md"
+    elif is_gaussian:
+        system_model_type = "molecular"
+        domain = "gaussian"
+        method_family = "gaussian"
+    elif method_profile_ref.startswith("method.vasp."):
+        system_model_type = "slab"
+        domain = "vasp"
+        method_family = "vasp"
+    elif method_profile_ref.startswith("method.literature."):
+        system_model_type = "molecular"
+        domain = "lit"
+        method_family = "literature"
+    else:
+        system_model_type = "slab"
+        domain = "structure"
+        method_family = "structure_preview"
+
+    method_decision = MethodDecisionModel(
+        method_decision_id=f"method-decision.{selected_candidate.workflow_id}",
+        selected_workflow_ref=selected_candidate.workflow_id,
+        selected_workflow_type=selected_candidate.workflow_type,
+        method_profile_ref=method_profile_ref,
+        method_family=method_family,
+        method_source_refs=method_source_refs,
+        decision_basis=["selected_workflow_decision", "explicit_method_decision"],
+        rejected_method_profiles=rejected_method_profiles,
+        approval_required=False,
+        forbidden_outputs=selected_candidate.forbidden_outputs,
+    )
+    modeling_decision = ModelingDecisionModel(
+        modeling_decision_id=f"modeling-decision.{selected_candidate.workflow_id}",
+        selected_workflow_ref=selected_candidate.workflow_id,
+        selected_workflow_type=selected_candidate.workflow_type,
+        system_model_type=system_model_type,
+        structure_refs=([] if is_ml else ["structure:fixture.explicit-system.v1"]),
+        charge_spin=(
+            {"charge": 0, "multiplicity": 1} if system_model_type == "molecular" else {}
+        ),
+        surface_model=(
+            {"slab_ref": "structure:fixture.explicit-system.v1"}
+            if system_model_type == "slab"
+            else {}
+        ),
+        defect_model={},
+        md_system_model=(
+            {
+                "topology_ref": "topology:fixture.explicit-system.v1",
+                "force_field_ref": "force-field:fixture.explicit-system.v1",
+            }
+            if is_md
+            else {}
+        ),
+        ml_data_model=(
+            {
+                "dataset_ref": "dataset:fixture.explicit-candidates.v1",
+                "split_ref": "split:fixture.explicit-candidates.v1",
+            }
+            if is_ml
+            else {}
+        ),
+        modeling_assumptions=selected_candidate.modeling_assumptions,
+        modeling_basis_refs=[*method_source_refs, method_profile_ref],
+        unresolved_choices=unresolved,
+        blocks_real_execution=bool(unresolved),
+        blocks_final_input_compilation=bool(unresolved),
+        downstream_validation_required=is_ml,
+        ml_prediction_replaces_validation=False,
+        proposed_downstream_validation_nodes=(
+            [
+                "vasp_validation_candidate",
+                "gaussian_validation_candidate",
+                "md_validation_candidate",
+            ]
+            if is_ml
+            else []
+        ),
+        forbidden_outputs=selected_candidate.forbidden_outputs,
+    )
+    parameter_decision_set = ParameterDecisionSetModel(
+        parameter_decision_set_id=f"parameter-decisions.{selected_candidate.workflow_id}",
+        selected_workflow_ref=selected_candidate.workflow_id,
+        selected_workflow_type=selected_candidate.workflow_type,
+        domain=domain,
+        parameter_values=parameter_values,
+        parameter_sources=parameter_sources,
+        confidence="medium",
+        requires_preflight=True,
+        requires_approval=False,
+        forbidden_auto_upgrade=[
+            "final_input_compilation",
+            "execution_approval",
+            "scientific_claim",
+        ],
+        missing_parameter_sources=missing_parameter_sources,
+        block_reasons=(
+            ["missing_parameter_source"] if missing_parameter_sources else []
+        ),
+        blocks_real_execution=bool(missing_parameter_sources),
+        blocks_final_input_compilation=bool(missing_parameter_sources),
+        forbidden_outputs=selected_candidate.forbidden_outputs,
+    )
+    return {
+        "method_decision": method_decision,
+        "modeling_decision": modeling_decision,
+        "parameter_decision_set": parameter_decision_set,
+    }
+
+
+@pytest.mark.parametrize(
+    ("fixture_name", "expected_blocks"),
+    [
+        ("method_modeling_parameter_adsorption.json", False),
+        ("parameter_missing_source_blocked.json", True),
+    ],
+)
+def test_scientific_decision_fixtures_validate_explicit_contract(
+    fixture_name: str,
+    expected_blocks: bool,
+) -> None:
+    fixture_path = (
+        Path(__file__).resolve().parents[3] / "fixtures" / "campaign" / fixture_name
+    )
+    payload = json.loads(fixture_path.read_text(encoding="utf-8"))["payload"]
+
+    decision = MethodModelingParameterDecisionModel.model_validate(payload)
+
+    assert decision.blocks_real_execution is expected_blocks
+    assert decision.blocks_final_input_compilation is expected_blocks
+    assert decision.method_decision.method_profile_ref.endswith(".v1")
+    assert decision.parameter_decision_set.forbidden_auto_upgrade
+
+
+def test_candidate_method_profile_refs_are_versioned() -> None:
+    _context, workflow_set, _selected_candidate, _selected_workflow = (
+        _selected_adsorption_decision_inputs()
+    )
+
+    for candidate in workflow_set.candidates:
+        assert candidate.method_profile_candidates
+        assert all(
+            profile_ref.rsplit(".v", maxsplit=1)[-1].isdigit()
+            for profile_ref in candidate.method_profile_candidates
+        )
+
+
+@pytest.mark.parametrize(
+    "missing_decision_key",
+    ["method_decision", "modeling_decision", "parameter_decision_set"],
+)
+def test_select_method_and_parameters_requires_explicit_decisions(
+    missing_decision_key: str,
+) -> None:
     context, workflow_set, selected_candidate, selected_workflow = (
         _selected_adsorption_decision_inputs()
+    )
+    explicit_decisions = _explicit_scientific_decisions(
+        context=context,
+        selected_candidate=selected_candidate,
+    )
+    explicit_decisions.pop(missing_decision_key)
+
+    with pytest.raises(ValueError, match=missing_decision_key):
+        select_method_and_parameters(
+            {
+                "research_context_package": context,
+                "candidate_workflow_set": workflow_set,
+                "selected_workflow_decision": selected_workflow,
+                **explicit_decisions,
+            }
+        )
+
+
+def test_select_method_and_parameters_rejects_unversioned_method_profile_copy() -> None:
+    context, workflow_set, selected_candidate, selected_workflow = (
+        _selected_adsorption_decision_inputs()
+    )
+    explicit_decisions = _explicit_scientific_decisions(
+        context=context,
+        selected_candidate=selected_candidate,
+    )
+    method_decision = explicit_decisions["method_decision"]
+    assert isinstance(method_decision, MethodDecisionModel)
+    explicit_decisions["method_decision"] = method_decision.model_copy(
+        update={"method_profile_ref": "method.structure_preview.unversioned"}
+    )
+
+    with pytest.raises(ValueError, match="versioned method profile"):
+        select_method_and_parameters(
+            {
+                "research_context_package": context,
+                "candidate_workflow_set": workflow_set,
+                "selected_workflow_decision": selected_workflow,
+                **explicit_decisions,
+            }
+        )
+
+
+def test_select_method_and_parameters_revalidates_copied_modeling_decision() -> None:
+    context, workflow_set, selected_candidate, selected_workflow = (
+        _selected_adsorption_decision_inputs()
+    )
+    explicit_decisions = _explicit_scientific_decisions(
+        context=context,
+        selected_candidate=selected_candidate,
+    )
+    modeling_decision = explicit_decisions["modeling_decision"]
+    assert isinstance(modeling_decision, ModelingDecisionModel)
+    explicit_decisions["modeling_decision"] = modeling_decision.model_copy(
+        update={"modeling_assumptions": []}
+    )
+
+    with pytest.raises(ValueError, match="modeling_assumptions"):
+        select_method_and_parameters(
+            {
+                "research_context_package": context,
+                "candidate_workflow_set": workflow_set,
+                "selected_workflow_decision": selected_workflow,
+                **explicit_decisions,
+            }
+        )
+
+
+def test_select_method_and_parameters_rejects_unrecorded_parameter_source_gap() -> None:
+    context, workflow_set, selected_candidate, selected_workflow = (
+        _selected_adsorption_decision_inputs()
+    )
+    explicit_decisions = _explicit_scientific_decisions(
+        context=context,
+        selected_candidate=selected_candidate,
+    )
+    parameter_decision_set = explicit_decisions["parameter_decision_set"]
+    assert isinstance(parameter_decision_set, ParameterDecisionSetModel)
+    parameter_sources = {
+        key: dict(value) for key, value in parameter_decision_set.parameter_sources.items()
+    }
+    parameter_sources[selected_candidate.parameter_decision_candidates[0]] = {}
+    explicit_decisions["parameter_decision_set"] = parameter_decision_set.model_copy(
+        update={"parameter_sources": parameter_sources}
+    )
+
+    with pytest.raises(ValueError, match="missing_parameter_sources"):
+        select_method_and_parameters(
+            {
+                "research_context_package": context,
+                "candidate_workflow_set": workflow_set,
+                "selected_workflow_decision": selected_workflow,
+                **explicit_decisions,
+            }
+        )
+
+
+def test_unresolved_modeling_choices_block_execution_and_final_inputs() -> None:
+    context, workflow_set, selected_candidate, selected_workflow = (
+        _selected_adsorption_decision_inputs()
+    )
+    explicit_decisions = _explicit_scientific_decisions(
+        context=context,
+        selected_candidate=selected_candidate,
+        unresolved_choices=["surface_coverage_requires_operator_decision"],
     )
 
     decision = select_method_and_parameters(
@@ -867,6 +1189,33 @@ def test_select_method_and_parameters_returns_provenance_bound_decisions() -> No
             "research_context_package": context,
             "candidate_workflow_set": workflow_set,
             "selected_workflow_decision": selected_workflow,
+            **explicit_decisions,
+        }
+    )
+
+    assert decision.modeling_decision.unresolved_choices == [
+        "surface_coverage_requires_operator_decision"
+    ]
+    assert decision.blocks_real_execution is True
+    assert decision.blocks_final_input_compilation is True
+    assert "unresolved_modeling_choice" in decision.block_reasons
+
+
+def test_select_method_and_parameters_returns_provenance_bound_decisions() -> None:
+    context, workflow_set, selected_candidate, selected_workflow = (
+        _selected_adsorption_decision_inputs()
+    )
+
+    explicit_decisions = _explicit_scientific_decisions(
+        context=context,
+        selected_candidate=selected_candidate,
+    )
+    decision = select_method_and_parameters(
+        {
+            "research_context_package": context,
+            "candidate_workflow_set": workflow_set,
+            "selected_workflow_decision": selected_workflow,
+            **explicit_decisions,
         }
     )
 
@@ -875,23 +1224,30 @@ def test_select_method_and_parameters_returns_provenance_bound_decisions() -> No
     assert isinstance(decision.modeling_decision, ModelingDecisionModel)
     assert isinstance(decision.parameter_decision_set, ParameterDecisionSetModel)
     assert decision.selected_workflow_ref == selected_workflow.selected_workflow_ref
+    assert decision.method_decision == explicit_decisions["method_decision"]
+    assert decision.modeling_decision == explicit_decisions["modeling_decision"]
+    assert decision.parameter_decision_set == explicit_decisions["parameter_decision_set"]
     assert decision.method_decision.selected_workflow_ref == selected_candidate.workflow_id
-    assert (
-        decision.method_decision.method_profile_ref in selected_candidate.method_profile_candidates
-    )
+    assert decision.method_decision.method_profile_ref.endswith(".v1")
+    assert decision.method_decision.rejected_method_profiles == []
+    assert decision.method_decision.approval_required is False
     assert (
         decision.modeling_decision.modeling_assumptions == selected_candidate.modeling_assumptions
     )
+    assert decision.modeling_decision.system_model_type == "slab"
+    assert decision.modeling_decision.surface_model
+    assert decision.modeling_decision.unresolved_choices == []
     assert set(decision.parameter_decision_set.parameter_values) == set(
         selected_candidate.parameter_decision_candidates
     )
     for parameter_ref, source_record in decision.parameter_decision_set.parameter_sources.items():
         assert parameter_ref in decision.parameter_decision_set.parameter_values
-        assert (
-            source_record.get("source_ref")
-            or source_record.get("rule_ref")
-            or (source_record.get("default_profile_ref") or source_record.get("human_decision_ref"))
-        )
+        assert source_record.get("source_ref")
+    assert decision.parameter_decision_set.domain == "structure"
+    assert decision.parameter_decision_set.confidence == "medium"
+    assert decision.parameter_decision_set.requires_preflight is True
+    assert decision.parameter_decision_set.requires_approval is False
+    assert decision.parameter_decision_set.forbidden_auto_upgrade
     assert decision.blocks_real_execution is False
     assert decision.blocks_final_input_compilation is False
     assert decision.execution_approved is False
@@ -906,12 +1262,17 @@ def test_missing_parameter_source_blocks_execution_and_final_input_compilation()
     )
     missing_parameter_ref = selected_candidate.parameter_decision_candidates[0]
 
+    explicit_decisions = _explicit_scientific_decisions(
+        context=context,
+        selected_candidate=selected_candidate,
+        parameter_source_overrides={missing_parameter_ref: {}},
+    )
     decision = select_method_and_parameters(
         {
             "research_context_package": context,
             "candidate_workflow_set": workflow_set,
             "selected_workflow_decision": selected_workflow,
-            "parameter_source_overrides": {missing_parameter_ref: {}},
+            **explicit_decisions,
         }
     )
 
@@ -946,12 +1307,17 @@ def test_ml_method_decision_only_proposes_downstream_validation() -> None:
         }
     )
     selected_workflow = select_candidate_workflow({"workflow_score_matrix": score_matrix})
+    selected_candidate = workflow_set.candidates[0]
 
     decision = select_method_and_parameters(
         {
             "research_context_package": context,
             "candidate_workflow_set": workflow_set,
             "selected_workflow_decision": selected_workflow,
+            **_explicit_scientific_decisions(
+                context=context,
+                selected_candidate=selected_candidate,
+            ),
         }
     )
 
@@ -991,11 +1357,20 @@ def _research_decision_chain_for_adsorption() -> tuple[
         }
     )
     selected_workflow = select_candidate_workflow({"workflow_score_matrix": score_matrix})
+    selected_candidate = next(
+        candidate
+        for candidate in workflow_set.candidates
+        if candidate.workflow_id == selected_workflow.selected_workflow_ref
+    )
     method_parameter_decision = select_method_and_parameters(
         {
             "research_context_package": context,
             "candidate_workflow_set": workflow_set,
             "selected_workflow_decision": selected_workflow,
+            **_explicit_scientific_decisions(
+                context=context,
+                selected_candidate=selected_candidate,
+            ),
         }
     )
     return (
@@ -1006,6 +1381,35 @@ def _research_decision_chain_for_adsorption() -> tuple[
         selected_workflow,
         method_parameter_decision,
     )
+
+
+def test_compile_research_decision_package_revalidates_copied_decisions() -> None:
+    (
+        question,
+        context,
+        workflow_set,
+        score_matrix,
+        selected_workflow,
+        method_parameter_decision,
+    ) = _research_decision_chain_for_adsorption()
+    tampered_modeling_decision = method_parameter_decision.modeling_decision.model_copy(
+        update={"modeling_assumptions": []}
+    )
+    tampered_decision = method_parameter_decision.model_copy(
+        update={"modeling_decision": tampered_modeling_decision}
+    )
+
+    with pytest.raises(ValueError, match="modeling_assumptions"):
+        compile_research_decision_package(
+            {
+                "research_question": question,
+                "research_context_package": context,
+                "candidate_workflow_set": workflow_set,
+                "workflow_score_matrix": score_matrix,
+                "selected_workflow_decision": selected_workflow,
+                "method_modeling_parameter_decision": tampered_decision,
+            }
+        )
 
 
 def test_compile_research_decision_package_binds_full_c2_chain() -> None:
