@@ -69,3 +69,21 @@ They may validate infrastructure, parsers, connectors, or internal hypotheses, b
 ## Validator registry
 
 Validators are registered by ID. Do not create one-off validation scripts. CLI validation must route through `chem-compute validate`.
+
+## Structure scientific validation v1
+
+`chem_compute_core.structure_scientific_validation.v1` defines four fail-closed,
+no-side-effect gates over caller-supplied shared contracts:
+
+| Gate ID | Required behavior |
+|---|---|
+| `core.structure.topology.v1` | Revalidate canonical structure, coordinates, topology descriptor, and review packet; reject ref, atom-count, bond-count, missing-topology, failed review, or human-review-required inputs. |
+| `core.structure.units.v1` | Require explicit coordinate units and, when labels differ, one source-bound length conversion whose scale and dimensionality match Pint. |
+| `core.structure.reference_state.v1` | Require a source-bound reference value, compatible unit system, explicit condition set and summary, consistency policy, and exact method-profile ref. |
+| `core.structure.method_profile.v1` | Reject missing or implicit `auto/default/unspecified` settings and reject normalized content drift under the same `(profile_id, version)` while emitting canonical SHA-256 evidence. |
+
+These gates validate existing records only. They do not infer or repair topology,
+select charge/spin/protonation/conformation, create or calibrate a reference state,
+choose a method profile, approve final domain inputs, release claims, or promote a
+capability. Calibrated examples remain owned by `PROM-T0019`; final-input admission
+remains owned by `PROM-T0020`.

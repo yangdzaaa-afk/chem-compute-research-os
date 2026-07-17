@@ -42,7 +42,7 @@ STRUCTURE_DATA_FLOW_AUDIT: tuple[StructureFlowAuditFinding, ...] = (
             "format detector",
             "source metadata normalization",
         ),
-        next_task="SYS-T0030",
+        next_task="PROM-T0020",
         source_anchors=(STRUCTURE_PREP_ANCHOR,),
         notes=(
             "Current contracts can point at source artifacts, but no shared "
@@ -79,7 +79,7 @@ STRUCTURE_DATA_FLOW_AUDIT: tuple[StructureFlowAuditFinding, ...] = (
             "source_metadata",
         ),
         missing_fields=(),
-        next_task="SYS-T0030",
+        next_task="PROM-T0020",
         source_anchors=(STRUCTURE_PREP_ANCHOR,),
     ),
     StructureFlowAuditFinding(
@@ -105,7 +105,7 @@ STRUCTURE_DATA_FLOW_AUDIT: tuple[StructureFlowAuditFinding, ...] = (
             "provenance_refs",
         ),
         missing_fields=(),
-        next_task="SYS-T0031",
+        next_task="PROM-T0020",
         source_anchors=(STRUCTURE_PREP_ANCHOR,),
     ),
     StructureFlowAuditFinding(
@@ -129,7 +129,7 @@ STRUCTURE_DATA_FLOW_AUDIT: tuple[StructureFlowAuditFinding, ...] = (
             "conformer_branch_refs",
             "auto_repair_approval_ref",
         ),
-        next_task="SYS-T0031",
+        next_task="PROM-T0020",
         source_anchors=(STRUCTURE_PREP_ANCHOR,),
     ),
     StructureFlowAuditFinding(
@@ -156,7 +156,7 @@ STRUCTURE_DATA_FLOW_AUDIT: tuple[StructureFlowAuditFinding, ...] = (
             "solvent_model",
             "electrochemical_context",
         ),
-        next_task="SYS-T0032",
+        next_task="PROM-T0019",
         source_anchors=(REFERENCE_STATE_ANCHOR, REFERENCE_STATE_FIELDS_ANCHOR),
     ),
     StructureFlowAuditFinding(
@@ -178,8 +178,36 @@ STRUCTURE_DATA_FLOW_AUDIT: tuple[StructureFlowAuditFinding, ...] = (
             "warnings",
         ),
         missing_fields=(),
-        next_task="SYS-T0032",
+        next_task="PROM-T0019",
         source_anchors=(REFERENCE_STATE_ANCHOR, REFERENCE_STATE_FIELDS_ANCHOR),
+    ),
+    StructureFlowAuditFinding(
+        capability_id="structure_scientific_validation_gates",
+        owner_package="chem_compute_core",
+        status=StructureFlowAuditStatus.IMPLEMENTED,
+        current_models=(
+            "structure_validation.validate_topology_consistency",
+            "structure_validation.validate_coordinate_unit_consistency",
+            "structure_validation.validate_reference_state_completeness",
+            "structure_validation.validate_method_profile_integrity",
+        ),
+        implemented_fields=(
+            "topology/coordinate/ref consistency",
+            "missing topology and review blockers",
+            "Pint-validated coordinate unit conversions",
+            "reference value/unit/condition/source/policy bindings",
+            "method profile explicit-default refusal",
+            "same-version content-drift refusal",
+            "canonical method-profile SHA-256 evidence",
+        ),
+        missing_fields=(),
+        next_task="PROM-T0019",
+        source_anchors=(STRUCTURE_PREP_ANCHOR, REFERENCE_STATE_FIELDS_ANCHOR),
+        notes=(
+            "The gates validate caller-supplied records only; they do not create or "
+            "calibrate a reference state, repair topology, approve final inputs, or "
+            "promote scientific readiness.",
+        ),
     ),
     StructureFlowAuditFinding(
         capability_id="vasp_structure_preview",
@@ -205,7 +233,7 @@ STRUCTURE_DATA_FLOW_AUDIT: tuple[StructureFlowAuditFinding, ...] = (
             "reference state ref",
             "final structure approval gate",
         ),
-        next_task="SYS-T0030",
+        next_task="PROM-T0020",
         source_anchors=(STRUCTURE_PREP_ANCHOR, REFERENCE_STATE_ANCHOR),
         notes=(
             "VASP owns engine-specific preview readiness only; shared structure "

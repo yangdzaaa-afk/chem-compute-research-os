@@ -373,6 +373,38 @@ Promotion is stricter than task completion.
   - revert to prior fixture-backed provider metadata path
 - last_verified: `2026-06-20`
 
+### capability.structure.scientific_validation_gates
+
+- title: Versioned topology, units, reference-state, and method-profile validation gates
+- owner_package: `chem_compute_core`
+- capability_type: structure_scientific_validation
+- status: `fixture_validated`
+- promotion_level: `candidate`
+- validation_level: `integration`
+- closure_level: `L2 contract_validated`
+- provides: stable `GateResult` IDs for topology/ref/count/review consistency, explicit coordinate units and Pint-verified conversion factors, source/value/unit/condition/policy/method-bound reference-state completeness, implicit-default refusal, same-version method-profile drift refusal, copied-model revalidation, and canonical method-profile SHA-256 evidence
+- requires: caller-supplied `CanonicalStructure` or `CanonicalMolecule`, `CoordinateSet`, `TopologyDescriptor`, `TopologyReviewPacket`, `StructureUnitConversion`, `ReferenceState`, `StructureConditionSet`, and `MethodProfile`; lazy Pint from the PROM-T0017 `structure` extra
+- consumes: `capability.common.source_knowledge_structure_contracts`; PROM-T0017 dependency path; caller-owned explicit scientific decisions from PROM-T0014
+- downstream_consumers: `PROM-T0019` calibrated reference-state examples and `PROM-T0020` final-input structure evidence admission at candidate scope only
+- contracts: `chem_compute_core.structure_scientific_validation.v1`; `core.structure.topology.v1`; `core.structure.units.v1`; `core.structure.reference_state.v1`; `core.structure.method_profile.v1`
+- fixtures: in-memory explicit water topology, coordinate conversion, reference-state/condition, and Gaussian method-profile records in `packages/chem_compute_core/tests/test_structure_scientific_validation.py`
+- evidence_refs: `PROM-T0018`; `TEST-0706`; interface `IF-0152`; component `Structure scientific validation gates v1`
+- mock_dependencies:
+  - none
+- dry_run_dependencies:
+  - local caller-supplied fixture records and optional dependency APIs only; no persisted authority or scientific calibration
+- real_dependencies:
+  - calibrated reference-state packages, authoritative source/evidence resolution, persistent validation/profile records, engine-specific final-input admission, and real scientific qualification remain missing
+- known_limitations:
+  - gate PASS proves only internal consistency of supplied records, not that topology, reference values, conditions, or method choices are scientifically correct
+  - no topology repair, charge/spin/protonation/conformer selection, reference-state creation, final-input approval, runner dispatch, claim release, or production readiness is provided
+- promotion_policy:
+  - usable as a candidate fail-closed validation dependency for PROM-T0019 and PROM-T0020 implementation/tests
+  - blocked from internal or production promotion until calibrated reference examples, cross-engine final-input admission, authoritative persistence, and real scientific qualification exist
+- rollback_policy:
+  - remove `structure_validation.py`, its core exports/tests, and IF-0152/component/document registry rows; retain the underlying shared DTOs and PROM-T0017 optional dependencies
+- last_verified: `2026-07-17`
+
 ### capability.structure.source_provider_catalog_mcp
 
 - title: Structure source provider catalog and bounded MCP handoff package

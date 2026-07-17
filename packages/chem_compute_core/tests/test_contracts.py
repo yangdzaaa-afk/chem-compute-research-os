@@ -109,6 +109,7 @@ def test_structure_data_flow_audit_maps_common_capability_owners() -> None:
         "conversion_receipt",
         "topology_review",
         "reference_state",
+        "structure_scientific_validation_gates",
         "unit_condition_consistency",
         "vasp_structure_preview",
     }
@@ -131,8 +132,16 @@ def test_structure_data_flow_audit_maps_common_capability_owners() -> None:
         audit_module.StructureFlowAuditStatus.IMPLEMENTED
     )
     assert "condition_signature" in findings["unit_condition_consistency"].implemented_fields
-    assert findings["unit_condition_consistency"].next_task == "SYS-T0032"
+    assert findings["unit_condition_consistency"].next_task == "PROM-T0019"
     assert findings["unit_condition_consistency"].missing_fields == ()
+    assert findings["structure_scientific_validation_gates"].status == (
+        audit_module.StructureFlowAuditStatus.IMPLEMENTED
+    )
+    assert (
+        "structure_validation.validate_method_profile_integrity"
+        in findings["structure_scientific_validation_gates"].current_models
+    )
+    assert findings["structure_scientific_validation_gates"].next_task == "PROM-T0019"
 
     assert findings["vasp_structure_preview"].owner_package == "chem_compute_vasp"
     assert "chem_compute_vasp.structure_ops.VaspStructurePreview" in (

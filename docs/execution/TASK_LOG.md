@@ -1,5 +1,15 @@
 # Task Log
 
+## PROM-T0018 structure scientific validation gates
+
+- Status: completed as a standalone scientific-default hard gate. `chem_compute_core.structure_scientific_validation.v1` exports stable topology, coordinate-unit, reference-state, method-profile, and aggregate validation functions over existing core contracts.
+- Behavior: copied Pydantic inputs are reconstructed before trust; topology ref/atom/bond/review mismatches fail or block; differing coordinate unit labels require one source-bound length conversion with Pint-verified dimensionality, scale, and offset; reference states require explicit source, value, compatible unit system, complete conditions, summary, consistency policy, and exact method-profile ref.
+- Method-profile boundary: exact `auto/default/implicit/infer/latest/unspecified/unversioned` markers are rejected in versioned scientific fields. Canonical JSON SHA-256 is emitted as evidence, and changed content under the same `(profile_id, version)` fails. An explicit version bump is accepted without choosing the new science.
+- Maturity: `capability.structure.scientific_validation_gates` is `fixture_validated` / `candidate` at `L2 contract_validated`. It may support `PROM-T0019` and `PROM-T0020` implementation/tests only; no dependable-upstream or production promotion occurred.
+- Evidence: `TEST-0706` records expected module-absence RED, focused `11 passed`, related `49 passed`, required core `524 passed, 1 warning`, touched Ruff, targeted Mypy, compile, structured/text/repository, and diff checks. Interface `IF-0152` and the component/validation docs record the versioned API and limits.
+- Boundary: no topology repair, charge/spin/protonation/conformer selection, reference-state creation/calibration, persistent validator or profile registry, final-input approval, provider call, store write, runner dispatch, real compute, remote mutation, claim release, scientific acceptance, or capability promotion was performed. `PROM-T0019` owns calibrated examples and `PROM-T0020` owns final-input admission.
+- Process delta: slow point: required full core validation took `924.04s`; repeated work: none beyond the already-added dependency-only fast path, because this task changed production source and legitimately required the package suite; reusable automation: focused structure gate selector now runs in under two seconds; proposed rule/script change: none; apply now: no.
+
 ## PROM-T0017 structure conversion and topology dependency path
 
 - Status: completed as a standalone dependency-adoption hard gate. The core `structure` extra now locks `pymatgen 2026.5.4`, `RDKit 2026.3.4`, `ASE 3.29.0`, and `Pint 0.25.3`; the same versions are installed in `B:\Chem_Compute\.venv-main`.

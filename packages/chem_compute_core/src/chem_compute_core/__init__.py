@@ -269,6 +269,14 @@ from chem_compute_core.state_center import (
     build_state_explanation,
     record_state_transition,
 )
+from chem_compute_core.structure_validation import (
+    STRUCTURE_SCIENTIFIC_VALIDATION_CONTRACT_VERSION,
+    validate_coordinate_unit_consistency,
+    validate_method_profile_integrity,
+    validate_reference_state_completeness,
+    validate_structure_scientific_inputs,
+    validate_topology_consistency,
+)
 from chem_compute_core.text_hygiene import (
     TextHygieneFinding,
     TextHygienePolicy,
@@ -287,6 +295,7 @@ __all__ = [
     "LIFECYCLE_EVENT_TOPIC_REGISTRY_ID",
     "PROVENANCE_STORE_CONTRACT_VERSION",
     "RECOVERY_RECONSTRUCTION_CONTRACT_VERSION",
+    "STRUCTURE_SCIENTIFIC_VALIDATION_CONTRACT_VERSION",
     "ApprovalDecisionCreate",
     "ApprovalDecisionModel",
     "ApprovalRequestCreate",
@@ -527,7 +536,12 @@ __all__ = [
     "record_approval_decision",
     "record_state_transition",
     "scan_text_inputs_in_workdir",
+    "validate_coordinate_unit_consistency",
+    "validate_method_profile_integrity",
+    "validate_reference_state_completeness",
     "validate_side_effect_level",
+    "validate_structure_scientific_inputs",
+    "validate_topology_consistency",
     "write_text_lf",
 ]
 __version__ = "0.1.0"

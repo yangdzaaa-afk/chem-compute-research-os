@@ -11,8 +11,8 @@ It is not a replacement for `AGENT_SYSTEM_COMPLETION_QUEUE.md`. The old `SYS-T##
 - Package unit: `PROM-P###`.
 - Packages: `14`.
 - Tasks: `52`.
-- First available task: `PROM-T0018`; it is released under its separate scientific-default hard gate after the scoped `INIT-0304` dependency-adoption closeout.
-- Active claim: none. `PROM-T0017` selected and locked the lazy pymatgen/RDKit/ASE/Pint path with a Chem Compute-only object boundary. That closeout does not implement topology/unit/reference-state/method-profile gates, approve final inputs, or promote structure readiness.
+- First available task: `PROM-T0019`; it is released under its separate scientific-default hard gate after the scoped `INIT-0305` validation-gate closeout.
+- Active claim: none. `PROM-T0018` added versioned fail-closed topology, unit, reference-state, and method-profile gates at `fixture_validated` / `candidate` only; it did not calibrate a scientific reference state, approve final inputs, or promote structure readiness.
 - Source ledger: `docs/execution/PRODUCTION_GAP_LEDGER.md`.
 - Previous completion queue: `docs/execution/AGENT_SYSTEM_COMPLETION_QUEUE.md`.
 
@@ -65,8 +65,8 @@ It is not a replacement for `AGENT_SYSTEM_COMPLETION_QUEUE.md`. The old `SYS-T##
 | PROM-T0015 Compile evidence-bound ResearchDecisionPackage into executable TaskGraph | completed | PROM-P004 | PROM-T0014 | public contract | The typed v1 graph is compiled only from an evidence-bound package, preserves decision/evidence/recovery/provenance refs and edge semantics, rejects handwritten/tampered bypasses, and keeps execution approval false. |
 | PROM-T0016 Promote research-decision mainline readiness | completed | PROM-P004 | PROM-T0015 | capability promotion | `PROM-T0016-001` approves only the typed compiler/admission contract for internal no-side-effect downstream implementation; data authority, science, persistence, execution, claims, and production remain blocked. |
 | PROM-T0017 Select structure conversion and topology implementation path | completed | PROM-P005 | PROM-T0013 | dependency adoption | Locked pymatgen/RDKit/ASE/Pint as lazy optional dependencies, recorded licenses/rejections, aligned B-drive versions, and fixed the Chem Compute-only adapter boundary without scientific promotion. |
-| PROM-T0018 Implement topology, units, and method-profile validation gates | available | PROM-P005 | PROM-T0017, PROM-T0014 | scientific default | Invalid topology, unit mismatch, missing reference states, and silent defaults fail. |
-| PROM-T0019 Build calibrated reference-state package examples | pending | PROM-P005 | PROM-T0018 | scientific default | Reference-state fixtures bind units, conditions, methods, and evidence ceilings. |
+| PROM-T0018 Implement topology, units, and method-profile validation gates | completed | PROM-P005 | PROM-T0017, PROM-T0014 | scientific default | Versioned gates reject inconsistent topology, missing or wrong units/conversions, incomplete reference states/conditions, implicit defaults, copied-model tampering, and same-version method-profile drift without approving science or final inputs. |
+| PROM-T0019 Build calibrated reference-state package examples | available | PROM-P005 | PROM-T0018 | scientific default | Reference-state fixtures bind units, conditions, methods, and evidence ceilings. |
 | PROM-T0020 Gate final domain input approval on structure evidence | pending | PROM-P005 | PROM-T0019, PROM-T0016 | public contract | Engines cannot approve final inputs without shared structure evidence gates. |
 | PROM-T0021 Bind SshSlurmRunner transport to authorized profile | pending | PROM-P006 | PROM-T0012, PROM-T0008 | authorization/security | Runner lifecycle uses the shared port and refuses direct engine bypass. |
 | PROM-T0022 Add runner transport integration tests | pending | PROM-P006 | PROM-T0021 | none | Submit, status, logs, collect, cancel, timeout, and failure classes normalize. |
@@ -108,4 +108,4 @@ It is not a replacement for `AGENT_SYSTEM_COMPLETION_QUEUE.md`. The old `SYS-T##
 | Every open production gap has a next promotion package. | `AGENT_PRODUCTION_PROMOTION_QUEUE.json` lists `GAP-002`, `GAP-003`, `GAP-004`, `GAP-007`, `GAP-008`, `GAP-009`, `GAP-010`, `GAP-011`, `GAP-012`, `GAP-013`, `GAP-014`, `GAP-015`, and `GAP-016`; `GAP-005` closed in `INIT-0303`. | accepted |
 | The old system-completion queue remains closed. | This queue uses `PROM-T####` and points back to `AGENT_SYSTEM_COMPLETION_QUEUE` as previous completion evidence. | accepted |
 | Hard gates are preserved. | Each task records a hard gate; real compute, remote mutation, shared writes, scientific defaults, dependency adoption, model training, claim release, and promotion are split. | accepted |
-| The next actionable task is explicit. | `INIT-0304` completes only the structure dependency-adoption gate. `GAP-007` and `PROM-P005` remain open, and `available_task_ids` contains only scientific-default-gated `PROM-T0018`; structure science, final-input approval, and production readiness remain blocked. | accepted |
+| The next actionable task is explicit. | `INIT-0305` completes only the local structure scientific-validation gates. `GAP-007` and `PROM-P005` remain open, and `available_task_ids` contains only scientific-default-gated `PROM-T0019`; calibrated reference evidence, final-input approval, and production readiness remain blocked. | accepted |

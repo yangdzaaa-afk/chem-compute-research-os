@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-07-17T12:18:49+08:00",
+  "generated_at": "2026-07-17T13:07:32+08:00",
   "queue_kind": "open_gap_production_promotion_queue",
   "status": "available",
   "source_gap_ledger": "docs/execution/PRODUCTION_GAP_LEDGER.md",
@@ -24,7 +24,7 @@
     "GAP-016"
   ],
   "available_task_ids": [
-    "PROM-T0018"
+    "PROM-T0019"
   ],
   "blocked_task_ids": [],
   "packages": [
@@ -1111,7 +1111,7 @@
       "package_id": "PROM-P005",
       "package_title": "Structure conversion, topology, reference states, and units qualification",
       "sequence_in_package": 2,
-      "status": "available",
+      "status": "completed",
       "depends_on_tasks": [
         "PROM-T0017",
         "PROM-T0014"
@@ -1141,10 +1141,10 @@
       ],
       "hard_gate": "scientific_default_or_method_profile",
       "claim": {
-        "claimed_by": "",
-        "claimed_at": "",
-        "completed_at": "",
-        "commit": ""
+        "claimed_by": "codex:019f49e7-0352-7f01-9e70-0ac39a1069fd",
+        "claimed_at": "2026-07-17T12:27:07+08:00",
+        "completed_at": "2026-07-17T13:07:32+08:00",
+        "commit": "INIT-0305"
       }
     },
     {
@@ -1152,7 +1152,7 @@
       "package_id": "PROM-P005",
       "package_title": "Structure conversion, topology, reference states, and units qualification",
       "sequence_in_package": 3,
-      "status": "pending",
+      "status": "available",
       "depends_on_tasks": [
         "PROM-T0018"
       ],
