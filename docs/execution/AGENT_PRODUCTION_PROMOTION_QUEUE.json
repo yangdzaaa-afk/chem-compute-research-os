@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-07-17T20:34:28+08:00",
+  "generated_at": "2026-07-17T20:55:48+08:00",
   "queue_kind": "open_gap_production_promotion_queue",
   "status": "available",
   "source_gap_ledger": "docs/execution/PRODUCTION_GAP_LEDGER.md",
@@ -12,7 +12,6 @@
     "GAP-002",
     "GAP-003",
     "GAP-004",
-    "GAP-008",
     "GAP-009",
     "GAP-010",
     "GAP-011",
@@ -23,7 +22,7 @@
     "GAP-016"
   ],
   "available_task_ids": [
-    "PROM-T0024"
+    "PROM-T0025"
   ],
   "blocked_task_ids": [],
   "packages": [
@@ -162,7 +161,7 @@
     {
       "package_id": "PROM-P006",
       "title": "Shared SSH/SLURM runner transport binding",
-      "status": "available",
+      "status": "completed",
       "source_gap_ids": [
         "GAP-008"
       ],
@@ -192,7 +191,7 @@
     {
       "package_id": "PROM-P007",
       "title": "Production storage adapters and rollback paths",
-      "status": "pending",
+      "status": "available",
       "source_gap_ids": [
         "GAP-014"
       ],
@@ -1356,7 +1355,7 @@
       "package_id": "PROM-P006",
       "package_title": "Shared SSH/SLURM runner transport binding",
       "sequence_in_package": 4,
-      "status": "available",
+      "status": "completed",
       "depends_on_tasks": [
         "PROM-T0023"
       ],
@@ -1385,10 +1384,10 @@
       ],
       "hard_gate": "capability_promotion",
       "claim": {
-        "claimed_by": "",
-        "claimed_at": "",
-        "completed_at": "",
-        "commit": ""
+        "claimed_by": "codex:019f49e7-0352-7f01-9e70-0ac39a1069fd",
+        "claimed_at": "2026-07-17T20:50:30+08:00",
+        "completed_at": "2026-07-17T20:55:48+08:00",
+        "commit": "INIT-0311"
       }
     },
     {
@@ -1396,7 +1395,7 @@
       "package_id": "PROM-P007",
       "package_title": "Production storage adapters and rollback paths",
       "sequence_in_package": 1,
-      "status": "pending",
+      "status": "available",
       "depends_on_tasks": [
         "PROM-T0008",
         "PROM-T0012"

@@ -58,11 +58,15 @@ and staging tools remain developer/operator surfaces; they are not product
 `RunnerPort` implementations or execution evidence. Engine packages must use the
 shared runner port and cannot import or invoke SSH/Slurm directly.
 
-Profile construction and no-network tests are local integration evidence only.
-They do not prove that SSH credentials, host keys, scheduler access, a remote
-workdir, or artifact collection works. `PROM-T0022` owns complete integration
-references, `PROM-T0023` owns authorized idle-node lifecycle evidence, and
-`PROM-T0024` owns the promotion decision.
+Profile construction and no-network tests remain regression evidence only.
+`PROM-T0023` additionally proved the current-source product runner through one
+authorized completion and one owned cancellation on idle Slurm resources, with
+logs, artifact hashes, receipts, accounting, and a preserved manifest.
+`PROM-T0024-001` therefore permits bounded internal use of the exact registered
+profile for separately authorized submit, poll, log, checksum collection, and
+owned cancellation. It does not promote persistent run state, restart takeover,
+input or artifact byte transfer, recovery dispatch, other clusters, engine
+science, claim release, or production readiness.
 
 ## Incident recording
 

@@ -11,8 +11,8 @@ It is not a replacement for `AGENT_SYSTEM_COMPLETION_QUEUE.md`. The old `SYS-T##
 - Package unit: `PROM-P###`.
 - Packages: `14`.
 - Tasks: `52`.
-- First available task: `PROM-T0024`, the separate runner-transport capability-promotion decision.
-- Active claim: none. `PROM-T0023` completed with current-source product-runner jobs `41482` and `41483`; no capability promotion was performed.
+- First available task: `PROM-T0025`, the separately gated production metadata-database adapter profile.
+- Active claim: none. `PROM-T0024-001` internally promotes only the exact-profile shared runner lifecycle; no production, persistence, or scientific authority was promoted.
 - Source ledger: `docs/execution/PRODUCTION_GAP_LEDGER.md`.
 - Previous completion queue: `docs/execution/AGENT_SYSTEM_COMPLETION_QUEUE.md`.
 
@@ -34,8 +34,8 @@ It is not a replacement for `AGENT_SYSTEM_COMPLETION_QUEUE.md`. The old `SYS-T##
 | PROM-P003 | completed | GAP-004 | PROM-P001, PROM-P002 | ops, core | PROM-T0009 to PROM-T0012 | Add durable event topics, queue replay, and recovery state. |
 | PROM-P004 | completed | GAP-005 | PROM-P002, PROM-P003 | campaign, knowledge | PROM-T0013 to PROM-T0016 | Put ResearchDecisionPackage to executable TaskGraph on the mainline. |
 | PROM-P005 | completed | GAP-007 | PROM-P002, PROM-P004 | core | PROM-T0017 to PROM-T0020 | Qualify structure conversion, topology, reference states, and units. |
-| PROM-P006 | available | GAP-008 | PROM-P001, PROM-P002, PROM-P003 | core, ops | PROM-T0021 to PROM-T0024 | Bind SSH/SLURM runner transport through the shared port. |
-| PROM-P007 | pending | GAP-014 | PROM-P001, PROM-P002, PROM-P003 | core, ops, knowledge | PROM-T0025 to PROM-T0028 | Add production storage adapters and rollback paths. |
+| PROM-P006 | completed | GAP-008 | PROM-P001, PROM-P002, PROM-P003 | core, ops | PROM-T0021 to PROM-T0024 | Bind SSH/SLURM runner transport through the shared port. |
+| PROM-P007 | available | GAP-014 | PROM-P001, PROM-P002, PROM-P003 | core, ops, knowledge | PROM-T0025 to PROM-T0028 | Add production storage adapters and rollback paths. |
 | PROM-P008 | pending | GAP-009 | PROM-P005, PROM-P006, PROM-P007 | vasp, core, ops | PROM-T0029 to PROM-T0032 | Qualify the VASP production scientific chain. |
 | PROM-P009 | pending | GAP-010 | PROM-P005, PROM-P006, PROM-P007 | gaussian, core, ops | PROM-T0033 to PROM-T0036 | Qualify the Gaussian production scientific chain. |
 | PROM-P010 | pending | GAP-011 | PROM-P005, PROM-P006, PROM-P007 | md, core, ops | PROM-T0037 to PROM-T0040 | Qualify the MD production scientific chain. |
@@ -71,8 +71,8 @@ It is not a replacement for `AGENT_SYSTEM_COMPLETION_QUEUE.md`. The old `SYS-T##
 | PROM-T0021 Bind SshSlurmRunner transport to authorized profile | completed | PROM-P006 | PROM-T0012, PROM-T0008 | authorization/security | Frozen deployment profiles bind the shared runner to one SSH target, remote root, executable, command allowlist, timeout policy, and source ref; copied-profile drift, path escape, command substitution, direct engine bypass, and unsafe tar extraction fail closed. No SSH or scheduler action occurred. |
 | PROM-T0022 Add runner transport integration tests | completed | PROM-P006 | PROM-T0021 | none | One simulated lifecycle now verifies coherent run/status/log/checksum/cancel refs, five action-scoped authorization receipts, ordered P0 lifecycle events, a read-only fixture evidence lineage, and typed submission/scheduler/collection/cancellation failures. |
 | PROM-T0023 Run authorized idle-node runner lifecycle smoke | completed | PROM-P006 | PROM-T0022 | real compute/remote mutation | Current-source `SshSlurmRunner` completed job `41482` and cancelled owned job `41483` on idle `cn8`; logs, six remote hashes, 19 authorization receipts, accounting, resource use, stop boundaries, execution JSONL, and manifest sha256 `48214347b99364b0b651a48789766efd8a5c0b1f9945645d7cf9e0ca6b7ec4dc` are recorded without science or promotion. |
-| PROM-T0024 Promote runner transport readiness | available | PROM-P006 | PROM-T0023 | capability promotion | Runner transport is dependable only with lifecycle evidence and rollback scope. |
-| PROM-T0025 Add production metadata database adapter profile | pending | PROM-P007 | PROM-T0008, PROM-T0012 | database write | Migration tests prove schema creation, rollback, idempotency, and authorization refusal. |
+| PROM-T0024 Promote runner transport readiness | completed | PROM-P006 | PROM-T0023 | capability promotion | `PROM-T0024-001` internally promotes only ticket-backed submit, poll, logs, checksum collection, and owned cancellation through the exact registered profile; durable state, byte staging/transfer, recovery, science, claims, and production remain blocked. |
+| PROM-T0025 Add production metadata database adapter profile | available | PROM-P007 | PROM-T0008, PROM-T0012 | database write | Migration tests prove schema creation, rollback, idempotency, and authorization refusal. |
 | PROM-T0026 Add production object-store retention and rollback profile | pending | PROM-P007 | PROM-T0025 | object-store write | Object-store tests prove checksum, retention, rollback, and no secret leakage. |
 | PROM-T0027 Add production vector-index rebuild and rollback profile | pending | PROM-P007 | PROM-T0026 | vector-store write | Vector-index tests prove rebuild, snapshot, rollback, and evidence traceability. |
 | PROM-T0028 Promote storage adapter readiness | pending | PROM-P007 | PROM-T0027 | capability promotion | Storage adapters promote only with retention, rollback, and downstream-use evidence. |
@@ -105,7 +105,7 @@ It is not a replacement for `AGENT_SYSTEM_COMPLETION_QUEUE.md`. The old `SYS-T##
 
 | Requirement | Evidence | Status |
 |---|---|---|
-| Every open production gap has a next promotion package. | `AGENT_PRODUCTION_PROMOTION_QUEUE.json` lists `GAP-002`, `GAP-003`, `GAP-004`, `GAP-008`, `GAP-009`, `GAP-010`, `GAP-011`, `GAP-012`, `GAP-013`, `GAP-014`, `GAP-015`, and `GAP-016`; `GAP-005` closed in `INIT-0303` and bounded `GAP-007` closed in `INIT-0307`. | accepted |
+| Every open production gap has a next promotion package. | `AGENT_PRODUCTION_PROMOTION_QUEUE.json` lists `GAP-002`, `GAP-003`, `GAP-004`, `GAP-009`, `GAP-010`, `GAP-011`, `GAP-012`, `GAP-013`, `GAP-014`, `GAP-015`, and `GAP-016`; `GAP-005` closed in `INIT-0303`, bounded `GAP-007` in `INIT-0307`, and bounded runner `GAP-008` in `INIT-0311`. | accepted |
 | The old system-completion queue remains closed. | This queue uses `PROM-T####` and points back to `AGENT_SYSTEM_COMPLETION_QUEUE` as previous completion evidence. | accepted |
 | Hard gates are preserved. | Each task records a hard gate; real compute, remote mutation, shared writes, scientific defaults, dependency adoption, model training, claim release, and promotion are split. | accepted |
-| The next actionable task is explicit. | `PROM-T0023` completed authorized current-source product-runner validation without promotion. `PROM-T0024` is available as the separate capability-promotion decision and must define downstream scope, rollback, and remaining blockers. | accepted |
+| The next actionable task is explicit. | `PROM-P006` is complete after bounded internal runner promotion. `PROM-T0025` is available under its separate database-write hard gate; no storage mutation is authorized by the runner promotion. | accepted |

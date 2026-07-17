@@ -550,17 +550,17 @@ Promotion is stricter than task completion.
 - title: Profile-bound SSH/Slurm runner transport
 - owner_package: `chem_compute_ops`
 - capability_type: runner_transport
-- status: `authorized_real_validated`
-- promotion_level: `candidate`
+- status: `promoted_internal`
+- promotion_level: `internal`
 - validation_level: `authorized_external_hpc_runner_lifecycle`
 - closure_level: `L6 authorized_external_or_hpc_validated`
 - provides: frozen `chem_compute_ops.ssh_slurm_transport_profile.v1`; exact runner-profile/SSH-target/remote-root/real-executable/lifecycle-command/timeout/plugin/source-ref binding; defensive copied-profile reconstruction; executor-profile equality; default concrete OpenSSH transport; `shell=False` local argument lists; POSIX remote quoting; strict host-key, no-TTY, no-forwarding, no-local-command options; `sbatch`-only submit; ticket-first no-transport refusal; current-source MCP profile projection; warning-free tar data-filter extraction; simulated submit/status/log/checksum/cancel results bound to action-scoped authorization receipts, ordered P0 lifecycle-event refs, artifact refs, read-only fixture evidence lineage, and typed operational failure classes; one authorized current-source idle-node lifecycle with normal completion, owned cancellation, real logs, six SHA-256 receipts, rich accounting, 19 product authorization receipts, and preserved execution evidence
 - requires: shared `RunnerPort`; `SshSlurmRunner` lifecycle skeleton from `SYS-T0036`; candidate ticket/decision-receipt enforcement from `PROM-T0002`/`PROM-T0003`; bounded storage/replay prerequisites from `PROM-T0008`/`PROM-T0012`; configured system OpenSSH; current-source MCP profile metadata
 - consumes: `RunnerSubmitRequest`, `RunnerPollRequest`, `RunnerLogStreamRequest`, `RunnerArtifactCollectionRequest`, `RunnerCancelRequest`, ticket-projected `ComputeAuthorization`, and one authorization-scoped remote workdir under the configured root
-- downstream_consumers: `PROM-T0024` promotion review may consume the authorized lifecycle evidence; later engine materialization and qualification tasks may depend only after that separate promotion decision approves a bounded scope
+- downstream_consumers: `PROM-T0029`, `PROM-T0033`, and `PROM-T0037` may use the exact registered shared port/profile for separately authorized internal input-handoff and qualification implementation; their scientific defaults, materialization, storage, qualification, and promotion gates remain independent
 - contracts: `chem_compute_ops.ssh_slurm_transport_profile.v1`; `IF-0002`; `IF-0118`; component `Profile-bound SSH/Slurm runner`
 - fixtures: profile-copy/target/path/executable/command/timeout refusal tests; argument-list and POSIX-quoting capture; local timeout/missing-executable normalization; submit/poll/log/checksum/cancel/accounting recording executor; coherent receipt/event/artifact/evidence lineage; typed submit/scheduler/collection/cancel failure matrix; current-source MCP profile subprocess; safe tar extraction and unsafe-link rejection
-- evidence_refs: `PROM-T0021`; `TEST-0709`; `INIT-0308`; `PROM-T0022`; `TEST-0710`; `INIT-0309`; `PROM-T0023`; `auth.prom-t0023-runner-lifecycle-20260717-v1`; execution JSONL; jobs `41482` and `41483`; manifest sha256 `48214347b99364b0b651a48789766efd8a5c0b1f9945645d7cf9e0ca6b7ec4dc`; `TEST-0711`; `INIT-0310`; historical `SYS-T0036`, `SYS-T0037`, job `41293`, `PROM-T0002`, `PROM-T0003`, `PROM-T0008`, and `PROM-T0012`
+- evidence_refs: `PROM-T0021`; `TEST-0709`; `INIT-0308`; `PROM-T0022`; `TEST-0710`; `INIT-0309`; `PROM-T0023`; `auth.prom-t0023-runner-lifecycle-20260717-v1`; execution JSONL; jobs `41482` and `41483`; manifest sha256 `48214347b99364b0b651a48789766efd8a5c0b1f9945645d7cf9e0ca6b7ec4dc`; `TEST-0711`; `INIT-0310`; `PROM-T0024-001`; `TEST-0712`; `INIT-0311`; historical `SYS-T0036`, `SYS-T0037`, job `41293`, `PROM-T0002`, `PROM-T0003`, `PROM-T0008`, and `PROM-T0012`
 - mock_dependencies:
   - `RecordingRemoteExecutor` remains regression coverage for failure classes and reference binding; real lifecycle acceptance no longer depends on it
 - dry_run_dependencies:
@@ -571,12 +571,12 @@ Promotion is stricter than task completion.
   - real validation covers one cluster, account, profile, namespace, scheduler, and short non-science marker workload; multi-cluster failover and sustained operations are unproven
   - generic MCP remote shell/scheduler/transfer tools remain separately authorized developer/operator surfaces and cannot be cited as product RunnerPort evidence
   - runner state and authorization receipt journal remain process-local and were exported to immutable evidence; durable external state/receipt authority is incomplete
-  - input staging, artifact byte transfer/storage, recovery dispatch, engine science, claim release, dependable-upstream use, and capability promotion are not provided
+  - input staging, artifact byte transfer/storage, durable restart/takeover, recovery dispatch, engine science, claim release, and production use are not provided
 - promotion_policy:
-  - usable as candidate evidence for the explicit `PROM-T0024` review only
-  - blocked from dependable-upstream or production use until `PROM-T0024` records approved downstream scope, rollback, and remaining blockers
+  - internally dependable only for ticket-backed submit, poll, log streaming, checksum collection, and owned cancellation through the exact registered profile in an authorization-scoped live process
+  - every downstream real action still requires its own authorization, exact profile/path/resource/artifact/stop binding, execution evidence, and engine-specific gates; production use remains blocked
 - rollback_policy:
-  - disable downstream profile registration/use, preserve authorization/job/log/hash/accounting evidence and the remote namespace, remove the transport profile/concrete executor only through a separately reviewed change, and do not add a legacy compatibility layer or delete audit artifacts
+  - remove `PROM-T0024-001`, return this capability and `IF-0002`/`IF-0118` to `authorized_real_validated`/`candidate`, re-open `GAP-008`, and block new downstream runner dependencies while preserving authorization/job/log/hash/accounting evidence and the remote namespace; do not add a legacy compatibility layer or delete audit artifacts
 - last_verified: `2026-07-17`
 
 ### capability.vasp.oszicar_fixture_replay
@@ -2495,3 +2495,30 @@ Promotion is stricter than task completion.
 - not_promoted: `capability.research.method_modeling_parameter_decisions`; reason: decisions are caller-supplied local records without approved method-profile policy, live source resolution, or approval authority.
 - not_promoted: persistent ResearchDecisionPackage/TaskGraph/TaskCenter services; reason: no durable store, state reconciliation, retention, migration, or operational recovery evidence exists.
 - not_promoted: final-input compilation, execution, scientific acceptance, claim release, and production readiness; reason: these require separate authorization, runner, engine qualification, artifact/evidence, report, and release gates.
+
+### PROM-T0024 shared runner transport promotion review
+
+#### PROM-T0024-001 profile-bound SSH/Slurm runner transport
+
+- promotion_id: `PROM-T0024-001`
+- capability_id: `capability.runner.ssh_slurm_transport`
+- from_status: `authorized_real_validated`
+- to_status: `promoted_internal`
+- required_validation_level: `L6 authorized_external_or_hpc_validated` for the exact product transport profile and complete shared-port lifecycle; broader runtime authority requires separate evidence.
+- actual_validation_level: `L6 authorized_external_or_hpc_validated` from current-source product-runner jobs `41482` and `41483`, backed by local integration/failure-class regression evidence.
+- evidence_refs: `PROM-T0021`, `PROM-T0022`, `PROM-T0023`, `TEST-0709`, `TEST-0710`, `TEST-0711`, `INIT-0308`, `INIT-0309`, `INIT-0310`, `auth.prom-t0023-runner-lifecycle-20260717-v1`, its 23-row execution JSONL, run `run.prom-t0023.runner-lifecycle.41482.41483`, and manifest sha256 `48214347b99364b0b651a48789766efd8a5c0b1f9945645d7cf9e0ca6b7ec4dc`.
+- test_commands: profile/transport and warning regression `48 passed`; focused lifecycle `17 passed`; adjacent contracts `38 passed`; final core+ops `760 passed` without warnings; deterministic preflight and one authorized real orchestrator; independent six-artifact/19-receipt/23-event/log/accounting/manifest audit; registry text checks; queue JSON structure; repository contracts; `git diff --check`.
+- fixtures: recording-executor lifecycle, timeout, submission/scheduler/collection/cancellation failure matrix, profile-copy/target/path/command refusal, and unsafe-tar-link tests remain regression evidence only; promotion relies on the separate authorized real lifecycle for transport behavior.
+- contracts_verified: the single greenfield `RunnerPort` contract and `chem_compute_ops.ssh_slurm_transport_profile.v1` exact-bind authorization, profile, target, remote root, OpenSSH executable, command allowlist, timeout, plugin, source ref, submit, poll with accounting fallback, logs, checksum receipts, and owned cancellation. Engine packages cannot call SSH, Slurm, or local subprocesses around this port.
+- mock_debt_remaining: process-local run records and receipt journal; no durable cross-process state/receipt authority; no restart/manual takeover of an existing scheduler job; no input-byte staging or artifact-byte transfer/store; no recovery dispatch; one cluster/account/profile and short marker workload only; no credential rotation, multi-cluster failover, sustained operations, engine science, artifact promotion, claim release, or production deployment evidence.
+- dry_run_limitations: deterministic preflight and local recording-executor tests remain admission/regression support only and cannot replace the authorized real run or approve a downstream scientific job.
+- rollback_plan: remove this promotion record; return the capability, `IF-0002`, and `IF-0118` to `authorized_real_validated`/`candidate`; restore `GAP-008` as open; block new downstream runner dependencies; preserve all authorization, job, remote namespace, log, checksum, accounting, execution JSONL, and B-drive manifest evidence. Never restore direct engine SSH/Slurm or a legacy compatibility layer.
+- decision_rationale: exact profile binding, fail-closed authorization, complete lifecycle/failure regression tests, and one current-source authorized completion-plus-owned-cancellation run prove the bounded transport behavior needed by later implementation tasks. The evidence does not support production deployment, durable orchestration authority, byte staging/transfer, recovery, or scientific acceptance, so only a constrained internal promotion is defensible.
+- approved_for_downstream_use: yes, only for `PROM-T0029`, `PROM-T0033`, `PROM-T0037`, and later explicitly gated implementation/qualification work to call ticket-backed submit, poll, logs, checksum collection, and owned cancellation through the exact registered shared port/profile. Every real call requires a fresh task-specific authorization and evidence record. No downstream task may infer input materialization, persistence, restart takeover, recovery authority, scientific success, claim release, or production readiness.
+
+#### PROM-T0024 blocked promotion decisions
+
+- not_promoted: `capability.runner.ssh_slurm_transport` to `promoted_production`; reason: one short cluster lifecycle lacks durable state/receipt authority, restart takeover, operational recovery, credential lifecycle, multi-cluster failover, sustained workload, and production deployment evidence.
+- not_promoted: remote input staging, artifact byte transfer/storage, and durable execution evidence authority; reason: the shared runner currently submits declared commands and returns log/checksum metadata but does not own those separately gated capabilities.
+- not_promoted: developer MCP remote shell/scheduler/transfer surfaces; reason: they remain operator tools and are not product `RunnerPort` authority or a bypass path for engine packages.
+- not_promoted: VASP, Gaussian, MD, ML, campaign, scientific qualification, artifact promotion, report publication, and claim release; reason: each retains its own materialization, storage, method, real-qualification, evidence, promotion, and release gates.

@@ -1,5 +1,16 @@
 # Task Log
 
+## PROM-T0024 bounded runner transport promotion
+
+- Status: completed as a registry-only capability-promotion review. `PROM-T0024-001` moves `capability.runner.ssh_slurm_transport` from `authorized_real_validated`/`candidate` to `promoted_internal`/`internal` at unchanged L6 validation; no production promotion is granted.
+- Evidence decision: exact profile/OpenSSH binding and fail-closed scope checks from `PROM-T0021`, coherent lifecycle/receipt/event/artifact/failure regression evidence from `PROM-T0022`, and current-source authorized jobs `41482`/`41483` plus six hashes, 19 receipts, accounting, execution JSONL, and manifest sha256 `48214347b99364b0b651a48789766efd8a5c0b1f9945645d7cf9e0ca6b7ec4dc` from `PROM-T0023` satisfy the L6 transport-lifecycle gate.
+- Approved downstream scope: later explicitly gated tasks may call ticket-backed submit, poll, log streaming, checksum collection, and owned cancellation only through `IF-0002`/`IF-0118` and the exact registered profile. Engine packages cannot call SSH, Slurm, or local subprocesses around the shared port. Every real call still needs a new task-specific authorization, exact path/resource/artifact/stop binding, and execution evidence.
+- Blocked scope: durable cross-process run/receipt authority, restart/manual takeover, input or artifact byte staging/transfer/storage, recovery dispatch, credential lifecycle, other profiles/clusters, sustained operation, engine scientific qualification, artifact promotion, report publication, claim release, and production deployment remain outside the promotion.
+- Rollback: remove `PROM-T0024-001`; return the capability and interfaces to `authorized_real_validated`/`candidate`; reopen `GAP-008`; block new downstream dependencies; preserve all authorization, remote namespace, job, log, checksum, accounting, JSONL, and B-drive manifest evidence. Direct engine SSH/Slurm and legacy compatibility remain forbidden.
+- Validation: `TEST-0712` records required registry text checks, queue JSON/open-gap/task/package consistency, repository contracts, and diff validation; it reuses `TEST-0709` to `TEST-0711` as the implementation and real-run evidence rather than rerunning compute or package tests.
+- Queue outcome: `PROM-T0024`, `PROM-P006`, and bounded `GAP-008` close in `INIT-0311`; `PROM-T0025` becomes available under its separate database-write hard gate.
+- Process delta: slow point: distinguishing internal transport dependability from durable orchestration and production authority required careful boundary review; repeated work: prior `PROM-T0004`, `PROM-T0012`, and `PROM-T0016` promotion records already use explicit approved/blocked scope and rollback; reusable automation: the existing promotion-record schema is sufficient; proposed rule/script change: none; apply now: no.
+
 ## PROM-T0023 authorized product-runner lifecycle
 
 - Status: completed as a standalone authorized real-compute/remote-mutation validation. The task advances `capability.runner.ssh_slurm_transport` to `authorized_real_validated` at L6 while retaining `candidate` promotion level; it performs no dependable-upstream promotion.
