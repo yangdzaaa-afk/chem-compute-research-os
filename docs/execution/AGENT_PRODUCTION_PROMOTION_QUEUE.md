@@ -11,8 +11,8 @@ It is not a replacement for `AGENT_SYSTEM_COMPLETION_QUEUE.md`. The old `SYS-T##
 - Package unit: `PROM-P###`.
 - Packages: `14`.
 - Tasks: `52`.
-- First available task: `PROM-T0025`, the separately gated production metadata-database adapter profile.
-- Active claim: none. `PROM-T0024-001` internally promotes only the exact-profile shared runner lifecycle; no production, persistence, or scientific authority was promoted.
+- First available task: `PROM-T0026`, under its separate object-store-write and retention/rollback gate.
+- Active claim: none. `PROM-T0025` completed in `INIT-0312` with preserved v1/v2 failed infrastructure evidence and final authorized isolated PostgreSQL 18.4 v3 acceptance.
 - Source ledger: `docs/execution/PRODUCTION_GAP_LEDGER.md`.
 - Previous completion queue: `docs/execution/AGENT_SYSTEM_COMPLETION_QUEUE.md`.
 
@@ -72,8 +72,8 @@ It is not a replacement for `AGENT_SYSTEM_COMPLETION_QUEUE.md`. The old `SYS-T##
 | PROM-T0022 Add runner transport integration tests | completed | PROM-P006 | PROM-T0021 | none | One simulated lifecycle now verifies coherent run/status/log/checksum/cancel refs, five action-scoped authorization receipts, ordered P0 lifecycle events, a read-only fixture evidence lineage, and typed submission/scheduler/collection/cancellation failures. |
 | PROM-T0023 Run authorized idle-node runner lifecycle smoke | completed | PROM-P006 | PROM-T0022 | real compute/remote mutation | Current-source `SshSlurmRunner` completed job `41482` and cancelled owned job `41483` on idle `cn8`; logs, six remote hashes, 19 authorization receipts, accounting, resource use, stop boundaries, execution JSONL, and manifest sha256 `48214347b99364b0b651a48789766efd8a5c0b1f9945645d7cf9e0ca6b7ec4dc` are recorded without science or promotion. |
 | PROM-T0024 Promote runner transport readiness | completed | PROM-P006 | PROM-T0023 | capability promotion | `PROM-T0024-001` internally promotes only ticket-backed submit, poll, logs, checksum collection, and owned cancellation through the exact registered profile; durable state, byte staging/transfer, recovery, science, claims, and production remain blocked. |
-| PROM-T0025 Add production metadata database adapter profile | available | PROM-P007 | PROM-T0008, PROM-T0012 | database write | Migration tests prove schema creation, rollback, idempotency, and authorization refusal. |
-| PROM-T0026 Add production object-store retention and rollback profile | pending | PROM-P007 | PROM-T0025 | object-store write | Object-store tests prove checksum, retention, rollback, and no secret leakage. |
+| PROM-T0025 Add production metadata database adapter profile | completed | PROM-P007 | PROM-T0008, PROM-T0012 | database write | `INIT-0312` proves credential-free profile contracts, authorization-before-connect, real PostgreSQL 18.4 schema creation, idempotency, drift refusal, parameterized write/read, rollback, and exact cleanup; remains L5 candidate only. |
+| PROM-T0026 Add production object-store retention and rollback profile | available | PROM-P007 | PROM-T0025 | object-store write | Object-store tests prove checksum, retention, rollback, and no secret leakage. |
 | PROM-T0027 Add production vector-index rebuild and rollback profile | pending | PROM-P007 | PROM-T0026 | vector-store write | Vector-index tests prove rebuild, snapshot, rollback, and evidence traceability. |
 | PROM-T0028 Promote storage adapter readiness | pending | PROM-P007 | PROM-T0027 | capability promotion | Storage adapters promote only with retention, rollback, and downstream-use evidence. |
 | PROM-T0029 Authorize and materialize final VASP inputs | pending | PROM-P008 | PROM-T0020, PROM-T0024, PROM-T0028 | scientific default | VASP final inputs require decisions, POTCAR authorization, and reference-state approval. |
@@ -108,4 +108,4 @@ It is not a replacement for `AGENT_SYSTEM_COMPLETION_QUEUE.md`. The old `SYS-T##
 | Every open production gap has a next promotion package. | `AGENT_PRODUCTION_PROMOTION_QUEUE.json` lists `GAP-002`, `GAP-003`, `GAP-004`, `GAP-009`, `GAP-010`, `GAP-011`, `GAP-012`, `GAP-013`, `GAP-014`, `GAP-015`, and `GAP-016`; `GAP-005` closed in `INIT-0303`, bounded `GAP-007` in `INIT-0307`, and bounded runner `GAP-008` in `INIT-0311`. | accepted |
 | The old system-completion queue remains closed. | This queue uses `PROM-T####` and points back to `AGENT_SYSTEM_COMPLETION_QUEUE` as previous completion evidence. | accepted |
 | Hard gates are preserved. | Each task records a hard gate; real compute, remote mutation, shared writes, scientific defaults, dependency adoption, model training, claim release, and promotion are split. | accepted |
-| The next actionable task is explicit. | `PROM-P006` is complete after bounded internal runner promotion. `PROM-T0025` is available under its separate database-write hard gate; no storage mutation is authorized by the runner promotion. | accepted |
+| The next actionable task is explicit. | `PROM-T0025` completed with final v3 isolated PostgreSQL evidence and no capability promotion. `PROM-T0026` is available under a fresh object-store-write gate; no object/vector-store write was included in `PROM-T0025`. | accepted |

@@ -160,6 +160,7 @@ from chem_compute_core.lifecycle_events import (
     lifecycle_event_stream_for_topic,
 )
 from chem_compute_core.metadata_store import (
+    METADATA_STORE_PROFILE_CONTRACT_VERSION,
     MetadataStoreBackend,
     MetadataStoreMigration,
     MetadataStoreMigrationPlan,
@@ -170,6 +171,7 @@ from chem_compute_core.metadata_store import (
     MetadataStoreTransactionReceipt,
     MetadataStoreTransactionRequest,
     build_local_metadata_store_profile,
+    build_postgresql_metadata_store_profile,
 )
 from chem_compute_core.models_state import (
     CampaignModel,
@@ -303,6 +305,7 @@ __all__ = [
     "FINAL_INPUT_APPROVAL_CONTRACT_VERSION",
     "LIFECYCLE_EVENT_BUS_CONTRACT_VERSION",
     "LIFECYCLE_EVENT_TOPIC_REGISTRY_ID",
+    "METADATA_STORE_PROFILE_CONTRACT_VERSION",
     "PROVENANCE_STORE_CONTRACT_VERSION",
     "RECOVERY_RECONSTRUCTION_CONTRACT_VERSION",
     "STRUCTURE_SCIENTIFIC_VALIDATION_CONTRACT_VERSION",
@@ -509,6 +512,7 @@ __all__ = [
     "build_local_metadata_store_profile",
     "build_local_object_store_profile",
     "build_mission_model_from_request",
+    "build_postgresql_metadata_store_profile",
     "build_provenance_event",
     "build_recovery_admission_event_plan",
     "build_reentry_decision_record",

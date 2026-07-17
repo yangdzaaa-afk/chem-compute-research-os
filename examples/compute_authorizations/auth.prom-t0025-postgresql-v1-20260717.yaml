@@ -1,0 +1,130 @@
+authorization_id: auth.prom-t0025-postgresql-v1-20260717
+task_id: PROM-T0025
+status: authorized
+purpose: >-
+  Validate the current-source PostgreSQL metadata adapter against one fresh,
+  loopback-only PostgreSQL 18 container. Prove authorization-before-connect,
+  schema creation, migration idempotency and drift refusal, parameterized
+  metadata writes and readback, exact rollback, credential non-persistence,
+  and complete local cleanup without touching shared infrastructure.
+operator: yangz / Codex
+operator_authority: >-
+  The operator authorized real local and remote validation and unrestricted
+  use of available resources. This task narrows that authority to the isolated
+  local database profile and limits below.
+code_version:
+  commit: 0eab050
+  branch: codex/mcp-remote-audit-fixes
+  source_mode: current repository source plus scoped PROM-T0025 working tree
+  installed_chem_mcp_allowed: false
+runner_profile:
+  contract_version: chem_compute_core.metadata_store_profile.v1
+  profile_id: metadata.postgresql.prom-t0025-v1
+  database_uri: postgresql://127.0.0.1:55425/chem_compute_prom_t0025
+  target_environment: database:postgresql:prom-t0025-v1
+  schema_name: prom_t0025_v1
+  ssl_mode: disable
+  shared_infrastructure_allowed: false
+target_namespace:
+  container_name: chem-compute-prom-t0025-postgresql-v1
+  image: postgres:18-alpine
+  host: 127.0.0.1
+  host_port: 55425
+  container_port: 5432
+  database: chem_compute_prom_t0025
+  schema: prom_t0025_v1
+  storage: ephemeral container tmpfs only; no host or named volume
+  staging_root: B:\Chem_Compute\work\PROM-T0025\staging
+  evidence_root: B:\Chem_Compute\work\PROM-T0025\postgresql-v1
+  execution_record: examples/compute_authorizations/auth.prom-t0025-postgresql-v1-20260717.execution.jsonl
+credential_boundary: >-
+  Generate a random username and password inside the final orchestrator process.
+  Pass them to Docker and the source-backed test only through inherited
+  environment variables. Never place values in the database URI, command-line
+  arguments, repository files, retained logs, receipts, or evidence JSON.
+resource_budget:
+  max_containers: 1
+  max_cpus: 2
+  max_memory_mb: 512
+  max_storage_mb: 16
+  tmpfs_ceiling_mb: 256
+  max_host_ports: 1
+  max_walltime_minutes: 45
+  paid_cloud_allowed: false
+allowed_commands:
+  - >-
+    Run the source-backed no-connection preflight twice and require identical
+    canonical hashes before the first Docker or database side effect.
+  - >-
+    Start the installed Docker Desktop application only if its engine is not
+    already available, then wait for the local Linux engine readiness check.
+  - >-
+    Pull or resolve only postgres:18-alpine and record the immutable image ID
+    and repository digest without retaining registry credentials.
+  - >-
+    Run exactly chem-compute-prom-t0025-postgresql-v1 with loopback port 55425,
+    at most 2 CPUs and 512 MB memory, ephemeral 256 MB tmpfs storage, no host or
+    named volume, and inherited POSTGRES_USER, POSTGRES_PASSWORD, and
+    POSTGRES_DB variables.
+  - >-
+    Read back exact container image, port, resource, tmpfs, health, and database
+    settings; stop before pytest on any mismatch.
+  - >-
+    Run only the current-source PROM-T0025 PostgreSQL integration selector with
+    CHEM_COMPUTE_TEST_POSTGRES_URI, CHEM_COMPUTE_TEST_POSTGRES_USER, and
+    CHEM_COMPUTE_TEST_POSTGRES_PASSWORD bound in process memory.
+  - >-
+    Query only the task database and prom_t0025_v1 schema for bounded audit
+    counts and migration state, scan retained artifacts for credential values,
+    hash evidence, then stop and remove only the exact task container.
+expected_artifacts:
+  - two identical source-backed no-connection preflight hashes
+  - exact immutable PostgreSQL image identity and runtime-normalized container profile
+  - authorization refusal receipt proving zero connection attempts
+  - first migration apply and second idempotent replay receipts
+  - same-version migration drift refusal with no database write
+  - one parameterized metadata record write and exact readback
+  - rollback receipt and post-rollback record absence
+  - authorization receipt set with zero credential-value occurrences
+  - stopped and removed exact container, released port, and no persistent volume
+  - structured audit and execution JSONL with hashes and zero failed checks
+rollback: >-
+  Stop and remove only chem-compute-prom-t0025-postgresql-v1, release port
+  55425, preserve non-secret evidence, and retain no database volume. After the
+  first container or database side effect, any retry must use a fresh
+  authorization version, container name, port, and evidence root.
+stop_conditions:
+  - Stop before Docker startup if authorization, source, profile, image, port, resource, namespace, expiry, or preflight hashes differ.
+  - Stop if port 55425 is occupied, the exact container name already exists, or any host or named volume is requested.
+  - Stop if the runtime binds a non-loopback address, exceeds resource ceilings, or reports a profile different from the authorization.
+  - Stop on credential persistence, URI credentials, missing SecretRef binding, authorization-before-connect failure, migration drift acceptance, partial transaction, rollback failure, or audit mismatch.
+  - Never connect to a shared or remote database, mutate another container or volume, use an installed Chem MCP, claim scientific success, release claims, or promote a capability.
+audit_destination:
+  compute_registry: docs/execution/COMPUTE_RUN_REGISTRY.md
+  test_evidence: docs/execution/TEST_EVIDENCE.md
+  authorization_record: examples/compute_authorizations/auth.prom-t0025-postgresql-v1-20260717.execution.jsonl
+product_ticket:
+  authorization_ticket_id: auth.prom-t0025-postgresql-v1-20260717
+  approval_decision_ref: operator.yangz.production-first-validation.20260717
+  side_effect_level: P4
+  allowed_actions:
+    - storage.metadata.migrate
+    - storage.metadata.write
+    - storage.metadata.read
+    - storage.metadata.rollback
+  runner_profile_refs:
+    - metadata.postgresql.prom-t0025-v1
+  allowed_commands:
+    - metadata.migrate:metadata.postgresql.prom-t0025-v1:1
+    - metadata.write:metadata.postgresql.prom-t0025-v1:txn.prom-t0025.real.001
+    - metadata.read:metadata.postgresql.prom-t0025-v1:mission.prom-t0025.real
+    - metadata.rollback:metadata.postgresql.prom-t0025-v1:0
+  resource_limits:
+    max_storage_mb: 16
+  target_environment: database:postgresql:prom-t0025-v1
+  stop_conditions:
+    - stop on profile, schema, authorization, migration, write, readback, rollback, or credential audit mismatch
+    - preserve non-secret evidence and remove only the exact ephemeral container
+  expires_at: '2026-07-18T02:00:00+08:00'
+created_at: '2026-07-17T21:36:39+08:00'
+expires_at: '2026-07-18T02:00:00+08:00'

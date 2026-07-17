@@ -42,6 +42,7 @@ from chem_compute_ops.nats_event_replay import (
     DurableLifecycleReplayStatus,
     DurableLifecycleReplayStreamAudit,
 )
+from chem_compute_ops.postgresql_metadata_store import PostgresqlMetadataStoreAdapter
 from chem_compute_ops.projection_surface import (
     build_negative_result_surface_from_dry_run_payload,
     build_projection_gap_audit,
@@ -105,6 +106,7 @@ __all__ = [
     "NatsLifecycleConsumerProfile",
     "NatsLifecycleEventConsumer",
     "OpenSshRemoteCommandExecutor",
+    "PostgresqlMetadataStoreAdapter",
     "RemoteCommandExecutor",
     "RemoteCommandResult",
     "SshSlurmRunner",

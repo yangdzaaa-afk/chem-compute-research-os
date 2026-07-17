@@ -1,0 +1,133 @@
+authorization_id: auth.prom-t0025-postgresql-v3-20260717
+task_id: PROM-T0025
+status: authorized
+supersedes: auth.prom-t0025-postgresql-v2-20260717
+purpose: >-
+  Validate the current-source PostgreSQL metadata adapter against one fresh,
+  loopback-only PostgreSQL 18 container using the repaired Python acceptance
+  harness. The preserved v1 attempt exposed the PostgreSQL 18 data-root change;
+  v2 proved the corrected tmpfs and zero-volume runtime but stopped because its
+  PowerShell check incorrectly required tmpfs to appear in both HostConfig.Tmpfs
+  and Mounts. V3 validates the observed Docker representation with an offline-
+  tested pure checker, then proves authorization-before-connect, migration,
+  idempotency, drift refusal, write/readback, rollback, credential hygiene, and
+  complete cleanup.
+operator: yangz / Codex
+operator_authority: >-
+  The operator authorized real local and remote validation and unrestricted
+  use of available resources. This authorization narrows that authority to the
+  isolated v3 database profile and limits below.
+code_version:
+  commit: 0eab050
+  branch: codex/mcp-remote-audit-fixes
+  source_mode: current repository source plus scoped PROM-T0025 working tree
+  installed_chem_mcp_allowed: false
+runner_profile:
+  contract_version: chem_compute_core.metadata_store_profile.v1
+  profile_id: metadata.postgresql.prom-t0025-v3
+  database_uri: postgresql://127.0.0.1:55427/chem_compute_prom_t0025_v3
+  target_environment: database:postgresql:prom-t0025-v3
+  schema_name: prom_t0025_v3
+  ssl_mode: disable
+  shared_infrastructure_allowed: false
+target_namespace:
+  container_name: chem-compute-prom-t0025-postgresql-v3
+  image: postgres:18-alpine
+  image_id: sha256:9a8afca54e7861fd90fab5fdf4c42477a6b1cb7d293595148e674e0a3181de15
+  image_repository_digest: postgres@sha256:9a8afca54e7861fd90fab5fdf4c42477a6b1cb7d293595148e674e0a3181de15
+  image_pgdata: /var/lib/postgresql/18/docker
+  image_declared_volume: /var/lib/postgresql
+  host: 127.0.0.1
+  host_port: 55427
+  container_port: 5432
+  database: chem_compute_prom_t0025_v3
+  schema: prom_t0025_v3
+  storage: ephemeral tmpfs in HostConfig.Tmpfs at /var/lib/postgresql; Mounts may be empty; no host, named, or anonymous volume
+  staging_root: B:\Chem_Compute\work\PROM-T0025\staging-v3
+  evidence_root: B:\Chem_Compute\work\PROM-T0025\postgresql-v3
+  execution_record: examples/compute_authorizations/auth.prom-t0025-postgresql-v3-20260717.execution.jsonl
+credential_boundary: >-
+  Generate random username and password values in the Python orchestrator and
+  pass them to Docker, the current-source test, and the audit only through
+  inherited environment variables. Never place values in URIs, command-line
+  arguments, repository files, retained logs, receipts, inspect artifacts, or
+  evidence.
+resource_budget:
+  max_containers: 1
+  max_cpus: 2
+  max_memory_mb: 512
+  max_storage_mb: 16
+  tmpfs_ceiling_mb: 256
+  max_host_ports: 1
+  max_walltime_minutes: 45
+  paid_cloud_allowed: false
+allowed_commands:
+  - >-
+    Inspect the existing pinned image without starting a container and require
+    PostgreSQL 18.4, PGDATA=/var/lib/postgresql/18/docker, the exact digest, and
+    the declared /var/lib/postgresql volume.
+  - >-
+    Run the v3 no-connection preflight twice, including pure checker positive
+    coverage for the exact v2 HostConfig.Tmpfs plus Mounts=[] representation and
+    negative coverage for old-path tmpfs, Docker volumes, non-loopback ports,
+    auto-remove, and resource drift.
+  - >-
+    Run exactly chem-compute-prom-t0025-postgresql-v3 without --rm, bind only
+    127.0.0.1:55427, use at most 2 CPUs and 512 MB, mount one 256 MB tmpfs at
+    /var/lib/postgresql, use no host/named/anonymous volume, and inherit only
+    POSTGRES_USER, POSTGRES_PASSWORD, and POSTGRES_DB credential variables.
+  - >-
+    Validate the runtime through the pure checker, preserve sanitized inspect,
+    events, and logs, and stop before pytest on any mismatch.
+  - >-
+    Run only the current-source v3 PostgreSQL integration selector, then query
+    only chem_compute_prom_t0025_v3 and prom_t0025_v3 for bounded post-rollback audit.
+  - >-
+    Scan retained artifacts for credential values, hash evidence, explicitly
+    remove only the v3 container with task-owned volumes, and verify port 55427
+    plus all task-owned volumes are absent.
+expected_artifacts:
+  - two identical v3 preflight hashes and six pure runtime-checker assertions
+  - exact runtime-normalized image, loopback, CPU, memory, tmpfs, and zero-volume profile
+  - authorization refusal with zero connection attempts
+  - migration apply, idempotent replay, same-version drift refusal, record write/readback, and rollback receipts
+  - post-rollback empty migration history, absent records table, and database below 16 MB
+  - PostgreSQL logs, integration output, credential scan, evidence hashes, removed container, released port, and zero task volumes
+rollback: >-
+  Preserve non-secret logs, sanitized inspect, and event evidence, then stop and
+  remove only chem-compute-prom-t0025-postgresql-v3 with its exact task-owned
+  volumes. Verify port 55427 is free. Do not mutate v1 or v2 evidence. Any v3
+  side-effect failure requires another fresh authorization and namespace.
+stop_conditions:
+  - Stop before container creation if authorization, source, pure checker, profile, image digest, PGDATA, tmpfs root, port, resource, expiry, or preflight hashes differ.
+  - Stop on a pre-existing v3 namespace, non-loopback bind, resource excess, any volume/bind mount, credential persistence, URI credentials, authorization-before-connect failure, migration drift acceptance, partial transaction, rollback failure, or audit mismatch.
+  - Never connect to shared or remote databases, mutate another container or volume, use an installed Chem MCP, claim scientific success, release claims, or promote a capability.
+audit_destination:
+  compute_registry: docs/execution/COMPUTE_RUN_REGISTRY.md
+  test_evidence: docs/execution/TEST_EVIDENCE.md
+  authorization_record: examples/compute_authorizations/auth.prom-t0025-postgresql-v3-20260717.execution.jsonl
+product_ticket:
+  authorization_ticket_id: auth.prom-t0025-postgresql-v3-20260717
+  approval_decision_ref: operator.yangz.production-first-validation.20260717
+  side_effect_level: P4
+  allowed_actions:
+    - storage.metadata.migrate
+    - storage.metadata.write
+    - storage.metadata.read
+    - storage.metadata.rollback
+  runner_profile_refs:
+    - metadata.postgresql.prom-t0025-v3
+  allowed_commands:
+    - metadata.migrate:metadata.postgresql.prom-t0025-v3:1
+    - metadata.write:metadata.postgresql.prom-t0025-v3:txn.prom-t0025.real.001
+    - metadata.read:metadata.postgresql.prom-t0025-v3:mission.prom-t0025.real
+    - metadata.rollback:metadata.postgresql.prom-t0025-v3:0
+  resource_limits:
+    max_storage_mb: 16
+  target_environment: database:postgresql:prom-t0025-v3
+  stop_conditions:
+    - stop on profile, schema, authorization, migration, write, readback, rollback, or credential audit mismatch
+    - preserve non-secret evidence and remove only the exact ephemeral v3 container
+  expires_at: '2026-07-18T02:00:00+08:00'
+created_at: '2026-07-17T22:07:27+08:00'
+expires_at: '2026-07-18T02:00:00+08:00'
