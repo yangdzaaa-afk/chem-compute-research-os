@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import fnmatch
 import re
+import shlex
+import subprocess
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import PurePosixPath
@@ -37,6 +39,16 @@ from chem_compute_core.contracts import (
     RunnerSubmitResult,
     Severity,
 )
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+SSH_SLURM_TRANSPORT_PROFILE_VERSION = (
+    "chem_compute_ops.ssh_slurm_transport_profile.v1"
+)
+_REQUIRED_LIFECYCLE_COMMANDS = frozenset(
+    {"sbatch", "squeue", "sacct", "tail", "sha256sum", "scancel"}
+)
+_SAFE_SSH_TARGET = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.@-]*")
+_SAFE_COMMAND_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.+-]*")
 
 
 @dataclass(frozen=True)
@@ -47,8 +59,71 @@ class RemoteCommandResult:
     timed_out: bool = False
 
 
+class SshSlurmTransportProfile(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    contract_version: str = SSH_SLURM_TRANSPORT_PROFILE_VERSION
+    profile_id: str = Field(min_length=1)
+    transport_kind: str = "openssh"
+    ssh_target: str = Field(min_length=1)
+    remote_root: str = Field(min_length=1)
+    ssh_executable: str = Field(min_length=1)
+    allowed_commands: tuple[str, ...] = Field(min_length=1)
+    connect_timeout_seconds: int = Field(ge=1, le=300)
+    command_timeout_seconds: int = Field(ge=1, le=86400)
+    plugin_id: str = "ops.ssh_slurm"
+    source_profile_ref: str = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def validate_transport_profile(self) -> SshSlurmTransportProfile:
+        if self.contract_version != SSH_SLURM_TRANSPORT_PROFILE_VERSION:
+            raise ValueError("SSH/Slurm transport profile contract version mismatch")
+        if self.transport_kind != "openssh":
+            raise ValueError("SSH/Slurm transport profile must use openssh")
+        if _SAFE_SSH_TARGET.fullmatch(self.ssh_target) is None:
+            raise ValueError("SSH/Slurm transport profile requires a safe SSH target")
+        remote_root = PurePosixPath(self.remote_root)
+        if (
+            not remote_root.is_absolute()
+            or remote_root == PurePosixPath("/")
+            or ".." in remote_root.parts
+        ):
+            raise ValueError(
+                "SSH/Slurm transport profile requires a bounded absolute remote root"
+            )
+        if any(character in self.ssh_executable for character in "\r\n\0"):
+            raise ValueError("SSH/Slurm transport profile has an invalid SSH executable")
+        executable_name = re.split(r"[\\/]", self.ssh_executable)[-1].lower()
+        if executable_name not in {"ssh", "ssh.exe"}:
+            raise ValueError(
+                "SSH/Slurm transport profile requires the OpenSSH executable"
+            )
+        if not self.plugin_id.strip() or not self.source_profile_ref.strip():
+            raise ValueError("SSH/Slurm transport profile refs must be non-empty")
+        if len(self.allowed_commands) != len(set(self.allowed_commands)):
+            raise ValueError("SSH/Slurm transport profile commands must be unique")
+        if any(
+            _SAFE_COMMAND_NAME.fullmatch(command) is None
+            for command in self.allowed_commands
+        ):
+            raise ValueError("SSH/Slurm transport profile command names are invalid")
+        missing = sorted(_REQUIRED_LIFECYCLE_COMMANDS.difference(self.allowed_commands))
+        if missing:
+            raise ValueError(
+                "SSH/Slurm transport profile is missing required lifecycle commands: "
+                + ", ".join(missing)
+            )
+        if self.connect_timeout_seconds > self.command_timeout_seconds:
+            raise ValueError(
+                "SSH connect timeout cannot exceed the command timeout ceiling"
+            )
+        return self
+
+
 class RemoteCommandExecutor(Protocol):
     """Transport owned by deployment code, not by an engine package."""
+
+    transport_profile: SshSlurmTransportProfile
 
     def run(
         self,
@@ -58,6 +133,85 @@ class RemoteCommandExecutor(Protocol):
         command: list[str],
         timeout_seconds: int,
     ) -> RemoteCommandResult: ...
+
+
+class OpenSshRemoteCommandExecutor:
+    """Profile-bound OpenSSH transport for the shared runner port."""
+
+    def __init__(self, transport_profile: SshSlurmTransportProfile) -> None:
+        self.transport_profile = SshSlurmTransportProfile.model_validate(
+            transport_profile.model_dump(mode="python")
+        )
+
+    def run(
+        self,
+        *,
+        target: str,
+        workdir: str,
+        command: list[str],
+        timeout_seconds: int,
+    ) -> RemoteCommandResult:
+        profile = self.transport_profile
+        if target != profile.ssh_target:
+            raise ValueError("SSH target does not match the bound transport profile")
+        checked_workdir = _validate_remote_workdir(profile.remote_root, workdir)
+        if not command or command[0] not in profile.allowed_commands:
+            raise ValueError("Remote command is not allowed by the transport profile")
+        if timeout_seconds < 1 or timeout_seconds > profile.command_timeout_seconds:
+            raise ValueError("Remote command timeout exceeds the transport profile")
+        if any(
+            not argument or any(character in argument for character in "\r\n\0")
+            for argument in command
+        ):
+            raise ValueError("Remote command contains an invalid argument")
+
+        remote_command = (
+            f"cd -- {shlex.quote(str(checked_workdir))} && {shlex.join(command)}"
+        )
+        local_command = [
+            profile.ssh_executable,
+            "-T",
+            "-o",
+            "BatchMode=yes",
+            "-o",
+            "ClearAllForwardings=yes",
+            "-o",
+            "PermitLocalCommand=no",
+            "-o",
+            "StrictHostKeyChecking=yes",
+            "-o",
+            f"ConnectTimeout={profile.connect_timeout_seconds}",
+            profile.ssh_target,
+            remote_command,
+        ]
+        try:
+            result = subprocess.run(
+                local_command,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=timeout_seconds,
+                check=False,
+                shell=False,
+            )
+        except subprocess.TimeoutExpired as exc:
+            return RemoteCommandResult(
+                return_code=124,
+                stdout=_subprocess_output_text(exc.stdout),
+                stderr=_subprocess_output_text(exc.stderr),
+                timed_out=True,
+            )
+        except OSError as exc:
+            return RemoteCommandResult(
+                return_code=127,
+                stderr=f"OpenSSH transport unavailable: {exc}",
+            )
+        return RemoteCommandResult(
+            return_code=result.returncode,
+            stdout=result.stdout,
+            stderr=result.stderr,
+        )
 
 
 @dataclass
@@ -73,24 +227,42 @@ class _AuthorizationDecision:
 
 
 class SshSlurmRunner(RunnerPort):
-    """Authorized SSH/Slurm RunnerPort adapter with an injected remote transport."""
+    """Authorized RunnerPort bound to one deployment transport profile."""
 
     def __init__(
         self,
         *,
-        profile_id: str,
-        target: str,
+        transport_profile: SshSlurmTransportProfile,
         remote_workdir: PurePosixPath,
-        executor: RemoteCommandExecutor,
-        plugin_id: str = "ops.ssh_slurm",
-        command_timeout_seconds: int = 120,
+        executor: RemoteCommandExecutor | None = None,
     ) -> None:
-        self.profile_id = profile_id
-        self.target = target
-        self.remote_workdir = remote_workdir
-        self.executor = executor
-        self.plugin_id = plugin_id
-        self.command_timeout_seconds = command_timeout_seconds
+        profile = SshSlurmTransportProfile.model_validate(
+            transport_profile.model_dump(mode="python")
+        )
+        checked_workdir = _validate_remote_workdir(
+            profile.remote_root,
+            str(remote_workdir),
+        )
+        bound_executor = executor or OpenSshRemoteCommandExecutor(profile)
+        try:
+            executor_profile = SshSlurmTransportProfile.model_validate(
+                bound_executor.transport_profile.model_dump(mode="python")
+            )
+        except (AttributeError, TypeError, ValueError) as exc:
+            raise ValueError(
+                "SSH/Slurm executor must expose its transport profile"
+            ) from exc
+        if executor_profile != profile:
+            raise ValueError(
+                "SSH/Slurm executor transport profile does not match the runner"
+            )
+        self.transport_profile = profile
+        self.profile_id = profile.profile_id
+        self.target = profile.ssh_target
+        self.remote_workdir = checked_workdir
+        self.executor = bound_executor
+        self.plugin_id = profile.plugin_id
+        self.command_timeout_seconds = profile.command_timeout_seconds
         self._runs: dict[str, _RemoteRunRecord] = {}
         self._authorization_receipts = AuthorizationReceiptJournal()
 
@@ -622,6 +794,10 @@ class SshSlurmRunner(RunnerPort):
             or authorization.max_cpus < 1
         ):
             blockers.append("invalid_resource_budget")
+        if not command or command[0] not in self.transport_profile.allowed_commands:
+            blockers.append("transport_command_not_allowed")
+        if action == "run.submit" and (not command or command[0] != "sbatch"):
+            blockers.append("slurm_submit_command_required")
         if not _command_is_authorized(command, authorization.allowed_commands):
             blockers.append("command_not_authorized")
         if not authorization.stop_conditions:
@@ -641,6 +817,37 @@ _TERMINAL_STATES = {
     RunnerQueueState.CANCELLED,
     RunnerQueueState.BLOCKED,
 }
+
+
+def _validate_remote_workdir(
+    remote_root: str,
+    workdir: str,
+) -> PurePosixPath:
+    root = PurePosixPath(remote_root)
+    candidate = PurePosixPath(workdir)
+    if (
+        not candidate.is_absolute()
+        or ".." in candidate.parts
+        or candidate == root
+    ):
+        raise ValueError(
+            "SSH/Slurm remote workdir must be a child of the configured remote root"
+        )
+    try:
+        candidate.relative_to(root)
+    except ValueError as exc:
+        raise ValueError(
+            "SSH/Slurm remote workdir is outside the configured remote root"
+        ) from exc
+    return candidate
+
+
+def _subprocess_output_text(value: str | bytes | None) -> str:
+    if value is None:
+        return ""
+    if isinstance(value, bytes):
+        return value.decode("utf-8", errors="replace")
+    return value
 
 
 def _queue_status(

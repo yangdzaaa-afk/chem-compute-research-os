@@ -1,11 +1,15 @@
 from __future__ import annotations
 
 import importlib
+import io
 import json
 import sys
+import tarfile
+import warnings
 from pathlib import Path
 from typing import Any
 
+import pytest
 from _mcp_test_helpers import (
     ROOT,
     call_mcp_tool,
@@ -106,6 +110,22 @@ def test_remote_cluster_mcp_returns_audited_profile_without_ssh() -> None:
         assert payload["profile_id"] == "yzw-cluster"
         assert "sbatch" in payload["scheduler_commands"]
         assert "VASPKIT/1.4.0" in payload["module_hints"]
+        runner_profile = payload["runner_transport_profile"]
+        assert runner_profile["contract_version"] == (
+            "chem_compute_ops.ssh_slurm_transport_profile.v1"
+        )
+        assert runner_profile["profile_id"] == "yzw-cluster.slurm"
+        assert runner_profile["ssh_target"] == "yzw-cluster"
+        assert runner_profile["remote_root"] == "/home/gengzi/yzw"
+        assert set(runner_profile["allowed_commands"]) == {
+            "sbatch",
+            "squeue",
+            "sacct",
+            "tail",
+            "sha256sum",
+            "scancel",
+        }
+        assert Path(runner_profile["ssh_executable"]).stem.lower() == "ssh"
     finally:
         process.kill()
 
@@ -1292,6 +1312,35 @@ def test_remote_transfer_gaussian_collects_nested_attempt_outputs_and_stages_pre
         )
     finally:
         process.kill()
+
+
+def test_safe_extract_tar_is_warning_free_and_rejects_unsafe_links(
+    tmp_path: Path,
+) -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    import chem_mcp_server
+
+    safe_archive_path = tmp_path / "safe.tar"
+    safe_content = b"safe payload"
+    with tarfile.open(safe_archive_path, "w") as archive:
+        member = tarfile.TarInfo("nested/payload.txt")
+        member.size = len(safe_content)
+        archive.addfile(member, io.BytesIO(safe_content))
+    destination = tmp_path / "safe-output"
+    with tarfile.open(safe_archive_path, "r") as archive, warnings.catch_warnings():
+        warnings.simplefilter("error", DeprecationWarning)
+        chem_mcp_server.safe_extract_tar(archive, destination)
+    assert (destination / "nested" / "payload.txt").read_bytes() == safe_content
+
+    unsafe_archive_path = tmp_path / "unsafe-link.tar"
+    with tarfile.open(unsafe_archive_path, "w") as archive:
+        member = tarfile.TarInfo("nested/outside-link")
+        member.type = tarfile.SYMTYPE
+        member.linkname = "../../outside.txt"
+        archive.addfile(member)
+    with tarfile.open(unsafe_archive_path, "r") as archive, pytest.raises(tarfile.FilterError):
+        chem_mcp_server.safe_extract_tar(archive, tmp_path / "unsafe-output")
+    assert not (tmp_path / "outside.txt").exists()
 
 
 def test_remote_stage_gaussian_bundle_requires_authorization_before_remote_write(

@@ -1,5 +1,17 @@
 # Task Log
 
+## PROM-T0021 profile-bound SSH/Slurm runner transport
+
+- Status: completed as a standalone authorization/security capability slice. `chem_compute_ops.ssh_slurm_transport_profile.v1` freezes the runner profile ID, SSH target, remote root, OpenSSH executable, command allowlist, connect/command timeouts, and source profile ref before any runner lifecycle request is admitted.
+- Runner behavior: `OpenSshRemoteCommandExecutor` invokes the operating-system SSH client with an argument list, `shell=False`, POSIX-quoted remote arguments, batch/no-TTY/no-forwarding restrictions, and strict host-key checking. `SshSlurmRunner` reconstructs copied profile data and rejects executor/profile drift, runner-profile substitution, paths outside the configured root, non-allowlisted commands, and submit requests that do not use `sbatch`.
+- Integration boundary: the current-source `remote_cluster_profile` MCP projection emits the same frozen ops profile. The generic developer MCP remote tools remain developer entrypoints and are not product `RunnerPort` evidence. Runner and side-effect audits now point to `PROM-T0022` and `PROM-T0023` instead of stale `SYS-T####` follow-ups.
+- Warning repair: safe tar extraction now uses Python's explicit `filter="data"` policy after resolved-path containment checks. The regression treats `DeprecationWarning` as an error, verifies a normal archive, and verifies that an escaping symbolic link is rejected without writing outside the destination.
+- Boundary: no SSH connection, scheduler command, remote read/write, real compute, installed Chem MCP use, credential read, engine bypass, dependency adoption, claim release, or capability promotion occurred. The profile and executor are candidate implementation evidence only.
+- Evidence: `TEST-0709` records the profile/transport RED-GREEN path, warning-free archive regression, `48` related runner/MCP/audit tests, required core+ops closeout coverage, focused metadata repair, Ruff, package-source Mypy, compile, structured/text/repository, and diff checks.
+- Reuse: existing Chem Compute runner/authorization contracts, current-source MCP profile metadata, Python subprocess/tarfile behavior, and system OpenSSH were reused. Paramiko, AsyncSSH, AiiDA, a new scheduler framework, legacy packages, and production imports from `tools/mcp` were rejected; no dependency was added.
+- Queue outcome: `PROM-T0021` completes in `INIT-0308`; `PROM-T0022` is available for local lifecycle receipt/event/artifact/evidence integration tests. Authorized idle-node execution remains `PROM-T0023`, and dependable-upstream promotion remains `PROM-T0024`.
+- Process delta: slow point: the queue's temporary `claimed` state intentionally failed the repository-contract test embedded in the required full package selector; repeated work: closeout-only metadata can invalidate one otherwise complete package run; reusable automation: the focused repository-contract selector provides the exact post-closeout repair check; proposed rule/script change: keep the existing no-duplicate-validation rule and record the full-run plus focused post-metadata rerun instead of repeating 19 minutes of unaffected tests; apply now: no code or rule change needed.
+
 ## PROM-T0020 shared final input approval
 
 - Status: completed as a standalone public-contract hard gate. `chem_compute_core.final_input_approval.v1` is the only v1 contract that can approve a VASP, Gaussian, MD, or ML input candidate as evidence-complete.

@@ -56,12 +56,13 @@ RUNNER_GAP_AUDIT: tuple[RunnerGapAuditFinding, ...] = (
         ),
         side_effect_level="P1-P5",
         requires_authorization=True,
-        next_task="SYS-T0035",
+        next_task="PROM-T0022",
         source_anchors=(EXECUTION_LAYER_ANCHOR, AUTHORIZATION_ANCHOR),
         notes=(
             "The core RunnerPort owns the full submit/poll/log/collect/cancel "
             "contract without performing any execution itself.",
-            "Concrete local and remote adapters remain separate follow-up work.",
+            "The profile-bound remote adapter exists; integration references and "
+            "authorized lifecycle evidence remain separate follow-up work.",
         ),
     ),
     RunnerGapAuditFinding(
@@ -89,7 +90,7 @@ RUNNER_GAP_AUDIT: tuple[RunnerGapAuditFinding, ...] = (
         ),
         side_effect_level="P2",
         requires_authorization=True,
-        next_task="SYS-T0035",
+        next_task="none",
         source_anchors=(EXECUTION_LAYER_ANCHOR, AUTHORIZATION_ANCHOR),
         notes=(
             "external_compute=false",
@@ -121,7 +122,7 @@ RUNNER_GAP_AUDIT: tuple[RunnerGapAuditFinding, ...] = (
         ),
         side_effect_level="P2",
         requires_authorization=True,
-        next_task="SYS-T0034",
+        next_task="PROM-T0022",
         source_anchors=(EXECUTION_LAYER_ANCHOR, BACKGROUND_FLOW_ANCHOR),
         notes=(
             "Existing DTOs are insufficient for durable attempt history or replay-safe "
@@ -131,34 +132,36 @@ RUNNER_GAP_AUDIT: tuple[RunnerGapAuditFinding, ...] = (
     RunnerGapAuditFinding(
         capability_id="remote_execution_adapter",
         owner_package="chem_compute_ops",
-        status=RunnerGapStatus.MISSING,
+        status=RunnerGapStatus.PARTIAL,
         current_models=(
-            "chem_compute_ops.event_replay.LifecycleReplayReductionModel",
-            "chem_compute_ops.repair_ops.plan_recovery_admission_events",
+            "chem_compute_ops.SshSlurmTransportProfile",
+            "chem_compute_ops.OpenSshRemoteCommandExecutor",
+            "chem_compute_ops.SshSlurmRunner",
         ),
         implemented_capabilities=(
-            "event replay planning",
-            "recovery admission planning",
+            "profile-bound OpenSSH argument-list transport",
+            "remote-root and command allowlist enforcement",
+            "authorization-gated submit, poll, logs, collect, and cancel",
+            "timeout and scheduler failure classification",
+            "current-source MCP profile projection",
         ),
         missing_capabilities=(
-            "SSH/SLURM",
-            "remote submit",
-            "queue polling",
-            "remote log collection",
-            "remote cancellation",
-            "authorization-gated adapter implementation",
+            "integration receipt, event, artifact, and evidence refs",
+            "authorized real runner lifecycle validation",
+            "dependable-upstream promotion review",
         ),
         side_effect_level="P3-P4",
         requires_authorization=True,
-        next_task="SYS-T0036",
+        next_task="PROM-T0022",
         source_anchors=(
             EXECUTION_LAYER_ANCHOR,
             BACKGROUND_FLOW_ANCHOR,
             AUTHORIZATION_ANCHOR,
         ),
         notes=(
-            "Developer MCP remote tools are not a chem_compute_ops production Runner "
-            "implementation and cannot supply product execution authority.",
+            "Developer MCP remote tools remain separate operator surfaces and cannot "
+            "supply product RunnerPort evidence.",
+            "PROM-T0023 owns the first authorized real lifecycle through this adapter.",
         ),
     ),
     RunnerGapAuditFinding(
@@ -181,7 +184,7 @@ RUNNER_GAP_AUDIT: tuple[RunnerGapAuditFinding, ...] = (
         ),
         side_effect_level="P2-P4",
         requires_authorization=True,
-        next_task="SYS-T0036",
+        next_task="PROM-T0022",
         source_anchors=(BACKGROUND_FLOW_ANCHOR, AUTHORIZATION_ANCHOR),
         notes=(
             "Lifecycle reduction reports existing event history; it does not perform "

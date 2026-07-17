@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-07-17T17:51:52+08:00",
+  "generated_at": "2026-07-17T19:12:56+08:00",
   "queue_kind": "open_gap_production_promotion_queue",
   "status": "available",
   "source_gap_ledger": "docs/execution/PRODUCTION_GAP_LEDGER.md",
@@ -23,7 +23,7 @@
     "GAP-016"
   ],
   "available_task_ids": [
-    "PROM-T0021"
+    "PROM-T0022"
   ],
   "blocked_task_ids": [],
   "packages": [
@@ -609,7 +609,8 @@
         "packages/chem_compute_core/src/chem_compute_core/",
         "packages/chem_compute_ops/src/chem_compute_ops/",
         "packages/chem_compute_core/tests/",
-        "packages/chem_compute_ops/tests/"
+        "packages/chem_compute_ops/tests/",
+        "tools/mcp/"
       ],
       "acceptance": "Artifact round-trip tests prove content-addressed storage, hash verification, missing-artifact errors, and no unauthorized writes.",
       "validation_commands": [
@@ -1231,7 +1232,7 @@
       "package_id": "PROM-P006",
       "package_title": "Shared SSH/SLURM runner transport binding",
       "sequence_in_package": 1,
-      "status": "available",
+      "status": "completed",
       "depends_on_tasks": [
         "PROM-T0012",
         "PROM-T0008"
@@ -1267,10 +1268,10 @@
       ],
       "hard_gate": "authorization_security_behavior",
       "claim": {
-        "claimed_by": "",
-        "claimed_at": "",
-        "completed_at": "",
-        "commit": ""
+        "claimed_by": "codex:019f49e7-0352-7f01-9e70-0ac39a1069fd",
+        "claimed_at": "2026-07-17T17:58:39+08:00",
+        "completed_at": "2026-07-17T19:12:56+08:00",
+        "commit": "INIT-0308"
       }
     },
     {
@@ -1278,7 +1279,7 @@
       "package_id": "PROM-P006",
       "package_title": "Shared SSH/SLURM runner transport binding",
       "sequence_in_package": 2,
-      "status": "pending",
+      "status": "available",
       "depends_on_tasks": [
         "PROM-T0021"
       ],

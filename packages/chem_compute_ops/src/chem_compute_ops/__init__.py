@@ -59,9 +59,12 @@ from chem_compute_ops.repair_ops import (
     record_repair_attempt,
 )
 from chem_compute_ops.ssh_slurm_runner import (
+    SSH_SLURM_TRANSPORT_PROFILE_VERSION,
+    OpenSshRemoteCommandExecutor,
     RemoteCommandExecutor,
     RemoteCommandResult,
     SshSlurmRunner,
+    SshSlurmTransportProfile,
 )
 from chem_compute_ops.task_center import (
     LocalExecutionReadinessPackageModel,
@@ -75,6 +78,7 @@ from chem_compute_ops.task_center import (
 
 __all__ = [
     "LIFECYCLE_EVENT_CONSUMER_CONTRACT_VERSION",
+    "SSH_SLURM_TRANSPORT_PROFILE_VERSION",
     "ArtifactBackedEvidenceStore",
     "ArtifactBackedProvenanceStore",
     "DurableLifecycleReplayInvalidMessage",
@@ -100,9 +104,11 @@ __all__ = [
     "NatsJetStreamEventBus",
     "NatsLifecycleConsumerProfile",
     "NatsLifecycleEventConsumer",
+    "OpenSshRemoteCommandExecutor",
     "RemoteCommandExecutor",
     "RemoteCommandResult",
     "SshSlurmRunner",
+    "SshSlurmTransportProfile",
     "TaskCenterAdmissionRecordModel",
     "TaskCenterAdmissionRequest",
     "TaskCenterAdmissionState",

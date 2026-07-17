@@ -47,7 +47,10 @@ def test_side_effect_entrypoint_audit_keeps_followup_boundaries_explicit() -> No
     assert entries["mcp.authorization.create_ticket"].followup_task == "PROM-T0004"
     assert entries["mcp.authorization.record_execution"].followup_task == "PROM-T0004"
     assert entries["mcp.remote_scheduler.mutation"].requires_authorization is True
-    assert entries["mcp.remote_scheduler.mutation"].followup_task == "PROM-T0021"
+    assert entries["mcp.remote_scheduler.mutation"].current_gate_strength == (
+        "developer_ticket_gate_and_shared_profile_projection"
+    )
+    assert entries["mcp.remote_scheduler.mutation"].followup_task == "none"
     assert entries["mcp.remote_scheduler.mutation"].next_code_files == (
         "tools/mcp/chem_mcp_server.py",
         "tools/mcp/chem_mcp_shared.py",
@@ -55,6 +58,14 @@ def test_side_effect_entrypoint_audit_keeps_followup_boundaries_explicit() -> No
     )
     assert entries["mcp.authorization.record_execution"].mutates_state is True
     assert entries["gaussian.toolkit.write_input"].side_effect_level == "P1"
+    assert entries["core.runner_protocols.submit_collect_ports"].followup_task == (
+        "PROM-T0022"
+    )
+    assert [
+        entry.entrypoint_id
+        for entry in entries.values()
+        if entry.followup_task == "PROM-T0021"
+    ] == []
 
     historical_followups = [
         entry.followup_task

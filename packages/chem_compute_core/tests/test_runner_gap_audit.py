@@ -25,7 +25,7 @@ def test_runner_gap_audit_separates_local_preview_from_remote_execution() -> Non
     assert findings["runner_port_contract"].owner_package == "chem_compute_core"
     assert findings["runner_port_contract"].status == audit_module.RunnerGapStatus.IMPLEMENTED
     assert findings["runner_port_contract"].missing_capabilities == ()
-    assert findings["runner_port_contract"].next_task == "SYS-T0035"
+    assert findings["runner_port_contract"].next_task == "PROM-T0022"
     assert {"collect", "cancel", "timeout classification"}.issubset(
         findings["runner_port_contract"].implemented_capabilities
     )
@@ -35,12 +35,15 @@ def test_runner_gap_audit_separates_local_preview_from_remote_execution() -> Non
     assert "external_compute=false" in findings["local_noop_runner"].notes
 
     assert findings["remote_execution_adapter"].owner_package == "chem_compute_ops"
-    assert findings["remote_execution_adapter"].status == audit_module.RunnerGapStatus.MISSING
+    assert findings["remote_execution_adapter"].status == audit_module.RunnerGapStatus.PARTIAL
     assert findings["remote_execution_adapter"].requires_authorization is True
-    assert "SSH/SLURM" in findings["remote_execution_adapter"].missing_capabilities
+    assert "authorized real runner lifecycle validation" in (
+        findings["remote_execution_adapter"].missing_capabilities
+    )
+    assert findings["remote_execution_adapter"].next_task == "PROM-T0022"
 
     assert findings["recovery_and_cancellation"].status == audit_module.RunnerGapStatus.PARTIAL
-    assert findings["recovery_and_cancellation"].next_task == "SYS-T0036"
+    assert findings["recovery_and_cancellation"].next_task == "PROM-T0022"
 
     for finding in findings.values():
         assert finding.source_anchors

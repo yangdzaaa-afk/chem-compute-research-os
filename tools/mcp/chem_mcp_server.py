@@ -32,6 +32,7 @@ from chem_compute_core.text_hygiene import (
     scan_text_inputs_in_workdir,
     write_text_lf,
 )
+from chem_compute_ops.ssh_slurm_runner import SshSlurmTransportProfile
 from mcp.server import InitializationOptions, NotificationOptions, Server
 from mcp.server.stdio import stdio_server
 from servers.authorization import validate_authorization_ticket_scope
@@ -5974,6 +5975,7 @@ def remote_cluster_profile() -> JsonDict:
             "sinfo",
             "sacct",
             "scontrol",
+            "scancel",
             "qsub",
             "qstat",
             "qdel",
@@ -6012,6 +6014,23 @@ def remote_cluster_profile() -> JsonDict:
         ]
         if command in audit_text
     ]
+    runner_transport_profile = SshSlurmTransportProfile(
+        profile_id=f"{REMOTE_PROFILE_ID}.slurm",
+        ssh_target=REMOTE_DEFAULT_TARGET,
+        remote_root=REMOTE_PROJECT_ROOT,
+        ssh_executable=local_command_path("ssh"),
+        allowed_commands=(
+            "sbatch",
+            "squeue",
+            "sacct",
+            "tail",
+            "sha256sum",
+            "scancel",
+        ),
+        connect_timeout_seconds=15,
+        command_timeout_seconds=120,
+        source_profile_ref=f"mcp.remote_cluster_profile:{REMOTE_PROFILE_ID}",
+    )
     return {
         "status": "ok",
         "profile_id": REMOTE_PROFILE_ID,
@@ -6022,6 +6041,7 @@ def remote_cluster_profile() -> JsonDict:
         "scheduler_commands": scheduler,
         "module_hints": modules,
         "science_commands": science_commands,
+        "runner_transport_profile": runner_transport_profile.model_dump(mode="json"),
         "legacy_refs": [
             r"vasp_calculDFT\automation\services\remote_vaspkit_smoke_service.py",
             r"vasp_calculDFT\automation\services\remote_backend_capability_probe_service.py",
@@ -10916,9 +10936,9 @@ def safe_extract_tar(archive: tarfile.TarFile, destination: Path) -> None:
     destination = destination.resolve()
     for member in archive.getmembers():
         target = (destination / member.name).resolve()
-        if not str(target).startswith(str(destination)):
+        if not target.is_relative_to(destination):
             raise ValueError(f"unsafe tar member path: {member.name}")
-    archive.extractall(destination)
+    archive.extractall(destination, filter="data")
 
 
 def is_dangerous_remote_command(command: str) -> bool:
