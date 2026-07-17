@@ -304,8 +304,8 @@ Promotion is stricter than task completion.
   - no automatic scientific decision provider exists; callers must supply the three explicit decision objects, and missing/ambiguous decisions block rather than fall back to templates
   - ML screening records can only propose downstream validation candidates and cannot replace VASP/Gaussian/MD validation
 - promotion_policy:
-  - usable as a local candidate upstream for `PROM-T0015` and `capability.research.decision_package_to_taskgraph` only
-  - blocked from dependable-upstream or production promotion until durable evidence-bound TaskGraph compilation, approved method-profile policy, live source extraction, authorization/final-input gates, and explicit `PROM-T0016` review exist
+  - usable as a local candidate input to the internally promoted compiler contract only; it is not itself promoted scientific authority
+  - `PROM-T0016` reviewed and denied dependable-upstream promotion for this decision capability until approved method-profile policy, live source extraction, approval authority, authorization/final-input gates, and scientific validation exist
 - rollback_policy:
   - revert `chem_compute_campaign.scientific_decision.v1`, restore the prior fixture contracts only for audit recovery, and return `PROM-T0014` plus `GAP-005` to the fixed-template-blocked state; never restore automatic parameter/default synthesis as accepted production behavior
 - last_verified: `2026-07-17`
@@ -315,16 +315,16 @@ Promotion is stricter than task completion.
 - title: ResearchDecisionPackage-gated CampaignSpec and TaskGraph compiler
 - owner_package: `chem_compute_campaign`
 - capability_type: research_decision
-- status: `integration_validated`
-- promotion_level: `candidate`
+- status: `promoted_internal`
+- promotion_level: `internal`
 - validation_level: `integration`
 - provides: `chem_compute_campaign.research_decision_task_graph.v1`; canonical evidence-binding and graph digests; deterministic typed TaskGraph nodes and edges that retain complete decision/evidence/recovery/provenance refs plus edge role/readiness/invalidation semantics; source-backed TaskCenter and VASP-preview admission without a metadata-losing `WorkflowGraph` downgrade
 - requires: `capability.research.input_provenance_chain` and `capability.research.method_modeling_parameter_decisions` at local candidate use only
 - consumes: a freshly revalidated evidence-bound `ResearchDecisionPackageModel` and matching `CampaignSpecModel` from the full local C2 decision chain
-- downstream_consumers: `PROM-T0016` promotion review; fixture-local TaskCenter admission, VASP preview, and campaign observability only until that review
+- downstream_consumers: downstream structure/engine/model implementation and preflight tasks may depend on the typed compiler/admission contract; TaskCenter, VASP preview, and campaign observability remain no-side-effect consumers
 - contracts: `RESEARCH_DECISION_TASK_GRAPH_CONTRACT_VERSION`, `ResearchDecisionPackageModel`, `CampaignSpecModel`, `ResearchDecisionTaskGraphModel`, `ResearchDecisionTaskNodeModel`, `ResearchDecisionTaskEdgeModel`, `bind_research_decision_evidence`, `compile_research_decision_task_graph`, `compile_task_graph_from_research_decision`
 - fixtures: evidence-bound adsorption package and payload index; deterministic graph JSON round trip; missing/tampered ref, copied package, generic graph, handwritten request, non-engine executable-node, and package/graph mismatch refusals
-- evidence_refs: `PROM-T0015`, `TEST-0703`, `INIT-0302`
+- evidence_refs: `PROM-T0013` to `PROM-T0016`, `TEST-0701` to `TEST-0704`, `INIT-0300` to `INIT-0303`
 - mock_dependencies:
   - none
 - dry_run_dependencies:
@@ -334,10 +334,10 @@ Promotion is stricter than task completion.
 - known_limitations:
   - the typed TaskGraph is a deterministic serializable local integration record, not a persisted authoritative graph or dispatch approval
   - direct Mission/CLI/Web/MCP/template to executable TaskGraph remains forbidden; engines cannot bypass this contract to render final inputs or invoke runners
-  - local hashes and fixture refs do not establish live evidence authority, scientific acceptance, claim release, dependable-upstream use, or production readiness
+  - internal promotion covers compiler/admission behavior only; local hashes and fixture refs do not establish live evidence authority, scientific acceptance, claim release, executable readiness, or production readiness
 - promotion_policy:
-  - usable as a local candidate input to the explicit `PROM-T0016` capability-promotion review
-  - blocked from dependable-upstream or production use until that review records approved scope or blockers and the required live authority, persistence, approval, authorization, final-input, and validation evidence exists
+  - approved as a dependable internal no-side-effect contract for compiling and admitting typed research-decision TaskGraphs in downstream implementation, integration, and preflight work
+  - not approved as source/evidence authority, scientific decision approval, persistent TaskGraph/TaskCenter truth, final-input readiness, authorization, runner dispatch, claim release, or production capability; those require their own open-gap evidence and promotion records
 - rollback_policy:
   - revert `chem_compute_campaign.research_decision_task_graph.v1`, restore `PROM-T0015` and `GAP-005` to the metadata-losing compiler state for audit only, and do not restore handwritten or generic-WorkflowGraph bypasses as accepted behavior
 - last_verified: `2026-07-17`
@@ -2367,3 +2367,30 @@ Promotion is stricter than task completion.
 - mock_debt_remaining: fixture-local source/evidence/recovery/provenance refs, no live resolver or policy authority, no durable TaskGraph/TaskCenter store, no final-input compiler approval, no authorized scientific run, and no formal promotion decision.
 - rollback_plan: revert the v1 typed compiler/binding/handoff changes and return `PROM-T0015` plus `GAP-005` to blocked metadata-losing planning evidence; never restore handwritten or generic-WorkflowGraph bypasses as accepted production behavior.
 - process_delta: slow point: complete package testing exposed two readiness fixtures that narrow feature selectors did not cover; repeated work: public-contract additions must propagate through downstream fixture constructors and evidence whitelists; reusable automation: package suites plus source-binding negative tests now cover that path; proposed rule/script change: no new framework, retain downstream constructor and evidence-whitelist checks in the existing package suites; apply now: yes.
+
+### PROM-T0016 research-decision mainline promotion review
+
+#### PROM-T0016-001 typed TaskGraph compiler and admission contract
+
+- promotion_id: `PROM-T0016-001`
+- capability_id: `capability.research.decision_package_to_taskgraph`
+- from_status: `integration_validated`
+- to_status: `promoted_internal`
+- required_validation_level: `L4 integration_validated` for a deterministic, no-side-effect compiler/admission contract; persistent or real-execution evidence is required only for the explicitly excluded runtime authority surfaces.
+- actual_validation_level: `L4 integration_validated` across campaign, VASP-preview, and TaskCenter boundaries.
+- evidence_refs: `PROM-T0013`, `PROM-T0014`, `PROM-T0015`, `TEST-0701`, `TEST-0702`, `TEST-0703`, `INIT-0300`, `INIT-0301`, and `INIT-0302`.
+- test_commands: campaign package `127 passed`; ops package `193 passed`; targeted five-source mypy; touched Ruff and py_compile; queue/fixture structured checks; ledger text checks; repository contracts; `git diff --check`.
+- fixtures: evidence-bound adsorption package, typed graph round trip, TaskCenter admission, and VASP preview fixtures are regression evidence only; no fixture source, method, result, or claim is promoted as scientific authority.
+- contracts_verified: `chem_compute_campaign.research_decision_task_graph.v1` deterministically binds package/graph hashes, complete decision/evidence/recovery/provenance refs, typed edge semantics, engine-only executable role, source-backed TaskCenter/VASP admission, and execution-entry revalidation; handwritten, generic-graph, copied, tampered, mismatched, and non-engine-executable inputs fail closed.
+- mock_debt_remaining: live/durable source and policy resolution, approved method profiles, persistent TaskGraph/TaskCenter services, final-input compilers, execution authorization, runner transport, authorized scientific validation, accepted claims, and production operations.
+- dry_run_limitations: internal promotion proves compiler and admission behavior only. It does not promote the local refs, package contents, readiness record, VASP preview, or any dry-run/fixture result.
+- rollback_plan: remove this promotion record, return the capability to `integration_validated` / `candidate`, restore `GAP-005` as open, and re-block downstream dependable use while preserving `TEST-0701` to `TEST-0703` as historical evidence.
+- decision_rationale: the pure compiler and admission boundaries are deterministic, versioned, hash-bound, negative-tested, and integrated across their current consumers, so later production implementation can depend on this contract without reintroducing handwritten execution routes. Runtime and scientific authority require different evidence and remain separately blocked.
+- approved_for_downstream_use: yes, as an internal no-side-effect compiler/admission contract for downstream structure, engine, model, integration, and preflight implementation. No downstream task may treat this promotion as live source authority, scientific method approval, final-input approval, execution authorization, real-compute success, claim release, or production readiness.
+
+#### PROM-T0016 blocked promotion decisions
+
+- not_promoted: `capability.research.input_provenance_chain`; reason: string refs and local source-quality fixtures are not live/durable source or evidence authority.
+- not_promoted: `capability.research.method_modeling_parameter_decisions`; reason: decisions are caller-supplied local records without approved method-profile policy, live source resolution, or approval authority.
+- not_promoted: persistent ResearchDecisionPackage/TaskGraph/TaskCenter services; reason: no durable store, state reconciliation, retention, migration, or operational recovery evidence exists.
+- not_promoted: final-input compilation, execution, scientific acceptance, claim release, and production readiness; reason: these require separate authorization, runner, engine qualification, artifact/evidence, report, and release gates.

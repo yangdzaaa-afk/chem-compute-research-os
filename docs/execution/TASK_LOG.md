@@ -1,5 +1,15 @@
 # Task Log
 
+## PROM-T0016 bounded research-decision mainline promotion
+
+- Status: completed as a standalone capability-promotion hard gate. `PROM-T0016-001` promotes `capability.research.decision_package_to_taskgraph` from `integration_validated` / `candidate` to `promoted_internal` / `internal` only for deterministic no-side-effect compilation and source-backed admission behavior.
+- Approved use: downstream structure, engine, model, integration, and preflight implementation may depend on `chem_compute_campaign.research_decision_task_graph.v1`, its complete ref/edge/hash contract, and its fail-closed TaskCenter/VASP admission rules instead of recreating handwritten execution routes.
+- Not promoted: source/evidence refs as live or durable authority, caller-supplied scientific decisions, method-profile policy, persistent ResearchDecisionPackage/TaskGraph/TaskCenter services, final-input approval, authorization, runner dispatch, real compute, scientific acceptance, claim release, and production readiness.
+- Evidence: the review cites `PROM-T0013` to `PROM-T0015`, `TEST-0701` to `TEST-0703`, `INIT-0300` to `INIT-0302`, final campaign `127 passed`, final ops `193 passed`, and the typed compiler/admission negative tests. `TEST-0704` records the registry/queue closeout checks.
+- Gap and queue outcome: `GAP-005` is closed at this bounded compiler-mainline scope; `PROM-P004` is completed in `INIT-0303`; `PROM-P005` and dependency-gated `PROM-T0017` are available. Closing this gap does not close the separate source, structure, runner, storage, engine, report, or claim-release gaps.
+- Boundary: no code changed, no provider or installed Chem MCP was called, no store was written, no real compute or remote action ran, and no scientific result or production capability was promoted.
+- Process delta: slow point: promotion wording can accidentally merge pure contract reliability with data/scientific/runtime authority; repeated work: prior promotion reviews already needed bounded approved-use and blocked-use fields; reusable automation: the existing promotion-record template is sufficient; proposed rule/script change: none; apply now: no.
+
 ## PROM-T0015 evidence-bound ResearchDecisionPackage to typed TaskGraph
 
 - Status: completed as a standalone public-contract-gated `L2_capability_slice` at `L4 integration_validated` / `candidate`; no dependable-upstream or production capability promotion was requested or granted.

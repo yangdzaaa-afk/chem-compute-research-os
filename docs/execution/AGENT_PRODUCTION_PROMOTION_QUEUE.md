@@ -11,8 +11,8 @@ It is not a replacement for `AGENT_SYSTEM_COMPLETION_QUEUE.md`. The old `SYS-T##
 - Package unit: `PROM-P###`.
 - Packages: `14`.
 - Tasks: `52`.
-- First available task: `PROM-T0016`; it is released under its separate capability-promotion hard gate after the scoped `INIT-0302` closeout of `PROM-T0015`.
-- Active claim: none. `PROM-T0015` completed at `L4 integration_validated` / `candidate` with a versioned evidence/recovery/provenance-bound TaskGraph compiler and source-backed TaskCenter/VASP-preview admission. No live/durable source or policy authority, persistent TaskGraph/TaskCenter service, final-input readiness, execution approval, claim release, dependable-upstream use, or production promotion is inherited; `PROM-T0016` must review those boundaries separately.
+- First available task: `PROM-T0017`; it is released under its separate dependency-adoption hard gate after the scoped `INIT-0303` closeout of `PROM-P004`.
+- Active claim: none. `PROM-T0016-001` promotes only the deterministic `chem_compute_campaign.research_decision_task_graph.v1` compiler and source-backed admission behavior for internal no-side-effect downstream implementation and preflight use. Live/durable source or policy authority, approved scientific decisions, persistent TaskGraph/TaskCenter services, final-input readiness, execution approval, claim release, scientific acceptance, and production readiness remain unpromoted.
 - Source ledger: `docs/execution/PRODUCTION_GAP_LEDGER.md`.
 - Previous completion queue: `docs/execution/AGENT_SYSTEM_COMPLETION_QUEUE.md`.
 
@@ -32,8 +32,8 @@ It is not a replacement for `AGENT_SYSTEM_COMPLETION_QUEUE.md`. The old `SYS-T##
 | PROM-P001 | completed | GAP-002 | none | core, ops, cli | PROM-T0001 to PROM-T0004 | Enforce production authorization and side-effect gates. |
 | PROM-P002 | completed | GAP-003 | PROM-P001 | core, ops | PROM-T0005 to PROM-T0008 | Persist artifacts, provenance, and evidence packages. |
 | PROM-P003 | completed | GAP-004 | PROM-P001, PROM-P002 | ops, core | PROM-T0009 to PROM-T0012 | Add durable event topics, queue replay, and recovery state. |
-| PROM-P004 | available | GAP-005 | PROM-P002, PROM-P003 | campaign, knowledge | PROM-T0013 to PROM-T0016 | Put ResearchDecisionPackage to executable TaskGraph on the mainline. |
-| PROM-P005 | pending | GAP-007 | PROM-P002, PROM-P004 | core | PROM-T0017 to PROM-T0020 | Qualify structure conversion, topology, reference states, and units. |
+| PROM-P004 | completed | GAP-005 | PROM-P002, PROM-P003 | campaign, knowledge | PROM-T0013 to PROM-T0016 | Put ResearchDecisionPackage to executable TaskGraph on the mainline. |
+| PROM-P005 | available | GAP-007 | PROM-P002, PROM-P004 | core | PROM-T0017 to PROM-T0020 | Qualify structure conversion, topology, reference states, and units. |
 | PROM-P006 | pending | GAP-008 | PROM-P001, PROM-P002, PROM-P003 | core, ops | PROM-T0021 to PROM-T0024 | Bind SSH/SLURM runner transport through the shared port. |
 | PROM-P007 | pending | GAP-014 | PROM-P001, PROM-P002, PROM-P003 | core, ops, knowledge | PROM-T0025 to PROM-T0028 | Add production storage adapters and rollback paths. |
 | PROM-P008 | pending | GAP-009 | PROM-P005, PROM-P006, PROM-P007 | vasp, core, ops | PROM-T0029 to PROM-T0032 | Qualify the VASP production scientific chain. |
@@ -63,8 +63,8 @@ It is not a replacement for `AGENT_SYSTEM_COMPLETION_QUEUE.md`. The old `SYS-T##
 | PROM-T0013 Bind research-question intake to source and evidence refs | completed | PROM-P004 | PROM-T0012 | public contract | Versioned intake/context/candidate refs are required, copied models are revalidated before scoring, score citations use evidence refs, and rejected-route reasons are preserved. |
 | PROM-T0014 Require MethodDecision, ModelingDecision, and ParameterDecisionSet | completed | PROM-P004 | PROM-T0013 | scientific default | `chem_compute_campaign.scientific_decision.v1` requires caller-supplied/revalidated versioned decisions and removes first-profile, hard-coded-value, and synthesized-source defaults. |
 | PROM-T0015 Compile evidence-bound ResearchDecisionPackage into executable TaskGraph | completed | PROM-P004 | PROM-T0014 | public contract | The typed v1 graph is compiled only from an evidence-bound package, preserves decision/evidence/recovery/provenance refs and edge semantics, rejects handwritten/tampered bypasses, and keeps execution approval false. |
-| PROM-T0016 Promote research-decision mainline readiness | available | PROM-P004 | PROM-T0015 | capability promotion | Downstream engine work is approved only if evidence-bound compilation is verified. |
-| PROM-T0017 Select structure conversion and topology implementation path | pending | PROM-P005 | PROM-T0013 | dependency adoption | Conversion/topology reuse decision records license, dependency, and adapter boundary. |
+| PROM-T0016 Promote research-decision mainline readiness | completed | PROM-P004 | PROM-T0015 | capability promotion | `PROM-T0016-001` approves only the typed compiler/admission contract for internal no-side-effect downstream implementation; data authority, science, persistence, execution, claims, and production remain blocked. |
+| PROM-T0017 Select structure conversion and topology implementation path | available | PROM-P005 | PROM-T0013 | dependency adoption | Conversion/topology reuse decision records license, dependency, and adapter boundary. |
 | PROM-T0018 Implement topology, units, and method-profile validation gates | pending | PROM-P005 | PROM-T0017, PROM-T0014 | scientific default | Invalid topology, unit mismatch, missing reference states, and silent defaults fail. |
 | PROM-T0019 Build calibrated reference-state package examples | pending | PROM-P005 | PROM-T0018 | scientific default | Reference-state fixtures bind units, conditions, methods, and evidence ceilings. |
 | PROM-T0020 Gate final domain input approval on structure evidence | pending | PROM-P005 | PROM-T0019, PROM-T0016 | public contract | Engines cannot approve final inputs without shared structure evidence gates. |
@@ -105,7 +105,7 @@ It is not a replacement for `AGENT_SYSTEM_COMPLETION_QUEUE.md`. The old `SYS-T##
 
 | Requirement | Evidence | Status |
 |---|---|---|
-| Every open production gap has a next promotion package. | `AGENT_PRODUCTION_PROMOTION_QUEUE.json` lists `GAP-002`, `GAP-003`, `GAP-004`, `GAP-005`, `GAP-007`, `GAP-008`, `GAP-009`, `GAP-010`, `GAP-011`, `GAP-012`, `GAP-013`, `GAP-014`, `GAP-015`, and `GAP-016`. | accepted |
+| Every open production gap has a next promotion package. | `AGENT_PRODUCTION_PROMOTION_QUEUE.json` lists `GAP-002`, `GAP-003`, `GAP-004`, `GAP-007`, `GAP-008`, `GAP-009`, `GAP-010`, `GAP-011`, `GAP-012`, `GAP-013`, `GAP-014`, `GAP-015`, and `GAP-016`; `GAP-005` closed in `INIT-0303`. | accepted |
 | The old system-completion queue remains closed. | This queue uses `PROM-T####` and points back to `AGENT_SYSTEM_COMPLETION_QUEUE` as previous completion evidence. | accepted |
 | Hard gates are preserved. | Each task records a hard gate; real compute, remote mutation, shared writes, scientific defaults, dependency adoption, model training, claim release, and promotion are split. | accepted |
-| The next actionable task is explicit. | `PROM-T0015` is completed as `L4 integration_validated` / `candidate` evidence for `chem_compute_campaign.research_decision_task_graph.v1`. It rejects unbound, handwritten, copied, downgraded, and hash-mismatched inputs while preserving all four reference classes and edge semantics. Live/durable authority, persistence, final inputs, execution, claim release, dependable-upstream use, and promotion remain blocked; `available_task_ids` contains only `PROM-T0016`. | accepted |
+| The next actionable task is explicit. | `PROM-T0016-001` internally promotes only the deterministic typed compiler/admission contract and closes `GAP-005`; all scientific/runtime authority remains blocked. `PROM-P004` is completed, `PROM-P005` is available, and `available_task_ids` contains only dependency-gated `PROM-T0017`. | accepted |
