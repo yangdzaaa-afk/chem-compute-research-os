@@ -28,6 +28,15 @@ from chem_compute_vasp.input_compile import (
     preview_vasp_input_materialization_authorization,
     render_vasp_input_bundle,
 )
+from chem_compute_vasp.materialization import (
+    VASP_FINAL_INPUT_MATERIALIZATION_CONTRACT_VERSION,
+    VaspFinalInputMaterializationAdmission,
+    VaspFinalInputMaterializationReceipt,
+    VaspFinalInputMaterializationRequest,
+    VaspMaterializedInputFile,
+    build_vasp_final_input_materialization_admission,
+    materialize_vasp_final_inputs,
+)
 from chem_compute_vasp.parse import (
     VaspOutputFixtureBundleRequest,
     VaspParsedOutputPackage,
@@ -65,11 +74,15 @@ from chem_compute_vasp.task_families import (
 
 __all__ = [
     "VASP_DRY_RUN_METHOD_PROFILE",
+    "VASP_FINAL_INPUT_MATERIALIZATION_CONTRACT_VERSION",
     "ForbiddenSideEffectError",
     "QualificationBoundaryError",
     "VaspEngine",
     "VaspExecutionPreview",
+    "VaspFinalInputMaterializationAdmission",
     "VaspFinalInputMaterializationPreflight",
+    "VaspFinalInputMaterializationReceipt",
+    "VaspFinalInputMaterializationRequest",
     "VaspInputMaterializationAuthorizationPreview",
     "VaspInputMaterializationReadiness",
     "VaspInputPreviewReceipt",
@@ -79,6 +92,7 @@ __all__ = [
     "VaspInputTextPreview",
     "VaspKpointsSpec",
     "VaspLocalPreflightPackage",
+    "VaspMaterializedInputFile",
     "VaspOutputFixtureBundleRequest",
     "VaspParsedOutputPackage",
     "VaspPotcarPolicyManifest",
@@ -98,6 +112,7 @@ __all__ = [
     "audit_vasp_production_readiness",
     "build_vasp_adsorption_energy_fixture_analysis",
     "build_vasp_execution_preview",
+    "build_vasp_final_input_materialization_admission",
     "build_vasp_final_input_materialization_preflight",
     "build_vasp_preview_materialized_input_bundle",
     "build_vasp_runner_submit_package",
@@ -108,6 +123,7 @@ __all__ = [
     "create_vasp_engine",
     "evaluate_vasp_input_materialization_readiness",
     "evaluate_vasp_local_preflight",
+    "materialize_vasp_final_inputs",
     "parse_vasp_oszicar_fixture",
     "parse_vasp_output_fixture_bundle",
     "preview_vasp_input_materialization_authorization",

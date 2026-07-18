@@ -10,23 +10,30 @@ from chem_compute_core.contracts import (
     CoordinateSet,
     DomainRef,
     EngineFamily,
+    GateResult,
+    GateStatus,
     MaterializedInputBundle,
     MethodProfile,
+    Severity,
 )
 from pydantic import ValidationError
 
+import chem_compute_core as core
 import chem_compute_vasp as vasp
 from chem_compute_vasp import (
     ForbiddenSideEffectError,
     QualificationBoundaryError,
+    VaspFinalInputMaterializationRequest,
     VaspInputMaterializationAuthorizationPreview,
     VaspInputMaterializationReadiness,
     VaspInputPreviewReceipt,
     VaspInputPreviewRequest,
     VaspInputRenderingRequest,
+    build_vasp_final_input_materialization_admission,
     build_vasp_preview_materialized_input_bundle,
     compile_vasp_input_preview,
     evaluate_vasp_input_materialization_readiness,
+    materialize_vasp_final_inputs,
     preview_vasp_input_materialization_authorization,
     render_vasp_input_bundle,
 )
@@ -580,3 +587,267 @@ def test_vasp_input_rendering_rejects_missing_potcar_policy() -> None:
 
     with pytest.raises(ValidationError, match="potcar_policy"):
         VaspInputRenderingRequest.model_validate(payload)
+
+
+def _final_input_approval_for_rendered(
+    rendered: object,
+) -> core.FinalInputApprovalDecision:
+    receipt = rendered
+    payload = json.loads(
+        (
+            Path(__file__).resolve().parents[3]
+            / "fixtures"
+            / "core"
+            / "final_input_approval_complete_request.json"
+        ).read_text(encoding="utf-8")
+    )
+    payload["engine_family"] = "vasp"
+    payload["input_candidate_ref"] = {
+        "ref_id": receipt.render_id,
+        "ref_type": "vasp_rendered_input",
+    }
+    payload["input_candidate_sha256"] = core.final_input_candidate_sha256(receipt)
+    old_canonical_ref = payload["canonical_object_ref"]["ref_id"]
+    old_coordinate_ref = payload["coordinate_set_ref"]["ref_id"]
+    payload["canonical_object_ref"] = {
+        "ref_id": receipt.canonical_object_ref,
+        "ref_type": "canonical_structure",
+    }
+    payload["coordinate_set_ref"] = {
+        "ref_id": receipt.coordinate_set_ref,
+        "ref_type": "coordinate_set",
+    }
+    payload["research_decision_package_ref"]["ref_id"] = (
+        receipt.research_decision_package_ref
+    )
+    payload["method_decision_ref"]["ref_id"] = receipt.method_decision_ref
+    payload["modeling_decision_ref"]["ref_id"] = receipt.modeling_decision_ref
+    payload["parameter_decision_set_refs"] = [
+        {"ref_id": ref, "ref_type": "parameter_decision_set"}
+        for ref in receipt.parameter_decision_set_refs
+    ]
+    payload["method_profile_ref"]["ref_id"] = receipt.method_profile_ref
+    payload["method_profile_engine_family"] = receipt.method_profile_engine_family.value
+    payload["method_profile_sha256"] = receipt.method_profile_sha256
+    for gate in payload["structure_gates"]:
+        gate["evidence_refs"] = [
+            receipt.canonical_object_ref
+            if ref == old_canonical_ref
+            else receipt.coordinate_set_ref
+            if ref == old_coordinate_ref
+            else ref
+            for ref in gate["evidence_refs"]
+        ]
+    payload["structure_gates"][-1]["evidence_refs"] = [
+        f"method_profile:{receipt.method_profile_ref}",
+        f"method_profile_engine_family:{receipt.method_profile_engine_family.value}",
+        f"method_profile_sha256:{receipt.method_profile_sha256}",
+    ]
+    return core.evaluate_final_input_approval(
+        core.FinalInputApprovalRequest.model_validate(payload)
+    )
+
+
+def _authorized_materialization_authorization(
+    *,
+    expired: bool = False,
+    **updates: object,
+) -> ComputeAuthorization:
+    authorization = ComputeAuthorization(
+        authorization_id="authorization-ticket.vasp-materialize.fixture",
+        authorization_ticket_ref="authorization-ticket.vasp-materialize.fixture",
+        approval_decision_ref="approval-decision.vasp-materialize.fixture",
+        operator="assistant.fixture",
+        purpose="Materialize one explicitly approved VASP input fixture locally.",
+        allowed_plugins=["vasp.default"],
+        allowed_runner_profiles=[],
+        max_walltime_minutes=1,
+        expires_at=datetime.now(UTC)
+        + (timedelta(hours=-1) if expired else timedelta(hours=1)),
+        allowed_commands=["vasp.input.materialize"],
+        allowed_actions=["vasp.input.materialize"],
+        side_effect_level="P1",
+        target_environment="local",
+        stop_conditions=["stop before runner dispatch"],
+    )
+    return authorization.model_copy(update=updates)
+
+
+def _materialization_request(
+    tmp_path: Path,
+    *,
+    final_input_approval: core.FinalInputApprovalDecision | None = None,
+    include_final_input_approval: bool = True,
+    potcar_status: GateStatus = GateStatus.PASS,
+    authorization: ComputeAuthorization | None = None,
+    authorized_workdir: Path | None = None,
+    runner_dispatch_requested: bool = False,
+) -> VaspFinalInputMaterializationRequest:
+    rendered = render_vasp_input_bundle(_input_rendering_request())
+    return VaspFinalInputMaterializationRequest(
+        materialization_id="vasp-materialization.fixture",
+        rendered_input=rendered,
+        final_input_approval=(
+            final_input_approval
+            if not include_final_input_approval
+            else final_input_approval or _final_input_approval_for_rendered(rendered)
+        ),
+        potcar_policy_gate=GateResult(
+            gate_id="vasp.potcar.policy.v1",
+            status=potcar_status,
+            severity=Severity.INFO if potcar_status == GateStatus.PASS else Severity.HIGH,
+            message="Fixture POTCAR policy authorization.",
+            evidence_refs=[rendered.potcar_policy_ref],
+            blockers=[]
+            if potcar_status == GateStatus.PASS
+            else ["potcar_policy_not_approved"],
+        ),
+        authorization=authorization or _authorized_materialization_authorization(),
+        workdir=tmp_path / "authorized-vasp-input",
+        authorized_workdir=authorized_workdir or tmp_path / "authorized-vasp-input",
+        runner_dispatch_requested=runner_dispatch_requested,
+    )
+
+
+def test_vasp_final_input_materialization_rejects_missing_approval_before_write(
+    tmp_path: Path,
+) -> None:
+    request = _materialization_request(
+        tmp_path,
+        final_input_approval=None,
+        include_final_input_approval=False,
+    )
+
+    admission = build_vasp_final_input_materialization_admission(request)
+
+    assert admission.materialization_permitted is False
+    assert "final_input_approval_required" in admission.blockers
+    with pytest.raises(QualificationBoundaryError, match="final_input_approval_required"):
+        materialize_vasp_final_inputs(request)
+    assert request.workdir.exists() is False
+
+
+def test_vasp_final_input_materialization_rejects_potcar_and_expired_authorization(
+    tmp_path: Path,
+) -> None:
+    request = _materialization_request(
+        tmp_path,
+        potcar_status=GateStatus.BLOCKED,
+        authorization=_authorized_materialization_authorization(expired=True),
+    )
+
+    admission = build_vasp_final_input_materialization_admission(request)
+
+    assert admission.materialization_permitted is False
+    assert "potcar_policy_gate_not_passed" in admission.blockers
+    assert "compute_authorization_expired" in admission.blockers
+    with pytest.raises(QualificationBoundaryError, match="potcar_policy_gate_not_passed"):
+        materialize_vasp_final_inputs(request)
+    assert request.workdir.exists() is False
+
+
+def test_vasp_final_input_materialization_rejects_reference_state_and_runner_bypass(
+    tmp_path: Path,
+) -> None:
+    rendered = render_vasp_input_bundle(_input_rendering_request())
+    approval = _final_input_approval_for_rendered(rendered)
+    blocked_request = approval.request.model_copy(
+        update={
+            "structure_gates": [
+                gate.model_copy(
+                    update={
+                        "status": GateStatus.BLOCKED,
+                        "blockers": ["reference_state_not_approved"],
+                    }
+                )
+                if gate.gate_id == "core.structure.reference_state.v1"
+                else gate
+                for gate in approval.request.structure_gates
+            ]
+        }
+    )
+    blocked_approval = core.evaluate_final_input_approval(blocked_request)
+    request = _materialization_request(
+        tmp_path,
+        final_input_approval=blocked_approval,
+        runner_dispatch_requested=True,
+    )
+
+    admission = build_vasp_final_input_materialization_admission(request)
+
+    assert admission.materialization_permitted is False
+    assert "final_input_approval_not_approved" in admission.blockers
+    assert "runner_dispatch_bypass_requested" in admission.blockers
+    with pytest.raises(QualificationBoundaryError, match="runner_dispatch_bypass_requested"):
+        materialize_vasp_final_inputs(request)
+    assert request.workdir.exists() is False
+
+
+def test_vasp_final_input_materialization_rejects_authorized_workdir_escape(
+    tmp_path: Path,
+) -> None:
+    request = _materialization_request(
+        tmp_path,
+        authorized_workdir=tmp_path / "different-authorized-workdir",
+    )
+
+    admission = build_vasp_final_input_materialization_admission(request)
+
+    assert admission.materialization_permitted is False
+    assert "workdir_not_authorized" in admission.blockers
+    with pytest.raises(QualificationBoundaryError, match="workdir_not_authorized"):
+        materialize_vasp_final_inputs(request)
+    assert request.workdir.exists() is False
+
+
+def test_vasp_final_input_materialization_writes_bounded_files_and_hash_receipt(
+    tmp_path: Path,
+) -> None:
+    request = _materialization_request(tmp_path)
+
+    receipt = materialize_vasp_final_inputs(request)
+
+    assert receipt.filesystem_materialized is True
+    assert receipt.writes_files is True
+    assert receipt.potcar_content_rendered is False
+    assert receipt.runner_dispatch_permitted is False
+    assert receipt.remote_mutation_permitted is False
+    assert {item.relative_path for item in receipt.files} == {
+        "POSCAR",
+        "INCAR",
+        "KPOINTS",
+        "POTCAR.manifest.json",
+    }
+    assert (request.workdir / "POTCAR").exists() is False
+    assert receipt.materialized_input_bundle.workdir == request.workdir.resolve()
+    assert all(
+        item.would_write is True
+        for item in receipt.materialized_input_bundle.file_manifest
+    )
+    for item in receipt.files:
+        data = (request.workdir / item.relative_path).read_bytes()
+        assert len(data) == item.byte_size
+        assert core_hash(data) == item.content_sha256
+    assert not list(tmp_path.glob(".authorized-vasp-input.staging-*"))
+
+
+def test_vasp_final_input_materialization_does_not_overwrite_existing_namespace(
+    tmp_path: Path,
+) -> None:
+    request = _materialization_request(tmp_path)
+    request.workdir.mkdir()
+    sentinel = request.workdir / "sentinel.txt"
+    sentinel.write_text("preserve", encoding="utf-8")
+
+    with pytest.raises(
+        QualificationBoundaryError, match="materialization_target_exists"
+    ):
+        materialize_vasp_final_inputs(request)
+
+    assert sentinel.read_text(encoding="utf-8") == "preserve"
+
+
+def core_hash(data: bytes) -> str:
+    from hashlib import sha256
+
+    return sha256(data).hexdigest()
