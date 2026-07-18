@@ -1,5 +1,17 @@
 """Knowledge, memory, claims, hypotheses."""
 
+from chem_compute_core.vector_index import (
+    VectorIndexBackend,
+    VectorIndexDistance,
+    VectorIndexProfile,
+    VectorIndexRecord,
+    VectorIndexWriteReceipt,
+    VectorIndexWriteRequest,
+    VectorIndexWriteStatus,
+    build_local_vector_index_profile,
+    build_qdrant_vector_index_profile,
+)
+
 from chem_compute_knowledge.claim_binding import (
     ClaimEvidenceBindingCreate,
     ClaimEvidenceBindingModel,
@@ -34,13 +46,6 @@ from chem_compute_knowledge.release_decision import (
     decide_release_decision,
 )
 from chem_compute_knowledge.vector_index import (
-    VectorIndexBackend,
-    VectorIndexProfile,
-    VectorIndexRecord,
-    VectorIndexWriteReceipt,
-    VectorIndexWriteRequest,
-    VectorIndexWriteStatus,
-    build_local_vector_index_profile,
     read_local_vector_index_records,
     write_local_vector_index_records,
 )
@@ -62,6 +67,7 @@ __all__ = [
     "ResearchDecisionEvidenceBindingCreate",
     "ResearchDecisionEvidenceBindingModel",
     "VectorIndexBackend",
+    "VectorIndexDistance",
     "VectorIndexProfile",
     "VectorIndexRecord",
     "VectorIndexWriteReceipt",
@@ -73,6 +79,7 @@ __all__ = [
     "build_dry_run_claim_evidence_projection",
     "build_evidence_record",
     "build_local_vector_index_profile",
+    "build_qdrant_vector_index_profile",
     "build_research_decision_evidence_binding",
     "decide_release_decision",
     "read_local_vector_index_records",

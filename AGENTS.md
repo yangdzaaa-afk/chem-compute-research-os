@@ -13,6 +13,8 @@ The legacy repositories contain many valuable tools. Codex may inspect, extract,
 - Never pipe directly from a statement-form `foreach (...) { ... }` block. PowerShell parses `} |` after a `foreach` statement as an empty pipeline element.
 - Materialize the statement result first, then pipe it: `$rows = foreach (...) { ... }` followed by `$rows | ConvertTo-Json` or another consumer.
 - Use pipeline-native `ForEach-Object` only when the input is already a pipeline and no statement-level loop control is required. Before running a generated PowerShell command containing `} |`, inspect and correct this distinction instead of retrying the same shape.
+- Use `-LiteralPath` only on cmdlets that actually support it. For literal directory creation, prefer `[System.IO.Directory]::CreateDirectory($path)`; validate the resolved target before any recursive delete or move instead of inventing an unsupported parameter.
+- Do not embed JSON, backslash-heavy Windows paths, or nested Python string literals in `python -c`. Write a short temporary `.py` or `.ps1` file, syntax-check it, and run that file once.
 
 ## Required reading order for non-trivial work
 

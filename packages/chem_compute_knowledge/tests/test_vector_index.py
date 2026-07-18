@@ -3,14 +3,16 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+from chem_compute_core.contracts import SecretRef, SecretScope
+
 from chem_compute_core import AuthorizationTicketModel, SideEffectLevel
 from chem_compute_knowledge import (
-    VectorIndexBackend,
-    VectorIndexProfile,
+    VectorIndexDistance,
     VectorIndexRecord,
     VectorIndexWriteRequest,
     VectorIndexWriteStatus,
     build_local_vector_index_profile,
+    build_qdrant_vector_index_profile,
     read_local_vector_index_records,
     write_local_vector_index_records,
 )
@@ -88,18 +90,21 @@ def test_vector_index_write_requires_authorization_ticket(tmp_path: Path) -> Non
 
 
 def test_qdrant_vector_index_write_is_denied_without_adapter_or_local_profile() -> None:
-    profile = VectorIndexProfile(
+    profile = build_qdrant_vector_index_profile(
         profile_id="vector.qdrant.sys-t0065",
-        backend=VectorIndexBackend.QDRANT,
-        index_uri="qdrant://chem-compute-prod/knowledge",
+        index_uri="https://qdrant.example.invalid:6333",
         collection_name="knowledge-prod",
         dimension=3,
+        distance=VectorIndexDistance.COSINE,
         provider_id="vector-provider.qdrant",
         authorization_ref="auth.sys-t0065-local-vector-index-20260712",
-        local_only=False,
+        target_environment="shared-qdrant",
+        api_key_secret_ref=SecretRef(
+            secret_id="secret.qdrant.sys-t0065",
+            env_var="CHEM_COMPUTE_QDRANT_API_KEY",
+            scope=SecretScope.PRODUCTION,
+        ),
         shared_infrastructure_allowed=True,
-        persistent_write_scope="qdrant_vector_index",
-        secret_env_var_refs=("CHEM_COMPUTE_QDRANT_API_KEY",),
     )
 
     receipt = write_local_vector_index_records(

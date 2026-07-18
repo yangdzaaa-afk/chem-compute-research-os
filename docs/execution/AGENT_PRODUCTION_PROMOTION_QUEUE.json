@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-07-18T13:16:21+08:00",
+  "generated_at": "2026-07-18T15:47:00+08:00",
   "queue_kind": "open_gap_production_promotion_queue",
   "status": "available",
   "source_gap_ledger": "docs/execution/PRODUCTION_GAP_LEDGER.md",
@@ -22,7 +22,7 @@
     "GAP-016"
   ],
   "available_task_ids": [
-    "PROM-T0027"
+    "PROM-T0028"
   ],
   "blocked_task_ids": [],
   "packages": [
@@ -1482,7 +1482,7 @@
       "package_id": "PROM-P007",
       "package_title": "Production storage adapters and rollback paths",
       "sequence_in_package": 3,
-      "status": "available",
+      "status": "completed",
       "depends_on_tasks": [
         "PROM-T0026"
       ],
@@ -1510,10 +1510,10 @@
       ],
       "hard_gate": "vector_store_write",
       "claim": {
-        "claimed_by": "",
-        "claimed_at": "",
-        "completed_at": "",
-        "commit": ""
+        "claimed_by": "codex:019f49e7-0352-7f01-9e70-0ac39a1069fd",
+        "claimed_at": "2026-07-18T13:57:41+08:00",
+        "completed_at": "2026-07-18T15:47:00+08:00",
+        "commit": "INIT-0314"
       }
     },
     {
@@ -1521,7 +1521,7 @@
       "package_id": "PROM-P007",
       "package_title": "Production storage adapters and rollback paths",
       "sequence_in_package": 4,
-      "status": "pending",
+      "status": "available",
       "depends_on_tasks": [
         "PROM-T0027"
       ],

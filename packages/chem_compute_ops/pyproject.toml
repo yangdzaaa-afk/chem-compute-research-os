@@ -9,6 +9,8 @@ dependencies = [
   "nats-py>=2.15,<3",
   "psycopg[binary]>=3.3.4,<4",
   "PyYAML>=6.0",
+  "qdrant-client>=1.18,<2",
+  "zstandard>=0.25,<1",
 ]
 
 [build-system]

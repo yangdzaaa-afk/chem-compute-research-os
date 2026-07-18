@@ -48,6 +48,7 @@ from chem_compute_ops.projection_surface import (
     build_projection_gap_audit,
     build_projection_surface_from_dry_run_payload,
 )
+from chem_compute_ops.qdrant_vector_index import QdrantVectorIndexAdapter
 from chem_compute_ops.recovery_reconstruction import (
     DurableRecoveryReconstructionModel,
     DurableRecoveryReconstructionRequest,
@@ -108,6 +109,7 @@ __all__ = [
     "NatsLifecycleEventConsumer",
     "OpenSshRemoteCommandExecutor",
     "PostgresqlMetadataStoreAdapter",
+    "QdrantVectorIndexAdapter",
     "RemoteCommandExecutor",
     "RemoteCommandResult",
     "S3ArtifactStoreAdapter",

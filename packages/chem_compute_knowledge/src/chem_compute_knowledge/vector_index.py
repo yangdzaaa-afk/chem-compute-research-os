@@ -1,126 +1,20 @@
 from __future__ import annotations
 
 import json
-from enum import StrEnum
 from pathlib import Path
 
 from chem_compute_core.authorization import validate_authorization_ticket_for_side_effect
 from chem_compute_core.contracts import GateResult, GateStatus, Severity
-from pydantic import BaseModel, ConfigDict, Field, model_validator
-
-from chem_compute_core import (
-    AuthorizationTicketModel,
-    SideEffectLevel,
-    StoragePlane,
+from chem_compute_core.vector_index import (
+    VectorIndexBackend,
+    VectorIndexProfile,
+    VectorIndexRecord,
+    VectorIndexWriteReceipt,
+    VectorIndexWriteRequest,
+    VectorIndexWriteStatus,
 )
 
-
-class VectorIndexBackend(StrEnum):
-    LOCAL_JSONL = "local_jsonl"
-    QDRANT = "qdrant"
-
-
-class VectorIndexWriteStatus(StrEnum):
-    STORED = "stored"
-    DENIED = "denied"
-
-
-class VectorIndexProfile(BaseModel):
-    model_config = ConfigDict(frozen=True)
-
-    profile_id: str = Field(min_length=1)
-    backend: VectorIndexBackend
-    index_uri: str = Field(min_length=1)
-    collection_name: str = Field(min_length=1)
-    dimension: int = Field(gt=0)
-    provider_id: str = Field(min_length=1)
-    authorization_ref: str = Field(min_length=1)
-    storage_plane: StoragePlane = StoragePlane.QDRANT
-    local_only: bool = True
-    shared_infrastructure_allowed: bool = False
-    persistent_write_scope: str = "local_vector_index_only"
-    requested_side_effect_level: SideEffectLevel = SideEffectLevel.P3
-    max_vectors: int = Field(default=1000, gt=0)
-    secret_env_var_refs: tuple[str, ...] = ()
-
-    @model_validator(mode="after")
-    def validate_profile_boundary(self) -> VectorIndexProfile:
-        if self.storage_plane != StoragePlane.QDRANT:
-            raise ValueError("vector index profiles must target the Qdrant vector plane")
-        if self.backend == VectorIndexBackend.LOCAL_JSONL:
-            if not self.index_uri.startswith("file://"):
-                raise ValueError("local vector index profiles require file:// index_uri")
-            if self.shared_infrastructure_allowed:
-                raise ValueError("local vector index cannot allow shared infrastructure")
-            if not self.local_only:
-                raise ValueError("local vector index profiles must be local_only")
-            if self.persistent_write_scope != "local_vector_index_only":
-                raise ValueError(
-                    "local vector index profiles must use local_vector_index_only scope"
-                )
-        if any("=" in ref or not ref.strip() for ref in self.secret_env_var_refs):
-            raise ValueError("secret_env_var_refs must contain names only, not values")
-        return self
-
-
-class VectorIndexRecord(BaseModel):
-    model_config = ConfigDict(frozen=True)
-
-    vector_id: str = Field(min_length=1)
-    embedding: tuple[float, ...] = Field(min_length=1)
-    metadata: dict[str, str] = Field(default_factory=dict)
-    source_ref: str = Field(min_length=1)
-    artifact_receipt_refs: tuple[str, ...] = ()
-
-
-class VectorIndexWriteRequest(BaseModel):
-    model_config = ConfigDict(frozen=True)
-
-    profile: VectorIndexProfile
-    records: tuple[VectorIndexRecord, ...] = Field(min_length=1)
-    authorization_ticket: AuthorizationTicketModel | None = None
-    operator: str = Field(min_length=1)
-    purpose: str = Field(min_length=1)
-    idempotency_key: str = Field(min_length=1)
-
-
-class VectorIndexWriteReceipt(BaseModel):
-    model_config = ConfigDict(frozen=True)
-
-    status: VectorIndexWriteStatus
-    profile_id: str = Field(min_length=1)
-    collection_name: str = Field(min_length=1)
-    record_ids: tuple[str, ...] = ()
-    vector_count: int = Field(ge=0)
-    dimension: int = Field(gt=0)
-    index_uri: str | None = None
-    authorization_gate: GateResult
-    blockers: tuple[str, ...] = ()
-    source_refs: tuple[str, ...] = ()
-    shared_infrastructure_touched: bool = False
-    persistent_write_scope: str = "local_vector_index_only"
-
-
-def build_local_vector_index_profile(
-    *,
-    profile_id: str,
-    index_path: str,
-    collection_name: str,
-    dimension: int,
-    provider_id: str,
-    authorization_ref: str,
-    max_vectors: int = 1000,
-) -> VectorIndexProfile:
-    return VectorIndexProfile(
-        profile_id=profile_id,
-        backend=VectorIndexBackend.LOCAL_JSONL,
-        index_uri=f"file://{index_path}",
-        collection_name=collection_name,
-        dimension=dimension,
-        provider_id=provider_id,
-        authorization_ref=authorization_ref,
-        max_vectors=max_vectors,
-    )
+from chem_compute_core import StoragePlane
 
 
 def write_local_vector_index_records(
@@ -191,8 +85,6 @@ def _vector_write_blockers(request: VectorIndexWriteRequest) -> list[str]:
         blockers.append("persistent_write_scope_not_local")
     if len(request.records) > profile.max_vectors:
         blockers.append("vector_count_exceeds_profile_limit")
-    if any("=" in ref or not ref.strip() for ref in profile.secret_env_var_refs):
-        blockers.append("inline_secret_or_blank_secret_ref")
     seen: set[str] = set()
     for record in request.records:
         if record.vector_id in seen:
