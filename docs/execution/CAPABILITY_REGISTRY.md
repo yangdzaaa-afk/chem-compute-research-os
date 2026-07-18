@@ -2645,3 +2645,20 @@ Promotion is stricter than task completion.
 - rollback_plan: stop new materialization calls, preserve the authorization/execution record and isolated namespace for audit, remove the `capability.vasp.final_input_materialization` downstream binding, and return the capability to preview-only candidate scope; do not delete shared artifacts or restore direct engine/runner paths.
 - decision_rationale: reuse existing explicit renderer/approval/authorization contracts and a narrow VASP-owned atomic writer. No pymatgen/ASE/custodian dependency, legacy package, compatibility layer, installed Chem MCP runtime, or direct Runner/SSH/Slurm path was introduced.
 - approved_for_downstream_use: yes, only for `PROM-T0030` evidence assembly with fresh task-specific authorization and exact receipt/hash binding; no scientific or production promotion.
+
+### capability.vasp.product_evidence_package
+
+- capability_id: `capability.vasp.product_evidence_package`
+- completed_at: `2026-07-18`
+- maturity: `L4 contract/integration_validated` / `candidate`
+- owner: `chem_compute_vasp`; consumes unchanged core ports and ops adapters.
+- requires: exact `VaspFinalInputMaterializationReceipt`; shared runner submit/terminal/collection DTOs; ten durable artifact write/read bindings; parser result/ref/version/gate and evidence level; exact `ReferenceState`/`MethodProfileRef`; convergence and analysis gates; authorization receipt refs; citations.
+- provides: `chem_compute_vasp.product_evidence.v1`, derived VASP qualification gate and claim ceiling, `EvidencePackageAssemblyModel`, `ResultPackage`, complete shared `ProvenanceGraph`, and finalizable `EvidencePackageDocument` compatible with the existing artifact-backed provenance/evidence stores.
+- evidence_refs: `PROM-T0030`; `TEST-0719`; `INIT-0317`; `IF-0158`; readiness report `docs/execution/readiness/PROM-T0030.md`.
+- dependency_gate_result: pass for PROM-T0029 materialization receipts, PROM-T0024 shared runner DTOs, PROM-T0005 to PROM-T0007 storage ports/adapters, and existing reference/method/gate contracts; fail for inferring real VASP evidence, scientific truth, claim authority, or production readiness from fixtures.
+- closure_gate_result: product qualification can no longer exceed parser, reference-state, convergence, durable artifact, authorization, or chain-consistency evidence. Complete authorized-real-compute-shaped contract input reaches only `internal_review`; missing, replay-only, failed, or mismatched input remains `science_blocked` / `engineering_validation`.
+- downstream_usability: `PROM-T0031` may use the v1 request/package and existing shared stores under a fresh real-compute authorization. No other consumer may treat the unit fixture or contract PASS as a real VASP result.
+- mock_dry_run_debt: all current positive data are synthetic unit objects and pytest temporary local store round trips. No VASP executable, real scheduler job, real output parser receipt, production reference-state computation, shared store, or scientific review occurred.
+- rollback_plan: stop new v1 assembly calls, remove `IF-0158` and the PROM-T0031 dependency, preserve test evidence, and return GAP-009 to post-materialization/pre-product-evidence state; do not restore legacy evidence schemas, engine-owned stores, direct runners, or caller-supplied ceilings.
+- decision_rationale: reuse the current core artifact/provenance/evidence authority and ops adapters, add only VASP-specific qualification composition, and reject RO-Crate/BagIt/in-toto/AiiDA adoption plus legacy metadata-only handoff architecture. No dependency, compatibility layer, or installed Chem MCP use was introduced.
+- approved_for_downstream_use: yes, only as a candidate contract for the separately authorized PROM-T0031 real qualification and later PROM-T0032 review; no scientific success, claim release, capability promotion, or production readiness.

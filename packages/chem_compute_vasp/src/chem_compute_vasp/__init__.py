@@ -52,6 +52,15 @@ from chem_compute_vasp.preflight import (
     build_vasp_runner_submit_package,
     evaluate_vasp_local_preflight,
 )
+from chem_compute_vasp.product_evidence import (
+    VASP_PRODUCT_EVIDENCE_CONTRACT_VERSION,
+    VaspDurableArtifactEvidence,
+    VaspEvidenceArtifactKind,
+    VaspProductEvidencePackage,
+    VaspProductEvidenceRequest,
+    assemble_vasp_product_evidence,
+    finalize_vasp_product_evidence_document,
+)
 from chem_compute_vasp.production_audit import (
     VaspProductionAudit,
     VaspProductionAuditEntry,
@@ -75,9 +84,12 @@ from chem_compute_vasp.task_families import (
 __all__ = [
     "VASP_DRY_RUN_METHOD_PROFILE",
     "VASP_FINAL_INPUT_MATERIALIZATION_CONTRACT_VERSION",
+    "VASP_PRODUCT_EVIDENCE_CONTRACT_VERSION",
     "ForbiddenSideEffectError",
     "QualificationBoundaryError",
+    "VaspDurableArtifactEvidence",
     "VaspEngine",
+    "VaspEvidenceArtifactKind",
     "VaspExecutionPreview",
     "VaspFinalInputMaterializationAdmission",
     "VaspFinalInputMaterializationPreflight",
@@ -96,6 +108,8 @@ __all__ = [
     "VaspOutputFixtureBundleRequest",
     "VaspParsedOutputPackage",
     "VaspPotcarPolicyManifest",
+    "VaspProductEvidencePackage",
+    "VaspProductEvidenceRequest",
     "VaspProductionAudit",
     "VaspProductionAuditEntry",
     "VaspRenderedInputFile",
@@ -109,6 +123,7 @@ __all__ = [
     "VaspTaskFamilyIntakeRequest",
     "__version__",
     "analyze_vasp_parsed_result",
+    "assemble_vasp_product_evidence",
     "audit_vasp_production_readiness",
     "build_vasp_adsorption_energy_fixture_analysis",
     "build_vasp_execution_preview",
@@ -123,6 +138,7 @@ __all__ = [
     "create_vasp_engine",
     "evaluate_vasp_input_materialization_readiness",
     "evaluate_vasp_local_preflight",
+    "finalize_vasp_product_evidence_document",
     "materialize_vasp_final_inputs",
     "parse_vasp_oszicar_fixture",
     "parse_vasp_output_fixture_bundle",
