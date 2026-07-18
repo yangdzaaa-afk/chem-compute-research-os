@@ -206,7 +206,7 @@ class LocalArtifactStoreAdapter:
 
 def _canonical_manifest_bytes(metadata: ObjectStoreArtifactMetadata) -> bytes:
     payload = json.dumps(
-        metadata.model_dump(mode="json"),
+        metadata.model_dump(mode="json", exclude_none=True),
         ensure_ascii=True,
         separators=(",", ":"),
         sort_keys=True,

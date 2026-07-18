@@ -1,0 +1,113 @@
+authorization_id: auth.prom-t0026-minio-v1-20260718
+task_id: PROM-T0026
+status: authorized
+purpose: >-
+  Validate the current-source retained artifact-store adapter against one fresh,
+  loopback-only MinIO container. Prove authorization before credential access and
+  connection, exact profile binding, SHA-256 write/read integrity, version IDs,
+  GOVERNANCE retention, service-side refusal without bypass, exact authorized
+  rollback, credential hygiene, and complete isolated cleanup.
+operator: yangz / Codex
+operator_authority: >-
+  The operator authorized real local and remote validation and free use of idle
+  resources. This authorization narrows that authority to the isolated MinIO
+  profile, namespace, container, port, bucket, commands, and resource ceilings below.
+code_version:
+  commit: d2daa6eceb25a6a8686e3f6829a5ffdd5cdc6107
+  branch: codex/mcp-remote-audit-fixes
+  source_mode: current repository source plus scoped PROM-T0026 working tree
+  installed_chem_mcp_allowed: false
+runner_profile:
+  contract_version: chem_compute_core.artifact_store.v1
+  profile_id: artifact.s3.prom-t0026.v1
+  base_uri: s3://chem-compute-prom-t0026-v1/artifacts
+  endpoint_url: http://127.0.0.1:59026
+  region_name: us-east-1
+  target_environment: object-store:minio:prom-t0026-v1
+  retention_mode: GOVERNANCE
+  object_lock_required: true
+  versioning_required: true
+  verify_tls: false
+  shared_infrastructure_allowed: false
+target_namespace:
+  container_name: chem-compute-prom-t0026-minio-v1
+  image: minio/minio:RELEASE.2025-09-07T16-13-09Z
+  image_repository_digest: minio/minio@sha256:a1a8bd4ac40ad7881a245bab97323e18f971e4d4cba2c2007ec1bedd21cbaba2
+  host: 127.0.0.1
+  host_port: 59026
+  container_port: 9000
+  bucket: chem-compute-prom-t0026-v1
+  namespace: prom-t0026-v1
+  object_prefix: artifacts/prom-t0026-v1/
+  storage: ephemeral tmpfs at /data; no host, named, or anonymous volume
+  staging_root: B:\Chem_Compute\work\PROM-T0026\staging-v1
+  evidence_root: B:\Chem_Compute\work\PROM-T0026\minio-v1
+  execution_record: examples/compute_authorizations/auth.prom-t0026-minio-v1-20260718.execution.jsonl
+credential_boundary: >-
+  Generate random MinIO root credentials only inside the final Python orchestrator.
+  Pass values to Docker, boto3, and the current-source test only through inherited
+  environment variables. Never place values in command arguments, repository files,
+  retained logs, receipts, runtime snapshots, or evidence.
+resource_budget:
+  max_containers: 1
+  max_cpus: 1
+  max_memory_mb: 256
+  max_storage_mb: 16
+  tmpfs_ceiling_mb: 64
+  max_host_ports: 1
+  max_walltime_minutes: 45
+  paid_cloud_allowed: false
+allowed_commands:
+  - Pull and inspect only the exact pinned MinIO repository digest before final preflight.
+  - Run the source-backed no-side-effect preflight twice and require byte-identical reports and SHA-256 values.
+  - Start exactly chem-compute-prom-t0026-minio-v1 without auto-remove, bind only 127.0.0.1:59026, use at most 1 CPU and 256 MB, and mount only a 64 MB tmpfs at /data.
+  - Create only chem-compute-prom-t0026-v1 with Object Lock enabled after runtime-normalized profile verification.
+  - Run only the current-source S3/MinIO integration selector against the exact bucket and profile.
+  - Read back versioning, object-lock, object versions, retention, checksums, refusal, rollback, and sanitized receipts.
+  - Delete only the empty task bucket, remove only the exact task container, and verify the port and all task-owned volumes are absent.
+expected_artifacts:
+  - two byte-identical deterministic preflight reports and one preflight SHA-256
+  - exact runtime-normalized image, loopback, CPU, memory, tmpfs, port, and zero-volume profile
+  - authorization refusal before credential access or client construction
+  - retained object and canonical manifest version IDs with matching SHA-256 values
+  - MinIO service-side AccessDenied without GOVERNANCE bypass
+  - authorized exact-version rollback and empty post-rollback version inventory
+  - sanitized logs, result receipts, resource audit, evidence hashes, removed bucket/container, released port, and zero task volumes
+rollback: >-
+  Preserve non-secret logs, sanitized runtime state, and failure evidence. Delete
+  only task-owned object versions with the explicitly authorized GOVERNANCE bypass,
+  delete only the empty task bucket, then remove only the exact task container and
+  task volumes. Any side-effect failure after final namespace creation requires a
+  fresh authorization and namespace for another acceptance attempt.
+stop_conditions:
+  - Stop before container creation if authorization, source, profile, digest, image config, /data root, port, resource ceiling, expiry, or the two preflight hashes differ.
+  - Stop before bucket creation on a runtime-normalized image, port, tmpfs, mount, environment-name, CPU, memory, auto-remove, or namespace mismatch.
+  - Stop on credential persistence, authorization-before-secret failure, checksum mismatch, missing version ID, retention mismatch, unexpected delete success, incomplete rollback, residual object version, or cleanup mismatch.
+  - Never connect to shared or remote object storage, mutate another bucket/container/volume, use an installed Chem MCP, write vector/database state, claim scientific success, release claims, or promote a capability.
+audit_destination:
+  compute_registry: docs/execution/COMPUTE_RUN_REGISTRY.md
+  test_evidence: docs/execution/TEST_EVIDENCE.md
+  authorization_record: examples/compute_authorizations/auth.prom-t0026-minio-v1-20260718.execution.jsonl
+product_ticket:
+  authorization_ticket_id: auth.prom-t0026-minio-v1-20260718
+  approval_decision_ref: operator.yangz.production-first-validation.20260718
+  side_effect_level: P4
+  allowed_actions:
+    - object_store.write
+    - object_store.read
+    - object_store.rollback
+  runner_profile_refs:
+    - artifact.s3.prom-t0026.v1
+  allowed_commands:
+    - object.write:artifact.s3.prom-t0026.v1:prom-t0026-v1:5dd8cf2afcad32df8c6bc4a228e2eeb349a9610457109fe72613f369d24e9776
+    - object.read:artifact.s3.prom-t0026.v1:prom-t0026-v1:5dd8cf2afcad32df8c6bc4a228e2eeb349a9610457109fe72613f369d24e9776
+    - object.rollback:artifact.s3.prom-t0026.v1:prom-t0026-v1:5dd8cf2afcad32df8c6bc4a228e2eeb349a9610457109fe72613f369d24e9776
+  resource_limits:
+    storage_bytes: 16777216
+  target_environment: object-store:minio:prom-t0026-v1
+  stop_conditions:
+    - stop on profile, bucket, namespace, checksum, retention, rollback, credential, or cleanup mismatch
+    - preserve non-secret evidence and remove only the exact ephemeral v1 resources
+  expires_at: '2026-07-18T16:52:39+08:00'
+created_at: '2026-07-18T12:52:39+08:00'
+expires_at: '2026-07-18T16:52:39+08:00'

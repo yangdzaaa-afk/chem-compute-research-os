@@ -159,17 +159,19 @@ def _side_effect_entrypoint_inventory() -> tuple[SideEffectEntryPoint, ...]:
                 "packages/chem_compute_core/src/chem_compute_core/contracts.py",
                 "packages/chem_compute_core/src/chem_compute_core/object_store.py",
                 "packages/chem_compute_ops/src/chem_compute_ops/local_artifact_store.py",
+                "packages/chem_compute_ops/src/chem_compute_ops/s3_artifact_store.py",
             ),
-            trigger="ArtifactStore.write adapter implementations",
+            trigger="ArtifactStore.write and RetainedArtifactStore.rollback adapters",
             side_effect_level="P1-P5",
             mutates_state=True,
-            consumes_real_resources=False,
+            consumes_real_resources=True,
             requires_authorization=True,
-            current_gate_status="ticket_and_receipt_gated_local_adapter",
-            followup_task="PROM-T0008",
+            current_gate_status="ticket_and_receipt_gated_local_and_s3_adapters",
+            followup_task="PROM-T0028",
             notes=(
                 "The versioned port has an authorized local adapter with immutable content "
-                "and metadata round trips; shared S3/MinIO remains blocked."
+                "round trips plus an isolated S3/MinIO adapter with retention verification "
+                "and exact-version rollback; shared production storage remains blocked."
             ),
         ),
         SideEffectEntryPoint(
@@ -569,12 +571,14 @@ RUNNER_TESTS = (
 STORAGE_FILES = (
     "packages/chem_compute_core/src/chem_compute_core/object_store.py",
     "packages/chem_compute_ops/src/chem_compute_ops/local_artifact_store.py",
+    "packages/chem_compute_ops/src/chem_compute_ops/s3_artifact_store.py",
     "packages/chem_compute_core/src/chem_compute_core/metadata_store.py",
     "packages/chem_compute_knowledge/src/chem_compute_knowledge/vector_index.py",
 )
 STORAGE_TESTS = (
     "packages/chem_compute_core/tests/test_object_store.py",
     "packages/chem_compute_ops/tests/test_local_artifact_store.py",
+    "packages/chem_compute_ops/tests/test_s3_artifact_store.py",
     "packages/chem_compute_core/tests/test_metadata_store_profile.py",
     "packages/chem_compute_knowledge/tests/test_vector_index.py",
 )
@@ -657,12 +661,14 @@ SIDE_EFFECT_PRODUCTION_GAPS: dict[str, SideEffectProductionGap] = {
         ),
     ),
     "core.artifact_store.write_port": _gap(
-        current_gate_strength="versioned_local_round_trip_ticket_and_receipt_gated",
-        missing_production_blocker=(
-            "Shared S3/MinIO adapter qualification, retention/recovery policy, and "
-            "durable provenance/evidence binding remain required."
+        current_gate_strength=(
+            "exact_profile_ticket_secret_before_connect_versioned_retention_rollback"
         ),
-        followup_task="PROM-T0008",
+        missing_production_blocker=(
+            "Shared S3 verified-TLS/HA/replication qualification, production backup, "
+            "and durable provenance/evidence binding remain required."
+        ),
+        followup_task="PROM-T0028",
         next_code_files=STORAGE_FILES,
         next_test_files=STORAGE_TESTS,
     ),

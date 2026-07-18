@@ -59,6 +59,7 @@ from chem_compute_ops.repair_ops import (
     record_reentry_decision,
     record_repair_attempt,
 )
+from chem_compute_ops.s3_artifact_store import S3ArtifactStoreAdapter
 from chem_compute_ops.ssh_slurm_runner import (
     SSH_SLURM_TRANSPORT_PROFILE_VERSION,
     OpenSshRemoteCommandExecutor,
@@ -109,6 +110,7 @@ __all__ = [
     "PostgresqlMetadataStoreAdapter",
     "RemoteCommandExecutor",
     "RemoteCommandResult",
+    "S3ArtifactStoreAdapter",
     "SshSlurmRunner",
     "SshSlurmTransportProfile",
     "TaskCenterAdmissionRecordModel",

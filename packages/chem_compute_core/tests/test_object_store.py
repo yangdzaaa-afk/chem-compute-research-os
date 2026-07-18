@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import get_type_hints
 
 import pytest
-from chem_compute_core.contracts import ArtifactRole
+from chem_compute_core.contracts import ArtifactRole, SecretRef, SecretScope
 from pydantic import ValidationError
 
 from chem_compute_core import (
@@ -20,10 +20,12 @@ from chem_compute_core import (
     ObjectStoreProfile,
     ObjectStoreReadReceipt,
     ObjectStoreReadRequest,
+    ObjectStoreRetentionMode,
     ObjectStoreWriteReceipt,
     ObjectStoreWriteRequest,
     SideEffectLevel,
     build_local_object_store_profile,
+    build_s3_object_store_profile,
     evaluate_object_store_write_admission,
 )
 
@@ -45,21 +47,24 @@ def test_artifact_store_contract_is_versioned_round_trip_port() -> None:
 
 def test_artifact_store_manifest_schema_tracks_persisted_metadata_contract() -> None:
     schema_path = (
-        Path(__file__).resolve().parents[3]
-        / "schemas"
-        / "artifact_store_manifest.schema.json"
+        Path(__file__).resolve().parents[3] / "schemas" / "artifact_store_manifest.schema.json"
     )
     schema = json.loads(schema_path.read_text(encoding="utf-8"))
 
     assert schema["$id"] == ARTIFACT_STORE_CONTRACT_VERSION
-    assert schema["properties"]["contract_version"]["const"] == (
-        ARTIFACT_STORE_CONTRACT_VERSION
-    )
-    assert set(schema["required"]) == set(ObjectStoreArtifactMetadata.model_fields)
+    assert schema["properties"]["contract_version"]["const"] == (ARTIFACT_STORE_CONTRACT_VERSION)
+    required_fields = set(ObjectStoreArtifactMetadata.model_fields) - {
+        "object_version_id",
+        "retention_mode",
+        "retain_until",
+    }
+    assert set(schema["required"]) == required_fields
+    assert set(schema["properties"]) == set(ObjectStoreArtifactMetadata.model_fields)
     assert schema["properties"]["content_sha256"]["pattern"] == "^[0-9a-f]{64}$"
-    assert schema["properties"]["authorization_receipt_ref"]["properties"][
-        "ref_id"
-    ]["pattern"] == "^authorization\\.receipt\\.v1\\.[0-9a-f]{64}$"
+    assert (
+        schema["properties"]["authorization_receipt_ref"]["properties"]["ref_id"]["pattern"]
+        == "^authorization\\.receipt\\.v1\\.[0-9a-f]{64}$"
+    )
     assert schema["additionalProperties"] is False
 
 
@@ -135,19 +140,65 @@ def test_local_object_store_admission_denies_namespace_and_missing_ticket(
     assert not (tmp_path / "objects").exists()
 
 
-def test_s3_object_store_admission_is_denied_without_shared_adapter() -> None:
-    profile = ObjectStoreProfile(
-        profile_id="artifact.s3.prom-t0005",
-        backend=ObjectStoreBackend.S3,
-        base_uri="s3://chem-compute-prod/artifacts",
-        authorization_ref="auth.prom-t0005-local-artifact-store-20260713",
-        local_only=False,
-        shared_infrastructure_allowed=True,
-        persistent_write_scope="s3_object_store",
+def test_s3_object_store_profile_binds_loopback_endpoint_credentials_and_retention() -> None:
+    profile = build_s3_object_store_profile(
+        profile_id="artifact.s3.prom-t0026.v1",
+        base_uri="s3://chem-compute-prom-t0026/artifacts",
+        endpoint_url="http://127.0.0.1:59026",
+        region_name="us-east-1",
+        authorization_ref="auth.prom-t0026-minio-v1",
+        target_environment="local-isolated-minio",
+        access_key_secret_ref=SecretRef(
+            secret_id="secret.prom-t0026.minio.access",
+            env_var="CHEM_COMPUTE_TEST_S3_ACCESS_KEY",
+            scope=SecretScope.STAGING,
+        ),
+        secret_key_secret_ref=SecretRef(
+            secret_id="secret.prom-t0026.minio.secret",
+            env_var="CHEM_COMPUTE_TEST_S3_SECRET_KEY",
+            scope=SecretScope.STAGING,
+        ),
+        verify_tls=False,
+    )
+
+    assert profile.backend == ObjectStoreBackend.S3
+    assert profile.local_only is False
+    assert profile.shared_infrastructure_allowed is False
+    assert profile.persistent_write_scope == "s3_namespace_only"
+    assert profile.requested_side_effect_level == SideEffectLevel.P4
+    assert profile.retention_mode == ObjectStoreRetentionMode.GOVERNANCE
+    assert profile.object_lock_required is True
+    assert profile.versioning_required is True
+    serialized = profile.model_dump_json()
+    assert "CHEM_COMPUTE_TEST_S3_ACCESS_KEY" in serialized
+    assert "CHEM_COMPUTE_TEST_S3_SECRET_KEY" in serialized
+    assert "minio-access-value" not in serialized
+    assert "minio-secret-value" not in serialized
+
+
+def test_s3_object_store_admission_requires_retention_and_authorization() -> None:
+    profile = build_s3_object_store_profile(
+        profile_id="artifact.s3.prom-t0026.v1",
+        base_uri="s3://chem-compute-prom-t0026/artifacts",
+        endpoint_url="http://127.0.0.1:59026",
+        region_name="us-east-1",
+        authorization_ref="auth.prom-t0026-minio-v1",
+        target_environment="local-isolated-minio",
+        access_key_secret_ref=SecretRef(
+            secret_id="secret.prom-t0026.minio.access",
+            env_var="CHEM_COMPUTE_TEST_S3_ACCESS_KEY",
+            scope=SecretScope.STAGING,
+        ),
+        secret_key_secret_ref=SecretRef(
+            secret_id="secret.prom-t0026.minio.secret",
+            env_var="CHEM_COMPUTE_TEST_S3_SECRET_KEY",
+            scope=SecretScope.STAGING,
+        ),
+        verify_tls=False,
     )
     request = _request(
         profile,
-        content=b"shared object store remains blocked",
+        content=b"retained object requires explicit authorization",
         authorization_ticket=None,
     )
 
@@ -157,8 +208,7 @@ def test_s3_object_store_admission_is_denied_without_shared_adapter() -> None:
     )
 
     assert admission.allowed is False
-    assert "local_adapter_requires_local_file_backend" in admission.blockers
-    assert "shared_infrastructure_write_blocked" in admission.blockers
+    assert "s3_retention_until_required" in admission.blockers
     assert "missing_authorization_ticket" in admission.blockers
 
 

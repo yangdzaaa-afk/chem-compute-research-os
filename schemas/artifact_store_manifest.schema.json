@@ -37,7 +37,7 @@
     },
     "object_uri": {
       "type": "string",
-      "pattern": "^file://"
+      "pattern": "^(file|s3)://"
     },
     "content_sha256": {
       "type": "string",
@@ -86,6 +86,30 @@
     "idempotency_key": {
       "type": "string",
       "minLength": 1
+    },
+    "object_version_id": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "minLength": 1
+    },
+    "retention_mode": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "enum": [
+        "GOVERNANCE",
+        null
+      ]
+    },
+    "retain_until": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time"
     }
   },
   "additionalProperties": false

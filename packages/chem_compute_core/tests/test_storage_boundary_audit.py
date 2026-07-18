@@ -51,8 +51,15 @@ def test_storage_boundary_audit_separates_local_only_and_authorized_actions() ->
     assert "read-time content and manifest hash verification" in (
         object_store.implemented_boundaries
     )
-    assert "S3/MinIO adapter" in object_store.missing_boundaries
-    assert object_store.next_task == "PROM-T0008"
+    assert "versioned S3 object and manifest write/read" in (
+        object_store.implemented_boundaries
+    )
+    assert "GOVERNANCE retention readback" in object_store.implemented_boundaries
+    assert "authorized exact-version rollback" in object_store.implemented_boundaries
+    assert "shared production S3 profile with verified TLS, HA, and replication" in (
+        object_store.missing_boundaries
+    )
+    assert object_store.next_task == "PROM-T0028"
 
     vector = findings["vector_index_persistence"]
     assert vector.status == audit_module.StorageBoundaryAuditStatus.PARTIAL

@@ -37,6 +37,18 @@ def test_side_effect_entrypoint_audit_keeps_followup_boundaries_explicit() -> No
         "versioned_content_addressed_decision_receipts"
     )
     assert entries["core.authorization.ticket_models"].followup_task == "PROM-T0004"
+    artifact_store = entries["core.artifact_store.write_port"]
+    assert artifact_store.current_gate_status == (
+        "ticket_and_receipt_gated_local_and_s3_adapters"
+    )
+    assert artifact_store.consumes_real_resources is True
+    assert artifact_store.followup_task == "PROM-T0028"
+    assert "packages/chem_compute_ops/src/chem_compute_ops/s3_artifact_store.py" in (
+        artifact_store.source_refs
+    )
+    assert "packages/chem_compute_ops/tests/test_s3_artifact_store.py" in (
+        artifact_store.next_test_files
+    )
     assert entries["vasp.input_materialization.preview"].current_gate_status == (
         "blocked_by_design"
     )

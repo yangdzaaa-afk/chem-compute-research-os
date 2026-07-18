@@ -118,10 +118,12 @@ STORAGE_BOUNDARY_AUDIT: tuple[StorageBoundaryAuditFinding, ...] = (
         status=StorageBoundaryAuditStatus.PARTIAL,
         current_models=(
             "object_store.ArtifactStore",
+            "object_store.RetainedArtifactStore",
             "contracts.ArtifactReceipt",
             "artifact_provenance.ContentAddressedArtifactReferenceModel",
             "object_store.ObjectStoreArtifactMetadata",
             "object_store.ObjectStoreReadReceipt",
+            "object_store.ObjectStoreRollbackReceipt",
         ),
         implemented_boundaries=(
             "artifact receipt shape",
@@ -134,21 +136,28 @@ STORAGE_BOUNDARY_AUDIT: tuple[StorageBoundaryAuditFinding, ...] = (
             "immutable content and metadata manifest",
             "read-time content and manifest hash verification",
             "typed missing-artifact and integrity errors",
+            "credential-free S3/MinIO profile with SecretRef bindings",
+            "authorization before S3 secret resolution and client creation",
+            "versioned S3 object and manifest write/read",
+            "request and readback SHA-256 verification",
+            "GOVERNANCE retention readback",
+            "unprivileged retained-version delete refusal",
+            "authorized exact-version rollback",
+            "sanitized authorization and storage receipts",
         ),
         missing_boundaries=(
-            "S3/MinIO adapter",
-            "shared object-store authorization profile",
-            "object retention and recovery policy",
+            "shared production S3 profile with verified TLS, HA, and replication",
+            "production backup and cross-store recovery",
             "durable provenance and evidence binding",
         ),
         side_effect_level="P1-P5",
         requires_authorization=True,
-        next_task="PROM-T0008",
+        next_task="PROM-T0028",
         source_anchors=(STORAGE_PLACEMENT_ANCHOR, AUTHORIZATION_ANCHOR),
         notes=(
-            "PROM-T0005 upgrades the local profile to a real ops adapter with versioned "
-            "write/read contracts, immutable metadata, authorization receipt refs, and "
-            "hash verification; production S3/MinIO remains separately gated.",
+            "PROM-T0026 adds an ops-owned S3 adapter for an isolated MinIO candidate "
+            "profile with retention and exact rollback; shared production storage and "
+            "capability promotion remain separately gated.",
         ),
     ),
     StorageBoundaryAuditFinding(

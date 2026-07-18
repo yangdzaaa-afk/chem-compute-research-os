@@ -4,6 +4,7 @@ version = "0.1.0"
 description = "Ops, health, deployment, runner profiles."
 requires-python = ">=3.11,<3.13"
 dependencies = [
+  "boto3>=1.43.51,<2",
   "chem-compute-core",
   "nats-py>=2.15,<3",
   "psycopg[binary]>=3.3.4,<4",
