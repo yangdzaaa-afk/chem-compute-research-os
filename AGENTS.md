@@ -8,6 +8,12 @@ The repository is intentionally incompatible with legacy import paths and legacy
 
 The legacy repositories contain many valuable tools. Codex may inspect, extract, adapt, and reuse user-owned legacy tools, but must not import legacy packages as production dependencies or preserve legacy workflow architecture. Legacy code is a candidate source, not an automatic preference. When mature open-source, official APIs/SDKs, existing Chem Compute abstractions, or a narrow new implementation are better for production correctness, maintenance, security, scientific traceability, and architecture fit, choose the better path and record the decision. Read `docs/22_LEGACY_TOOL_REUSE_POLICY.md` before any task that touches old code.
 
+## Windows PowerShell collection guard
+
+- Never pipe directly from a statement-form `foreach (...) { ... }` block. PowerShell parses `} |` after a `foreach` statement as an empty pipeline element.
+- Materialize the statement result first, then pipe it: `$rows = foreach (...) { ... }` followed by `$rows | ConvertTo-Json` or another consumer.
+- Use pipeline-native `ForEach-Object` only when the input is already a pipeline and no statement-level loop control is required. Before running a generated PowerShell command containing `} |`, inspect and correct this distinction instead of retrying the same shape.
+
 ## Required reading order for non-trivial work
 
 1. `docs/ARCHITECTURE_MAP.md`
