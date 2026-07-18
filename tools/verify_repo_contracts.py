@@ -7,6 +7,8 @@ import sys
 import tomllib
 from pathlib import Path
 
+from check_powershell_safety import check_file as check_powershell_file
+
 ROOT = Path(__file__).resolve().parents[1]
 
 REQUIRED_FILES = [
@@ -234,6 +236,7 @@ def production_promotion_queue_error(
             + ", ".join(sorted(missing_task_gap_ids))
         )
     return None
+
 
 PROJECT_SCRIPT_ALLOWLIST = {
     "chem_compute_cli": {"chem-compute"},
@@ -501,7 +504,10 @@ def check_execution_routing_contracts() -> None:
     for source_name, text in [
         ("AGENTS.md", agents),
         ("docs/03_CODEX_EXECUTION_PROTOCOL.md", execution_protocol),
-        ("docs/execution/README.md", (ROOT / "docs" / "execution" / "README.md").read_text(encoding="utf-8")),
+        (
+            "docs/execution/README.md",
+            (ROOT / "docs" / "execution" / "README.md").read_text(encoding="utf-8"),
+        ),
     ]:
         if "AGENT_SYSTEM_COMPLETION_PLAN" not in text:
             fail(f"Agent system completion entry point missing from {source_name}")
@@ -512,9 +518,9 @@ def check_execution_routing_contracts() -> None:
         if "AGENT_EXECUTION_PLAN" not in text:
             fail(f"Agent design coverage index missing from {source_name}")
 
-    production_gap_ledger = (
-        ROOT / "docs" / "execution" / "PRODUCTION_GAP_LEDGER.md"
-    ).read_text(encoding="utf-8")
+    production_gap_ledger = (ROOT / "docs" / "execution" / "PRODUCTION_GAP_LEDGER.md").read_text(
+        encoding="utf-8"
+    )
     for marker in [
         "Production Gap Ledger",
         "Current maturity",
@@ -534,9 +540,7 @@ def check_execution_routing_contracts() -> None:
         fail("Execution README must preserve the PLAN-B false-completion guard")
 
     plan = json.loads(
-        (ROOT / "docs" / "execution" / "AGENT_EXECUTION_PLAN.json").read_text(
-            encoding="utf-8"
-        )
+        (ROOT / "docs" / "execution" / "AGENT_EXECUTION_PLAN.json").read_text(encoding="utf-8")
     )
     coverage = plan.get("coverage", {})
     for field in [
@@ -580,7 +584,15 @@ def check_execution_routing_contracts() -> None:
         batch_id = str(batch.get("batch_id", ""))
         if not batch_id.startswith("SYS-P"):
             fail(f"Agent system completion batch id must start with SYS-P: {batch_id}")
-        for field in ["status", "depends_on", "owner", "deliverable", "source_anchors", "acceptance", "claim"]:
+        for field in [
+            "status",
+            "depends_on",
+            "owner",
+            "deliverable",
+            "source_anchors",
+            "acceptance",
+            "claim",
+        ]:
             if field not in batch:
                 fail(f"Agent system completion batch missing field {field}: {batch_id}")
         if not batch["source_anchors"]:
@@ -826,15 +838,9 @@ def check_oss_reuse_governance_contracts() -> None:
     execution_protocol = (ROOT / "docs" / "03_CODEX_EXECUTION_PROTOCOL.md").read_text(
         encoding="utf-8"
     )
-    oss_policy = (ROOT / "docs" / "23_OPEN_SOURCE_REUSE_POLICY.md").read_text(
-        encoding="utf-8"
-    )
-    oss_ledger = (ROOT / "docs" / "execution" / "OSS_REUSE_LEDGER.md").read_text(
-        encoding="utf-8"
-    )
-    pr_template = (ROOT / "docs" / "templates" / "CODEX_PR_REPORT.md").read_text(
-        encoding="utf-8"
-    )
+    oss_policy = (ROOT / "docs" / "23_OPEN_SOURCE_REUSE_POLICY.md").read_text(encoding="utf-8")
+    oss_ledger = (ROOT / "docs" / "execution" / "OSS_REUSE_LEDGER.md").read_text(encoding="utf-8")
+    pr_template = (ROOT / "docs" / "templates" / "CODEX_PR_REPORT.md").read_text(encoding="utf-8")
     start_context = (ROOT / "tools" / "start_task_context.py").read_text(encoding="utf-8")
 
     for marker in [
@@ -894,6 +900,47 @@ def check_oss_reuse_governance_contracts() -> None:
             fail(f"Fast-start OSS reuse gate marker missing: {marker}")
 
 
+def check_windows_command_safety_contracts() -> None:
+    agents = (ROOT / "AGENTS.md").read_text(encoding="utf-8")
+    agents_markers = agents.replace("\\", "/")
+    execution_protocol = (ROOT / "docs" / "03_CODEX_EXECUTION_PROTOCOL.md").read_text(
+        encoding="utf-8"
+    )
+    pre_commit = (ROOT / ".pre-commit-config.yaml").read_text(encoding="utf-8")
+
+    for marker in [
+        "## Windows PowerShell collection guard",
+        "tools/check_powershell_safety.py",
+        "Materialize the statement result first",
+        "Do not retry the same shape",
+    ]:
+        if marker not in agents_markers:
+            fail(f"PowerShell safety rule missing from AGENTS.md: {marker}")
+
+    for marker in [
+        "### Windows Command Construction Gate",
+        "check_powershell_safety.py",
+        "statement-form `foreach`",
+        "powershell.exe -NoProfile -File",
+    ]:
+        if marker not in execution_protocol:
+            fail(f"PowerShell execution gate missing from protocol: {marker}")
+
+    if "id: check-powershell-safety" not in pre_commit:
+        fail("PowerShell safety pre-commit hook is not registered")
+
+    roots = [ROOT / "tools", ROOT / "packages", ROOT / "examples"]
+    for root in roots:
+        if not root.exists():
+            continue
+        for path in sorted(root.rglob("*")):
+            if path.suffix.lower() not in {".ps1", ".psm1"}:
+                continue
+            failures = check_powershell_file(path)
+            if failures:
+                fail(failures[0])
+
+
 def main() -> int:
     check_required_files()
     check_packages()
@@ -907,6 +954,7 @@ def main() -> int:
     check_execution_routing_contracts()
     check_capability_gated_task_admission_contracts()
     check_oss_reuse_governance_contracts()
+    check_windows_command_safety_contracts()
     print("[OK] repository contracts verified")
     return 0
 

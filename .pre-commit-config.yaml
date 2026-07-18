@@ -13,6 +13,12 @@ repos:
         language: system
         files: \.(cfg|conf|css|ini|json|md|py|sql|toml|txt|ya?ml)$|^(AGENTS|CODEOWNERS|Makefile|README|SECURITY|CONTRIBUTING|THIRD_PARTY_NOTICES|MANIFEST)(\.md)?$
 
+      - id: check-powershell-safety
+        name: check PowerShell collection safety
+        entry: powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools/precommit_uv.ps1 python tools/check_powershell_safety.py
+        language: system
+        files: \.(ps1|psm1)$
+
       - id: ruff-check
         name: ruff check
         entry: powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools/precommit_uv.ps1 ruff check --fix --unsafe-fixes

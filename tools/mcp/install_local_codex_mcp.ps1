@@ -212,7 +212,7 @@ CHEM_COMPUTE_REPO_ROOT = '$RepoRoot'
     }
 }
 
-[pscustomobject]@{
+$installSummary = [pscustomobject]@{
     status = "installed"
     codex_mcp_root = $CodexMcpRoot
     runtime_root = $RuntimeRoot
@@ -229,4 +229,5 @@ CHEM_COMPUTE_REPO_ROOT = '$RepoRoot'
         default { $Servers.Count }
     })
     config_updated = [bool]$UpdateConfig
-} | ConvertTo-Json -Depth 4
+}
+ConvertTo-Json -InputObject $installSummary -Depth 4

@@ -62,6 +62,16 @@ Do not default to reading every architecture document. The fast-start context, d
 - An installed-copy smoke may supplement, but may not replace, source-backed implementation tests.
 - This boundary does not restrict independent MCPs or development tools not implemented by this repository. `code-review-graph`, Serena, browser automation, and external research connectors may be used normally under their own safety rules.
 
+### Windows Command Construction Gate
+
+PowerShell statement syntax is part of the execution surface. A statement-form `foreach` block is not a pipeline expression; placing a pipe immediately after its closing brace produces the parser error `EmptyPipeElement` before any useful command output is produced.
+
+- Use the fixed collection form `$rows = @(foreach (...) { ... })`, then consume `$rows` in a later statement.
+- Use `ForEach-Object` only when the input is already a pipeline and statement-level loop control is not needed.
+- Put JSON, Windows paths, multiple statements, and generated commands in a temporary `.ps1` file. Run `tools/check_powershell_safety.py` on that file before `powershell.exe -NoProfile -File`.
+- Never retry the same inline `foreach ... } | ...` shape after a parser error. Correct the source form first and preserve the original error in the task notes when it caused a validation retry.
+- The repository pre-commit hook and `tools/verify_repo_contracts.py` scan tracked PowerShell scripts for this pattern; interactive or temporary scripts still require the explicit check.
+
 ## Task Registration Rules
 
 Each non-trivial standalone task or capability milestone batch must have one row in `docs/execution/TASK_REGISTRY.md` with:

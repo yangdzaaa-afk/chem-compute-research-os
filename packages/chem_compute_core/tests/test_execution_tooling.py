@@ -134,3 +134,26 @@ def test_closeout_summary_marks_code_graph_metadata_lag_non_blocking() -> None:
     assert summary["status"] == "metadata_lag_non_blocking"
     assert summary["blocking"] is False
     assert "full rebuild" in summary["message"]
+
+
+def test_powershell_safety_rejects_statement_foreach_pipeline() -> None:
+    checker = load_tool("check_powershell_safety.py")
+    source = "$rows = foreach ($item in $items) { if ($item) { $item } } | ConvertTo-Json\n"
+
+    findings = checker.find_invalid_foreach_pipelines(source)
+
+    assert len(findings) == 1
+    assert findings[0].line == 1
+    assert "assign it first" in findings[0].message
+
+
+def test_powershell_safety_allows_materialized_and_pipeline_native_forms() -> None:
+    checker = load_tool("check_powershell_safety.py")
+    source = (
+        "$rows = @(foreach ($item in $items) { $item })\n"
+        "$rows | ForEach-Object { $_ } | ConvertTo-Json\n"
+        "# foreach ($item in $items) { $item } | ConvertTo-Json\n"
+        "$text = 'foreach ($item in $items) { $item } | ConvertTo-Json'\n"
+    )
+
+    assert checker.find_invalid_foreach_pipelines(source) == []

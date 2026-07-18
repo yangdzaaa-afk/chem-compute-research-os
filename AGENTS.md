@@ -11,8 +11,10 @@ The legacy repositories contain many valuable tools. Codex may inspect, extract,
 ## Windows PowerShell collection guard
 
 - Never pipe directly from a statement-form `foreach (...) { ... }` block. PowerShell parses `} |` after a `foreach` statement as an empty pipeline element.
-- Materialize the statement result first, then pipe it: `$rows = foreach (...) { ... }` followed by `$rows | ConvertTo-Json` or another consumer.
-- Use pipeline-native `ForEach-Object` only when the input is already a pipeline and no statement-level loop control is required. Before running a generated PowerShell command containing `} |`, inspect and correct this distinction instead of retrying the same shape.
+- Materialize the statement result first, then pipe it: `$rows = @(foreach (...) { ... })` followed by `$rows | ConvertTo-Json` or another consumer. The `@(...)` wrapper is the standard form for a collection, including an empty or one-item result.
+- Use pipeline-native `ForEach-Object` only when the input is already a pipeline and no statement-level loop control is required. Before running a generated PowerShell command containing `} |`, inspect and correct this distinction. Do not retry the same shape.
+- This is an executable invariant, not a memory hint: run `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\check_powershell_safety.py <script.ps1>` for every temporary or generated script before executing it. The same check runs in pre-commit and `tools/verify_repo_contracts.py` for repository scripts.
+- For JSON, backslash-heavy paths, or multiple statements, write a temporary `.ps1`, run the safety check, and execute it with `powershell.exe -NoProfile -File <script.ps1>`. Do not compose a statement-form loop and its consumer in one inline `-Command` pipeline.
 - Use `-LiteralPath` only on cmdlets that actually support it. For literal directory creation, prefer `[System.IO.Directory]::CreateDirectory($path)`; validate the resolved target before any recursive delete or move instead of inventing an unsupported parameter.
 - Do not embed JSON, backslash-heavy Windows paths, or nested Python string literals in `python -c`. Write a short temporary `.py` or `.ps1` file, syntax-check it, and run that file once.
 
