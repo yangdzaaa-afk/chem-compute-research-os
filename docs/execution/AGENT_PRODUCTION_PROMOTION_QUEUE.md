@@ -11,9 +11,9 @@ It is not a replacement for `AGENT_SYSTEM_COMPLETION_QUEUE.md`. The old `SYS-T##
 - Package unit: `PROM-P###`.
 - Packages: `14`.
 - Tasks: `52`.
-- First available task: `PROM-T0029` under its independent VASP scientific-default/materialization gate.
-- Parallel available tasks: `PROM-T0033` (Gaussian), `PROM-T0037` (MD), and `PROM-T0041` (ML).
-- Active claim: none.
+- First available task: `PROM-T0030` under its independent VASP evidence-contract gate.
+- Parallel available tasks: `PROM-T0030` (VASP), `PROM-T0033` (Gaussian), `PROM-T0037` (MD), and `PROM-T0041` (ML).
+- Active claim: none; `PROM-T0029` completed in `b9dc349da953afa0bc051192eea887b027ee0e19`.
 - Source ledger: `docs/execution/PRODUCTION_GAP_LEDGER.md`.
 - Previous completion queue: `docs/execution/AGENT_SYSTEM_COMPLETION_QUEUE.md`.
 
@@ -77,8 +77,8 @@ It is not a replacement for `AGENT_SYSTEM_COMPLETION_QUEUE.md`. The old `SYS-T##
 | PROM-T0026 Add production object-store retention and rollback profile | completed | PROM-P007 | PROM-T0025 | object-store write | `INIT-0313` adds the credential-free S3/MinIO profile and boto3 adapter, proves authorization-before-secret/client, versioned checksum readback, GOVERNANCE retention, provider-level delete refusal, exact rollback, zero credential leakage, and exact cleanup in isolated MinIO v2; remains L5 candidate only. |
 | PROM-T0027 Add production vector-index rebuild and rollback profile | completed | PROM-P007 | PROM-T0026 | vector-store write | `INIT-0314` adds core vector rebuild/rollback contracts and the authorization-first official-Qdrant adapter; preserved v1/v2 failures and final v3 prove idempotent rebuild, source/artifact traceability, snapshot, atomic alias switch, exact rollback, replacement deletion, and cleanup at L5 candidate scope only. |
 | PROM-T0028 Promote storage adapter readiness | completed | PROM-P007 | PROM-T0027 | capability promotion | `PROM-T0028-001` to `PROM-T0028-003` internally promote only fresh-ticket, exact-profile PostgreSQL, retained S3/MinIO, and Qdrant adapter use with explicit rollback/rebuild scope; shared production, semantic quality, science, claims, and production promotion remain blocked. |
-| PROM-T0029 Authorize and materialize final VASP inputs | available | PROM-P008 | PROM-T0020, PROM-T0024, PROM-T0028 | scientific default | VASP final inputs require decisions, POTCAR authorization, and reference-state approval. |
-| PROM-T0030 Build VASP product-level evidence package | pending | PROM-P008 | PROM-T0029 | public contract | VASP qualification cannot exceed parser, convergence, reference, and artifact evidence. |
+| PROM-T0029 Authorize and materialize final VASP inputs | completed | PROM-P008 | PROM-T0020, PROM-T0024, PROM-T0028 | scientific default | Completed in `b9dc349da953afa0bc051192eea887b027ee0e19`; final v2 uses two identical no-side-effect preflights and a valid ticket-backed local write with explicit decisions, POTCAR policy authorization, reference-state approval, bounded atomic write, and exact hash readback. The earlier v1 temporal mismatch remains preserved as preliminary evidence only. |
+| PROM-T0030 Build VASP product-level evidence package | available | PROM-P008 | PROM-T0029 | public contract | VASP qualification cannot exceed parser, convergence, reference, and artifact evidence. |
 | PROM-T0031 Run authorized VASP qualification on idle resources | pending | PROM-P008 | PROM-T0030 | real compute/remote mutation | Registry records job id, artifacts, resource use, qualification result, and blocker/pass. |
 | PROM-T0032 Promote or block VASP production chain | pending | PROM-P008 | PROM-T0031 | capability promotion | VASP production readiness is promoted only with qualification evidence. |
 | PROM-T0033 Qualify Gaussian input, checkpoint, and recovery package | available | PROM-P009 | PROM-T0020, PROM-T0024, PROM-T0028 | scientific default | Gaussian input/recovery package requires decisions, checkpoint/resource refs, and approved routes. |

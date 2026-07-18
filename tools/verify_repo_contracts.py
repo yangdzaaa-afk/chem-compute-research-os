@@ -1,13 +1,28 @@
 from __future__ import annotations
 
 import ast
+import importlib.util
 import json
 import re
 import sys
 import tomllib
 from pathlib import Path
 
-from check_powershell_safety import check_file as check_powershell_file
+
+def _load_powershell_checker():
+    checker_path = Path(__file__).resolve().with_name("check_powershell_safety.py")
+    spec = importlib.util.spec_from_file_location(
+        "chem_compute_check_powershell_safety",
+        checker_path,
+    )
+    if spec is None or spec.loader is None:
+        raise ImportError(f"unable to load PowerShell checker: {checker_path}")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.check_file
+
+
+check_powershell_file = _load_powershell_checker()
 
 ROOT = Path(__file__).resolve().parents[1]
 

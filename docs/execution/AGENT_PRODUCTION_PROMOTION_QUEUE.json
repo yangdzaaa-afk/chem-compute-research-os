@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-07-18T16:11:00+08:00",
+  "generated_at": "2026-07-18T17:51:11+08:00",
   "queue_kind": "open_gap_production_promotion_queue",
   "status": "available",
   "source_gap_ledger": "docs/execution/PRODUCTION_GAP_LEDGER.md",
@@ -21,7 +21,7 @@
     "GAP-016"
   ],
   "available_task_ids": [
-    "PROM-T0029",
+    "PROM-T0030",
     "PROM-T0033",
     "PROM-T0037",
     "PROM-T0041"
@@ -1563,7 +1563,7 @@
       "package_id": "PROM-P008",
       "package_title": "VASP production scientific qualification",
       "sequence_in_package": 1,
-      "status": "available",
+      "status": "completed",
       "depends_on_tasks": [
         "PROM-T0020",
         "PROM-T0024",
@@ -1599,10 +1599,10 @@
       ],
       "hard_gate": "scientific_default_or_method_profile",
       "claim": {
-        "claimed_by": "",
-        "claimed_at": "",
-        "completed_at": "",
-        "commit": ""
+        "claimed_by": "codex:019f49e7-0352-7f01-9e70-0ac39a1069fd",
+        "claimed_at": "2026-07-18T16:45:28+08:00",
+        "completed_at": "2026-07-18T17:51:11+08:00",
+        "commit": "b9dc349da953afa0bc051192eea887b027ee0e19"
       }
     },
     {
@@ -1610,7 +1610,7 @@
       "package_id": "PROM-P008",
       "package_title": "VASP production scientific qualification",
       "sequence_in_package": 2,
-      "status": "pending",
+      "status": "available",
       "depends_on_tasks": [
         "PROM-T0029"
       ],

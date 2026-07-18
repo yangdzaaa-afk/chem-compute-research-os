@@ -2628,3 +2628,20 @@ Promotion is stricter than task completion.
 - not_promoted: PostgreSQL as authoritative workflow/scientific state or S3/MinIO as automatic artifact/provenance/evidence promotion authority; reason: durable policy authority, state reconciliation, release gates, and production operations remain separate tasks.
 - not_promoted: Qdrant embedding-model selection, semantic retrieval quality, claim evidence ranking, or scientific conclusions; reason: fixture embeddings and vector integrity prove storage behavior only.
 - not_promoted: direct engine database, object-store, or vector-client access; reason: engines must continue through the core/internal contracts and task-specific authorization gates.
+
+### capability.vasp.final_input_materialization
+
+- capability_id: `capability.vasp.final_input_materialization`
+- completed_at: `2026-07-18`
+- maturity: `L3 authorized_local_materialization_validated` / `candidate`
+- owner: `chem_compute_vasp`
+- requires: explicit `VaspInputRenderingReceipt`, shared `FinalInputApprovalDecision`, passing structure/reference/method gates, passing POTCAR policy gate, ticket-backed `ComputeAuthorization`, and a fresh declared local workdir.
+- provides: `VaspFinalInputMaterializationRequest`, pure four-gate admission, atomic fresh-namespace materialization of `POSCAR`, `INCAR`, `KPOINTS`, and `POTCAR.manifest.json`, exact byte/hash readback, `VaspFinalInputMaterializationReceipt`, and a bounded core `MaterializedInputBundle` projection.
+- evidence_refs: `PROM-T0029`; `TEST-0717`; `TEST-0718`; `INIT-0316`; `IF-0157`; final `run.prom-t0029.vasp-local-materialization-20260718-v2`; final `auth.prom-t0029-vasp-local-materialization-20260718-v2`; preliminary superseded run `run.prom-t0029.vasp-local-materialization-20260718`; source commit `b9dc349` plus the verifier loading repair in the closeout commit.
+- dependency_gate_result: pass for the existing VASP deterministic renderer, core final-input approval, structure/reference validation, core authorization-ticket validator, `GateResult`, and `MaterializedInputBundle`; fail for scientific-default selection, persistent authority, durable artifact/provenance/evidence stores, runner transport execution, and production promotion.
+- closure_gate_result: the preview-only edge now has an authorized local byte-materialization edge with deterministic hashes and fail-closed refusal paths for missing decisions, unapproved reference state, POTCAR policy mismatch, expired/wrong-scope authorization, path escape, existing namespace, and runner bypass.
+- downstream_usability: `PROM-T0030` may consume the materialization receipt and exact file hashes under its own evidence/public-contract gate. The receipt is not durable artifact authority, scheduler proof, VASP result evidence, scientific acceptance, claim support, or production readiness.
+- mock_dry_run_debt: no real VASP executable or POTCAR content was used; product-level evidence packaging, durable persistence, authorized scheduler qualification, reference-state result binding, and capability promotion remain open.
+- rollback_plan: stop new materialization calls, preserve the authorization/execution record and isolated namespace for audit, remove the `capability.vasp.final_input_materialization` downstream binding, and return the capability to preview-only candidate scope; do not delete shared artifacts or restore direct engine/runner paths.
+- decision_rationale: reuse existing explicit renderer/approval/authorization contracts and a narrow VASP-owned atomic writer. No pymatgen/ASE/custodian dependency, legacy package, compatibility layer, installed Chem MCP runtime, or direct Runner/SSH/Slurm path was introduced.
+- approved_for_downstream_use: yes, only for `PROM-T0030` evidence assembly with fresh task-specific authorization and exact receipt/hash binding; no scientific or production promotion.

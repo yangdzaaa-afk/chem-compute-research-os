@@ -1,0 +1,33 @@
+authorization_id: auth.prom-t0029-vasp-local-materialization-20260718-v2
+approval_decision_ref: approval.prom-t0029-vasp-local-materialization-20260718-v2
+purpose: PROM-T0029 authorized local materialization of one explicit VASP final-input fixture; no execution or remote action.
+operator: yangz / Codex
+code_version: b9dc349da953afa0bc051192eea887b027ee0e19
+side_effect_level: P1
+target_environment: local
+allowed_plugins:
+  - vasp.default
+allowed_actions:
+  - vasp.input.materialize
+allowed_runner_profiles: []
+allowed_commands:
+  - vasp.input.materialize
+authorized_workdir: B:\Chem_Compute\work\PROM-T0029-vasp-local-materialization-20260718-v2
+resource_budget: one fresh local input namespace; four UTF-8 files; no durable-store or runner resource.
+walltime_budget: 10 minutes for local materialization and readback audit.
+expected_artifacts:
+  - POSCAR
+  - INCAR
+  - KPOINTS
+  - POTCAR.manifest.json
+  - materialization receipt with exact byte sizes and SHA-256 hashes
+stop_conditions:
+  - stop before any runner, SSH, Slurm, network, or durable-store call
+  - stop on final-input approval, POTCAR policy, authorization, or path mismatch
+  - stop if a real POTCAR content read, copy, or render is requested
+  - stop if the target namespace already exists or any file hash mismatches
+audit_destination:
+  - examples/compute_authorizations/auth.prom-t0029-vasp-local-materialization-20260718-v2.execution.jsonl
+  - docs/execution/COMPUTE_RUN_REGISTRY.md
+created_at: '2026-07-18T17:35:00+08:00'
+expires_at: '2026-07-19T17:35:00+08:00'
