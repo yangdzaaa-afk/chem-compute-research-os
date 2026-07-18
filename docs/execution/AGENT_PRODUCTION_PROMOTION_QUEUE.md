@@ -11,7 +11,8 @@ It is not a replacement for `AGENT_SYSTEM_COMPLETION_QUEUE.md`. The old `SYS-T##
 - Package unit: `PROM-P###`.
 - Packages: `14`.
 - Tasks: `52`.
-- First available task: `PROM-T0028` under its independent capability-promotion gate.
+- First available task: `PROM-T0029` under its independent VASP scientific-default/materialization gate.
+- Parallel available tasks: `PROM-T0033` (Gaussian), `PROM-T0037` (MD), and `PROM-T0041` (ML).
 - Active claim: none.
 - Source ledger: `docs/execution/PRODUCTION_GAP_LEDGER.md`.
 - Previous completion queue: `docs/execution/AGENT_SYSTEM_COMPLETION_QUEUE.md`.
@@ -35,11 +36,11 @@ It is not a replacement for `AGENT_SYSTEM_COMPLETION_QUEUE.md`. The old `SYS-T##
 | PROM-P004 | completed | GAP-005 | PROM-P002, PROM-P003 | campaign, knowledge | PROM-T0013 to PROM-T0016 | Put ResearchDecisionPackage to executable TaskGraph on the mainline. |
 | PROM-P005 | completed | GAP-007 | PROM-P002, PROM-P004 | core | PROM-T0017 to PROM-T0020 | Qualify structure conversion, topology, reference states, and units. |
 | PROM-P006 | completed | GAP-008 | PROM-P001, PROM-P002, PROM-P003 | core, ops | PROM-T0021 to PROM-T0024 | Bind SSH/SLURM runner transport through the shared port. |
-| PROM-P007 | available | GAP-014 | PROM-P001, PROM-P002, PROM-P003 | core, ops, knowledge | PROM-T0025 to PROM-T0028 | Add production storage adapters and rollback paths. |
-| PROM-P008 | pending | GAP-009 | PROM-P005, PROM-P006, PROM-P007 | vasp, core, ops | PROM-T0029 to PROM-T0032 | Qualify the VASP production scientific chain. |
-| PROM-P009 | pending | GAP-010 | PROM-P005, PROM-P006, PROM-P007 | gaussian, core, ops | PROM-T0033 to PROM-T0036 | Qualify the Gaussian production scientific chain. |
-| PROM-P010 | pending | GAP-011 | PROM-P005, PROM-P006, PROM-P007 | md, core, ops | PROM-T0037 to PROM-T0040 | Qualify the MD production scientific chain. |
-| PROM-P011 | pending | GAP-012 | PROM-P004, PROM-P007 | ml, core, ops | PROM-T0041 to PROM-T0044 | Qualify the ML model production chain. |
+| PROM-P007 | completed | GAP-014 | PROM-P001, PROM-P002, PROM-P003 | core, ops, knowledge | PROM-T0025 to PROM-T0028 | Add production storage adapters and rollback paths. |
+| PROM-P008 | available | GAP-009 | PROM-P005, PROM-P006, PROM-P007 | vasp, core, ops | PROM-T0029 to PROM-T0032 | Qualify the VASP production scientific chain. |
+| PROM-P009 | available | GAP-010 | PROM-P005, PROM-P006, PROM-P007 | gaussian, core, ops | PROM-T0033 to PROM-T0036 | Qualify the Gaussian production scientific chain. |
+| PROM-P010 | available | GAP-011 | PROM-P005, PROM-P006, PROM-P007 | md, core, ops | PROM-T0037 to PROM-T0040 | Qualify the MD production scientific chain. |
+| PROM-P011 | available | GAP-012 | PROM-P004, PROM-P007 | ml, core, ops | PROM-T0041 to PROM-T0044 | Qualify the ML model production chain. |
 | PROM-P012 | pending | GAP-013 | PROM-P008, PROM-P009, PROM-P010, PROM-P011 | campaign, ops | PROM-T0045 to PROM-T0047 | Close cross-engine campaign real-execution flow. |
 | PROM-P013 | pending | GAP-015 | PROM-P007, PROM-P012 | cli, cross-package | PROM-T0048 to PROM-T0050 | Promote operator-facing CLI/API workflows. |
 | PROM-P014 | pending | GAP-016 | PROM-P012, PROM-P013 | ops, knowledge | PROM-T0051 to PROM-T0052 | Promote release decisions, claim qualification, and negative-result publication. |
@@ -75,20 +76,20 @@ It is not a replacement for `AGENT_SYSTEM_COMPLETION_QUEUE.md`. The old `SYS-T##
 | PROM-T0025 Add production metadata database adapter profile | completed | PROM-P007 | PROM-T0008, PROM-T0012 | database write | `INIT-0312` proves credential-free profile contracts, authorization-before-connect, real PostgreSQL 18.4 schema creation, idempotency, drift refusal, parameterized write/read, rollback, and exact cleanup; remains L5 candidate only. |
 | PROM-T0026 Add production object-store retention and rollback profile | completed | PROM-P007 | PROM-T0025 | object-store write | `INIT-0313` adds the credential-free S3/MinIO profile and boto3 adapter, proves authorization-before-secret/client, versioned checksum readback, GOVERNANCE retention, provider-level delete refusal, exact rollback, zero credential leakage, and exact cleanup in isolated MinIO v2; remains L5 candidate only. |
 | PROM-T0027 Add production vector-index rebuild and rollback profile | completed | PROM-P007 | PROM-T0026 | vector-store write | `INIT-0314` adds core vector rebuild/rollback contracts and the authorization-first official-Qdrant adapter; preserved v1/v2 failures and final v3 prove idempotent rebuild, source/artifact traceability, snapshot, atomic alias switch, exact rollback, replacement deletion, and cleanup at L5 candidate scope only. |
-| PROM-T0028 Promote storage adapter readiness | available | PROM-P007 | PROM-T0027 | capability promotion | Storage adapters promote only with retention, rollback, and downstream-use evidence. |
-| PROM-T0029 Authorize and materialize final VASP inputs | pending | PROM-P008 | PROM-T0020, PROM-T0024, PROM-T0028 | scientific default | VASP final inputs require decisions, POTCAR authorization, and reference-state approval. |
+| PROM-T0028 Promote storage adapter readiness | completed | PROM-P007 | PROM-T0027 | capability promotion | `PROM-T0028-001` to `PROM-T0028-003` internally promote only fresh-ticket, exact-profile PostgreSQL, retained S3/MinIO, and Qdrant adapter use with explicit rollback/rebuild scope; shared production, semantic quality, science, claims, and production promotion remain blocked. |
+| PROM-T0029 Authorize and materialize final VASP inputs | available | PROM-P008 | PROM-T0020, PROM-T0024, PROM-T0028 | scientific default | VASP final inputs require decisions, POTCAR authorization, and reference-state approval. |
 | PROM-T0030 Build VASP product-level evidence package | pending | PROM-P008 | PROM-T0029 | public contract | VASP qualification cannot exceed parser, convergence, reference, and artifact evidence. |
 | PROM-T0031 Run authorized VASP qualification on idle resources | pending | PROM-P008 | PROM-T0030 | real compute/remote mutation | Registry records job id, artifacts, resource use, qualification result, and blocker/pass. |
 | PROM-T0032 Promote or block VASP production chain | pending | PROM-P008 | PROM-T0031 | capability promotion | VASP production readiness is promoted only with qualification evidence. |
-| PROM-T0033 Qualify Gaussian input, checkpoint, and recovery package | pending | PROM-P009 | PROM-T0020, PROM-T0024, PROM-T0028 | scientific default | Gaussian input/recovery package requires decisions, checkpoint/resource refs, and approved routes. |
+| PROM-T0033 Qualify Gaussian input, checkpoint, and recovery package | available | PROM-P009 | PROM-T0020, PROM-T0024, PROM-T0028 | scientific default | Gaussian input/recovery package requires decisions, checkpoint/resource refs, and approved routes. |
 | PROM-T0034 Build Gaussian thermochemistry evidence package | pending | PROM-P009 | PROM-T0033 | public contract | Thermochemistry and recovery claims cannot exceed parser/checkpoint/frequency evidence. |
 | PROM-T0035 Run authorized Gaussian qualification on idle resources | pending | PROM-P009 | PROM-T0034 | real compute/remote mutation | Registry records job id, artifacts, resource use, qualification result, and blocker/pass. |
 | PROM-T0036 Promote or block Gaussian production chain | pending | PROM-P009 | PROM-T0035 | capability promotion | Gaussian production readiness is promoted only with qualification evidence. |
-| PROM-T0037 Materialize production MD protocol package | pending | PROM-P010 | PROM-T0020, PROM-T0024, PROM-T0028 | scientific default | MD protocol package requires decisions, topology/protocol refs, and sampling approval. |
+| PROM-T0037 Materialize production MD protocol package | available | PROM-P010 | PROM-T0020, PROM-T0024, PROM-T0028 | scientific default | MD protocol package requires decisions, topology/protocol refs, and sampling approval. |
 | PROM-T0038 Build MD trajectory and sampling evidence package | pending | PROM-P010 | PROM-T0037 | public contract | Trajectory and sampling claims cannot exceed statistical and artifact evidence. |
 | PROM-T0039 Run authorized MD qualification on idle resources | pending | PROM-P010 | PROM-T0038 | real compute/remote mutation | Registry records job id, trajectory artifacts, analysis, qualification result, and blocker/pass. |
 | PROM-T0040 Promote or block MD production chain | pending | PROM-P010 | PROM-T0039 | capability promotion | MD production readiness is promoted only with qualification evidence. |
-| PROM-T0041 Add model artifact registry adapter boundary | pending | PROM-P011 | PROM-T0016, PROM-T0028 | dependency adoption | Model artifacts, dataset hashes, feature schema, metrics, and refs round-trip. |
+| PROM-T0041 Add model artifact registry adapter boundary | available | PROM-P011 | PROM-T0016, PROM-T0028 | dependency adoption | Model artifacts, dataset hashes, feature schema, metrics, and refs round-trip. |
 | PROM-T0042 Ingest external evaluation evidence | pending | PROM-P011 | PROM-T0041 | public contract | External evaluation preserves dataset/source refs and evidence ceilings. |
 | PROM-T0043 Run authorized model download, training, or qualification | pending | PROM-P011 | PROM-T0042 | model download/training | Registry records model source, storage path, commands, metrics, artifacts, and migration note. |
 | PROM-T0044 Promote or block ML production chain | pending | PROM-P011 | PROM-T0043 | capability promotion | ML production readiness is promoted only with qualification evidence. |
@@ -105,7 +106,7 @@ It is not a replacement for `AGENT_SYSTEM_COMPLETION_QUEUE.md`. The old `SYS-T##
 
 | Requirement | Evidence | Status |
 |---|---|---|
-| Every open production gap has a next promotion package. | `AGENT_PRODUCTION_PROMOTION_QUEUE.json` lists `GAP-002`, `GAP-003`, `GAP-004`, `GAP-009`, `GAP-010`, `GAP-011`, `GAP-012`, `GAP-013`, `GAP-014`, `GAP-015`, and `GAP-016`; `GAP-005` closed in `INIT-0303`, bounded `GAP-007` in `INIT-0307`, and bounded runner `GAP-008` in `INIT-0311`. | accepted |
+| Every open production gap has a next promotion package. | `AGENT_PRODUCTION_PROMOTION_QUEUE.json` lists `GAP-002`, `GAP-003`, `GAP-004`, `GAP-009`, `GAP-010`, `GAP-011`, `GAP-012`, `GAP-013`, `GAP-015`, and `GAP-016`; `GAP-005` closed in `INIT-0303`, bounded `GAP-007` in `INIT-0307`, bounded runner `GAP-008` in `INIT-0311`, and bounded storage `GAP-014` in `INIT-0315`. | accepted |
 | The old system-completion queue remains closed. | This queue uses `PROM-T####` and points back to `AGENT_SYSTEM_COMPLETION_QUEUE` as previous completion evidence. | accepted |
 | Hard gates are preserved. | Each task records a hard gate; real compute, remote mutation, shared writes, scientific defaults, dependency adoption, model training, claim release, and promotion are split. | accepted |
-| The next actionable task is explicit. | `PROM-T0027` completed with preserved Qdrant v1/v2 failures and final v3 isolated rebuild/snapshot/rollback evidence, without shared-production, semantic-quality, claim-release, or capability promotion. `PROM-T0028` is available under its independent promotion gate. | accepted |
+| The next actionable task is explicit. | `PROM-T0028-001` to `PROM-T0028-003` approve bounded internal storage-adapter use without shared-production or scientific promotion. `PROM-T0029`, `PROM-T0033`, `PROM-T0037`, and `PROM-T0041` are independently available under their own scientific-default or dependency gates. | accepted |
