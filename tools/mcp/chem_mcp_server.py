@@ -6056,10 +6056,10 @@ def remote_cluster_profile() -> JsonDict:
 def remote_run_command(arguments: JsonDict) -> JsonDict:
     executable = str(arguments["executable"])
     args = [str(arg) for arg in arguments.get("args") or []]
-    policy_block = remote_generic_probe_policy_block(executable=executable)
+    workdir = str(arguments["workdir"])
+    policy_block = remote_generic_probe_admission_block(workdir=workdir, argv=[executable, *args])
     if policy_block:
         return policy_block
-    workdir = str(arguments["workdir"])
     timeout_seconds = int(arguments.get("timeout_seconds") or 120)
     target = normalize_remote_target(optional_string(arguments.get("target")))
     side_effect_level = "P3_remote_probe"
@@ -6303,6 +6303,9 @@ def remote_submit_short_smoke_job(arguments: JsonDict) -> JsonDict:
     probe_argv = remote_generic_probe_argv(command)
     if probe_argv is None:
         return remote_generic_probe_policy_denial()
+    policy_block = remote_generic_probe_admission_block(workdir=workdir, argv=probe_argv)
+    if policy_block:
+        return policy_block
     side_effect_level = "P3_remote_probe"
     candidate = (
         "remote_submit_short_smoke_job backend=remote "
@@ -6379,14 +6382,10 @@ def exact_remote_command_authorization_block(
     }
 
 
-REMOTE_GENERIC_PROBE_EXECUTABLES = {
-    "date",
-    "echo",
+REMOTE_GENERIC_NO_ARGUMENT_PROBES = {
     "free",
     "hostname",
     "id",
-    "nvidia-smi",
-    "printf",
     "pwd",
     "sacct",
     "sinfo",
@@ -6398,16 +6397,11 @@ REMOTE_GENERIC_PROBE_EXECUTABLES = {
 }
 
 
-def remote_generic_probe_policy_block(
-    *, executable: str | None = None, command: str | None = None
-) -> JsonDict | None:
-    if command is not None:
-        argv = remote_generic_probe_argv(command)
-        if argv is None:
-            return remote_generic_probe_policy_denial()
-        executable = argv[0]
-    executable_name = Path(executable or "").name.lower()
-    if executable_name in REMOTE_GENERIC_PROBE_EXECUTABLES:
+def remote_generic_probe_admission_block(*, workdir: str, argv: list[str]) -> JsonDict | None:
+    path_blocker = remote_read_path_blocker(workdir)
+    if path_blocker:
+        return remote_generic_probe_policy_denial(path_blocker)
+    if remote_generic_probe_argv_allowed(argv):
         return None
     return remote_generic_probe_policy_denial()
 
@@ -6419,16 +6413,36 @@ def remote_generic_probe_argv(command: str) -> list[str] | None:
         argv = shlex.split(command, posix=True)
     except ValueError:
         return None
-    if not argv or Path(argv[0]).name.lower() not in REMOTE_GENERIC_PROBE_EXECUTABLES:
-        return None
-    return argv
+    return argv or None
 
 
-def remote_generic_probe_policy_denial() -> JsonDict:
+def remote_generic_probe_argv_allowed(argv: list[str]) -> bool:
+    if not argv:
+        return False
+    executable = Path(argv[0]).name.lower()
+    args = argv[1:]
+    if executable in {"echo", "printf"}:
+        return True
+    if executable == "date":
+        format_count = sum(1 for arg in args if arg.startswith("+") and len(arg) > 1)
+        return (
+            bool(args)
+            and format_count <= 1
+            and all(
+                arg in {"-u", "--utc", "--universal"} or (arg.startswith("+") and len(arg) > 1)
+                for arg in args
+            )
+        )
+    return executable in REMOTE_GENERIC_NO_ARGUMENT_PROBES and not args
+
+
+def remote_generic_probe_policy_denial(
+    blocker: str = "dedicated_remote_tool_required",
+) -> JsonDict:
     return {
         "status": "BLOCK",
         "failure_class": "remote_command_policy",
-        "blockers": ["dedicated_remote_tool_required"],
+        "blockers": [blocker],
         "can_promote_to_success": False,
     }
 

@@ -208,9 +208,23 @@ def test_remote_run_command_requires_exact_file_ticket_before_transport(
         ]
         + [
             'remote_run_command executable=/usr/bin/sbatch args=["job.sh"] '
-            f"workdir={workdir} side_effect=P3_remote_probe"
+            f"workdir={workdir} side_effect=P3_remote_probe",
+            'remote_run_command executable=/bin/hostname args=["changed-host"] '
+            f"workdir={workdir} side_effect=P3_remote_probe",
+            'remote_run_command executable=/bin/date args=["-s","2026-01-01"] '
+            f"workdir={workdir} side_effect=P3_remote_probe",
+            'remote_run_command executable=/usr/bin/nvidia-smi args=["--gpu-reset"] '
+            f"workdir={workdir} side_effect=P3_remote_probe",
         ],
         remote_scope=workdir,
+    )
+    outside_root_ticket = write_remote_scope_ticket(
+        tmp_path / "generic-outside-root.yaml",
+        allowed_commands=[
+            'remote_run_command executable=/bin/echo args=["hello"] '
+            "workdir=/etc side_effect=P3_remote_probe"
+        ],
+        remote_scope="/etc",
     )
     calls: list[dict[str, Any]] = []
     monkeypatch.setattr(
@@ -282,6 +296,9 @@ def test_remote_run_command_requires_exact_file_ticket_before_transport(
         ("/bin/cat", ["/etc/passwd"]),
         ("/bin/cat", ["POTCAR"]),
         ("/usr/bin/sbatch", ["job.sh"]),
+        ("/bin/hostname", ["changed-host"]),
+        ("/bin/date", ["-s", "2026-01-01"]),
+        ("/usr/bin/nvidia-smi", ["--gpu-reset"]),
     ]:
         payload = chem_mcp_server.remote_run_command(
             {
@@ -294,6 +311,16 @@ def test_remote_run_command_requires_exact_file_ticket_before_transport(
         assert payload["status"] == "BLOCK"
         assert payload["failure_class"] == "remote_command_policy"
         assert payload["blockers"] == ["dedicated_remote_tool_required"]
+    payload = chem_mcp_server.remote_run_command(
+        {
+            **base,
+            "workdir": "/etc",
+            "authorization_ticket_path": str(outside_root_ticket),
+        }
+    )
+    assert payload["status"] == "BLOCK"
+    assert payload["failure_class"] == "remote_command_policy"
+    assert payload["blockers"] == ["remote_path_outside_configured_root"]
     assert calls == []
 
     payload = chem_mcp_server.remote_run_command({**base, "authorization_ticket_path": str(ticket)})
@@ -341,9 +368,25 @@ def test_remote_short_smoke_requires_exact_file_ticket_before_remote_transport(
         allowed_commands=[
             f"remote_submit_short_smoke_job backend=remote command={json.dumps(command)} "
             f"workdir={workdir} side_effect=P3_remote_probe"
-            for command in ["cat /etc/passwd", "cat POTCAR", "sbatch job.sh", "echo ok > result"]
+            for command in [
+                "cat /etc/passwd",
+                "cat POTCAR",
+                "sbatch job.sh",
+                "echo ok > result",
+                "hostname changed-host",
+                "date -s 2026-01-01",
+                "nvidia-smi --gpu-reset",
+            ]
         ],
         remote_scope=workdir,
+    )
+    outside_root_ticket = write_remote_scope_ticket(
+        tmp_path / "smoke-outside-root.yaml",
+        allowed_commands=[
+            'remote_submit_short_smoke_job backend=remote command="hostname" '
+            "workdir=/etc side_effect=P3_remote_probe"
+        ],
+        remote_scope="/etc",
     )
     calls: list[dict[str, Any]] = []
     monkeypatch.setattr(
@@ -390,7 +433,15 @@ def test_remote_short_smoke_requires_exact_file_ticket_before_remote_transport(
         payload = chem_mcp_server.remote_submit_short_smoke_job(arguments)
         assert payload["status"] == "BLOCK"
         assert blocker in payload["blockers"]
-    for command in ["cat /etc/passwd", "cat POTCAR", "sbatch job.sh", "echo ok > result"]:
+    for command in [
+        "cat /etc/passwd",
+        "cat POTCAR",
+        "sbatch job.sh",
+        "echo ok > result",
+        "hostname changed-host",
+        "date -s 2026-01-01",
+        "nvidia-smi --gpu-reset",
+    ]:
         payload = chem_mcp_server.remote_submit_short_smoke_job(
             {
                 **base,
@@ -401,6 +452,16 @@ def test_remote_short_smoke_requires_exact_file_ticket_before_remote_transport(
         assert payload["status"] == "BLOCK"
         assert payload["failure_class"] == "remote_command_policy"
         assert payload["blockers"] == ["dedicated_remote_tool_required"]
+    payload = chem_mcp_server.remote_submit_short_smoke_job(
+        {
+            **base,
+            "workdir": "/etc",
+            "authorization_ticket_path": str(outside_root_ticket),
+        }
+    )
+    assert payload["status"] == "BLOCK"
+    assert payload["failure_class"] == "remote_command_policy"
+    assert payload["blockers"] == ["remote_path_outside_configured_root"]
     assert calls == []
 
     payload = chem_mcp_server.remote_submit_short_smoke_job(
@@ -410,7 +471,7 @@ def test_remote_short_smoke_requires_exact_file_ticket_before_remote_transport(
     assert len(calls) == 1
     assert calls[0]["target"] == "yzw-cluster"
     assert "cd -- '/home/gengzi/yzw/smoke/run-1'" in calls[0]["remote_command"]
-    assert "hostname" in calls[0]["remote_command"]
+    assert calls[0]["remote_command"].endswith("&& 'hostname'")
 
 
 def test_remote_cluster_exposes_vasp_safety_chain_proxy_tools(tmp_path: Path) -> None:
