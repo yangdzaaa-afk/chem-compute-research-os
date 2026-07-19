@@ -6078,8 +6078,7 @@ def remote_run_command(arguments: JsonDict) -> JsonDict:
     )
     if block:
         return block
-    argv_command = quote_linux_args([executable, *args])
-    remote_command = f"cd -- {quote_linux(workdir)} && exec {argv_command}"
+    remote_command = build_guarded_remote_probe_command(workdir=workdir, argv=[executable, *args])
     return run_remote_process(
         target=target,
         remote_command=remote_command,
@@ -6326,7 +6325,7 @@ def remote_submit_short_smoke_job(arguments: JsonDict) -> JsonDict:
         raise ValueError("dangerous command is not allowed for smoke job")
     return run_remote_process(
         target=target,
-        remote_command=f"cd -- {quote_linux(workdir)} && {quote_linux_args(probe_argv)}",
+        remote_command=build_guarded_remote_probe_command(workdir=workdir, argv=probe_argv),
         timeout_seconds=timeout_seconds,
         expected_outputs=[],
         tool_id="remote-short-smoke",
@@ -6419,7 +6418,9 @@ def remote_generic_probe_argv(command: str) -> list[str] | None:
 def remote_generic_probe_argv_allowed(argv: list[str]) -> bool:
     if not argv:
         return False
-    executable = Path(argv[0]).name.lower()
+    executable = argv[0]
+    if any(separator in executable for separator in ("/", "\\", ".")):
+        return False
     args = argv[1:]
     if executable in {"echo", "printf"}:
         return True
@@ -6434,6 +6435,84 @@ def remote_generic_probe_argv_allowed(argv: list[str]) -> bool:
             )
         )
     return executable in REMOTE_GENERIC_NO_ARGUMENT_PROBES and not args
+
+
+def build_guarded_remote_probe_command(
+    *, workdir: str, argv: list[str], remote_root: str = REMOTE_PROJECT_ROOT
+) -> str:
+    script = "\n".join(
+        [
+            "set -eu",
+            "PATH=/usr/bin:/bin:/usr/sbin:/sbin",
+            "export PATH",
+            "probe_block() {",
+            '  printf "__CHEM_REMOTE_PROBE_BLOCK__|%s\\n" "$1" >&2',
+            '  exit "$2"',
+            "}",
+            'resolved_root=$(readlink -f -- "$1") || probe_block root_unresolved 64',
+            '[ -d "$resolved_root" ] || probe_block root_not_directory 65',
+            'resolved_workdir=$(readlink -f -- "$2") || probe_block workdir_unresolved 66',
+            '[ -d "$resolved_workdir" ] || probe_block workdir_not_directory 67',
+            'case "$resolved_workdir" in',
+            '  "$resolved_root"|"$resolved_root"/*) ;;',
+            "  *) probe_block workdir_outside_configured_root 68 ;;",
+            "esac",
+            'requested_executable="$3"',
+            'executable_candidate=$(command -v "$requested_executable" 2>/dev/null || true)',
+            'case "$executable_candidate" in',
+            "  /*) ;;",
+            "  *)",
+            "    executable_candidate=",
+            "    for trusted_dir in /usr/bin /bin /usr/sbin /sbin; do",
+            '      if [ -f "$trusted_dir/$requested_executable" ] && [ -x "$trusted_dir/$requested_executable" ]; then',
+            '        executable_candidate="$trusted_dir/$requested_executable"',
+            "        break",
+            "      fi",
+            "    done",
+            "    ;;",
+            "esac",
+            '[ -n "$executable_candidate" ] || probe_block executable_unresolved 69',
+            'resolved_executable=$(readlink -f -- "$executable_candidate") || probe_block executable_unresolved 69',
+            'case "$resolved_executable" in',
+            "  /usr/bin/*|/bin/*|/usr/sbin/*|/sbin/*) ;;",
+            "  *) probe_block executable_outside_trusted_system_path 70 ;;",
+            "esac",
+            'case "$resolved_executable" in',
+            '  */"$requested_executable") ;;',
+            "  *) probe_block executable_basename_mismatch 71 ;;",
+            "esac",
+            "shift 3",
+            'case "$requested_executable" in',
+            "  echo|printf) ;;",
+            "  date)",
+            '    [ "$#" -gt 0 ] || probe_block argument_policy_mismatch 72',
+            "    date_format_count=0",
+            '    for argument in "$@"; do',
+            '      case "$argument" in',
+            "        -u|--utc|--universal) ;;",
+            "        +?*)",
+            "          date_format_count=$((date_format_count + 1))",
+            '          [ "$date_format_count" -le 1 ] || probe_block argument_policy_mismatch 72',
+            "          ;;",
+            "        *) probe_block argument_policy_mismatch 72 ;;",
+            "      esac",
+            "    done",
+            "    ;;",
+            "  free|hostname|id|pwd|sacct|sinfo|squeue|true|uname|uptime|whoami)",
+            '    [ "$#" -eq 0 ] || probe_block argument_policy_mismatch 72',
+            "    ;;",
+            "  *) probe_block executable_policy_mismatch 72 ;;",
+            "esac",
+            'cd -- "$resolved_workdir" || probe_block workdir_cd_failed 73',
+            'exec "$resolved_executable" "$@" || probe_block executable_exec_failed 74',
+        ]
+    )
+    return (
+        "/bin/bash -lc "
+        + quote_linux(script)
+        + " -- "
+        + quote_linux_args([remote_root, workdir, *argv])
+    )
 
 
 def remote_generic_probe_policy_denial(

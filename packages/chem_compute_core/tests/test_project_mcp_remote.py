@@ -58,6 +58,24 @@ def write_remote_scope_ticket(
     return path
 
 
+def assert_guarded_remote_probe_command(command: str, workdir: str) -> None:
+    assert command.startswith("/bin/bash -lc ")
+    assert 'resolved_root=$(readlink -f -- "$1")' in command
+    assert 'resolved_workdir=$(readlink -f -- "$2")' in command
+    assert 'case "$resolved_workdir" in' in command
+    assert 'executable_candidate=$(command -v "$requested_executable"' in command
+    assert 'resolved_executable=$(readlink -f -- "$executable_candidate")' in command
+    assert "/usr/bin/*|/bin/*|/usr/sbin/*|/sbin/*" in command
+    assert "__CHEM_REMOTE_PROBE_BLOCK__|%s" in command
+    assert 'case "$requested_executable" in' in command
+    assert "argument_policy_mismatch" in command
+    assert 'cd -- "$resolved_workdir"' in command
+    assert 'exec "$resolved_executable" "$@"' in command
+    assert "'/home/gengzi/yzw'" in command
+    assert f"'{workdir}'" in command
+    assert command.endswith("'hostname'")
+
+
 def test_remote_node_status_marks_fixture_idle_all_cpus_free_as_full_node_eligible() -> None:
     process = start_mcp_server("remote-cluster")
     try:
@@ -164,7 +182,7 @@ def test_remote_run_command_requires_exact_file_ticket_before_transport(
 
     workdir = "/home/gengzi/yzw/generic/run-1"
     canonical = (
-        'remote_run_command executable=/bin/echo args=["hello"] '
+        "remote_run_command executable=hostname args=[] "
         f"workdir={workdir} side_effect=P3_remote_probe"
     )
     ticket = write_remote_scope_ticket(
@@ -196,24 +214,31 @@ def test_remote_run_command_requires_exact_file_ticket_before_transport(
     )
     whitespace_ticket = write_remote_scope_ticket(
         tmp_path / "generic-whitespace.yaml",
-        allowed_commands=[canonical.replace('["hello"]', '["hello world"]')],
+        allowed_commands=[
+            'remote_run_command executable=echo args=["hello world"] '
+            f"workdir={workdir} side_effect=P3_remote_probe"
+        ],
         remote_scope=workdir,
     )
     forbidden_ticket = write_remote_scope_ticket(
         tmp_path / "generic-forbidden.yaml",
         allowed_commands=[
-            f'remote_run_command executable=/bin/cat args=["{path}"] '
+            f'remote_run_command executable=cat args=["{path}"] '
             f"workdir={workdir} side_effect=P3_remote_probe"
             for path in ["/etc/passwd", "POTCAR"]
         ]
         + [
-            'remote_run_command executable=/usr/bin/sbatch args=["job.sh"] '
+            'remote_run_command executable=sbatch args=["job.sh"] '
             f"workdir={workdir} side_effect=P3_remote_probe",
-            'remote_run_command executable=/bin/hostname args=["changed-host"] '
+            'remote_run_command executable=hostname args=["changed-host"] '
             f"workdir={workdir} side_effect=P3_remote_probe",
-            'remote_run_command executable=/bin/date args=["-s","2026-01-01"] '
+            'remote_run_command executable=date args=["-s","2026-01-01"] '
             f"workdir={workdir} side_effect=P3_remote_probe",
-            'remote_run_command executable=/usr/bin/nvidia-smi args=["--gpu-reset"] '
+            'remote_run_command executable=nvidia-smi args=["--gpu-reset"] '
+            f"workdir={workdir} side_effect=P3_remote_probe",
+            'remote_run_command executable=/home/gengzi/yzw/bin/echo args=["hello"] '
+            f"workdir={workdir} side_effect=P3_remote_probe",
+            "remote_run_command executable=./hostname args=[] "
             f"workdir={workdir} side_effect=P3_remote_probe",
         ],
         remote_scope=workdir,
@@ -221,7 +246,7 @@ def test_remote_run_command_requires_exact_file_ticket_before_transport(
     outside_root_ticket = write_remote_scope_ticket(
         tmp_path / "generic-outside-root.yaml",
         allowed_commands=[
-            'remote_run_command executable=/bin/echo args=["hello"] '
+            "remote_run_command executable=hostname args=[] "
             "workdir=/etc side_effect=P3_remote_probe"
         ],
         remote_scope="/etc",
@@ -234,8 +259,8 @@ def test_remote_run_command_requires_exact_file_ticket_before_transport(
     )
     base = {
         "target": "default",
-        "executable": "/bin/echo",
-        "args": ["hello"],
+        "executable": "hostname",
+        "args": [],
         "workdir": workdir,
         "timeout_seconds": 60,
     }
@@ -266,6 +291,7 @@ def test_remote_run_command_requires_exact_file_ticket_before_transport(
         (
             {
                 **base,
+                "executable": "echo",
                 "args": ["hello  world"],
                 "authorization_ticket_path": str(whitespace_ticket),
             },
@@ -293,12 +319,14 @@ def test_remote_run_command_requires_exact_file_ticket_before_transport(
         assert payload["status"] == "BLOCK"
         assert blocker in payload["blockers"]
     for executable, args in [
-        ("/bin/cat", ["/etc/passwd"]),
-        ("/bin/cat", ["POTCAR"]),
-        ("/usr/bin/sbatch", ["job.sh"]),
-        ("/bin/hostname", ["changed-host"]),
-        ("/bin/date", ["-s", "2026-01-01"]),
-        ("/usr/bin/nvidia-smi", ["--gpu-reset"]),
+        ("cat", ["/etc/passwd"]),
+        ("cat", ["POTCAR"]),
+        ("sbatch", ["job.sh"]),
+        ("hostname", ["changed-host"]),
+        ("date", ["-s", "2026-01-01"]),
+        ("nvidia-smi", ["--gpu-reset"]),
+        ("/home/gengzi/yzw/bin/echo", ["hello"]),
+        ("./hostname", []),
     ]:
         payload = chem_mcp_server.remote_run_command(
             {
@@ -327,8 +355,7 @@ def test_remote_run_command_requires_exact_file_ticket_before_transport(
     assert payload["status"] == "completed"
     assert len(calls) == 1
     assert calls[0]["target"] == "yzw-cluster"
-    assert "cd -- '/home/gengzi/yzw/generic/run-1'" in calls[0]["remote_command"]
-    assert "exec '/bin/echo' 'hello'" in calls[0]["remote_command"]
+    assert_guarded_remote_probe_command(calls[0]["remote_command"], workdir)
 
 
 def test_remote_short_smoke_requires_exact_file_ticket_before_remote_transport(
@@ -470,8 +497,7 @@ def test_remote_short_smoke_requires_exact_file_ticket_before_remote_transport(
     assert payload["status"] == "completed"
     assert len(calls) == 1
     assert calls[0]["target"] == "yzw-cluster"
-    assert "cd -- '/home/gengzi/yzw/smoke/run-1'" in calls[0]["remote_command"]
-    assert calls[0]["remote_command"].endswith("&& 'hostname'")
+    assert_guarded_remote_probe_command(calls[0]["remote_command"], workdir)
 
 
 def test_remote_cluster_exposes_vasp_safety_chain_proxy_tools(tmp_path: Path) -> None:
