@@ -49,6 +49,13 @@ def write_vasp_submit_scope_ticket(path: Path, *, workdir_scope: str) -> Path:
     return path
 
 
+def write_vasp_submit_ticket_for(workdir: Path) -> Path:
+    return write_vasp_submit_scope_ticket(
+        workdir / "authorization.submit.yaml",
+        workdir_scope=workdir.as_posix(),
+    )
+
+
 def test_vasp_parameter_reason_coverage_blocks_missing_encut_reason() -> None:
     vasp = import_vasp_server()
 
@@ -115,9 +122,9 @@ def test_vasp_parameter_reason_coverage_reports_invalid_manual_contract_shape() 
 
     assert payload["gate_status"] == "BLOCK"
     assert payload["decision_source_gate"]["status"] == "BLOCK"
-    assert "manual_reproduction_contract_invalid_type" in payload["decision_source_gate"][
-        "blockers"
-    ]
+    assert (
+        "manual_reproduction_contract_invalid_type" in payload["decision_source_gate"]["blockers"]
+    )
     assert payload["decision_source_gate"]["manual_reproduction_contract"] is None
 
 
@@ -1257,7 +1264,7 @@ def test_submit_canonical_vasp_task_requires_authorization_ticket(tmp_path: Path
                 **vasp_submit_structure_package_refs("ads-static", task_family="static"),
                 **vasp_submit_input_bundle_refs("ads-static", workdir=static),
                 "authorized_nodes": ["cn7", "cn9"],
-                "fixture_sinfo_stdout": "cn7|idle|52|0/0/52/52|\ncn9|alloc|64|64/0/0/64|\n",
+                "fixture_sinfo_stdout": "cn7|idle|52|0/52/0/52|\ncn9|alloc|64|64/0/0/64|\n",
             },
         )
         assert payload["status"] == "BLOCK"
@@ -1292,7 +1299,7 @@ def test_submit_canonical_vasp_task_blocks_resources_outside_ticket_scope(
             **vasp_submit_structure_package_refs("si-relax", task_family="relax"),
             **vasp_submit_input_bundle_refs("si-relax", workdir=workdir),
             "authorized_nodes": ["cn7"],
-            "fixture_sinfo_stdout": "cn7|idle|52|0/0/52/52|\n",
+            "fixture_sinfo_stdout": "cn7|idle|52|0/52/0/52|\n",
             "fixture_sbatch_stdout": "Submitted batch job SHOULD-NOT-SUBMIT\n",
             "resources": {"nodes": 2, "ntasks": 104, "walltime": "02:00:00"},
         }
@@ -1330,7 +1337,7 @@ def test_submit_canonical_vasp_task_accepts_ticket_scope_with_windows_space_path
             **vasp_submit_structure_package_refs("si-relax", task_family="relax"),
             **vasp_submit_input_bundle_refs("si-relax", workdir=workdir),
             "authorized_nodes": ["cn7"],
-            "fixture_sinfo_stdout": "cn7|idle|52|0/0/52/52|\n",
+            "fixture_sinfo_stdout": "cn7|idle|52|0/52/0/52|\n",
             "fixture_sbatch_stdout": "Submitted batch job 987654\n",
             "resources": {"nodes": 1, "ntasks": 52, "walltime": "00:10:00"},
         }
@@ -1359,9 +1366,9 @@ def test_submit_canonical_vasp_task_blocks_missing_structure_package_for_adsorpt
                 "campaign_root": str(workdir.parent),
                 "logical_task_id": "adsorption",
                 "task_family": "adsorption",
-                "authorization_ticket": "TEST-VASP-SUBMIT",
+                "authorization_ticket_path": str(write_vasp_submit_ticket_for(workdir)),
                 "authorized_nodes": ["cn7"],
-                "fixture_sinfo_stdout": "cn7|idle|52|0/0/52/52|\n",
+                "fixture_sinfo_stdout": "cn7|idle|52|0/52/0/52|\n",
             },
         )
 
@@ -1399,7 +1406,7 @@ def test_submit_canonical_vasp_task_forces_structure_preflight_for_adsorption(
                 "campaign_root": str(workdir.parent),
                 "logical_task_id": "adsorption",
                 "task_family": "adsorption",
-                "authorization_ticket": "TEST-VASP-SUBMIT",
+                "authorization_ticket_path": str(write_vasp_submit_ticket_for(workdir)),
                 "research_decision_package_ref": "research-decision-package:adsorption",
                 "method_decision_ref": "method-decision:adsorption",
                 "modeling_decision_ref": "modeling-decision:adsorption",
@@ -1407,7 +1414,7 @@ def test_submit_canonical_vasp_task_forces_structure_preflight_for_adsorption(
                 **vasp_submit_structure_package_refs("adsorption", task_family="adsorption"),
                 **vasp_submit_input_bundle_refs("adsorption", workdir=workdir),
                 "authorized_nodes": ["cn7"],
-                "fixture_sinfo_stdout": "cn7|idle|52|0/0/52/52|\n",
+                "fixture_sinfo_stdout": "cn7|idle|52|0/52/0/52|\n",
                 "fixture_sbatch_stdout": "Submitted batch job 40901\n",
             },
         )
@@ -1489,7 +1496,7 @@ def test_submit_canonical_vasp_task_blocks_unverified_structure_package_refs(
                 "logical_task_id": "ads_static",
                 "task_family": "static",
                 "parent_workdir": str(parent),
-                "authorization_ticket": "TEST-VASP-SUBMIT",
+                "authorization_ticket_path": str(write_vasp_submit_ticket_for(static)),
                 "research_decision_package_ref": "research-decision-package:ads-static",
                 "method_decision_ref": "method-decision:ads-static",
                 "modeling_decision_ref": "modeling-decision:ads-static",
@@ -1503,7 +1510,7 @@ def test_submit_canonical_vasp_task_blocks_unverified_structure_package_refs(
                 "task_family_structure_gate_status": "PASS",
                 **vasp_submit_input_bundle_refs("ads-static", workdir=static),
                 "authorized_nodes": ["cn7"],
-                "fixture_sinfo_stdout": "cn7|idle|52|0/0/52/52|\n",
+                "fixture_sinfo_stdout": "cn7|idle|52|0/52/0/52|\n",
                 "fixture_sbatch_stdout": "Submitted batch job 40813\n",
             },
         )
@@ -1545,10 +1552,10 @@ def test_submit_canonical_vasp_task_blocks_missing_decision_source_gate(
                 "logical_task_id": "ads_static",
                 "task_family": "static",
                 "parent_workdir": str(parent),
-                "authorization_ticket": "TEST-VASP-SUBMIT",
+                "authorization_ticket_path": str(write_vasp_submit_ticket_for(static)),
                 **vasp_submit_structure_package_refs("ads-static"),
                 "authorized_nodes": ["cn7"],
-                "fixture_sinfo_stdout": "cn7|idle|52|0/0/52/52|\n",
+                "fixture_sinfo_stdout": "cn7|idle|52|0/52/0/52|\n",
             },
         )
 
@@ -1590,7 +1597,7 @@ def test_submit_canonical_vasp_task_accepts_complete_c2_decision_refs(
                 "logical_task_id": "ads_static",
                 "task_family": "static",
                 "parent_workdir": str(parent),
-                "authorization_ticket": "TEST-VASP-SUBMIT",
+                "authorization_ticket_path": str(write_vasp_submit_ticket_for(static)),
                 "research_decision_package_ref": "research-decision-package:ads-static",
                 "method_decision_ref": "method-decision:ads-static",
                 "modeling_decision_ref": "modeling-decision:ads-static",
@@ -1598,7 +1605,7 @@ def test_submit_canonical_vasp_task_accepts_complete_c2_decision_refs(
                 **vasp_submit_structure_package_refs("ads-static"),
                 **vasp_submit_input_bundle_refs("ads-static", workdir=static),
                 "authorized_nodes": ["cn7"],
-                "fixture_sinfo_stdout": "cn7|idle|52|0/0/52/52|\n",
+                "fixture_sinfo_stdout": "cn7|idle|52|0/52/0/52|\n",
                 "fixture_sbatch_stdout": "Submitted batch job 40810\n",
             },
         )
@@ -1643,14 +1650,14 @@ def test_submit_canonical_vasp_task_blocks_missing_input_bundle_gate(
                 "logical_task_id": "ads_static",
                 "task_family": "static",
                 "parent_workdir": str(parent),
-                "authorization_ticket": "TEST-VASP-SUBMIT",
+                "authorization_ticket_path": str(write_vasp_submit_ticket_for(static)),
                 "research_decision_package_ref": "research-decision-package:ads-static",
                 "method_decision_ref": "method-decision:ads-static",
                 "modeling_decision_ref": "modeling-decision:ads-static",
                 "parameter_decision_set_ref": "parameter-decision-set:ads-static",
                 **vasp_submit_structure_package_refs("ads-static"),
                 "authorized_nodes": ["cn7"],
-                "fixture_sinfo_stdout": "cn7|idle|52|0/0/52/52|\n",
+                "fixture_sinfo_stdout": "cn7|idle|52|0/52/0/52|\n",
                 "fixture_sbatch_stdout": "Submitted batch job 40812\n",
             },
         )
@@ -1740,7 +1747,7 @@ def test_submit_canonical_vasp_task_accepts_compiled_input_bundle_handoff(
                 "logical_task_id": "ads_static",
                 "task_family": "static",
                 "parent_workdir": str(parent),
-                "authorization_ticket": "TEST-VASP-SUBMIT",
+                "authorization_ticket_path": str(write_vasp_submit_ticket_for(static)),
                 "research_decision_package_ref": "research-decision-package:ads-static",
                 "method_decision_ref": "method-decision:ads-static",
                 "modeling_decision_ref": "modeling-decision:ads-static",
@@ -1748,7 +1755,7 @@ def test_submit_canonical_vasp_task_accepts_compiled_input_bundle_handoff(
                 **vasp_submit_structure_package_refs("test-ads-static"),
                 **handoff,
                 "authorized_nodes": ["cn7"],
-                "fixture_sinfo_stdout": "cn7|idle|52|0/0/52/52|\n",
+                "fixture_sinfo_stdout": "cn7|idle|52|0/52/0/52|\n",
                 "fixture_sbatch_stdout": "Submitted batch job 40816\n",
             },
         )
@@ -1791,7 +1798,7 @@ def test_submit_canonical_vasp_task_blocks_unverified_input_bundle_refs(
                 "logical_task_id": "ads_static",
                 "task_family": "static",
                 "parent_workdir": str(parent),
-                "authorization_ticket": "TEST-VASP-SUBMIT",
+                "authorization_ticket_path": str(write_vasp_submit_ticket_for(static)),
                 "research_decision_package_ref": "research-decision-package:ads-static",
                 "method_decision_ref": "method-decision:ads-static",
                 "modeling_decision_ref": "modeling-decision:ads-static",
@@ -1799,7 +1806,7 @@ def test_submit_canonical_vasp_task_blocks_unverified_input_bundle_refs(
                 **vasp_submit_structure_package_refs("test-ads-static"),
                 **bundle_refs,
                 "authorized_nodes": ["cn7"],
-                "fixture_sinfo_stdout": "cn7|idle|52|0/0/52/52|\n",
+                "fixture_sinfo_stdout": "cn7|idle|52|0/52/0/52|\n",
                 "fixture_sbatch_stdout": "Submitted batch job 40814\n",
             },
         )
@@ -1849,7 +1856,7 @@ def test_submit_canonical_vasp_task_blocks_potcar_content_in_input_bundle_summar
                 "logical_task_id": "ads_static",
                 "task_family": "static",
                 "parent_workdir": str(parent),
-                "authorization_ticket": "TEST-VASP-SUBMIT",
+                "authorization_ticket_path": str(write_vasp_submit_ticket_for(static)),
                 "research_decision_package_ref": "research-decision-package:ads-static",
                 "method_decision_ref": "method-decision:ads-static",
                 "modeling_decision_ref": "modeling-decision:ads-static",
@@ -1857,7 +1864,7 @@ def test_submit_canonical_vasp_task_blocks_potcar_content_in_input_bundle_summar
                 **vasp_submit_structure_package_refs("test-ads-static"),
                 **bundle_refs,
                 "authorized_nodes": ["cn7"],
-                "fixture_sinfo_stdout": "cn7|idle|52|0/0/52/52|\n",
+                "fixture_sinfo_stdout": "cn7|idle|52|0/52/0/52|\n",
                 "fixture_sbatch_stdout": "Submitted batch job 40815\n",
             },
         )
@@ -1896,7 +1903,7 @@ def test_submit_canonical_vasp_task_accepts_manual_reproduction_contract(
                 "logical_task_id": "manual_static",
                 "task_family": "static",
                 "parent_workdir": str(parent),
-                "authorization_ticket": "TEST-VASP-SUBMIT",
+                "authorization_ticket_path": str(write_vasp_submit_ticket_for(static)),
                 "manual_reproduction_mode": True,
                 "manual_parameter_source_ref": "manual-source:lab-notebook-42",
                 "manual_user_parameter_ref": "manual-parameter-set:vasp-static-42",
@@ -1905,7 +1912,7 @@ def test_submit_canonical_vasp_task_accepts_manual_reproduction_contract(
                 **vasp_submit_structure_package_refs("manual-static"),
                 **vasp_submit_input_bundle_refs("manual-static", workdir=static),
                 "authorized_nodes": ["cn7"],
-                "fixture_sinfo_stdout": "cn7|idle|52|0/0/52/52|\n",
+                "fixture_sinfo_stdout": "cn7|idle|52|0/52/0/52|\n",
                 "fixture_sbatch_stdout": "Submitted batch job 40811\n",
             },
         )
@@ -1949,7 +1956,7 @@ def test_submit_canonical_vasp_task_writes_chdir_submission_and_provenance(
                 "stage_id": "static-001",
                 "task_family": "static",
                 "parent_workdir": str(parent),
-                "authorization_ticket": "TEST-VASP-SUBMIT",
+                "authorization_ticket_path": str(write_vasp_submit_ticket_for(static)),
                 "research_decision_package_ref": "research-decision-package:ads-static",
                 "method_decision_ref": "method-decision:ads-static",
                 "modeling_decision_ref": "modeling-decision:ads-static",
@@ -1957,7 +1964,7 @@ def test_submit_canonical_vasp_task_writes_chdir_submission_and_provenance(
                 **vasp_submit_structure_package_refs("ads-static"),
                 **vasp_submit_input_bundle_refs("ads-static", workdir=static),
                 "authorized_nodes": ["cn7", "cn9"],
-                "fixture_sinfo_stdout": "cn7|idle|52|0/0/52/52|\ncn9|mixed|64|32/0/32/64|\n",
+                "fixture_sinfo_stdout": "cn7|idle|52|0/52/0/52|\ncn9|mixed|64|32/0/32/64|\n",
                 "fixture_squeue_stdout": "40700|64cores|other|yangz|RUNNING|1:00|1|cn9|/tmp/other\n",
                 "fixture_sbatch_stdout": "Submitted batch job 40799\n",
             },
@@ -2044,7 +2051,7 @@ def test_submit_canonical_vasp_task_blocks_mismatched_submit_summary_refs(
                 "logical_task_id": "ads_static",
                 "task_family": "static",
                 "parent_workdir": str(parent),
-                "authorization_ticket": "TEST-VASP-SUBMIT",
+                "authorization_ticket_path": str(write_vasp_submit_ticket_for(static)),
                 "research_decision_package_ref": "research-decision-package:ads-static",
                 "method_decision_ref": "method-decision:ads-static",
                 "modeling_decision_ref": "modeling-decision:ads-static",
@@ -2052,7 +2059,7 @@ def test_submit_canonical_vasp_task_blocks_mismatched_submit_summary_refs(
                 **structure_refs,
                 **vasp_submit_input_bundle_refs("ads-static", workdir=static),
                 "authorized_nodes": ["cn7"],
-                "fixture_sinfo_stdout": "cn7|idle|52|0/0/52/52|\n",
+                "fixture_sinfo_stdout": "cn7|idle|52|0/52/0/52|\n",
                 "fixture_sbatch_stdout": "Submitted batch job 40818\n",
             },
             2,
@@ -2085,9 +2092,9 @@ def test_submit_canonical_vasp_task_blocks_failed_preflight(tmp_path: Path) -> N
                 "campaign_root": str(workdir.parent),
                 "logical_task_id": "ads_static",
                 "task_family": "static",
-                "authorization_ticket": "TEST-VASP-SUBMIT",
+                "authorization_ticket_path": str(write_vasp_submit_ticket_for(workdir)),
                 "authorized_nodes": ["cn7"],
-                "fixture_sinfo_stdout": "cn7|idle|52|0/0/52/52|\n",
+                "fixture_sinfo_stdout": "cn7|idle|52|0/52/0/52|\n",
             },
         )
         assert payload["status"] == "BLOCK"
@@ -2118,9 +2125,9 @@ def test_submit_canonical_vasp_task_blocks_family_preflight_failure(tmp_path: Pa
                 "task_family": "aimd",
                 "parent_workdir": str(parent),
                 "parent_accepted": True,
-                "authorization_ticket": "TEST-VASP-SUBMIT",
+                "authorization_ticket_path": str(write_vasp_submit_ticket_for(workdir)),
                 "authorized_nodes": ["cn7"],
-                "fixture_sinfo_stdout": "cn7|idle|52|0/0/52/52|\n",
+                "fixture_sinfo_stdout": "cn7|idle|52|0/52/0/52|\n",
             },
         )
         assert payload["status"] == "BLOCK"
@@ -2243,7 +2250,7 @@ def test_submit_canonical_vasp_task_has_family_preflight_and_resource_policy(
                     **vasp_submit_structure_package_refs(family, task_family=family),
                     **vasp_submit_input_bundle_refs(family, workdir=workdir),
                     "authorized_nodes": ["cn7", "cn9"],
-                    "fixture_sinfo_stdout": "cn7|idle|52|0/0/52/52|\ncn9|idle|64|0/0/64/64|\n",
+                    "fixture_sinfo_stdout": "cn7|idle|52|0/52/0/52|\ncn9|idle|64|0/64/0/64|\n",
                 },
                 request_id=100 + len(family),
             )

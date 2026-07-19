@@ -3,6 +3,7 @@ from __future__ import annotations
 import base64
 import json
 import os
+import posixpath
 import subprocess
 import time
 from collections.abc import Callable
@@ -59,6 +60,8 @@ DEFAULT_AUDIT_ROOT = DEFAULT_DESIGN_ROOT / "07_附录" / "08_本机_远端_Codex
 REMOTE_PROFILE_ID = "yzw-cluster"
 REMOTE_DEFAULT_TARGET = os.environ.get("CHEM_REMOTE_YZW_SSH_TARGET", REMOTE_PROFILE_ID)
 REMOTE_TARGET_ALIASES = {"default": REMOTE_DEFAULT_TARGET, REMOTE_PROFILE_ID: REMOTE_DEFAULT_TARGET}
+REMOTE_PROJECT_ROOT = os.environ.get("CHEM_REMOTE_PROJECT_ROOT", "/home/gengzi/yzw")
+REMOTE_SENSITIVE_CONTENT_NAMES = {"POTCAR", "WAVECAR", "CHGCAR", "LOCPOT"}
 
 
 def object_schema(properties: JsonDict, required: list[str] | None = None) -> JsonDict:
@@ -112,6 +115,48 @@ def quote_linux(value: str) -> str:
 
 def quote_linux_args(values: list[str]) -> str:
     return " ".join(quote_linux(value) for value in values)
+
+
+def is_remote_sensitive_content_name(value: str) -> bool:
+    name = value.rstrip("/").rsplit("/", 1)[-1].upper()
+    return name in REMOTE_SENSITIVE_CONTENT_NAMES or name.startswith("AECCAR")
+
+
+def remote_read_path_blocker(path: str, *, remote_root: str = REMOTE_PROJECT_ROOT) -> str | None:
+    raw_path = path.strip()
+    raw_root = remote_root.strip()
+    if "\x00" in raw_path or ".." in raw_path.split("/"):
+        return "remote_path_traversal_forbidden"
+    if not raw_path.startswith("/") or not raw_root.startswith("/"):
+        return "remote_path_outside_configured_root"
+    normalized_path = posixpath.normpath(raw_path)
+    normalized_root = posixpath.normpath(raw_root).rstrip("/") or "/"
+    if normalized_path != normalized_root and not normalized_path.startswith(normalized_root + "/"):
+        return "remote_path_outside_configured_root"
+    return None
+
+
+def build_guarded_remote_tail_command(
+    *, path: str, lines: int, remote_root: str = REMOTE_PROJECT_ROOT
+) -> str:
+    script = "\n".join(
+        [
+            "set -eu",
+            'resolved_root=$(readlink -f -- "$1") || exit 64',
+            'resolved_path=$(readlink -f -- "$2") || exit 64',
+            'case "$resolved_path" in',
+            '  "$resolved_root"|"$resolved_root"/*) ;;',
+            "  *) echo remote_path_root_escape >&2; exit 65 ;;",
+            "esac",
+            'tail -n "$3" -- "$resolved_path"',
+        ]
+    )
+    return (
+        "bash -lc "
+        + quote_linux(script)
+        + " -- "
+        + quote_linux_args([remote_root, path, str(lines)])
+    )
 
 
 def run_process(
@@ -289,10 +334,21 @@ def fetch_remote_file_snapshot(
     timeout_seconds: int = 120,
     tool_id: str = "remote-file-snapshot",
 ) -> JsonDict:
+    blocker = remote_read_path_blocker(source_workdir)
+    if blocker:
+        return {
+            "status": "BLOCK",
+            "failure_class": "remote_read_policy",
+            "blockers": [blocker],
+            "source_workdir": source_workdir,
+        }
     script = build_remote_file_snapshot_script(source_workdir, filenames, max_file_bytes)
     result = run_remote_snapshot_process(
         target=target,
-        remote_command="bash -lc " + quote_linux(script),
+        remote_command="bash -lc "
+        + quote_linux(script)
+        + " -- "
+        + quote_linux_args([REMOTE_PROJECT_ROOT, source_workdir]),
         timeout_seconds=timeout_seconds,
         tool_id=tool_id,
         side_effect_level="P3_remote_read",
@@ -383,34 +439,49 @@ def run_remote_snapshot_process(
 def build_remote_file_snapshot_script(
     source_workdir: str, filenames: list[str], max_file_bytes: int
 ) -> str:
-    quoted_workdir = quote_linux(source_workdir)
+    del source_workdir
+    if any(not name or name != name.rsplit("/", 1)[-1] or ".." in name for name in filenames):
+        raise ValueError("snapshot filenames must be fixed basenames")
     files = " ".join(quote_linux(name) for name in filenames)
     return "\n".join(
         [
-            "set -e",
-            f"cd {quoted_workdir}",
+            "set -eu",
+            'resolved_root=$(readlink -f -- "$1") || exit 64',
+            'resolved_workdir=$(readlink -f -- "$2") || exit 64',
+            'case "$resolved_workdir" in',
+            '  "$resolved_root"|"$resolved_root"/*) ;;',
+            "  *) echo remote_path_root_escape >&2; exit 65 ;;",
+            "esac",
+            'cd -- "$resolved_workdir"',
             f"for f in {files}; do",
             '  if [ -f "$f" ]; then',
-            '    size=$(stat -c %s "$f" 2>/dev/null || wc -c < "$f")',
-            '    echo "__CHEM_FILE_META__|$f|$size|present"',
+            '    size=$(stat -c %s -- "$f" 2>/dev/null || wc -c < "$f")',
+            '    sha256=$(sha256sum -- "$f" | cut -d " " -f 1)',
+            '    case "$f" in',
+            "      POTCAR)",
+            '        echo "__CHEM_FILE_META__|$f|$size|metadata_only|$sha256"',
+            '        echo "__CHEM_FILE_SUMMARY__|$f"',
+            "        grep -E '^[[:space:]]*(VRHFIN|TITEL)[[:space:]]*=' \"$f\" | base64",
+            "        echo '__CHEM_ENDSUMMARY__'",
+            "        continue",
+            "        ;;",
+            "      WAVECAR|CHGCAR|AECCAR*|LOCPOT)",
+            '        echo "__CHEM_FILE_META__|$f|$size|metadata_only|$sha256"',
+            "        continue",
+            "        ;;",
+            "    esac",
             f'    if [ "$size" -le {max_file_bytes} ]; then',
+            '      echo "__CHEM_FILE_META__|$f|$size|present|$sha256"',
             '      echo "__CHEM_FILE__|$f|$size"',
-            '      base64 "$f"',
+            '      base64 -- "$f"',
             "      echo '__CHEM_ENDFILE__'",
             "    else",
-            '      echo "__CHEM_FILE_META__|$f|$size|oversized"',
+            '      echo "__CHEM_FILE_META__|$f|$size|oversized|$sha256"',
             '      case "$f" in',
             "        POSCAR|CONTCAR|KPOINTS|INCAR)",
             '          echo "__CHEM_FILE__|$f|$size"',
-            '          base64 "$f"',
+            '          base64 -- "$f"',
             "          echo '__CHEM_ENDFILE__'",
-            "          ;;",
-            "        POTCAR)",
-            "          if grep -E '^[[:space:]]*(VRHFIN|TITEL)[[:space:]]*=' \"$f\" >/dev/null 2>&1; then",
-            '            echo "__CHEM_FILE__|$f.symbols|symbols"',
-            "            grep -E '^[[:space:]]*(VRHFIN|TITEL)[[:space:]]*=' \"$f\" | base64",
-            "            echo '__CHEM_ENDFILE__'",
-            "          fi",
             "          ;;",
             "        OUTCAR|OSZICAR|vasp.err|*.out|*.log)",
             '          echo "__CHEM_FILE__|$f.tail|tail"',
@@ -429,16 +500,32 @@ def decode_remote_snapshot_stdout(stdout: str, destination: Path) -> JsonDict:
     destination.mkdir(parents=True, exist_ok=True)
     current_name: str | None = None
     current_lines: list[str] = []
+    summary_name: str | None = None
+    summary_lines: list[str] = []
     metadata: JsonDict = {}
     for line in stdout.splitlines():
         if line.startswith("__CHEM_FILE_META__|"):
-            _tag, name, size, reason = line.split("|", 3)
+            parts = line.split("|", 4)
+            _tag, name, size, reason = parts[:4]
             metadata[name] = {
                 "exists": True,
                 "size": int(size) if size.isdigit() else None,
-                "fetched": reason != "oversized",
+                "fetched": reason == "present",
                 "reason": reason,
             }
+            if len(parts) == 5 and parts[4]:
+                metadata[name]["sha256"] = parts[4]
+            continue
+        if line.startswith("__CHEM_FILE_SUMMARY__|"):
+            summary_name = line.split("|", 1)[1]
+            summary_lines = []
+            continue
+        if line == "__CHEM_ENDSUMMARY__":
+            if summary_name:
+                summary = base64.b64decode("".join(summary_lines)).decode("utf-8", errors="replace")
+                metadata.setdefault(summary_name, {})["summary"] = summary.splitlines()
+            summary_name = None
+            summary_lines = []
             continue
         if line.startswith("__CHEM_FILE__|"):
             current_name = line.split("|", 2)[1]
@@ -463,6 +550,8 @@ def decode_remote_snapshot_stdout(stdout: str, destination: Path) -> JsonDict:
             continue
         if current_name:
             current_lines.append(line.strip())
+        elif summary_name:
+            summary_lines.append(line.strip())
     return metadata
 
 

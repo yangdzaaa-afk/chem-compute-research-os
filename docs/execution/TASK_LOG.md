@@ -1,5 +1,12 @@
 # Task Log
 
+## TASK-0156 MCP closed-loop security remediation
+
+- Status: completed as an `L2_capability_slice` for local current-source behavior only.
+- Implementation: remote reads are root-confined and rechecked on host; sensitive VASP artifacts are metadata-only; POTCAR emits header metadata only; inline tickets are rejected; file tickets retain semantic scope checks; full-node admission requires exact Slurm `idle` plus `0/CPUS/0/CPUS` accounting.
+- Boundary: no SSH, Slurm command, remote write, calculation, scientific qualification, claim release, or capability promotion occurred.
+- Validation: the repaired VASP submit selector passed (`1/1` in `8.90s`) and the remaining exact submit/security caller set passed `12/12`. Touched Ruff and diff checks passed. The repository-contract process exited without a returned summary, so it is not claimed as passing evidence.
+
 ## PROM-T0031 authorized VASP production qualification
 
 - Status: completed as an `L3_real_compute_or_infra` task with `L6 authorized_external_or_hpc_validated` candidate evidence. Final v7 job `41546` ran through the current-source shared `SshSlurmRunner` on `cn5/64cores`, one node, 48 CPUs, elapsed `00:00:08`, and Slurm reported `COMPLETED` with `ExitCode=0:0`.

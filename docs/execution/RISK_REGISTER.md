@@ -2,6 +2,7 @@
 
 | Risk ID | Severity | Area | Risk | Mitigation | Owner | Status |
 |---|---|---|---|---|---|---|
+| RISK-0134 | high | mcp-security | Remote MCP reads could escape the configured root or expose sensitive VASP bytes; inline tickets or partial Slurm accounting could weaken write admission | TASK-0156 applies caller/on-host root guards, metadata-only snapshots, file-ticket scope validation, inline-ticket rejection, and exact `idle` A/I/O/T checks. Live transport and scheduler behavior remain separately authorized work. | mcp / security | mitigated |
 | RISK-0001 | high | real-compute | Codex may trigger expensive or destructive compute without context | ComputeAuthorization required for real compute; ledger update required | ops | open |
 | RISK-0002 | high | architecture | Agent may recreate duplicate CAS/runner/validator systems | AGENTS.md duplication ban; component registry; interface registry | architecture | open |
 | RISK-0003 | medium | science | Scientific defaults may change silently | method profiles and gate updates required | science | open |

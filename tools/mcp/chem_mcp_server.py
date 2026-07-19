@@ -33,6 +33,11 @@ from chem_compute_core.text_hygiene import (
     write_text_lf,
 )
 from chem_compute_ops.ssh_slurm_runner import SshSlurmTransportProfile
+from chem_mcp_shared import (
+    build_guarded_remote_tail_command,
+    is_remote_sensitive_content_name,
+    remote_read_path_blocker,
+)
 from mcp.server import InitializationOptions, NotificationOptions, Server
 from mcp.server.stdio import stdio_server
 from servers.authorization import validate_authorization_ticket_scope
@@ -1187,9 +1192,7 @@ def lifecycle_delegate_tool(
     arguments: JsonDict,
 ) -> JsonDict:
     try:
-        delegated = chem_compute_call_tool(
-            {"server": server, "tool": tool, "arguments": arguments}
-        )
+        delegated = chem_compute_call_tool({"server": server, "tool": tool, "arguments": arguments})
     except Exception as exc:
         return {
             "server": server,
@@ -1253,9 +1256,7 @@ def lifecycle_result_response(
     }
 
 
-def lifecycle_target_result_is_blocking(
-    *, call_status: object, result_status: object
-) -> bool:
+def lifecycle_target_result_is_blocking(*, call_status: object, result_status: object) -> bool:
     return call_status != "ok" or str(result_status or "").lower() in {
         "block",
         "blocked",
@@ -1358,9 +1359,7 @@ def has_any_lifecycle_evidence(arguments: JsonDict, gate_args: JsonDict, keys: l
     return False
 
 
-def merge_lifecycle_arguments(
-    base: JsonDict, extra: object, passthrough: list[str]
-) -> JsonDict:
+def merge_lifecycle_arguments(base: JsonDict, extra: object, passthrough: list[str]) -> JsonDict:
     merged = {key: base[key] for key in passthrough if key in base and base[key] is not None}
     if isinstance(extra, dict):
         merged.update(extra)
@@ -1409,9 +1408,7 @@ def lifecycle_status_call_failure_blockers(call: JsonDict, *, role: str) -> list
     return list(dict.fromkeys(blockers))
 
 
-def lifecycle_monitoring_evidence_summary(
-    *, scheduler: JsonDict, progress: JsonDict
-) -> JsonDict:
+def lifecycle_monitoring_evidence_summary(*, scheduler: JsonDict, progress: JsonDict) -> JsonDict:
     scheduler_has_evidence = lifecycle_status_call_has_evidence(scheduler)
     progress_has_evidence = lifecycle_status_call_has_evidence(progress)
     failure_blockers = [
@@ -1460,9 +1457,7 @@ def lifecycle_filtered_target_arguments(
         return {}
     properties = spec.input_schema.get("properties") or {}
     target_args = {
-        key: arguments[key]
-        for key in properties
-        if key in arguments and arguments[key] is not None
+        key: arguments[key] for key in properties if key in arguments and arguments[key] is not None
     }
     for key in ["target_arguments", nested_key]:
         nested = arguments.get(key) if key else None
@@ -1475,15 +1470,11 @@ def lifecycle_filtered_target_arguments(
                 }
             )
     if forced:
-        target_args.update(
-            {key: value for key, value in forced.items() if value is not None}
-        )
+        target_args.update({key: value for key, value in forced.items() if value is not None})
     return target_args
 
 
-def lifecycle_required_fields_missing(
-    *, server: str, tool: str, arguments: JsonDict
-) -> list[str]:
+def lifecycle_required_fields_missing(*, server: str, tool: str, arguments: JsonDict) -> list[str]:
     spec = build_tools(server).get(tool)
     if spec is None:
         return ["target_tool_not_registered"]
@@ -1574,10 +1565,14 @@ def gaussian_remote_environment_target_arguments(arguments: JsonDict) -> tuple[J
     }
     module_nested = arguments.get("module_probe_arguments")
     if isinstance(module_nested, dict):
-        module_args.update({key: value for key, value in module_nested.items() if value is not None})
+        module_args.update(
+            {key: value for key, value in module_nested.items() if value is not None}
+        )
     scratch_nested = arguments.get("scratch_check_arguments")
     if isinstance(scratch_nested, dict):
-        scratch_args.update({key: value for key, value in scratch_nested.items() if value is not None})
+        scratch_args.update(
+            {key: value for key, value in scratch_nested.items() if value is not None}
+        )
     return module_args, scratch_args
 
 
@@ -1595,7 +1590,9 @@ def lifecycle_gaussian_remote_environment(
         tool="remote_gaussian_scratch_check",
         arguments=scratch_args,
     )
-    module_result = module_probe.get("result") if isinstance(module_probe.get("result"), dict) else {}
+    module_result = (
+        module_probe.get("result") if isinstance(module_probe.get("result"), dict) else {}
+    )
     scratch_result = (
         scratch_check.get("result") if isinstance(scratch_check.get("result"), dict) else {}
     )
@@ -1610,11 +1607,15 @@ def lifecycle_gaussian_remote_environment(
         result_status=scratch_result.get("status"),
     ):
         blockers.append("gaussian_scratch_check_failed")
-    return module_probe, scratch_check, {
-        "remote_environment_status": "BLOCK" if blockers else "PASS",
-        "remote_environment_blockers": blockers,
-        "remote_preflight_read_executed": not blockers,
-    }
+    return (
+        module_probe,
+        scratch_check,
+        {
+            "remote_environment_status": "BLOCK" if blockers else "PASS",
+            "remote_environment_blockers": blockers,
+            "remote_preflight_read_executed": not blockers,
+        },
+    )
 
 
 def lifecycle_preflight_authorization_block(
@@ -1681,9 +1682,7 @@ def chem_compute_real_run_preflight(arguments: JsonDict) -> JsonDict:
     submit_server, submit_tool, submit_args = real_run_submit_target(engine, arguments)
     target_tool = lifecycle_target_tool(server, tool, target_args)
     submit_target_tool = lifecycle_target_tool(submit_server, submit_tool, submit_args)
-    missing = lifecycle_required_fields_missing(
-        server=server, tool=tool, arguments=target_args
-    )
+    missing = lifecycle_required_fields_missing(server=server, tool=tool, arguments=target_args)
     if missing:
         return lifecycle_planned_response(
             engine=engine,
@@ -1776,9 +1775,7 @@ def chem_compute_real_run_submit(arguments: JsonDict) -> JsonDict:
         )
     server, tool, target_args = real_run_submit_target(engine, arguments)
     target_tool = lifecycle_target_tool(server, tool, target_args)
-    missing = lifecycle_required_fields_missing(
-        server=server, tool=tool, arguments=target_args
-    )
+    missing = lifecycle_required_fields_missing(server=server, tool=tool, arguments=target_args)
     if missing:
         return lifecycle_planned_response(
             engine=engine,
@@ -2170,7 +2167,11 @@ def chem_compute_real_run_preview(arguments: JsonDict) -> JsonDict:
         )
     backend = str(arguments.get("backend") or "remote").lower()
     ticket_path_value = optional_string(arguments.get("authorization_ticket_path"))
-    if backend != "local" and not optional_string(arguments.get("authorization_ticket")) and not ticket_path_value:
+    if (
+        backend != "local"
+        and not optional_string(arguments.get("authorization_ticket"))
+        and not ticket_path_value
+    ):
         return lifecycle_planned_response(
             engine=engine,
             action="preview",
@@ -2207,10 +2208,9 @@ def chem_compute_real_run_preview(arguments: JsonDict) -> JsonDict:
             )
     delegated = lifecycle_delegate_tool(server=server, tool=tool, arguments=target_args)
     result = delegated.get("result") if isinstance(delegated.get("result"), dict) else {}
-    preview_succeeded = (
-        delegated.get("call_status") == "ok"
-        and str(result.get("status") or "").lower() in {"ok", "completed", "partial_ok"}
-    )
+    preview_succeeded = delegated.get("call_status") == "ok" and str(
+        result.get("status") or ""
+    ).lower() in {"ok", "completed", "partial_ok"}
     return lifecycle_result_response(
         engine=engine,
         action="preview",
@@ -2247,8 +2247,7 @@ def chem_compute_real_run_collect(arguments: JsonDict) -> JsonDict:
                         "that returns artifact names, hashes, and a transfer manifest."
                     ),
                     candidate_test=(
-                        "test_compute_router_real_run_collect_reports_standard_gap_"
-                        f"for_{engine}"
+                        f"test_compute_router_real_run_collect_reports_standard_gap_for_{engine}"
                     ),
                 ),
             },
@@ -2269,9 +2268,7 @@ def chem_compute_real_run_collect(arguments: JsonDict) -> JsonDict:
     for optional_key in ["authorization_ticket", "authorization_ticket_path"]:
         if optional_key in arguments and arguments[optional_key] is not None:
             target_args[optional_key] = arguments[optional_key]
-    target_tool = lifecycle_target_tool(
-        "remote-transfer", tool, target_args
-    )
+    target_tool = lifecycle_target_tool("remote-transfer", tool, target_args)
     if arguments.get("execute") is False:
         return lifecycle_planned_response(
             engine=engine,
@@ -2327,10 +2324,9 @@ def chem_compute_real_run_collect(arguments: JsonDict) -> JsonDict:
         arguments=target_args,
     )
     result = delegated.get("result") if isinstance(delegated.get("result"), dict) else {}
-    collect_succeeded = (
-        delegated.get("call_status") == "ok"
-        and str(result.get("status") or "").lower() in {"ok", "dry_run", "collected"}
-    )
+    collect_succeeded = delegated.get("call_status") == "ok" and str(
+        result.get("status") or ""
+    ).lower() in {"ok", "dry_run", "collected"}
     return lifecycle_result_response(
         engine=engine,
         action="collect",
@@ -2426,9 +2422,7 @@ def lifecycle_parse_missing_input_response(
                     "provided, and return a structured blocker instead of raising an "
                     "exception."
                 ),
-                candidate_test=(
-                    "test_compute_router_lifecycle_facades_route_without_promotion"
-                ),
+                candidate_test=("test_compute_router_lifecycle_facades_route_without_promotion"),
             ),
         },
     )
@@ -2569,7 +2563,9 @@ def chem_compute_real_run_qualify(arguments: JsonDict) -> JsonDict:
         }
     elif engine == "gaussian":
         server = "gaussian"
-        tool = optional_string(arguments.get("gate_tool")) or gaussian_gate_tool_for_family(task_family)
+        tool = optional_string(arguments.get("gate_tool")) or gaussian_gate_tool_for_family(
+            task_family
+        )
         target_args = gate_args
     else:
         return lifecycle_planned_response(
@@ -2597,9 +2593,9 @@ def chem_compute_real_run_qualify(arguments: JsonDict) -> JsonDict:
         "result_manifest_ref",
     ]
     if engine == "vasp":
-        has_evidence = bool(optional_string(arguments.get("workdir"))) or has_any_lifecycle_evidence(
-            arguments, gate_args, evidence_keys
-        )
+        has_evidence = bool(
+            optional_string(arguments.get("workdir"))
+        ) or has_any_lifecycle_evidence(arguments, gate_args, evidence_keys)
         missing_options = [
             "workdir",
             "parsed_result_ref",
@@ -2763,7 +2759,9 @@ def chem_compute_real_run_cancel(arguments: JsonDict) -> JsonDict:
     engine = normalize_engine_name(arguments.get("engine"))
     job_id = optional_string(arguments.get("job_id"))
     if engine != "gaussian":
-        blocker = "no_registered_cancel_tool_for_engine" if engine == "vasp" else "unsupported_engine"
+        blocker = (
+            "no_registered_cancel_tool_for_engine" if engine == "vasp" else "unsupported_engine"
+        )
         return lifecycle_planned_response(
             engine=engine,
             action="cancel",
@@ -2784,8 +2782,7 @@ def chem_compute_real_run_cancel(arguments: JsonDict) -> JsonDict:
                         "tool that records the requested job id, ticket, and outcome."
                     ),
                     candidate_test=(
-                        "test_compute_router_real_run_cancel_reports_standard_gap_"
-                        f"for_{engine}"
+                        f"test_compute_router_real_run_cancel_reports_standard_gap_for_{engine}"
                     ),
                 ),
             },
@@ -4312,9 +4309,7 @@ def object_schema(properties: JsonDict, required: list[str] | None = None) -> Js
     }
 
 
-def passthrough_object_schema(
-    properties: JsonDict, required: list[str] | None = None
-) -> JsonDict:
+def passthrough_object_schema(properties: JsonDict, required: list[str] | None = None) -> JsonDict:
     return {
         "type": "object",
         "properties": properties,
@@ -9194,20 +9189,43 @@ def validate_gaussian_authorization(arguments: JsonDict, *, action: str) -> Json
     ticket_path = optional_string(arguments.get("authorization_ticket_path"))
     if token:
         return {
-            "status": "authorized",
-            "mode": "inline",
+            "status": "missing",
+            "mode": "inline_rejected",
             "action": action,
-            "ticket_ref": "inline:redacted",
+            "blockers": ["authorization_ticket_path_required"],
         }
     if ticket_path:
-        path = Path(ticket_path).resolve()
-        if path.exists():
-            return {
-                "status": "authorized",
-                "mode": "file",
-                "action": action,
-                "ticket_path": str(path),
-            }
+        if str(arguments.get("backend") or "remote").lower() == "local" and bool(
+            arguments.get("render_only") or arguments.get("dry_run")
+        ):
+            path = Path(ticket_path).resolve()
+            if path.exists():
+                return {
+                    "status": "authorized",
+                    "mode": "file",
+                    "action": action,
+                    "ticket_path": str(path),
+                    "scope_validation": "not_applicable_local_preview",
+                }
+        remote_paths = [
+            path
+            for path in [
+                optional_string(arguments.get("remote_workdir")),
+                optional_string(arguments.get("scratch_path")),
+                optional_string(arguments.get("workdir")),
+            ]
+            if path
+        ]
+        return {
+            **validate_authorization_ticket_scope(
+                ticket_path=ticket_path,
+                command_candidates=[action],
+                target=normalize_remote_target(optional_string(arguments.get("target"))),
+                remote_paths=remote_paths,
+                resources=dict(arguments.get("resources") or {}),
+            ),
+            "action": action,
+        }
     return {"status": "missing", "action": action}
 
 
@@ -9216,10 +9234,10 @@ def validate_remote_authorization(arguments: JsonDict, *, action: str) -> JsonDi
     ticket_path = optional_string(arguments.get("authorization_ticket_path"))
     if token:
         return {
-            "status": "authorized",
-            "mode": "inline",
+            "status": "missing",
+            "mode": "inline_rejected",
             "action": action,
-            "ticket_ref": "inline:redacted",
+            "blockers": ["authorization_ticket_path_required"],
         }
     if ticket_path:
         remote_workdir = optional_string(arguments.get("remote_workdir"))
@@ -9582,9 +9600,20 @@ def remote_tail_file(arguments: JsonDict) -> JsonDict:
         }
     lines = int(arguments.get("lines") or 200)
     path = str(arguments["path"])
+    blocker = remote_read_path_blocker(path)
+    if not blocker and is_remote_sensitive_content_name(path):
+        blocker = "remote_sensitive_content_forbidden"
+    if blocker:
+        return {
+            "status": "BLOCK",
+            "failure_class": "remote_read_policy",
+            "blockers": [blocker],
+            "path": path,
+            "can_promote_to_success": False,
+        }
     return run_remote_process(
         target=optional_string(arguments.get("target")),
-        remote_command=quote_linux_args(["tail", "-n", str(lines), path]),
+        remote_command=build_guarded_remote_tail_command(path=path, lines=lines),
         timeout_seconds=int(arguments.get("timeout_seconds") or 120),
         expected_outputs=[],
         tool_id="tail",
@@ -10415,9 +10444,7 @@ def collect_named_or_glob_artifacts(
                             "relative_source": relative_source,
                             "path": str(dst),
                             "exists": dst.exists(),
-                            "sha256": file_sha256(dst)
-                            if dst.exists() and dst.is_file()
-                            else None,
+                            "sha256": file_sha256(dst) if dst.exists() and dst.is_file() else None,
                         }
                     )
         if not any(bool(artifact.get("exists")) for artifact in artifacts):

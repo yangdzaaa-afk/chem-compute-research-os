@@ -491,20 +491,20 @@ def node_is_full_node_eligible(node: JsonDict) -> bool:
 
 
 def node_full_node_eligibility(node: JsonDict) -> tuple[bool, str]:
-    state = str(node.get("state") or "").lower()
-    if "idle" not in state:
+    state = str(node.get("state") or "").strip().lower()
+    if state != "idle":
         return False, "node_not_idle"
     cpu_state = str(node.get("cpu_state") or "")
     cpus = positive_int(node.get("cpus"), default=0)
     if cpus <= 0:
         return False, "cpu_count_missing"
     parts = [positive_int(part, default=-1) for part in cpu_state.split("/")]
-    if len(parts) >= 4:
+    if len(parts) == 4:
         allocated, idle, other, total = parts[:4]
-        if allocated == 0 and total == cpus and idle + other == total:
+        if allocated == 0 and idle == total == cpus and other == 0:
             return True, "idle_all_cpus_free"
         return False, "cpu_state_not_fully_free"
-    return True, "idle_all_cpus_free"
+    return False, "cpu_state_not_fully_free"
 
 
 def expand_sinfo_nodelist(raw: str) -> list[str]:

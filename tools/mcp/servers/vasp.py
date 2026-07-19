@@ -1536,9 +1536,7 @@ def normalize_incar_mapping(value: object) -> dict[str, str]:
     if not isinstance(value, dict):
         return {}
     return {
-        str(key).strip().upper(): str(raw).strip()
-        for key, raw in value.items()
-        if str(key).strip()
+        str(key).strip().upper(): str(raw).strip() for key, raw in value.items() if str(key).strip()
     }
 
 
@@ -1546,9 +1544,7 @@ def normalize_reason_mapping(value: object) -> dict[str, str]:
     if not isinstance(value, dict):
         return {}
     return {
-        str(key).strip().upper(): str(raw).strip()
-        for key, raw in value.items()
-        if str(key).strip()
+        str(key).strip().upper(): str(raw).strip() for key, raw in value.items() if str(key).strip()
     }
 
 
@@ -2148,10 +2144,9 @@ def vasp_task_dependency_dag_check(arguments: JsonDict) -> JsonDict:
     findings: list[JsonDict] = []
 
     for dependency in dependencies:
-        if (
-            str(dependency.get("required_status") or "").strip().lower() == "accepted"
-            and not dependency_accepted(dependency)
-        ):
+        if str(
+            dependency.get("required_status") or ""
+        ).strip().lower() == "accepted" and not dependency_accepted(dependency):
             add_audit_finding(
                 findings,
                 "dependency_dag",
@@ -2546,7 +2541,9 @@ def vasp_compute_task_audit_local(arguments: JsonDict) -> JsonDict:
         str(arguments.get("task_family") or metadata.get("task_family") or "static")
     )
     stage = str(arguments.get("stage") or metadata.get("stage") or "acceptance")
-    preflight_mode = stage.lower() == "preflight" or str(arguments.get("mode") or "").lower() == "preflight"
+    preflight_mode = (
+        stage.lower() == "preflight" or str(arguments.get("mode") or "").lower() == "preflight"
+    )
     profile = (
         optional_string(arguments.get("profile"))
         or optional_string(metadata.get("profile") or metadata.get("method_profile"))
@@ -2870,7 +2867,9 @@ def running_readiness_blockers(readiness: JsonDict) -> list[str]:
 
 
 def build_structure_preflight_section(workdir: Path, arguments: JsonDict) -> JsonDict | None:
-    family = normalize_task_family(str(arguments.get("task_family") or arguments.get("stage") or ""))
+    family = normalize_task_family(
+        str(arguments.get("task_family") or arguments.get("stage") or "")
+    )
     force_structure_preflight = family in STRUCTURE_PACKAGE_REQUIRED_FAMILIES
     if not arguments.get("structure_preflight") and not force_structure_preflight:
         return None
@@ -2906,9 +2905,7 @@ def build_structure_preflight_section(workdir: Path, arguments: JsonDict) -> Jso
         }
         if potcar_path.exists():
             task_family_args["potcar_path"] = str(potcar_path)
-        result = structure_module.structure_scientific_preflight_by_task_family(
-            task_family_args
-        )
+        result = structure_module.structure_scientific_preflight_by_task_family(task_family_args)
         preflight = summary_dict(result.get("preflight"))
         return {
             "status": result.get("status") or preflight.get("status") or "invalid",
@@ -4587,7 +4584,9 @@ def prepare_vasp_restart_local(arguments: JsonDict) -> JsonDict:
     write = bool(arguments.get("write")) and not dry_run
     classification = classify_vasp_task_dir(workdir, {})
     restart_action, blockers = choose_restart_action(workdir, mode, classification)
-    authorization = validate_vasp_submit_authorization(arguments) if write else {"status": "not_required"}
+    authorization = (
+        validate_vasp_submit_authorization(arguments) if write else {"status": "not_required"}
+    )
     if write and authorization["status"] != "authorized":
         blockers.append("authorization_ticket_required")
     planned_file_ops: list[JsonDict] = []
@@ -5307,7 +5306,11 @@ def build_vasp_chain_consistency_gate(
         missing.append("input_bundle_summary.input_bundle_ref")
     if missing:
         blockers.append(f"{mismatch_prefix}_refs_missing")
-    if structure_package_ref and structure_summary_ref and structure_package_ref != structure_summary_ref:
+    if (
+        structure_package_ref
+        and structure_summary_ref
+        and structure_package_ref != structure_summary_ref
+    ):
         blockers.append("structure_package_ref_mismatch")
     if input_bundle_ref and input_summary_ref and input_bundle_ref != input_summary_ref:
         blockers.append("input_bundle_ref_mismatch")
@@ -5515,9 +5518,7 @@ def verify_vasp_input_bundle_summary(
         != refs["final_input_materialization_preflight_ref"]
     ):
         blockers.append("materialization_preflight_ref_mismatch")
-    preflight_status = (
-        optional_string(materialization_preflight.get("status")) or ""
-    ).upper()
+    preflight_status = (optional_string(materialization_preflight.get("status")) or "").upper()
     if preflight_status not in {"PASS", "OK"}:
         blockers.append("materialization_preflight_not_passed")
     if materialization_preflight.get("final_input_approved") is True:
@@ -5554,7 +5555,9 @@ def verify_vasp_input_bundle_summary(
     }
 
 
-def validate_vasp_input_manifest_against_workdir(file_manifest: JsonDict, workdir: Path) -> list[str]:
+def validate_vasp_input_manifest_against_workdir(
+    file_manifest: JsonDict, workdir: Path
+) -> list[str]:
     blockers: list[str] = []
     for name in ["INCAR", "KPOINTS", "POSCAR", "POTCAR"]:
         path = workdir / name
@@ -5615,7 +5618,10 @@ def verify_vasp_potcar_safe_summary(
         blockers.append("potcar_symbol_order_mismatch")
     if workdir:
         local_order = vasp_potcar_verify_order(
-            {"poscar_path": str(Path(workdir) / "POSCAR"), "potcar_path": str(Path(workdir) / "POTCAR")}
+            {
+                "poscar_path": str(Path(workdir) / "POSCAR"),
+                "potcar_path": str(Path(workdir) / "POTCAR"),
+            }
         )
         if local_order["status"] != "ok":
             blockers.extend(str(problem) for problem in local_order.get("problems", []))
@@ -5642,9 +5648,7 @@ def compact_vasp_input_bundle_summary(summary: JsonDict) -> JsonDict:
         "materialization_authorization_preview_ref": optional_string(
             summary.get("materialization_authorization_preview_ref")
         ),
-        "has_materialization_preflight": isinstance(
-            summary.get("materialization_preflight"), dict
-        ),
+        "has_materialization_preflight": isinstance(summary.get("materialization_preflight"), dict),
         "has_materialization_authorization_preview": isinstance(
             summary.get("materialization_authorization_preview"), dict
         ),
@@ -5765,9 +5769,14 @@ def build_vasp_submit_structure_package_gate(arguments: JsonDict, *, family: str
     refs = {field: optional_string(arguments.get(field)) for field in required_ref_fields}
     missing = [field for field, value in refs.items() if not value]
     refs_supplied = any(refs.values())
-    gate_status = (optional_string(arguments.get("task_family_structure_gate_status")) or "").upper()
+    gate_status = (
+        optional_string(arguments.get("task_family_structure_gate_status")) or ""
+    ).upper()
     summary_check = verify_vasp_structure_package_summary(
-        arguments.get("structure_package_summary"), refs=refs, family=family, gate_status=gate_status
+        arguments.get("structure_package_summary"),
+        refs=refs,
+        family=family,
+        gate_status=gate_status,
     )
     blockers = []
     if required and missing:
@@ -5923,7 +5932,11 @@ def validate_vasp_submit_authorization(arguments: JsonDict) -> JsonDict:
     token = optional_string(arguments.get("authorization_ticket"))
     ticket_path = optional_string(arguments.get("authorization_ticket_path"))
     if token:
-        return {"status": "authorized", "mode": "inline", "ticket_ref": "inline:redacted"}
+        return {
+            "status": "missing",
+            "mode": "inline_rejected",
+            "blockers": ["authorization_ticket_path_required"],
+        }
     if ticket_path:
         raw_workdir = str(arguments.get("workdir") or "")
         workdir_candidates = [raw_workdir]
@@ -5941,7 +5954,8 @@ def validate_vasp_submit_authorization(arguments: JsonDict) -> JsonDict:
         command_candidates.extend(["remote_scheduler:sbatch", "sbatch"])
         target = (
             normalize_remote_target(optional_string(arguments.get("target")))
-            if optional_string(arguments.get("target")) or is_remote_backend(resolve_vasp_backend(arguments))
+            if optional_string(arguments.get("target"))
+            or is_remote_backend(resolve_vasp_backend(arguments))
             else None
         )
         return validate_authorization_ticket_scope(
@@ -6855,7 +6869,9 @@ def filter_preflight_acceptance_only_findings(readiness: JsonDict) -> JsonDict:
         if isinstance(finding, dict) and not preflight_acceptance_only_finding(finding)
     ]
     filtered["findings"] = findings
-    filtered["status"] = highest_audit_risk([str(finding.get("risk") or "PASS") for finding in findings])
+    filtered["status"] = highest_audit_risk(
+        [str(finding.get("risk") or "PASS") for finding in findings]
+    )
     filtered["risk_level"] = filtered["status"]
     sections = {
         str(key): dict(value)
@@ -6864,7 +6880,12 @@ def filter_preflight_acceptance_only_findings(readiness: JsonDict) -> JsonDict:
     }
     for section_id in ["relax_acceptance", "static_acceptance"]:
         if section_id in sections:
-            sections[section_id] = {**sections[section_id], "status": "PASS", "finding_count": 0, "check_ids": []}
+            sections[section_id] = {
+                **sections[section_id],
+                "status": "PASS",
+                "finding_count": 0,
+                "check_ids": [],
+            }
     filtered["sections"] = sections
     return filtered
 

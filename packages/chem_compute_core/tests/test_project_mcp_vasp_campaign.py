@@ -302,7 +302,7 @@ def test_monitor_vasp_campaign_readonly_merges_queue_nodes_dag_and_failures(
                 "remote_fixture_mode": "local_snapshot",
                 "stage_rules": [{"stage": "static", "path": "static", "task_family": "static"}],
                 "fixture_squeue_stdout": f"40777|64cores|ads_a_static|yangz|PENDING|0:00|1|Resources|{failed_static}\n",
-                "fixture_sinfo_stdout": "cn7|idle|52|0/0/52/52|\ncn9|alloc|64|64/0/0/64|\n",
+                "fixture_sinfo_stdout": "cn7|idle|52|0/52/0/52|\ncn9|alloc|64|64/0/0/64|\n",
             },
         )
 
@@ -347,7 +347,7 @@ def test_monitor_vasp_campaign_readonly_defaults_to_manifest_only_without_stage_
                 "manifest_path": str(manifest),
                 "remote_fixture_mode": "local_snapshot",
                 "fixture_squeue_stdout": "",
-                "fixture_sinfo_stdout": "cn7|idle|52|0/0/52/52|\n",
+                "fixture_sinfo_stdout": "cn7|idle|52|0/52/0/52|\n",
             },
             1,
         )
@@ -525,7 +525,7 @@ def test_preflight_vasp_submission_strategy_unifies_checks_and_node_policy(
                 "parent_workdir": str(parent),
                 "parent_accepted": True,
                 "authorized_nodes": ["cn7", "cn9"],
-                "fixture_sinfo_stdout": "cn7|idle|52|0/0/52/52|\ncn9|mixed|64|32/0/32/64|\n",
+                "fixture_sinfo_stdout": "cn7|idle|52|0/52/0/52|\ncn9|mixed|64|32/0/32/64|\n",
             },
         )
 
@@ -607,7 +607,7 @@ def test_preflight_vasp_submission_strategy_accepts_static_subdir_canonical_layo
                 "parent_workdir": str(parent),
                 "parent_accepted": True,
                 "authorized_nodes": ["cn8", "cn10"],
-                "fixture_sinfo_stdout": "cn8|idle|64|0/0/64/64|\ncn10|idle|104|0/0/104/104|\n",
+                "fixture_sinfo_stdout": "cn8|idle|64|0/64/0/64|\ncn10|idle|104|0/104/0/104|\n",
             },
             1,
         )
@@ -654,7 +654,7 @@ def test_preflight_vasp_submission_strategy_supports_continuation_family(
                     "relax-continuable", workdir=workdir, task_family="restart"
                 ),
                 "authorized_nodes": ["cn8", "cn10"],
-                "fixture_sinfo_stdout": "cn8|idle|64|0/0/64/64|\ncn10|idle|104|0/0/104/104|\n",
+                "fixture_sinfo_stdout": "cn8|idle|64|0/64/0/64|\ncn10|idle|104|0/104/0/104|\n",
             },
             1,
         )
@@ -684,7 +684,7 @@ def test_preflight_vasp_submission_strategy_family_resource_policy_controls_node
         "soc_magnetism": (True, "cn10", "104cores"),
         "hybrid": (True, "cn10", "104cores"),
     }
-    sinfo = "cn8|idle|64|0/0/64/64|\ncn10|idle|104|0/0/104/104|\n"
+    sinfo = "cn8|idle|64|0/64/0/64|\ncn10|idle|104|0/104/0/104|\n"
     process = start_mcp_server("vasp")
     try:
         initialize_mcp(process)
@@ -745,7 +745,7 @@ def test_preflight_vasp_submission_strategy_allows_fresh_remote_static_child(
                 "parent_workdir": str(parent),
                 "parent_accepted": True,
                 "authorized_nodes": ["cn7", "cn9"],
-                "fixture_sinfo_stdout": "cn7|idle|52|0/0/52/52|\ncn9|mixed|64|32/0/32/64|\n",
+                "fixture_sinfo_stdout": "cn7|idle|52|0/52/0/52|\ncn9|mixed|64|32/0/32/64|\n",
                 "remote_fixture_mode": "local_snapshot",
             },
         )
@@ -1506,9 +1506,7 @@ def test_prepare_vasp_restart_remote_write_requires_authorization(monkeypatch: A
         local_workdir = Path(kwargs["snapshot_root"])
         write_minimal_vasp_input_set(local_workdir)
         (local_workdir / "OUTCAR").write_text("node interruption\n", encoding="utf-8")
-        (local_workdir / "OSZICAR").write_text(
-            " 1 F= -1.0 E0= -1.0 d E =-.1\n", encoding="utf-8"
-        )
+        (local_workdir / "OSZICAR").write_text(" 1 F= -1.0 E0= -1.0 d E =-.1\n", encoding="utf-8")
         (local_workdir / "CONTCAR").write_text(
             (local_workdir / "POSCAR").read_text(encoding="utf-8"),
             encoding="utf-8",
@@ -1864,3 +1862,107 @@ def test_vasp_remote_snapshot_manifest_tracks_sub_vasp_submit_script(
     assert sub_vasp["exists"] is True
     assert sub_vasp["fetched"] is True
     assert (tmp_path / "snapshot" / "sub.vasp").exists()
+
+
+def test_vasp_remote_snapshot_never_materializes_small_sensitive_files(
+    tmp_path: Path, monkeypatch: Any
+) -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    from servers import vasp_remote_audit
+
+    potcar_summary = "VRHFIN =Si: s2p2\nTITEL  = PAW_PBE Si 05Jan2001\n"
+    stdout = "\n".join(
+        [
+            "__CHEM_FILE_META__|POTCAR|64|metadata_only|potcar-sha256",
+            "__CHEM_FILE_SUMMARY__|POTCAR",
+            base64.b64encode(potcar_summary.encode("utf-8")).decode("ascii"),
+            "__CHEM_ENDSUMMARY__",
+            "__CHEM_FILE_META__|WAVECAR|16|metadata_only|wavecar-sha256",
+            "__CHEM_FILE_META__|CHGCAR|12|metadata_only|chgcar-sha256",
+            "__CHEM_FILE_META__|AECCAR2|8|metadata_only|aeccar2-sha256",
+            "__CHEM_FILE_META__|LOCPOT|4|metadata_only|locpot-sha256",
+        ]
+    )
+
+    monkeypatch.setattr(
+        vasp_remote_audit,
+        "run_remote_snapshot_process",
+        lambda **_kwargs: {"status": "completed", "stdout": stdout},
+    )
+    destination = tmp_path / "snapshot"
+
+    result = vasp_remote_audit.fetch_remote_vasp_files(
+        source_workdir="/home/gengzi/yzw/vasp/projects/run",
+        target="yzw-cluster",
+        destination=destination,
+        max_file_bytes=100,
+    )
+
+    assert result["status"] == "completed"
+    metadata = result["file_metadata"]
+    assert metadata["POTCAR"]["sha256"] == "potcar-sha256"
+    assert metadata["POTCAR"]["summary"] == [
+        "VRHFIN =Si: s2p2",
+        "TITEL  = PAW_PBE Si 05Jan2001",
+    ]
+    for name in ["POTCAR", "WAVECAR", "CHGCAR", "AECCAR2", "LOCPOT"]:
+        assert metadata[name]["exists"] is True
+        assert metadata[name]["fetched"] is False
+        assert not (destination / name).exists()
+        assert not (destination / f"{name}.tail").exists()
+
+
+def test_vasp_remote_snapshot_rejects_traversal_before_transport(
+    tmp_path: Path, monkeypatch: Any
+) -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    from servers import vasp_remote_audit
+
+    calls: list[dict[str, Any]] = []
+    monkeypatch.setattr(
+        vasp_remote_audit,
+        "run_remote_snapshot_process",
+        lambda **kwargs: calls.append(kwargs) or {"status": "completed", "stdout": ""},
+    )
+
+    result = vasp_remote_audit.fetch_remote_vasp_files(
+        source_workdir="/home/gengzi/yzw/vasp/../../etc",
+        target="yzw-cluster",
+        destination=tmp_path / "snapshot",
+        max_file_bytes=100,
+    )
+
+    assert result["status"] == "BLOCK"
+    assert result["failure_class"] == "remote_read_policy"
+    assert result["blockers"] == ["remote_path_traversal_forbidden"]
+    assert calls == []
+
+
+def test_vasp_remote_snapshot_command_has_fixed_readlink_root_guard(
+    tmp_path: Path, monkeypatch: Any
+) -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    from servers import vasp_remote_audit
+
+    calls: list[dict[str, Any]] = []
+    monkeypatch.setattr(
+        vasp_remote_audit,
+        "run_remote_snapshot_process",
+        lambda **kwargs: calls.append(kwargs) or {"status": "completed", "stdout": ""},
+    )
+    source = "/home/gengzi/yzw/vasp/projects/run"
+
+    result = vasp_remote_audit.fetch_remote_vasp_files(
+        source_workdir=source,
+        target="yzw-cluster",
+        destination=tmp_path / "snapshot",
+        max_file_bytes=100,
+    )
+
+    assert result["status"] == "completed"
+    command = calls[0]["remote_command"]
+    assert 'readlink -f -- "$1"' in command
+    assert 'readlink -f -- "$2"' in command
+    assert "remote_path_root_escape" in command
+    assert "'/home/gengzi/yzw'" in command
+    assert f"'{source}'" in command

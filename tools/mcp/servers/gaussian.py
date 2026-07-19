@@ -22,6 +22,8 @@ from chem_mcp_shared import (
     run_remote_process,
 )
 
+from servers.authorization import validate_authorization_ticket_scope
+
 PROJECT_ROOT = Path(
     os.environ.get("CHEM_COMPUTE_REPO_ROOT") or Path(__file__).resolve().parents[3]
 ).resolve()
@@ -677,9 +679,7 @@ def normalize_gaussian_reason_mapping(value: object) -> dict[str, str]:
     if not isinstance(value, dict):
         return {}
     return {
-        str(key).strip().lower(): str(raw).strip()
-        for key, raw in value.items()
-        if str(key).strip()
+        str(key).strip().lower(): str(raw).strip() for key, raw in value.items() if str(key).strip()
     }
 
 
@@ -1075,6 +1075,20 @@ def gaussian_remote_slurm_smoke(arguments: JsonDict) -> JsonDict:
 def remote_validate_compute_authorization(arguments: JsonDict) -> JsonDict:
     ticket_path = optional_string(arguments.get("authorization_ticket_path"))
     ticket = optional_string(arguments.get("authorization_ticket"))
+    if ticket and not ticket_path:
+        return toolkit.boundary_payload(
+            {
+                "authorized": False,
+                "mode": "inline_rejected",
+                "blockers": ["authorization_ticket_path_required"],
+                "allowed_commands": [],
+                "allowed_nodes": [],
+                "allowed_actions": [],
+            },
+            status="BLOCK",
+            scientific_gate_status="not_evaluated",
+            side_effect_level="P0_readonly",
+        )
     if not ticket_path and not ticket:
         return toolkit.boundary_payload(
             {
@@ -1663,9 +1677,7 @@ def build_gaussian_molecule_readiness_gate(arguments: JsonDict) -> JsonDict:
     canonical_molecule_ref = optional_string(arguments.get("canonical_molecule_ref"))
     charge_spin_readiness_ref = optional_string(arguments.get("charge_spin_readiness_ref"))
     manual_contract = (
-        validate_manual_molecule_source_contract(
-            arguments.get("manual_molecule_source_contract")
-        )
+        validate_manual_molecule_source_contract(arguments.get("manual_molecule_source_contract"))
         if not canonical_molecule_ref
         else {"status": "BLOCK", "blockers": [], "contract": None}
     )
@@ -2120,14 +2132,20 @@ def stage_and_submit_gaussian_manifest_task(
 def validate_gaussian_smoke_authorization(arguments: JsonDict) -> JsonDict:
     token = optional_string(arguments.get("authorization_ticket"))
     if token:
-        return {"status": "authorized", "mode": "inline", "ticket_ref": "inline:redacted"}
-    ticket_path = optional_string(arguments.get("authorization_ticket_path"))
-    if ticket_path and Path(ticket_path).resolve().exists():
         return {
-            "status": "authorized",
-            "mode": "file",
-            "ticket_path": str(Path(ticket_path).resolve()),
+            "status": "missing",
+            "mode": "inline_rejected",
+            "blockers": ["authorization_ticket_path_required"],
         }
+    ticket_path = optional_string(arguments.get("authorization_ticket_path"))
+    if ticket_path:
+        return validate_authorization_ticket_scope(
+            ticket_path=ticket_path,
+            command_candidates=["gaussian_remote_slurm_smoke", "submit_gaussian", "sbatch"],
+            target=normalize_remote_target(optional_string(arguments.get("target"))),
+            remote_paths=[str(arguments["workdir"])] if arguments.get("workdir") else [],
+            resources=dict(arguments.get("resources") or {}),
+        )
     return {"status": "missing"}
 
 

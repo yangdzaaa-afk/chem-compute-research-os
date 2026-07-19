@@ -29,6 +29,31 @@ def gaussian_decision_refs(ref: str = "fixture") -> dict[str, str]:
     }
 
 
+def write_gaussian_submit_scope_ticket(workdir: Path) -> Path:
+    ticket_path = workdir / "authorization.submit.yaml"
+    scope = workdir.as_posix()
+    ticket_path.write_text(
+        "\n".join(
+            [
+                "authorization_id: auth.test-gaussian-canonical-submit",
+                "purpose: fixture-only canonical Gaussian submit",
+                "operator: assistant",
+                "target: yzw-cluster",
+                "resource_budget: max_nodes=1 max_ntasks=52 max_walltime=00:10:00",
+                "walltime_budget: max_walltime=00:10:00",
+                "allowed_commands:",
+                "- submit_canonical_slurm",
+                f"stop_condition: stop if path outside {scope} or resources exceed max_nodes=1 max_ntasks=52",
+                "created_at: '2026-07-19T00:00:00Z'",
+                "expires_at: '2099-01-01T00:00:00Z'",
+                "",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    return ticket_path
+
+
 def import_gaussian_server():
     root = Path(__file__).resolve().parents[3]
     mcp_path = str(root / "tools" / "mcp")
@@ -582,8 +607,7 @@ def test_gaussian_submit_ready_task_blocks_missing_canonical_molecule_and_charge
     assert alias_payload["missing_actions"] == []
 
 
-def test_gaussian_submit_ready_task_accepts_explicit_manual_molecule_source_contract(
-) -> None:
+def test_gaussian_submit_ready_task_accepts_explicit_manual_molecule_source_contract() -> None:
     gaussian = import_gaussian_server()
     missing_contract = gaussian.build_gaussian_molecule_readiness_gate(
         {
@@ -617,8 +641,9 @@ def test_gaussian_submit_ready_task_accepts_explicit_manual_molecule_source_cont
     assert readiness["can_promote_to_claim_evidence"] is False
 
 
-def test_gaussian_submit_ready_task_prefers_canonical_molecule_over_invalid_manual_contract(
-) -> None:
+def test_gaussian_submit_ready_task_prefers_canonical_molecule_over_invalid_manual_contract() -> (
+    None
+):
     gaussian = import_gaussian_server()
     readiness = gaussian.build_gaussian_molecule_readiness_gate(
         {
@@ -1246,7 +1271,7 @@ def test_remote_canonical_gaussian_submit_selects_authorized_node_and_writes_pro
                 "logical_task_id": "h2_sp",
                 "task_family": "sp",
                 "authorized_nodes": ["cn7", "cn9"],
-                "fixture_sinfo_stdout": "cn7|idle|52|0/0/52/52|\ncn9|mixed|64|32/0/32/64|\n",
+                "fixture_sinfo_stdout": "cn7|idle|52|0/52/0/52|\ncn9|mixed|64|32/0/32/64|\n",
             },
             1,
         )
@@ -1263,7 +1288,7 @@ def test_remote_canonical_gaussian_submit_selects_authorized_node_and_writes_pro
                 "input_file": "h2.gjf",
                 "logical_task_id": "h2_sp",
                 "task_family": "sp",
-                "authorization_ticket": "TEST-GAUSSIAN-SUBMIT",
+                "authorization_ticket_path": str(write_gaussian_submit_scope_ticket(workdir)),
                 "authorized_nodes": ["cn7", "cn9"],
                 "resources": {
                     "nodes": 1,
@@ -1273,7 +1298,7 @@ def test_remote_canonical_gaussian_submit_selects_authorized_node_and_writes_pro
                     "exclusive": True,
                     "nprocshared": 52,
                 },
-                "fixture_sinfo_stdout": "cn7|idle|52|0/0/52/52|\ncn9|mixed|64|32/0/32/64|\n",
+                "fixture_sinfo_stdout": "cn7|idle|52|0/52/0/52|\ncn9|mixed|64|32/0/32/64|\n",
                 "fixture_squeue_stdout": "40700|64cores|other|yangz|RUNNING|1:00|1|cn9|/tmp/other\n",
                 "fixture_sbatch_stdout": "Submitted batch job 40801\n",
             },
@@ -1388,7 +1413,7 @@ def test_remote_canonical_gaussian_submit_accepts_layout_policy_workdir(
                 "task_family": "opt_freq",
                 "authorized_nodes": ["cn7"],
                 "resources": {"cpus_per_task": 52, "nprocshared": 52},
-                "fixture_sinfo_stdout": "cn7|idle|52|0/0/52/52|\n",
+                "fixture_sinfo_stdout": "cn7|idle|52|0/52/0/52|\n",
             },
             1,
         )
@@ -1442,7 +1467,7 @@ def test_remote_canonical_gaussian_submit_auto_accepts_planned_layout_workdir(
                 "task_family": "opt_freq",
                 "authorized_nodes": ["cn7"],
                 "resources": {"cpus_per_task": 52, "nprocshared": 52},
-                "fixture_sinfo_stdout": "cn7|idle|52|0/0/52/52|\n",
+                "fixture_sinfo_stdout": "cn7|idle|52|0/52/0/52|\n",
             },
             1,
         )
@@ -1479,7 +1504,7 @@ def test_remote_canonical_gaussian_submit_rejects_unknown_resource_fields(
                 "workdir": str(workdir),
                 "input_file": "h2.gjf",
                 "logical_task_id": "h2_sp",
-                "authorization_ticket": "TEST-GAUSSIAN-SUBMIT",
+                "authorization_ticket_path": str(write_gaussian_submit_scope_ticket(workdir)),
                 "authorized_nodes": ["cn7"],
                 "resources": {
                     "cpus_per_task": 52,
@@ -1488,7 +1513,7 @@ def test_remote_canonical_gaussian_submit_rejects_unknown_resource_fields(
                     "nprocshared": 52,
                     "unused_scheduler_knob": "silently-dangerous",
                 },
-                "fixture_sinfo_stdout": "cn7|idle|52|0/0/52/52|\n",
+                "fixture_sinfo_stdout": "cn7|idle|52|0/52/0/52|\n",
             },
             1,
         )
@@ -1519,7 +1544,7 @@ def test_remote_canonical_gaussian_submit_blocks_link0_nproc_mismatch(
                 "workdir": str(workdir),
                 "input_file": "h2.gjf",
                 "logical_task_id": "h2_sp",
-                "authorization_ticket": "TEST-GAUSSIAN-SUBMIT",
+                "authorization_ticket_path": str(write_gaussian_submit_scope_ticket(workdir)),
                 "authorized_nodes": ["cn7"],
                 "resources": {
                     "cpus_per_task": 52,
@@ -1527,7 +1552,7 @@ def test_remote_canonical_gaussian_submit_blocks_link0_nproc_mismatch(
                     "exclusive": True,
                     "nprocshared": 52,
                 },
-                "fixture_sinfo_stdout": "cn7|idle|52|0/0/52/52|\n",
+                "fixture_sinfo_stdout": "cn7|idle|52|0/52/0/52|\n",
             },
             1,
         )
@@ -1555,7 +1580,7 @@ def test_remote_canonical_gaussian_submit_allows_authorized_pending_queue_with_s
                 "workdir": workdir,
                 "input_file": "h2.gjf",
                 "logical_task_id": "h2_sp",
-                "authorization_ticket": "TEST-GAUSSIAN-SUBMIT",
+                "authorization_ticket_path": str(write_gaussian_submit_scope_ticket(workdir)),
                 "authorized_nodes": ["cn10"],
                 "partition_candidates": ["104cores"],
                 "queue_allowed": True,
@@ -1616,7 +1641,7 @@ def test_remote_canonical_gaussian_submit_accepts_equivalent_memory_aliases() ->
                 "workdir": workdir,
                 "input_file": "h2.gjf",
                 "logical_task_id": "h2_alias",
-                "authorization_ticket": "TEST-GAUSSIAN-SUBMIT",
+                "authorization_ticket_path": str(write_gaussian_submit_scope_ticket(workdir)),
                 "authorized_nodes": ["cn7"],
                 "partition_candidates": ["52cores2"],
                 "resources": {
@@ -1666,7 +1691,7 @@ def test_remote_canonical_gaussian_submit_suggests_site_module_on_load_failure()
                 "workdir": workdir,
                 "input_file": "h2.gjf",
                 "logical_task_id": "h2_module",
-                "authorization_ticket": "TEST-GAUSSIAN-SUBMIT",
+                "authorization_ticket_path": str(write_gaussian_submit_scope_ticket(workdir)),
                 "authorized_nodes": ["cn7"],
                 "partition_candidates": ["52cores2"],
                 "module": "g16",
@@ -1710,7 +1735,7 @@ def test_remote_canonical_gaussian_submit_defaults_to_compact_payload() -> None:
                 "workdir": workdir,
                 "input_file": "h2.gjf",
                 "logical_task_id": "h2_compact",
-                "authorization_ticket": "TEST-GAUSSIAN-SUBMIT",
+                "authorization_ticket_path": str(write_gaussian_submit_scope_ticket(workdir)),
                 "authorized_nodes": ["cn7"],
                 "partition_candidates": ["52cores2"],
                 "resources": {
@@ -1768,7 +1793,7 @@ def test_remote_canonical_gaussian_submit_blocks_active_workdir_conflict(
                 "workdir": str(workdir),
                 "input_file": "h2.gjf",
                 "logical_task_id": "h2_sp",
-                "authorization_ticket": "TEST-GAUSSIAN-SUBMIT",
+                "authorization_ticket_path": str(write_gaussian_submit_scope_ticket(workdir)),
                 "authorized_nodes": ["cn7"],
                 "resources": {
                     "cpus_per_task": 52,
@@ -1776,7 +1801,7 @@ def test_remote_canonical_gaussian_submit_blocks_active_workdir_conflict(
                     "exclusive": True,
                     "nprocshared": 52,
                 },
-                "fixture_sinfo_stdout": "cn7|idle|52|0/0/52/52|\n",
+                "fixture_sinfo_stdout": "cn7|idle|52|0/52/0/52|\n",
                 "fixture_squeue_stdout": f"40800|52cores|h2_sp|yangz|RUNNING|0:01|1|cn7|{workdir}\n",
             },
             1,
@@ -1809,7 +1834,7 @@ def test_remote_canonical_gaussian_submit_reviews_post_submit_cpu_mismatch(
                 "workdir": str(workdir).replace("\\", "/"),
                 "input_file": "h2.gjf",
                 "logical_task_id": "h2_sp",
-                "authorization_ticket": "TEST-GAUSSIAN-SUBMIT",
+                "authorization_ticket_path": str(write_gaussian_submit_scope_ticket(workdir)),
                 "authorized_nodes": ["cn7"],
                 "resources": {
                     "cpus_per_task": 52,
@@ -1817,7 +1842,7 @@ def test_remote_canonical_gaussian_submit_reviews_post_submit_cpu_mismatch(
                     "exclusive": True,
                     "nprocshared": 52,
                 },
-                "fixture_sinfo_stdout": "cn7|idle|52|0/0/52/52|\n",
+                "fixture_sinfo_stdout": "cn7|idle|52|0/52/0/52|\n",
                 "fixture_sbatch_stdout": "Submitted batch job 40801\n",
                 "fixture_preflight_stdout": f"__WORKDIR__|{str(workdir).replace(chr(92), '/')}\nh2.gjf\n",
                 "fixture_link0_text": "%nprocshared=52\n%mem=100GB\n#p hf/sto-3g sp\n",
@@ -1855,7 +1880,7 @@ def test_remote_canonical_gaussian_submit_passes_post_submit_resource_verificati
                 "workdir": workdir,
                 "input_file": "h2.gjf",
                 "logical_task_id": "h2_sp",
-                "authorization_ticket": "TEST-GAUSSIAN-SUBMIT",
+                "authorization_ticket_path": str(write_gaussian_submit_scope_ticket(workdir)),
                 "authorized_nodes": ["cn7"],
                 "resources": {
                     "nodes": 1,
@@ -1869,7 +1894,7 @@ def test_remote_canonical_gaussian_submit_passes_post_submit_resource_verificati
                     "output": "slurm.%j.out",
                     "error": "slurm.%j.err",
                 },
-                "fixture_sinfo_stdout": "cn7|idle|52|0/0/52/52|\n",
+                "fixture_sinfo_stdout": "cn7|idle|52|0/52/0/52|\n",
                 "fixture_preflight_stdout": f"__WORKDIR__|{workdir}\nh2.gjf\n",
                 "fixture_link0_text": "%nprocshared=52\n%mem=100GB\n#p hf/sto-3g sp\n",
                 "fixture_sbatch_stdout": "Submitted batch job 40801\n",
@@ -1908,7 +1933,7 @@ def test_remote_canonical_gaussian_submit_blocks_invalid_module_before_sbatch() 
                 "workdir": workdir,
                 "input_file": "h2.gjf",
                 "logical_task_id": "h2_sp",
-                "authorization_ticket": "TEST-GAUSSIAN-SUBMIT",
+                "authorization_ticket_path": str(write_gaussian_submit_scope_ticket(workdir)),
                 "authorized_nodes": ["cn7"],
                 "resources": {
                     "cpus_per_task": 52,
@@ -1917,7 +1942,7 @@ def test_remote_canonical_gaussian_submit_blocks_invalid_module_before_sbatch() 
                     "nprocshared": 52,
                 },
                 "module": "gaussian",
-                "fixture_sinfo_stdout": "cn7|idle|52|0/0/52/52|\n",
+                "fixture_sinfo_stdout": "cn7|idle|52|0/52/0/52|\n",
                 "fixture_preflight_stdout": f"__WORKDIR__|{workdir}\nh2.gjf\n",
                 "fixture_link0_text": "%nprocshared=52\n%mem=100GB\n#p hf/sto-3g sp\n",
                 "fixture_module_probe_exit_code": 1,
@@ -1956,7 +1981,7 @@ def test_remote_canonical_gaussian_submit_expands_default_scratch_root(
                 "workdir": str(workdir),
                 "input_file": "h2.gjf",
                 "logical_task_id": "h2_sp",
-                "authorization_ticket": "TEST-GAUSSIAN-SUBMIT",
+                "authorization_ticket_path": str(write_gaussian_submit_scope_ticket(workdir)),
                 "authorized_nodes": ["cn7"],
                 "resources": {
                     "cpus_per_task": 52,
@@ -1964,7 +1989,7 @@ def test_remote_canonical_gaussian_submit_expands_default_scratch_root(
                     "exclusive": True,
                     "nprocshared": 52,
                 },
-                "fixture_sinfo_stdout": "cn7|idle|52|0/0/52/52|\n",
+                "fixture_sinfo_stdout": "cn7|idle|52|0/52/0/52|\n",
                 "fixture_sbatch_stdout": "Submitted batch job 40801\n",
             },
             1,
@@ -1993,7 +2018,7 @@ def test_remote_canonical_gaussian_submit_accepts_pending_job_requested_node() -
                 "workdir": workdir,
                 "input_file": "h2.gjf",
                 "logical_task_id": "h2_sp",
-                "authorization_ticket": "TEST-GAUSSIAN-SUBMIT",
+                "authorization_ticket_path": str(write_gaussian_submit_scope_ticket(workdir)),
                 "authorized_nodes": ["cn7"],
                 "resources": {
                     "nodes": 1,
@@ -2003,7 +2028,7 @@ def test_remote_canonical_gaussian_submit_accepts_pending_job_requested_node() -
                     "exclusive": True,
                     "nprocshared": 52,
                 },
-                "fixture_sinfo_stdout": "cn7|idle|52|0/0/52/52|\n",
+                "fixture_sinfo_stdout": "cn7|idle|52|0/52/0/52|\n",
                 "fixture_preflight_stdout": f"__WORKDIR__|{workdir}\nh2.gjf\n",
                 "fixture_link0_text": "%nprocshared=52\n%mem=100GB\n#p hf/sto-3g sp\n",
                 "fixture_sbatch_stdout": "Submitted batch job 40801\n",
@@ -2041,7 +2066,7 @@ def test_remote_canonical_gaussian_submit_accepts_pending_num_nodes_range() -> N
                 "workdir": workdir,
                 "input_file": "h2.gjf",
                 "logical_task_id": "h2_sp",
-                "authorization_ticket": "TEST-GAUSSIAN-SUBMIT",
+                "authorization_ticket_path": str(write_gaussian_submit_scope_ticket(workdir)),
                 "authorized_nodes": ["cn7"],
                 "resources": {
                     "nodes": 1,
@@ -2051,7 +2076,7 @@ def test_remote_canonical_gaussian_submit_accepts_pending_num_nodes_range() -> N
                     "exclusive": True,
                     "nprocshared": 52,
                 },
-                "fixture_sinfo_stdout": "cn7|idle|52|0/0/52/52|\n",
+                "fixture_sinfo_stdout": "cn7|idle|52|0/52/0/52|\n",
                 "fixture_preflight_stdout": f"__WORKDIR__|{workdir}\nh2.gjf\n",
                 "fixture_link0_text": "%nprocshared=52\n%mem=100GB\n#p hf/sto-3g sp\n",
                 "fixture_sbatch_stdout": "Submitted batch job 40801\n",

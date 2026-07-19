@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import shutil
@@ -8,11 +9,15 @@ from collections.abc import Callable
 from pathlib import Path
 
 from chem_mcp_shared import (
+    REMOTE_PROJECT_ROOT,
     JsonDict,
     decode_remote_snapshot_stdout,
+    is_remote_sensitive_content_name,
     normalize_remote_target,
     optional_string,
     quote_linux,
+    quote_linux_args,
+    remote_read_path_blocker,
 )
 from chem_mcp_shared import run_remote_snapshot_process as shared_run_remote_snapshot_process
 
@@ -26,6 +31,10 @@ REMOTE_VASP_AUDIT_FILES = [
     "CONTCAR",
     "WAVECAR",
     "CHGCAR",
+    "AECCAR0",
+    "AECCAR1",
+    "AECCAR2",
+    "LOCPOT",
     "vasp.err",
     "sub.vasp",
     "vasprun.xml",
@@ -197,26 +206,30 @@ def copy_vasp_snapshot_tree(
             src = task_dir / name
             if src.exists() and src.is_file():
                 size = src.stat().st_size
-                if size > max_file_bytes:
-                    file_metadata[name] = {"exists": True, "size": size}
-                    if name in {"POSCAR", "CONTCAR", "KPOINTS", "INCAR"}:
-                        shutil.copy2(src, target_dir / name)
-                        file_metadata[name]["fetched"] = True
-                        file_metadata[name]["reason"] = "fetched"
-                    elif name == "POTCAR":
-                        symbol_lines = [
+                sha256 = hashlib.sha256(src.read_bytes()).hexdigest()
+                if is_remote_sensitive_content_name(name):
+                    file_metadata[name] = {
+                        "exists": True,
+                        "size": size,
+                        "sha256": sha256,
+                        "fetched": False,
+                        "reason": "metadata_only",
+                    }
+                    if name == "POTCAR":
+                        file_metadata[name]["summary"] = [
                             line
                             for line in src.read_text(
                                 encoding="utf-8", errors="replace"
                             ).splitlines()
                             if re.match(r"^\s*(?:VRHFIN|TITEL)\s*=", line)
                         ]
-                        if symbol_lines:
-                            (target_dir / "POTCAR.symbols").write_text(
-                                "\n".join(symbol_lines) + "\n", encoding="utf-8"
-                            )
-                        file_metadata[name]["fetched"] = False
-                        file_metadata[name]["reason"] = "oversized"
+                    continue
+                if size > max_file_bytes:
+                    file_metadata[name] = {"exists": True, "size": size, "sha256": sha256}
+                    if name in {"POSCAR", "CONTCAR", "KPOINTS", "INCAR"}:
+                        shutil.copy2(src, target_dir / name)
+                        file_metadata[name]["fetched"] = True
+                        file_metadata[name]["reason"] = "fetched"
                     else:
                         tail_bytes = src.read_bytes()[-max_file_bytes:]
                         file_metadata[name]["fetched"] = False
@@ -227,6 +240,7 @@ def copy_vasp_snapshot_tree(
                     file_metadata[name] = {
                         "exists": True,
                         "size": size,
+                        "sha256": sha256,
                         "fetched": True,
                     }
             else:
@@ -360,10 +374,21 @@ def fetch_remote_vasp_files(
     destination: Path,
     max_file_bytes: int,
 ) -> JsonDict:
+    blocker = remote_read_path_blocker(source_workdir)
+    if blocker:
+        return {
+            "status": "BLOCK",
+            "failure_class": "remote_read_policy",
+            "blockers": [blocker],
+            "source_workdir": source_workdir,
+        }
     script = build_remote_vasp_snapshot_script(source_workdir, max_file_bytes)
     result = run_remote_snapshot_process(
         target=target,
-        remote_command="bash -lc " + quote_linux(script),
+        remote_command="bash -lc "
+        + quote_linux(script)
+        + " -- "
+        + quote_linux_args([REMOTE_PROJECT_ROOT, source_workdir]),
         timeout_seconds=120,
         tool_id="remote-vasp-audit-snapshot",
         side_effect_level="P3_remote_read",
@@ -437,6 +462,8 @@ def snapshot_file_manifest(workdir: Path, file_metadata: JsonDict | None = None)
                 else metadata.get("size"),
                 "fetched": path.exists() if exists else False,
                 "remote_reason": metadata.get("reason"),
+                "sha256": metadata.get("sha256"),
+                "summary": metadata.get("summary"),
             }
         )
     return files

@@ -523,9 +523,7 @@ def test_remote_job_detail_marks_workdir_mismatch_as_submission_wrapper_failure(
     original = remote_cluster.remote_text_or_fixture
     remote_cluster.remote_text_or_fixture = fake_remote_text_or_fixture
     try:
-        payload = remote_cluster.remote_job_detail(
-            {"target": "default", "job_ids": ["41243"]}
-        )
+        payload = remote_cluster.remote_job_detail({"target": "default", "job_ids": ["41243"]})
     finally:
         remote_cluster.remote_text_or_fixture = original
 
@@ -547,6 +545,67 @@ def test_remote_tail_file_rejects_paths_with_structured_error() -> None:
     assert payload["status"] == "BLOCK"
     assert payload["failure_class"] == "schema_error"
     assert payload["blockers"] == ["remote_tail_file_requires_path_not_paths"]
+
+
+@pytest.mark.parametrize(
+    ("path", "blocker"),
+    [
+        ("/home/gengzi/yzw/vasp/projects/run/POTCAR", "remote_sensitive_content_forbidden"),
+        ("/home/gengzi/yzw/vasp/projects/run/wavecar", "remote_sensitive_content_forbidden"),
+        ("/home/gengzi/yzw/vasp/projects/run/AECCAR2", "remote_sensitive_content_forbidden"),
+        ("/home/gengzi/yzw/vasp/projects/run/LOCPOT", "remote_sensitive_content_forbidden"),
+        ("/etc/passwd", "remote_path_outside_configured_root"),
+        (
+            "/home/gengzi/yzw/vasp/projects/run/../../../../etc/passwd",
+            "remote_path_traversal_forbidden",
+        ),
+    ],
+)
+def test_remote_tail_file_rejects_sensitive_and_out_of_root_paths_before_transport(
+    monkeypatch: Any, path: str, blocker: str
+) -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    import chem_mcp_server
+
+    calls: list[dict[str, Any]] = []
+    monkeypatch.setattr(
+        chem_mcp_server,
+        "run_remote_process",
+        lambda **kwargs: calls.append(kwargs) or {"status": "completed"},
+    )
+
+    payload = chem_mcp_server.remote_tail_file({"target": "yzw-cluster", "path": path, "lines": 10})
+
+    assert payload["status"] == "BLOCK"
+    assert payload["failure_class"] == "remote_read_policy"
+    assert payload["blockers"] == [blocker]
+    assert calls == []
+
+
+def test_remote_tail_file_uses_fixed_readlink_root_guard(monkeypatch: Any) -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    import chem_mcp_server
+
+    calls: list[dict[str, Any]] = []
+
+    def fake_run_remote_process(**kwargs: Any) -> dict[str, Any]:
+        calls.append(kwargs)
+        return {"status": "completed", "stdout": "tail line\n"}
+
+    monkeypatch.setattr(chem_mcp_server, "run_remote_process", fake_run_remote_process)
+
+    path = "/home/gengzi/yzw/vasp/projects/run/OUTCAR"
+    payload = chem_mcp_server.remote_tail_file({"target": "yzw-cluster", "path": path, "lines": 10})
+
+    assert payload["status"] == "completed"
+    assert len(calls) == 1
+    command = calls[0]["remote_command"]
+    assert 'readlink -f -- "$1"' in command
+    assert 'readlink -f -- "$2"' in command
+    assert "remote_path_root_escape" in command
+    assert 'tail -n "$3" -- "$resolved_path"' in command
+    assert "'/home/gengzi/yzw'" in command
+    assert f"'{path}'" in command
 
 
 def test_remote_cluster_stable_interfaces_parse_fixture_outputs(tmp_path: Path) -> None:
@@ -674,10 +733,10 @@ def test_remote_cluster_queue_filters_gaussian_campaign_and_nodes_are_deduped() 
             "remote_node_status",
             {
                 "fixture_stdout": (
-                    "cn7|idle|52|0/0/52/52|52cores2\n"
-                    "cn7|idle|52|0/0/52/52|debug\n"
+                    "cn7|idle|52|0/52/0/52|52cores2\n"
+                    "cn7|idle|52|0/52/0/52|debug\n"
                     "master|mix|104|1/0/103/104|login\n"
-                    "cn10|idle|104|0/0/104/104|104cores\n"
+                    "cn10|idle|104|0/104/0/104|104cores\n"
                 ),
                 "dedupe": True,
                 "full_node_only": True,
@@ -734,6 +793,32 @@ def test_remote_node_status_marks_slurm_idle_all_cpus_free_as_full_node_eligible
         assert "52" in payload["groups"]
         assert "64" in payload["groups"]
         assert "104" in payload["groups"]
+    finally:
+        process.kill()
+
+
+def test_remote_node_status_requires_exact_slurm_idle_cpu_tuple() -> None:
+    process = start_mcp_server("remote-cluster")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "remote_node_status",
+            {
+                "fixture_stdout": (
+                    "cn2|idle|52|0/52/0/52|52cores1\ncn7|idle|52|0/0/52/52|52cores2\n"
+                ),
+                "dedupe": True,
+                "full_node_only": False,
+            },
+            1,
+        )
+
+        by_node = {node["node"]: node for node in payload["nodes"]}
+        assert by_node["cn2"]["eligible_for_full_node_submit"] is True
+        assert by_node["cn2"]["eligible_reason"] == "idle_all_cpus_free"
+        assert by_node["cn7"]["eligible_for_full_node_submit"] is False
+        assert by_node["cn7"]["eligible_reason"] == "cpu_state_not_fully_free"
     finally:
         process.kill()
 
@@ -968,7 +1053,9 @@ def test_remote_stage_vasp_input_bundle_requires_authorization_before_remote_wri
         return {"status": "completed", "stdout": "", "stderr": "", "exit_code": 0}
 
     def fake_remote_transfer_put(arguments: dict[str, Any]) -> dict[str, Any]:
-        remote_calls.append({"tool": "remote_transfer_put", "remote_path": arguments["remote_path"]})
+        remote_calls.append(
+            {"tool": "remote_transfer_put", "remote_path": arguments["remote_path"]}
+        )
         return {"status": "completed", "remote_path": arguments["remote_path"]}
 
     monkeypatch.setattr(chem_mcp_server, "run_remote_process", fake_run_remote_process)
@@ -1011,7 +1098,9 @@ def test_remote_stage_vasp_input_bundle_blocks_ticket_target_mismatch(
         return {"status": "completed", "stdout": "", "stderr": "", "exit_code": 0}
 
     def fake_remote_transfer_put(arguments: dict[str, Any]) -> dict[str, Any]:
-        remote_calls.append({"tool": "remote_transfer_put", "remote_path": arguments["remote_path"]})
+        remote_calls.append(
+            {"tool": "remote_transfer_put", "remote_path": arguments["remote_path"]}
+        )
         return {"status": "completed", "remote_path": arguments["remote_path"]}
 
     monkeypatch.setattr(chem_mcp_server, "run_remote_process", fake_run_remote_process)
@@ -1048,7 +1137,9 @@ def test_remote_collect_vasp_artifacts_requires_authorization_before_remote_writ
         return {"status": "completed", "stdout": "OUTCAR\n", "stderr": "", "exit_code": 0}
 
     def fake_remote_transfer_get(arguments: dict[str, Any]) -> dict[str, Any]:
-        remote_calls.append({"tool": "remote_transfer_get", "remote_path": arguments["remote_path"]})
+        remote_calls.append(
+            {"tool": "remote_transfer_get", "remote_path": arguments["remote_path"]}
+        )
         return {"status": "completed", "local_path": arguments["local_path"]}
 
     monkeypatch.setattr(chem_mcp_server, "run_remote_process", fake_run_remote_process)
@@ -1093,7 +1184,9 @@ def test_remote_collect_vasp_artifacts_blocks_command_outside_ticket_scope(
         return {"status": "completed", "stdout": "OUTCAR\n", "stderr": "", "exit_code": 0}
 
     def fake_remote_transfer_get(arguments: dict[str, Any]) -> dict[str, Any]:
-        remote_calls.append({"tool": "remote_transfer_get", "remote_path": arguments["remote_path"]})
+        remote_calls.append(
+            {"tool": "remote_transfer_get", "remote_path": arguments["remote_path"]}
+        )
         return {"status": "completed", "local_path": arguments["local_path"]}
 
     monkeypatch.setattr(chem_mcp_server, "run_remote_process", fake_run_remote_process)
@@ -1374,7 +1467,9 @@ def test_remote_stage_gaussian_bundle_requires_authorization_before_remote_write
         }
 
     def fake_remote_transfer_put(arguments: dict[str, Any]) -> dict[str, Any]:
-        remote_calls.append({"tool": "remote_transfer_put", "remote_path": arguments["remote_path"]})
+        remote_calls.append(
+            {"tool": "remote_transfer_put", "remote_path": arguments["remote_path"]}
+        )
         return {"status": "completed", "remote_path": arguments["remote_path"]}
 
     monkeypatch.setattr(

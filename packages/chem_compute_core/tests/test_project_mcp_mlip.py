@@ -90,7 +90,7 @@ def test_generic_remote_mutations_require_authorization(monkeypatch: Any) -> Non
     assert calls == []
 
 
-def test_inline_authorization_tokens_are_redacted_from_mcp_payloads() -> None:
+def test_inline_authorization_tokens_are_rejected_across_mutating_mcp_domains() -> None:
     sys.path.insert(0, str(ROOT / "tools" / "mcp"))
     import chem_mcp_server
     from servers import gaussian as gaussian_server
@@ -100,16 +100,18 @@ def test_inline_authorization_tokens_are_redacted_from_mcp_payloads() -> None:
     monolith_auth = chem_mcp_server.validate_gaussian_authorization(
         {"authorization_ticket": token}, action="submit_gaussian"
     )
+    remote_auth = chem_mcp_server.validate_remote_authorization(
+        {"authorization_ticket": token}, action="remote_scheduler:sbatch"
+    )
     gaussian_auth = gaussian_server.validate_gaussian_smoke_authorization(
         {"authorization_ticket": token}
     )
     vasp_auth = vasp_server.validate_vasp_submit_authorization({"authorization_ticket": token})
 
-    for auth in [monolith_auth, gaussian_auth, vasp_auth]:
-        assert auth["status"] == "authorized"
-        assert auth["mode"] == "inline"
-        assert "ticket" not in auth
-        assert auth["ticket_ref"] == "inline:redacted"
+    for auth in [monolith_auth, remote_auth, gaussian_auth, vasp_auth]:
+        assert auth["status"] == "missing"
+        assert auth["mode"] == "inline_rejected"
+        assert auth["blockers"] == ["authorization_ticket_path_required"]
         assert token not in json.dumps(auth)
 
 
