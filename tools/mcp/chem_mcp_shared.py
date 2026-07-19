@@ -457,7 +457,7 @@ def build_remote_file_snapshot_script(
             '  if [ -f "$f" ]; then',
             '    size=$(stat -c %s -- "$f" 2>/dev/null || wc -c < "$f")',
             '    sha256=$(sha256sum -- "$f" | cut -d " " -f 1)',
-            '    case "$f" in',
+            '    case "${f^^}" in',
             "      POTCAR)",
             '        echo "__CHEM_FILE_META__|$f|$size|metadata_only|$sha256"',
             '        echo "__CHEM_FILE_SUMMARY__|$f"',
@@ -530,9 +530,19 @@ def decode_remote_snapshot_stdout(stdout: str, destination: Path) -> JsonDict:
         if line.startswith("__CHEM_FILE__|"):
             current_name = line.split("|", 2)[1]
             current_lines = []
+            if is_remote_sensitive_content_name(current_name):
+                metadata.setdefault(
+                    current_name,
+                    {
+                        "exists": True,
+                        "size": None,
+                        "fetched": False,
+                        "reason": "metadata_only",
+                    },
+                )
             continue
         if line == "__CHEM_ENDFILE__":
-            if current_name:
+            if current_name and not is_remote_sensitive_content_name(current_name):
                 data = base64.b64decode("".join(current_lines))
                 (destination / current_name).write_bytes(data)
                 if current_name in metadata:
@@ -548,7 +558,7 @@ def decode_remote_snapshot_stdout(stdout: str, destination: Path) -> JsonDict:
             current_name = None
             current_lines = []
             continue
-        if current_name:
+        if current_name and not is_remote_sensitive_content_name(current_name):
             current_lines.append(line.strip())
         elif summary_name:
             summary_lines.append(line.strip())

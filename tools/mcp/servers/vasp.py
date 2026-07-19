@@ -785,7 +785,7 @@ def tools() -> list[ToolSpec]:
         ),
         ToolSpec(
             name="submit_canonical_vasp_task",
-            description="Atomically preflight, select an authorized node, write provenance, and submit one canonical VASP task through Slurm.",
+            description="Preflight, select an authorized node, write provenance, and submit one canonical VASP task through Slurm. The multi-step flow is not atomic; TASK-0163 will define saga recovery semantics.",
             input_schema=object_schema(
                 {
                     "workdir": {"type": "string"},

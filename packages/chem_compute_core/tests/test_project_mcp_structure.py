@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import base64
 import json
 from pathlib import Path
 from typing import Any
@@ -590,6 +591,51 @@ def test_structure_remote_adsorption_batch_preflight_uses_snapshot_and_infers_in
         assert Path(payload["results"][0]["evidence_paths"]["snapshot_structure_path"]).exists()
     finally:
         process.kill()
+
+
+def test_structure_remote_snapshot_blocks_case_insensitive_sensitive_payloads(
+    tmp_path: Path, monkeypatch: Any
+) -> None:
+    structure = import_structure_server()
+    import chem_mcp_shared
+
+    calls: list[dict[str, Any]] = []
+    encoded = base64.b64encode(b"sensitive bytes").decode("ascii")
+    stdout = "\n".join(
+        [
+            "__CHEM_FILE_META__|potcar|15|metadata_only|potcar-sha256",
+            "__CHEM_FILE__|potcar|15",
+            encoded,
+            "__CHEM_ENDFILE__",
+            "__CHEM_FILE__|WaVeCaR|15",
+            encoded,
+            "__CHEM_ENDFILE__",
+            "__CHEM_FILE__|aeccar2|15",
+            encoded,
+            "__CHEM_ENDFILE__",
+        ]
+    )
+    monkeypatch.setattr(
+        chem_mcp_shared,
+        "run_remote_snapshot_process",
+        lambda **kwargs: calls.append(kwargs) or {"status": "completed", "stdout": stdout},
+    )
+    destination = tmp_path / "snapshot"
+
+    result = structure.snapshot_structure_remote_workdir(
+        remote_workdir="/home/gengzi/yzw/structure/run",
+        target="yzw-cluster",
+        destination=destination,
+        filenames=["potcar", "WaVeCaR", "aeccar2"],
+        max_file_bytes=100,
+        fixture_mode="",
+    )
+
+    assert 'case "${f^^}" in' in calls[0]["remote_command"]
+    for name in ["potcar", "WaVeCaR", "aeccar2"]:
+        assert not (destination / name).exists()
+    assert result["file_metadata"]["potcar"]["fetched"] is False
+    assert result["file_metadata"]["potcar"]["reason"] == "metadata_only"
 
 
 def test_structure_remote_adsorption_batch_preflight_parent_model_does_not_apply_adsorption_vacuum_rule(

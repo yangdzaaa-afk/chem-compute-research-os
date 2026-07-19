@@ -1966,3 +1966,13 @@ def test_vasp_remote_snapshot_command_has_fixed_readlink_root_guard(
     assert "remote_path_root_escape" in command
     assert "'/home/gengzi/yzw'" in command
     assert f"'{source}'" in command
+
+
+def test_vasp_submit_tool_describes_non_atomic_saga_boundary() -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    from servers import vasp
+
+    tool = next(spec for spec in vasp.tools() if spec.name == "submit_canonical_vasp_task")
+
+    assert "not atomic" in tool.description
+    assert "TASK-0163" in tool.description

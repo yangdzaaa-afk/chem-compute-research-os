@@ -16,6 +16,7 @@ from chem_mcp_shared import (
     JsonDict,
     ToolSpec,
     fetch_remote_file_snapshot,
+    is_remote_sensitive_content_name,
     local_command_path,
     normalize_remote_target,
     object_schema,
@@ -2019,6 +2020,8 @@ def snapshot_structure_remote_workdir(
         copied = []
         for name in filenames:
             src = source / name
+            if is_remote_sensitive_content_name(name):
+                continue
             if src.exists() and src.is_file():
                 (destination / name).write_bytes(src.read_bytes())
                 copied.append(name)
