@@ -49,9 +49,7 @@ def test_vasp_output_fixture_parser_binds_energy_force_convergence_and_evidence(
 
     assert package.parser_quality_gate.status == GateStatus.PASS
     assert data["energy_summary"]["selected_total_energy_ev"] == pytest.approx(-12.3456)
-    assert data["force_summary"]["selected_max_force_ev_per_ang"] == pytest.approx(
-        0.0374165739
-    )
+    assert data["force_summary"]["selected_max_force_ev_per_ang"] == pytest.approx(0.0374165739)
     assert data["convergence_summary"] == {
         "outcar_completed": True,
         "reached_required_accuracy": True,
@@ -68,6 +66,27 @@ def test_vasp_output_fixture_parser_binds_energy_force_convergence_and_evidence(
     assert package.evidence_record.claim_eligibility.value == "engineering_validation"
     assert package.evidence_record.artifact_refs[0].ref_id == package.parsed_result.artifact_refs[0]
     assert "scientific_conclusion" not in package.model_dump(mode="json")
+
+
+def test_vasp_output_fixture_parser_accepts_six_column_outcar_force_rows() -> None:
+    request = _request()
+    outcar_text = request.outcar_text.replace(
+        "    1      0.00000      0.00000      0.00000      0.01000     -0.02000      0.03000",
+        "   0.00000      0.00000      0.00000      0.01000     -0.02000      0.03000",
+    ).replace(
+        "    2      1.50000      1.50000      1.50000     -0.01000      0.00000      0.02000",
+        "   1.50000      1.50000      1.50000     -0.01000      0.00000      0.02000",
+    )
+
+    package = parse_vasp_output_fixture_bundle(
+        request.model_copy(update={"outcar_text": outcar_text})
+    )
+
+    assert package.parser_quality_gate.status == GateStatus.PASS
+    assert package.parsed_result.data["outcar_summary"]["force_row_count"] == 2
+    assert package.parsed_result.data["outcar_summary"]["max_force_ev_per_ang"] == pytest.approx(
+        0.0374165739
+    )
 
 
 def test_vasp_output_fixture_parser_rejects_malformed_vasprun_without_raising() -> None:

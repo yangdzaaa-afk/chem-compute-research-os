@@ -1,0 +1,255 @@
+authorization_id: auth.prom-t0031-vasp-qualification-20260719-v5
+task_id: PROM-T0031
+status: authorized
+supersedes_failed_authorizations:
+  - auth.prom-t0031-vasp-qualification-20260718-v1
+  - auth.prom-t0031-vasp-qualification-20260718-v2
+  - auth.prom-t0031-vasp-qualification-20260718-v3
+  - auth.prom-t0031-vasp-qualification-20260718-v4
+prior_attempt_boundary: >-
+  v1 found no idle node and stopped before remote mutation. v2 stopped before
+  sbatch on a POSCAR hash mismatch. v3 exact-bound all inputs, submitted job
+  41529 to only 52cores2, then cancelled that still-pending job under a separate
+  exact ticket. v4 ran job 41530 on cn4 to scheduler completion and preserved
+  all artifacts, but qualification remained blocked because the current-source
+  OUTCAR parser rejected VASP's real six-column force rows and the one-step
+  NSW=1 reproduction could not emit the required-accuracy marker. v5 uses the
+  repaired parser and a separately versioned, task-scoped NSW=2 method profile;
+  all earlier evidence remains immutable and cannot be relabelled as v5.
+purpose: >-
+  Execute one fresh 48-rank Si VASP qualification through current source and the
+  shared SshSlurmRunner. Prefer an idle node; if all are allocated, submit one
+  ordinary job across compatible 48/52/64/104-core partitions so it starts on
+  the first available node. Preserve the SYS-T0079 source hashes, apply exactly
+  one authorized INCAR transformation from NSW=1 to NSW=2, then collect,
+  reconcile, parse, qualify, and persist exact result evidence without release
+  or promotion.
+operator: yangz / Codex
+operator_authority: >-
+  The operator authorized free use of idle nodes, cores, and time. Pending is
+  allowed because it consumes no node until scheduled. Only one replacement
+  job is allowed; preemption, reservation, QOS/priority changes, busy-node
+  binding, and duplicate submissions are forbidden.
+operator_authority_ref: operator.yangz.idle-cluster-authorization.20260718
+code_version:
+  commit: 5b92c689a158303d813addafd20b7ed3a232d5c5
+  branch: codex/mcp-remote-audit-fixes
+  source_mode: current repository source only
+  installed_chem_mcp_allowed: false
+target: yzw-cluster
+runner_profile:
+  contract_version: chem_compute_ops.ssh_slurm_transport_profile.v1
+  profile_id: yzw-cluster.slurm
+  plugin_id: ops.ssh_slurm
+  ssh_target: yzw-cluster
+  remote_root: /home/gengzi/yzw
+  source_profile_ref: mcp.remote_cluster_profile:yzw-cluster
+target_namespace:
+  remote_workdir: /home/gengzi/yzw/vasp/projects/chem_compute_promotion/PROM-T0031/si_relax_20260719_v5
+  local_materialized_input_root: B:\Chem_Compute\work\PROM-T0031-vasp-input-materialization-20260719-v5
+  local_evidence_root: B:\Chem_Compute\work\PROM-T0031\vasp_qualification_20260719_v5
+  local_object_store_root: B:\Chem_Compute\work\PROM-T0031\vasp_qualification_20260719_v5\object-store
+  execution_record: examples/compute_authorizations/auth.prom-t0031-vasp-qualification-20260719-v5.execution.jsonl
+input_source:
+  mode: exact-byte SYS-T0079 source assets before the authorized v5 transformation
+  root: B:\Chem_Compute\work\SYS-P019\vasp\sys_t0079_si_relax_smoke\input_bundle
+  expected_files:
+    INCAR:
+      sha256: 2429a32bf89ede0de840e97c3e04e899c19309480f8b3045bfab4d072ca5e0d1
+      byte_size: 168
+    KPOINTS:
+      sha256: 4072ea9dcfeb8fe348fc9f3012c2cccd93179f8ef04ce3cbcb312cfe7f3b6c66
+      byte_size: 26
+    POSCAR:
+      sha256: f9f98485c0bf5cdacd2ea8ea299735e94a4af53987b2bd7a17d87d4dc97b4ecf
+      byte_size: 379
+    POTCAR:
+      sha256: 2a6df1c19701e5d97aaa59e5470b14653ddbd76935b76dacdd8792eb2eba252c
+      byte_size: 196046
+      content_reporting_allowed: false
+  method_boundary: source evidence only; v5 materialization is separately versioned and not a global scientific default
+materialized_input:
+  method_profile_ref: vasp.si.relax.required-accuracy-qualification@2
+  decision_ref: parameter-set.prom-t0031.si-required-accuracy.v2
+  scope: PROM-T0031 task-only qualification; no global scientific default
+  transformation:
+    file: INCAR
+    operation: replace exactly one ASCII assignment NSW = 1 with NSW = 2
+    source_sha256: 2429a32bf89ede0de840e97c3e04e899c19309480f8b3045bfab4d072ca5e0d1
+    materialized_sha256: 8174f9fba7e80c809e120baca75f305480585d27bf9c76748bcf776d5ef9cdc9
+    byte_size_unchanged: 168
+    line_endings_preserved: true
+  expected_files:
+    INCAR:
+      sha256: 8174f9fba7e80c809e120baca75f305480585d27bf9c76748bcf776d5ef9cdc9
+      byte_size: 168
+    KPOINTS:
+      sha256: 4072ea9dcfeb8fe348fc9f3012c2cccd93179f8ef04ce3cbcb312cfe7f3b6c66
+      byte_size: 26
+    POSCAR:
+      sha256: f9f98485c0bf5cdacd2ea8ea299735e94a4af53987b2bd7a17d87d4dc97b4ecf
+      byte_size: 379
+    POTCAR:
+      sha256: 2a6df1c19701e5d97aaa59e5470b14653ddbd76935b76dacdd8792eb2eba252c
+      byte_size: 196046
+      content_reporting_allowed: false
+resource_budget: >-
+  max_jobs: 1; max_nodes: 1; max_ntasks: 48; max_cpus: 48; max_gpus: 0;
+  max_remote_storage: 1GB under remote_workdir; max_local_storage: 512MB
+  under local_evidence_root; arrays_allowed: false; paid_cloud_allowed: false;
+  preemption_allowed: false; reservation_allowed: false.
+walltime_budget: >-
+  max_walltime: 00:10:00 after allocation; max_total_scheduler_minutes: 10;
+  pending wait consumes no cluster resource and is capped by queue_policy.
+queue_policy:
+  idle_nodes_preferred: true
+  allow_one_pending_job_when_busy: true
+  allow_multi_partition_job: true
+  max_pending_wait_minutes: 360
+  preemption_allowed: false
+  reservation_allowed: false
+  qos_or_priority_override_allowed: false
+  nodelist_when_busy_allowed: false
+allowed_partitions:
+  - 48cores
+  - 52cores2
+  - 52cores1
+  - 64cores
+  - 104cores
+allowed_commands:
+  - sinfo -N -h -o %N|%P|%T|%c|%C
+  - squeue -h -u $USER -o %i|%T|%P|%N|%j|%M|%l|%L
+  - test ! -e /home/gengzi/yzw/vasp/projects/chem_compute_promotion/PROM-T0031/si_relax_20260719_v5
+  - stage_vasp_input_bundle remote_workdir=/home/gengzi/yzw/vasp/projects/chem_compute_promotion/PROM-T0031/si_relax_20260719_v5
+  - collect_vasp_artifacts remote_workdir=/home/gengzi/yzw/vasp/projects/chem_compute_promotion/PROM-T0031/si_relax_20260719_v5 artifacts=OUTCAR,OSZICAR,vasprun.xml,CONTCAR
+  - sbatch --job-name=prom_t0031_si_relax *
+  - squeue *
+  - sacct *
+  - tail *
+  - sha256sum *
+  - scancel *
+  - cleanup exact temporary archive path=/tmp/chem_compute_vasp_artifacts.*
+expected_artifacts:
+  - INCAR
+  - KPOINTS
+  - POSCAR
+  - POTCAR
+  - POTCAR.manifest.json
+  - OUTCAR
+  - OSZICAR
+  - vasprun.xml
+  - CONTCAR
+  - slurm-*.out
+  - slurm-*.err
+  - scheduler accounting row
+  - runner authorization receipts
+  - parser, reference-state, convergence, analysis, and qualification records
+  - ten local artifact-store write/read receipts
+  - provenance and evidence package write/read receipts
+  - preflight, manifest, execution JSONL, and post-run audit
+stop_condition: >-
+  Stop before side effects on ticket, clock, exact source-byte hash, profile,
+  target, namespace, command, budget, expiry, authorized one-line INCAR
+  transformation, materialized hash, or preflight mismatch.
+  Prefer an idle node; otherwise submit one 48-rank ordinary job across the
+  declared partition set without nodelist, preemption, reservation, or priority
+  override. Cancel only its exact returned ID on timeout or failure. Stop on
+  credential failure, POTCAR exposure, missing/changed artifact, parser or
+  convergence block, store mismatch, deletion, release, or promotion request.
+stop_conditions:
+  - Require two byte-identical no-side-effect preflights, exact source hashes, and the exact one-line NSW transformation hash.
+  - Submit at most one ordinary multi-partition job; never submit parallel duplicates.
+  - Never request preemption, reservation, QOS, priority override, or a busy nodelist.
+  - Cancel only the exact job returned by this authorization after timeout or harness failure.
+  - Preserve all local and remote evidence after first side effect; all namespaces are one-use.
+  - Never print or store POTCAR content as product evidence; retain hash, size, order, and source ref only.
+  - No scientific-success assertion, accepted claim, external release, or capability promotion.
+rollback:
+  automatic_remote_delete: false
+  exact_owned_job_cancel_allowed: true
+  exact_temporary_archive_cleanup_allowed: true
+  temporary_archive_scope: /tmp/chem_compute_vasp_artifacts.*
+  policy: >-
+    Cancel only the exact returned job. Remove only the collector's exact mktemp
+    archive after verified transfer. Preserve run namespaces and evidence; any
+    retry requires a new authorization version and namespaces.
+audit_destination:
+  compute_registry: docs/execution/COMPUTE_RUN_REGISTRY.md
+  test_evidence: docs/execution/TEST_EVIDENCE.md
+  authorization_record: examples/compute_authorizations/auth.prom-t0031-vasp-qualification-20260719-v5.execution.jsonl
+runner_ticket:
+  authorization_ticket_id: auth.prom-t0031-vasp-qualification-20260719-v5.runner
+  approval_decision_ref: operator.yangz.idle-cluster-authorization.20260718
+  side_effect_level: P4
+  allowed_actions:
+    - run.submit
+    - run.observe
+    - run.logs
+    - run.collect
+    - run.cancel
+  runner_profile_refs:
+    - yzw-cluster.slurm
+  allowed_commands:
+    - sbatch --job-name=prom_t0031_si_relax *
+    - squeue *
+    - sacct *
+    - tail *
+    - sha256sum *
+    - scancel *
+  resource_limits:
+    plugins:
+      - ops.ssh_slurm
+    max_walltime_minutes: 10
+    max_nodes: 1
+    max_cpus: 48
+    max_gpus: 0
+    max_storage_gb: 1
+  target_environment: cluster:yzw-cluster
+  stop_conditions:
+    - permit one ordinary 48-rank multi-partition pending job only
+    - stop on scheduler rejection, timeout, unknown state, or artifact mismatch
+    - cancel only the exact job created by this ticket
+    - preserve all remote and local evidence
+  expires_at: '2026-07-21T23:59:59+08:00'
+materialization_ticket:
+  authorization_ticket_id: auth.prom-t0031-vasp-qualification-20260719-v5.materialization
+  approval_decision_ref: operator.yangz.prom-t0031.local-materialization.20260719.v5
+  side_effect_level: P1
+  allowed_actions:
+    - vasp.input.materialize
+  runner_profile_refs: []
+  allowed_commands:
+    - vasp.input.materialize
+  resource_limits:
+    plugins:
+      - vasp.default
+    max_walltime_minutes: 5
+    max_nodes: 0
+    max_cpus: 1
+    max_gpus: 0
+    max_storage_gb: 0.01
+  target_environment: local
+  stop_conditions:
+    - materialize only POSCAR, KPOINTS, the exact authorized transformed INCAR, and the safe POTCAR manifest under the fresh local namespace
+    - never materialize POTCAR content or dispatch a runner
+  expires_at: '2026-07-21T23:59:59+08:00'
+store_ticket:
+  authorization_ticket_id: auth.prom-t0031-vasp-qualification-20260719-v5.store
+  approval_decision_ref: operator.yangz.prom-t0031.local-evidence-store.20260719.v5
+  side_effect_level: P3
+  allowed_actions:
+    - object_store.write
+  runner_profile_refs:
+    - artifact.local.prom-t0031.v5
+  allowed_commands:
+    - object_store.write
+  resource_limits:
+    storage_bytes: 536870912
+  target_environment: local
+  stop_conditions:
+    - write only the declared PROM-T0031 v5 local object-store namespace
+    - refuse overwrite, hash mismatch, path escape, or budget excess
+    - preserve evidence; no rollback or deletion is authorized
+  expires_at: '2026-07-21T23:59:59+08:00'
+created_at: '2026-07-19T16:38:00+08:00'
+expires_at: '2026-07-21T23:59:59+08:00'

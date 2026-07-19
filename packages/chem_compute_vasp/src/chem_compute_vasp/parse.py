@@ -199,7 +199,7 @@ def _parse_outcar_text(text: str) -> dict[str, object]:
         if "free energy" in line.lower() or "total drift" in line.lower():
             break
         values = [float(value) for value in _FLOAT_PATTERN.findall(line)]
-        if len(values) < 7:
+        if len(values) < 6:
             continue
         force_x, force_y, force_z = values[-3:]
         forces.append(math.sqrt(force_x**2 + force_y**2 + force_z**2))
@@ -266,8 +266,7 @@ def _parse_contcar_text(text: str) -> dict[str, object]:
     try:
         scale = float(lines[1])
         lattice = [
-            [float(value) * scale for value in lines[index].split()]
-            for index in range(2, 5)
+            [float(value) * scale for value in lines[index].split()] for index in range(2, 5)
         ]
         species = lines[5].split()
         counts = [int(value) for value in lines[6].split()]
