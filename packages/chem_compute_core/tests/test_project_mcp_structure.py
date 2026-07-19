@@ -638,6 +638,37 @@ def test_structure_remote_snapshot_blocks_case_insensitive_sensitive_payloads(
     assert result["file_metadata"]["potcar"]["reason"] == "metadata_only"
 
 
+def test_structure_remote_adsorption_preflight_omits_case_insensitive_sensitive_filenames(
+    tmp_path: Path,
+) -> None:
+    remote_workdir = tmp_path / "remote_structure"
+    write_adsorption_vasp_input_set(remote_workdir)
+    for name in ["potcar", "WaVeCaR", "aeccar2"]:
+        (remote_workdir / name).write_bytes(b"sensitive bytes")
+    process = start_mcp_server("structure")
+    try:
+        initialize_mcp(process)
+        for structure_filename in ["potcar", "WaVeCaR"]:
+            payload = call_mcp_tool(
+                process,
+                "structure_remote_adsorption_batch_preflight",
+                {
+                    "target": "yzw-cluster",
+                    "workdirs": [str(remote_workdir)],
+                    "structure_filename": structure_filename,
+                    "remote_fixture_mode": "local_snapshot",
+                    "adsorbate_symbols": ["H"],
+                },
+            )
+            result = payload["results"][0]
+            snapshot = Path(result["snapshot_workdir"])
+            assert result["evidence_paths"]["snapshot_potcar_path"] is None
+            for name in ["potcar", "WaVeCaR", "aeccar2", "POTCAR"]:
+                assert not (snapshot / name).exists()
+    finally:
+        process.kill()
+
+
 def test_structure_remote_adsorption_batch_preflight_parent_model_does_not_apply_adsorption_vacuum_rule(
     tmp_path: Path,
 ) -> None:

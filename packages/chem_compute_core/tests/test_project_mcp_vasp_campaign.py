@@ -1912,6 +1912,43 @@ def test_vasp_remote_snapshot_never_materializes_small_sensitive_files(
         assert not (destination / f"{name}.tail").exists()
 
 
+def test_vasp_remote_snapshot_decoder_filters_untrusted_summary_and_file_frames(
+    tmp_path: Path,
+) -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    from chem_mcp_shared import decode_remote_snapshot_stdout
+
+    safe_summary = "raw POTCAR text\nVRHFIN =Si: s2p2\nTITEL = PAW_PBE Si\nnot metadata\n"
+    excessive_summary = base64.b64encode(b"VRHFIN =X: s1\n" * 2_000).decode("ascii")
+    stdout = "\n".join(
+        [
+            "__CHEM_FILE_META__|POTCAR|64|metadata_only|potcar-sha256",
+            "__CHEM_FILE_SUMMARY__|POTCAR",
+            base64.b64encode(safe_summary.encode("utf-8")).decode("ascii"),
+            "__CHEM_ENDSUMMARY__",
+            "__CHEM_FILE_SUMMARY__|WAVECAR",
+            base64.b64encode(b"sensitive wave bytes").decode("ascii"),
+            "__CHEM_ENDSUMMARY__",
+            "__CHEM_FILE_SUMMARY__|potcar",
+            "not-valid-base64",
+            "__CHEM_ENDSUMMARY__",
+            "__CHEM_FILE_SUMMARY__|POTCAR",
+            excessive_summary,
+            "__CHEM_ENDSUMMARY__",
+            "__CHEM_FILE__|C:\\unsafe\\POTCAR|8",
+            base64.b64encode(b"unsafe").decode("ascii"),
+            "__CHEM_ENDFILE__",
+        ]
+    )
+
+    metadata = decode_remote_snapshot_stdout(stdout, tmp_path / "snapshot")
+
+    assert metadata["POTCAR"]["summary"] == ["VRHFIN =Si: s2p2", "TITEL = PAW_PBE Si"]
+    assert "WAVECAR" not in metadata
+    assert "C:\\unsafe\\POTCAR" not in metadata
+    assert not list((tmp_path / "snapshot").iterdir())
+
+
 def test_vasp_remote_snapshot_rejects_traversal_before_transport(
     tmp_path: Path, monkeypatch: Any
 ) -> None:

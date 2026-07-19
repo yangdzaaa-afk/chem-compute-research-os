@@ -4,6 +4,7 @@ import base64
 import json
 import os
 import posixpath
+import re
 import subprocess
 import time
 from collections.abc import Callable
@@ -62,6 +63,7 @@ REMOTE_DEFAULT_TARGET = os.environ.get("CHEM_REMOTE_YZW_SSH_TARGET", REMOTE_PROF
 REMOTE_TARGET_ALIASES = {"default": REMOTE_DEFAULT_TARGET, REMOTE_PROFILE_ID: REMOTE_DEFAULT_TARGET}
 REMOTE_PROJECT_ROOT = os.environ.get("CHEM_REMOTE_PROJECT_ROOT", "/home/gengzi/yzw")
 REMOTE_SENSITIVE_CONTENT_NAMES = {"POTCAR", "WAVECAR", "CHGCAR", "LOCPOT"}
+MAX_REMOTE_POTCAR_SUMMARY_BYTES = 16_384
 
 
 def object_schema(properties: JsonDict, required: list[str] | None = None) -> JsonDict:
@@ -120,6 +122,23 @@ def quote_linux_args(values: list[str]) -> str:
 def is_remote_sensitive_content_name(value: str) -> bool:
     name = value.rstrip("/").rsplit("/", 1)[-1].upper()
     return name in REMOTE_SENSITIVE_CONTENT_NAMES or name.startswith("AECCAR")
+
+
+def is_safe_remote_snapshot_basename(value: str) -> bool:
+    return (
+        bool(value)
+        and value == value.strip()
+        and value not in {".", ".."}
+        and "\x00" not in value
+        and "/" not in value
+        and "\\" not in value
+        and ":" not in value
+        and ".." not in value
+    )
+
+
+def is_remote_potcar_summary_name(value: str) -> bool:
+    return is_safe_remote_snapshot_basename(value) and value.upper() == "POTCAR"
 
 
 def remote_read_path_blocker(path: str, *, remote_root: str = REMOTE_PROJECT_ROOT) -> str | None:
@@ -342,6 +361,13 @@ def fetch_remote_file_snapshot(
             "blockers": [blocker],
             "source_workdir": source_workdir,
         }
+    if any(not is_safe_remote_snapshot_basename(name) for name in filenames):
+        return {
+            "status": "BLOCK",
+            "failure_class": "remote_read_policy",
+            "blockers": ["remote_snapshot_filename_forbidden"],
+            "source_workdir": source_workdir,
+        }
     script = build_remote_file_snapshot_script(source_workdir, filenames, max_file_bytes)
     result = run_remote_snapshot_process(
         target=target,
@@ -440,7 +466,7 @@ def build_remote_file_snapshot_script(
     source_workdir: str, filenames: list[str], max_file_bytes: int
 ) -> str:
     del source_workdir
-    if any(not name or name != name.rsplit("/", 1)[-1] or ".." in name for name in filenames):
+    if any(not is_safe_remote_snapshot_basename(name) for name in filenames):
         raise ValueError("snapshot filenames must be fixed basenames")
     files = " ".join(quote_linux(name) for name in filenames)
     return "\n".join(
@@ -502,10 +528,14 @@ def decode_remote_snapshot_stdout(stdout: str, destination: Path) -> JsonDict:
     current_lines: list[str] = []
     summary_name: str | None = None
     summary_lines: list[str] = []
+    summary_size = 0
+    summary_invalid = False
     metadata: JsonDict = {}
     for line in stdout.splitlines():
         if line.startswith("__CHEM_FILE_META__|"):
             parts = line.split("|", 4)
+            if len(parts) < 4 or not is_safe_remote_snapshot_basename(parts[1]):
+                continue
             _tag, name, size, reason = parts[:4]
             metadata[name] = {
                 "exists": True,
@@ -517,20 +547,48 @@ def decode_remote_snapshot_stdout(stdout: str, destination: Path) -> JsonDict:
                 metadata[name]["sha256"] = parts[4]
             continue
         if line.startswith("__CHEM_FILE_SUMMARY__|"):
-            summary_name = line.split("|", 1)[1]
+            name = line.split("|", 1)[1]
+            summary_name = name if is_remote_potcar_summary_name(name) else None
             summary_lines = []
+            summary_size = 0
+            summary_invalid = False
             continue
         if line == "__CHEM_ENDSUMMARY__":
-            if summary_name:
-                summary = base64.b64decode("".join(summary_lines)).decode("utf-8", errors="replace")
-                metadata.setdefault(summary_name, {})["summary"] = summary.splitlines()
+            if summary_name and not summary_invalid:
+                try:
+                    decoded = base64.b64decode("".join(summary_lines), validate=True)
+                    summary = decoded.decode("utf-8")
+                except (UnicodeDecodeError, ValueError):
+                    decoded = b""
+                    summary = ""
+                if len(decoded) <= MAX_REMOTE_POTCAR_SUMMARY_BYTES:
+                    safe_lines = [
+                        item
+                        for item in summary.splitlines()
+                        if re.fullmatch(r"\s*(?:VRHFIN|TITEL)\s*=\s*[^\r\n]*", item)
+                    ]
+                    if safe_lines:
+                        metadata.setdefault(
+                            summary_name,
+                            {
+                                "exists": True,
+                                "size": None,
+                                "fetched": False,
+                                "reason": "metadata_only",
+                            },
+                        )["summary"] = safe_lines
             summary_name = None
             summary_lines = []
+            summary_size = 0
+            summary_invalid = False
             continue
         if line.startswith("__CHEM_FILE__|"):
-            current_name = line.split("|", 2)[1]
+            parts = line.split("|", 2)
+            current_name = (
+                parts[1] if len(parts) >= 2 and is_safe_remote_snapshot_basename(parts[1]) else None
+            )
             current_lines = []
-            if is_remote_sensitive_content_name(current_name):
+            if current_name and is_remote_sensitive_content_name(current_name):
                 metadata.setdefault(
                     current_name,
                     {
@@ -543,7 +601,12 @@ def decode_remote_snapshot_stdout(stdout: str, destination: Path) -> JsonDict:
             continue
         if line == "__CHEM_ENDFILE__":
             if current_name and not is_remote_sensitive_content_name(current_name):
-                data = base64.b64decode("".join(current_lines))
+                try:
+                    data = base64.b64decode("".join(current_lines), validate=True)
+                except ValueError:
+                    current_name = None
+                    current_lines = []
+                    continue
                 (destination / current_name).write_bytes(data)
                 if current_name in metadata:
                     metadata[current_name]["fetched"] = True
@@ -560,8 +623,13 @@ def decode_remote_snapshot_stdout(stdout: str, destination: Path) -> JsonDict:
             continue
         if current_name and not is_remote_sensitive_content_name(current_name):
             current_lines.append(line.strip())
-        elif summary_name:
-            summary_lines.append(line.strip())
+        elif summary_name and not summary_invalid:
+            summary_size += len(line)
+            if summary_size > MAX_REMOTE_POTCAR_SUMMARY_BYTES * 2:
+                summary_invalid = True
+                summary_lines = []
+            else:
+                summary_lines.append(line.strip())
     return metadata
 
 
