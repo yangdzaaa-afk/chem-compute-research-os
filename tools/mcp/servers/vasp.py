@@ -3221,7 +3221,20 @@ def classify_vasp_stage_path(
             local_payload["workdir"] = source_workdir
             local_payload["source_workdir"] = source_workdir
             local_payload["snapshot_workdir"] = str(snapshot["local_workdir"])
-            local_payload["remote_files"] = snapshot.get("files", [])
+            remote_files = list(snapshot.get("files") or [])
+            remote_file_metadata = {
+                str(item.get("name")): dict(item)
+                for item in remote_files
+                if isinstance(item, dict) and item.get("name")
+            }
+            local_payload["remote_files"] = remote_files
+            merge_remote_file_metadata_into_task(local_payload, remote_files)
+            if local_payload.get("state") == "not_started" and vasp_stage_inputs_ready(
+                Path(str(snapshot["local_workdir"])),
+                task_family,
+                remote_file_metadata=remote_file_metadata,
+            ):
+                local_payload["state"] = "ready"
             local_payload["remote"] = {
                 "status": snapshot.get("status"),
                 "execution": snapshot.get("execution", {}),
@@ -3271,10 +3284,45 @@ def classify_vasp_stage_path(
     return task
 
 
-def vasp_stage_inputs_ready(workdir: Path, task_family: str) -> bool:
-    if not all((workdir / name).exists() for name in ["INCAR", "POSCAR", "POTCAR", "KPOINTS"]):
+def vasp_stage_inputs_ready(
+    workdir: Path,
+    task_family: str,
+    *,
+    remote_file_metadata: object | None = None,
+) -> bool:
+    metadata = remote_file_metadata if isinstance(remote_file_metadata, dict) else {}
+    if not all(
+        vasp_snapshot_input_present(workdir, metadata, name)
+        for name in ["INCAR", "POSCAR", "POTCAR", "KPOINTS"]
+    ):
         return False
-    return vasp_family_result(workdir, task_family, "preflight")["status"] == "ok"
+    if not (workdir / "POTCAR").exists():
+        poscar_summary = parse_poscar_summary(workdir / "POSCAR")
+        potcar_symbols = parse_potcar_symbols(workdir / "POTCAR.symbols")
+        if not potcar_symbols["symbols"] or potcar_symbols["symbols"] != poscar_summary["symbols"]:
+            return False
+    return (
+        vasp_family_result(
+            workdir,
+            task_family,
+            "preflight",
+            remote_file_metadata=remote_file_metadata,
+        )["status"]
+        == "ok"
+    )
+
+
+def vasp_snapshot_input_present(workdir: Path, metadata: JsonDict, name: str) -> bool:
+    path = workdir / name
+    if path.exists() and path.is_file() and path.stat().st_size > 0:
+        return True
+    item = metadata.get(name)
+    return bool(
+        isinstance(item, dict)
+        and item.get("exists")
+        and isinstance(item.get("size"), int)
+        and item["size"] > 0
+    )
 
 
 def build_vasp_stage_record(

@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 import base64
+import hashlib
 import json
 import os
 import posixpath
 import re
 import subprocess
+import threading
 import time
 from collections.abc import Callable
 from contextlib import ExitStack, suppress
@@ -64,6 +66,17 @@ REMOTE_TARGET_ALIASES = {"default": REMOTE_DEFAULT_TARGET, REMOTE_PROFILE_ID: RE
 REMOTE_PROJECT_ROOT = os.environ.get("CHEM_REMOTE_PROJECT_ROOT", "/home/gengzi/yzw")
 REMOTE_SENSITIVE_CONTENT_NAMES = {"POTCAR", "WAVECAR", "CHGCAR", "LOCPOT"}
 MAX_REMOTE_POTCAR_SUMMARY_BYTES = 16_384
+MAX_REMOTE_SNAPSHOT_STDOUT_BYTES = 16 * 1024 * 1024
+MAX_REMOTE_SNAPSHOT_STDERR_BYTES = 1024 * 1024
+MAX_REMOTE_SNAPSHOT_DECODE_BYTES = 16 * 1024 * 1024
+MAX_REMOTE_SNAPSHOT_FILE_BYTES = 8 * 1024 * 1024
+REMOTE_SNAPSHOT_META_REASONS = {"present", "metadata_only", "oversized"}
+
+
+class RemoteSnapshotDecodeError(ValueError):
+    def __init__(self, blocker: str) -> None:
+        super().__init__(blocker)
+        self.blocker = blocker
 
 
 def object_schema(properties: JsonDict, required: list[str] | None = None) -> JsonDict:
@@ -352,6 +365,8 @@ def fetch_remote_file_snapshot(
     max_file_bytes: int,
     timeout_seconds: int = 120,
     tool_id: str = "remote-file-snapshot",
+    decode_total_limit_bytes: int = MAX_REMOTE_SNAPSHOT_DECODE_BYTES,
+    decode_file_limit_bytes: int = MAX_REMOTE_SNAPSHOT_FILE_BYTES,
 ) -> JsonDict:
     blocker = remote_read_path_blocker(source_workdir)
     if blocker:
@@ -388,7 +403,21 @@ def fetch_remote_file_snapshot(
             "tool_id": tool_id,
             "target": normalize_remote_target(target),
         }
-    file_metadata = decode_remote_snapshot_stdout(str(result.get("stdout") or ""), destination)
+    try:
+        file_metadata = decode_remote_snapshot_stdout(
+            str(result.get("stdout") or ""),
+            destination,
+            max_total_bytes=decode_total_limit_bytes,
+            max_file_bytes=decode_file_limit_bytes,
+        )
+    except RemoteSnapshotDecodeError as exc:
+        return {
+            "status": "BLOCK",
+            "failure_class": "remote_snapshot_protocol",
+            "blockers": [exc.blocker],
+            "tool_id": tool_id,
+            "target": normalize_remote_target(target),
+        }
     return {
         "status": "completed",
         "tool_id": result.get("tool_id"),
@@ -406,6 +435,8 @@ def run_remote_snapshot_process(
     timeout_seconds: int,
     tool_id: str,
     side_effect_level: str,
+    stdout_limit_bytes: int = MAX_REMOTE_SNAPSHOT_STDOUT_BYTES,
+    stderr_limit_bytes: int = MAX_REMOTE_SNAPSHOT_STDERR_BYTES,
 ) -> JsonDict:
     ssh_target = normalize_remote_target(target)
     command = [local_command_path("ssh"), ssh_target, remote_command]
@@ -415,26 +446,11 @@ def run_remote_snapshot_process(
         "stdin": subprocess.DEVNULL,
         "stdout": subprocess.PIPE,
         "stderr": subprocess.PIPE,
-        "timeout": timeout_seconds,
-        "check": False,
     }
     if os.name == "nt":
         run_kwargs["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP
     try:
-        completed = subprocess.run(command, **run_kwargs)
-    except subprocess.TimeoutExpired as exc:
-        return {
-            "status": "failed",
-            "failure_class": "timeout",
-            "exit_code": None,
-            "tool_id": tool_id,
-            "env_id": f"remote:{ssh_target}",
-            "command_preview": command,
-            "side_effect_level": side_effect_level,
-            "stdout": _decode_process_text(exc.stdout),
-            "stderr": _decode_process_text(exc.stderr)[-20000:],
-            "duration_seconds": round(time.time() - started, 3),
-        }
+        process = subprocess.Popen(command, **run_kwargs)
     except OSError as exc:
         return {
             "status": "failed",
@@ -448,18 +464,115 @@ def run_remote_snapshot_process(
             "stderr": f"{type(exc).__name__}: {exc}",
             "duration_seconds": round(time.time() - started, 3),
         }
-    return {
-        "status": "completed" if completed.returncode == 0 else "failed",
-        "failure_class": None if completed.returncode == 0 else "nonzero_exit",
-        "exit_code": completed.returncode,
+    overflow = threading.Event()
+    stdout_state = _bounded_stream_state()
+    stderr_state = _bounded_stream_state()
+    readers = [
+        threading.Thread(
+            target=_drain_process_stream,
+            args=(
+                process.stdout,
+                stdout_limit_bytes,
+                stdout_state,
+                overflow,
+                process.pid,
+            ),
+            daemon=True,
+        ),
+        threading.Thread(
+            target=_drain_process_stream,
+            args=(
+                process.stderr,
+                stderr_limit_bytes,
+                stderr_state,
+                overflow,
+                process.pid,
+            ),
+            daemon=True,
+        ),
+    ]
+    for reader in readers:
+        reader.start()
+    timed_out = False
+    try:
+        process.wait(timeout=timeout_seconds)
+    except subprocess.TimeoutExpired:
+        timed_out = True
+        _kill_process_tree(process.pid)
+    finally:
+        try:
+            process.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            _kill_process_tree(process.pid)
+            process.wait(timeout=5)
+        for reader in readers:
+            reader.join(timeout=5)
+        for stream in [process.stdout, process.stderr]:
+            if stream is not None:
+                with suppress(OSError, ValueError):
+                    stream.close()
+        for reader in readers:
+            reader.join(timeout=1)
+    stdout = b"".join(stdout_state["chunks"])
+    stderr = b"".join(stderr_state["chunks"])
+    common = {
+        "exit_code": process.returncode,
         "tool_id": tool_id,
         "env_id": f"remote:{ssh_target}",
         "command_preview": command,
         "side_effect_level": side_effect_level,
-        "stdout": _decode_process_text(completed.stdout),
-        "stderr": _decode_process_text(completed.stderr)[-20000:],
+        "stdout": _decode_process_text(stdout),
+        "stderr": _decode_process_text(stderr),
+        "stdout_truncated": bool(stdout_state["truncated"]),
+        "stderr_truncated": bool(stderr_state["truncated"]),
         "duration_seconds": round(time.time() - started, 3),
     }
+    if timed_out:
+        return {"status": "failed", "failure_class": "timeout", **common}
+    if overflow.is_set():
+        return {
+            "status": "BLOCK",
+            "failure_class": "snapshot_output_limit_exceeded",
+            "blockers": ["remote_snapshot_transport_limit_exceeded"],
+            **common,
+        }
+    return {
+        "status": "completed" if process.returncode == 0 else "failed",
+        "failure_class": None if process.returncode == 0 else "nonzero_exit",
+        **common,
+    }
+
+
+def _bounded_stream_state() -> JsonDict:
+    return {"chunks": [], "bytes_seen": 0, "truncated": False}
+
+
+def _drain_process_stream(
+    stream: Any,
+    limit_bytes: int,
+    state: JsonDict,
+    overflow: threading.Event,
+    process_id: int,
+) -> None:
+    if stream is None:
+        return
+    try:
+        read_chunk = getattr(stream, "read1", stream.read)
+        while True:
+            chunk = read_chunk(65_536)
+            if not chunk:
+                break
+            remaining = max(0, limit_bytes - int(state["bytes_seen"]))
+            if remaining:
+                state["chunks"].append(chunk[:remaining])
+            state["bytes_seen"] = int(state["bytes_seen"]) + len(chunk)
+            if int(state["bytes_seen"]) > limit_bytes:
+                state["truncated"] = True
+                if not overflow.is_set():
+                    overflow.set()
+                    _kill_process_tree(process_id)
+    except (OSError, ValueError):
+        return
 
 
 def build_remote_file_snapshot_script(
@@ -483,7 +596,8 @@ def build_remote_file_snapshot_script(
             '  if [ -f "$f" ]; then',
             '    size=$(stat -c %s -- "$f" 2>/dev/null || wc -c < "$f")',
             '    sha256=$(sha256sum -- "$f" | cut -d " " -f 1)',
-            '    case "${f^^}" in',
+            '    normalized_name=$(printf "%s" "$f" | tr "[:lower:]" "[:upper:]")',
+            '    case "$normalized_name" in',
             "      POTCAR)",
             '        echo "__CHEM_FILE_META__|$f|$size|metadata_only|$sha256"',
             '        echo "__CHEM_FILE_SUMMARY__|$f"',
@@ -510,8 +624,12 @@ def build_remote_file_snapshot_script(
             "          echo '__CHEM_ENDFILE__'",
             "          ;;",
             "        OUTCAR|OSZICAR|vasp.err|*.out|*.log)",
-            '          echo "__CHEM_FILE__|$f.tail|tail"',
-            '          tail -c 200000 "$f" | base64',
+            '          tail_size="$size"',
+            '          if [ "$tail_size" -gt 200000 ]; then tail_size=200000; fi',
+            '          tail_sha256=$(tail -c "$tail_size" -- "$f" | sha256sum | cut -d " " -f 1)',
+            '          echo "__CHEM_FILE_META__|$f.tail|$tail_size|present|$tail_sha256"',
+            '          echo "__CHEM_FILE__|$f.tail|$tail_size"',
+            '          tail -c "$tail_size" -- "$f" | base64',
             "          echo '__CHEM_ENDFILE__'",
             "          ;;",
             "      esac",
@@ -522,114 +640,159 @@ def build_remote_file_snapshot_script(
     )
 
 
-def decode_remote_snapshot_stdout(stdout: str, destination: Path) -> JsonDict:
-    destination.mkdir(parents=True, exist_ok=True)
+def decode_remote_snapshot_stdout(
+    stdout: str,
+    destination: Path,
+    *,
+    max_total_bytes: int = MAX_REMOTE_SNAPSHOT_DECODE_BYTES,
+    max_file_bytes: int = MAX_REMOTE_SNAPSHOT_FILE_BYTES,
+) -> JsonDict:
+    if len(stdout.encode("utf-8")) > max_total_bytes:
+        raise RemoteSnapshotDecodeError("remote_snapshot_total_limit_exceeded")
     current_name: str | None = None
     current_lines: list[str] = []
+    current_declared_size: int | None = None
+    current_encoded_size = 0
     summary_name: str | None = None
     summary_lines: list[str] = []
     summary_size = 0
-    summary_invalid = False
     metadata: JsonDict = {}
+    bodies: dict[str, bytes] = {}
     for line in stdout.splitlines():
         if line.startswith("__CHEM_FILE_META__|"):
+            if current_name is not None or summary_name is not None:
+                raise RemoteSnapshotDecodeError("remote_snapshot_frame_nesting_invalid")
             parts = line.split("|", 4)
-            if len(parts) < 4 or not is_safe_remote_snapshot_basename(parts[1]):
-                continue
+            if len(parts) != 5 or not is_safe_remote_snapshot_basename(parts[1]):
+                raise RemoteSnapshotDecodeError("remote_snapshot_meta_invalid")
             _tag, name, size, reason = parts[:4]
+            sha256 = parts[4]
+            if (
+                not size.isdigit()
+                or int(size) < 0
+                or reason not in REMOTE_SNAPSHOT_META_REASONS
+                or re.fullmatch(r"[0-9a-fA-F]{64}", sha256) is None
+                or name in metadata
+            ):
+                raise RemoteSnapshotDecodeError("remote_snapshot_meta_invalid")
+            if is_remote_sensitive_content_name(name) and reason != "metadata_only":
+                raise RemoteSnapshotDecodeError("remote_snapshot_sensitive_meta_invalid")
             metadata[name] = {
                 "exists": True,
-                "size": int(size) if size.isdigit() else None,
-                "fetched": reason == "present",
+                "size": int(size),
+                "fetched": False,
                 "reason": reason,
+                "sha256": sha256.lower(),
             }
-            if len(parts) == 5 and parts[4]:
-                metadata[name]["sha256"] = parts[4]
             continue
         if line.startswith("__CHEM_FILE_SUMMARY__|"):
             name = line.split("|", 1)[1]
-            summary_name = name if is_remote_potcar_summary_name(name) else None
+            summary_metadata = metadata.get(name)
+            if (
+                current_name is not None
+                or summary_name is not None
+                or not is_remote_potcar_summary_name(name)
+                or not isinstance(summary_metadata, dict)
+                or summary_metadata.get("reason") != "metadata_only"
+            ):
+                raise RemoteSnapshotDecodeError("remote_snapshot_summary_frame_invalid")
+            summary_name = name
             summary_lines = []
             summary_size = 0
-            summary_invalid = False
             continue
         if line == "__CHEM_ENDSUMMARY__":
-            if summary_name and not summary_invalid:
-                try:
-                    decoded = base64.b64decode("".join(summary_lines), validate=True)
-                    summary = decoded.decode("utf-8")
-                except (UnicodeDecodeError, ValueError):
-                    decoded = b""
-                    summary = ""
-                if len(decoded) <= MAX_REMOTE_POTCAR_SUMMARY_BYTES:
-                    safe_lines = [
-                        item
-                        for item in summary.splitlines()
-                        if re.fullmatch(r"\s*(?:VRHFIN|TITEL)\s*=\s*[^\r\n]*", item)
-                    ]
-                    if safe_lines:
-                        metadata.setdefault(
-                            summary_name,
-                            {
-                                "exists": True,
-                                "size": None,
-                                "fetched": False,
-                                "reason": "metadata_only",
-                            },
-                        )["summary"] = safe_lines
+            if summary_name is None:
+                raise RemoteSnapshotDecodeError("remote_snapshot_summary_frame_invalid")
+            try:
+                decoded = base64.b64decode("".join(summary_lines), validate=True)
+                summary = decoded.decode("utf-8")
+            except (UnicodeDecodeError, ValueError) as exc:
+                raise RemoteSnapshotDecodeError("remote_snapshot_summary_body_invalid") from exc
+            if len(decoded) > MAX_REMOTE_POTCAR_SUMMARY_BYTES:
+                raise RemoteSnapshotDecodeError("remote_snapshot_summary_limit_exceeded")
+            safe_lines = [
+                item
+                for item in summary.splitlines()
+                if re.fullmatch(r"\s*(?:VRHFIN|TITEL)\s*=\s*[^\r\n]*", item)
+            ]
+            if safe_lines:
+                metadata[summary_name]["summary"] = safe_lines
             summary_name = None
             summary_lines = []
             summary_size = 0
-            summary_invalid = False
             continue
         if line.startswith("__CHEM_FILE__|"):
+            if current_name is not None or summary_name is not None:
+                raise RemoteSnapshotDecodeError("remote_snapshot_frame_nesting_invalid")
             parts = line.split("|", 2)
-            current_name = (
-                parts[1] if len(parts) >= 2 and is_safe_remote_snapshot_basename(parts[1]) else None
-            )
+            if (
+                len(parts) != 3
+                or not is_safe_remote_snapshot_basename(parts[1])
+                or not parts[2].isdigit()
+            ):
+                raise RemoteSnapshotDecodeError("remote_snapshot_file_frame_invalid")
+            current_name = parts[1]
+            current_declared_size = int(parts[2])
             current_lines = []
-            if current_name and is_remote_sensitive_content_name(current_name):
-                metadata.setdefault(
-                    current_name,
-                    {
-                        "exists": True,
-                        "size": None,
-                        "fetched": False,
-                        "reason": "metadata_only",
-                    },
-                )
+            current_encoded_size = 0
+            if current_declared_size > max_file_bytes:
+                raise RemoteSnapshotDecodeError("remote_snapshot_file_limit_exceeded")
+            if is_remote_sensitive_content_name(current_name):
+                raise RemoteSnapshotDecodeError("remote_snapshot_sensitive_body_forbidden")
+            if current_name in bodies:
+                raise RemoteSnapshotDecodeError("remote_snapshot_file_frame_invalid")
+            body_metadata = metadata.get(current_name)
+            if not isinstance(body_metadata, dict):
+                raise RemoteSnapshotDecodeError("remote_snapshot_file_meta_missing")
+            if body_metadata.get("size") != current_declared_size or body_metadata.get(
+                "reason"
+            ) not in {"present", "oversized"}:
+                raise RemoteSnapshotDecodeError("remote_snapshot_file_integrity_mismatch")
             continue
         if line == "__CHEM_ENDFILE__":
-            if current_name and not is_remote_sensitive_content_name(current_name):
-                try:
-                    data = base64.b64decode("".join(current_lines), validate=True)
-                except ValueError:
-                    current_name = None
-                    current_lines = []
-                    continue
-                (destination / current_name).write_bytes(data)
-                if current_name in metadata:
-                    metadata[current_name]["fetched"] = True
-                    metadata[current_name]["reason"] = "fetched"
-                else:
-                    metadata[current_name] = {
-                        "exists": True,
-                        "size": len(data),
-                        "fetched": True,
-                        "reason": "fetched",
-                    }
+            if current_name is None or current_declared_size is None:
+                raise RemoteSnapshotDecodeError("remote_snapshot_file_frame_invalid")
+            try:
+                data = base64.b64decode("".join(current_lines), validate=True)
+            except ValueError as exc:
+                raise RemoteSnapshotDecodeError("remote_snapshot_file_body_invalid") from exc
+            digest = hashlib.sha256(data).hexdigest()
+            if len(data) != current_declared_size:
+                raise RemoteSnapshotDecodeError("remote_snapshot_file_size_mismatch")
+            body_metadata = metadata[current_name]
+            if body_metadata.get("sha256") != digest:
+                raise RemoteSnapshotDecodeError("remote_snapshot_file_integrity_mismatch")
+            bodies[current_name] = data
             current_name = None
+            current_declared_size = None
             current_lines = []
+            current_encoded_size = 0
             continue
-        if current_name and not is_remote_sensitive_content_name(current_name):
-            current_lines.append(line.strip())
-        elif summary_name and not summary_invalid:
+        if current_name:
+            encoded_line = line.strip()
+            current_encoded_size += len(encoded_line)
+            max_encoded_size = ((max_file_bytes + 2) // 3) * 4
+            if current_encoded_size > max_encoded_size:
+                raise RemoteSnapshotDecodeError("remote_snapshot_file_limit_exceeded")
+            current_lines.append(encoded_line)
+        elif summary_name:
             summary_size += len(line)
             if summary_size > MAX_REMOTE_POTCAR_SUMMARY_BYTES * 2:
-                summary_invalid = True
-                summary_lines = []
-            else:
-                summary_lines.append(line.strip())
+                raise RemoteSnapshotDecodeError("remote_snapshot_summary_limit_exceeded")
+            summary_lines.append(line.strip())
+    if current_name is not None or summary_name is not None:
+        raise RemoteSnapshotDecodeError("remote_snapshot_frame_unclosed")
+    if any(
+        item.get("reason") == "present" and name not in bodies
+        for name, item in metadata.items()
+        if isinstance(item, dict)
+    ):
+        raise RemoteSnapshotDecodeError("remote_snapshot_file_body_missing")
+    destination.mkdir(parents=True, exist_ok=True)
+    for name, data in bodies.items():
+        (destination / name).write_bytes(data)
+        metadata[name]["fetched"] = True
+        metadata[name]["reason"] = "fetched"
     return metadata
 
 

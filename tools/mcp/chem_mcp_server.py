@@ -4940,10 +4940,14 @@ def remote_cluster_tools() -> list[ToolSpec]:
                     "target": {"type": "string"},
                     "executable": {"type": "string"},
                     "args": {"type": "array", "items": {"type": "string"}},
+                    "workdir": {"type": "string"},
                     "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 7200},
                     "expected_outputs": {"type": "array", "items": {"type": "string"}},
+                    "resources": {"type": "object"},
+                    "authorization_ticket": {"type": "string"},
+                    "authorization_ticket_path": {"type": "string"},
                 },
-                required=["executable"],
+                required=["executable", "workdir"],
             ),
             handler=remote_run_command,
         ),
@@ -5198,6 +5202,9 @@ def remote_cluster_tools() -> list[ToolSpec]:
                     "workdir": {"type": "string"},
                     "command": {"type": "string"},
                     "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 300},
+                    "resources": {"type": "object"},
+                    "authorization_ticket": {"type": "string"},
+                    "authorization_ticket_path": {"type": "string"},
                 },
                 required=["workdir"],
             ),
@@ -6049,14 +6056,37 @@ def remote_cluster_profile() -> JsonDict:
 def remote_run_command(arguments: JsonDict) -> JsonDict:
     executable = str(arguments["executable"])
     args = [str(arg) for arg in arguments.get("args") or []]
-    remote_command = quote_linux_args([executable, *args])
+    policy_block = remote_generic_probe_policy_block(executable=executable)
+    if policy_block:
+        return policy_block
+    workdir = str(arguments["workdir"])
+    timeout_seconds = int(arguments.get("timeout_seconds") or 120)
+    target = normalize_remote_target(optional_string(arguments.get("target")))
+    side_effect_level = "P3_remote_probe"
+    candidate = (
+        f"remote_run_command executable={executable} "
+        f"args={json.dumps(args, separators=(',', ':'))} "
+        f"workdir={workdir} side_effect={side_effect_level}"
+    )
+    block = exact_remote_command_authorization_block(
+        arguments,
+        command_candidate=candidate,
+        target=target,
+        remote_paths=[workdir],
+        timeout_seconds=timeout_seconds,
+        side_effect_level=side_effect_level,
+    )
+    if block:
+        return block
+    argv_command = quote_linux_args([executable, *args])
+    remote_command = f"cd -- {quote_linux(workdir)} && exec {argv_command}"
     return run_remote_process(
-        target=optional_string(arguments.get("target")),
+        target=target,
         remote_command=remote_command,
-        timeout_seconds=int(arguments.get("timeout_seconds") or 120),
+        timeout_seconds=timeout_seconds,
         expected_outputs=[str(path) for path in arguments.get("expected_outputs") or []],
         tool_id=Path(executable).name,
-        side_effect_level=classify_tool_side_effect(executable),
+        side_effect_level=side_effect_level,
     )
 
 
@@ -6255,9 +6285,9 @@ def remote_submit_short_smoke_job(arguments: JsonDict) -> JsonDict:
     backend = str(arguments.get("backend") or "remote").lower()
     workdir = str(arguments["workdir"])
     command = str(arguments.get("command") or "hostname")
-    if is_dangerous_remote_command(command):
-        raise ValueError("dangerous command is not allowed for smoke job")
     if backend == "local":
+        if is_dangerous_remote_command(command):
+            raise ValueError("dangerous command is not allowed for smoke job")
         return run_process(
             command=["powershell", "-NoProfile", "-Command", command],
             workdir=workdir,
@@ -6268,14 +6298,145 @@ def remote_submit_short_smoke_job(arguments: JsonDict) -> JsonDict:
             side_effect_level="P2_local_process",
             qualification_boundary="short smoke command result only",
         )
+    timeout_seconds = int(arguments.get("timeout_seconds") or 60)
+    target = normalize_remote_target(optional_string(arguments.get("target")))
+    probe_argv = remote_generic_probe_argv(command)
+    if probe_argv is None:
+        return remote_generic_probe_policy_denial()
+    side_effect_level = "P3_remote_probe"
+    candidate = (
+        "remote_submit_short_smoke_job backend=remote "
+        f"command={json.dumps(command, separators=(',', ':'))} "
+        f"workdir={workdir} side_effect={side_effect_level}"
+    )
+    block = exact_remote_command_authorization_block(
+        arguments,
+        command_candidate=candidate,
+        target=target,
+        remote_paths=[workdir],
+        timeout_seconds=timeout_seconds,
+        side_effect_level=side_effect_level,
+    )
+    if block:
+        return block
+    if is_dangerous_remote_command(command):
+        raise ValueError("dangerous command is not allowed for smoke job")
     return run_remote_process(
-        target=optional_string(arguments.get("target")),
-        remote_command="bash -lc " + quote_linux(f"cd {quote_linux(workdir)} && {command}"),
-        timeout_seconds=int(arguments.get("timeout_seconds") or 60),
+        target=target,
+        remote_command=f"cd -- {quote_linux(workdir)} && {quote_linux_args(probe_argv)}",
+        timeout_seconds=timeout_seconds,
         expected_outputs=[],
         tool_id="remote-short-smoke",
         side_effect_level="P3_remote_probe",
     )
+
+
+def exact_remote_command_authorization_block(
+    arguments: JsonDict,
+    *,
+    command_candidate: str,
+    target: str,
+    remote_paths: list[str],
+    timeout_seconds: int,
+    side_effect_level: str,
+) -> JsonDict | None:
+    token = optional_string(arguments.get("authorization_ticket"))
+    ticket_path = optional_string(arguments.get("authorization_ticket_path"))
+    if token:
+        authorization: JsonDict = {
+            "status": "missing",
+            "mode": "inline_rejected",
+            "blockers": ["authorization_ticket_path_required"],
+        }
+    elif not ticket_path:
+        authorization = {
+            "status": "missing",
+            "mode": "file",
+            "blockers": ["authorization_ticket_required"],
+        }
+    else:
+        raw_resources = arguments.get("resources")
+        resources = dict(raw_resources) if isinstance(raw_resources, dict) else {}
+        resources["walltime"] = seconds_to_walltime(timeout_seconds)
+        authorization = validate_authorization_ticket_scope(
+            ticket_path=ticket_path,
+            command_candidates=[command_candidate],
+            target=target,
+            remote_paths=remote_paths,
+            resources=resources,
+            require_exact_command=True,
+        )
+    if authorization.get("status") == "authorized":
+        return None
+    return {
+        "status": "BLOCK",
+        "failure_class": "authorization_required",
+        "blockers": list(authorization.get("blockers") or ["authorization_ticket_required"]),
+        "authorization": authorization,
+        "command_candidate": command_candidate,
+        "side_effect_level": side_effect_level,
+        "can_promote_to_success": False,
+    }
+
+
+REMOTE_GENERIC_PROBE_EXECUTABLES = {
+    "date",
+    "echo",
+    "free",
+    "hostname",
+    "id",
+    "nvidia-smi",
+    "printf",
+    "pwd",
+    "sacct",
+    "sinfo",
+    "squeue",
+    "true",
+    "uname",
+    "uptime",
+    "whoami",
+}
+
+
+def remote_generic_probe_policy_block(
+    *, executable: str | None = None, command: str | None = None
+) -> JsonDict | None:
+    if command is not None:
+        argv = remote_generic_probe_argv(command)
+        if argv is None:
+            return remote_generic_probe_policy_denial()
+        executable = argv[0]
+    executable_name = Path(executable or "").name.lower()
+    if executable_name in REMOTE_GENERIC_PROBE_EXECUTABLES:
+        return None
+    return remote_generic_probe_policy_denial()
+
+
+def remote_generic_probe_argv(command: str) -> list[str] | None:
+    if re.search(r"[;&|()<>`$\r\n]", command):
+        return None
+    try:
+        argv = shlex.split(command, posix=True)
+    except ValueError:
+        return None
+    if not argv or Path(argv[0]).name.lower() not in REMOTE_GENERIC_PROBE_EXECUTABLES:
+        return None
+    return argv
+
+
+def remote_generic_probe_policy_denial() -> JsonDict:
+    return {
+        "status": "BLOCK",
+        "failure_class": "remote_command_policy",
+        "blockers": ["dedicated_remote_tool_required"],
+        "can_promote_to_success": False,
+    }
+
+
+def seconds_to_walltime(seconds: int) -> str:
+    hours, remainder = divmod(max(0, seconds), 3600)
+    minutes, seconds_part = divmod(remainder, 60)
+    return f"{hours:02d}:{minutes:02d}:{seconds_part:02d}"
 
 
 def remote_task_layout_profile(arguments: JsonDict) -> JsonDict:

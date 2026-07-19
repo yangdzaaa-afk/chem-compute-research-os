@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import base64
+import hashlib
 import json
 from pathlib import Path
 from typing import Any
@@ -600,42 +601,41 @@ def test_structure_remote_snapshot_blocks_case_insensitive_sensitive_payloads(
     import chem_mcp_shared
 
     calls: list[dict[str, Any]] = []
-    encoded = base64.b64encode(b"sensitive bytes").decode("ascii")
-    stdout = "\n".join(
-        [
-            "__CHEM_FILE_META__|potcar|15|metadata_only|potcar-sha256",
-            "__CHEM_FILE__|potcar|15",
-            encoded,
-            "__CHEM_ENDFILE__",
-            "__CHEM_FILE__|WaVeCaR|15",
-            encoded,
-            "__CHEM_ENDFILE__",
-            "__CHEM_FILE__|aeccar2|15",
-            encoded,
-            "__CHEM_ENDFILE__",
-        ]
-    )
-    monkeypatch.setattr(
-        chem_mcp_shared,
-        "run_remote_snapshot_process",
-        lambda **kwargs: calls.append(kwargs) or {"status": "completed", "stdout": stdout},
-    )
-    destination = tmp_path / "snapshot"
-
-    result = structure.snapshot_structure_remote_workdir(
-        remote_workdir="/home/gengzi/yzw/structure/run",
-        target="yzw-cluster",
-        destination=destination,
-        filenames=["potcar", "WaVeCaR", "aeccar2"],
-        max_file_bytes=100,
-        fixture_mode="",
-    )
-
-    assert 'case "${f^^}" in' in calls[0]["remote_command"]
+    data = b"sensitive bytes"
+    encoded = base64.b64encode(data).decode("ascii")
+    digest = hashlib.sha256(data).hexdigest()
     for name in ["potcar", "WaVeCaR", "aeccar2"]:
+        stdout = "\n".join(
+            [
+                f"__CHEM_FILE_META__|{name}|15|metadata_only|{digest}",
+                f"__CHEM_FILE__|{name}|15",
+                encoded,
+                "__CHEM_ENDFILE__",
+            ]
+        )
+
+        def fake_remote_snapshot_process(_stdout: str = stdout, **kwargs: Any) -> dict[str, Any]:
+            calls.append(kwargs)
+            return {"status": "completed", "stdout": _stdout}
+
+        monkeypatch.setattr(
+            chem_mcp_shared, "run_remote_snapshot_process", fake_remote_snapshot_process
+        )
+        destination = tmp_path / f"snapshot-{name}"
+        result = structure.snapshot_structure_remote_workdir(
+            remote_workdir="/home/gengzi/yzw/structure/run",
+            target="yzw-cluster",
+            destination=destination,
+            filenames=[name],
+            max_file_bytes=100,
+            fixture_mode="",
+        )
+
+        assert result["status"] == "BLOCK"
+        assert result["failure_class"] == "remote_snapshot_protocol"
+        assert result["blockers"] == ["remote_snapshot_sensitive_body_forbidden"]
         assert not (destination / name).exists()
-    assert result["file_metadata"]["potcar"]["fetched"] is False
-    assert result["file_metadata"]["potcar"]["reason"] == "metadata_only"
+    assert all('tr "[:lower:]" "[:upper:]"' in call["remote_command"] for call in calls)
 
 
 def test_structure_remote_adsorption_preflight_omits_case_insensitive_sensitive_filenames(

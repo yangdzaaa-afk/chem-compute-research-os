@@ -190,6 +190,7 @@ def validate_authorization_ticket_scope(
     resources: JsonDict | None = None,
     expected_artifacts: list[str] | None = None,
     require_stop_condition: bool = True,
+    require_exact_command: bool = False,
 ) -> JsonDict:
     path = Path(ticket_path).resolve()
     if not path.exists():
@@ -217,14 +218,24 @@ def validate_authorization_ticket_scope(
         blockers.append("authorization_target_mismatch")
 
     allowed_commands = [str(item) for item in ticket.get("allowed_commands") or []]
-    command_allowed_result = any(
-        command_allowed(candidate, allowed_commands) for candidate in command_candidates if candidate
-    )
+    if require_exact_command:
+        exact_allowed = set(allowed_commands)
+        command_allowed_result = any(
+            candidate in exact_allowed for candidate in command_candidates if candidate
+        )
+    else:
+        command_allowed_result = any(
+            command_allowed(candidate, allowed_commands)
+            for candidate in command_candidates
+            if candidate
+        )
     if not command_allowed_result:
         blockers.append("authorization_command_not_allowed")
 
     scope_text = ticket_scope_text(ticket)
-    requested_paths = [normalize_path_text(path_value) for path_value in remote_paths or [] if path_value]
+    requested_paths = [
+        normalize_path_text(path_value) for path_value in remote_paths or [] if path_value
+    ]
     path_scopes = extract_scope_paths(scope_text)
     if requested_paths and not path_scopes:
         blockers.append("authorization_remote_path_scope_missing")
@@ -258,6 +269,7 @@ def validate_authorization_ticket_scope(
         "command_candidates": command_candidates,
         "allowed_commands": allowed_commands,
         "command_allowed": command_allowed_result,
+        "command_match_mode": "exact" if require_exact_command else "compatible",
         "requested_paths": requested_paths,
         "path_scopes": path_scopes,
         "resource_request": resource_result["request"],
@@ -354,9 +366,7 @@ def ticket_scope_text(ticket: JsonDict) -> str:
 def extract_scope_paths(text: str) -> list[str]:
     paths: list[str] = []
     candidates: list[str] = []
-    for match in re.finditer(
-        r"(?:remote_workdir|remote_path|workdir|path)=([^\r\n]+)", text
-    ):
+    for match in re.finditer(r"(?:remote_workdir|remote_path|workdir|path)=([^\r\n]+)", text):
         value = re.split(
             r"\s+(?:artifacts|target|resources|nodes|ntasks|walltime)=",
             match.group(1),
@@ -370,8 +380,7 @@ def extract_scope_paths(text: str) -> list[str]:
     ):
         candidates.append(match.group(1))
     candidates.extend(
-        match.group(0)
-        for match in re.finditer(r"(?:[A-Za-z]:)?/[A-Za-z0-9._~@%+=:,/*-]+", text)
+        match.group(0) for match in re.finditer(r"(?:[A-Za-z]:)?/[A-Za-z0-9._~@%+=:,/*-]+", text)
     )
     for candidate in candidates:
         path = normalize_path_text(candidate)

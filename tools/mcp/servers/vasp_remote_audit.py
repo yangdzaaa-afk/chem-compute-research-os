@@ -9,8 +9,11 @@ from collections.abc import Callable
 from pathlib import Path
 
 from chem_mcp_shared import (
+    MAX_REMOTE_SNAPSHOT_DECODE_BYTES,
+    MAX_REMOTE_SNAPSHOT_FILE_BYTES,
     REMOTE_PROJECT_ROOT,
     JsonDict,
+    RemoteSnapshotDecodeError,
     decode_remote_snapshot_stdout,
     is_remote_sensitive_content_name,
     normalize_remote_target,
@@ -373,6 +376,8 @@ def fetch_remote_vasp_files(
     target: str | None,
     destination: Path,
     max_file_bytes: int,
+    decode_total_limit_bytes: int = MAX_REMOTE_SNAPSHOT_DECODE_BYTES,
+    decode_file_limit_bytes: int = MAX_REMOTE_SNAPSHOT_FILE_BYTES,
 ) -> JsonDict:
     blocker = remote_read_path_blocker(source_workdir)
     if blocker:
@@ -400,7 +405,19 @@ def fetch_remote_vasp_files(
             "stderr": result.get("stderr"),
             "exit_code": result.get("exit_code"),
         }
-    file_metadata = decode_remote_snapshot_stdout(str(result.get("stdout") or ""), destination)
+    try:
+        file_metadata = decode_remote_snapshot_stdout(
+            str(result.get("stdout") or ""),
+            destination,
+            max_total_bytes=decode_total_limit_bytes,
+            max_file_bytes=decode_file_limit_bytes,
+        )
+    except RemoteSnapshotDecodeError as exc:
+        return {
+            "status": "BLOCK",
+            "failure_class": "remote_snapshot_protocol",
+            "blockers": [exc.blocker],
+        }
     write_snapshot_sidecar(destination, file_metadata)
     return {
         "status": "completed",
@@ -416,6 +433,7 @@ def write_snapshot_sidecar(destination: Path, file_metadata: JsonDict) -> None:
         return
     destination.mkdir(parents=True, exist_ok=True)
     write_remote_tail_proxy_files(destination, file_metadata)
+    write_potcar_symbol_proxy_file(destination, file_metadata)
     (destination / ".chem_remote_snapshot_manifest.json").write_text(
         json.dumps({"files": file_metadata}, ensure_ascii=False, sort_keys=True),
         encoding="utf-8",
@@ -432,6 +450,22 @@ def write_remote_tail_proxy_files(destination: Path, file_metadata: JsonDict) ->
         if not isinstance(tail_text, str) or not tail_text:
             continue
         (destination / f"{name}.tail").write_text(tail_text, encoding="utf-8", errors="replace")
+
+
+def write_potcar_symbol_proxy_file(destination: Path, file_metadata: JsonDict) -> None:
+    metadata = file_metadata.get("POTCAR")
+    if not isinstance(metadata, dict):
+        return
+    summary = metadata.get("summary")
+    if not isinstance(summary, list):
+        return
+    safe_lines = [
+        line
+        for line in summary
+        if isinstance(line, str) and re.fullmatch(r"\s*(?:VRHFIN|TITEL)\s*=\s*[^\r\n]*", line)
+    ]
+    if safe_lines:
+        (destination / "POTCAR.symbols").write_text("\n".join(safe_lines) + "\n", encoding="utf-8")
 
 
 def run_remote_snapshot_process(**kwargs: object) -> JsonDict:

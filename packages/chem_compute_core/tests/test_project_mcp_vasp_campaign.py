@@ -1,11 +1,14 @@
 from __future__ import annotations
 
 import base64
+import hashlib
 import json
+import subprocess
 import sys
 from pathlib import Path
 from typing import Any
 
+import pytest
 from _mcp_test_helpers import (
     ROOT,
     call_mcp_tool,
@@ -897,6 +900,29 @@ def test_vasp_campaign_dag_uses_remote_snapshot_manifest_output_column(
         process.kill()
 
 
+def test_remote_stage_ready_requires_nonempty_matching_potcar_summary(tmp_path: Path) -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    from servers import vasp
+
+    workdir = tmp_path / "remote-ready"
+    write_minimal_vasp_input_set(workdir)
+    (workdir / "INCAR").write_text("ENCUT=400\nEDIFF=1E-5\nNSW=0\n", encoding="utf-8")
+    (workdir / "POTCAR").unlink()
+
+    assert not vasp.vasp_stage_inputs_ready(
+        workdir,
+        "static",
+        remote_file_metadata={"POTCAR": {"exists": True, "size": 0}},
+    )
+
+    (workdir / "POTCAR.symbols").write_text("VRHFIN =He: s2\n", encoding="utf-8")
+    metadata = {"POTCAR": {"exists": True, "size": 64}}
+    assert not vasp.vasp_stage_inputs_ready(workdir, "static", remote_file_metadata=metadata)
+
+    (workdir / "POTCAR.symbols").write_text("VRHFIN =H: s1\n", encoding="utf-8")
+    assert vasp.vasp_stage_inputs_ready(workdir, "static", remote_file_metadata=metadata)
+
+
 def test_vasp_campaign_classifier_uses_manifest_output_column_for_workdirs(tmp_path: Path) -> None:
     remote_root = tmp_path / "remote_campaign"
     finished = remote_root / "outputs" / "ads_static_finished"
@@ -1291,6 +1317,7 @@ def test_vasp_potcar_verify_order_supports_remote_snapshot(tmp_path: Path) -> No
         assert payload["backend"] == "remote"
         assert payload["source_poscar_path"] == str(workdir / "POSCAR")
         assert payload["source_potcar_path"] == str(workdir / "POTCAR")
+        assert payload["snapshot_potcar_path"].endswith("POTCAR.symbols")
         assert payload["poscar_symbols"] == ["H"]
     finally:
         process.kill()
@@ -1676,11 +1703,184 @@ def test_vasp_remote_snapshot_decoder_creates_destination_dir(tmp_path: Path) ->
     from servers import vasp_remote_audit
 
     destination = tmp_path / "remote-parent"
-    payload = "__CHEM_FILE__|OUTCAR|4\nVEVTVA==\n__CHEM_ENDFILE__\n"
+    digest = hashlib.sha256(b"TEST").hexdigest()
+    payload = (
+        f"__CHEM_FILE_META__|OUTCAR|4|present|{digest}\n"
+        "__CHEM_FILE__|OUTCAR|4\nVEVTVA==\n__CHEM_ENDFILE__\n"
+    )
 
     vasp_remote_audit.decode_remote_snapshot_stdout(payload, destination)
 
     assert (destination / "OUTCAR").read_text(encoding="utf-8") == "TEST"
+
+
+def test_remote_snapshot_transport_blocks_output_limit_and_reaps_process(
+    monkeypatch: Any,
+) -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    import chem_mcp_shared
+
+    real_popen = subprocess.Popen
+    children: list[subprocess.Popen[bytes]] = []
+
+    def local_popen(_command: list[str], **kwargs: Any) -> subprocess.Popen[bytes]:
+        child = real_popen(
+            [
+                sys.executable,
+                "-c",
+                "import sys,time; sys.stdout.buffer.write(b'x'*4096); "
+                "sys.stdout.flush(); time.sleep(10)",
+            ],
+            **kwargs,
+        )
+        children.append(child)
+        return child
+
+    monkeypatch.setattr(chem_mcp_shared.subprocess, "Popen", local_popen)
+    monkeypatch.setattr(chem_mcp_shared, "_kill_process_tree", lambda _pid: children[-1].kill())
+
+    result = chem_mcp_shared.run_remote_snapshot_process(
+        target="default",
+        remote_command="ignored",
+        timeout_seconds=5,
+        tool_id="bounded-snapshot",
+        side_effect_level="P3_remote_read",
+        stdout_limit_bytes=1024,
+        stderr_limit_bytes=1024,
+    )
+
+    assert result["status"] == "BLOCK"
+    assert result["failure_class"] == "snapshot_output_limit_exceeded"
+    assert result["stdout_truncated"] is True
+    assert children[-1].poll() is not None
+
+
+def test_remote_snapshot_transport_timeout_reaps_process(monkeypatch: Any) -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    import chem_mcp_shared
+
+    real_popen = subprocess.Popen
+    children: list[subprocess.Popen[bytes]] = []
+
+    def local_popen(_command: list[str], **kwargs: Any) -> subprocess.Popen[bytes]:
+        child = real_popen([sys.executable, "-c", "import time; time.sleep(10)"], **kwargs)
+        children.append(child)
+        return child
+
+    monkeypatch.setattr(chem_mcp_shared.subprocess, "Popen", local_popen)
+    monkeypatch.setattr(chem_mcp_shared, "_kill_process_tree", lambda _pid: children[-1].kill())
+
+    result = chem_mcp_shared.run_remote_snapshot_process(
+        target="default",
+        remote_command="ignored",
+        timeout_seconds=1,
+        tool_id="timeout-snapshot",
+        side_effect_level="P3_remote_read",
+        stdout_limit_bytes=1024,
+        stderr_limit_bytes=1024,
+    )
+
+    assert result["status"] == "failed"
+    assert result["failure_class"] == "timeout"
+    assert children[-1].poll() is not None
+
+
+def test_remote_snapshot_decoder_blocks_invalid_meta_and_body_without_writes(
+    tmp_path: Path,
+) -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    import chem_mcp_shared
+
+    data = b"TEST"
+    encoded = base64.b64encode(data).decode("ascii")
+    digest = hashlib.sha256(data).hexdigest()
+    payloads = [
+        f"__CHEM_FILE_META__|OUTCAR|4|unknown|{digest}",
+        "__CHEM_FILE_META__|OUTCAR|4|present|not-a-sha256",
+        "\n".join(
+            [
+                f"__CHEM_FILE_META__|OUTCAR|5|present|{digest}",
+                "__CHEM_FILE__|OUTCAR|5",
+                encoded,
+                "__CHEM_ENDFILE__",
+            ]
+        ),
+        "\n".join(
+            [
+                f"__CHEM_FILE_META__|OUTCAR|4|present|{'0' * 64}",
+                "__CHEM_FILE__|OUTCAR|4",
+                encoded,
+                "__CHEM_ENDFILE__",
+            ]
+        ),
+        f"__CHEM_FILE_META__|POTCAR|4|present|{digest}",
+        "\n".join(
+            [
+                "__CHEM_FILE__|OUTCAR|4",
+                encoded,
+                "__CHEM_ENDFILE__",
+            ]
+        ),
+        "\n".join(
+            [
+                "__CHEM_FILE_SUMMARY__|POTCAR",
+                base64.b64encode(b"VRHFIN =H: s1\n").decode("ascii"),
+                "__CHEM_ENDSUMMARY__",
+            ]
+        ),
+        "\n".join(
+            [
+                f"__CHEM_FILE_META__|POTCAR|4|metadata_only|{digest}",
+                "__CHEM_FILE_SUMMARY__|POTCAR",
+                base64.b64encode(b"VRHFIN =H: s1\n").decode("ascii"),
+            ]
+        ),
+        f"__CHEM_FILE_META__|OUTCAR|4|present|{digest}",
+        "\n".join(
+            [
+                f"__CHEM_FILE_META__|OUTCAR|4|present|{digest}",
+                "__CHEM_FILE__|OUTCAR|4",
+                encoded,
+                "__CHEM_ENDFILE__",
+            ]
+        ),
+    ]
+
+    for index, payload in enumerate(payloads):
+        destination = tmp_path / f"invalid-{index}"
+        with pytest.raises(chem_mcp_shared.RemoteSnapshotDecodeError):
+            chem_mcp_shared.decode_remote_snapshot_stdout(
+                payload,
+                destination,
+                max_file_bytes=3 if index == len(payloads) - 1 else 1024,
+            )
+        assert not destination.exists() or not list(destination.iterdir())
+
+
+def test_remote_snapshot_fetch_returns_block_for_decoder_total_limit(
+    tmp_path: Path, monkeypatch: Any
+) -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    from servers import vasp_remote_audit
+
+    monkeypatch.setattr(
+        vasp_remote_audit,
+        "run_remote_snapshot_process",
+        lambda **_kwargs: {"status": "completed", "stdout": "X" * 4096},
+    )
+
+    result = vasp_remote_audit.fetch_remote_vasp_files(
+        source_workdir="/home/gengzi/yzw/remote/task",
+        target="default",
+        destination=tmp_path / "snapshot",
+        max_file_bytes=100,
+        decode_total_limit_bytes=1024,
+    )
+
+    assert result["status"] == "BLOCK"
+    assert result["failure_class"] == "remote_snapshot_protocol"
+    assert result["blockers"] == ["remote_snapshot_total_limit_exceeded"]
+    assert not (tmp_path / "snapshot").exists()
 
 
 def test_vasp_remote_snapshot_fetch_preserves_large_stdout(
@@ -1690,8 +1890,10 @@ def test_vasp_remote_snapshot_fetch_preserves_large_stdout(
     from servers import vasp_remote_audit
 
     payload = "A" * 30000
+    digest = hashlib.sha256(payload.encode("utf-8")).hexdigest()
     stdout = "\n".join(
         [
+            f"__CHEM_FILE_META__|OUTCAR|30000|present|{digest}",
             "__CHEM_FILE__|OUTCAR|30000",
             base64.b64encode(payload.encode("utf-8")).decode("ascii"),
             "__CHEM_ENDFILE__",
@@ -1707,7 +1909,7 @@ def test_vasp_remote_snapshot_fetch_preserves_large_stdout(
     )
 
     result = vasp_remote_audit.fetch_remote_vasp_files(
-        source_workdir="/remote/task",
+        source_workdir="/home/gengzi/yzw/remote/task",
         target="yzw-cluster",
         destination=tmp_path / "snapshot",
         max_file_bytes=40000,
@@ -1792,11 +1994,14 @@ def test_vasp_remote_snapshot_marks_oversized_files_present(
     sys.path.insert(0, str(ROOT / "tools" / "mcp"))
     from servers import vasp_remote_audit
 
+    tail = b"TEST"
+    tail_digest = hashlib.sha256(tail).hexdigest()
     stdout = "\n".join(
         [
-            "__CHEM_FILE_META__|POTCAR|3000000|oversized",
-            "__CHEM_FILE__|POSCAR|4",
-            base64.b64encode(b"TEST").decode("ascii"),
+            f"__CHEM_FILE_META__|OUTCAR|3000000|oversized|{'a' * 64}",
+            f"__CHEM_FILE_META__|OUTCAR.tail|4|present|{tail_digest}",
+            "__CHEM_FILE__|OUTCAR.tail|4",
+            base64.b64encode(tail).decode("ascii"),
             "__CHEM_ENDFILE__",
         ]
     )
@@ -1809,22 +2014,24 @@ def test_vasp_remote_snapshot_marks_oversized_files_present(
     )
 
     result = vasp_remote_audit.fetch_remote_vasp_files(
-        source_workdir="/remote/task",
+        source_workdir="/home/gengzi/yzw/remote/task",
         target="default",
         destination=tmp_path / "snapshot",
         max_file_bytes=100,
     )
 
     assert result["status"] == "completed"
-    assert result["file_metadata"]["POTCAR"]["exists"] is True
-    assert result["file_metadata"]["POTCAR"]["fetched"] is False
-    assert result["file_metadata"]["POTCAR"]["reason"] == "oversized"
+    assert result["file_metadata"]["OUTCAR"]["exists"] is True
+    assert result["file_metadata"]["OUTCAR"]["fetched"] is False
+    assert result["file_metadata"]["OUTCAR"]["reason"] == "oversized"
+    assert result["file_metadata"]["OUTCAR.tail"]["fetched"] is True
     manifest = vasp_remote_audit.snapshot_file_manifest(
         tmp_path / "snapshot", result["file_metadata"]
     )
-    potcar = next(row for row in manifest if row["name"] == "POTCAR")
-    assert potcar["exists"] is True
-    assert potcar["fetched"] is False
+    outcar = next(row for row in manifest if row["name"] == "OUTCAR")
+    assert outcar["exists"] is True
+    assert outcar["fetched"] is False
+    assert (tmp_path / "snapshot" / "OUTCAR.tail").read_bytes() == tail
 
 
 def test_vasp_remote_snapshot_manifest_tracks_sub_vasp_submit_script(
@@ -1833,10 +2040,13 @@ def test_vasp_remote_snapshot_manifest_tracks_sub_vasp_submit_script(
     sys.path.insert(0, str(ROOT / "tools" / "mcp"))
     from servers import vasp_remote_audit
 
+    data = b"#!/bin/bash\n"
+    digest = hashlib.sha256(data).hexdigest()
     stdout = "\n".join(
         [
-            "__CHEM_FILE__|sub.vasp|14",
-            base64.b64encode(b"#!/bin/bash\n").decode("ascii"),
+            f"__CHEM_FILE_META__|sub.vasp|12|present|{digest}",
+            "__CHEM_FILE__|sub.vasp|12",
+            base64.b64encode(data).decode("ascii"),
             "__CHEM_ENDFILE__",
         ]
     )
@@ -1849,7 +2059,7 @@ def test_vasp_remote_snapshot_manifest_tracks_sub_vasp_submit_script(
     )
 
     result = vasp_remote_audit.fetch_remote_vasp_files(
-        source_workdir="/remote/task",
+        source_workdir="/home/gengzi/yzw/remote/task",
         target="default",
         destination=tmp_path / "snapshot",
         max_file_bytes=100,
@@ -1873,14 +2083,14 @@ def test_vasp_remote_snapshot_never_materializes_small_sensitive_files(
     potcar_summary = "VRHFIN =Si: s2p2\nTITEL  = PAW_PBE Si 05Jan2001\n"
     stdout = "\n".join(
         [
-            "__CHEM_FILE_META__|POTCAR|64|metadata_only|potcar-sha256",
+            f"__CHEM_FILE_META__|POTCAR|64|metadata_only|{'a' * 64}",
             "__CHEM_FILE_SUMMARY__|POTCAR",
             base64.b64encode(potcar_summary.encode("utf-8")).decode("ascii"),
             "__CHEM_ENDSUMMARY__",
-            "__CHEM_FILE_META__|WAVECAR|16|metadata_only|wavecar-sha256",
-            "__CHEM_FILE_META__|CHGCAR|12|metadata_only|chgcar-sha256",
-            "__CHEM_FILE_META__|AECCAR2|8|metadata_only|aeccar2-sha256",
-            "__CHEM_FILE_META__|LOCPOT|4|metadata_only|locpot-sha256",
+            f"__CHEM_FILE_META__|WAVECAR|16|metadata_only|{'b' * 64}",
+            f"__CHEM_FILE_META__|CHGCAR|12|metadata_only|{'c' * 64}",
+            f"__CHEM_FILE_META__|AECCAR2|8|metadata_only|{'d' * 64}",
+            f"__CHEM_FILE_META__|LOCPOT|4|metadata_only|{'e' * 64}",
         ]
     )
 
@@ -1900,11 +2110,12 @@ def test_vasp_remote_snapshot_never_materializes_small_sensitive_files(
 
     assert result["status"] == "completed"
     metadata = result["file_metadata"]
-    assert metadata["POTCAR"]["sha256"] == "potcar-sha256"
+    assert metadata["POTCAR"]["sha256"] == "a" * 64
     assert metadata["POTCAR"]["summary"] == [
         "VRHFIN =Si: s2p2",
         "TITEL  = PAW_PBE Si 05Jan2001",
     ]
+    assert (destination / "POTCAR.symbols").read_text(encoding="utf-8") == potcar_summary
     for name in ["POTCAR", "WAVECAR", "CHGCAR", "AECCAR2", "LOCPOT"]:
         assert metadata[name]["exists"] is True
         assert metadata[name]["fetched"] is False
@@ -1920,33 +2131,71 @@ def test_vasp_remote_snapshot_decoder_filters_untrusted_summary_and_file_frames(
 
     safe_summary = "raw POTCAR text\nVRHFIN =Si: s2p2\nTITEL = PAW_PBE Si\nnot metadata\n"
     excessive_summary = base64.b64encode(b"VRHFIN =X: s1\n" * 2_000).decode("ascii")
-    stdout = "\n".join(
+    safe_stdout = "\n".join(
         [
-            "__CHEM_FILE_META__|POTCAR|64|metadata_only|potcar-sha256",
+            f"__CHEM_FILE_META__|POTCAR|64|metadata_only|{'a' * 64}",
             "__CHEM_FILE_SUMMARY__|POTCAR",
             base64.b64encode(safe_summary.encode("utf-8")).decode("ascii"),
             "__CHEM_ENDSUMMARY__",
-            "__CHEM_FILE_SUMMARY__|WAVECAR",
-            base64.b64encode(b"sensitive wave bytes").decode("ascii"),
-            "__CHEM_ENDSUMMARY__",
-            "__CHEM_FILE_SUMMARY__|potcar",
-            "not-valid-base64",
-            "__CHEM_ENDSUMMARY__",
-            "__CHEM_FILE_SUMMARY__|POTCAR",
-            excessive_summary,
-            "__CHEM_ENDSUMMARY__",
-            "__CHEM_FILE__|C:\\unsafe\\POTCAR|8",
+        ]
+    )
+
+    destination = tmp_path / "snapshot"
+    metadata = decode_remote_snapshot_stdout(safe_stdout, destination)
+
+    assert metadata["POTCAR"]["summary"] == ["VRHFIN =Si: s2p2", "TITEL = PAW_PBE Si"]
+    assert not list(destination.iterdir())
+
+    invalid_summaries = [
+        "\n".join(
+            [
+                "__CHEM_FILE_SUMMARY__|WAVECAR",
+                base64.b64encode(b"sensitive wave bytes").decode("ascii"),
+                "__CHEM_ENDSUMMARY__",
+            ]
+        ),
+        "\n".join(
+            [
+                f"__CHEM_FILE_META__|POTCAR|64|metadata_only|{'a' * 64}",
+                "__CHEM_FILE_SUMMARY__|potcar",
+                "not-valid-base64",
+                "__CHEM_ENDSUMMARY__",
+            ]
+        ),
+        "\n".join(
+            [
+                f"__CHEM_FILE_META__|POTCAR|64|metadata_only|{'a' * 64}",
+                "__CHEM_FILE_SUMMARY__|POTCAR",
+                "not-valid-base64",
+                "__CHEM_ENDSUMMARY__",
+            ]
+        ),
+        "\n".join(
+            [
+                f"__CHEM_FILE_META__|POTCAR|64|metadata_only|{'a' * 64}",
+                "__CHEM_FILE_SUMMARY__|POTCAR",
+                excessive_summary,
+                "__CHEM_ENDSUMMARY__",
+            ]
+        ),
+    ]
+    for index, invalid_summary in enumerate(invalid_summaries):
+        invalid_destination = tmp_path / f"invalid-summary-{index}"
+        with pytest.raises(ValueError):
+            decode_remote_snapshot_stdout(invalid_summary, invalid_destination)
+        assert not invalid_destination.exists()
+
+    unsafe_stdout = "\n".join(
+        [
+            "__CHEM_FILE__|C:\\unsafe\\POTCAR|6",
             base64.b64encode(b"unsafe").decode("ascii"),
             "__CHEM_ENDFILE__",
         ]
     )
-
-    metadata = decode_remote_snapshot_stdout(stdout, tmp_path / "snapshot")
-
-    assert metadata["POTCAR"]["summary"] == ["VRHFIN =Si: s2p2", "TITEL = PAW_PBE Si"]
-    assert "WAVECAR" not in metadata
-    assert "C:\\unsafe\\POTCAR" not in metadata
-    assert not list((tmp_path / "snapshot").iterdir())
+    unsafe_destination = tmp_path / "unsafe-snapshot"
+    with pytest.raises(ValueError, match="remote_snapshot_file_frame_invalid"):
+        decode_remote_snapshot_stdout(unsafe_stdout, unsafe_destination)
+    assert not unsafe_destination.exists()
 
 
 def test_vasp_remote_snapshot_rejects_traversal_before_transport(
@@ -2001,6 +2250,8 @@ def test_vasp_remote_snapshot_command_has_fixed_readlink_root_guard(
     assert 'readlink -f -- "$1"' in command
     assert 'readlink -f -- "$2"' in command
     assert "remote_path_root_escape" in command
+    assert 'tr "[:lower:]" "[:upper:]"' in command
+    assert "__CHEM_FILE_META__|$f.tail|$tail_size|present|$tail_sha256" in command
     assert "'/home/gengzi/yzw'" in command
     assert f"'{source}'" in command
 
