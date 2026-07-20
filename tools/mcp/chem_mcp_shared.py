@@ -785,6 +785,8 @@ def run_remote_snapshot_process(
     side_effect_level: str,
     stdout_limit_bytes: int = MAX_REMOTE_SNAPSHOT_STDOUT_BYTES,
     stderr_limit_bytes: int = MAX_REMOTE_SNAPSHOT_STDERR_BYTES,
+    observed_at: datetime | None = None,
+    preserve_stdout_bytes: bool = False,
 ) -> JsonDict:
     ssh_target = normalize_remote_target(target)
     command = [local_command_path("ssh"), ssh_target, remote_command]
@@ -798,6 +800,7 @@ def run_remote_snapshot_process(
             transport=TransportKind.SSH_COMMAND,
             target=ssh_target,
             client_workdir=str(PROJECT_ROOT),
+            observed_at=observed_at,
         )
 
     run_kwargs: dict[str, Any] = {
@@ -890,6 +893,8 @@ def run_remote_snapshot_process(
         "stderr_truncated": bool(stderr_state["truncated"]),
         "duration_seconds": round(time.time() - started, 3),
     }
+    if preserve_stdout_bytes:
+        common["_stdout_bytes"] = stdout
     if timed_out:
         return finalize({"status": "failed", "failure_class": "timeout", **common})
     if overflow.is_set():

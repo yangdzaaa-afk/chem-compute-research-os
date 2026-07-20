@@ -81,6 +81,81 @@ def router_stub_error(mcp_server, arguments, *, exception_type):
     )
 
 
+def router_monitor_frame(
+    *,
+    source: str,
+    key: str = "",
+    payload: str = "",
+) -> str:
+    started = b"2026-07-20T06:00:00Z".hex()
+    completed = b"2026-07-20T06:00:01Z".hex()
+    return (
+        "|".join(
+            [
+                "__CHEM_MONITOR_FRAME__",
+                "v1",
+                source,
+                key.encode("utf-8").hex(),
+                "observed",
+                started,
+                completed,
+                "",
+                str(len(payload.encode("utf-8"))),
+            ]
+        )
+        + "\n"
+        + payload
+        + "\n"
+    )
+
+
+def router_vasp_snapshot_fixture(*, job_id: str, workdir: str, state: str) -> str:
+    progress = "\n".join(
+        [
+            f"__CHEM_TASK__|{workdir}",
+            f"__CHEM_FILE__|{workdir}/OUTCAR|42",
+            f"__CHEM_FILE__|{workdir}/OSZICAR|12",
+            "__CHEM_TAIL__|OSZICAR",
+            "1 F= -.10 E0= -.10 d E =-.01",
+            "__CHEM_ENDTAIL__",
+        ]
+    )
+    return "".join(
+        [
+            router_monitor_frame(
+                source="queue",
+                payload=f"{job_id}|debug|vasp-neb|yangz|{state}|00:02|1|node001|{workdir}",
+            ),
+            router_monitor_frame(
+                source="nodes",
+                payload="node001|idle|52|0/52/0/52|debug",
+            ),
+            router_monitor_frame(
+                source="partitions",
+                payload="PartitionName=debug Nodes=node001 State=UP",
+            ),
+            router_monitor_frame(
+                source="scontrol",
+                key=job_id,
+                payload=(
+                    f"JobId={job_id} JobName=vasp-neb JobState={state} "
+                    f"WorkDir={workdir} NodeList=node001"
+                ),
+            ),
+            router_monitor_frame(
+                source="sacct",
+                key=job_id,
+                payload=(
+                    "JobID|JobName|State|ExitCode|NodeList|WorkDir\n"
+                    f"{job_id}|vasp-neb|{state}|0:0|node001|{workdir}"
+                ),
+            ),
+            router_monitor_frame(source="progress", key=workdir, payload=progress),
+            router_monitor_frame(source="images", key=workdir, payload=""),
+        ]
+    )
+
+
 def write_router_authorization_ticket(
     path: Path,
     *,
@@ -1400,6 +1475,213 @@ def test_compute_router_real_run_submit_without_ticket_does_not_delegate(
     assert delegated_tools == []
 
 
+def test_compute_router_vasp_status_delegates_once_to_atomic_snapshot(monkeypatch) -> None:
+    mcp_server = load_chem_mcp_server()
+    delegated_tools = []
+
+    def snapshot_result(arguments):
+        delegated_tools.append(arguments.get("tool"))
+        return router_stub_result(
+            mcp_server,
+            arguments,
+            {
+                "contract_version": "chem_compute_core.monitor_snapshot.v1",
+                "snapshot_id": "monitor-snapshot:fixture-router",
+                "status": "completed",
+                "target": "yzw-cluster",
+                "queue": {
+                    "jobs": [
+                        {
+                            "job_id": "12345",
+                            "name": "vasp-neb",
+                            "state": "RUNNING",
+                            "workdir": "/scratch/vasp/run-1",
+                        }
+                    ]
+                },
+                "jobs": {
+                    "requested_job_ids": ["12345"],
+                    "lookup_by_job": {
+                        "12345": {
+                            "JobId": "12345",
+                            "JobState": "RUNNING",
+                            "WorkDir": "/scratch/vasp/run-1",
+                        }
+                    },
+                    "errors_by_job": {},
+                    "accounting_by_job": {"12345": None},
+                },
+                "progress": [
+                    {
+                        "status": "ok",
+                        "workdir": "/scratch/vasp/run-1",
+                        "files": {},
+                    }
+                ],
+                "transport_receipt": {"status": "completed"},
+                "can_promote_to_success": False,
+            },
+        )
+
+    monkeypatch.setattr(mcp_server, "chem_compute_call_tool", snapshot_result)
+
+    payload = mcp_server.chem_compute_real_run_status(
+        {
+            "engine": "vasp",
+            "job_ids": ["12345"],
+            "workdirs": ["/scratch/vasp/run-1"],
+            "execute": True,
+            "snapshot_arguments": {"fixture_stdout": "framed-fixture"},
+        }
+    )
+
+    assert delegated_tools == ["remote_vasp_monitor_snapshot"]
+    assert payload["monitor_snapshot"]["tool"] == "remote_vasp_monitor_snapshot"
+    assert payload["monitor_snapshot"]["result"]["snapshot_id"] == (
+        "monitor-snapshot:fixture-router"
+    )
+    assert payload["scheduler"]["tool"] == "remote_job_detail"
+    assert payload["progress"]["tool"] == "remote_vasp_progress"
+    assert payload["scheduler"]["result"]["snapshot_id"] == ("monitor-snapshot:fixture-router")
+    assert payload["progress"]["result"]["snapshot_id"] == ("monitor-snapshot:fixture-router")
+    assert payload["scheduler"]["result"]["jobs"][0]["JobId"] == "12345"
+    assert payload["progress"]["result"]["tasks"][0]["workdir"] == ("/scratch/vasp/run-1")
+    assert payload["status"] == "ok"
+    assert payload["status_evidence_complete"] is True
+    assert payload["monitoring_evidence_status"] == "PASS"
+    assert payload["can_promote_to_success"] is False
+
+
+def test_compute_router_vasp_status_blocks_legacy_fixture_without_snapshot_fixture(
+    monkeypatch,
+    tmp_path: Path,
+) -> None:
+    mcp_server = load_chem_mcp_server()
+    ticket_path = write_router_authorization_ticket(
+        tmp_path / "vasp-status-legacy-fixture-auth.yaml",
+        authorization_id="auth.router-status-legacy-fixture",
+        allowed_command="vasp_status_read",
+        remote_scope="/scratch/vasp/run-1",
+    )
+    delegated_tools = []
+
+    def record_delegation(arguments):
+        delegated_tools.append(arguments.get("tool"))
+        return router_stub_result(
+            mcp_server,
+            arguments,
+            {
+                "status": "completed",
+                "snapshot_id": "monitor-snapshot:unreachable",
+                "target": "yzw-cluster",
+                "jobs": {
+                    "requested_job_ids": ["12345"],
+                    "lookup_by_job": {"12345": {"JobId": "12345"}},
+                    "errors_by_job": {},
+                    "accounting_by_job": {"12345": None},
+                },
+                "progress": [{"status": "ok", "workdir": "/scratch/vasp/run-1"}],
+                "transport_receipt": {"status": "completed"},
+                "can_promote_to_success": False,
+            },
+        )
+
+    monkeypatch.setattr(mcp_server, "chem_compute_call_tool", record_delegation)
+
+    for legacy_arguments in [
+        {
+            "scheduler_arguments": {
+                "fixture_stdout": "JobId=12345 JobState=RUNNING WorkDir=/scratch/vasp/run-1"
+            }
+        },
+        {"progress_arguments": {"fixture_stdout": "__CHEM_TASK__|/scratch/vasp/run-1"}},
+    ]:
+        delegated_tools.clear()
+        payload = mcp_server.chem_compute_real_run_status(
+            {
+                "engine": "vasp",
+                "job_ids": ["12345"],
+                "workdirs": ["/scratch/vasp/run-1"],
+                "execute": True,
+                "authorization_ticket_path": str(ticket_path),
+                "snapshot_arguments": {"lines": 40},
+                **legacy_arguments,
+            }
+        )
+
+        assert payload["status"] == "BLOCK"
+        assert payload["blockers"] == ["legacy_vasp_fixture_requires_framed_snapshot_fixture"]
+        assert payload["remote_status_read_executed"] is False
+        assert payload["can_promote_to_success"] is False
+        assert delegated_tools == []
+
+
+def test_compute_router_vasp_status_excludes_disabled_snapshot_dimension(monkeypatch) -> None:
+    mcp_server = load_chem_mcp_server()
+    delegated_arguments = []
+
+    def snapshot_result(arguments):
+        delegated_arguments.append(arguments)
+        return router_stub_result(
+            mcp_server,
+            arguments,
+            {
+                "status": "completed",
+                "snapshot_id": "monitor-snapshot:dimension-filter",
+                "target": "yzw-cluster",
+                "jobs": {
+                    "requested_job_ids": ["top-job"],
+                    "lookup_by_job": {"top-job": {"JobId": "top-job"}},
+                    "errors_by_job": {},
+                    "accounting_by_job": {"top-job": None},
+                },
+                "progress": [{"status": "ok", "workdir": "/scratch/vasp/run-1"}],
+                "transport_receipt": {"status": "completed"},
+                "can_promote_to_success": False,
+            },
+        )
+
+    monkeypatch.setattr(mcp_server, "chem_compute_call_tool", snapshot_result)
+
+    scheduler_disabled = mcp_server.chem_compute_real_run_status(
+        {
+            "engine": "vasp",
+            "include_scheduler": False,
+            "job_ids": ["top-job"],
+            "workdirs": ["/scratch/vasp/run-1"],
+            "execute": True,
+            "scheduler_arguments": {"job_ids": ["scheduler-job"]},
+            "snapshot_arguments": {
+                "job_ids": ["snapshot-job"],
+                "fixture_stdout": "framed-fixture",
+            },
+        }
+    )
+
+    assert delegated_arguments[-1]["arguments"]["job_ids"] == []
+    assert delegated_arguments[-1]["arguments"]["workdirs"] == ["/scratch/vasp/run-1"]
+    assert scheduler_disabled["scheduler"]["status"] == "SKIP"
+
+    progress_disabled = mcp_server.chem_compute_real_run_status(
+        {
+            "engine": "vasp",
+            "include_progress": False,
+            "job_ids": ["top-job"],
+            "workdirs": ["/scratch/vasp/run-1"],
+            "execute": True,
+            "progress_arguments": {"workdirs": ["/scratch/vasp/other"]},
+            "snapshot_arguments": {
+                "workdirs": ["/scratch/vasp/snapshot"],
+                "fixture_stdout": "framed-fixture",
+            },
+        }
+    )
+
+    assert delegated_arguments[-1]["arguments"]["job_ids"] == ["top-job"]
+    assert delegated_arguments[-1]["arguments"]["workdirs"] == []
+    assert progress_disabled["progress"]["status"] == "SKIP"
+
+
 def test_compute_router_real_run_status_combines_vasp_scheduler_and_progress() -> None:
     mcp_server = load_chem_mcp_server()
     payload = mcp_server.chem_compute_real_run_status(
@@ -1408,23 +1690,11 @@ def test_compute_router_real_run_status_combines_vasp_scheduler_and_progress() -
             "job_ids": ["12345"],
             "workdirs": ["/scratch/vasp/run-1"],
             "execute": True,
-            "scheduler_arguments": {
-                "fixture_stdout": (
-                    "JobId=12345 JobName=vasp-neb UserId=yangz(1000) "
-                    "JobState=RUNNING WorkDir=/scratch/vasp/run-1 NodeList=node001"
-                )
-            },
-            "progress_arguments": {
-                "backend": "remote",
-                "fixture_stdout": "\n".join(
-                    [
-                        "__CHEM_TASK__|/scratch/vasp/run-1",
-                        "__CHEM_FILE__|/scratch/vasp/run-1/OUTCAR|42",
-                        "__CHEM_FILE__|/scratch/vasp/run-1/OSZICAR|12",
-                        "__CHEM_TAIL__|OSZICAR",
-                        "1 F= -.10 E0= -.10 d E =-.01",
-                        "__CHEM_ENDTAIL__",
-                    ]
+            "snapshot_arguments": {
+                "fixture_stdout": router_vasp_snapshot_fixture(
+                    job_id="12345",
+                    workdir="/scratch/vasp/run-1",
+                    state="RUNNING",
                 ),
             },
         }
@@ -1448,11 +1718,12 @@ def test_compute_router_real_run_status_combines_vasp_scheduler_and_progress() -
             "engine": "vasp",
             "job_ids": ["12345"],
             "execute": True,
-            "scheduler_arguments": {
-                "fixture_stdout": (
-                    "JobId=12345 JobName=vasp-neb UserId=yangz(1000) "
-                    "JobState=COMPLETED WorkDir=/scratch/vasp/run-1 NodeList=node001"
-                )
+            "snapshot_arguments": {
+                "fixture_stdout": router_vasp_snapshot_fixture(
+                    job_id="12345",
+                    workdir="/scratch/vasp/run-1",
+                    state="COMPLETED",
+                ),
             },
         }
     )
@@ -1510,12 +1781,12 @@ def test_compute_router_real_run_status_blocks_target_tool_exceptions(
         remote_scope="/scratch/vasp/run-1",
     )
 
-    def fail_vasp_progress(arguments):
-        if arguments.get("tool") == "remote_vasp_progress":
+    def fail_vasp_snapshot(arguments):
+        if arguments.get("tool") == "remote_vasp_monitor_snapshot":
             return router_stub_error(mcp_server, arguments, exception_type="RuntimeError")
         return original_call_tool(arguments)
 
-    monkeypatch.setattr(mcp_server, "chem_compute_call_tool", fail_vasp_progress)
+    monkeypatch.setattr(mcp_server, "chem_compute_call_tool", fail_vasp_snapshot)
 
     payload = mcp_server.chem_compute_real_run_status(
         {
@@ -1524,12 +1795,6 @@ def test_compute_router_real_run_status_blocks_target_tool_exceptions(
             "workdirs": ["/scratch/vasp/run-1"],
             "execute": True,
             "authorization_ticket_path": str(ticket_path),
-            "scheduler_arguments": {
-                "fixture_stdout": (
-                    "JobId=12345 JobName=vasp-neb UserId=yangz(1000) "
-                    "JobState=RUNNING WorkDir=/scratch/vasp/run-1 NodeList=node001"
-                )
-            },
         }
     )
 

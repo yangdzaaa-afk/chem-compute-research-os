@@ -39,6 +39,17 @@ Current repository source exposes one developer-MCP contract across direct SDK c
 
 These contracts describe current-source developer-tool discovery and invocation only. They are not transport receipts, durable campaign state, compute authorization, scientific qualification, claim release, or capability-promotion authority. Installed copies and live Codex processes may remain stale until a later explicitly verified sync and restart.
 
+## Coherent Slurm/VASP Monitor Observation
+
+Current repository source exposes `remote_vasp_monitor_snapshot` on `remote-cluster` with the output contract `chem_compute_core.monitor_snapshot.v1`.
+
+- One client `observed_at` and one transport receipt bind queue, physical nodes/partitions, `scontrol`, `sacct`, bounded VASP progress/log observations, optional-file outcomes, and monitor-only numeric NEB image discovery.
+- Jobs use `lookup_by_job` and `errors_by_job`; nodes expose named allocated/idle/other/total CPU fields and exact full-node-idle evidence. Repeated OMP/KMP warnings and the existing VASP runtime-fatal vocabulary are counted with at most three samples plus source references.
+- `job_ids` and `workdirs` must be unique non-empty strings and are capped at 64 and 32 entries respectively. Remote stdout remains bytes until frame offsets are consumed; tails have line and byte caps, progress objects have a deterministic byte ceiling, and optional missing files report `exists=false` without turning the whole snapshot into a failed call.
+- `chem_compute_real_run_status(engine="vasp")` delegates exactly once and projects its compatibility `scheduler` and `progress` fields from that same snapshot. Old `scheduler_arguments.fixture_stdout` or `progress_arguments.fixture_stdout` values are not convertible to the framed snapshot; such calls fail closed unless `snapshot_arguments.fixture_stdout` is supplied.
+
+This is a coherent observation, not a transactional Slurm database snapshot. It cannot authorize execution, submit work, establish durable campaign state, parse per-image energy/force/convergence or magnetism, qualify science, release claims, or promote capability. Installed-copy and live-cluster parity remain a separate authorized validation step.
+
 ## Install Into Local Codex
 
 Install a runtime copy into the Codex MCP directory:

@@ -1,5 +1,14 @@
 # Task Log
 
+## TASK-0170 atomic Slurm/VASP monitor snapshot
+
+- Status: completed as an `L2_capability_slice` for current repository source only.
+- Implementation: added immutable `chem_compute_core.monitor_snapshot.v1` observations and one canonical `remote_vasp_monitor_snapshot`. One client `observed_at` and one transport receipt bind bounded queue, partition/node, `scontrol`, `sacct`, VASP progress/log, optional-file, and monitor-only NEB image-layout facts. Jobs use `lookup_by_job`/`errors_by_job`; physical nodes retain partitions and named CPU fields; OMP/KMP warnings and the existing VASP runtime-fatal vocabulary are counted with bounded samples. VASP lifecycle status delegates once and projects legacy scheduler/progress views from the same snapshot.
+- Safety boundary: empty, duplicate, or oversized job/workdir target sets fail before transport; disabled scheduler/progress dimensions cannot be re-enabled by nested arguments; raw SSH stdout bytes preserve frame offsets before UTF-8 replacement; remote tails have line and byte caps plus UTF-8-safe local contraction. Optional missing files remain report-only, malformed frames preserve completed observations, and legacy scheduler/progress fixtures cannot silently fall through to live SSH. Authorization semantics were not changed. `can_promote_to_success` remains false and NEB images expose no energy, force, convergence, magnetic, structure-hash, or qualification fields.
+- Boundary: no installed MCP copy, Codex automation, SSH, Slurm, remote write, PostgreSQL/Redis state, real computation, scientific default, convergence decision, claim release, or capability promotion was touched. WP-05 owns remote VASP/NEB scientific parsing; WP-11 owns installed/live parity.
+- Validation: `TEST-0724` records the RED/GREEN safety, byte-bound, schema, raw-frame, marker, partial-source, lifecycle, and core-contract selectors; the final matrix is `39` (`10 + 17 + 6 + 6`). The first quality review found include-scope leakage, decoded-text frame drift, and unbounded request cardinality; all three now have focused GREEN regressions. Ruff/format, focused Mypy, compile, text, repository-contract, and diff checks pass; final specification and code-quality re-reviews are approved.
+- Process delta: the last blocker came from preserving legacy fixture fields in the public lifecycle schema while silently dropping them during snapshot migration. The durable correction is a fail-closed migration boundary plus a regression that holds a valid read ticket yet proves zero delegation. Bounded implementation and reused medium-cost reviewers avoided reopening TASK-0156 or duplicating full-context agents.
+
 ## TASK-0169 canonical transport and path-observation receipt
 
 - Status: completed as an `L2_capability_slice` for current repository source only.

@@ -32,6 +32,13 @@ from chem_mcp_shared import (
     run_remote_snapshot_process,
 )
 
+from servers.remote_monitor_snapshot import (
+    parse_remote_vasp_monitor_frames as parse_remote_vasp_monitor_frames,
+)
+from servers.remote_monitor_snapshot import (
+    remote_vasp_monitor_snapshot as remote_vasp_monitor_snapshot,
+)
+
 
 def remote_slurm_queue(arguments: JsonDict) -> JsonDict:
     project_filter = optional_string(arguments.get("project_filter"))
@@ -802,6 +809,7 @@ def parse_find_rows(stdout: str, root: str) -> list[JsonDict]:
 
 
 VASP_PROGRESS_FILENAMES = ("OUTCAR", "OSZICAR", "vasp.err", "CONTCAR", "vasprun.xml")
+VASP_PROGRESS_TAIL_MAX_BYTES = 64 * 1024
 
 
 def project_vasp_progress_task(
@@ -1057,7 +1065,7 @@ def build_remote_vasp_progress_script(workdirs: list[str], lines: int) -> str:
                 "      *) continue ;;",
                 "    esac",
                 "    printf '__CHEM_TAIL__|%s\\n' \"$f\"",
-                f'    tail -n {lines} -- "$resolved_file"',
+                f'    tail -n {lines} -- "$resolved_file" | tail -c {VASP_PROGRESS_TAIL_MAX_BYTES}',
                 "    echo '__CHEM_ENDTAIL__'",
                 "  fi",
                 "done",

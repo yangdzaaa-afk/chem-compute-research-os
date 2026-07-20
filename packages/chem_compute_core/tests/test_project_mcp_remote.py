@@ -1026,6 +1026,7 @@ def test_remote_tail_file_uses_fixed_readlink_root_guard(monkeypatch: Any) -> No
         }
     ]
     assert len(calls) == 1
+    assert calls[0]["observed_at"].isoformat().replace("+00:00", "Z") == payload["observed_at"]
     command = calls[0]["remote_command"]
     assert 'readlink -f -- "$1"' in command
     assert 'readlink -f -- "$2"' in command
@@ -1551,6 +1552,665 @@ def test_remote_job_detail_reports_missing_jobs_without_batch_failure() -> None:
     assert payload["missing_job_ids"] == ["40948", "40955"]
     assert set(payload["failed_by_job"]) == {"40948", "40955"}
     assert payload["execution"]["status"] == "partial_ok"
+
+
+def monitor_snapshot_frame(
+    *,
+    source: str,
+    key: str = "",
+    status: str = "observed",
+    payload: str = "",
+    failure_class: str = "",
+    started_at: str = "2026-07-20T06:00:00Z",
+    completed_at: str = "2026-07-20T06:00:01Z",
+) -> str:
+    payload_size = len(payload.encode("utf-8"))
+    fields = [
+        "__CHEM_MONITOR_FRAME__",
+        "v1",
+        source,
+        key.encode("utf-8").hex(),
+        status,
+        started_at.encode("utf-8").hex(),
+        completed_at.encode("utf-8").hex(),
+        failure_class.encode("utf-8").hex(),
+        str(payload_size),
+    ]
+    return "|".join(fields) + "\n" + payload + "\n"
+
+
+def monitor_snapshot_frame_bytes(
+    *,
+    source: str,
+    key: str = "",
+    payload: bytes = b"",
+) -> bytes:
+    fields = [
+        "__CHEM_MONITOR_FRAME__",
+        "v1",
+        source,
+        key.encode("utf-8").hex(),
+        "observed",
+        b"2026-07-20T06:00:00Z".hex(),
+        b"2026-07-20T06:00:01Z".hex(),
+        "",
+        str(len(payload)),
+    ]
+    return "|".join(fields).encode("ascii") + b"\n" + payload + b"\n"
+
+
+def test_remote_vasp_monitor_frame_decoder_keeps_marker_like_payload_opaque() -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    remote_cluster = importlib.import_module("servers.remote_cluster")
+
+    marker_like_log = "before\n__CHEM_MONITOR_FRAME__|v1|queue||observed|||0\nafter"
+    stdout = "".join(
+        [
+            monitor_snapshot_frame(
+                source="queue",
+                payload="41544|52cores|vasp-neb|gengzi|RUNNING|01:00|1|cn5|/remote/run",
+            ),
+            monitor_snapshot_frame(
+                source="log",
+                key="/remote/run:vasp.err",
+                payload=marker_like_log,
+            ),
+        ]
+    )
+
+    frames = remote_cluster.parse_remote_vasp_monitor_frames(stdout)
+
+    assert [frame["source"] for frame in frames] == ["queue", "log"]
+    assert frames[1]["key"] == "/remote/run:vasp.err"
+    assert frames[1]["payload"] == marker_like_log
+
+
+def test_remote_vasp_monitor_snapshot_uses_raw_bytes_for_frame_offsets(
+    monkeypatch: Any,
+) -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    remote_cluster = importlib.import_module("servers.remote_cluster")
+    workdir = "/home/gengzi/yzw/vasp/projects/utf8-tail"
+    raw_stdout = b"".join(
+        [
+            monitor_snapshot_frame_bytes(
+                source="log",
+                key=f"{workdir}/vasp.err",
+                payload=b"\x95\x8cKMP: Warning #42: runtime setting ignored",
+            ),
+            monitor_snapshot_frame_bytes(
+                source="queue",
+                payload=(f"41544|52cores|vasp-neb|gengzi|RUNNING|01:00|1|cn5|{workdir}").encode(),
+            ),
+        ]
+    )
+    calls: list[dict[str, Any]] = []
+
+    def fake_snapshot_process(**kwargs: Any) -> dict[str, Any]:
+        calls.append(kwargs)
+        return {
+            "status": "completed",
+            "stdout": raw_stdout.decode("utf-8", errors="replace"),
+            "_stdout_bytes": raw_stdout,
+            "stderr": "",
+            "client_workdir": str(ROOT),
+            "stdout_truncated": False,
+            "stderr_truncated": False,
+        }
+
+    monkeypatch.setattr(remote_cluster, "run_remote_snapshot_process", fake_snapshot_process)
+
+    payload = remote_cluster.remote_vasp_monitor_snapshot({"target": "default"})
+
+    assert calls[0]["preserve_stdout_bytes"] is True
+    assert payload["queue"]["jobs"][0]["job_id"] == "41544"
+    assert "\ufffd" in payload["logs"][0]["tail"]
+    assert all(source["source_id"] != "monitor_frame_decoder" for source in payload["sources"])
+
+
+def test_remote_vasp_monitor_frame_decoder_rejects_truncated_payload() -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    remote_cluster = importlib.import_module("servers.remote_cluster")
+
+    malformed = "__CHEM_MONITOR_FRAME__|v1|queue||observed||||20\nshort\n"
+
+    with pytest.raises(ValueError, match="monitor frame"):
+        remote_cluster.parse_remote_vasp_monitor_frames(malformed)
+
+
+def test_remote_vasp_monitor_snapshot_reports_malformed_frame_and_keeps_closed_sources() -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    remote_cluster = importlib.import_module("servers.remote_cluster")
+    valid_queue = monitor_snapshot_frame(
+        source="queue",
+        payload=(
+            "41544|52cores|vasp-neb|gengzi|RUNNING|01:00|1|cn5|/home/gengzi/yzw/vasp/projects/run"
+        ),
+    )
+    malformed = "__CHEM_MONITOR_FRAME__|v1|nodes||observed||||20\nshort\n"
+
+    payload = remote_cluster.remote_vasp_monitor_snapshot(
+        {"fixture_stdout": valid_queue + malformed}
+    )
+
+    assert payload["status"] == "partial"
+    assert payload["queue"]["jobs"][0]["job_id"] == "41544"
+    decoder = next(
+        source for source in payload["sources"] if source["source_id"] == "monitor_frame_decoder"
+    )
+    assert decoder["status"] == "failed"
+    assert decoder["error"]["failure_class"] == "monitor_frame_protocol_error"
+
+
+def monitor_snapshot_fixture(
+    *,
+    workdir: str,
+    scontrol_status: str = "observed",
+    scontrol_failure_class: str = "",
+    progress_path_status: str = "observed",
+    include_missing_optional_log: bool = False,
+    progress_tail: str | None = None,
+    log_tail: str | None = None,
+) -> str:
+    outcar = workdir + "/OUTCAR"
+    oszicar = workdir + "/OSZICAR"
+    vasp_err = workdir + "/vasp.err"
+    progress_rows = [
+        vasp_progress_meta_frame(
+            requested=workdir,
+            status=progress_path_status,
+            resolved=workdir if progress_path_status == "observed" else None,
+            failure_class="workdir_missing" if progress_path_status == "missing" else "",
+        )
+    ]
+    if progress_path_status == "observed":
+        progress_rows.extend(
+            [
+                vasp_progress_file_frame(
+                    name="OUTCAR",
+                    status="observed",
+                    size=200,
+                    resolved=outcar,
+                ),
+                vasp_progress_file_frame(
+                    name="OSZICAR",
+                    status="observed",
+                    size=100,
+                    resolved=oszicar,
+                ),
+                vasp_progress_file_frame(
+                    name="vasp.err",
+                    status="observed",
+                    size=80,
+                    resolved=vasp_err,
+                ),
+                "__CHEM_TAIL__|OUTCAR",
+                progress_tail
+                or "reached required accuracy - stopping structural energy minimisation",
+                "__CHEM_ENDTAIL__",
+            ]
+        )
+    progress = "\n".join(progress_rows)
+    scontrol_payload = (
+        "JobId=41544 JobName=vasp-neb JobState=RUNNING WorkDir="
+        f"{workdir} StdOut={workdir}/slurm.out StdErr={workdir}/slurm.err"
+        if scontrol_status == "observed"
+        else "Invalid job id specified"
+    )
+    frames = [
+        monitor_snapshot_frame(
+            source="queue",
+            payload=(f"41544|52cores1|vasp-neb|gengzi|RUNNING|01:00|1|cn5|{workdir}"),
+        ),
+        monitor_snapshot_frame(
+            source="nodes",
+            payload=("cn5|idle|52|0/52/0/52|52cores1\ncn5|idle|52|0/52/0/52|52cores2"),
+        ),
+        monitor_snapshot_frame(
+            source="partitions",
+            payload=(
+                "PartitionName=52cores1 Nodes=cn5 State=UP\n"
+                "PartitionName=52cores2 Nodes=cn5 State=UP"
+            ),
+        ),
+        monitor_snapshot_frame(
+            source="scontrol",
+            key="41544",
+            status=scontrol_status,
+            payload=scontrol_payload,
+            failure_class=scontrol_failure_class,
+        ),
+        monitor_snapshot_frame(
+            source="sacct",
+            key="41544",
+            payload=(
+                "JobID|JobName|State|ExitCode|NodeList|WorkDir\n"
+                f"41544|vasp-neb|RUNNING|0:0|cn5|{workdir}"
+            ),
+        ),
+        monitor_snapshot_frame(
+            source="progress",
+            key=workdir,
+            payload=progress,
+        ),
+        monitor_snapshot_frame(
+            source="log",
+            key=vasp_err,
+            payload=log_tail
+            or (
+                "OMP: Warning #181: OMP_STACKSIZE environment variable ignored\n"
+                "OMP: Warning #181: OMP_STACKSIZE environment variable ignored\n"
+                "OMP: Warning #181: OMP_STACKSIZE environment variable ignored\n"
+                "ZBRENT: fatal error in bracketing"
+            ),
+        ),
+        monitor_snapshot_frame(
+            source="images",
+            key=workdir,
+            payload="00\n01\n02\n05",
+        ),
+    ]
+    if include_missing_optional_log:
+        frames.append(
+            monitor_snapshot_frame(
+                source="log",
+                key=workdir + "/neb.dat",
+                status="missing",
+            )
+        )
+    return "".join(frames)
+
+
+def test_remote_vasp_monitor_snapshot_decodes_one_complete_fixture_batch() -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    remote_cluster = importlib.import_module("servers.remote_cluster")
+    workdir = "/home/gengzi/yzw/vasp/projects/neb-run"
+
+    payload = remote_cluster.remote_vasp_monitor_snapshot(
+        {
+            "target": "default",
+            "job_ids": ["41544"],
+            "workdirs": [workdir],
+            "lines": 80,
+            "fixture_stdout": monitor_snapshot_fixture(workdir=workdir),
+        }
+    )
+
+    assert payload["contract_version"] == "chem_compute_core.monitor_snapshot.v1"
+    assert payload["status"] == "completed"
+    assert payload["transport_receipt"]["status"] == "completed"
+    assert payload["transport_receipt"]["observed_at"] == payload["observed_at"]
+    assert payload["queue"]["jobs"][0]["job_id"] == "41544"
+    assert "failed_by_job" not in payload
+    assert payload["jobs"]["lookup_by_job"]["41544"]["JobId"] == "41544"
+    assert payload["jobs"]["accounting_by_job"]["41544"]["JobState"] == "RUNNING"
+    node = payload["nodes"][0]
+    assert node["physical_node_id"] == "cn5"
+    assert node["partitions"] == ["52cores1", "52cores2"]
+    assert node["allocated_cpus"] == 0
+    assert node["idle_cpus"] == 52
+    assert node["other_cpus"] == 0
+    assert node["total_cpus"] == 52
+    assert node["is_full_node_idle"] is True
+    assert payload["progress"][0]["workdir"] == workdir
+    assert payload["logs"][0]["tail"].endswith("ZBRENT: fatal error in bracketing")
+    assert payload["warning_classes"] == [
+        {
+            "warning_class": "OMP_STACKSIZE_OVERRIDDEN",
+            "count": 3,
+            "samples": ["OMP: Warning #181: OMP_STACKSIZE environment variable ignored"],
+            "source_refs": [f"log:{workdir}/vasp.err"],
+            "fatal": False,
+        }
+    ]
+    assert payload["fatal_markers"][0]["marker"] == "zbrent_fatal_error"
+    assert [image["image_id"] for image in payload["images"]] == ["00", "01", "02", "05"]
+    assert [image["role"] for image in payload["images"]] == [
+        "initial",
+        "internal",
+        "internal",
+        "final",
+    ]
+    assert payload["can_promote_to_success"] is False
+
+
+def test_remote_vasp_monitor_snapshot_keeps_partial_sources_and_sacct_fallback() -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    remote_cluster = importlib.import_module("servers.remote_cluster")
+    workdir = "/home/gengzi/yzw/vasp/projects/neb-run"
+
+    payload = remote_cluster.remote_vasp_monitor_snapshot(
+        {
+            "target": "default",
+            "job_ids": ["41544"],
+            "workdirs": [workdir],
+            "fixture_stdout": monitor_snapshot_fixture(
+                workdir=workdir,
+                scontrol_status="failed",
+                scontrol_failure_class="scheduler_job_not_found",
+            ),
+        }
+    )
+
+    assert payload["status"] == "partial"
+    assert payload["queue"]["jobs"][0]["job_id"] == "41544"
+    assert payload["jobs"]["lookup_by_job"]["41544"]["detail_source"] == "sacct"
+    assert payload["jobs"]["errors_by_job"] == {}
+    failed = next(
+        source for source in payload["sources"] if source["source_id"] == "scontrol:41544"
+    )
+    assert failed["status"] == "failed"
+    assert failed["error"]["failure_class"] == "scheduler_job_not_found"
+    assert payload["progress"][0]["workdir"] == workdir
+
+
+def test_remote_vasp_monitor_snapshot_reports_optional_missing_log_without_degrading() -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    remote_cluster = importlib.import_module("servers.remote_cluster")
+    workdir = "/home/gengzi/yzw/vasp/projects/neb-run"
+
+    payload = remote_cluster.remote_vasp_monitor_snapshot(
+        {
+            "target": "default",
+            "job_ids": ["41544"],
+            "workdirs": [workdir],
+            "fixture_stdout": monitor_snapshot_fixture(
+                workdir=workdir,
+                include_missing_optional_log=True,
+            ),
+        }
+    )
+
+    assert payload["status"] == "completed"
+    missing = next(log for log in payload["logs"] if log["logical_name"] == "neb.dat")
+    assert missing["path_observation"]["status"] == "missing"
+    assert missing["path_observation"]["exists"] is False
+    assert missing["path_observation"]["missing_policy"] == "report"
+
+
+def test_remote_vasp_monitor_snapshot_marks_missing_required_workdir_partial() -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    remote_cluster = importlib.import_module("servers.remote_cluster")
+    workdir = "/home/gengzi/yzw/vasp/projects/missing-neb-run"
+
+    payload = remote_cluster.remote_vasp_monitor_snapshot(
+        {
+            "target": "default",
+            "job_ids": ["41544"],
+            "workdirs": [workdir],
+            "fixture_stdout": monitor_snapshot_fixture(
+                workdir=workdir,
+                progress_path_status="missing",
+            ),
+        }
+    )
+
+    assert payload["status"] == "partial"
+    observation = next(
+        item
+        for item in payload["transport_receipt"]["observations"]
+        if item["logical_name"] == "vasp_workdir"
+    )
+    assert observation["requested_path"] == workdir
+    assert observation["resolved_path"] is None
+    assert observation["status"] == "missing"
+    assert observation["exists"] is False
+    assert observation["missing_policy"] == "required"
+
+
+def test_remote_vasp_monitor_snapshot_bounds_long_log_and_progress_payloads() -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    remote_cluster = importlib.import_module("servers.remote_cluster")
+    workdir = "/home/gengzi/yzw/vasp/projects/long-line-neb"
+    long_line = "界" * 200_000
+
+    payload = remote_cluster.remote_vasp_monitor_snapshot(
+        {
+            "target": "default",
+            "job_ids": ["41544"],
+            "workdirs": [workdir],
+            "fixture_stdout": monitor_snapshot_fixture(
+                workdir=workdir,
+                progress_tail=long_line,
+                log_tail=long_line,
+            ),
+        }
+    )
+
+    assert payload["status"] == "completed"
+    assert payload["logs"][0]["truncated"] is True
+    assert len(payload["logs"][0]["tail"].encode("utf-8")) <= 256 * 1024
+    assert payload["progress"][0]["outcar_tail_truncated"] is True
+    assert (
+        len(json.dumps(payload["progress"][0], separators=(",", ":")).encode("utf-8")) <= 256 * 1024
+    )
+
+
+def test_remote_vasp_monitor_snapshot_classifies_repeated_runtime_markers() -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    remote_cluster = importlib.import_module("servers.remote_cluster")
+    workdir = "/home/gengzi/yzw/vasp/projects/runtime-markers"
+    omp_warning = "OMP: Warning #181: OMP_STACKSIZE environment variable ignored"
+    kmp_warning = "KMP: Warning #42: runtime setting ignored"
+    brmix_fatal = "BRMIX: very serious problems"
+
+    payload = remote_cluster.remote_vasp_monitor_snapshot(
+        {
+            "target": "default",
+            "job_ids": ["41544"],
+            "workdirs": [workdir],
+            "fixture_stdout": monitor_snapshot_fixture(
+                workdir=workdir,
+                log_tail="\n".join(
+                    [
+                        omp_warning,
+                        omp_warning,
+                        kmp_warning,
+                        kmp_warning,
+                        brmix_fatal,
+                        brmix_fatal,
+                    ]
+                ),
+            ),
+        }
+    )
+
+    warnings = {item["warning_class"]: item for item in payload["warning_classes"]}
+    assert warnings["OMP_STACKSIZE_OVERRIDDEN"]["count"] == 2
+    assert warnings["OMP_STACKSIZE_OVERRIDDEN"]["samples"] == [omp_warning]
+    assert warnings["KMP_RUNTIME_WARNING"]["count"] == 2
+    assert warnings["KMP_RUNTIME_WARNING"]["samples"] == [kmp_warning]
+    assert all(len(item["samples"]) <= 3 for item in warnings.values())
+
+    fatals = {item["marker"]: item for item in payload["fatal_markers"]}
+    assert fatals["brmix_serious"]["count"] == 2
+    assert fatals["brmix_serious"]["samples"] == [brmix_fatal]
+    assert all(len(item["samples"]) <= 3 for item in fatals.values())
+
+
+def test_remote_vasp_monitor_snapshot_uses_one_guarded_bounded_remote_batch(
+    monkeypatch: Any,
+) -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    remote_cluster = importlib.import_module("servers.remote_cluster")
+    workdir = "/home/gengzi/yzw/vasp/projects/neb-run"
+    calls: list[dict[str, Any]] = []
+
+    def fake_snapshot_process(**kwargs: Any) -> dict[str, Any]:
+        calls.append(kwargs)
+        return {
+            "status": "completed",
+            "stdout": monitor_snapshot_fixture(workdir=workdir),
+            "stderr": "",
+            "client_workdir": str(ROOT),
+            "stdout_truncated": False,
+            "stderr_truncated": False,
+        }
+
+    monkeypatch.setattr(remote_cluster, "run_remote_snapshot_process", fake_snapshot_process)
+
+    payload = remote_cluster.remote_vasp_monitor_snapshot(
+        {
+            "target": "default",
+            "job_ids": ["41544"],
+            "workdirs": [workdir],
+            "lines": 80,
+        }
+    )
+
+    assert len(calls) == 1
+    command = calls[0]["remote_command"]
+    for required in (
+        "squeue -h -o",
+        "sinfo -h -N -o",
+        "scontrol show partition -o",
+        "scontrol show job",
+        "sacct -j",
+        "readlink -f",
+        "tail -n 80",
+        "tail -c 65536",
+        "__CHEM_MONITOR_FRAME__",
+    ):
+        assert required in command
+    for forbidden in ("mktemp", "tee ", "mkdir ", "rm -", "cp ", "scp "):
+        assert forbidden not in command
+    assert payload["transport_receipt"]["execution_location"] == "remote_target"
+    assert payload["transport_receipt"]["transport"] == "ssh_command"
+
+
+def test_remote_vasp_monitor_snapshot_blocks_invalid_workdir_before_transport(
+    monkeypatch: Any,
+) -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    remote_cluster = importlib.import_module("servers.remote_cluster")
+    calls: list[str] = []
+    monkeypatch.setattr(
+        remote_cluster,
+        "run_remote_snapshot_process",
+        lambda **_kwargs: calls.append("called") or {},
+    )
+
+    payload = remote_cluster.remote_vasp_monitor_snapshot(
+        {
+            "target": "default",
+            "job_ids": ["41544"],
+            "workdirs": ["/etc/passwd"],
+        }
+    )
+
+    assert calls == []
+    assert payload["status"] == "blocked"
+    assert payload["transport_receipt"]["status"] == "blocked"
+    observation = payload["transport_receipt"]["observations"][0]
+    assert observation["requested_path"] == "/etc/passwd"
+    assert observation["status"] == "failed"
+    assert observation["error"]["failure_class"] == "remote_path_outside_configured_root"
+
+
+def test_remote_cluster_publishes_strict_vasp_monitor_snapshot_contract() -> None:
+    process = start_mcp_server("remote-cluster")
+    workdir = "/home/gengzi/yzw/vasp/projects/neb-run"
+    try:
+        initialize_mcp(process)
+        listed = mcp_request(
+            process,
+            {"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}},
+        )
+        tool = next(
+            item
+            for item in listed["result"]["tools"]
+            if item["name"] == "remote_vasp_monitor_snapshot"
+        )
+
+        assert tool["inputSchema"]["additionalProperties"] is False
+        assert set(tool["inputSchema"]["properties"]) == {
+            "target",
+            "job_ids",
+            "workdirs",
+            "lines",
+            "timeout_seconds",
+            "fixture_stdout",
+        }
+        assert tool["inputSchema"]["properties"]["job_ids"]["uniqueItems"] is True
+        assert tool["inputSchema"]["properties"]["job_ids"]["items"]["minLength"] == 1
+        assert tool["inputSchema"]["properties"]["job_ids"]["maxItems"] == 64
+        assert tool["inputSchema"]["properties"]["workdirs"]["uniqueItems"] is True
+        assert tool["inputSchema"]["properties"]["workdirs"]["items"]["minLength"] == 1
+        assert tool["inputSchema"]["properties"]["workdirs"]["maxItems"] == 32
+        assert tool["outputSchema"]["properties"]["contract_version"]["default"] == (
+            "chem_compute_core.monitor_snapshot.v1"
+        )
+        assert tool["annotations"]["readOnlyHint"] is True
+        assert tool["annotations"]["destructiveHint"] is False
+        assert tool["examples"][0]["target"] == "yzw-cluster"
+
+        payload = call_mcp_tool(
+            process,
+            "remote_vasp_monitor_snapshot",
+            {
+                "target": "yzw-cluster",
+                "job_ids": ["41544"],
+                "workdirs": [workdir],
+                "fixture_stdout": monitor_snapshot_fixture(workdir=workdir),
+            },
+            2,
+        )
+        assert payload["status"] == "completed"
+        assert payload["transport_receipt"]["execution_location"] == "fixture"
+    finally:
+        process.kill()
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        {"job_ids": ["41544", "41544"], "fixture_stdout": ""},
+        {"job_ids": [""], "fixture_stdout": ""},
+        {
+            "workdirs": ["/home/gengzi/yzw/run", "/home/gengzi/yzw/run"],
+            "fixture_stdout": "",
+        },
+        {"workdirs": [""], "fixture_stdout": ""},
+    ],
+)
+def test_remote_vasp_monitor_snapshot_rejects_empty_or_duplicate_targets(
+    arguments: dict[str, Any],
+) -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    remote_cluster = importlib.import_module("servers.remote_cluster")
+
+    with pytest.raises(ValueError, match=r"job_ids|workdirs"):
+        remote_cluster.remote_vasp_monitor_snapshot(arguments)
+
+
+@pytest.mark.parametrize(
+    ("field", "values"),
+    [
+        ("job_ids", [str(index) for index in range(65)]),
+        (
+            "workdirs",
+            [f"/home/gengzi/yzw/vasp/projects/run-{index}" for index in range(33)],
+        ),
+    ],
+)
+def test_remote_vasp_monitor_snapshot_rejects_oversized_target_sets_before_transport(
+    monkeypatch: Any,
+    field: str,
+    values: list[str],
+) -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    remote_cluster = importlib.import_module("servers.remote_cluster")
+    calls: list[str] = []
+    monkeypatch.setattr(
+        remote_cluster,
+        "run_remote_snapshot_process",
+        lambda **_kwargs: calls.append("called") or {},
+    )
+
+    with pytest.raises(ValueError, match=rf"{field}.*at most"):
+        remote_cluster.remote_vasp_monitor_snapshot({field: values})
+
+    assert calls == []
 
 
 def test_remote_vasp_progress_parser_treats_tail_as_opaque_text() -> None:
