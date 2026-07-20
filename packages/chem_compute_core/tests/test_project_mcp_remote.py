@@ -597,9 +597,19 @@ def test_remote_run_shell_maps_default_target(monkeypatch: Any) -> None:
         }
 
     monkeypatch.setattr(chem_mcp_server, "run_process", fake_run_process)
+    monkeypatch.setattr(
+        chem_mcp_server,
+        "admit_remote_mutation",
+        lambda *args, **kwargs: (None, {"status": "authorized"}),
+    )
 
     payload = chem_mcp_server.remote_run_shell(
-        {"target": "default", "command": "hostname", "timeout_seconds": 5}
+        {
+            "target": "default",
+            "command": "hostname",
+            "workdir": "/home/gengzi/yzw/security/shell-map",
+            "timeout_seconds": 5,
+        }
     )
 
     assert calls[0]["command"][1] == "yzw-cluster"
@@ -625,12 +635,18 @@ def test_remote_run_shell_escalates_scheduler_write_side_effect(monkeypatch: Any
         }
 
     monkeypatch.setattr(chem_mcp_server, "run_process", fake_run_process)
-    monkeypatch.setattr(chem_mcp_server, "remote_authorization_block", lambda *a, **k: None)
+    monkeypatch.setattr(
+        chem_mcp_server,
+        "admit_remote_mutation",
+        lambda *args, **kwargs: (None, {"status": "authorized"}),
+    )
+    workdir = "/home/gengzi/yzw/security/shell-sbatch"
 
     payload = chem_mcp_server.remote_run_shell(
         {
             "target": "yzw-cluster",
-            "command": "sbatch --chdir=/tmp --nodelist=cn10 submit.sbatch",
+            "command": f"sbatch --chdir={workdir} --nodelist=cn10 submit.sbatch",
+            "workdir": workdir,
             "timeout_seconds": 5,
         }
     )
@@ -734,14 +750,16 @@ def test_remote_scheduler_sbatch_infers_workdir_and_verifies_scontrol(
             "exit_code": 0,
         }
 
-    def fake_remote_authorization_block(arguments: dict[str, Any], **_kwargs: Any) -> None:
+    def fake_admit_remote_mutation(
+        arguments: dict[str, Any], **_kwargs: Any
+    ) -> tuple[None, dict[str, str]]:
         authorization_calls.append(dict(arguments))
-        return None
+        return None, {"status": "authorized"}
 
     monkeypatch.setattr(
         chem_mcp_server,
-        "remote_authorization_block",
-        fake_remote_authorization_block,
+        "admit_remote_mutation",
+        fake_admit_remote_mutation,
     )
     monkeypatch.setattr(chem_mcp_server, "run_remote_process", fake_run_remote_process)
 
@@ -815,7 +833,11 @@ def test_remote_scheduler_sbatch_explicit_workdir_accepts_relative_script(
             "exit_code": 0,
         }
 
-    monkeypatch.setattr(chem_mcp_server, "remote_authorization_block", lambda *a, **k: None)
+    monkeypatch.setattr(
+        chem_mcp_server,
+        "admit_remote_mutation",
+        lambda *args, **kwargs: (None, {"status": "authorized"}),
+    )
     monkeypatch.setattr(chem_mcp_server, "run_remote_process", fake_run_remote_process)
 
     payload = chem_mcp_server.remote_scheduler(
@@ -1630,8 +1652,10 @@ def test_remote_cluster_and_transfer_required_tools_run_locally(tmp_path: Path) 
         assert dry_run["status"] == "dry_run"
         assert dry_run["remote_archive_strategy"] == "mktemp_cleanup"
         assert dry_run["would_cleanup_remote_archive"] is True
-        assert dry_run["would_write_workdir_archive"] is False
-        assert dry_run["remote_archive_template"].startswith("/tmp/")
+        assert dry_run["would_write_workdir_archive"] is True
+        assert dry_run["remote_archive_template"].startswith(
+            "/home/gengzi/yzw/vasp/projects/task/.chem_compute_vasp_artifacts."
+        )
         assert (
             "/home/gengzi/yzw/vasp/projects/task/chem_compute_artifacts.tgz"
             not in dry_run["pack_command_preview"]
@@ -1895,6 +1919,14 @@ def test_remote_collect_gaussian_outputs_expands_default_remote_globs(
     monkeypatch.setattr(
         chem_mcp_server, "resolve_remote_shell_path", fake_resolve_remote_shell_path
     )
+    monkeypatch.setattr(
+        chem_mcp_server, "resolve_remote_transfer_source", fake_resolve_remote_shell_path
+    )
+    monkeypatch.setattr(
+        chem_mcp_server,
+        "admit_remote_mutation",
+        lambda *args, **kwargs: (None, {"status": "authorized"}),
+    )
     monkeypatch.setattr(chem_mcp_server, "run_remote_process", fake_run_remote_process)
     monkeypatch.setattr(chem_mcp_server, "remote_pack", fake_remote_pack)
     monkeypatch.setattr(chem_mcp_server, "remote_transfer_get", fake_remote_transfer_get)
@@ -1959,13 +1991,23 @@ def test_remote_transfer_get_can_create_local_parent_directory(
         }
 
     monkeypatch.setattr(chem_mcp_server, "run_process", fake_run_process)
+    safe_remote_path = "/home/gengzi/yzw/security/transfer/artifact.log"
+    monkeypatch.setattr(
+        chem_mcp_server,
+        "resolve_remote_transfer_source",
+        lambda _target, _path, *, timeout_seconds: {
+            "status": "completed",
+            "path": safe_remote_path,
+        },
+    )
     target = tmp_path / "missing" / "parents" / "artifact.log"
 
     payload = chem_mcp_server.remote_transfer_get(
         {
             "target": "default",
-            "remote_path": "/remote/artifact.log",
+            "remote_path": safe_remote_path,
             "local_path": str(target),
+            "allowed_local_root": str(tmp_path),
             "create_parents": True,
         }
     )

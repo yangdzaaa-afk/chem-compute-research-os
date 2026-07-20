@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import sys
+import tarfile
 from pathlib import Path
 from typing import Any
 
@@ -26,12 +27,13 @@ def mutation_tool_specs(server: Any) -> dict[str, Any]:
 def write_ticket(
     path: Path,
     *,
-    command: str,
+    command: str | list[str],
     scope: str,
     target: str = "yzw-cluster",
     expected_artifacts: list[str] | None = None,
     expires_at: str = "2099-01-01T00:00:00Z",
 ) -> Path:
+    commands = [command] if isinstance(command, str) else command
     path.write_text(
         "\n".join(
             [
@@ -42,9 +44,9 @@ def write_ticket(
                 "resource_budget: max_nodes=1 max_ntasks=8 max_walltime=00:10:00",
                 "walltime_budget: max_walltime=00:10:00",
                 "allowed_commands:",
-                f"- {json.dumps(command)}",
+                *[f"- {json.dumps(item)}" for item in commands],
                 "expected_artifacts:",
-                *[f"- {artifact}" for artifact in expected_artifacts or []],
+                *[f"- {json.dumps(artifact)}" for artifact in expected_artifacts or []],
                 f"stop_condition: stop if path outside {scope}",
                 "created_at: '2026-07-19T00:00:00Z'",
                 f"expires_at: '{expires_at}'",
@@ -54,6 +56,237 @@ def write_ticket(
         encoding="utf-8",
     )
     return path
+
+
+@pytest.mark.parametrize("engine", ["vasp", "gaussian"])
+def test_remote_stage_uses_outer_wildcard_ticket_without_low_level_put_authorization(
+    monkeypatch: Any, tmp_path: Path, engine: str
+) -> None:
+    server = import_mcp_server()
+    bundle = tmp_path / f"{engine}-bundle"
+    bundle.mkdir()
+    if engine == "vasp":
+        for name in ["INCAR", "KPOINTS", "POSCAR", "POTCAR"]:
+            (bundle / name).write_text(f"{name}\n", encoding="utf-8")
+        action = "stage_vasp_input_bundle"
+        handler = server.remote_stage_vasp_input_bundle
+        expected_artifacts = ["INCAR", "KPOINTS", "POSCAR", "POTCAR"]
+    else:
+        (bundle / "h2.gjf").write_text(
+            "%nprocshared=1\n%mem=1GB\n#p hf/sto-3g sp\n\nh2\n\n0 1\nH 0 0 0\nH 0 0 0.74\n\n",
+            encoding="utf-8",
+        )
+        action = "stage_gaussian_bundle"
+        handler = server.remote_stage_gaussian_bundle
+        expected_artifacts = []
+    remote_workdir = f"/home/gengzi/yzw/security/{engine}-stage"
+    ticket = write_ticket(
+        tmp_path / f"{engine}-stage.yaml",
+        command=(
+            f"{action} remote_workdir={remote_workdir}*" if engine == "vasp" else f"{action}*"
+        ),
+        scope=remote_workdir,
+        expected_artifacts=expected_artifacts,
+    )
+    remote_calls: list[dict[str, Any]] = []
+    transfer_calls: list[dict[str, Any]] = []
+    authorization_calls: list[tuple[str, str]] = []
+    validator_name = (
+        "validate_remote_authorization" if engine == "vasp" else "validate_gaussian_authorization"
+    )
+    original_validator = getattr(server, validator_name)
+
+    def recording_validator(arguments: dict[str, Any], *, action: str) -> dict[str, Any]:
+        authorization_calls.append((action, str(arguments["remote_workdir"])))
+        return original_validator(arguments, action=action)
+
+    monkeypatch.setattr(server, validator_name, recording_validator)
+
+    monkeypatch.setattr(
+        server,
+        "resolve_remote_shell_path",
+        lambda _target, path, *, timeout_seconds: {"status": "completed", "path": path},
+    )
+    monkeypatch.setattr(
+        server,
+        "resolve_remote_transfer_destination",
+        lambda _target, path, *, timeout_seconds: {"status": "completed", "path": path},
+    )
+    monkeypatch.setattr(
+        server,
+        "run_remote_process",
+        lambda **kwargs: (
+            remote_calls.append(kwargs)
+            or {"status": "completed", "stdout": "", "stderr": "", "exit_code": 0}
+        ),
+    )
+    monkeypatch.setattr(
+        server,
+        "run_process",
+        lambda **kwargs: (
+            transfer_calls.append(kwargs)
+            or {"status": "completed", "stdout": "", "stderr": "", "exit_code": 0}
+        ),
+    )
+
+    payload = handler(
+        {
+            "backend": "remote",
+            "target": "default",
+            "local_bundle_dir": str(bundle),
+            "remote_workdir": remote_workdir,
+            "manifest_path": str(tmp_path / f"{engine}-stage-manifest.json"),
+            "authorization_ticket_path": str(ticket),
+            "timeout_seconds": 60,
+        }
+    )
+
+    assert payload["status"] == "ok"
+    assert authorization_calls == [(action, remote_workdir)]
+    assert len(transfer_calls) == 1
+    assert [call["tool_id"] for call in remote_calls] == [
+        f"remote-{'gaussian-' if engine == 'gaussian' else ''}stage-mkdir",
+        f"remote-{'gaussian-' if engine == 'gaussian' else ''}stage-"
+        + ("unpack" if engine == "gaussian" else "vasp-input-bundle"),
+    ]
+
+
+@pytest.mark.parametrize("engine", ["vasp", "gaussian"])
+def test_remote_stage_transfer_preflight_failure_has_zero_remote_mutation(
+    monkeypatch: Any, tmp_path: Path, engine: str
+) -> None:
+    server = import_mcp_server()
+    bundle = tmp_path / f"{engine}-bundle"
+    bundle.mkdir()
+    if engine == "vasp":
+        for name in ["INCAR", "KPOINTS", "POSCAR", "POTCAR"]:
+            (bundle / name).write_text(f"{name}\n", encoding="utf-8")
+        action = "stage_vasp_input_bundle"
+        handler = server.remote_stage_vasp_input_bundle
+        expected_artifacts = ["INCAR", "KPOINTS", "POSCAR", "POTCAR"]
+    else:
+        (bundle / "h2.gjf").write_text(
+            "%nprocshared=1\n%mem=1GB\n#p hf/sto-3g sp\n\nh2\n\n0 1\nH 0 0 0\nH 0 0 0.74\n\n",
+            encoding="utf-8",
+        )
+        action = "stage_gaussian_bundle"
+        handler = server.remote_stage_gaussian_bundle
+        expected_artifacts = []
+    remote_workdir = f"/home/gengzi/yzw/security/{engine}-stage-preflight"
+    ticket = write_ticket(
+        tmp_path / f"{engine}-stage-preflight.yaml",
+        command=(
+            f"{action} remote_workdir={remote_workdir}*" if engine == "vasp" else f"{action}*"
+        ),
+        scope=remote_workdir,
+        expected_artifacts=expected_artifacts,
+    )
+    remote_calls: list[dict[str, Any]] = []
+    transfer_calls: list[dict[str, Any]] = []
+
+    monkeypatch.setattr(
+        server,
+        "resolve_remote_shell_path",
+        lambda _target, path, *, timeout_seconds: {"status": "completed", "path": path},
+    )
+    monkeypatch.setattr(
+        server,
+        "resolve_remote_transfer_destination",
+        lambda _target, _path, *, timeout_seconds: {
+            "status": "failed",
+            "stderr": "remote_transfer_write_block|destination_unresolved\n",
+        },
+    )
+    monkeypatch.setattr(
+        server,
+        "run_remote_process",
+        lambda **kwargs: remote_calls.append(kwargs) or {"status": "completed"},
+    )
+    monkeypatch.setattr(
+        server,
+        "run_process",
+        lambda **kwargs: transfer_calls.append(kwargs) or {"status": "completed"},
+    )
+
+    payload = handler(
+        {
+            "backend": "remote",
+            "target": "default",
+            "local_bundle_dir": str(bundle),
+            "remote_workdir": remote_workdir,
+            "manifest_path": str(tmp_path / f"{engine}-stage-preflight-manifest.json"),
+            "authorization_ticket_path": str(ticket),
+            "timeout_seconds": 60,
+        }
+    )
+
+    assert payload["status"] == "BLOCK"
+    assert "remote_destination_resolution_failed" in payload["blockers"]
+    assert remote_calls == []
+    assert transfer_calls == []
+
+
+def test_remote_stage_resolved_destination_reuses_one_ticket_receipt_and_blocks_escape(
+    monkeypatch: Any, tmp_path: Path
+) -> None:
+    server = import_mcp_server()
+    bundle = tmp_path / "vasp-bundle"
+    bundle.mkdir()
+    for name in ["INCAR", "KPOINTS", "POSCAR", "POTCAR"]:
+        (bundle / name).write_text(f"{name}\n", encoding="utf-8")
+    remote_workdir = "/home/gengzi/yzw/security/stage-receipt"
+    ticket = write_ticket(
+        tmp_path / "stage-receipt.yaml",
+        command=f"stage_vasp_input_bundle remote_workdir={remote_workdir}*",
+        scope=remote_workdir,
+        expected_artifacts=["INCAR", "KPOINTS", "POSCAR", "POTCAR"],
+    )
+    authorization_calls: list[str] = []
+    original_validator = server.validate_remote_authorization
+
+    def recording_validator(arguments: dict[str, Any], *, action: str) -> dict[str, Any]:
+        authorization_calls.append(action)
+        return original_validator(arguments, action=action)
+
+    remote_calls: list[dict[str, Any]] = []
+    transfer_calls: list[dict[str, Any]] = []
+    monkeypatch.setattr(server, "validate_remote_authorization", recording_validator)
+    monkeypatch.setattr(
+        server,
+        "resolve_remote_transfer_destination",
+        lambda _target, _path, *, timeout_seconds: {
+            "status": "completed",
+            "path": "/home/gengzi/yzw/security/outside-stage-scope",
+        },
+    )
+    monkeypatch.setattr(
+        server,
+        "run_remote_process",
+        lambda **kwargs: remote_calls.append(kwargs) or {"status": "completed"},
+    )
+    monkeypatch.setattr(
+        server,
+        "run_process",
+        lambda **kwargs: transfer_calls.append(kwargs) or {"status": "completed"},
+    )
+
+    payload = server.remote_stage_vasp_input_bundle(
+        {
+            "backend": "remote",
+            "target": "default",
+            "local_bundle_dir": str(bundle),
+            "remote_workdir": remote_workdir,
+            "manifest_path": str(tmp_path / "stage-receipt-manifest.json"),
+            "authorization_ticket_path": str(ticket),
+            "timeout_seconds": 60,
+        }
+    )
+
+    assert payload["status"] == "BLOCK"
+    assert "authorization_remote_path_out_of_scope" in payload["blockers"]
+    assert authorization_calls == ["stage_vasp_input_bundle"]
+    assert remote_calls == []
+    assert transfer_calls == []
 
 
 @pytest.mark.parametrize(
@@ -93,6 +326,7 @@ def write_ticket(
                 "authorization_ticket",
                 "authorization_ticket_path",
                 "resources",
+                "target",
                 "source",
                 "destination",
             },
@@ -107,6 +341,7 @@ def write_ticket(
                 "authorization_ticket",
                 "authorization_ticket_path",
                 "resources",
+                "target",
                 "source",
                 "destination",
             },
@@ -119,6 +354,7 @@ def write_ticket(
                 "resources",
                 "archive_path",
                 "paths",
+                "expected_outputs",
             },
         ),
         (
@@ -136,8 +372,14 @@ def write_ticket(
             },
         ),
         (
-            "remote_gaussian_hash_check",
-            {"authorization_ticket", "authorization_ticket_path", "resources", "path"},
+            "transfer_collect_task_artifacts_with_hash",
+            {
+                "authorization_ticket",
+                "authorization_ticket_path",
+                "resources",
+                "source_dir",
+                "local_dir",
+            },
         ),
     ],
 )
@@ -393,6 +635,19 @@ def test_transfer_put_requires_exact_file_ticket_before_transport(
         expected_artifacts=expected_artifacts,
     )
     calls: list[dict[str, Any]] = []
+    resolved_destination = {"value": remote_path}
+
+    def fake_resolve_destination(
+        _target: str | None, _path: str, *, timeout_seconds: int
+    ) -> dict[str, Any]:
+        return {"status": "completed", "path": resolved_destination["value"]}
+
+    monkeypatch.setattr(
+        server,
+        "resolve_remote_transfer_destination",
+        fake_resolve_destination,
+        raising=False,
+    )
     monkeypatch.setattr(
         server,
         "run_process",
@@ -435,9 +690,20 @@ def test_transfer_put_requires_exact_file_ticket_before_transport(
     assert "authorization_target_mismatch" in wrong_target["blockers"]
     assert calls == []
 
+    resolved_destination["value"] = "/etc/input.dat"
+    canonical_escape = server.remote_transfer_put(
+        {**base, "authorization_ticket_path": str(ticket)}
+    )
+
+    assert canonical_escape["status"] == "BLOCK"
+    assert "remote_path_outside_configured_root" in canonical_escape["blockers"]
+    assert calls == []
+
+    resolved_destination["value"] = remote_path
     allowed = server.remote_transfer_put({**base, "authorization_ticket_path": str(ticket)})
 
     assert allowed["status"] == "completed"
+    assert allowed["resolved_remote_path"] == remote_path
     assert len(calls) == 1
 
 
@@ -510,3 +776,1331 @@ def test_transfer_get_confines_remote_content_and_local_destination(
     assert allowed["local_path"] == str(destination.resolve())
     assert allowed["allowed_local_root"] == str(allowed_root.resolve())
     assert len(transport_calls) == 1
+
+
+def test_remote_rsync_requires_exact_file_ticket_before_transport(
+    monkeypatch: Any, tmp_path: Path
+) -> None:
+    server = import_mcp_server()
+    source = tmp_path / "input.dat"
+    source.write_text("payload", encoding="utf-8")
+    destination = "yzw-cluster:/home/gengzi/yzw/security/rsync/input.dat"
+    resources = {"nodes": 1}
+    expected_artifacts = ["input.dat"]
+    candidate = server.canonical_remote_mutation_command(
+        "remote_rsync",
+        target="yzw-cluster",
+        source=str(source.resolve()),
+        destination=destination,
+        args=["-avz"],
+        workdir=str(tmp_path.resolve()),
+        timeout_seconds=60,
+        resources=resources,
+        expected_artifacts=expected_artifacts,
+    )
+    ticket = write_ticket(
+        tmp_path / "rsync.yaml",
+        command=candidate,
+        scope="/home/gengzi/yzw/security/rsync",
+        expected_artifacts=expected_artifacts,
+    )
+    calls: list[dict[str, Any]] = []
+    monkeypatch.setattr(
+        server,
+        "run_process",
+        lambda **kwargs: calls.append(kwargs) or {"status": "completed"},
+    )
+    base = {
+        "target": "default",
+        "source": str(source),
+        "destination": destination,
+        "args": ["-avz"],
+        "workdir": str(tmp_path),
+        "timeout_seconds": 60,
+        "resources": resources,
+        "expected_outputs": expected_artifacts,
+    }
+
+    missing = server.remote_rsync(base)
+    inline = server.remote_rsync({**base, "authorization_ticket": "inline-secret"})
+    wrong_args = server.remote_rsync(
+        {**base, "args": ["-az"], "authorization_ticket_path": str(ticket)}
+    )
+    wrong_destination = server.remote_rsync(
+        {
+            **base,
+            "destination": "yzw-cluster:/home/gengzi/yzw/security/rsync/other.dat",
+            "authorization_ticket_path": str(ticket),
+        }
+    )
+
+    for payload in [missing, inline, wrong_args, wrong_destination]:
+        assert payload["status"] == "BLOCK"
+    assert "authorization_ticket_required" in missing["blockers"]
+    assert "authorization_ticket_path_required" in inline["blockers"]
+    assert "authorization_command_not_allowed" in wrong_args["blockers"]
+    assert "authorization_command_not_allowed" in wrong_destination["blockers"]
+    assert calls == []
+
+    sensitive_source = "yzw-cluster:/home/gengzi/yzw/security/rsync/WAVECAR"
+    sensitive_candidate = server.canonical_remote_mutation_command(
+        "remote_rsync",
+        target="yzw-cluster",
+        source=sensitive_source,
+        destination=str((tmp_path / "WAVECAR").resolve()),
+        args=["-avz"],
+        workdir=str(tmp_path.resolve()),
+        timeout_seconds=60,
+        resources=resources,
+        expected_artifacts=expected_artifacts,
+    )
+    sensitive_ticket = write_ticket(
+        tmp_path / "rsync-sensitive.yaml",
+        command=sensitive_candidate,
+        scope="/home/gengzi/yzw/security/rsync",
+        expected_artifacts=expected_artifacts,
+    )
+    sensitive = server.remote_rsync(
+        {
+            **base,
+            "source": sensitive_source,
+            "destination": str(tmp_path / "WAVECAR"),
+            "authorization_ticket_path": str(sensitive_ticket),
+        }
+    )
+
+    assert sensitive["status"] == "BLOCK"
+    assert "remote_sensitive_content_forbidden" in sensitive["blockers"]
+    assert calls == []
+
+    allowed = server.remote_rsync({**base, "authorization_ticket_path": str(ticket)})
+
+    assert allowed["status"] == "completed"
+    assert len(calls) == 1
+
+
+@pytest.mark.parametrize(
+    ("handler_name", "arguments", "command_bindings"),
+    [
+        (
+            "remote_rsync",
+            {
+                "source": "yzw-cluster:/home/gengzi/yzw/security/generic-read/OUTCAR",
+                "destination": "downloaded-OUTCAR",
+                "args": ["-avz"],
+            },
+            {"args": ["-avz"]},
+        ),
+        (
+            "remote_rclone",
+            {
+                "subcommand": "copy",
+                "source": "yzw-cluster:/home/gengzi/yzw/security/generic-read/OUTCAR",
+                "destination": "downloaded-OUTCAR",
+                "args": [],
+            },
+            {"subcommand": "copy", "args": []},
+        ),
+    ],
+)
+def test_generic_transfer_remote_read_requires_guarded_transfer_get(
+    monkeypatch: Any,
+    tmp_path: Path,
+    handler_name: str,
+    arguments: dict[str, Any],
+    command_bindings: dict[str, Any],
+) -> None:
+    server = import_mcp_server()
+    resources = {"nodes": 1}
+    expected_artifacts = ["OUTCAR"]
+    source = str(arguments["source"])
+    destination = str((tmp_path / str(arguments["destination"])).resolve())
+    candidate = server.canonical_remote_mutation_command(
+        handler_name,
+        target="yzw-cluster",
+        source=source,
+        destination=destination,
+        workdir=str(tmp_path.resolve()),
+        timeout_seconds=60,
+        resources=resources,
+        expected_artifacts=expected_artifacts,
+        **command_bindings,
+    )
+    ticket = write_ticket(
+        tmp_path / f"{handler_name}-remote-read.yaml",
+        command=candidate,
+        scope="/home/gengzi/yzw/security/generic-read",
+        expected_artifacts=expected_artifacts,
+    )
+    calls: list[dict[str, Any]] = []
+    monkeypatch.setattr(
+        server,
+        "run_process",
+        lambda **kwargs: calls.append(kwargs) or {"status": "completed"},
+    )
+
+    payload = getattr(server, handler_name)(
+        {
+            "target": "default",
+            **arguments,
+            "destination": destination,
+            "workdir": str(tmp_path),
+            "timeout_seconds": 60,
+            "resources": resources,
+            "expected_outputs": expected_artifacts,
+            "authorization_ticket_path": str(ticket),
+        }
+    )
+
+    assert payload["status"] == "BLOCK"
+    assert "generic_remote_read_requires_remote_transfer_get" in payload["blockers"]
+    assert calls == []
+
+
+def test_sftp_get_requires_guarded_transfer_get_before_transport(
+    monkeypatch: Any, tmp_path: Path
+) -> None:
+    server = import_mcp_server()
+    batch_lines = [f"get /home/gengzi/yzw/security/generic-read/OUTCAR {tmp_path / 'OUTCAR'}"]
+    candidate = server.canonical_remote_mutation_command(
+        "remote_sftp_batch",
+        target="yzw-cluster",
+        batch_lines=batch_lines,
+        timeout_seconds=60,
+        resources={"nodes": 1},
+        expected_artifacts=["OUTCAR"],
+    )
+    ticket = write_ticket(
+        tmp_path / "sftp-remote-read.yaml",
+        command=candidate,
+        scope="/home/gengzi/yzw/security/generic-read",
+        expected_artifacts=["OUTCAR"],
+    )
+    calls: list[dict[str, Any]] = []
+    monkeypatch.setattr(
+        server,
+        "run_process",
+        lambda **kwargs: calls.append(kwargs) or {"status": "completed"},
+    )
+
+    payload = server.remote_sftp_batch(
+        {
+            "target": "default",
+            "batch_lines": batch_lines,
+            "timeout_seconds": 60,
+            "resources": {"nodes": 1},
+            "expected_outputs": ["OUTCAR"],
+            "authorization_ticket_path": str(ticket),
+        }
+    )
+
+    assert payload["status"] == "BLOCK"
+    assert "generic_remote_read_requires_remote_transfer_get" in payload["blockers"]
+    assert calls == []
+
+
+def test_remote_sftp_batch_requires_exact_ticket_and_known_remote_paths(
+    monkeypatch: Any, tmp_path: Path
+) -> None:
+    server = import_mcp_server()
+    batch_lines = ["put /tmp/input.dat /home/gengzi/yzw/security/sftp/input.dat"]
+    resources = {"nodes": 1}
+    expected_artifacts = ["input.dat"]
+    candidate = server.canonical_remote_mutation_command(
+        "remote_sftp_batch",
+        target="yzw-cluster",
+        batch_lines=batch_lines,
+        timeout_seconds=60,
+        resources=resources,
+        expected_artifacts=expected_artifacts,
+    )
+    ticket = write_ticket(
+        tmp_path / "sftp.yaml",
+        command=candidate,
+        scope="/home/gengzi/yzw/security/sftp",
+        expected_artifacts=expected_artifacts,
+    )
+    calls: list[dict[str, Any]] = []
+    monkeypatch.setattr(
+        server,
+        "run_process",
+        lambda **kwargs: calls.append(kwargs) or {"status": "completed"},
+    )
+    base = {
+        "target": "default",
+        "batch_lines": batch_lines,
+        "timeout_seconds": 60,
+        "resources": resources,
+        "expected_outputs": expected_artifacts,
+    }
+
+    missing = server.remote_sftp_batch(base)
+    inline = server.remote_sftp_batch({**base, "authorization_ticket": "inline-secret"})
+    wrong_path = server.remote_sftp_batch(
+        {
+            **base,
+            "batch_lines": ["put /tmp/input.dat /home/gengzi/yzw/security/sftp/other.dat"],
+            "authorization_ticket_path": str(ticket),
+        }
+    )
+
+    assert missing["status"] == "BLOCK"
+    assert inline["status"] == "BLOCK"
+    assert wrong_path["status"] == "BLOCK"
+    assert "authorization_ticket_required" in missing["blockers"]
+    assert "authorization_ticket_path_required" in inline["blockers"]
+    assert "authorization_command_not_allowed" in wrong_path["blockers"]
+    assert calls == []
+
+    forbidden_lines = ["!rm -rf /home/gengzi/yzw/security/sftp"]
+    forbidden_candidate = server.canonical_remote_mutation_command(
+        "remote_sftp_batch",
+        target="yzw-cluster",
+        batch_lines=forbidden_lines,
+        timeout_seconds=60,
+        resources=resources,
+        expected_artifacts=expected_artifacts,
+    )
+    forbidden_ticket = write_ticket(
+        tmp_path / "sftp-forbidden.yaml",
+        command=forbidden_candidate,
+        scope="/home/gengzi/yzw/security/sftp",
+        expected_artifacts=expected_artifacts,
+    )
+    forbidden = server.remote_sftp_batch(
+        {
+            **base,
+            "batch_lines": forbidden_lines,
+            "authorization_ticket_path": str(forbidden_ticket),
+        }
+    )
+
+    assert forbidden["status"] == "BLOCK"
+    assert "sftp_batch_command_forbidden" in forbidden["blockers"]
+    assert calls == []
+
+    sensitive_lines = ["get /home/gengzi/yzw/security/sftp/WAVECAR /tmp/WAVECAR"]
+    sensitive_candidate = server.canonical_remote_mutation_command(
+        "remote_sftp_batch",
+        target="yzw-cluster",
+        batch_lines=sensitive_lines,
+        timeout_seconds=60,
+        resources=resources,
+        expected_artifacts=expected_artifacts,
+    )
+    sensitive_ticket = write_ticket(
+        tmp_path / "sftp-sensitive.yaml",
+        command=sensitive_candidate,
+        scope="/home/gengzi/yzw/security/sftp",
+        expected_artifacts=expected_artifacts,
+    )
+    sensitive = server.remote_sftp_batch(
+        {
+            **base,
+            "batch_lines": sensitive_lines,
+            "authorization_ticket_path": str(sensitive_ticket),
+        }
+    )
+
+    assert sensitive["status"] == "BLOCK"
+    assert "remote_sensitive_content_forbidden" in sensitive["blockers"]
+    assert calls == []
+
+    allowed = server.remote_sftp_batch({**base, "authorization_ticket_path": str(ticket)})
+
+    assert allowed["status"] == "completed"
+    assert len(calls) == 1
+
+
+def test_remote_rclone_requires_exact_file_ticket_before_transport(
+    monkeypatch: Any, tmp_path: Path
+) -> None:
+    server = import_mcp_server()
+    source = tmp_path / "input.dat"
+    source.write_text("payload", encoding="utf-8")
+    destination = "yzw-cluster:/home/gengzi/yzw/security/rclone/input.dat"
+    resources = {"nodes": 1}
+    expected_artifacts = ["input.dat"]
+    candidate = server.canonical_remote_mutation_command(
+        "remote_rclone",
+        target="yzw-cluster",
+        subcommand="copy",
+        source=str(source.resolve()),
+        destination=destination,
+        args=["--checksum"],
+        workdir=str(tmp_path.resolve()),
+        timeout_seconds=60,
+        resources=resources,
+        expected_artifacts=expected_artifacts,
+    )
+    ticket = write_ticket(
+        tmp_path / "rclone.yaml",
+        command=candidate,
+        scope="/home/gengzi/yzw/security/rclone",
+        expected_artifacts=expected_artifacts,
+    )
+    calls: list[dict[str, Any]] = []
+    monkeypatch.setattr(
+        server,
+        "run_process",
+        lambda **kwargs: calls.append(kwargs) or {"status": "completed"},
+    )
+    base = {
+        "target": "default",
+        "subcommand": "copy",
+        "source": str(source),
+        "destination": destination,
+        "args": ["--checksum"],
+        "workdir": str(tmp_path),
+        "timeout_seconds": 60,
+        "resources": resources,
+        "expected_outputs": expected_artifacts,
+    }
+
+    missing = server.remote_rclone(base)
+    inline = server.remote_rclone({**base, "authorization_ticket": "inline-secret"})
+    wrong_subcommand = server.remote_rclone(
+        {**base, "subcommand": "move", "authorization_ticket_path": str(ticket)}
+    )
+
+    assert missing["status"] == "BLOCK"
+    assert inline["status"] == "BLOCK"
+    assert wrong_subcommand["status"] == "BLOCK"
+    assert "authorization_ticket_required" in missing["blockers"]
+    assert "authorization_ticket_path_required" in inline["blockers"]
+    assert "authorization_command_not_allowed" in wrong_subcommand["blockers"]
+    assert calls == []
+
+    sensitive_source = "yzw-cluster:/home/gengzi/yzw/security/rclone/WAVECAR"
+    sensitive_candidate = server.canonical_remote_mutation_command(
+        "remote_rclone",
+        target="yzw-cluster",
+        subcommand="copy",
+        source=sensitive_source,
+        destination=str((tmp_path / "WAVECAR").resolve()),
+        args=["--checksum"],
+        workdir=str(tmp_path.resolve()),
+        timeout_seconds=60,
+        resources=resources,
+        expected_artifacts=expected_artifacts,
+    )
+    sensitive_ticket = write_ticket(
+        tmp_path / "rclone-sensitive.yaml",
+        command=sensitive_candidate,
+        scope="/home/gengzi/yzw/security/rclone",
+        expected_artifacts=expected_artifacts,
+    )
+    sensitive = server.remote_rclone(
+        {
+            **base,
+            "source": sensitive_source,
+            "destination": str(tmp_path / "WAVECAR"),
+            "authorization_ticket_path": str(sensitive_ticket),
+        }
+    )
+
+    assert sensitive["status"] == "BLOCK"
+    assert "remote_sensitive_content_forbidden" in sensitive["blockers"]
+    assert calls == []
+
+    allowed = server.remote_rclone({**base, "authorization_ticket_path": str(ticket)})
+
+    assert allowed["status"] == "completed"
+    assert len(calls) == 1
+
+
+def test_remote_pack_requires_exact_ticket_and_canonical_remote_destination(
+    monkeypatch: Any, tmp_path: Path
+) -> None:
+    server = import_mcp_server()
+    workdir = "/home/gengzi/yzw/security/pack"
+    archive_path = f"{workdir}/bundle.tgz"
+    paths = ["OUTCAR", "OSZICAR"]
+    resources = {"nodes": 1}
+    expected_artifacts = ["bundle.tgz"]
+    candidate = server.canonical_remote_mutation_command(
+        "remote_pack",
+        target="yzw-cluster",
+        archive_path=archive_path,
+        paths=paths,
+        workdir=workdir,
+        timeout_seconds=60,
+        resources=resources,
+        expected_artifacts=expected_artifacts,
+    )
+    ticket = write_ticket(
+        tmp_path / "pack.yaml",
+        command=candidate,
+        scope=workdir,
+        expected_artifacts=expected_artifacts,
+    )
+    calls: list[dict[str, Any]] = []
+    source_resolutions: list[tuple[str, bool]] = []
+    resolved_archive = {"value": archive_path}
+
+    def fake_resolve_destination(
+        _target: str | None, _path: str, *, timeout_seconds: int
+    ) -> dict[str, Any]:
+        return {"status": "completed", "path": resolved_archive["value"]}
+
+    def fake_resolve_source(
+        _target: str | None,
+        path: str,
+        *,
+        timeout_seconds: int,
+        scan_descendants: bool = True,
+    ) -> dict[str, Any]:
+        source_resolutions.append((path, scan_descendants))
+        return {"status": "completed", "path": path}
+
+    monkeypatch.setattr(
+        server,
+        "resolve_remote_transfer_destination",
+        fake_resolve_destination,
+        raising=False,
+    )
+    monkeypatch.setattr(server, "resolve_remote_transfer_source", fake_resolve_source)
+    monkeypatch.setattr(
+        server,
+        "run_remote_process",
+        lambda **kwargs: calls.append(kwargs) or {"status": "completed"},
+    )
+    base = {
+        "target": "default",
+        "archive_path": archive_path,
+        "paths": paths,
+        "workdir": workdir,
+        "timeout_seconds": 60,
+        "resources": resources,
+        "expected_outputs": expected_artifacts,
+    }
+
+    missing = server.remote_pack(base)
+    inline = server.remote_pack({**base, "authorization_ticket": "inline-secret"})
+    wrong_paths = server.remote_pack(
+        {**base, "paths": ["OUTCAR"], "authorization_ticket_path": str(ticket)}
+    )
+
+    assert missing["status"] == "BLOCK"
+    assert inline["status"] == "BLOCK"
+    assert wrong_paths["status"] == "BLOCK"
+    assert "authorization_ticket_required" in missing["blockers"]
+    assert "authorization_ticket_path_required" in inline["blockers"]
+    assert "authorization_command_not_allowed" in wrong_paths["blockers"]
+    assert calls == []
+
+    sensitive_candidate = server.canonical_remote_mutation_command(
+        "remote_pack",
+        target="yzw-cluster",
+        archive_path=archive_path,
+        paths=["WAVECAR"],
+        workdir=workdir,
+        timeout_seconds=60,
+        resources=resources,
+        expected_artifacts=expected_artifacts,
+    )
+    sensitive_ticket = write_ticket(
+        tmp_path / "pack-sensitive.yaml",
+        command=sensitive_candidate,
+        scope=workdir,
+        expected_artifacts=expected_artifacts,
+    )
+    sensitive = server.remote_pack(
+        {
+            **base,
+            "paths": ["WAVECAR"],
+            "authorization_ticket_path": str(sensitive_ticket),
+        }
+    )
+
+    assert sensitive["status"] == "BLOCK"
+    assert "remote_sensitive_content_forbidden" in sensitive["blockers"]
+    assert calls == []
+
+    resolved_archive["value"] = "/etc/bundle.tgz"
+    canonical_escape = server.remote_pack({**base, "authorization_ticket_path": str(ticket)})
+
+    assert canonical_escape["status"] == "BLOCK"
+    assert "remote_path_outside_configured_root" in canonical_escape["blockers"]
+    assert calls == []
+
+    resolved_archive["value"] = archive_path
+    source_resolutions.clear()
+    allowed = server.remote_pack({**base, "authorization_ticket_path": str(ticket)})
+
+    assert allowed["status"] == "completed"
+    assert allowed["resolved_archive_path"] == archive_path
+    assert source_resolutions == [
+        (workdir, False),
+        (f"{workdir}/OUTCAR", True),
+        (f"{workdir}/OSZICAR", True),
+    ]
+    assert len(calls) == 1
+
+
+def test_remote_collect_gaussian_outputs_gates_and_forwards_file_ticket(
+    monkeypatch: Any, tmp_path: Path
+) -> None:
+    server = import_mcp_server()
+    remote_workdir = "/home/gengzi/yzw/security/gaussian-collect"
+    local_dir = tmp_path / "collected"
+    artifact_names = ["*.log"]
+    resources = {"nodes": 1}
+    candidate = server.canonical_remote_mutation_command(
+        "remote_collect_gaussian_outputs",
+        backend="remote",
+        target="yzw-cluster",
+        remote_workdir=remote_workdir,
+        local_dir=str(local_dir.resolve()),
+        artifact_names=artifact_names,
+        recursive=False,
+        timeout_seconds=60,
+        resources=resources,
+        expected_artifacts=artifact_names,
+    )
+    remote_archive = f"{remote_workdir}/chem_compute_gaussian_artifacts.tgz"
+    pack_candidate = server.canonical_remote_mutation_command(
+        "remote_pack",
+        target="yzw-cluster",
+        archive_path=remote_archive,
+        paths=["job.log"],
+        workdir=remote_workdir,
+        timeout_seconds=60,
+        resources=resources,
+        expected_artifacts=["chem_compute_gaussian_artifacts.tgz"],
+    )
+    ticket = write_ticket(
+        tmp_path / "gaussian-collect.yaml",
+        command=[candidate, pack_candidate],
+        scope=remote_workdir,
+        expected_artifacts=[*artifact_names, "chem_compute_gaussian_artifacts.tgz"],
+    )
+    execution_calls: list[dict[str, Any]] = []
+    get_calls: list[dict[str, Any]] = []
+
+    def fake_resolve(
+        _target: str | None,
+        path: str,
+        *,
+        timeout_seconds: int,
+        scan_descendants: bool = True,
+    ) -> dict[str, Any]:
+        return {"status": "completed", "path": path}
+
+    def fake_remote_process(**kwargs: Any) -> dict[str, Any]:
+        execution_calls.append(kwargs)
+        stdout = "job.log\n" if kwargs["tool_id"] == "remote-list-gaussian-artifacts" else ""
+        return {"status": "completed", "stdout": stdout}
+
+    monkeypatch.setattr(server, "resolve_remote_shell_path", fake_resolve)
+    monkeypatch.setattr(server, "resolve_remote_transfer_source", fake_resolve)
+    monkeypatch.setattr(server, "resolve_remote_transfer_destination", fake_resolve)
+    monkeypatch.setattr(server, "run_remote_process", fake_remote_process)
+    monkeypatch.setattr(
+        server,
+        "remote_transfer_get",
+        lambda arguments: get_calls.append(arguments) or {"status": "completed"},
+    )
+    base = {
+        "backend": "remote",
+        "target": "default",
+        "remote_workdir": remote_workdir,
+        "local_dir": str(local_dir),
+        "artifact_names": artifact_names,
+        "recursive": False,
+        "timeout_seconds": 60,
+        "resources": resources,
+    }
+
+    missing = server.remote_collect_gaussian_outputs(base)
+    inline = server.remote_collect_gaussian_outputs(
+        {**base, "authorization_ticket": "inline-secret"}
+    )
+
+    assert missing["status"] == "BLOCK"
+    assert inline["status"] == "BLOCK"
+    assert "authorization_ticket_required" in missing["blockers"]
+    assert "authorization_ticket_path_required" in inline["blockers"]
+    assert execution_calls == []
+    assert get_calls == []
+
+    allowed = server.remote_collect_gaussian_outputs(
+        {**base, "authorization_ticket_path": str(ticket)}
+    )
+
+    assert allowed["status"] == "ok"
+    assert [call["tool_id"] for call in execution_calls] == [
+        "remote-list-gaussian-artifacts",
+        "tar",
+    ]
+    assert len(get_calls) == 1
+    assert get_calls[0]["allowed_local_root"] == str(local_dir.resolve())
+
+
+def test_remote_cancel_gaussian_job_binds_exact_scheduler_job(
+    monkeypatch: Any, tmp_path: Path
+) -> None:
+    server = import_mcp_server()
+    resources = {"nodes": 1}
+    candidate = server.canonical_remote_mutation_command(
+        "remote_scheduler",
+        scheduler_command="scancel",
+        args=["41546"],
+        workdir=None,
+        timeout_seconds=60,
+        resources=resources,
+        expected_artifacts=[],
+    )
+    ticket = write_ticket(
+        tmp_path / "cancel.yaml",
+        command=candidate,
+        scope="/home/gengzi/yzw",
+    )
+    scheduler_calls: list[dict[str, Any]] = []
+    monkeypatch.setattr(
+        server,
+        "run_remote_process",
+        lambda **kwargs: scheduler_calls.append(kwargs) or {"status": "completed"},
+    )
+    base = {
+        "target": "default",
+        "scheduler": "slurm",
+        "job_id": "41546",
+        "timeout_seconds": 60,
+        "resources": resources,
+    }
+
+    missing = server.remote_cancel_own_gaussian_job(base)
+    inline = server.remote_cancel_own_gaussian_job(
+        {**base, "authorization_ticket": "inline-secret"}
+    )
+    wrong_job = server.remote_cancel_own_gaussian_job(
+        {**base, "job_id": "99999", "authorization_ticket_path": str(ticket)}
+    )
+
+    assert missing["status"] == "BLOCK"
+    assert inline["status"] == "BLOCK"
+    assert wrong_job["status"] == "BLOCK"
+    assert "authorization_ticket_required" in missing["blockers"]
+    assert "authorization_ticket_path_required" in inline["blockers"]
+    assert "authorization_command_not_allowed" in wrong_job["blockers"]
+    assert scheduler_calls == []
+
+    allowed = server.remote_cancel_own_gaussian_job(
+        {**base, "authorization_ticket_path": str(ticket)}
+    )
+
+    assert allowed["status"] == "cancelled"
+    assert len(scheduler_calls) == 1
+    assert scheduler_calls[0]["remote_command"] == "'scancel' '41546'"
+
+
+def test_remote_gaussian_scratch_check_is_read_only(monkeypatch: Any) -> None:
+    server = import_mcp_server()
+    calls: list[dict[str, Any]] = []
+    monkeypatch.setattr(
+        server,
+        "run_remote_process",
+        lambda **kwargs: calls.append(kwargs) or {"status": "completed"},
+    )
+
+    payload = server.remote_gaussian_scratch_check(
+        {
+            "target": "default",
+            "scratch_path": "/home/gengzi/yzw/security/scratch",
+            "timeout_seconds": 60,
+        }
+    )
+
+    assert payload["status"] == "ok"
+    assert len(calls) == 1
+    command = calls[0]["remote_command"]
+    assert "mkdir -p" not in command
+    assert 'test -d "$scratch"' in command
+    assert 'test -w "$scratch"' in command
+
+
+def test_remote_checksum_confines_remote_hashes_to_safe_configured_paths(
+    monkeypatch: Any,
+) -> None:
+    server = import_mcp_server()
+    safe_path = "/home/gengzi/yzw/security/hash/result.log"
+    resolved = {"value": safe_path}
+    guard_calls: list[str] = []
+    checksum_calls: list[dict[str, Any]] = []
+
+    def fake_resolve(_target: str | None, path: str, *, timeout_seconds: int) -> dict[str, Any]:
+        guard_calls.append(path)
+        return {"status": "completed", "path": resolved["value"]}
+
+    monkeypatch.setattr(server, "resolve_remote_transfer_source", fake_resolve)
+    monkeypatch.setattr(
+        server,
+        "run_remote_process",
+        lambda **kwargs: (
+            checksum_calls.append(kwargs)
+            or {"status": "completed", "stdout": "abc123  result.log\n"}
+        ),
+    )
+    base = {
+        "target": "default",
+        "location": "remote",
+        "path": safe_path,
+        "algorithm": "sha256",
+        "timeout_seconds": 60,
+    }
+
+    outside = server.remote_checksum({**base, "path": "/etc/passwd"})
+    sensitive = server.remote_checksum({**base, "path": "/home/gengzi/yzw/security/hash/PoTcAr"})
+
+    assert outside["status"] == "BLOCK"
+    assert "remote_path_outside_configured_root" in outside["blockers"]
+    assert sensitive["status"] == "BLOCK"
+    assert "remote_sensitive_content_forbidden" in sensitive["blockers"]
+    assert guard_calls == []
+    assert checksum_calls == []
+
+    resolved["value"] = "/etc/passwd"
+    canonical_escape = server.remote_checksum(base)
+
+    assert canonical_escape["status"] == "BLOCK"
+    assert "remote_path_outside_configured_root" in canonical_escape["blockers"]
+    assert guard_calls == [safe_path]
+    assert checksum_calls == []
+
+    resolved["value"] = safe_path
+    allowed = server.remote_checksum(base)
+
+    assert allowed["status"] == "completed"
+    assert allowed["requested_remote_path"] == safe_path
+    assert allowed["resolved_remote_path"] == safe_path
+    assert (
+        checksum_calls[0]["remote_command"]
+        == "'sha256sum' '/home/gengzi/yzw/security/hash/result.log'"
+    )
+
+
+def test_remote_gaussian_hash_check_reuses_safe_remote_checksum_policy(
+    monkeypatch: Any,
+) -> None:
+    server = import_mcp_server()
+    checksum_calls: list[dict[str, Any]] = []
+
+    def fake_checksum(arguments: dict[str, Any]) -> dict[str, Any]:
+        checksum_calls.append(arguments)
+        return {
+            "status": "BLOCK",
+            "blockers": ["remote_sensitive_content_forbidden"],
+        }
+
+    monkeypatch.setattr(
+        server,
+        "resolve_remote_shell_path",
+        lambda _target, path, *, timeout_seconds: {"status": "completed", "path": path},
+    )
+    monkeypatch.setattr(server, "remote_checksum", fake_checksum)
+
+    payload = server.remote_gaussian_hash_check(
+        {
+            "backend": "remote",
+            "target": "default",
+            "path": "/home/gengzi/yzw/security/hash/POTCAR",
+            "algorithm": "sha256",
+            "timeout_seconds": 60,
+        }
+    )
+
+    assert payload["status"] == "BLOCK"
+    assert payload["blockers"] == ["remote_sensitive_content_forbidden"]
+    assert len(checksum_calls) == 1
+    assert checksum_calls[0]["path"] == "/home/gengzi/yzw/security/hash/POTCAR"
+
+
+def test_hash_collection_wrapper_gates_and_forwards_remote_archive_authorization(
+    monkeypatch: Any, tmp_path: Path
+) -> None:
+    server = import_mcp_server()
+    source_dir = "/home/gengzi/yzw/security/hash-collect"
+    local_dir = tmp_path / "collected"
+    manifest_path = local_dir / "artifact_manifest.json"
+    artifact_names = ["OUTCAR"]
+    resources = {"nodes": 1}
+    candidate = server.canonical_remote_mutation_command(
+        "transfer_collect_task_artifacts_with_hash",
+        backend="remote",
+        target="yzw-cluster",
+        source_dir=source_dir,
+        local_dir=str(local_dir.resolve()),
+        artifact_names=artifact_names,
+        manifest_path=str(manifest_path.resolve()),
+        timeout_seconds=60,
+        resources=resources,
+        expected_artifacts=artifact_names,
+    )
+    ticket = write_ticket(
+        tmp_path / "hash-collect.yaml",
+        command=candidate,
+        scope=source_dir,
+        expected_artifacts=artifact_names,
+    )
+    collect_calls: list[dict[str, Any]] = []
+    monkeypatch.setattr(
+        server,
+        "remote_collect_vasp_artifacts",
+        lambda arguments: collect_calls.append(arguments) or {"status": "ok", "artifacts": []},
+    )
+    base = {
+        "backend": "remote",
+        "target": "default",
+        "source_dir": source_dir,
+        "local_dir": str(local_dir),
+        "manifest_path": str(manifest_path),
+        "artifact_names": artifact_names,
+        "timeout_seconds": 60,
+        "resources": resources,
+    }
+
+    missing = server.transfer_collect_task_artifacts_with_hash(base)
+    inline = server.transfer_collect_task_artifacts_with_hash(
+        {**base, "authorization_ticket": "inline-secret"}
+    )
+
+    assert missing["status"] == "BLOCK"
+    assert inline["status"] == "BLOCK"
+    assert "authorization_ticket_required" in missing["blockers"]
+    assert "authorization_ticket_path_required" in inline["blockers"]
+    assert collect_calls == []
+
+    allowed = server.transfer_collect_task_artifacts_with_hash(
+        {**base, "authorization_ticket_path": str(ticket)}
+    )
+
+    assert allowed["status"] == "ok"
+    assert len(collect_calls) == 1
+    assert collect_calls[0]["authorization_ticket_path"] == str(ticket)
+    assert collect_calls[0]["resources"] == resources
+
+
+def test_hash_collection_wrapper_uses_one_ticket_through_real_collector(
+    monkeypatch: Any, tmp_path: Path
+) -> None:
+    server = import_mcp_server()
+    source_dir = "/home/gengzi/yzw/security/hash-collect-real"
+    local_dir = tmp_path / "collected-real"
+    manifest_path = local_dir / "artifact_manifest.json"
+    artifact_names = ["OUTCAR"]
+    resources = {"nodes": 1}
+    candidate = server.canonical_remote_mutation_command(
+        "transfer_collect_task_artifacts_with_hash",
+        backend="remote",
+        target="yzw-cluster",
+        source_dir=source_dir,
+        local_dir=str(local_dir.resolve()),
+        artifact_names=artifact_names,
+        manifest_path=str(manifest_path.resolve()),
+        timeout_seconds=60,
+        resources=resources,
+        expected_artifacts=artifact_names,
+    )
+    ticket = write_ticket(
+        tmp_path / "hash-collect-real.yaml",
+        command=candidate,
+        scope=source_dir,
+        expected_artifacts=artifact_names,
+    )
+    remote_calls: list[dict[str, Any]] = []
+    transfer_calls: list[dict[str, Any]] = []
+
+    def fake_remote_process(**kwargs: Any) -> dict[str, Any]:
+        remote_calls.append(kwargs)
+        if kwargs["tool_id"] == "remote-list-vasp-artifacts":
+            return {"status": "completed", "stdout": "OUTCAR\n"}
+        if kwargs["tool_id"] == "remote-pack-vasp-artifacts":
+            return {
+                "status": "completed",
+                "stdout": f"{source_dir}/.chem_compute_vasp_artifacts.ABC123\n",
+            }
+        return {"status": "completed", "stdout": ""}
+
+    def fake_transfer_get(arguments: dict[str, Any]) -> dict[str, Any]:
+        transfer_calls.append(arguments)
+        archive = Path(str(arguments["local_path"]))
+        archive.parent.mkdir(parents=True, exist_ok=True)
+        artifact = tmp_path / "OUTCAR"
+        artifact.write_text("vasp output\n", encoding="utf-8")
+        with tarfile.open(archive, "w:gz") as handle:
+            handle.add(artifact, arcname="OUTCAR")
+        return {"status": "completed"}
+
+    monkeypatch.setattr(server, "run_remote_process", fake_remote_process)
+    monkeypatch.setattr(
+        server,
+        "resolve_remote_transfer_source",
+        lambda _target, path, *, timeout_seconds, scan_descendants=True: {
+            "status": "completed",
+            "path": path,
+        },
+    )
+    monkeypatch.setattr(server, "remote_transfer_get", fake_transfer_get)
+
+    payload = server.transfer_collect_task_artifacts_with_hash(
+        {
+            "backend": "remote",
+            "target": "default",
+            "source_dir": source_dir,
+            "local_dir": str(local_dir),
+            "manifest_path": str(manifest_path),
+            "artifact_names": artifact_names,
+            "timeout_seconds": 60,
+            "resources": resources,
+            "authorization_ticket_path": str(ticket),
+        }
+    )
+
+    assert payload["status"] == "ok"
+    assert manifest_path.exists()
+    assert payload["artifacts"][0]["name"] == "OUTCAR"
+    assert payload["artifacts"][0]["sha256"] == server.file_sha256(local_dir / "OUTCAR")
+    assert [call["tool_id"] for call in remote_calls] == [
+        "remote-list-vasp-artifacts",
+        "remote-pack-vasp-artifacts",
+        "remote-cleanup-vasp-artifact-archive",
+    ]
+    assert len(transfer_calls) == 1
+    assert transfer_calls[0]["remote_path"].startswith(source_dir + "/")
+
+
+def test_vasp_collection_keeps_remote_archive_inside_authorized_workdir(
+    monkeypatch: Any, tmp_path: Path
+) -> None:
+    server = import_mcp_server()
+    remote_workdir = "/home/gengzi/yzw/security/vasp-collect"
+    local_dir = tmp_path / "collected"
+    ticket = write_ticket(
+        tmp_path / "vasp-collect.yaml",
+        command=f"collect_vasp_artifacts remote_workdir={remote_workdir} artifacts=OUTCAR",
+        scope=remote_workdir,
+        expected_artifacts=["OUTCAR"],
+    )
+    transfer_calls: list[dict[str, Any]] = []
+    remote_calls: list[dict[str, Any]] = []
+
+    def fake_remote_process(**kwargs: Any) -> dict[str, Any]:
+        remote_calls.append(kwargs)
+        if kwargs["tool_id"] == "remote-list-vasp-artifacts":
+            return {"status": "completed", "stdout": "OUTCAR\n"}
+        if kwargs["tool_id"] == "remote-pack-vasp-artifacts":
+            return {
+                "status": "completed",
+                "stdout": f"{remote_workdir}/.chem_compute_vasp_artifacts.ABC123\n",
+            }
+        return {"status": "completed", "stdout": ""}
+
+    monkeypatch.setattr(server, "run_remote_process", fake_remote_process)
+    monkeypatch.setattr(
+        server,
+        "resolve_remote_transfer_source",
+        lambda _target, path, *, timeout_seconds, scan_descendants=True: {
+            "status": "completed",
+            "path": path,
+        },
+    )
+    monkeypatch.setattr(
+        server,
+        "remote_transfer_get",
+        lambda arguments: transfer_calls.append(arguments) or {"status": "completed"},
+    )
+
+    sensitive_ticket = write_ticket(
+        tmp_path / "vasp-collect-sensitive.yaml",
+        command=f"collect_vasp_artifacts remote_workdir={remote_workdir} artifacts=WAVECAR",
+        scope=remote_workdir,
+        expected_artifacts=["WAVECAR"],
+    )
+    sensitive = server.remote_collect_vasp_artifacts(
+        {
+            "backend": "remote",
+            "target": "default",
+            "remote_workdir": remote_workdir,
+            "local_dir": str(local_dir),
+            "artifact_names": ["WAVECAR"],
+            "authorization_ticket_path": str(sensitive_ticket),
+            "timeout_seconds": 60,
+        }
+    )
+
+    assert sensitive["status"] == "BLOCK"
+    assert "remote_sensitive_content_forbidden" in sensitive["blockers"]
+    assert remote_calls == []
+    assert transfer_calls == []
+
+    payload = server.remote_collect_vasp_artifacts(
+        {
+            "backend": "remote",
+            "target": "default",
+            "remote_workdir": remote_workdir,
+            "local_dir": str(local_dir),
+            "artifact_names": ["OUTCAR"],
+            "authorization_ticket_path": str(ticket),
+            "timeout_seconds": 60,
+        }
+    )
+
+    assert payload["status"] == "ok"
+    assert len(transfer_calls) == 1
+    assert transfer_calls[0]["remote_path"].startswith(remote_workdir + "/")
+    assert transfer_calls[0]["allowed_local_root"] == str(local_dir.resolve())
+    pack_command = next(
+        call["remote_command"]
+        for call in remote_calls
+        if call["tool_id"] == "remote-pack-vasp-artifacts"
+    )
+    assert "/tmp/chem_compute_vasp_artifacts" not in pack_command
+    assert f"{remote_workdir}/.chem_compute_vasp_artifacts" in pack_command
+
+
+@pytest.mark.parametrize("artifact_name", ["../sibling/OUTCAR", r"\etc\passwd"])
+def test_vasp_collection_rejects_artifact_path_traversal_before_transport(
+    monkeypatch: Any, tmp_path: Path, artifact_name: str
+) -> None:
+    server = import_mcp_server()
+    remote_workdir = "/home/gengzi/yzw/security/vasp-collect-traversal"
+    ticket = write_ticket(
+        tmp_path / "vasp-collect-traversal.yaml",
+        command=(
+            f"collect_vasp_artifacts remote_workdir={remote_workdir} artifacts={artifact_name}"
+        ),
+        scope=remote_workdir,
+        expected_artifacts=[artifact_name],
+    )
+    remote_calls: list[dict[str, Any]] = []
+    transfer_calls: list[dict[str, Any]] = []
+    monkeypatch.setattr(
+        server,
+        "run_remote_process",
+        lambda **kwargs: remote_calls.append(kwargs) or {"status": "completed"},
+    )
+    monkeypatch.setattr(
+        server,
+        "remote_transfer_get",
+        lambda arguments: transfer_calls.append(arguments) or {"status": "completed"},
+    )
+
+    payload = server.remote_collect_vasp_artifacts(
+        {
+            "backend": "remote",
+            "target": "default",
+            "remote_workdir": remote_workdir,
+            "local_dir": str(tmp_path / "collected-traversal"),
+            "artifact_names": [artifact_name],
+            "authorization_ticket_path": str(ticket),
+            "timeout_seconds": 60,
+        }
+    )
+
+    assert payload["status"] == "BLOCK"
+    assert "invalid_artifact_pattern" in payload["blockers"]
+    assert remote_calls == []
+    assert transfer_calls == []
+
+
+def test_vasp_collection_rejects_archive_path_escape_before_transfer_or_cleanup(
+    monkeypatch: Any, tmp_path: Path
+) -> None:
+    server = import_mcp_server()
+    remote_workdir = "/home/gengzi/yzw/security/vasp-collect-archive"
+    escaped_archive = "/home/gengzi/yzw/security/sibling/.chem_compute_vasp_artifacts.BAD123"
+    ticket = write_ticket(
+        tmp_path / "vasp-collect-archive.yaml",
+        command=f"collect_vasp_artifacts remote_workdir={remote_workdir} artifacts=OUTCAR",
+        scope=remote_workdir,
+        expected_artifacts=["OUTCAR"],
+    )
+    remote_calls: list[dict[str, Any]] = []
+    transfer_calls: list[dict[str, Any]] = []
+
+    def fake_remote_process(**kwargs: Any) -> dict[str, Any]:
+        remote_calls.append(kwargs)
+        if kwargs["tool_id"] == "remote-list-vasp-artifacts":
+            return {"status": "completed", "stdout": "OUTCAR\n"}
+        if kwargs["tool_id"] == "remote-pack-vasp-artifacts":
+            return {"status": "completed", "stdout": escaped_archive + "\n"}
+        return {"status": "completed", "stdout": ""}
+
+    monkeypatch.setattr(server, "run_remote_process", fake_remote_process)
+    monkeypatch.setattr(
+        server,
+        "resolve_remote_transfer_source",
+        lambda _target, path, *, timeout_seconds, scan_descendants=True: {
+            "status": "completed",
+            "path": path,
+        },
+    )
+    monkeypatch.setattr(
+        server,
+        "remote_transfer_get",
+        lambda arguments: transfer_calls.append(arguments) or {"status": "completed"},
+    )
+
+    payload = server.remote_collect_vasp_artifacts(
+        {
+            "backend": "remote",
+            "target": "default",
+            "remote_workdir": remote_workdir,
+            "local_dir": str(tmp_path / "collected-archive"),
+            "artifact_names": ["OUTCAR"],
+            "authorization_ticket_path": str(ticket),
+            "timeout_seconds": 60,
+        }
+    )
+
+    assert payload["status"] == "BLOCK"
+    assert "remote_archive_path_outside_workdir" in payload["blockers"]
+    assert [call["tool_id"] for call in remote_calls] == [
+        "remote-list-vasp-artifacts",
+        "remote-pack-vasp-artifacts",
+    ]
+    assert transfer_calls == []
+
+
+def test_vasp_collection_rejects_remote_temp_dir_override_before_transport(
+    monkeypatch: Any, tmp_path: Path
+) -> None:
+    server = import_mcp_server()
+    remote_workdir = "/home/gengzi/yzw/security/vasp-collect-temp"
+    ticket = write_ticket(
+        tmp_path / "vasp-collect-temp.yaml",
+        command=f"collect_vasp_artifacts remote_workdir={remote_workdir} artifacts=OUTCAR",
+        scope=remote_workdir,
+        expected_artifacts=["OUTCAR"],
+    )
+    remote_calls: list[dict[str, Any]] = []
+    transfer_calls: list[dict[str, Any]] = []
+    monkeypatch.setattr(
+        server,
+        "run_remote_process",
+        lambda **kwargs: remote_calls.append(kwargs) or {"status": "completed", "stdout": ""},
+    )
+    monkeypatch.setattr(
+        server,
+        "remote_transfer_get",
+        lambda arguments: transfer_calls.append(arguments) or {"status": "completed"},
+    )
+
+    payload = server.remote_collect_vasp_artifacts(
+        {
+            "backend": "remote",
+            "target": "default",
+            "remote_workdir": remote_workdir,
+            "remote_temp_dir": f"{remote_workdir}/override",
+            "local_dir": str(tmp_path / "collected-temp"),
+            "artifact_names": ["OUTCAR"],
+            "authorization_ticket_path": str(ticket),
+            "timeout_seconds": 60,
+        }
+    )
+
+    assert payload["status"] == "BLOCK"
+    assert "remote_temp_dir_override_forbidden" in payload["blockers"]
+    assert remote_calls == []
+    assert transfer_calls == []
+
+
+def test_remote_transfer_source_guard_scans_sensitive_descendants_and_symlinks() -> None:
+    server = import_mcp_server()
+
+    command = server.build_guarded_remote_transfer_source_command(
+        "/home/gengzi/yzw/security/source-tree"
+    )
+
+    assert "remote_sensitive_content_forbidden" in command
+    assert "remote_source_symlink_forbidden" in command
+    assert "POTCAR" in command
+    assert "WAVECAR" in command
+    assert "CHGCAR" in command
+    assert "LOCPOT" in command
+    assert "AECCAR*" in command
+    assert '[ ! -L "$2" ] || transfer_read_block remote_source_symlink_forbidden' in command
+    assert 'find "$resolved_source" -mindepth 1 -type l -print -quit' in command
+    assert (
+        'find "$resolved_source" -mindepth 1 \\( -iname POTCAR -o -iname WAVECAR '
+        '-o -iname CHGCAR -o -iname LOCPOT -o -iname "AECCAR*" \\) -print -quit' in command
+    )
+
+    container_only = server.build_guarded_remote_transfer_source_command(
+        "/home/gengzi/yzw/security/source-tree",
+        scan_descendants=False,
+    )
+
+    assert 'resolved_source=$(readlink -f -- "$2")' in container_only
+    assert 'find "$resolved_source"' not in container_only
+
+
+def test_posix_process_tree_termination_targets_process_group(monkeypatch: Any) -> None:
+    mcp_path = str(ROOT / "tools" / "mcp")
+    if mcp_path not in sys.path:
+        sys.path.insert(0, mcp_path)
+    import chem_mcp_shared as shared
+
+    calls: list[tuple[int, int]] = []
+    monkeypatch.setattr(shared.os, "name", "posix")
+    monkeypatch.setattr(shared.os, "getpgid", lambda pid: pid + 100, raising=False)
+    monkeypatch.setattr(
+        shared.os,
+        "killpg",
+        lambda pgid, sig: calls.append((pgid, sig)),
+        raising=False,
+    )
+
+    shared._kill_process_tree(42)
+
+    assert calls == [(142, 9)]
+
+
+def test_posix_run_process_starts_isolated_process_session(
+    monkeypatch: Any,
+) -> None:
+    mcp_path = str(ROOT / "tools" / "mcp")
+    if mcp_path not in sys.path:
+        sys.path.insert(0, mcp_path)
+    import chem_mcp_shared as shared
+
+    popen_kwargs: dict[str, Any] = {}
+    killed: list[int] = []
+
+    class FakeProcess:
+        pid = 42
+        returncode = -9
+
+        def __init__(self) -> None:
+            self.communicate_calls = 0
+
+        def communicate(
+            self, input: bytes | None = None, timeout: int | None = None
+        ) -> tuple[bytes, bytes]:
+            self.communicate_calls += 1
+            if self.communicate_calls == 1:
+                raise shared.subprocess.TimeoutExpired(cmd=["fake"], timeout=timeout or 1)
+            return b"", b""
+
+    def fake_popen(command: list[str], **kwargs: Any) -> FakeProcess:
+        popen_kwargs.update(kwargs)
+        return FakeProcess()
+
+    monkeypatch.setattr(shared.os, "name", "posix")
+    monkeypatch.setattr(shared.subprocess, "Popen", fake_popen)
+    monkeypatch.setattr(shared, "_kill_process_tree", lambda pid: killed.append(pid))
+
+    payload = shared.run_process(
+        command=["fake"],
+        workdir="/tmp",
+        timeout_seconds=1,
+        expected_outputs=[],
+        tool_id="fake",
+        env_id="test",
+        side_effect_level="P0_readonly",
+    )
+
+    assert payload["failure_class"] == "timeout"
+    assert popen_kwargs["start_new_session"] is True
+    assert killed == [42]

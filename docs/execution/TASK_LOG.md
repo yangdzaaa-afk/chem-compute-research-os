@@ -3,9 +3,10 @@
 ## TASK-0156 MCP closed-loop security remediation
 
 - Status: completed as an `L2_capability_slice` for local current-source behavior only.
-- Implementation: remote reads are root-confined and rechecked on host; sensitive VASP artifacts are metadata-only; POTCAR emits header metadata only; inline tickets are rejected; file tickets retain semantic scope checks; full-node admission requires exact Slurm `idle` plus `0/CPUS/0/CPUS` accounting.
+- Implementation: remote reads are root-confined and rechecked on host; generic `rsync`/`rclone`/SFTP read directions are routed to guarded `remote_transfer_get`; sensitive source names, descendants, and symlinks are rejected; POTCAR remains metadata-only. Public mutation tools require exact file-ticket commands while existing VASP/Gaussian stage wildcard tickets are consumed once and propagated through private resolved-path receipts before any mutation. VASP collection rejects unsafe artifact paths and `remote_temp_dir`, rechecks canonical artifact/archive scope, and carries the hash-wrapper authorization through an internal capability. Timeout/overflow cleanup kills the POSIX process group. Full-node admission requires exact Slurm `idle` plus `0/CPUS/0/CPUS` accounting.
 - Boundary: no SSH, Slurm command, remote write, calculation, scientific qualification, claim release, or capability promotion occurred.
-- Validation: the repaired VASP submit selector passed (`1/1` in `8.90s`) and the remaining exact submit/security caller set passed `12/12`. Touched Ruff and diff checks passed. The repository-contract process exited without a returned summary, so it is not claimed as passing evidence.
+- Validation: the integrated current-source MCP matrix passed `105/105` in `236.35s`. After the final collector and stage review fixes, the complete mutation-security file passed `49/49`, affected legacy stage/collect callers passed `6/6`, and touched Ruff check, Ruff format check, `py_compile`, and `git diff --check` passed. Independent reused-agent specification and code-quality reviews both ended `APPROVED`. `tools/verify_repo_contracts.py` was not rerun and is not claimed.
+- Process delta: the slow path came from editing callers before freezing the authorization-capability graph. The applied correction was to freeze the four remaining seams, require RED tests with zero-mutation assertions, keep coupled implementation in one owner, and reuse two read-only reviewers for specification then quality review.
 
 ## PROM-T0031 authorized VASP production qualification
 

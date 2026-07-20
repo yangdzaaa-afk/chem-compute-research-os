@@ -215,6 +215,8 @@ def run_process(
     }
     if os.name == "nt":
         run_kwargs["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP
+    else:
+        run_kwargs["start_new_session"] = True
     try:
         with ExitStack() as stack:
             if stdin_path is not None:
@@ -325,7 +327,7 @@ def _kill_process_tree(pid: int) -> None:
         )
         return
     with suppress(OSError):
-        os.kill(pid, 9)
+        os.killpg(os.getpgid(pid), 9)
 
 
 def _tail_text(value: str | bytes | None, limit: int = 20000) -> str:
@@ -449,6 +451,8 @@ def run_remote_snapshot_process(
     }
     if os.name == "nt":
         run_kwargs["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP
+    else:
+        run_kwargs["start_new_session"] = True
     try:
         process = subprocess.Popen(command, **run_kwargs)
     except OSError as exc:

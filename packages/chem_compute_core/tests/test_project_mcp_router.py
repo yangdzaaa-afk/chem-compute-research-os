@@ -792,7 +792,10 @@ def test_compute_router_real_run_preflight_and_submit_facades_preserve_boundarie
     )
     assert gaussian_submit_without_auth["status"] == "BLOCK"
     assert gaussian_submit_without_auth["target_tool"]["server"] == "remote-cluster"
-    assert gaussian_submit_without_auth["target_tool"]["tool"] == "remote_submit_canonical_gaussian_task"
+    assert (
+        gaussian_submit_without_auth["target_tool"]["tool"]
+        == "remote_submit_canonical_gaussian_task"
+    )
     assert gaussian_submit_without_auth["side_effects_executed"] is False
     assert gaussian_submit_without_auth["scheduler_submit_executed"] is False
     assert gaussian_submit_without_auth["can_promote_to_success"] is False
@@ -911,6 +914,7 @@ def test_compute_router_real_run_preflight_without_ticket_does_not_delegate_remo
 
 def test_compute_router_real_run_gaussian_preflight_requires_authorized_remote_environment(
     monkeypatch,
+    tmp_path: Path,
 ) -> None:
     mcp_server = load_chem_mcp_server()
     delegated_tools = []
@@ -955,6 +959,27 @@ def test_compute_router_real_run_gaussian_preflight_requires_authorized_remote_e
     assert without_ticket["side_effects_executed"] is False
     assert delegated_tools == []
 
+    ticket_path = tmp_path / "gaussian-preflight-auth.yaml"
+    ticket_path.write_text(
+        "\n".join(
+            [
+                "authorization_id: auth.gaussian-preflight",
+                "purpose: fixture-only Gaussian preflight",
+                "operator: assistant",
+                "target: yzw-cluster",
+                "resource_budget: max_nodes=1 max_ntasks=1 max_walltime=00:10:00",
+                "walltime_budget: max_walltime=00:10:00",
+                "allowed_commands:",
+                "- gaussian_preflight_read",
+                "expected_artifacts: []",
+                "stop_condition: stop if path outside /scratch/yangz/gaussian",
+                "created_at: '2026-07-20T00:00:00Z'",
+                "expires_at: '2099-01-01T00:00:00Z'",
+                "",
+            ]
+        ),
+        encoding="utf-8",
+    )
     with_ticket = mcp_server.chem_compute_real_run_preflight(
         {
             "engine": "gaussian",
@@ -962,7 +987,7 @@ def test_compute_router_real_run_gaussian_preflight_requires_authorized_remote_e
             "manifest_path": "gaussian-manifest.json",
             "target": "yzw-cluster",
             "scratch_path": "/scratch/yangz/gaussian",
-            "authorization_ticket": "auth-gaussian-preflight-smoke",
+            "authorization_ticket_path": str(ticket_path),
             "execute": True,
         }
     )
@@ -1223,7 +1248,7 @@ def test_compute_router_real_run_collect_failed_target_does_not_mark_transfer(
     collect = mcp_server.chem_compute_real_run_collect(
         {
             "engine": "vasp",
-            "remote_workdir": "/scratch/vasp/run-1",
+            "remote_workdir": "/home/gengzi/yzw/vasp/run-1",
             "local_dir": str(tmp_path / "vasp_failed_collect"),
             "dry_run": False,
             "authorization_ticket": {
@@ -1392,7 +1417,7 @@ def test_compute_router_lifecycle_facades_route_without_promotion(tmp_path: Path
     collect = mcp_server.chem_compute_real_run_collect(
         {
             "engine": "vasp",
-            "remote_workdir": "/scratch/vasp/run-1",
+            "remote_workdir": "/home/gengzi/yzw/vasp/run-1",
             "local_dir": str(collect_dir),
             "dry_run": True,
         }
@@ -1406,7 +1431,7 @@ def test_compute_router_lifecycle_facades_route_without_promotion(tmp_path: Path
     vasp_remote_without_auth = mcp_server.chem_compute_real_run_collect(
         {
             "engine": "vasp",
-            "remote_workdir": "/scratch/vasp/run-1",
+            "remote_workdir": "/home/gengzi/yzw/vasp/run-1",
             "local_dir": str(tmp_path / "vasp_remote"),
             "dry_run": False,
             "execute": True,
@@ -1420,7 +1445,7 @@ def test_compute_router_lifecycle_facades_route_without_promotion(tmp_path: Path
     vasp_remote_missing_ticket_path = mcp_server.chem_compute_real_run_collect(
         {
             "engine": "vasp",
-            "remote_workdir": "/scratch/vasp/run-1",
+            "remote_workdir": "/home/gengzi/yzw/vasp/run-1",
             "local_dir": str(tmp_path / "vasp_remote_missing_ticket"),
             "dry_run": False,
             "authorization_ticket_path": str(tmp_path / "missing-vasp-collect-auth.yaml"),
@@ -1467,9 +1492,7 @@ def test_compute_router_lifecycle_facades_route_without_promotion(tmp_path: Path
     assert gaussian_unknown_parser["gap"]["gap_type"] == "mcp_acceptance_gap"
     assert gaussian_unknown_parser["can_promote_to_success"] is False
 
-    gaussian_missing_parse_input = mcp_server.chem_compute_real_run_parse(
-        {"engine": "gaussian"}
-    )
+    gaussian_missing_parse_input = mcp_server.chem_compute_real_run_parse({"engine": "gaussian"})
     assert gaussian_missing_parse_input["status"] == "BLOCK"
     assert "parse_required_input_missing" in gaussian_missing_parse_input["blockers"]
     assert set(gaussian_missing_parse_input["missing_input_options"]) == {"path", "log_text"}
@@ -1511,9 +1534,7 @@ def test_compute_router_lifecycle_facades_route_without_promotion(tmp_path: Path
     assert qualify["result_qualification_is_scientific_success"] is False
 
     rejected_vasp = tmp_path / "rejected_vasp"
-    write_completed_vasp_task(
-        rejected_vasp, task_family="static", logical_task_id="static-clean"
-    )
+    write_completed_vasp_task(rejected_vasp, task_family="static", logical_task_id="static-clean")
     rejected_qualify = mcp_server.chem_compute_real_run_qualify(
         {
             "engine": "vasp",
