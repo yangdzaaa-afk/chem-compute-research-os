@@ -42,6 +42,14 @@ from chem_compute_ops.nats_event_replay import (
     DurableLifecycleReplayStatus,
     DurableLifecycleReplayStreamAudit,
 )
+from chem_compute_ops.postgresql_campaign_ledger import (
+    CampaignLedgerAppendReceipt,
+    CampaignLedgerReadError,
+    PostgresqlCampaignLedgerAdapter,
+    build_campaign_ledger_read_command,
+    build_campaign_ledger_write_command,
+    campaign_ledger_postgresql_migrations,
+)
 from chem_compute_ops.postgresql_metadata_store import PostgresqlMetadataStoreAdapter
 from chem_compute_ops.projection_surface import (
     build_negative_result_surface_from_dry_run_payload,
@@ -84,6 +92,8 @@ __all__ = [
     "SSH_SLURM_TRANSPORT_PROFILE_VERSION",
     "ArtifactBackedEvidenceStore",
     "ArtifactBackedProvenanceStore",
+    "CampaignLedgerAppendReceipt",
+    "CampaignLedgerReadError",
     "DurableLifecycleReplayInvalidMessage",
     "DurableLifecycleReplayReceipt",
     "DurableLifecycleReplayRequest",
@@ -108,6 +118,7 @@ __all__ = [
     "NatsLifecycleConsumerProfile",
     "NatsLifecycleEventConsumer",
     "OpenSshRemoteCommandExecutor",
+    "PostgresqlCampaignLedgerAdapter",
     "PostgresqlMetadataStoreAdapter",
     "QdrantVectorIndexAdapter",
     "RemoteCommandExecutor",
@@ -122,12 +133,15 @@ __all__ = [
     "admit_repair_branch",
     "admit_task_graph_to_task_center",
     "apply_local_metadata_migrations",
+    "build_campaign_ledger_read_command",
+    "build_campaign_ledger_write_command",
     "build_event_replay_plan",
     "build_lifecycle_consumer_effect_receipt",
     "build_local_execution_readiness_package",
     "build_negative_result_surface_from_dry_run_payload",
     "build_projection_gap_audit",
     "build_projection_surface_from_dry_run_payload",
+    "campaign_ledger_postgresql_migrations",
     "explain_task_center_admission_state",
     "plan_recovery_admission_events",
     "read_local_metadata_record",

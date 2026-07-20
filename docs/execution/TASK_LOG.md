@@ -1,5 +1,13 @@
 # Task Log
 
+## TASK-0172 PostgreSQL campaign ledger authority
+
+- Status: completed as an `L2_capability_slice` for current repository source and stateful fake PostgreSQL only.
+- Implementation: added immutable `chem_compute_core.campaign_ledger.v1` transitions and an ops-owned PostgreSQL event-plus-projection adapter. Aggregate state advances monotonically from registration through parsing, exact-binds the prior event and optional non-self parent lineage, freezes append-only evidence refs and input hashes, rejects stale versions/conflicting idempotency/rebinding, and requires action-specific authorization/input/runner/submission/job/output/parser evidence. Writes use one authorized `READ COMMITTED` transaction with an aggregate advisory lock, projection row lock, append-only event insert, and projection upsert; reads validate projection/event equality and complete event hash chains.
+- Safety boundary: exact write authorization binds the canonical request hash and exact read authorization binds an unambiguous aggregate scope. Authorization denial occurs only as `blocked`; malformed persisted projections, replay rows, active-state drift, and event chains fail through safe receipts or typed sanitized read errors instead of appearing missing or escaping raw validation errors. Allowed actions are audit candidates only. No PostgreSQL service/container/database connection, Redis fencing, scheduler submission, installed MCP sync, scientific qualification, claim release, publication readiness, or capability promotion occurred.
+- Validation: `TEST-0726` records final `42 passed, 1 skipped`; the skip is the deliberately unconfigured isolated real-PostgreSQL acceptance owned by `TASK-0173`. The final six touched Python files pass Ruff and format, four source files pass focused Mypy, targeted `py_compile` passes, repository contracts and diff checks pass, and final specification, public-API, and code-quality re-reviews are approved. New corruption and receipt-consistency regressions were observed RED before their focused GREEN runs.
+- Process delta: existing Halley and Raman review threads were reused with narrow incremental prompts while the primary agent kept the integration and evidence path. Freezing the five public adapter methods plus receipt/command contracts exposed the remaining corruption and status-consistency defects in one bounded pass, without reopening `TASK-0156`, `TASK-0170`, or `TASK-0171` or duplicating full conversation context.
+
 ## TASK-0171 remote VASP/NEB parser chain
 
 - Status: completed as an `L2_capability_slice` for current repository source only.
