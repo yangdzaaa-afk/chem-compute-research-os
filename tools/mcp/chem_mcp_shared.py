@@ -12,11 +12,26 @@ import time
 from collections.abc import Callable
 from contextlib import ExitStack, suppress
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from chem_compute_core.transport_observation import (
+    TransportExecutionLocation,
+    TransportKind,
+    TransportMissingPolicy,
+    TransportObservationError,
+    TransportObservationReceipt,
+    TransportOperation,
+    TransportPathDomain,
+    TransportPathObservation,
+    TransportPathStatus,
+    TransportReceiptStatus,
+)
+
 JsonDict = dict[str, Any]
 ToolHandler = Callable[[JsonDict], Any]
+REMOTE_PATH_PROBE_MARKER = "__CHEM_TRANSPORT_PATH_V1__"
 
 
 @dataclass(frozen=True)
@@ -80,6 +95,62 @@ class RemoteSnapshotDecodeError(ValueError):
     def __init__(self, blocker: str) -> None:
         super().__init__(blocker)
         self.blocker = blocker
+
+
+@dataclass(frozen=True)
+class RemotePathProbeMarker:
+    status: TransportPathStatus
+    resolved_path: str | None
+    failure_class: str | None
+
+
+def transport_receipt_status(status: object) -> TransportReceiptStatus:
+    normalized = str(status or "").strip().lower()
+    if normalized in {"completed", "fixture", "ok"}:
+        return TransportReceiptStatus.COMPLETED
+    if normalized in {"partial", "partial_ok"}:
+        return TransportReceiptStatus.PARTIAL
+    if normalized in {"block", "blocked"}:
+        return TransportReceiptStatus.BLOCKED
+    if normalized == "not_applicable":
+        return TransportReceiptStatus.NOT_APPLICABLE
+    return TransportReceiptStatus.FAILED
+
+
+def project_transport_receipt(
+    payload: JsonDict,
+    *,
+    operation: TransportOperation,
+    execution_location: TransportExecutionLocation,
+    transport: TransportKind,
+    target: str | None,
+    client_workdir: str | None,
+    observations: tuple[TransportPathObservation, ...] = (),
+    observed_at: datetime | None = None,
+    receipt_status: TransportReceiptStatus | None = None,
+    limitations: tuple[str, ...] = (),
+) -> JsonDict:
+    receipt = TransportObservationReceipt(
+        operation=operation,
+        execution_location=execution_location,
+        transport=transport,
+        target=target,
+        client_workdir=client_workdir,
+        observed_at=observed_at or datetime.now(UTC),
+        status=receipt_status or transport_receipt_status(payload.get("status")),
+        observations=observations,
+        stdout_truncated=bool(payload.get("stdout_truncated")),
+        stderr_truncated=bool(payload.get("stderr_truncated")),
+        limitations=limitations,
+    ).model_dump(mode="json")
+    return {
+        **payload,
+        "execution_location": receipt["execution_location"],
+        "transport": receipt["transport"],
+        "target": receipt["target"],
+        "client_workdir": receipt["client_workdir"],
+        "transport_receipt": receipt,
+    }
 
 
 def object_schema(properties: JsonDict, required: list[str] | None = None) -> JsonDict:
@@ -176,13 +247,45 @@ def build_guarded_remote_tail_command(
 ) -> str:
     script = "\n".join(
         [
-            "set -eu",
-            'resolved_root=$(readlink -f -- "$1") || exit 64',
-            'resolved_path=$(readlink -f -- "$2") || exit 64',
+            "set -u",
+            "emit_probe() {",
+            '  status="$1"',
+            '  resolved="${2-}"',
+            '  failure="${3-}"',
+            '  if [ -n "$resolved" ]; then',
+            '    encoded=$(printf "%s" "$resolved" | od -An -tx1 | tr -d " \\n")',
+            "  else",
+            '    encoded=""',
+            "  fi",
+            f'  printf "{REMOTE_PATH_PROBE_MARKER}|%s|%s|%s\\n" "$status" "$encoded" "$failure" >&2',
+            "}",
+            'if ! resolved_root=$(readlink -f -- "$1"); then',
+            '  emit_probe failed "" remote_root_resolution_failed',
+            "  exit 64",
+            "fi",
+            'if [ -e "$2" ] || [ -L "$2" ]; then',
+            '  if ! resolved_path=$(readlink -f -- "$2"); then',
+            '    emit_probe failed "" remote_path_resolution_failed',
+            "    exit 64",
+            "  fi",
+            "else",
+            '  parent=$(dirname -- "$2")',
+            '  leaf=$(basename -- "$2")',
+            '  if ! resolved_parent=$(readlink -f -- "$parent"); then',
+            '    emit_probe failed "" remote_path_resolution_failed',
+            "    exit 64",
+            "  fi",
+            '  resolved_path="$resolved_parent/$leaf"',
+            "fi",
             'case "$resolved_path" in',
             '  "$resolved_root"|"$resolved_root"/*) ;;',
-            "  *) echo remote_path_root_escape >&2; exit 65 ;;",
+            '  *) emit_probe failed "" remote_path_root_escape; exit 65 ;;',
             "esac",
+            'if [ ! -e "$resolved_path" ]; then',
+            '  emit_probe missing "" remote_path_missing',
+            "  exit 0",
+            "fi",
+            'emit_probe observed "$resolved_path" ""',
             'tail -n "$3" -- "$resolved_path"',
         ]
     )
@@ -191,6 +294,134 @@ def build_guarded_remote_tail_command(
         + quote_linux(script)
         + " -- "
         + quote_linux_args([remote_root, path, str(lines)])
+    )
+
+
+def extract_remote_path_probe_marker(
+    stderr: str,
+) -> tuple[RemotePathProbeMarker | None, str]:
+    marker_prefix = REMOTE_PATH_PROBE_MARKER + "|"
+    marker_lines: list[str] = []
+    retained_lines: list[str] = []
+    for line in stderr.splitlines(keepends=True):
+        candidate = line.rstrip("\r\n")
+        if candidate.startswith(marker_prefix):
+            marker_lines.append(candidate)
+        else:
+            retained_lines.append(line)
+    cleaned_stderr = "".join(retained_lines)
+    if not marker_lines:
+        return None, cleaned_stderr
+    if len(marker_lines) != 1:
+        return (
+            RemotePathProbeMarker(
+                status=TransportPathStatus.FAILED,
+                resolved_path=None,
+                failure_class="remote_path_probe_protocol_error",
+            ),
+            cleaned_stderr,
+        )
+    try:
+        _prefix, raw_status, encoded_path, failure_class = marker_lines[0].split("|", 3)
+        status = TransportPathStatus(raw_status)
+        if status not in {
+            TransportPathStatus.OBSERVED,
+            TransportPathStatus.MISSING,
+            TransportPathStatus.FAILED,
+        }:
+            raise ValueError("unsupported remote path marker status")
+        resolved_path = bytes.fromhex(encoded_path).decode("utf-8") if encoded_path else None
+        if status == TransportPathStatus.OBSERVED and (resolved_path is None or failure_class):
+            raise ValueError("observed remote path marker is incomplete")
+        if status == TransportPathStatus.MISSING and (resolved_path or not failure_class):
+            raise ValueError("missing remote path marker is inconsistent")
+        if status == TransportPathStatus.FAILED and (resolved_path or not failure_class):
+            raise ValueError("failed remote path marker is incomplete")
+    except (UnicodeDecodeError, ValueError):
+        return (
+            RemotePathProbeMarker(
+                status=TransportPathStatus.FAILED,
+                resolved_path=None,
+                failure_class="remote_path_probe_protocol_error",
+            ),
+            cleaned_stderr,
+        )
+    return (
+        RemotePathProbeMarker(
+            status=status,
+            resolved_path=resolved_path,
+            failure_class=failure_class or None,
+        ),
+        cleaned_stderr,
+    )
+
+
+def project_remote_snapshot_transport(
+    payload: JsonDict,
+    *,
+    source_workdir: str,
+    target: str | None,
+    destination: Path,
+    marker: RemotePathProbeMarker | None,
+    materialized: bool,
+    logical_name: str = "remote_snapshot_workdir",
+    limitations: tuple[str, ...] = (),
+) -> JsonDict:
+    normalized_target = normalize_remote_target(target)
+    failure_class = str(
+        marker.failure_class
+        if marker is not None and marker.failure_class
+        else payload.get("failure_class") or "remote_path_probe_protocol_error"
+    )
+    if marker is not None and marker.status == TransportPathStatus.OBSERVED:
+        observation = TransportPathObservation(
+            logical_name=logical_name,
+            path_domain=TransportPathDomain.REMOTE_POSIX,
+            requested_path=source_workdir,
+            resolved_path=marker.resolved_path,
+            local_materialization_path=str(destination.resolve()) if materialized else None,
+            missing_policy=TransportMissingPolicy.REQUIRED,
+            status=TransportPathStatus.OBSERVED,
+            exists=True,
+        )
+    elif marker is not None and marker.status == TransportPathStatus.MISSING:
+        observation = TransportPathObservation(
+            logical_name=logical_name,
+            path_domain=TransportPathDomain.REMOTE_POSIX,
+            requested_path=source_workdir,
+            resolved_path=None,
+            local_materialization_path=None,
+            missing_policy=TransportMissingPolicy.REQUIRED,
+            status=TransportPathStatus.MISSING,
+            exists=False,
+        )
+    else:
+        observation = TransportPathObservation(
+            logical_name=logical_name,
+            path_domain=TransportPathDomain.REMOTE_POSIX,
+            requested_path=source_workdir,
+            resolved_path=None,
+            local_materialization_path=None,
+            missing_policy=TransportMissingPolicy.REQUIRED,
+            status=TransportPathStatus.FAILED,
+            exists=None,
+            error=TransportObservationError(
+                failure_class=failure_class,
+                message="remote snapshot path observation failed",
+                retryable=failure_class in {"launch_error", "timeout"},
+            ),
+        )
+    client_workdir = str(payload.get("client_workdir") or payload.get("workdir") or PROJECT_ROOT)
+    payload.pop("workdir", None)
+    return project_transport_receipt(
+        payload,
+        operation=TransportOperation.SNAPSHOT,
+        execution_location=TransportExecutionLocation.REMOTE_TARGET,
+        transport=TransportKind.SSH_COMMAND,
+        target=normalized_target,
+        client_workdir=client_workdir,
+        observations=(observation,),
+        limitations=limitations,
     )
 
 
@@ -211,6 +442,17 @@ def run_process(
         raise ValueError("stdin_text and stdin_path are mutually exclusive")
     cwd = Path(workdir) if workdir else PROJECT_ROOT
     started = time.time()
+
+    def finalize(payload: JsonDict) -> JsonDict:
+        return project_transport_receipt(
+            payload,
+            operation=TransportOperation.PROCESS,
+            execution_location=TransportExecutionLocation.LOCAL_PROCESS,
+            transport=TransportKind.LOCAL_SUBPROCESS,
+            target=None,
+            client_workdir=str(cwd),
+        )
+
     run_kwargs: dict[str, Any] = {
         "cwd": str(cwd),
         "stdout": subprocess.PIPE,
@@ -240,56 +482,62 @@ def run_process(
             except subprocess.TimeoutExpired:
                 _kill_process_tree(process.pid)
                 stdout, stderr = process.communicate()
-                return {
-                    "status": "failed",
-                    "failure_class": "timeout",
-                    "tool_id": tool_id,
-                    "env_id": env_id,
-                    "workdir": str(cwd),
-                    "command_preview": command,
-                    "side_effect_level": side_effect_level,
-                    "exit_code": None,
-                    "stdout": _tail_text(stdout),
-                    "stderr": _tail_text(stderr),
-                    "duration_seconds": round(time.time() - started, 3),
-                    "artifacts": [],
-                    "qualification_boundary": qualification_boundary,
-                    "can_promote_to_success": False,
-                }
+                return finalize(
+                    {
+                        "status": "failed",
+                        "failure_class": "timeout",
+                        "tool_id": tool_id,
+                        "env_id": env_id,
+                        "workdir": str(cwd),
+                        "command_preview": command,
+                        "side_effect_level": side_effect_level,
+                        "exit_code": None,
+                        "stdout": _tail_text(stdout),
+                        "stderr": _tail_text(stderr),
+                        "duration_seconds": round(time.time() - started, 3),
+                        "artifacts": [],
+                        "qualification_boundary": qualification_boundary,
+                        "can_promote_to_success": False,
+                    }
+                )
     except subprocess.TimeoutExpired as exc:
-        return {
-            "status": "failed",
-            "failure_class": "timeout",
-            "tool_id": tool_id,
-            "env_id": env_id,
-            "workdir": str(cwd),
-            "command_preview": command,
-            "side_effect_level": side_effect_level,
-            "exit_code": None,
-            "stdout": _tail_text(exc.stdout),
-            "stderr": _tail_text(exc.stderr),
-            "duration_seconds": round(time.time() - started, 3),
-            "artifacts": [],
-            "qualification_boundary": qualification_boundary,
-            "can_promote_to_success": False,
-        }
+        return finalize(
+            {
+                "status": "failed",
+                "failure_class": "timeout",
+                "tool_id": tool_id,
+                "env_id": env_id,
+                "workdir": str(cwd),
+                "command_preview": command,
+                "side_effect_level": side_effect_level,
+                "exit_code": None,
+                "stdout": _tail_text(exc.stdout),
+                "stderr": _tail_text(exc.stderr),
+                "duration_seconds": round(time.time() - started, 3),
+                "artifacts": [],
+                "qualification_boundary": qualification_boundary,
+                "can_promote_to_success": False,
+            }
+        )
     except OSError as exc:
-        return {
-            "status": "failed",
-            "failure_class": "launch_error",
-            "tool_id": tool_id,
-            "env_id": env_id,
-            "workdir": str(cwd),
-            "command_preview": command,
-            "side_effect_level": side_effect_level,
-            "exit_code": None,
-            "stdout": "",
-            "stderr": f"{type(exc).__name__}: {exc}",
-            "duration_seconds": round(time.time() - started, 3),
-            "artifacts": [],
-            "qualification_boundary": qualification_boundary,
-            "can_promote_to_success": False,
-        }
+        return finalize(
+            {
+                "status": "failed",
+                "failure_class": "launch_error",
+                "tool_id": tool_id,
+                "env_id": env_id,
+                "workdir": str(cwd),
+                "command_preview": command,
+                "side_effect_level": side_effect_level,
+                "exit_code": None,
+                "stdout": "",
+                "stderr": f"{type(exc).__name__}: {exc}",
+                "duration_seconds": round(time.time() - started, 3),
+                "artifacts": [],
+                "qualification_boundary": qualification_boundary,
+                "can_promote_to_success": False,
+            }
+        )
     artifacts = []
     for output in expected_outputs or []:
         path = Path(output)
@@ -302,22 +550,24 @@ def run_process(
                 "size": path.stat().st_size if path.exists() and path.is_file() else None,
             }
         )
-    return {
-        "status": "completed" if process.returncode == 0 else "failed",
-        "failure_class": None if process.returncode == 0 else "nonzero_exit",
-        "tool_id": tool_id,
-        "env_id": env_id,
-        "workdir": str(cwd),
-        "command_preview": command,
-        "side_effect_level": side_effect_level,
-        "exit_code": process.returncode,
-        "stdout": _tail_text(stdout),
-        "stderr": _tail_text(stderr),
-        "duration_seconds": round(time.time() - started, 3),
-        "artifacts": artifacts,
-        "qualification_boundary": qualification_boundary,
-        "can_promote_to_success": False,
-    }
+    return finalize(
+        {
+            "status": "completed" if process.returncode == 0 else "failed",
+            "failure_class": None if process.returncode == 0 else "nonzero_exit",
+            "tool_id": tool_id,
+            "env_id": env_id,
+            "workdir": str(cwd),
+            "command_preview": command,
+            "side_effect_level": side_effect_level,
+            "exit_code": process.returncode,
+            "stdout": _tail_text(stdout),
+            "stderr": _tail_text(stderr),
+            "duration_seconds": round(time.time() - started, 3),
+            "artifacts": artifacts,
+            "qualification_boundary": qualification_boundary,
+            "can_promote_to_success": False,
+        }
+    )
 
 
 def _kill_process_tree(pid: int) -> None:
@@ -329,8 +579,12 @@ def _kill_process_tree(pid: int) -> None:
             check=False,
         )
         return
+    killpg = getattr(os, "killpg", None)
+    getpgid = getattr(os, "getpgid", None)
+    if not callable(killpg) or not callable(getpgid):
+        return
     with suppress(OSError):
-        os.killpg(os.getpgid(pid), 9)
+        killpg(getpgid(pid), 9)
 
 
 def _tail_text(value: str | bytes | None, limit: int = 20000) -> str:
@@ -350,7 +604,7 @@ def run_remote_process(
     side_effect_level: str,
 ) -> JsonDict:
     ssh_target = normalize_remote_target(target)
-    return run_process(
+    result = run_process(
         command=[local_command_path("ssh"), ssh_target, remote_command],
         workdir=str(PROJECT_ROOT),
         timeout_seconds=timeout_seconds,
@@ -358,6 +612,15 @@ def run_remote_process(
         env_id=f"remote:{ssh_target}",
         side_effect_level=side_effect_level,
         qualification_boundary="remote command result only",
+    )
+    client_workdir = str(result.pop("workdir", PROJECT_ROOT))
+    return project_transport_receipt(
+        result,
+        operation=TransportOperation.PROCESS,
+        execution_location=TransportExecutionLocation.REMOTE_TARGET,
+        transport=TransportKind.SSH_COMMAND,
+        target=ssh_target,
+        client_workdir=client_workdir,
     )
 
 
@@ -375,19 +638,43 @@ def fetch_remote_file_snapshot(
 ) -> JsonDict:
     blocker = remote_read_path_blocker(source_workdir)
     if blocker:
-        return {
-            "status": "BLOCK",
-            "failure_class": "remote_read_policy",
-            "blockers": [blocker],
-            "source_workdir": source_workdir,
-        }
+        return project_remote_snapshot_transport(
+            {
+                "status": "BLOCK",
+                "failure_class": "remote_read_policy",
+                "blockers": [blocker],
+                "source_workdir": source_workdir,
+            },
+            source_workdir=source_workdir,
+            target=target,
+            destination=destination,
+            marker=RemotePathProbeMarker(
+                status=TransportPathStatus.FAILED,
+                resolved_path=None,
+                failure_class=blocker,
+            ),
+            materialized=False,
+            limitations=("transport_not_invoked_local_policy_block",),
+        )
     if any(not is_safe_remote_snapshot_basename(name) for name in filenames):
-        return {
-            "status": "BLOCK",
-            "failure_class": "remote_read_policy",
-            "blockers": ["remote_snapshot_filename_forbidden"],
-            "source_workdir": source_workdir,
-        }
+        return project_remote_snapshot_transport(
+            {
+                "status": "BLOCK",
+                "failure_class": "remote_read_policy",
+                "blockers": ["remote_snapshot_filename_forbidden"],
+                "source_workdir": source_workdir,
+            },
+            source_workdir=source_workdir,
+            target=target,
+            destination=destination,
+            marker=RemotePathProbeMarker(
+                status=TransportPathStatus.FAILED,
+                resolved_path=None,
+                failure_class="remote_snapshot_filename_forbidden",
+            ),
+            materialized=False,
+            limitations=("transport_not_invoked_local_policy_block",),
+        )
     script = build_remote_file_snapshot_script(source_workdir, filenames, max_file_bytes)
     result = run_remote_snapshot_process(
         target=target,
@@ -399,15 +686,56 @@ def fetch_remote_file_snapshot(
         tool_id=tool_id,
         side_effect_level="P3_remote_read",
     )
+    marker, cleaned_stderr = extract_remote_path_probe_marker(str(result.get("stderr") or ""))
+    result = {**result, "stderr": cleaned_stderr}
     if result.get("status") != "completed":
-        return {
+        payload: JsonDict = {
             "status": result.get("status"),
             "failure_class": result.get("failure_class"),
-            "stderr": result.get("stderr"),
+            "stderr": cleaned_stderr,
             "exit_code": result.get("exit_code"),
             "tool_id": tool_id,
-            "target": normalize_remote_target(target),
         }
+        if marker is not None and marker.status == TransportPathStatus.MISSING:
+            payload["status"] = "BLOCK"
+            payload["failure_class"] = "remote_required_workdir_missing"
+            payload["blockers"] = ["remote_required_workdir_missing"]
+        elif marker is not None and marker.failure_class == "remote_path_root_escape":
+            payload["status"] = "BLOCK"
+            payload["failure_class"] = "remote_read_policy"
+            payload["blockers"] = ["remote_path_root_escape"]
+        return project_remote_snapshot_transport(
+            payload,
+            source_workdir=source_workdir,
+            target=target,
+            destination=destination,
+            marker=marker,
+            materialized=False,
+        )
+    if marker is None or marker.status != TransportPathStatus.OBSERVED:
+        payload = {
+            "status": "BLOCK"
+            if marker is not None and marker.status == TransportPathStatus.MISSING
+            else "failed",
+            "failure_class": "remote_required_workdir_missing"
+            if marker is not None and marker.status == TransportPathStatus.MISSING
+            else marker.failure_class
+            if marker is not None and marker.failure_class
+            else "remote_path_probe_protocol_error",
+            "stderr": cleaned_stderr,
+            "exit_code": result.get("exit_code"),
+            "tool_id": tool_id,
+        }
+        if payload["status"] == "BLOCK":
+            payload["blockers"] = [payload["failure_class"]]
+        return project_remote_snapshot_transport(
+            payload,
+            source_workdir=source_workdir,
+            target=target,
+            destination=destination,
+            marker=marker,
+            materialized=False,
+        )
     try:
         file_metadata = decode_remote_snapshot_stdout(
             str(result.get("stdout") or ""),
@@ -416,21 +744,36 @@ def fetch_remote_file_snapshot(
             max_file_bytes=decode_file_limit_bytes,
         )
     except RemoteSnapshotDecodeError as exc:
-        return {
-            "status": "BLOCK",
-            "failure_class": "remote_snapshot_protocol",
-            "blockers": [exc.blocker],
-            "tool_id": tool_id,
-            "target": normalize_remote_target(target),
-        }
-    return {
-        "status": "completed",
-        "tool_id": result.get("tool_id"),
-        "env_id": result.get("env_id"),
-        "target": normalize_remote_target(target),
-        "duration_seconds": result.get("duration_seconds"),
-        "file_metadata": file_metadata,
-    }
+        return project_remote_snapshot_transport(
+            {
+                "status": "BLOCK",
+                "failure_class": "remote_snapshot_protocol",
+                "blockers": [exc.blocker],
+                "tool_id": tool_id,
+                "stderr": cleaned_stderr,
+            },
+            source_workdir=source_workdir,
+            target=target,
+            destination=destination,
+            marker=marker,
+            materialized=False,
+        )
+    return project_remote_snapshot_transport(
+        {
+            "status": "completed",
+            "tool_id": result.get("tool_id"),
+            "env_id": result.get("env_id"),
+            "duration_seconds": result.get("duration_seconds"),
+            "file_metadata": file_metadata,
+            "stderr": cleaned_stderr,
+            "client_workdir": result.get("client_workdir"),
+        },
+        source_workdir=source_workdir,
+        target=target,
+        destination=destination,
+        marker=marker,
+        materialized=True,
+    )
 
 
 def run_remote_snapshot_process(
@@ -446,6 +789,17 @@ def run_remote_snapshot_process(
     ssh_target = normalize_remote_target(target)
     command = [local_command_path("ssh"), ssh_target, remote_command]
     started = time.time()
+
+    def finalize(payload: JsonDict) -> JsonDict:
+        return project_transport_receipt(
+            payload,
+            operation=TransportOperation.SNAPSHOT,
+            execution_location=TransportExecutionLocation.REMOTE_TARGET,
+            transport=TransportKind.SSH_COMMAND,
+            target=ssh_target,
+            client_workdir=str(PROJECT_ROOT),
+        )
+
     run_kwargs: dict[str, Any] = {
         "cwd": str(PROJECT_ROOT),
         "stdin": subprocess.DEVNULL,
@@ -459,18 +813,20 @@ def run_remote_snapshot_process(
     try:
         process = subprocess.Popen(command, **run_kwargs)
     except OSError as exc:
-        return {
-            "status": "failed",
-            "failure_class": "launch_error",
-            "exit_code": None,
-            "tool_id": tool_id,
-            "env_id": f"remote:{ssh_target}",
-            "command_preview": command,
-            "side_effect_level": side_effect_level,
-            "stdout": "",
-            "stderr": f"{type(exc).__name__}: {exc}",
-            "duration_seconds": round(time.time() - started, 3),
-        }
+        return finalize(
+            {
+                "status": "failed",
+                "failure_class": "launch_error",
+                "exit_code": None,
+                "tool_id": tool_id,
+                "env_id": f"remote:{ssh_target}",
+                "command_preview": command,
+                "side_effect_level": side_effect_level,
+                "stdout": "",
+                "stderr": f"{type(exc).__name__}: {exc}",
+                "duration_seconds": round(time.time() - started, 3),
+            }
+        )
     overflow = threading.Event()
     stdout_state = _bounded_stream_state()
     stderr_state = _bounded_stream_state()
@@ -535,19 +891,23 @@ def run_remote_snapshot_process(
         "duration_seconds": round(time.time() - started, 3),
     }
     if timed_out:
-        return {"status": "failed", "failure_class": "timeout", **common}
+        return finalize({"status": "failed", "failure_class": "timeout", **common})
     if overflow.is_set():
-        return {
-            "status": "BLOCK",
-            "failure_class": "snapshot_output_limit_exceeded",
-            "blockers": ["remote_snapshot_transport_limit_exceeded"],
+        return finalize(
+            {
+                "status": "BLOCK",
+                "failure_class": "snapshot_output_limit_exceeded",
+                "blockers": ["remote_snapshot_transport_limit_exceeded"],
+                **common,
+            }
+        )
+    return finalize(
+        {
+            "status": "completed" if process.returncode == 0 else "failed",
+            "failure_class": None if process.returncode == 0 else "nonzero_exit",
             **common,
         }
-    return {
-        "status": "completed" if process.returncode == 0 else "failed",
-        "failure_class": None if process.returncode == 0 else "nonzero_exit",
-        **common,
-    }
+    )
 
 
 def _bounded_stream_state() -> JsonDict:
@@ -591,13 +951,35 @@ def build_remote_file_snapshot_script(
     files = " ".join(quote_linux(name) for name in filenames)
     return "\n".join(
         [
-            "set -eu",
-            'resolved_root=$(readlink -f -- "$1") || exit 64',
-            'resolved_workdir=$(readlink -f -- "$2") || exit 64',
+            "set -u",
+            "emit_probe() {",
+            '  status="$1"',
+            '  resolved="${2-}"',
+            '  failure="${3-}"',
+            '  if [ -n "$resolved" ]; then',
+            '    encoded=$(printf "%s" "$resolved" | od -An -tx1 | tr -d " \\n")',
+            "  else",
+            '    encoded=""',
+            "  fi",
+            f'  printf "{REMOTE_PATH_PROBE_MARKER}|%s|%s|%s\\n" "$status" "$encoded" "$failure" >&2',
+            "}",
+            'if ! resolved_root=$(readlink -f -- "$1"); then',
+            '  emit_probe failed "" remote_root_resolution_failed',
+            "  exit 64",
+            "fi",
+            'if ! resolved_workdir=$(readlink -f -- "$2"); then',
+            '  emit_probe failed "" remote_path_resolution_failed',
+            "  exit 64",
+            "fi",
             'case "$resolved_workdir" in',
             '  "$resolved_root"|"$resolved_root"/*) ;;',
-            "  *) echo remote_path_root_escape >&2; exit 65 ;;",
+            '  *) emit_probe failed "" remote_path_root_escape; exit 65 ;;',
             "esac",
+            'if [ ! -d "$resolved_workdir" ]; then',
+            '  emit_probe missing "" remote_workdir_missing',
+            "  exit 66",
+            "fi",
+            'emit_probe observed "$resolved_workdir" ""',
             'cd -- "$resolved_workdir"',
             f"for f in {files}; do",
             '  if [ -f "$f" ]; then',

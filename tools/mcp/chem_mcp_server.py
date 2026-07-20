@@ -34,13 +34,25 @@ from chem_compute_core.text_hygiene import (
     scan_text_inputs_in_workdir,
     write_text_lf,
 )
+from chem_compute_core.transport_observation import (
+    TransportExecutionLocation,
+    TransportKind,
+    TransportMissingPolicy,
+    TransportObservationError,
+    TransportOperation,
+    TransportPathDomain,
+    TransportPathObservation,
+    TransportPathStatus,
+)
 from chem_compute_ops.ssh_slurm_runner import SshSlurmTransportProfile
 from chem_mcp_shared import (
     JsonDict,
     ToolHandler,
     ToolSpec,
     build_guarded_remote_tail_command,
+    extract_remote_path_probe_marker,
     is_remote_sensitive_content_name,
+    project_transport_receipt,
     remote_read_path_blocker,
 )
 from mcp.server import InitializationOptions, NotificationOptions, Server
@@ -5495,6 +5507,11 @@ def remote_cluster_tools() -> list[ToolSpec]:
                     "path": {"type": "string"},
                     "lines": {"type": "integer", "minimum": 1, "maximum": 5000},
                     "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 7200},
+                    "missing_policy": {
+                        "type": "string",
+                        "enum": ["required", "report", "not_applicable"],
+                        "default": "required",
+                    },
                 },
                 required=["path"],
             ),
@@ -10404,25 +10421,186 @@ def remote_tail_file(arguments: JsonDict) -> JsonDict:
         }
     lines = int(arguments.get("lines") or 200)
     path = str(arguments["path"])
+    missing_policy = TransportMissingPolicy(
+        str(arguments.get("missing_policy") or TransportMissingPolicy.REQUIRED)
+    )
+    target = normalize_remote_target(optional_string(arguments.get("target")))
+
+    def finalize(
+        payload: JsonDict,
+        observation: TransportPathObservation,
+        *,
+        limitations: tuple[str, ...] = (),
+    ) -> JsonDict:
+        client_workdir = str(
+            payload.get("client_workdir") or payload.get("workdir") or PROJECT_ROOT
+        )
+        payload.pop("workdir", None)
+        return project_transport_receipt(
+            payload,
+            operation=TransportOperation.TAIL_READ,
+            execution_location=TransportExecutionLocation.REMOTE_TARGET,
+            transport=TransportKind.SSH_COMMAND,
+            target=target,
+            client_workdir=client_workdir,
+            observations=(observation,),
+            limitations=limitations,
+        )
+
+    if missing_policy == TransportMissingPolicy.NOT_APPLICABLE:
+        observation = TransportPathObservation(
+            logical_name="remote_tail_file",
+            path_domain=TransportPathDomain.NOT_APPLICABLE,
+            requested_path=None,
+            resolved_path=None,
+            missing_policy=TransportMissingPolicy.NOT_APPLICABLE,
+            status=TransportPathStatus.NOT_APPLICABLE,
+            exists=None,
+        )
+        return finalize(
+            {
+                "status": "not_applicable",
+                "failure_class": None,
+                "path": path,
+                "resolved_path": None,
+                "exists": None,
+                "missing_policy": missing_policy.value,
+                "exit_code": None,
+                "stdout": "",
+                "stderr": "",
+                "can_promote_to_success": False,
+            },
+            observation,
+            limitations=("transport_not_invoked_missing_policy_not_applicable",),
+        )
+
     blocker = remote_read_path_blocker(path)
     if not blocker and is_remote_sensitive_content_name(path):
         blocker = "remote_sensitive_content_forbidden"
     if blocker:
-        return {
-            "status": "BLOCK",
-            "failure_class": "remote_read_policy",
-            "blockers": [blocker],
-            "path": path,
-            "can_promote_to_success": False,
-        }
-    return run_remote_process(
-        target=optional_string(arguments.get("target")),
+        observation = TransportPathObservation(
+            logical_name="remote_tail_file",
+            path_domain=TransportPathDomain.REMOTE_POSIX,
+            requested_path=path,
+            resolved_path=None,
+            missing_policy=missing_policy,
+            status=TransportPathStatus.FAILED,
+            exists=None,
+            error=TransportObservationError(
+                failure_class=blocker,
+                message="remote path was rejected before transport",
+                retryable=False,
+            ),
+        )
+        return finalize(
+            {
+                "status": "BLOCK",
+                "failure_class": "remote_read_policy",
+                "blockers": [blocker],
+                "path": path,
+                "resolved_path": None,
+                "exists": None,
+                "missing_policy": missing_policy.value,
+                "stdout": "",
+                "stderr": "",
+                "can_promote_to_success": False,
+            },
+            observation,
+            limitations=("transport_not_invoked_local_policy_block",),
+        )
+    result = run_remote_process(
+        target=target,
         remote_command=build_guarded_remote_tail_command(path=path, lines=lines),
         timeout_seconds=int(arguments.get("timeout_seconds") or 120),
         expected_outputs=[],
         tool_id="tail",
         side_effect_level="P3_remote_read",
     )
+    marker, cleaned_stderr = extract_remote_path_probe_marker(str(result.get("stderr") or ""))
+    payload = {
+        **result,
+        "path": path,
+        "resolved_path": None,
+        "exists": None,
+        "missing_policy": missing_policy.value,
+        "stderr": cleaned_stderr,
+        "can_promote_to_success": False,
+    }
+    if marker is None:
+        failure_class = str(result.get("failure_class") or "remote_path_probe_protocol_error")
+        if str(result.get("status") or "").lower() in {"completed", "ok"}:
+            payload["status"] = "failed"
+            payload["failure_class"] = failure_class
+        observation = TransportPathObservation(
+            logical_name="remote_tail_file",
+            path_domain=TransportPathDomain.REMOTE_POSIX,
+            requested_path=path,
+            resolved_path=None,
+            missing_policy=missing_policy,
+            status=TransportPathStatus.FAILED,
+            exists=None,
+            error=TransportObservationError(
+                failure_class=failure_class,
+                message="remote tail transport did not return a valid path observation",
+                retryable=failure_class in {"launch_error", "timeout"},
+            ),
+        )
+    elif marker.status == TransportPathStatus.OBSERVED:
+        payload["resolved_path"] = marker.resolved_path
+        payload["exists"] = True
+        observation = TransportPathObservation(
+            logical_name="remote_tail_file",
+            path_domain=TransportPathDomain.REMOTE_POSIX,
+            requested_path=path,
+            resolved_path=marker.resolved_path,
+            missing_policy=missing_policy,
+            status=TransportPathStatus.OBSERVED,
+            exists=True,
+        )
+    elif marker.status == TransportPathStatus.MISSING:
+        payload["exists"] = False
+        observation = TransportPathObservation(
+            logical_name="remote_tail_file",
+            path_domain=TransportPathDomain.REMOTE_POSIX,
+            requested_path=path,
+            resolved_path=None,
+            missing_policy=missing_policy,
+            status=TransportPathStatus.MISSING,
+            exists=False,
+        )
+        if missing_policy == TransportMissingPolicy.REQUIRED:
+            payload["status"] = "BLOCK"
+            payload["failure_class"] = "remote_required_file_missing"
+            payload["blockers"] = ["remote_required_file_missing"]
+        else:
+            payload["status"] = "completed"
+            payload["failure_class"] = None
+            payload.pop("blockers", None)
+    else:
+        failure_class = marker.failure_class or "remote_path_probe_protocol_error"
+        observation = TransportPathObservation(
+            logical_name="remote_tail_file",
+            path_domain=TransportPathDomain.REMOTE_POSIX,
+            requested_path=path,
+            resolved_path=None,
+            missing_policy=missing_policy,
+            status=TransportPathStatus.FAILED,
+            exists=None,
+            error=TransportObservationError(
+                failure_class=failure_class,
+                message="remote path observation failed before content was read",
+                retryable=False,
+            ),
+        )
+        if failure_class == "remote_path_root_escape":
+            payload["status"] = "BLOCK"
+            payload["failure_class"] = "remote_read_policy"
+            payload["blockers"] = [failure_class]
+        else:
+            payload["status"] = "failed"
+            payload["failure_class"] = failure_class
+            payload.pop("blockers", None)
+    return finalize(payload, observation)
 
 
 def remote_transfer_profile() -> JsonDict:
@@ -12877,7 +13055,7 @@ def run_remote_process(
     stdin_text: str | None = None,
 ) -> JsonDict:
     ssh_target = normalize_remote_target(target)
-    return run_process(
+    result = run_process(
         command=[local_command_path("ssh"), ssh_target, remote_command],
         workdir=str(PROJECT_ROOT),
         timeout_seconds=timeout_seconds,
@@ -12887,6 +13065,15 @@ def run_remote_process(
         side_effect_level=side_effect_level,
         stdin_text=stdin_text,
         qualification_boundary="remote command result only; not product authorization or final scientific success",
+    )
+    client_workdir = str(result.pop("workdir", PROJECT_ROOT))
+    return project_transport_receipt(
+        result,
+        operation=TransportOperation.PROCESS,
+        execution_location=TransportExecutionLocation.REMOTE_TARGET,
+        transport=TransportKind.SSH_COMMAND,
+        target=ssh_target,
+        client_workdir=client_workdir,
     )
 
 

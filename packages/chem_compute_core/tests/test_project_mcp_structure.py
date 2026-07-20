@@ -280,8 +280,9 @@ def test_structure_source_record_writes_snapshot_and_canonicalizes_from_source_a
     assert package["conversion_receipt"]["input_content_hash"] == source_artifact["content_hash"]
     assert package["task_family_structure_gate"]["status"] == "PASS"
     assert package["handoff_manifest_ref"].startswith("structure-handoff-manifest:")
-    assert package["handoff_manifest"]["source_artifact"]["content_hash"] == (
-        source_artifact["content_hash"]
+    assert (
+        package["handoff_manifest"]["source_artifact"]["content_hash"]
+        == (source_artifact["content_hash"])
     )
     assert package["can_promote_to_claim_evidence"] is False
 
@@ -347,9 +348,10 @@ def test_structure_cif_source_artifact_canonicalizes_with_domain_readiness(
     assert package["canonical_object"]["canonical_format"] == "poscar"
     assert package["conversion_receipt"]["conversion_rule"] == "cif_to_canonical_structure"
     assert package["conversion_receipt"]["tool_backend"] == "pymatgen"
-    assert package["conversion_receipt"]["input_content_hash"] == source_payload["source_artifact"][
-        "content_hash"
-    ]
+    assert (
+        package["conversion_receipt"]["input_content_hash"]
+        == source_payload["source_artifact"]["content_hash"]
+    )
     assert package["conversion_receipt"]["output_content_hash"].startswith("sha256:")
     assert readiness["status"] == "PASS"
     assert readiness["source_quality"]["status"] == "PASS"
@@ -604,6 +606,8 @@ def test_structure_remote_snapshot_blocks_case_insensitive_sensitive_payloads(
     data = b"sensitive bytes"
     encoded = base64.b64encode(data).decode("ascii")
     digest = hashlib.sha256(data).hexdigest()
+    remote_workdir = "/home/gengzi/yzw/structure/run"
+    marker = f"__CHEM_TRANSPORT_PATH_V1__|observed|{remote_workdir.encode('utf-8').hex()}|\n"
     for name in ["potcar", "WaVeCaR", "aeccar2"]:
         stdout = "\n".join(
             [
@@ -616,14 +620,14 @@ def test_structure_remote_snapshot_blocks_case_insensitive_sensitive_payloads(
 
         def fake_remote_snapshot_process(_stdout: str = stdout, **kwargs: Any) -> dict[str, Any]:
             calls.append(kwargs)
-            return {"status": "completed", "stdout": _stdout}
+            return {"status": "completed", "stdout": _stdout, "stderr": marker}
 
         monkeypatch.setattr(
             chem_mcp_shared, "run_remote_snapshot_process", fake_remote_snapshot_process
         )
         destination = tmp_path / f"snapshot-{name}"
         result = structure.snapshot_structure_remote_workdir(
-            remote_workdir="/home/gengzi/yzw/structure/run",
+            remote_workdir=remote_workdir,
             target="yzw-cluster",
             destination=destination,
             filenames=[name],
@@ -972,7 +976,9 @@ def test_structure_builders_emit_receipt_lineage_fingerprint_and_selection_polic
         assert candidate["builder_receipt"]["output_hash"].startswith("sha256:")
         assert candidate["lineage"]["parent_refs"]
         assert candidate["lineage"]["operation"] == "build_adsorption_candidate"
-        assert candidate["fingerprint"]["content_hash"] == candidate["builder_receipt"]["output_hash"]
+        assert (
+            candidate["fingerprint"]["content_hash"] == candidate["builder_receipt"]["output_hash"]
+        )
         assert candidate["fingerprint"]["atom_count"] == 3
         assert candidate["selection_policy"]["candidate_rank"] == rank
         assert candidate["selection_policy"]["dedupe_key"] == candidate["fingerprint"]["dedupe_key"]

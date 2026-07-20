@@ -2,6 +2,7 @@
 
 | Component | Package | Owner | Responsibility | Must not own |
 |---|---|---|---|---|
+| Transport observation receipts | chem_compute_core + tools/mcp | core / developer-tooling | own immutable `chem_compute_core.transport_observation.v1` location, transport, target, client-workdir, requested/resolved path, path-domain, local-materialization, missing-policy, outcome, timestamp, truncation, and sanitized-error semantics; project current-source local/SSH subprocess, tail, VASP progress, snapshot, and parser-input observations through that contract | RunnerPort lifecycle authority, artifact/provenance persistence, campaign state, compute authorization, scheduler truth, parser qualification, scientific success, claim release, installed-runtime freshness, or capability promotion |
 | Domain models | chem_compute_core | core | IDs, tasks, runs, artifacts, gates, claims | engine-specific defaults |
 | Method profile contracts | chem_compute_core | core | explicit versioned scientific defaults, validator gate references, citations, limitations | engine-local hidden defaults |
 | Scientific system references | chem_compute_core | core | stable references for molecules, structures, trajectories, datasets | engine-specific structure manipulation |

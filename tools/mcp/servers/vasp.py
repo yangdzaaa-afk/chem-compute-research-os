@@ -4,20 +4,33 @@ import hashlib
 import importlib.util
 import json
 import math
+import os
 import re
 from datetime import UTC, datetime
 from itertools import pairwise
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from types import ModuleType
 
 from chem_compute_core.text_hygiene import write_text_lf
+from chem_compute_core.transport_observation import (
+    TransportExecutionLocation,
+    TransportKind,
+    TransportMissingPolicy,
+    TransportObservationError,
+    TransportOperation,
+    TransportPathDomain,
+    TransportPathObservation,
+    TransportPathStatus,
+)
 from chem_mcp_shared import (
     DEFAULT_AUDIT_ROOT,
+    PROJECT_ROOT,
     JsonDict,
     ToolSpec,
     normalize_remote_target,
     object_schema,
     optional_string,
+    project_transport_receipt,
     quote_linux,
     quote_linux_args,
     read_audit_text,
@@ -36,6 +49,8 @@ from servers.vasp_text import (
     parse_vasp_stderr,
     read_bounded,
 )
+
+WINDOWS_PATHS = os.name == "nt"
 
 STRUCTURE_PACKAGE_REQUIRED_FAMILIES = {
     "adsorption",
@@ -7006,9 +7021,13 @@ def recommended_compute_audit_actions(
 
 
 def vasp_parse_oszicar(arguments: JsonDict) -> JsonDict:
-    path = Path(str(arguments["path"])).resolve()
+    raw_path = str(arguments["path"])
+    path, blocker = local_vasp_parser_input(raw_path, logical_name="OSZICAR")
+    if blocker is not None:
+        return blocker
+    assert path is not None
     lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
-    steps = []
+    steps: list[JsonDict] = []
     electronic_steps = 0
     for line in lines:
         if re.match(r"^\s*\d+\s+F=", line):
@@ -7027,49 +7046,133 @@ def vasp_parse_oszicar(arguments: JsonDict) -> JsonDict:
             )
         elif re.match(r"^\s*(DAV|RMM|CG)\s*:", line):
             electronic_steps += 1
-    return {
-        "status": "ok",
-        "path": str(path),
-        "ionic_steps": steps,
-        "ionic_step_count": len(steps),
-        "electronic_step_count": electronic_steps,
-        "last_free_energy": steps[-1]["free_energy"] if steps else None,
-    }
+    return project_local_vasp_parser_result(
+        {
+            "status": "ok",
+            "path": str(path),
+            "ionic_steps": steps,
+            "ionic_step_count": len(steps),
+            "electronic_step_count": electronic_steps,
+            "last_free_energy": steps[-1]["free_energy"] if steps else None,
+        },
+        raw_path=raw_path,
+        path=path,
+        logical_name="OSZICAR",
+    )
+
+
+def local_vasp_parser_input(
+    raw_path: str, *, logical_name: str
+) -> tuple[Path | None, JsonDict | None]:
+    if WINDOWS_PATHS and "\\" not in raw_path and PurePosixPath(raw_path).is_absolute():
+        observation = TransportPathObservation(
+            logical_name=logical_name,
+            path_domain=TransportPathDomain.REMOTE_POSIX,
+            requested_path=raw_path,
+            resolved_path=None,
+            missing_policy=TransportMissingPolicy.REQUIRED,
+            status=TransportPathStatus.FAILED,
+            exists=None,
+            error=TransportObservationError(
+                failure_class="remote_path_requires_snapshot",
+                message="remote POSIX parser input requires a local snapshot",
+                retryable=False,
+            ),
+        )
+        return None, project_transport_receipt(
+            {
+                "status": "BLOCK",
+                "failure_class": "remote_path_requires_snapshot",
+                "blockers": ["remote_path_requires_snapshot"],
+                "path": raw_path,
+                "can_promote_to_success": False,
+            },
+            operation=TransportOperation.PARSER_INPUT,
+            execution_location=TransportExecutionLocation.LOCAL_PROCESS,
+            transport=TransportKind.LOCAL_FILESYSTEM,
+            target=None,
+            client_workdir=str(PROJECT_ROOT),
+            observations=(observation,),
+            limitations=("remote_posix_input_not_accessed",),
+        )
+    return Path(raw_path).resolve(), None
+
+
+def project_local_vasp_parser_result(
+    payload: JsonDict, *, raw_path: str, path: Path, logical_name: str
+) -> JsonDict:
+    observation = TransportPathObservation(
+        logical_name=logical_name,
+        path_domain=TransportPathDomain.LOCAL_FILESYSTEM,
+        requested_path=raw_path,
+        resolved_path=str(path),
+        missing_policy=TransportMissingPolicy.REQUIRED,
+        status=TransportPathStatus.OBSERVED,
+        exists=True,
+        byte_size=path.stat().st_size,
+    )
+    return project_transport_receipt(
+        payload,
+        operation=TransportOperation.PARSER_INPUT,
+        execution_location=TransportExecutionLocation.LOCAL_PROCESS,
+        transport=TransportKind.LOCAL_FILESYSTEM,
+        target=None,
+        client_workdir=str(PROJECT_ROOT),
+        observations=(observation,),
+    )
 
 
 def vasp_parse_outcar_summary(arguments: JsonDict) -> JsonDict:
-    path = Path(str(arguments["path"])).resolve()
+    raw_path = str(arguments["path"])
+    path, blocker = local_vasp_parser_input(raw_path, logical_name="OUTCAR")
+    if blocker is not None:
+        return blocker
+    assert path is not None
     text = read_bounded(path, int(arguments.get("max_bytes") or 2_000_000))
     lower = text.lower()
     errors = collect_outcar_error_markers(text)
-    return {
-        "status": "ok",
-        "path": str(path),
-        "completed": "general timing and accounting informations" in lower
-        or "voluntary context switches" in lower,
-        "reached_required_accuracy": "reached required accuracy" in lower,
-        "nelm_reached": detect_nelm_reached(text),
-        "error_markers": errors,
-        "version_line": first_matching_line(text, "vasp."),
-    }
+    return project_local_vasp_parser_result(
+        {
+            "status": "ok",
+            "path": str(path),
+            "completed": "general timing and accounting informations" in lower
+            or "voluntary context switches" in lower,
+            "reached_required_accuracy": "reached required accuracy" in lower,
+            "nelm_reached": detect_nelm_reached(text),
+            "error_markers": errors,
+            "version_line": first_matching_line(text, "vasp."),
+        },
+        raw_path=raw_path,
+        path=path,
+        logical_name="OUTCAR",
+    )
 
 
 def vasp_parse_vasprun(arguments: JsonDict) -> JsonDict:
-    path = Path(str(arguments["path"])).resolve()
+    raw_path = str(arguments["path"])
+    path, blocker = local_vasp_parser_input(raw_path, logical_name="vasprun.xml")
+    if blocker is not None:
+        return blocker
+    assert path is not None
     text = read_bounded(path, int(arguments.get("max_bytes") or 2_000_000))
     root_match = re.search(r"<modeling[^>]*>", text)
     generator_match = re.search(
         r"<generator>.*?<i[^>]*name=\"version\"[^>]*>(.*?)</i>.*?</generator>", text, re.S
     )
     calculation_count = len(re.findall(r"<calculation>", text))
-    return {
-        "status": "ok",
-        "path": str(path),
-        "xml_root_seen": bool(root_match),
-        "generator_version": generator_match.group(1).strip() if generator_match else None,
-        "calculation_count": calculation_count,
-        "truncated": path.stat().st_size > int(arguments.get("max_bytes") or 2_000_000),
-    }
+    return project_local_vasp_parser_result(
+        {
+            "status": "ok",
+            "path": str(path),
+            "xml_root_seen": bool(root_match),
+            "generator_version": generator_match.group(1).strip() if generator_match else None,
+            "calculation_count": calculation_count,
+            "truncated": path.stat().st_size > int(arguments.get("max_bytes") or 2_000_000),
+        },
+        raw_path=raw_path,
+        path=path,
+        logical_name="vasprun.xml",
+    )
 
 
 def vasp_diagnose_convergence(arguments: JsonDict) -> JsonDict:

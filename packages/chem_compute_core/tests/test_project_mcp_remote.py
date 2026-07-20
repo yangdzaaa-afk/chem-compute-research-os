@@ -614,6 +614,11 @@ def test_remote_run_shell_maps_default_target(monkeypatch: Any) -> None:
 
     assert calls[0]["command"][1] == "yzw-cluster"
     assert payload["command_preview"][1] == "yzw-cluster"
+    assert "workdir" not in payload
+    assert payload["execution_location"] == "remote_target"
+    assert payload["transport"] == "ssh_command"
+    assert payload["target"] == "yzw-cluster"
+    assert payload["transport_receipt"]["status"] == "completed"
 
 
 def test_remote_run_shell_escalates_scheduler_write_side_effect(monkeypatch: Any) -> None:
@@ -914,6 +919,29 @@ def test_remote_tail_file_rejects_paths_with_structured_error() -> None:
     assert payload["blockers"] == ["remote_tail_file_requires_path_not_paths"]
 
 
+def remote_tail_probe_marker(
+    *, status: str, resolved_path: str | None = None, failure_class: str | None = None
+) -> str:
+    encoded_path = resolved_path.encode("utf-8").hex() if resolved_path is not None else ""
+    return f"__CHEM_TRANSPORT_PATH_V1__|{status}|{encoded_path}|{failure_class or ''}\n"
+
+
+def test_remote_tail_file_publishes_missing_policy_schema() -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    import chem_mcp_server
+
+    spec = next(
+        item for item in chem_mcp_server.remote_cluster_tools() if item.name == "remote_tail_file"
+    )
+    missing_policy = spec.input_schema["properties"]["missing_policy"]
+
+    assert missing_policy == {
+        "type": "string",
+        "enum": ["required", "report", "not_applicable"],
+        "default": "required",
+    }
+
+
 @pytest.mark.parametrize(
     ("path", "blocker"),
     [
@@ -957,7 +985,12 @@ def test_remote_tail_file_uses_fixed_readlink_root_guard(monkeypatch: Any) -> No
 
     def fake_run_remote_process(**kwargs: Any) -> dict[str, Any]:
         calls.append(kwargs)
-        return {"status": "completed", "stdout": "tail line\n"}
+        return {
+            "status": "completed",
+            "failure_class": None,
+            "stdout": "tail line\n",
+            "stderr": remote_tail_probe_marker(status="observed", resolved_path=path),
+        }
 
     monkeypatch.setattr(chem_mcp_server, "run_remote_process", fake_run_remote_process)
 
@@ -965,14 +998,195 @@ def test_remote_tail_file_uses_fixed_readlink_root_guard(monkeypatch: Any) -> No
     payload = chem_mcp_server.remote_tail_file({"target": "yzw-cluster", "path": path, "lines": 10})
 
     assert payload["status"] == "completed"
+    assert payload["stdout"] == "tail line\n"
+    assert payload["stderr"] == ""
+    assert payload["path"] == path
+    assert payload["resolved_path"] == path
+    assert payload["exists"] is True
+    assert payload["missing_policy"] == "required"
+    receipt = payload["transport_receipt"]
+    assert receipt["operation"] == "tail_read"
+    assert receipt["execution_location"] == "remote_target"
+    assert receipt["transport"] == "ssh_command"
+    assert receipt["target"] == "yzw-cluster"
+    assert receipt["status"] == "completed"
+    assert receipt["observations"] == [
+        {
+            "logical_name": "remote_tail_file",
+            "path_domain": "remote_posix",
+            "requested_path": path,
+            "resolved_path": path,
+            "local_materialization_path": None,
+            "missing_policy": "required",
+            "status": "observed",
+            "exists": True,
+            "byte_size": None,
+            "content_sha256": None,
+            "error": None,
+        }
+    ]
     assert len(calls) == 1
     command = calls[0]["remote_command"]
     assert 'readlink -f -- "$1"' in command
     assert 'readlink -f -- "$2"' in command
     assert "remote_path_root_escape" in command
+    assert "__CHEM_TRANSPORT_PATH_V1__" in command
     assert 'tail -n "$3" -- "$resolved_path"' in command
     assert "'/home/gengzi/yzw'" in command
     assert f"'{path}'" in command
+
+
+@pytest.mark.parametrize(
+    ("missing_policy", "expected_status", "expected_failure", "expected_receipt_status"),
+    [
+        ("required", "BLOCK", "remote_required_file_missing", "blocked"),
+        ("report", "completed", None, "completed"),
+    ],
+)
+def test_remote_tail_file_distinguishes_required_and_report_missing(
+    monkeypatch: Any,
+    missing_policy: str,
+    expected_status: str,
+    expected_failure: str | None,
+    expected_receipt_status: str,
+) -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    import chem_mcp_server
+
+    monkeypatch.setattr(
+        chem_mcp_server,
+        "run_remote_process",
+        lambda **_kwargs: {
+            "status": "completed",
+            "failure_class": None,
+            "exit_code": 0,
+            "stdout": "",
+            "stderr": remote_tail_probe_marker(
+                status="missing", failure_class="remote_path_missing"
+            ),
+        },
+    )
+
+    path = "/home/gengzi/yzw/vasp/projects/run/neb.dat"
+    payload = chem_mcp_server.remote_tail_file(
+        {
+            "target": "yzw-cluster",
+            "path": path,
+            "lines": 10,
+            "missing_policy": missing_policy,
+        }
+    )
+
+    assert payload["status"] == expected_status
+    assert payload["failure_class"] == expected_failure
+    assert payload["stdout"] == ""
+    assert payload["stderr"] == ""
+    assert payload["exists"] is False
+    assert payload["resolved_path"] is None
+    receipt = payload["transport_receipt"]
+    assert receipt["status"] == expected_receipt_status
+    assert receipt["observations"][0]["status"] == "missing"
+    assert receipt["observations"][0]["missing_policy"] == missing_policy
+    assert receipt["observations"][0]["error"] is None
+    if missing_policy == "required":
+        assert payload["blockers"] == ["remote_required_file_missing"]
+    else:
+        assert "blockers" not in payload
+
+
+def test_remote_tail_file_not_applicable_does_not_start_transport(monkeypatch: Any) -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    import chem_mcp_server
+
+    calls: list[dict[str, Any]] = []
+    monkeypatch.setattr(
+        chem_mcp_server,
+        "run_remote_process",
+        lambda **kwargs: calls.append(kwargs) or {"status": "completed"},
+    )
+
+    payload = chem_mcp_server.remote_tail_file(
+        {
+            "target": "yzw-cluster",
+            "path": "/home/gengzi/yzw/vasp/projects/run/OUTCAR",
+            "missing_policy": "not_applicable",
+        }
+    )
+
+    assert calls == []
+    assert payload["status"] == "not_applicable"
+    assert payload["exists"] is None
+    assert payload["transport_receipt"]["status"] == "not_applicable"
+    assert payload["transport_receipt"]["observations"][0]["status"] == "not_applicable"
+
+
+def test_remote_tail_file_keeps_root_escape_distinct_from_missing(monkeypatch: Any) -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    import chem_mcp_server
+
+    monkeypatch.setattr(
+        chem_mcp_server,
+        "run_remote_process",
+        lambda **_kwargs: {
+            "status": "failed",
+            "failure_class": "nonzero_exit",
+            "exit_code": 65,
+            "stdout": "",
+            "stderr": remote_tail_probe_marker(
+                status="failed", failure_class="remote_path_root_escape"
+            ),
+        },
+    )
+
+    payload = chem_mcp_server.remote_tail_file(
+        {
+            "target": "yzw-cluster",
+            "path": "/home/gengzi/yzw/vasp/projects/run/link/OUTCAR",
+            "missing_policy": "report",
+        }
+    )
+
+    assert payload["status"] == "BLOCK"
+    assert payload["failure_class"] == "remote_read_policy"
+    assert payload["blockers"] == ["remote_path_root_escape"]
+    assert payload["exists"] is None
+    assert payload["stderr"] == ""
+    observation = payload["transport_receipt"]["observations"][0]
+    assert observation["status"] == "failed"
+    assert observation["error"]["failure_class"] == "remote_path_root_escape"
+
+
+def test_remote_tail_file_keeps_transport_failure_distinct_from_missing(monkeypatch: Any) -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    import chem_mcp_server
+
+    monkeypatch.setattr(
+        chem_mcp_server,
+        "run_remote_process",
+        lambda **_kwargs: {
+            "status": "failed",
+            "failure_class": "timeout",
+            "exit_code": None,
+            "stdout": "",
+            "stderr": "ssh transport timed out",
+        },
+    )
+
+    payload = chem_mcp_server.remote_tail_file(
+        {
+            "target": "yzw-cluster",
+            "path": "/home/gengzi/yzw/vasp/projects/run/OUTCAR",
+            "missing_policy": "report",
+        }
+    )
+
+    assert payload["status"] == "failed"
+    assert payload["failure_class"] == "timeout"
+    assert payload["exists"] is None
+    observation = payload["transport_receipt"]["observations"][0]
+    assert observation["status"] == "failed"
+    assert observation["exists"] is None
+    assert observation["error"]["failure_class"] == "timeout"
 
 
 def test_remote_cluster_stable_interfaces_parse_fixture_outputs(tmp_path: Path) -> None:
@@ -1368,6 +1582,166 @@ def test_remote_vasp_progress_parser_treats_tail_as_opaque_text() -> None:
     assert "__CHEM_TASK__|not-a-real-task-boundary" in tasks[0]["outcar_tail"]
     assert tasks[0]["files"]["OUTCAR"]["size"] == 10
     assert tasks[1]["files"]["OUTCAR"]["size"] == 20
+
+
+def test_local_vasp_progress_attaches_report_only_task_and_file_receipts(tmp_path: Path) -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    remote_cluster = importlib.import_module("servers.remote_cluster")
+
+    workdir = tmp_path / "local-progress"
+    workdir.mkdir()
+    (workdir / "OUTCAR").write_text("tail\n", encoding="utf-8")
+
+    payload = remote_cluster.remote_vasp_progress(
+        {"backend": "local", "workdirs": [str(workdir)], "lines": 5}
+    )
+
+    task = payload["tasks"][0]
+    assert task["execution_location"] == "local_process"
+    assert task["transport"] == "local_filesystem"
+    assert task["resolved_workdir"] == str(workdir.resolve())
+    assert task["transport_receipt"]["status"] == "completed"
+    workdir_observation = task["transport_receipt"]["observations"][0]
+    assert workdir_observation["requested_path"] == str(workdir)
+    assert workdir_observation["resolved_path"] == str(workdir.resolve())
+    assert workdir_observation["missing_policy"] == "report"
+    outcar = task["files"]["OUTCAR"]
+    assert outcar["requested_path"] == str(workdir / "OUTCAR")
+    assert outcar["resolved_path"] == str((workdir / "OUTCAR").resolve())
+    assert outcar["transport_receipt"]["observations"][0]["status"] == "observed"
+    oszicar = task["files"]["OSZICAR"]
+    assert oszicar["exists"] is False
+    assert oszicar["missing_policy"] == "report"
+    assert oszicar["transport_receipt"]["status"] == "completed"
+    assert oszicar["transport_receipt"]["observations"][0]["status"] == "missing"
+
+
+def vasp_progress_meta_frame(
+    *, requested: str, status: str, resolved: str | None, failure_class: str = ""
+) -> str:
+    requested_hex = requested.encode("utf-8").hex()
+    resolved_hex = resolved.encode("utf-8").hex() if resolved else ""
+    return f"__CHEM_TASK_META__|{requested_hex}|{status}|{resolved_hex}|{failure_class}"
+
+
+def vasp_progress_file_frame(
+    *, name: str, status: str, size: int | None, resolved: str | None, failure_class: str = ""
+) -> str:
+    resolved_hex = resolved.encode("utf-8").hex() if resolved else ""
+    rendered_size = "" if size is None else str(size)
+    return f"__CHEM_FILE_META__|{name}|{status}|{rendered_size}|{resolved_hex}|{failure_class}"
+
+
+@pytest.mark.parametrize(
+    ("fixture", "expected_location", "expected_transport"),
+    [
+        (True, "fixture", "fixture"),
+        (False, "remote_target", "ssh_command"),
+    ],
+)
+def test_remote_vasp_progress_attaches_posix_task_and_file_receipts(
+    monkeypatch: Any,
+    fixture: bool,
+    expected_location: str,
+    expected_transport: str,
+) -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    remote_cluster = importlib.import_module("servers.remote_cluster")
+
+    requested = "/home/gengzi/yzw/vasp/projects/run"
+    resolved = "/home/gengzi/yzw/vasp/projects/run"
+    outcar = resolved + "/OUTCAR"
+    stdout = "\n".join(
+        [
+            vasp_progress_meta_frame(requested=requested, status="observed", resolved=resolved),
+            vasp_progress_file_frame(name="OUTCAR", status="observed", size=12, resolved=outcar),
+            vasp_progress_file_frame(name="OSZICAR", status="missing", size=None, resolved=None),
+            "__CHEM_TAIL__|OUTCAR",
+            "__CHEM_TASK_META__|opaque-tail-content",
+            "__CHEM_ENDTAIL__",
+        ]
+    )
+    arguments: dict[str, Any] = {
+        "backend": "remote",
+        "target": "default",
+        "workdirs": [requested],
+    }
+    captured: list[str] = []
+    if fixture:
+        arguments["fixture_stdout"] = stdout
+    else:
+
+        def fake_remote_text_or_fixture(
+            _arguments: dict[str, Any],
+            remote_command: str,
+            *,
+            tool_id: str,
+            side_effect_level: str,
+            preserve_stdout: bool = False,
+        ) -> tuple[str, dict[str, Any]]:
+            del tool_id, side_effect_level, preserve_stdout
+            captured.append(remote_command)
+            return stdout, {
+                "status": "completed",
+                "client_workdir": str(ROOT),
+            }
+
+        monkeypatch.setattr(remote_cluster, "remote_text_or_fixture", fake_remote_text_or_fixture)
+
+    payload = remote_cluster.remote_vasp_progress(arguments)
+
+    task = payload["tasks"][0]
+    assert task["workdir"] == requested
+    assert task["resolved_workdir"] == resolved
+    assert "\\" not in task["resolved_workdir"]
+    assert task["execution_location"] == expected_location
+    assert task["transport"] == expected_transport
+    assert task["target"] == "yzw-cluster"
+    assert task["transport_receipt"]["observations"][0]["path_domain"] == "remote_posix"
+    assert task["outcar_tail"] == "__CHEM_TASK_META__|opaque-tail-content"
+    assert task["files"]["OUTCAR"]["resolved_path"] == outcar
+    assert task["files"]["OUTCAR"]["transport_receipt"]["status"] == "completed"
+    missing = task["files"]["OSZICAR"]
+    assert missing["missing_policy"] == "report"
+    assert missing["transport_receipt"]["observations"][0]["status"] == "missing"
+    if captured:
+        assert 'readlink -f -- "$requested"' in captured[0]
+        assert "remote_path_root_escape" in captured[0]
+        assert "__CHEM_TASK_META__" in captured[0]
+
+
+def test_remote_vasp_progress_marks_unexecuted_batch_members_failed(
+    monkeypatch: Any,
+) -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    remote_cluster = importlib.import_module("servers.remote_cluster")
+
+    calls: list[str] = []
+    monkeypatch.setattr(
+        remote_cluster,
+        "remote_text_or_fixture",
+        lambda *_args, **_kwargs: calls.append("called") or ("", {"status": "completed"}),
+    )
+    valid = "/home/gengzi/yzw/vasp/projects/run"
+    invalid = "/etc/passwd"
+
+    payload = remote_cluster.remote_vasp_progress(
+        {
+            "backend": "remote",
+            "target": "default",
+            "workdirs": [valid, invalid],
+        }
+    )
+
+    assert payload["status"] == "BLOCK"
+    assert calls == []
+    assert [task["status"] for task in payload["tasks"]] == ["failed", "failed"]
+    assert payload["tasks"][0]["error"]["failure_class"] == "remote_progress_not_executed"
+    assert payload["tasks"][1]["error"]["failure_class"] == "remote_path_outside_configured_root"
+    for task in payload["tasks"]:
+        observation = task["transport_receipt"]["observations"][0]
+        assert observation["status"] == "failed"
+        assert observation["exists"] is None
 
 
 def test_remote_vasp_progress_preserves_full_structured_stdout() -> None:

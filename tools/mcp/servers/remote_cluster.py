@@ -1,17 +1,33 @@
 from __future__ import annotations
 
+import posixpath
 import re
 from pathlib import Path
 
+from chem_compute_core.transport_observation import (
+    TransportExecutionLocation,
+    TransportKind,
+    TransportMissingPolicy,
+    TransportObservationError,
+    TransportOperation,
+    TransportPathDomain,
+    TransportPathObservation,
+    TransportPathStatus,
+    TransportReceiptStatus,
+)
 from chem_mcp_shared import (
+    PROJECT_ROOT,
     REMOTE_DEFAULT_TARGET,
     REMOTE_PROFILE_ID,
+    REMOTE_PROJECT_ROOT,
     REMOTE_TARGET_ALIASES,
     JsonDict,
     normalize_remote_target,
     optional_string,
+    project_transport_receipt,
     quote_linux,
     quote_linux_args,
+    remote_read_path_blocker,
     run_remote_process,
     run_remote_snapshot_process,
 )
@@ -299,6 +315,53 @@ def remote_vasp_progress(arguments: JsonDict) -> JsonDict:
             "boundary": "bounded VASP progress snapshot only",
             "can_promote_to_success": False,
         }
+    target = normalize_remote_target(optional_string(arguments.get("target")))
+    blocked_workdirs = (
+        {
+            workdir: blocker
+            for workdir in workdirs
+            if (blocker := remote_read_path_blocker(workdir)) is not None
+        }
+        if arguments.get("fixture_stdout") is None
+        else {}
+    )
+    if blocked_workdirs:
+        tasks = []
+        for workdir in workdirs:
+            blocker = blocked_workdirs.get(workdir)
+            task: JsonDict = {
+                "status": "failed",
+                "workdir": workdir,
+                "resolved_workdir": None,
+                "path_status": "failed",
+                "files": {},
+                "outcar_tail": "",
+                "oszicar_tail": "",
+                "vasp_err_tail": "",
+                "error": {
+                    "failure_class": blocker or "remote_progress_not_executed",
+                    "message": "remote progress request was rejected before transport",
+                },
+            }
+            tasks.append(
+                project_vasp_progress_task(
+                    task,
+                    execution_location=TransportExecutionLocation.REMOTE_TARGET,
+                    transport=TransportKind.SSH_COMMAND,
+                    target=target,
+                    client_workdir=str(PROJECT_ROOT),
+                    path_domain=TransportPathDomain.REMOTE_POSIX,
+                )
+            )
+        return {
+            "status": "BLOCK",
+            "backend": backend,
+            "target": target,
+            "tasks": tasks,
+            "blockers_by_workdir": blocked_workdirs,
+            "boundary": "bounded VASP progress snapshot only",
+            "can_promote_to_success": False,
+        }
     remote_script = build_remote_vasp_progress_script(workdirs, lines)
     stdout, execution = remote_text_or_fixture(
         arguments,
@@ -307,11 +370,33 @@ def remote_vasp_progress(arguments: JsonDict) -> JsonDict:
         side_effect_level="P3_remote_read",
         preserve_stdout=True,
     )
+    parsed_tasks = ensure_vasp_progress_task_coverage(workdirs, parse_remote_vasp_progress(stdout))
+    is_fixture = execution.get("status") == "fixture"
+    execution_location = (
+        TransportExecutionLocation.FIXTURE
+        if is_fixture
+        else TransportExecutionLocation.REMOTE_TARGET
+    )
+    transport = TransportKind.FIXTURE if is_fixture else TransportKind.SSH_COMMAND
+    tasks = [
+        project_vasp_progress_task(
+            task,
+            execution_location=execution_location,
+            transport=transport,
+            target=target,
+            client_workdir=str(execution.get("client_workdir") or PROJECT_ROOT),
+            path_domain=TransportPathDomain.REMOTE_POSIX,
+            limitations=("fixture_requested_path_assumed_resolved",)
+            if is_fixture and task.get("path_source") == "legacy_fixture"
+            else (),
+        )
+        for task in parsed_tasks
+    ]
     return {
         "status": "ok" if execution.get("status") in {"fixture", "completed"} else "failed",
         "backend": backend,
-        "target": optional_string(arguments.get("target")) or REMOTE_DEFAULT_TARGET,
-        "tasks": ensure_vasp_progress_task_coverage(workdirs, parse_remote_vasp_progress(stdout)),
+        "target": target,
+        "tasks": tasks,
         "execution": execution,
         "boundary": "bounded VASP progress snapshot only",
         "can_promote_to_success": False,
@@ -716,55 +801,266 @@ def parse_find_rows(stdout: str, root: str) -> list[JsonDict]:
     return entries
 
 
+VASP_PROGRESS_FILENAMES = ("OUTCAR", "OSZICAR", "vasp.err", "CONTCAR", "vasprun.xml")
+
+
+def project_vasp_progress_task(
+    task: JsonDict,
+    *,
+    execution_location: TransportExecutionLocation,
+    transport: TransportKind,
+    target: str | None,
+    client_workdir: str,
+    path_domain: TransportPathDomain,
+    limitations: tuple[str, ...] = (),
+) -> JsonDict:
+    requested_workdir = str(task.get("workdir") or "")
+    resolved_workdir = optional_string(task.get("resolved_workdir"))
+    raw_path_status = str(task.get("path_status") or "").lower()
+    raw_task_error = task.get("error")
+    task_error: JsonDict = raw_task_error if isinstance(raw_task_error, dict) else {}
+    if not raw_path_status:
+        raw_path_status = (
+            "failed"
+            if task_error.get("failure_class") == "remote_progress_missing_row"
+            else "missing"
+            if task.get("status") == "missing"
+            else "observed"
+        )
+    path_status = TransportPathStatus(raw_path_status)
+    observation_error = (
+        TransportObservationError(
+            failure_class=str(task_error.get("failure_class") or "progress_path_probe_failed"),
+            message="VASP progress workdir observation failed",
+            retryable=False,
+        )
+        if path_status == TransportPathStatus.FAILED
+        else None
+    )
+    workdir_observation = TransportPathObservation(
+        logical_name="vasp_workdir",
+        path_domain=path_domain,
+        requested_path=requested_workdir,
+        resolved_path=resolved_workdir if path_status == TransportPathStatus.OBSERVED else None,
+        missing_policy=TransportMissingPolicy.REPORT,
+        status=path_status,
+        exists=True
+        if path_status == TransportPathStatus.OBSERVED
+        else False
+        if path_status == TransportPathStatus.MISSING
+        else None,
+        error=observation_error,
+    )
+    observations = [workdir_observation]
+    raw_files = task.get("files")
+    files: JsonDict = raw_files if isinstance(raw_files, dict) else {}
+    for name, raw_file in files.items():
+        if not isinstance(raw_file, dict):
+            continue
+        file_status = TransportPathStatus(
+            str(
+                raw_file.get("path_status") or ("observed" if raw_file.get("exists") else "missing")
+            )
+        )
+        requested_path = str(
+            raw_file.get("requested_path")
+            or (
+                posixpath.join(requested_workdir, str(name))
+                if path_domain == TransportPathDomain.REMOTE_POSIX
+                else Path(requested_workdir) / str(name)
+            )
+        )
+        resolved_path = optional_string(raw_file.get("resolved_path"))
+        raw_error_value = raw_file.get("error")
+        raw_error: JsonDict = raw_error_value if isinstance(raw_error_value, dict) else {}
+        file_error = (
+            TransportObservationError(
+                failure_class=str(raw_error.get("failure_class") or "progress_file_probe_failed"),
+                message="VASP progress file observation failed",
+                retryable=False,
+            )
+            if file_status == TransportPathStatus.FAILED
+            else None
+        )
+        file_observation = TransportPathObservation(
+            logical_name=str(name),
+            path_domain=path_domain,
+            requested_path=requested_path,
+            resolved_path=resolved_path if file_status == TransportPathStatus.OBSERVED else None,
+            missing_policy=TransportMissingPolicy.REPORT,
+            status=file_status,
+            exists=True
+            if file_status == TransportPathStatus.OBSERVED
+            else False
+            if file_status == TransportPathStatus.MISSING
+            else None,
+            byte_size=raw_file.get("size") if file_status == TransportPathStatus.OBSERVED else None,
+            error=file_error,
+        )
+        raw_file["requested_path"] = requested_path
+        raw_file["resolved_path"] = file_observation.resolved_path
+        raw_file["missing_policy"] = TransportMissingPolicy.REPORT.value
+        raw_file["path_status"] = file_status.value
+        file_projection = project_transport_receipt(
+            {"status": "failed" if file_status == TransportPathStatus.FAILED else "completed"},
+            operation=TransportOperation.FILE_PROBE,
+            execution_location=execution_location,
+            transport=transport,
+            target=target,
+            client_workdir=client_workdir,
+            observations=(file_observation,),
+            receipt_status=TransportReceiptStatus.FAILED
+            if file_status == TransportPathStatus.FAILED
+            else TransportReceiptStatus.COMPLETED,
+            limitations=limitations,
+        )
+        for key in ("execution_location", "transport", "target", "client_workdir"):
+            raw_file[key] = file_projection[key]
+        raw_file["transport_receipt"] = file_projection["transport_receipt"]
+        observations.append(file_observation)
+    task["resolved_workdir"] = workdir_observation.resolved_path
+    task["path_status"] = path_status.value
+    return project_transport_receipt(
+        task,
+        operation=TransportOperation.FILE_PROBE,
+        execution_location=execution_location,
+        transport=transport,
+        target=target,
+        client_workdir=client_workdir,
+        observations=tuple(observations),
+        receipt_status=TransportReceiptStatus.FAILED
+        if path_status == TransportPathStatus.FAILED
+        else TransportReceiptStatus.COMPLETED,
+        limitations=limitations,
+    )
+
+
 def local_vasp_progress(workdir: Path, *, lines: int) -> JsonDict:
-    workdir = workdir.resolve()
-    if not workdir.exists():
-        return {
-            "status": "missing",
-            "workdir": str(workdir),
-            "files": {},
-            "outcar_tail": "",
-            "oszicar_tail": "",
-            "vasp_err_tail": "",
-            "error": {
-                "failure_class": "workdir_missing",
-                "message": "requested VASP workdir does not exist",
+    requested_workdir = str(workdir)
+    resolved_workdir = workdir.resolve()
+    if not resolved_workdir.exists():
+        return project_vasp_progress_task(
+            {
+                "status": "missing",
+                "workdir": requested_workdir,
+                "resolved_workdir": None,
+                "path_status": "missing",
+                "files": {},
+                "outcar_tail": "",
+                "oszicar_tail": "",
+                "vasp_err_tail": "",
+                "error": {
+                    "failure_class": "workdir_missing",
+                    "message": "requested VASP workdir does not exist",
+                },
             },
-        }
-    files = {}
+            execution_location=TransportExecutionLocation.LOCAL_PROCESS,
+            transport=TransportKind.LOCAL_FILESYSTEM,
+            target=None,
+            client_workdir=str(PROJECT_ROOT),
+            path_domain=TransportPathDomain.LOCAL_FILESYSTEM,
+        )
+    files: JsonDict = {}
     tails: dict[str, str] = {}
-    for name in ["OUTCAR", "OSZICAR", "vasp.err", "CONTCAR", "vasprun.xml"]:
-        path = workdir / name
+    for name in VASP_PROGRESS_FILENAMES:
+        path = resolved_workdir / name
         exists = path.exists()
         files[name] = {
             "exists": exists,
             "size": path.stat().st_size if exists and path.is_file() else None,
+            "requested_path": str(Path(requested_workdir) / name),
+            "resolved_path": str(path.resolve()) if exists else None,
+            "path_status": "observed" if exists else "missing",
         }
         if exists and path.is_file() and name in {"OUTCAR", "OSZICAR", "vasp.err"}:
             tails[name] = "\n".join(
                 path.read_text(encoding="utf-8", errors="replace").splitlines()[-lines:]
             )
-    return {
-        "status": "ok",
-        "workdir": str(workdir),
-        "files": files,
-        "outcar_tail": tails.get("OUTCAR", ""),
-        "oszicar_tail": tails.get("OSZICAR", ""),
-        "vasp_err_tail": tails.get("vasp.err", ""),
-    }
+    return project_vasp_progress_task(
+        {
+            "status": "ok",
+            "workdir": requested_workdir,
+            "resolved_workdir": str(resolved_workdir),
+            "path_status": "observed",
+            "files": files,
+            "outcar_tail": tails.get("OUTCAR", ""),
+            "oszicar_tail": tails.get("OSZICAR", ""),
+            "vasp_err_tail": tails.get("vasp.err", ""),
+        },
+        execution_location=TransportExecutionLocation.LOCAL_PROCESS,
+        transport=TransportKind.LOCAL_FILESYSTEM,
+        target=None,
+        client_workdir=str(PROJECT_ROOT),
+        path_domain=TransportPathDomain.LOCAL_FILESYSTEM,
+    )
 
 
 def build_remote_vasp_progress_script(workdirs: list[str], lines: int) -> str:
-    script_lines = ["set -e"]
+    script_lines = [
+        "set -u",
+        'hex_path() { printf "%s" "$1" | od -An -tx1 | tr -d " \\n"; }',
+        f"resolved_root=$(readlink -f -- {quote_linux(REMOTE_PROJECT_ROOT)}) || exit 64",
+    ]
     for workdir in workdirs:
-        quoted_workdir = quote_linux(workdir)
         script_lines.extend(
             [
-                f"echo '__CHEM_TASK__|{workdir}'",
-                "for f in OUTCAR OSZICAR vasp.err CONTCAR vasprun.xml; do",
-                f"  if [ -f {quoted_workdir}/$f ]; then stat -c '__CHEM_FILE__|%n|%s' {quoted_workdir}/$f; else echo \"__CHEM_FILE__|{workdir}/$f|MISSING\"; fi",
+                f"requested={quote_linux(workdir)}",
+                'requested_hex=$(hex_path "$requested")',
+                'if [ -e "$requested" ] || [ -L "$requested" ]; then',
+                '  if ! resolved_workdir=$(readlink -f -- "$requested"); then',
+                "    printf '__CHEM_TASK_META__|%s|failed||remote_path_resolution_failed\\n' \"$requested_hex\"",
+                "    continue",
+                "  fi",
+                "else",
+                '  parent=$(dirname -- "$requested")',
+                '  leaf=$(basename -- "$requested")',
+                '  if ! resolved_parent=$(readlink -f -- "$parent"); then',
+                "    printf '__CHEM_TASK_META__|%s|failed||remote_path_resolution_failed\\n' \"$requested_hex\"",
+                "    continue",
+                "  fi",
+                '  resolved_workdir="$resolved_parent/$leaf"',
+                "fi",
+                'case "$resolved_workdir" in',
+                '  "$resolved_root"|"$resolved_root"/*) ;;',
+                "  *) printf '__CHEM_TASK_META__|%s|failed||remote_path_root_escape\\n' \"$requested_hex\"; continue ;;",
+                "esac",
+                'if [ ! -d "$resolved_workdir" ]; then',
+                "  printf '__CHEM_TASK_META__|%s|missing||remote_workdir_missing\\n' \"$requested_hex\"",
+                "  continue",
+                "fi",
+                'resolved_hex=$(hex_path "$resolved_workdir")',
+                'printf \'__CHEM_TASK_META__|%s|observed|%s|\\n\' "$requested_hex" "$resolved_hex"',
+                f"for f in {' '.join(VASP_PROGRESS_FILENAMES)}; do",
+                '  file_path="$resolved_workdir/$f"',
+                '  if [ -f "$file_path" ]; then',
+                '    if ! resolved_file=$(readlink -f -- "$file_path"); then',
+                "      printf '__CHEM_FILE_META__|%s|failed|||remote_path_resolution_failed\\n' \"$f\"",
+                "      continue",
+                "    fi",
+                '    case "$resolved_file" in',
+                '      "$resolved_root"|"$resolved_root"/*) ;;',
+                "      *) printf '__CHEM_FILE_META__|%s|failed|||remote_path_root_escape\\n' \"$f\"; continue ;;",
+                "    esac",
+                '    size=$(stat -c %s -- "$resolved_file")',
+                '    file_hex=$(hex_path "$resolved_file")',
+                '    printf \'__CHEM_FILE_META__|%s|observed|%s|%s|\\n\' "$f" "$size" "$file_hex"',
+                "  else",
+                "    printf '__CHEM_FILE_META__|%s|missing|||remote_file_missing\\n' \"$f\"",
+                "  fi",
                 "done",
-                f"for f in OUTCAR OSZICAR vasp.err; do if [ -f {quoted_workdir}/$f ]; then echo \"__CHEM_TAIL__|$f\"; tail -n {lines} {quoted_workdir}/$f; echo '__CHEM_ENDTAIL__'; fi; done",
+                "for f in OUTCAR OSZICAR vasp.err; do",
+                '  file_path="$resolved_workdir/$f"',
+                '  if [ -f "$file_path" ]; then',
+                '    resolved_file=$(readlink -f -- "$file_path") || continue',
+                '    case "$resolved_file" in',
+                '      "$resolved_root"|"$resolved_root"/*) ;;',
+                "      *) continue ;;",
+                "    esac",
+                "    printf '__CHEM_TAIL__|%s\\n' \"$f\"",
+                f'    tail -n {lines} -- "$resolved_file"',
+                "    echo '__CHEM_ENDTAIL__'",
+                "  fi",
+                "done",
             ]
         )
     return "\n".join(script_lines)
@@ -789,12 +1085,61 @@ def parse_remote_vasp_progress(stdout: str) -> list[JsonDict]:
             else:
                 tail_lines.append(line)
             continue
+        if line.startswith("__CHEM_TASK_META__|"):
+            if current is not None:
+                tasks.append(current)
+            parts = line.split("|", 4)
+            if len(parts) != 5:
+                current = None
+                continue
+            _tag, requested_hex, path_status, resolved_hex, failure_class = parts
+            try:
+                workdir = bytes.fromhex(requested_hex).decode("utf-8")
+                resolved_workdir = (
+                    bytes.fromhex(resolved_hex).decode("utf-8") if resolved_hex else None
+                )
+                status = TransportPathStatus(path_status)
+            except (UnicodeDecodeError, ValueError):
+                current = None
+                continue
+            current = {
+                "status": "ok"
+                if status == TransportPathStatus.OBSERVED
+                else "missing"
+                if status == TransportPathStatus.MISSING
+                else "failed",
+                "workdir": workdir,
+                "resolved_workdir": resolved_workdir,
+                "path_status": status.value,
+                "path_source": "remote_probe",
+                "files": {},
+                "outcar_tail": "",
+                "oszicar_tail": "",
+                "vasp_err_tail": "",
+            }
+            if status != TransportPathStatus.OBSERVED:
+                current["error"] = {
+                    "failure_class": failure_class
+                    or (
+                        "workdir_missing"
+                        if status == TransportPathStatus.MISSING
+                        else "remote_progress_path_probe_failed"
+                    ),
+                    "message": "remote VASP progress workdir observation did not complete",
+                }
+            current_tail = None
+            tail_lines = []
+            continue
         if line.startswith("__CHEM_TASK__|"):
             if current is not None:
                 tasks.append(current)
             workdir = line.split("|", 1)[1]
             current = {
+                "status": "ok",
                 "workdir": workdir,
+                "resolved_workdir": workdir,
+                "path_status": "observed",
+                "path_source": "legacy_fixture",
                 "files": {},
                 "outcar_tail": "",
                 "oszicar_tail": "",
@@ -805,12 +1150,47 @@ def parse_remote_vasp_progress(stdout: str) -> list[JsonDict]:
             continue
         if current is None:
             continue
+        if line.startswith("__CHEM_FILE_META__|"):
+            parts = line.split("|", 5)
+            if len(parts) != 6:
+                continue
+            _tag, name, path_status, size, resolved_hex, failure_class = parts
+            if name not in VASP_PROGRESS_FILENAMES:
+                continue
+            try:
+                status = TransportPathStatus(path_status)
+                resolved_path = (
+                    bytes.fromhex(resolved_hex).decode("utf-8") if resolved_hex else None
+                )
+            except (UnicodeDecodeError, ValueError):
+                continue
+            file_payload: JsonDict = {
+                "exists": True
+                if status == TransportPathStatus.OBSERVED
+                else False
+                if status == TransportPathStatus.MISSING
+                else None,
+                "size": int(size) if size.isdigit() else None,
+                "requested_path": posixpath.join(str(current["workdir"]), name),
+                "resolved_path": resolved_path,
+                "path_status": status.value,
+            }
+            if status == TransportPathStatus.FAILED:
+                file_payload["error"] = {
+                    "failure_class": failure_class or "remote_progress_file_probe_failed",
+                    "message": "remote VASP progress file observation failed",
+                }
+            current["files"][name] = file_payload
+            continue
         if line.startswith("__CHEM_FILE__|"):
             _, path, size = line.split("|", 2)
-            name = Path(path).name
+            name = path.rsplit("/", 1)[-1]
             current["files"][name] = {
                 "exists": size != "MISSING",
                 "size": int(size) if size.isdigit() else None,
+                "requested_path": path,
+                "resolved_path": path if size != "MISSING" else None,
+                "path_status": "observed" if size != "MISSING" else "missing",
             }
             continue
         if line.startswith("__CHEM_TAIL__|"):
@@ -831,8 +1211,10 @@ def ensure_vasp_progress_task_coverage(
         task = by_workdir.get(str(workdir))
         if task is None:
             task = {
-                "status": "missing",
+                "status": "failed",
                 "workdir": str(workdir),
+                "resolved_workdir": None,
+                "path_status": "failed",
                 "files": {},
                 "outcar_tail": "",
                 "oszicar_tail": "",

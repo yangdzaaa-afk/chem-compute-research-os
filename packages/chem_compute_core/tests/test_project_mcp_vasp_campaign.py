@@ -20,6 +20,19 @@ from _mcp_test_helpers import (
 )
 
 
+def mocked_remote_snapshot_result(
+    source_workdir: str, *, stdout: str = "", **extra: object
+) -> dict[str, object]:
+    marker = f"__CHEM_TRANSPORT_PATH_V1__|observed|{source_workdir.encode('utf-8').hex()}|\n"
+    return {
+        "status": "completed",
+        "failure_class": None,
+        "stdout": stdout,
+        "stderr": marker,
+        **extra,
+    }
+
+
 def test_vasp_campaign_classifier_summarizes_task_states(tmp_path: Path) -> None:
     finished = tmp_path / "campaign" / "ads_static_finished"
     continuable = tmp_path / "campaign" / "ads_relax_continuable"
@@ -1752,6 +1765,12 @@ def test_remote_snapshot_transport_blocks_output_limit_and_reaps_process(
     assert result["status"] == "BLOCK"
     assert result["failure_class"] == "snapshot_output_limit_exceeded"
     assert result["stdout_truncated"] is True
+    assert result["execution_location"] == "remote_target"
+    assert result["transport"] == "ssh_command"
+    assert result["target"] == "yzw-cluster"
+    assert result["client_workdir"] == str(ROOT)
+    assert result["transport_receipt"]["status"] == "blocked"
+    assert result["transport_receipt"]["stdout_truncated"] is True
     assert children[-1].poll() is not None
 
 
@@ -1782,6 +1801,10 @@ def test_remote_snapshot_transport_timeout_reaps_process(monkeypatch: Any) -> No
 
     assert result["status"] == "failed"
     assert result["failure_class"] == "timeout"
+    assert result["execution_location"] == "remote_target"
+    assert result["transport"] == "ssh_command"
+    assert result["target"] == "yzw-cluster"
+    assert result["transport_receipt"]["status"] == "failed"
     assert children[-1].poll() is not None
 
 
@@ -1866,7 +1889,9 @@ def test_remote_snapshot_fetch_returns_block_for_decoder_total_limit(
     monkeypatch.setattr(
         vasp_remote_audit,
         "run_remote_snapshot_process",
-        lambda **_kwargs: {"status": "completed", "stdout": "X" * 4096},
+        lambda **_kwargs: mocked_remote_snapshot_result(
+            "/home/gengzi/yzw/remote/task", stdout="X" * 4096
+        ),
     )
 
     result = vasp_remote_audit.fetch_remote_vasp_files(
@@ -1902,7 +1927,9 @@ def test_vasp_remote_snapshot_fetch_preserves_large_stdout(
 
     def fake_remote_snapshot_process(**kwargs: Any) -> dict[str, Any]:
         assert kwargs["tool_id"] == "remote-vasp-audit-snapshot"
-        return {"status": "completed", "stdout": stdout, "duration_seconds": 0.01}
+        return mocked_remote_snapshot_result(
+            "/home/gengzi/yzw/remote/task", stdout=stdout, duration_seconds=0.01
+        )
 
     monkeypatch.setattr(
         vasp_remote_audit, "run_remote_snapshot_process", fake_remote_snapshot_process
@@ -2007,7 +2034,9 @@ def test_vasp_remote_snapshot_marks_oversized_files_present(
     )
 
     def fake_remote_snapshot_process(**_kwargs: Any) -> dict[str, Any]:
-        return {"status": "completed", "stdout": stdout, "duration_seconds": 0.01}
+        return mocked_remote_snapshot_result(
+            "/home/gengzi/yzw/remote/task", stdout=stdout, duration_seconds=0.01
+        )
 
     monkeypatch.setattr(
         vasp_remote_audit, "run_remote_snapshot_process", fake_remote_snapshot_process
@@ -2052,7 +2081,9 @@ def test_vasp_remote_snapshot_manifest_tracks_sub_vasp_submit_script(
     )
 
     def fake_remote_snapshot_process(**_kwargs: Any) -> dict[str, Any]:
-        return {"status": "completed", "stdout": stdout, "duration_seconds": 0.01}
+        return mocked_remote_snapshot_result(
+            "/home/gengzi/yzw/remote/task", stdout=stdout, duration_seconds=0.01
+        )
 
     monkeypatch.setattr(
         vasp_remote_audit, "run_remote_snapshot_process", fake_remote_snapshot_process
@@ -2097,7 +2128,9 @@ def test_vasp_remote_snapshot_never_materializes_small_sensitive_files(
     monkeypatch.setattr(
         vasp_remote_audit,
         "run_remote_snapshot_process",
-        lambda **_kwargs: {"status": "completed", "stdout": stdout},
+        lambda **_kwargs: mocked_remote_snapshot_result(
+            "/home/gengzi/yzw/vasp/projects/run", stdout=stdout
+        ),
     )
     destination = tmp_path / "snapshot"
 
@@ -2224,19 +2257,79 @@ def test_vasp_remote_snapshot_rejects_traversal_before_transport(
     assert calls == []
 
 
+def test_snapshot_remote_vasp_workdir_binds_remote_source_to_local_materialization(
+    tmp_path: Path, monkeypatch: Any
+) -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    from servers import vasp_remote_audit
+
+    source = "/home/gengzi/yzw/vasp/projects/run"
+    data = b"ENCUT = 500\n"
+    digest = hashlib.sha256(data).hexdigest()
+    stdout = "\n".join(
+        [
+            f"__CHEM_FILE_META__|INCAR|{len(data)}|present|{digest}",
+            f"__CHEM_FILE__|INCAR|{len(data)}",
+            base64.b64encode(data).decode("ascii"),
+            "__CHEM_ENDFILE__",
+        ]
+    )
+    marker = f"__CHEM_TRANSPORT_PATH_V1__|observed|{source.encode('utf-8').hex()}|\n"
+    monkeypatch.setattr(
+        vasp_remote_audit,
+        "run_remote_snapshot_process",
+        lambda **_kwargs: {
+            "status": "completed",
+            "failure_class": None,
+            "stdout": stdout,
+            "stderr": marker,
+            "client_workdir": str(ROOT),
+        },
+    )
+    snapshot_root = tmp_path / "snapshot"
+
+    result = vasp_remote_audit.snapshot_remote_vasp_workdir(
+        source_workdir=source,
+        snapshot_root=snapshot_root,
+        target="default",
+        fixture_mode=None,
+        max_file_bytes=1024,
+        read_metadata=lambda _path, _raw=None: {},
+        collect_dependencies=lambda _metadata, _arguments: [],
+        arguments={},
+    )
+
+    assert result["status"] == "ok"
+    assert result["source_workdir"] == source
+    assert result["local_workdir"] == snapshot_root
+    assert result["local_campaign_root"] == snapshot_root.parent
+    receipt = result["transport_receipt"]
+    assert receipt["operation"] == "snapshot"
+    assert receipt["execution_location"] == "remote_target"
+    assert receipt["transport"] == "ssh_command"
+    assert receipt["target"] == "yzw-cluster"
+    observation = receipt["observations"][0]
+    assert observation["path_domain"] == "remote_posix"
+    assert observation["requested_path"] == source
+    assert observation["resolved_path"] == source
+    assert observation["local_materialization_path"] == str(snapshot_root.resolve())
+    assert "D:\\home" not in observation["requested_path"]
+    assert (snapshot_root / "INCAR").read_bytes() == data
+
+
 def test_vasp_remote_snapshot_command_has_fixed_readlink_root_guard(
     tmp_path: Path, monkeypatch: Any
 ) -> None:
     sys.path.insert(0, str(ROOT / "tools" / "mcp"))
     from servers import vasp_remote_audit
 
+    source = "/home/gengzi/yzw/vasp/projects/run"
     calls: list[dict[str, Any]] = []
     monkeypatch.setattr(
         vasp_remote_audit,
         "run_remote_snapshot_process",
-        lambda **kwargs: calls.append(kwargs) or {"status": "completed", "stdout": ""},
+        lambda **kwargs: calls.append(kwargs) or mocked_remote_snapshot_result(source, stdout=""),
     )
-    source = "/home/gengzi/yzw/vasp/projects/run"
 
     result = vasp_remote_audit.fetch_remote_vasp_files(
         source_workdir=source,

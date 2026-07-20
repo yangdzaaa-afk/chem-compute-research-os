@@ -61,6 +61,90 @@ def vasp_input_bundle_summary(ref: str = "fixture") -> dict[str, object]:
     }
 
 
+def test_vasp_local_parser_inputs_emit_transport_receipts(tmp_path: Path) -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    vasp = importlib.import_module("servers.vasp")
+
+    outcar = tmp_path / "OUTCAR"
+    outcar.write_text(
+        "vasp.6.4.0\nreached required accuracy\n"
+        "General timing and accounting informations for this job:\n",
+        encoding="utf-8",
+    )
+    vasprun = tmp_path / "vasprun.xml"
+    vasprun.write_text(
+        '<modeling><generator><i name="version">6.4.0</i></generator>'
+        "<calculation></calculation></modeling>",
+        encoding="utf-8",
+    )
+    oszicar = tmp_path / "OSZICAR"
+    oszicar.write_text(" 1 F= -1.0 E0= -1.0 d E =-.1\n", encoding="utf-8")
+
+    outcar_payload = vasp.vasp_parse_outcar_summary({"path": str(outcar)})
+    vasprun_payload = vasp.vasp_parse_vasprun({"path": str(vasprun)})
+    oszicar_payload = vasp.vasp_parse_oszicar({"path": str(oszicar)})
+
+    for payload, path, logical_name in [
+        (outcar_payload, outcar, "OUTCAR"),
+        (vasprun_payload, vasprun, "vasprun.xml"),
+        (oszicar_payload, oszicar, "OSZICAR"),
+    ]:
+        assert payload["status"] == "ok"
+        assert payload["execution_location"] == "local_process"
+        assert payload["transport"] == "local_filesystem"
+        receipt = payload["transport_receipt"]
+        assert receipt["operation"] == "parser_input"
+        assert receipt["status"] == "completed"
+        observation = receipt["observations"][0]
+        assert observation["logical_name"] == logical_name
+        assert observation["path_domain"] == "local_filesystem"
+        assert observation["requested_path"] == str(path)
+        assert observation["resolved_path"] == str(path.resolve())
+        assert observation["exists"] is True
+
+
+def test_vasp_local_parsers_refuse_remote_posix_paths_before_windows_localization(
+    monkeypatch: Any,
+) -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    vasp = importlib.import_module("servers.vasp")
+
+    path_calls: list[str] = []
+    read_calls: list[str] = []
+
+    def forbidden_path(value: object) -> Path:
+        path_calls.append(str(value))
+        raise AssertionError("Path must not receive a remote POSIX parser input on Windows")
+
+    def forbidden_read(*_args: object, **_kwargs: object) -> str:
+        read_calls.append("called")
+        raise AssertionError("remote POSIX parser input must not be read locally")
+
+    monkeypatch.setattr(vasp, "WINDOWS_PATHS", True, raising=False)
+    monkeypatch.setattr(vasp, "Path", forbidden_path)
+    monkeypatch.setattr(vasp, "read_bounded", forbidden_read)
+    remote_path = "/home/gengzi/yzw/vasp/projects/run/OUTCAR"
+
+    for parser in (
+        vasp.vasp_parse_outcar_summary,
+        vasp.vasp_parse_vasprun,
+        vasp.vasp_parse_oszicar,
+    ):
+        payload = parser({"path": remote_path})
+        assert payload["status"] == "BLOCK"
+        assert payload["failure_class"] == "remote_path_requires_snapshot"
+        assert payload["blockers"] == ["remote_path_requires_snapshot"]
+        assert payload["path"] == remote_path
+        assert "D:\\home" not in payload["path"]
+        observation = payload["transport_receipt"]["observations"][0]
+        assert observation["path_domain"] == "remote_posix"
+        assert observation["requested_path"] == remote_path
+        assert observation["resolved_path"] is None
+        assert observation["status"] == "failed"
+    assert path_calls == []
+    assert read_calls == []
+
+
 def write_neb_poscar(path: Path, symbols: list[str], counts: list[int]) -> None:
     coordinates = []
     atom_count = sum(counts)

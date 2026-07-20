@@ -2102,5 +2102,248 @@ def test_posix_run_process_starts_isolated_process_session(
     )
 
     assert payload["failure_class"] == "timeout"
+    assert payload["execution_location"] == "local_process"
+    assert payload["transport"] == "local_subprocess"
+    assert payload["target"] is None
+    assert payload["client_workdir"] == "/tmp"
+    assert payload["transport_receipt"]["status"] == "failed"
+    assert payload["transport_receipt"]["observations"] == []
     assert popen_kwargs["start_new_session"] is True
     assert killed == [42]
+
+
+def test_remote_process_replaces_client_workdir_with_remote_transport_receipt(
+    monkeypatch: Any,
+) -> None:
+    mcp_path = str(ROOT / "tools" / "mcp")
+    if mcp_path not in sys.path:
+        sys.path.insert(0, mcp_path)
+    import chem_mcp_shared as shared
+
+    client_workdir = str(ROOT)
+
+    def fake_run_process(**kwargs: Any) -> dict[str, Any]:
+        assert kwargs["workdir"] == client_workdir
+        return {
+            "status": "completed",
+            "failure_class": None,
+            "tool_id": kwargs["tool_id"],
+            "env_id": kwargs["env_id"],
+            "workdir": client_workdir,
+            "command_preview": kwargs["command"],
+            "side_effect_level": kwargs["side_effect_level"],
+            "exit_code": 0,
+            "stdout": "ok\n",
+            "stderr": "",
+            "duration_seconds": 0.1,
+            "artifacts": [],
+            "qualification_boundary": kwargs["qualification_boundary"],
+            "can_promote_to_success": False,
+        }
+
+    monkeypatch.setattr(shared, "run_process", fake_run_process)
+
+    payload = shared.run_remote_process(
+        target="default",
+        remote_command="pwd",
+        timeout_seconds=5,
+        tool_id="remote-test",
+        side_effect_level="P3_remote_read",
+    )
+
+    assert "workdir" not in payload
+    assert payload["execution_location"] == "remote_target"
+    assert payload["transport"] == "ssh_command"
+    assert payload["target"] == "yzw-cluster"
+    assert payload["client_workdir"] == client_workdir
+    assert payload["transport_receipt"]["execution_location"] == "remote_target"
+    assert payload["transport_receipt"]["target"] == "yzw-cluster"
+
+
+def remote_snapshot_path_marker(
+    *, status: str, resolved_path: str | None = None, failure_class: str | None = None
+) -> str:
+    encoded_path = resolved_path.encode("utf-8").hex() if resolved_path else ""
+    return f"__CHEM_TRANSPORT_PATH_V1__|{status}|{encoded_path}|{failure_class or ''}\n"
+
+
+def test_generic_remote_snapshot_success_binds_local_materialization(
+    tmp_path: Path, monkeypatch: Any
+) -> None:
+    mcp_path = str(ROOT / "tools" / "mcp")
+    if mcp_path not in sys.path:
+        sys.path.insert(0, mcp_path)
+    import chem_mcp_shared as shared
+
+    source = "/home/gengzi/yzw/vasp/projects/run"
+    destination = tmp_path / "snapshot"
+    monkeypatch.setattr(
+        shared,
+        "run_remote_snapshot_process",
+        lambda **_kwargs: {
+            "status": "completed",
+            "failure_class": None,
+            "stdout": "",
+            "stderr": remote_snapshot_path_marker(status="observed", resolved_path=source),
+            "client_workdir": str(ROOT),
+        },
+    )
+
+    payload = shared.fetch_remote_file_snapshot(
+        source_workdir=source,
+        filenames=["OUTCAR"],
+        target="default",
+        destination=destination,
+        max_file_bytes=1024,
+    )
+
+    assert payload["status"] == "completed"
+    assert payload["stderr"] == ""
+    assert payload["transport_receipt"]["status"] == "completed"
+    observation = payload["transport_receipt"]["observations"][0]
+    assert observation["requested_path"] == source
+    assert observation["resolved_path"] == source
+    assert observation["local_materialization_path"] == str(destination.resolve())
+
+
+def test_generic_remote_snapshot_failure_strips_path_marker(
+    tmp_path: Path, monkeypatch: Any
+) -> None:
+    mcp_path = str(ROOT / "tools" / "mcp")
+    if mcp_path not in sys.path:
+        sys.path.insert(0, mcp_path)
+    import chem_mcp_shared as shared
+
+    source = "/home/gengzi/yzw/vasp/projects/run"
+    marker = remote_snapshot_path_marker(
+        status="failed", failure_class="remote_root_resolution_failed"
+    )
+    monkeypatch.setattr(
+        shared,
+        "run_remote_snapshot_process",
+        lambda **_kwargs: {
+            "status": "failed",
+            "failure_class": "nonzero_exit",
+            "exit_code": 64,
+            "stdout": "",
+            "stderr": marker + "ssh diagnostic\n",
+            "client_workdir": str(ROOT),
+        },
+    )
+
+    payload = shared.fetch_remote_file_snapshot(
+        source_workdir=source,
+        filenames=["OUTCAR"],
+        target="default",
+        destination=tmp_path / "snapshot",
+        max_file_bytes=1024,
+    )
+
+    assert payload["status"] == "failed"
+    assert payload["stderr"] == "ssh diagnostic\n"
+    assert "__CHEM_TRANSPORT_PATH_V1__" not in payload["stderr"]
+    observation = payload["transport_receipt"]["observations"][0]
+    assert observation["status"] == "failed"
+    assert observation["error"]["failure_class"] == "remote_root_resolution_failed"
+
+
+def test_generic_remote_snapshot_required_missing_is_blocked(
+    tmp_path: Path, monkeypatch: Any
+) -> None:
+    mcp_path = str(ROOT / "tools" / "mcp")
+    if mcp_path not in sys.path:
+        sys.path.insert(0, mcp_path)
+    import chem_mcp_shared as shared
+
+    source = "/home/gengzi/yzw/vasp/projects/missing"
+    monkeypatch.setattr(
+        shared,
+        "run_remote_snapshot_process",
+        lambda **_kwargs: {
+            "status": "failed",
+            "failure_class": "nonzero_exit",
+            "exit_code": 66,
+            "stdout": "",
+            "stderr": remote_snapshot_path_marker(
+                status="missing", failure_class="remote_workdir_missing"
+            ),
+        },
+    )
+
+    payload = shared.fetch_remote_file_snapshot(
+        source_workdir=source,
+        filenames=["OUTCAR"],
+        target="default",
+        destination=tmp_path / "snapshot",
+        max_file_bytes=1024,
+    )
+
+    assert payload["status"] == "BLOCK"
+    assert payload["failure_class"] == "remote_required_workdir_missing"
+    assert payload["blockers"] == ["remote_required_workdir_missing"]
+    assert payload["transport_receipt"]["observations"][0]["status"] == "missing"
+
+
+def test_generic_remote_snapshot_decode_failure_keeps_observed_source(
+    tmp_path: Path, monkeypatch: Any
+) -> None:
+    mcp_path = str(ROOT / "tools" / "mcp")
+    if mcp_path not in sys.path:
+        sys.path.insert(0, mcp_path)
+    import chem_mcp_shared as shared
+
+    source = "/home/gengzi/yzw/vasp/projects/run"
+    monkeypatch.setattr(
+        shared,
+        "run_remote_snapshot_process",
+        lambda **_kwargs: {
+            "status": "completed",
+            "failure_class": None,
+            "stdout": "__CHEM_FILE__|../OUTCAR|1\nQQ==\n__CHEM_ENDFILE__",
+            "stderr": remote_snapshot_path_marker(status="observed", resolved_path=source),
+        },
+    )
+
+    payload = shared.fetch_remote_file_snapshot(
+        source_workdir=source,
+        filenames=["OUTCAR"],
+        target="default",
+        destination=tmp_path / "snapshot",
+        max_file_bytes=1024,
+    )
+
+    assert payload["status"] == "BLOCK"
+    assert payload["failure_class"] == "remote_snapshot_protocol"
+    observation = payload["transport_receipt"]["observations"][0]
+    assert observation["status"] == "observed"
+    assert observation["resolved_path"] == source
+    assert observation["local_materialization_path"] is None
+
+
+def test_generic_remote_snapshot_preflight_blocks_have_receipts(tmp_path: Path) -> None:
+    mcp_path = str(ROOT / "tools" / "mcp")
+    if mcp_path not in sys.path:
+        sys.path.insert(0, mcp_path)
+    import chem_mcp_shared as shared
+
+    payloads = [
+        shared.fetch_remote_file_snapshot(
+            source_workdir="/etc",
+            filenames=["OUTCAR"],
+            target="default",
+            destination=tmp_path / "outside",
+            max_file_bytes=1024,
+        ),
+        shared.fetch_remote_file_snapshot(
+            source_workdir="/home/gengzi/yzw/vasp/projects/run",
+            filenames=["../OUTCAR"],
+            target="default",
+            destination=tmp_path / "filename",
+            max_file_bytes=1024,
+        ),
+    ]
+
+    assert [payload["status"] for payload in payloads] == ["BLOCK", "BLOCK"]
+    for payload in payloads:
+        assert payload["transport_receipt"]["status"] == "blocked"
+        assert payload["transport_receipt"]["observations"][0]["status"] == "failed"

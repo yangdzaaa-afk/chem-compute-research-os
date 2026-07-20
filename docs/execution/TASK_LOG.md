@@ -1,5 +1,13 @@
 # Task Log
 
+## TASK-0169 canonical transport and path-observation receipt
+
+- Status: completed as an `L2_capability_slice` for current repository source only.
+- Implementation: added immutable `chem_compute_core.transport_observation.v1` models and one shared MCP projection builder. Local and SSH subprocesses now separate `client_workdir` from target execution. Guarded tail reads return remote requested/resolved paths, keep machine markers out of log text, support `required`, `report`, and `not_applicable`, and never relabel transport/policy failure as missing. VASP progress emits task/file receipts for local, fixture, and live-frame paths; remote snapshots bind the remote source to a separate local materialization; local OUTCAR/vasprun parsers emit parser-input receipts and refuse Windows `/home/...` inputs before `Path.resolve()`.
+- Boundary: no authorization or mutation semantics changed; no installed MCP copy, Codex automation, SSH, Slurm, remote write, PostgreSQL/Redis state, scientific default, convergence claim, claim release, or capability promotion was touched. Remote VASP/NEB structured parsing remains WP-05 and atomic monitoring remains WP-04.
+- Validation: `TEST-0723` records the contract/process/tail/progress/snapshot/parser RED-GREEN path and final focused `60 passed` (`9 + 3 + 20 + 20 + 2 + 5 + 1`), touched Ruff, focused Mypy, compile, repository/diff checks, the preserved broad owner-module Mypy baseline, and specification/code-quality reviews ending `APPROVED`. The source-backed MCP startup regression was traced to inherited OpenBLAS thread allocation under workstation memory pressure; the test helper now defaults only its child process to one OpenBLAS thread.
+- Process delta: a second server-local SSH wrapper could have drifted from the shared transport projection. Both wrappers now use the same receipt builder, while their existing mocking and authorization boundaries remain unchanged. Source-backed MCP child processes also need a bounded numerical-library thread default so parallel development tooling cannot turn an unrelated memory-pressure condition into a false product regression.
+
 ## TASK-0168 canonical MCP discovery and invocation contract
 
 - Status: completed as an `L2_capability_slice` for current repository source only.

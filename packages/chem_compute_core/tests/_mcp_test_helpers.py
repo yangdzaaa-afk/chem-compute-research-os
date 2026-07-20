@@ -72,6 +72,7 @@ def call_mcp_tool(
 def start_mcp_server(server: str) -> subprocess.Popen[bytes]:
     env = os.environ.copy()
     env.setdefault("CHEM_COMPUTE_REPO_ROOT", str(ROOT))
+    env.setdefault("OPENBLAS_NUM_THREADS", "1")
     return subprocess.Popen(
         [
             sys.executable,
