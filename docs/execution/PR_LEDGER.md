@@ -2,6 +2,7 @@
 
 | PR/Change ID | Task ID | Summary | Files changed | Real compute impact | Scientific default impact | Validation | Ledger updates |
 |---|---|---|---|---|---|---|---|
+| INIT-0320 | TASK-0168 | Established canonical current-source MCP discovery, invocation-status, alias, and sanitized-error contracts | MCP shared/server modules; focused catalog/router/MLIP tests; MCP README; design/readiness closeout and execution records | none | none | TEST-0722 source-backed matrix, alias RED/GREEN, focused post-fix selectors, Ruff/format/compile, repository/diff checks, two-stage review | task/test/pr/interface/OSS/risk records |
 | INIT-0319 | TASK-0156 | Closed local MCP remote-read, exact-ticket, stage/collect capability, bounded transport, and full-idle admission gaps | MCP shared/server modules; focused MCP security/router/catalog/campaign tests; execution records | none | none | TEST-0721 integrated `105/105`, final security `49/49`, affected callers `6/6`, touched Ruff/format/compile/diff checks, two-stage review | task/test/pr/interface/risk records |
 | INIT-0000 | TASK-0000 | Initial generated workspace | repository scaffold | none | none | verify + compileall + pytest | initial ledgers created |
 | INIT-0002 | TASK-0002 | Added search-first OSS reuse governance | AGENTS.md; docs/03; docs/19; docs/23; ADR-0010; OSS_REUSE_LEDGER; OSS_REUSE_RECORD; prompt; verification script | none | none | verify + compileall + pytest | task/test/pr/OSS ledgers updated |

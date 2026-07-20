@@ -15,12 +15,13 @@ import sys
 import tarfile
 import tempfile
 import time
-from collections.abc import Callable, Iterable
+from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 import anyio
+import jsonschema
 import yaml
 from chem_compute_core.text_hygiene import (
     RESULT_OR_BINARY_NAMES,
@@ -35,6 +36,9 @@ from chem_compute_core.text_hygiene import (
 )
 from chem_compute_ops.ssh_slurm_runner import SshSlurmTransportProfile
 from chem_mcp_shared import (
+    JsonDict,
+    ToolHandler,
+    ToolSpec,
     build_guarded_remote_tail_command,
     is_remote_sensitive_content_name,
     remote_read_path_blocker,
@@ -144,8 +148,6 @@ REMOTE_TARGET_ALIASES = {"default": REMOTE_DEFAULT_TARGET, REMOTE_PROFILE_ID: RE
 REMOTE_PROJECT_ROOT = os.environ.get("CHEM_REMOTE_PROJECT_ROOT", "/home/gengzi/yzw")
 
 
-JsonDict = dict[str, Any]
-ToolHandler = Callable[[JsonDict], Any]
 _REMOTE_CLUSTER_HANDLERS: Any | None = None
 VASP_REMOTE_CLUSTER_PROXY_TOOLS = {
     "classify_vasp_campaign",
@@ -159,14 +161,6 @@ VASP_REMOTE_CLUSTER_PROXY_TOOLS = {
     "vasp_task_readiness_audit",
     "vasp_validate_input_set",
 }
-
-
-@dataclass(frozen=True)
-class ToolSpec:
-    name: str
-    description: str
-    input_schema: JsonDict
-    handler: ToolHandler
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -189,33 +183,18 @@ async def run_sdk_mcp_server(server: str) -> None:
 
     @app.list_tools()
     async def list_tools() -> list[mcp_types.Tool]:
-        return [
-            mcp_types.Tool(
-                name=tool.name,
-                description=tool.description,
-                inputSchema=mcp_dispatch_schema(tool.input_schema),
-            )
-            for tool in tools.values()
-        ]
+        return [mcp_sdk_tool(server, tool) for tool in tools.values()]
 
-    @app.call_tool()
-    async def call_tool(name: str, arguments: dict[str, Any] | None) -> dict[str, Any]:
-        name = normalize_tool_call_name(server, name, tools)
-        if name not in tools:
-            raise ValueError(f"unknown tool: {name}")
-        tool = tools[name]
-        schema_errors = validate_mcp_arguments(tool.input_schema, arguments or {})
-        if schema_errors:
-            return {
-                "status": "BLOCK",
-                "failure_class": "schema_validation_failed",
-                "schema_errors": schema_errors,
-                "tool": name,
-            }
-        payload = await anyio.to_thread.run_sync(tool.handler, arguments or {})
-        if isinstance(payload, dict):
-            return payload
-        return {"status": "ok", "result": payload}
+    @app.call_tool(validate_input=False)
+    async def call_tool(
+        name: str, arguments: dict[str, Any] | None
+    ) -> mcp_types.CallToolResult | JsonDict:
+        outcome = await anyio.to_thread.run_sync(
+            lambda: invoke_mcp_tool(server, name, tools, arguments or {})
+        )
+        if outcome["call_status"] == "error":
+            return mcp_error_call_result(outcome)
+        return outcome["payload"]
 
     async with stdio_server() as (read_stream, write_stream):
         await app.run(
@@ -232,12 +211,10 @@ async def run_sdk_mcp_server(server: str) -> None:
         )
 
 
-def normalize_tool_call_name(server: str, name: str, tools: dict[str, ToolSpec]) -> str:
-    if name in tools:
-        return name
+def mcp_tool_compatibility_prefixes(server: str) -> tuple[str, ...]:
     server_underscore = server.replace("-", "_")
     server_dash = server.replace("_", "-")
-    prefixes = [
+    return (
         f"mcp__chem_{server_underscore}.",
         f"mcp__chem_{server_underscore}__",
         f"mcp__chem_{server_underscore}_",
@@ -246,8 +223,13 @@ def normalize_tool_call_name(server: str, name: str, tools: dict[str, ToolSpec])
         f"mcp__chem-{server_dash}__",
         f"mcp__chem-{server_dash}-",
         f"mcp__chem-{server_dash}",
-    ]
-    for prefix in prefixes:
+    )
+
+
+def normalize_tool_call_name(server: str, name: str, tools: dict[str, ToolSpec]) -> str:
+    if name in tools:
+        return name
+    for prefix in mcp_tool_compatibility_prefixes(server):
         if name.startswith(prefix):
             candidate = name[len(prefix) :].lstrip("._-")
             if candidate in tools:
@@ -256,67 +238,293 @@ def normalize_tool_call_name(server: str, name: str, tools: dict[str, ToolSpec])
 
 
 def mcp_dispatch_schema(schema: JsonDict) -> JsonDict:
+    return json.loads(json.dumps(schema))
+
+
+def mcp_tool_compatibility_aliases(server: str, canonical_name: str) -> list[str]:
+    return [f"{prefix}{canonical_name}" for prefix in mcp_tool_compatibility_prefixes(server)]
+
+
+def json_schema_defaults(schema: JsonDict) -> JsonDict:
+    defaults: JsonDict = {}
+    properties = schema.get("properties")
+    if not isinstance(properties, dict):
+        return defaults
+    for name, child in properties.items():
+        if not isinstance(child, dict):
+            continue
+        if "default" in child:
+            defaults[name] = child["default"]
+            continue
+        nested = json_schema_defaults(child)
+        if nested:
+            defaults[name] = nested
+    return defaults
+
+
+def minimal_json_schema_value(schema: JsonDict) -> Any:
+    if "default" in schema:
+        return schema["default"]
+    examples = schema.get("examples")
+    if isinstance(examples, list) and examples:
+        return examples[0]
+    enum = schema.get("enum")
+    if isinstance(enum, list) and enum:
+        return enum[0]
+    if "const" in schema:
+        return schema["const"]
+    expected_type = schema.get("type")
+    if isinstance(expected_type, list):
+        expected_type = next((item for item in expected_type if item != "null"), "null")
+    if expected_type == "object":
+        properties = schema.get("properties") or {}
+        return {
+            name: minimal_json_schema_value(properties[name])
+            for name in schema.get("required") or []
+            if isinstance(properties.get(name), dict)
+        }
+    if expected_type == "array":
+        item_schema = schema.get("items")
+        minimum = int(schema.get("minItems") or 0)
+        if minimum > 0 and isinstance(item_schema, dict):
+            return [minimal_json_schema_value(item_schema) for _ in range(minimum)]
+        return []
+    if expected_type == "string":
+        return "example"
+    if expected_type == "integer":
+        return int(schema.get("minimum") or 0)
+    if expected_type == "number":
+        return float(schema.get("minimum") or 0.0)
+    if expected_type == "boolean":
+        return False
+    return None
+
+
+def mcp_tool_examples(tool: ToolSpec) -> list[JsonDict]:
+    if tool.examples:
+        return [dict(example) for example in tool.examples]
+    example = minimal_json_schema_value(tool.input_schema)
+    return [example if isinstance(example, dict) else {}]
+
+
+def mcp_sdk_tool(server: str, tool: ToolSpec) -> mcp_types.Tool:
+    aliases = mcp_tool_compatibility_aliases(server, tool.name)
+    annotations = (
+        mcp_types.ToolAnnotations.model_validate(tool.annotations)
+        if tool.annotations is not None
+        else None
+    )
+    return mcp_types.Tool(
+        name=tool.name,
+        description=tool.description,
+        inputSchema=mcp_dispatch_schema(tool.input_schema),
+        outputSchema=tool.output_schema,
+        annotations=annotations,
+        _meta={
+            "chem.compute/contractVersion": "chem.mcp.discovery.v1",
+            "chem.compute/canonicalName": tool.name,
+            "chem.compute/compatibilityAliases": aliases,
+            "chem.compute/aliasStatus": "deprecated",
+        },
+        examples=mcp_tool_examples(tool),
+        defaults=json_schema_defaults(tool.input_schema),
+    )
+
+
+def mcp_tool_discovery_row(server: str, tool: ToolSpec) -> JsonDict:
     return {
-        "type": "object",
-        "additionalProperties": True,
-        "x-chem-compute-inputSchema": schema,
+        "name": tool.name,
+        "canonical_name": tool.name,
+        "description": tool.description,
+        "inputSchema": mcp_dispatch_schema(tool.input_schema),
+        "outputSchema": tool.output_schema,
+        "annotations": dict(tool.annotations or {}),
+        "examples": mcp_tool_examples(tool),
+        "defaults": json_schema_defaults(tool.input_schema),
+        "compatibility_aliases": mcp_tool_compatibility_aliases(server, tool.name),
+        "alias_status": "deprecated",
     }
 
 
+def mcp_expected_fields(schema: JsonDict) -> list[str]:
+    return sorted(str(item) for item in schema.get("required") or [])
+
+
+def canonical_mcp_error(
+    *,
+    code: str,
+    message: str,
+    details: JsonDict | None = None,
+    expected_fields: list[str] | None = None,
+    retryable: bool = False,
+) -> JsonDict:
+    return {
+        "contract_version": "chem.mcp.error.v1",
+        "code": code,
+        "message": message,
+        "retryable": retryable,
+        "details": dict(details or {}),
+        "expected_fields": list(expected_fields or []),
+    }
+
+
+def mcp_business_result_status(payload: JsonDict) -> str:
+    raw_status = str(payload.get("status") or payload.get("call_status") or "").strip().lower()
+    if raw_status in {"block", "blocked"}:
+        return "blocked"
+    if raw_status in {"error", "failed", "failure", "invalid"}:
+        return "failed"
+    if raw_status:
+        return "ok"
+    return "unknown"
+
+
+def invoke_mcp_tool(
+    server: str,
+    requested_tool: str,
+    tools: dict[str, ToolSpec],
+    arguments: JsonDict,
+) -> JsonDict:
+    canonical_tool = normalize_tool_call_name(server, requested_tool, tools)
+    if canonical_tool not in tools:
+        return {
+            "requested_tool": requested_tool,
+            "canonical_tool": None,
+            "compatibility_alias_used": False,
+            "handler_executed": False,
+            "call_status": "error",
+            "result_status": "failed",
+            "payload": None,
+            "error": canonical_mcp_error(
+                code="unknown_tool",
+                message="The requested MCP tool is not available on this server.",
+                details={"available_tools": sorted(tools)},
+            ),
+        }
+    tool = tools[canonical_tool]
+    schema_errors = validate_mcp_arguments(tool.input_schema, arguments)
+    if schema_errors:
+        return {
+            "requested_tool": requested_tool,
+            "canonical_tool": canonical_tool,
+            "compatibility_alias_used": requested_tool != canonical_tool,
+            "handler_executed": False,
+            "call_status": "error",
+            "result_status": "failed",
+            "payload": None,
+            "error": canonical_mcp_error(
+                code="schema_validation_failed",
+                message="The MCP tool arguments do not match the published input schema.",
+                details={"schema_errors": schema_errors},
+                expected_fields=mcp_expected_fields(tool.input_schema),
+            ),
+        }
+    try:
+        payload = tool.handler(arguments)
+    except Exception as exc:
+        return {
+            "requested_tool": requested_tool,
+            "canonical_tool": canonical_tool,
+            "compatibility_alias_used": requested_tool != canonical_tool,
+            "handler_executed": True,
+            "call_status": "error",
+            "result_status": "failed",
+            "payload": None,
+            "error": canonical_mcp_error(
+                code="handler_exception",
+                message="The MCP tool handler raised an exception.",
+                details={"exception_type": type(exc).__name__},
+            ),
+        }
+    if not isinstance(payload, dict):
+        payload = {"status": "ok", "result": payload}
+    return {
+        "requested_tool": requested_tool,
+        "canonical_tool": canonical_tool,
+        "compatibility_alias_used": requested_tool != canonical_tool,
+        "handler_executed": True,
+        "call_status": "ok",
+        "result_status": mcp_business_result_status(payload),
+        "payload": payload,
+        "error": None,
+    }
+
+
+def mcp_invocation_envelope(
+    outcome: JsonDict,
+    *,
+    server: str | None = None,
+    requested_server: str | None = None,
+    server_alias_used: str | None = None,
+) -> JsonDict:
+    call_status = str(outcome["call_status"])
+    result_status = str(outcome["result_status"])
+    if call_status == "error":
+        status = "error"
+    elif result_status in {"blocked", "failed"}:
+        status = result_status
+    else:
+        status = "ok"
+    envelope: JsonDict = {
+        "contract_version": "chem.mcp.invocation.v1",
+        "status": status,
+        "requested_tool": outcome["requested_tool"],
+        "canonical_tool": outcome["canonical_tool"],
+        "compatibility_alias_used": outcome["compatibility_alias_used"],
+        "handler_executed": outcome["handler_executed"],
+        "call_status": call_status,
+        "result_status": result_status,
+        "result": outcome["payload"] if call_status == "ok" else None,
+        "error": outcome["error"],
+        "can_promote_to_success": False,
+    }
+    if server is not None:
+        envelope.update(
+            {
+                "requested_server": requested_server,
+                "server": server,
+                "server_alias_used": server_alias_used,
+            }
+        )
+    return envelope
+
+
+def mcp_error_call_result(outcome: JsonDict) -> mcp_types.CallToolResult:
+    payload = mcp_invocation_envelope(outcome)
+    return mcp_types.CallToolResult(
+        content=[
+            mcp_types.TextContent(
+                type="text",
+                text=json.dumps(payload, ensure_ascii=False, sort_keys=True),
+            )
+        ],
+        structuredContent=payload,
+        isError=True,
+    )
+
+
 def validate_mcp_arguments(schema: JsonDict, value: Any, *, path: str = "arguments") -> list[str]:
-    errors: list[str] = []
-    expected_types = schema.get("type")
-    if isinstance(expected_types, str):
-        expected_types = [expected_types]
-    if expected_types and not any(
-        mcp_value_matches_type(value, expected) for expected in expected_types
+    validator = jsonschema.Draft202012Validator(schema)
+    formatted: list[str] = []
+    for error in sorted(
+        validator.iter_errors(value),
+        key=lambda item: tuple(str(part) for part in item.absolute_path),
     ):
-        errors.append(f"{path} must be {', '.join(str(item) for item in expected_types)}")
-        return errors
-    if "enum" in schema and value not in schema["enum"]:
-        errors.append(f"{path} must be one of {schema['enum']}")
-    if isinstance(value, (int, float)) and not isinstance(value, bool):
-        if "minimum" in schema and value < schema["minimum"]:
-            errors.append(f"{path} must be >= {schema['minimum']}")
-        if "maximum" in schema and value > schema["maximum"]:
-            errors.append(f"{path} must be <= {schema['maximum']}")
-    if isinstance(value, dict):
-        properties = schema.get("properties") or {}
-        for key in schema.get("required") or []:
-            if key not in value:
-                errors.append(f"{path}.{key} is required")
-        if schema.get("additionalProperties") is False:
-            extra = sorted(set(value) - set(properties))
-            for key in extra:
-                errors.append(f"{path}.{key} is not allowed")
-        for key, child_schema in properties.items():
-            if key in value and isinstance(child_schema, dict):
-                errors.extend(
-                    validate_mcp_arguments(child_schema, value[key], path=f"{path}.{key}")
-                )
-    if isinstance(value, list) and isinstance(schema.get("items"), dict):
-        item_schema = schema["items"]
-        for index, item in enumerate(value):
-            errors.extend(validate_mcp_arguments(item_schema, item, path=f"{path}[{index}]"))
-    return errors
-
-
-def mcp_value_matches_type(value: Any, expected: str) -> bool:
-    if expected == "object":
-        return isinstance(value, dict)
-    if expected == "array":
-        return isinstance(value, list)
-    if expected == "string":
-        return isinstance(value, str)
-    if expected == "integer":
-        return isinstance(value, int) and not isinstance(value, bool)
-    if expected == "number":
-        return isinstance(value, (int, float)) and not isinstance(value, bool)
-    if expected == "boolean":
-        return isinstance(value, bool)
-    if expected == "null":
-        return value is None
-    return True
+        location = path
+        for part in error.absolute_path:
+            location += f"[{part}]" if isinstance(part, int) else f".{part}"
+        if error.validator == "required" and isinstance(error.instance, dict):
+            for field in error.validator_value:
+                if field not in error.instance:
+                    formatted.append(f"{location}.{field} is required")
+            continue
+        if error.validator == "additionalProperties" and isinstance(error.instance, dict):
+            properties = error.schema.get("properties") or {}
+            for field in sorted(set(error.instance) - set(properties)):
+                formatted.append(f"{location}.{field} is not allowed")
+            continue
+        formatted.append(f"{location}: {error.message}")
+    return formatted
 
 
 def build_tools(server: str) -> dict[str, ToolSpec]:
@@ -339,6 +547,73 @@ def build_tools(server: str) -> dict[str, ToolSpec]:
     if server in SERVER_MODULES:
         return {tool.name: tool for tool in load_server_module_tools(server)}
     raise ValueError(f"unknown server: {server}")
+
+
+def mcp_invocation_output_schema() -> JsonDict:
+    return object_schema(
+        {
+            "contract_version": {"type": "string", "const": "chem.mcp.invocation.v1"},
+            "status": {"type": "string", "enum": ["ok", "blocked", "failed", "error"]},
+            "requested_server": {"type": ["string", "null"]},
+            "server": {"type": "string"},
+            "server_alias_used": {"type": ["string", "null"]},
+            "requested_tool": {"type": "string"},
+            "canonical_tool": {"type": ["string", "null"]},
+            "compatibility_alias_used": {"type": "boolean"},
+            "handler_executed": {"type": "boolean"},
+            "call_status": {"type": "string", "enum": ["ok", "error"]},
+            "result_status": {
+                "type": "string",
+                "enum": ["ok", "blocked", "failed", "unknown"],
+            },
+            "result": {"type": ["object", "null"]},
+            "error": {"type": ["object", "null"]},
+            "can_promote_to_success": {"type": "boolean", "const": False},
+        },
+        required=[
+            "contract_version",
+            "status",
+            "requested_server",
+            "server",
+            "server_alias_used",
+            "requested_tool",
+            "canonical_tool",
+            "compatibility_alias_used",
+            "handler_executed",
+            "call_status",
+            "result_status",
+            "result",
+            "error",
+            "can_promote_to_success",
+        ],
+    )
+
+
+def mcp_discovery_output_schema() -> JsonDict:
+    return object_schema(
+        {
+            "contract_version": {"type": "string", "const": "chem.mcp.discovery.v1"},
+            "status": {"type": "string", "enum": ["ok", "error"]},
+            "requested_server": {"type": ["string", "null"]},
+            "server": {"type": "string"},
+            "server_alias_used": {"type": ["string", "null"]},
+            "tool_count": {"type": "integer", "minimum": 0},
+            "tools": {"type": "array", "items": {"type": "object"}},
+            "error": {"type": ["object", "null"]},
+            "can_promote_to_success": {"type": "boolean", "const": False},
+        },
+        required=[
+            "contract_version",
+            "status",
+            "requested_server",
+            "server",
+            "server_alias_used",
+            "tool_count",
+            "tools",
+            "error",
+            "can_promote_to_success",
+        ],
+    )
 
 
 def compute_router_tools() -> list[ToolSpec]:
@@ -367,11 +642,19 @@ def compute_router_tools() -> list[ToolSpec]:
             input_schema=object_schema(
                 {
                     "server": {"type": "string"},
-                    "include_schema": {"type": "boolean"},
                 },
                 required=["server"],
             ),
             handler=chem_compute_list_tools,
+            output_schema=mcp_discovery_output_schema(),
+            annotations={
+                "title": "List Chem Compute MCP tools",
+                "readOnlyHint": True,
+                "destructiveHint": False,
+                "idempotentHint": True,
+                "openWorldHint": False,
+            },
+            examples=({"server": "remote-cluster"},),
         ),
         ToolSpec(
             name="chem_compute_call_tool",
@@ -394,6 +677,14 @@ def compute_router_tools() -> list[ToolSpec]:
                 required=["server", "tool"],
             ),
             handler=chem_compute_call_tool,
+            output_schema=mcp_invocation_output_schema(),
+            examples=(
+                {
+                    "server": "remote-cluster",
+                    "tool": "remote_targets",
+                    "arguments": {},
+                },
+            ),
         ),
         ToolSpec(
             name="chem_compute_real_run_plan",
@@ -851,26 +1142,33 @@ def chem_compute_list_tools(arguments: JsonDict) -> JsonDict:
     server = normalize_compute_server_name(arguments.get("server"))
     if server not in compute_domain_servers():
         return {
-            "status": "failed",
-            "failure_class": "unknown_server",
-            "server": server,
+            "contract_version": "chem.mcp.discovery.v1",
+            "status": "error",
             "requested_server": raw_server,
-            "suggested_server": suggest_compute_server(raw_server),
-            "available_servers": compute_domain_servers(),
+            "server": server,
+            "server_alias_used": raw_server if raw_server and raw_server != server else None,
+            "tool_count": 0,
+            "tools": [],
+            "error": canonical_mcp_error(
+                code="unknown_server",
+                message="The requested Chem Compute MCP server is not available.",
+                details={
+                    "suggested_server": suggest_compute_server(raw_server),
+                    "available_servers": compute_domain_servers(),
+                },
+            ),
+            "can_promote_to_success": False,
         }
-    include_schema = bool(arguments.get("include_schema"))
-    tools = []
-    for tool in build_tools(server).values():
-        row = {"name": tool.name, "description": tool.description}
-        if include_schema:
-            row["input_schema"] = tool.input_schema
-        tools.append(row)
+    tools = [mcp_tool_discovery_row(server, tool) for tool in build_tools(server).values()]
     return {
+        "contract_version": "chem.mcp.discovery.v1",
         "status": "ok",
+        "requested_server": raw_server,
         "server": server,
         "server_alias_used": raw_server if raw_server and raw_server != server else None,
         "tool_count": len(tools),
         "tools": tools,
+        "error": None,
         "can_promote_to_success": False,
     }
 
@@ -880,35 +1178,42 @@ def chem_compute_call_tool(arguments: JsonDict) -> JsonDict:
     server = normalize_compute_server_name(arguments.get("server"))
     raw_tool = str(arguments.get("tool") or "").strip()
     if server not in compute_domain_servers():
-        return {
-            "status": "failed",
-            "failure_class": "unknown_server",
-            "server": server,
-            "requested_server": raw_server,
-            "suggested_server": suggest_compute_server(raw_server),
-            "available_servers": compute_domain_servers(),
+        outcome: JsonDict = {
+            "requested_tool": raw_tool,
+            "canonical_tool": None,
+            "compatibility_alias_used": False,
+            "handler_executed": False,
+            "call_status": "error",
+            "result_status": "failed",
+            "payload": None,
+            "error": canonical_mcp_error(
+                code="unknown_server",
+                message="The requested Chem Compute MCP server is not available.",
+                details={
+                    "suggested_server": suggest_compute_server(raw_server),
+                    "available_servers": compute_domain_servers(),
+                },
+            ),
         }
+        return mcp_invocation_envelope(
+            outcome,
+            server=server,
+            requested_server=raw_server,
+            server_alias_used=raw_server if raw_server and raw_server != server else None,
+        )
     tools = build_tools(server)
-    tool_name = normalize_tool_call_name(server, raw_tool, tools)
-    if tool_name not in tools:
-        return {
-            "status": "failed",
-            "failure_class": "unknown_tool",
-            "server": server,
-            "tool": raw_tool,
-            "available_tools": sorted(tools),
-        }
-    payload = tools[tool_name].handler(dict(arguments.get("arguments") or {}))
-    if not isinstance(payload, dict):
-        payload = {"status": "ok", "result": payload}
-    return {
-        "status": "ok",
-        "server": server,
-        "server_alias_used": raw_server if raw_server and raw_server != server else None,
-        "tool": tool_name,
-        "result": payload,
-        "can_promote_to_success": False,
-    }
+    outcome = invoke_mcp_tool(
+        server=server,
+        requested_tool=raw_tool,
+        tools=tools,
+        arguments=dict(arguments.get("arguments") or {}),
+    )
+    return mcp_invocation_envelope(
+        outcome,
+        server=server,
+        requested_server=raw_server,
+        server_alias_used=raw_server if raw_server and raw_server != server else None,
+    )
 
 
 def chem_compute_real_run_plan(arguments: JsonDict) -> JsonDict:
@@ -1192,28 +1497,16 @@ def lifecycle_delegate_tool(
     tool: str,
     arguments: JsonDict,
 ) -> JsonDict:
-    try:
-        delegated = chem_compute_call_tool({"server": server, "tool": tool, "arguments": arguments})
-    except Exception as exc:
-        return {
-            "server": server,
-            "tool": tool,
-            "call_status": "error",
-            "result": {
-                "status": "BLOCK",
-                "blockers": ["target_tool_exception"],
-                "exception_type": type(exc).__name__,
-                "message": str(exc),
-                "publication_ready": False,
-                "can_promote_to_success": False,
-                "can_promote_to_claim_evidence": False,
-            },
-        }
+    delegated = chem_compute_call_tool({"server": server, "tool": tool, "arguments": arguments})
     return {
         "server": delegated.get("server", server),
-        "tool": delegated.get("tool", tool),
-        "call_status": delegated.get("status"),
-        "result": delegated.get("result", delegated),
+        "tool": delegated.get("canonical_tool") or tool,
+        "requested_tool": delegated.get("requested_tool", tool),
+        "canonical_tool": delegated.get("canonical_tool"),
+        "call_status": delegated.get("call_status"),
+        "result_status": delegated.get("result_status"),
+        "error": delegated.get("error"),
+        "result": delegated.get("result"),
     }
 
 
@@ -1228,7 +1521,8 @@ def lifecycle_result_response(
     call_status = delegated.get("call_status")
     result = delegated.get("result") if isinstance(delegated.get("result"), dict) else {}
     result_status = result.get("status") if isinstance(result, dict) else None
-    result_status_text = str(result_status or "").lower()
+    target_result_status = result_status or delegated.get("result_status")
+    result_status_text = str(target_result_status or "").lower()
     if call_status != "ok" or result_status_text in {
         "block",
         "blocked",
@@ -1249,7 +1543,8 @@ def lifecycle_result_response(
         "target_tool": target_tool,
         "result": delegated.get("result"),
         "target_call_status": call_status,
-        "target_result_status": result_status,
+        "target_result_status": target_result_status,
+        "target_error": delegated.get("error"),
         "side_effects_executed": False,
         "mutating_side_effects_executed": False,
         **lifecycle_boundary_fields(),
@@ -1392,7 +1687,7 @@ def lifecycle_status_call_failure_blockers(call: JsonDict, *, role: str) -> list
     if call.get("status") == "SKIP":
         return []
     result = call.get("result") if isinstance(call.get("result"), dict) else {}
-    result_status = str(result.get("status") or "").lower()
+    result_status = str(call.get("result_status") or result.get("status") or "").lower()
     failed = call.get("call_status") not in {None, "ok"} or result_status in {
         "block",
         "blocked",
@@ -1403,6 +1698,12 @@ def lifecycle_status_call_failure_blockers(call: JsonDict, *, role: str) -> list
     if not failed:
         return []
     blockers = [f"{role}_tool_failed"]
+    error = call.get("error") if isinstance(call.get("error"), dict) else {}
+    error_code = str(error.get("code") or "")
+    if error_code:
+        blockers.append(f"{role}_tool_{error_code}")
+    if error_code == "handler_exception":
+        blockers.append("target_tool_exception")
     result_blockers = result.get("blockers")
     if isinstance(result_blockers, list):
         blockers.extend(str(blocker) for blocker in result_blockers)
@@ -2158,6 +2459,7 @@ def chem_compute_real_run_preview(arguments: JsonDict) -> JsonDict:
             status="BLOCK",
             extra={"blockers": ["unsupported_engine"], "supported_engines": ["vasp", "gaussian"]},
         )
+    target_args = {key: value for key, value in target_args.items() if value is not None}
     target_tool = lifecycle_target_tool(server, tool, target_args)
     if not bool(arguments.get("execute")):
         return lifecycle_planned_response(
@@ -2269,6 +2571,7 @@ def chem_compute_real_run_collect(arguments: JsonDict) -> JsonDict:
     for optional_key in ["authorization_ticket", "authorization_ticket_path"]:
         if optional_key in arguments and arguments[optional_key] is not None:
             target_args[optional_key] = arguments[optional_key]
+    target_args = {key: value for key, value in target_args.items() if value is not None}
     target_tool = lifecycle_target_tool("remote-transfer", tool, target_args)
     if arguments.get("execute") is False:
         return lifecycle_planned_response(
@@ -3482,15 +3785,24 @@ def chem_compute_recommend_engine_settings(arguments: JsonDict) -> JsonDict:
     )
     recommendation_result = dict(delegated.get("result") or {})
     delegate_status = str(
-        recommendation_result.get("status") or delegated.get("status") or "failed"
+        recommendation_result.get("status")
+        or delegated.get("result_status")
+        or delegated.get("status")
+        or "failed"
     )
     blockers = list(recommendation_result.get("blockers") or [])
     warnings = list(recommendation_result.get("warnings") or [])
+    if delegated.get("call_status") != "ok":
+        blockers.append("delegate_tool_invocation_failed")
     if source_quality.get("status") == "WARN":
         warnings.append("external_evidence_contains_rejected_parameter_sources")
     if source_quality.get("status") == "BLOCK":
         blockers.append("external_parameter_evidence_unavailable")
-    status = "BLOCK" if blockers or delegate_status == "BLOCK" else "REVIEW"
+    status = (
+        "BLOCK"
+        if blockers or delegate_status.lower() in {"block", "blocked", "error", "failed"}
+        else "REVIEW"
+    )
     return {
         **base,
         "status": status,
@@ -3498,8 +3810,12 @@ def chem_compute_recommend_engine_settings(arguments: JsonDict) -> JsonDict:
         "delegate_tool": "vasp_recommend_task_settings",
         "router_delegate": {
             "status": delegated.get("status"),
+            "call_status": delegated.get("call_status"),
+            "result_status": delegated.get("result_status"),
             "server": delegated.get("server"),
-            "tool": delegated.get("tool"),
+            "requested_tool": delegated.get("requested_tool"),
+            "canonical_tool": delegated.get("canonical_tool"),
+            "error": delegated.get("error"),
         },
         "recommendation_result": recommendation_result,
         "warnings": sorted(set(warnings)),
@@ -4283,6 +4599,9 @@ def vasp_remote_cluster_proxy_tools() -> list[ToolSpec]:
             ),
             input_schema=specs[name].input_schema,
             handler=specs[name].handler,
+            output_schema=specs[name].output_schema,
+            annotations=specs[name].annotations,
+            examples=specs[name].examples,
         )
         for name in sorted(VASP_REMOTE_CLUSTER_PROXY_TOOLS)
     ]

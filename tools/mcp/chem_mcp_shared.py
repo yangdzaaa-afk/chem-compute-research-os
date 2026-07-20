@@ -25,6 +25,9 @@ class ToolSpec:
     description: str
     input_schema: JsonDict
     handler: ToolHandler
+    output_schema: JsonDict | None = None
+    annotations: JsonDict | None = None
+    examples: tuple[JsonDict, ...] = ()
 
 
 PROJECT_ROOT = Path(

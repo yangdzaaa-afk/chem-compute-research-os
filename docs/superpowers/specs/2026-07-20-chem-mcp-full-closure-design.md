@@ -32,9 +32,9 @@ The closure path is split into independently testable layers. A lower layer may 
 | Work package | Audit items | Action | Completion standard | Verification method | Status |
 |---|---:|---|---|---|---|
 | WP-01 / `TASK-0156` | 5, 11, 18 and security portions of 1, 2, 12, 16, 25, 26 | Keep remote reads and mutations fail-closed and bounded | Current-source security regressions remain green without claiming remote/scientific closure | Existing `TEST-0721` plus regression selectors touched by later work | completed |
-| WP-02 / `TASK-0168` | 3, 4, 6, 17 | Publish canonical MCP discovery and invocation-error contract; remove the duplicate `ToolSpec`; migrate all current-source callers | Direct `tools/list` exposes the real schema; router discovery uses canonical fields; invalid calls never execute handlers; direct/router errors share one versioned shape; aliases are explicit metadata | Source-backed stdio and direct-function RED/GREEN tests, focused router/catalog suites, Ruff, compile, repository contracts | active |
+| WP-02 / `TASK-0168` | 3, 4, 17 | Publish canonical MCP discovery and invocation-error contract; remove the duplicate `ToolSpec`; migrate all current-source callers | Direct `tools/list` exposes the real schema; router discovery uses canonical fields; invalid calls never execute handlers; direct/router errors share one versioned shape; every accepted alias is explicit deprecated metadata | Source-backed stdio and direct-function RED/GREEN tests, focused router/catalog suites, Ruff, compile, repository contracts | completed in current source; installed/live parity remains WP-11 |
 | WP-03 | 2, 10, 16 | Add one transport/path/file-probe receipt contract used by local, SSH, snapshot, tail, and parser adapters | Every observation states execution location, transport, requested/resolved path, target, and optional/required missing policy without client-workdir ambiguity | Pure contract tests, local subprocess fixtures, mocked remote-read fixtures; no live SSH | planned |
-| WP-04 | 5, 7, 11, 12, 14, 15 | Build one atomic scheduler/VASP monitor snapshot with normalized node resources and warning classes | One `observed_at` binds queue, nodes, job detail, stdout/stderr, progress, optional artifacts, and partial failures; repeated warnings are classified and counted | Deterministic snapshot fixtures and race/partial-failure tests | planned |
+| WP-04 | 5, 6, 7, 11, 12, 14, 15 | Build one atomic scheduler/VASP monitor snapshot with normalized job lookup/error fields, node resources, and warning classes | One `observed_at` binds queue, nodes, `lookup_by_job`/`errors_by_job`, job detail, stdout/stderr, progress, optional artifacts, and partial failures; repeated warnings are classified and counted | Deterministic snapshot fixtures and race/partial-failure tests | planned |
 | WP-05 | 1, 7, 8, 9, 28, 30 | Route remote VASP/NEB snapshots into safe parsers and emit per-image structured observations | A POSIX `remote_workdir` is never localized; each image exposes step, energy, force, convergence, fatal markers, structure hashes, and local moments where present | Local snapshot replay, mocked remote snapshot, NEB layout fixtures, parser regression suite | planned |
 | WP-06 | 19, 21, 22, 29 | Make PostgreSQL the authoritative campaign ledger and enforce irreversible transition/lineage rules | Task key, job lineage, input/output hashes, authorization refs, state transitions, reasons, and allowed next actions survive restart and reject illegal replay | Contract tests, migration tests, isolated authorized PostgreSQL write/read/restart/rollback validation | planned; database hard gate |
 | WP-07 | 20, 23, 24 plus fenced ownership | Add Redis fenced leases, snapshot history, stall detection, warning notification, and dedupe | Only the highest fencing token may advance a campaign; warning fingerprints are rate-limited; trend decisions cite a bounded observation window | Contract tests, concurrent lease tests, isolated authorized Redis restart/expiry validation | planned; infrastructure hard gate |
@@ -50,9 +50,9 @@ The closure path is split into independently testable layers. A lower layer may 
 | 1 | partial | WP-03, WP-05 | Remote VASP/NEB POSIX path reaches the remote snapshot/parser path without Windows localization |
 | 2 | partial | WP-03 | Result binds `execution_location`, `transport`, target, and resolved path |
 | 3 | partial | WP-02, WP-11 | Real `inputSchema`/optional `outputSchema` is discoverable and source-installed-live schemas match |
-| 4 | open | WP-02 | One versioned machine-readable invocation error contract |
+| 4 | closed in current source | WP-02, WP-11 | One versioned machine-readable invocation error contract remains identical after installed/live runtime migration |
 | 5 | closed in current source | WP-01, WP-04 | Explicit `scontrol` and `sacct` results remain available in the atomic snapshot |
-| 6 | open | WP-02 | Canonical lookup/result/error names replace misleading `failed_by_job` semantics |
+| 6 | open | WP-04 | Atomic job snapshot uses canonical `lookup_by_job` and `errors_by_job` semantics instead of misleading `failed_by_job` |
 | 7 | partial | WP-04, WP-05 | NEB root is recognized as a container and image data is recursively sampled |
 | 8 | open | WP-05 | Remote snapshot to NEB parser chain is source-backed and structured |
 | 9 | open | WP-05 | Every image reports step, energy, force, convergence, and fatal markers |
@@ -88,7 +88,7 @@ The closure path is split into independently testable layers. A lower layer may 
 ## Execution Checklist
 
 - [x] Close WP-01 current-source remote safety in `TASK-0156`.
-- [ ] Complete WP-02 canonical MCP discovery and invocation contract in `TASK-0168`.
+- [x] Complete WP-02 canonical MCP discovery and invocation contract in `TASK-0168`.
 - [ ] Admit and complete WP-03 transport receipt after WP-02 is stable.
 - [ ] Complete WP-04 atomic monitoring snapshot against the canonical transport contract.
 - [ ] Complete WP-05 remote VASP/NEB parsing without localizing POSIX paths.

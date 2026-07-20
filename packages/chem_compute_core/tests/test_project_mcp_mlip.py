@@ -8,6 +8,7 @@ from _mcp_test_helpers import (
     ROOT,
     call_mcp_tool,
     initialize_mcp,
+    mcp_request,
     start_mcp_server,
 )
 
@@ -32,12 +33,23 @@ def test_mlip_selects_ready_default_weights_and_blocks_missing_public_refs() -> 
         assert selected["weight_ref"] == "7net-omni-i12"
         assert selected["can_promote_to_success"] is False
 
-        blocked = call_mcp_tool(
+        blocked_response = mcp_request(
             process,
-            "mlip_select_model_weight",
-            {"model": "mattersim", "weight_ref": "mattersim-v1.0.0-35M"},
-            3,
+            {
+                "jsonrpc": "2.0",
+                "id": 3,
+                "method": "tools/call",
+                "params": {
+                    "name": "mlip_select_model_weight",
+                    "arguments": {
+                        "model": "mattersim",
+                        "weight_ref": "mattersim-v1.0.0-35M",
+                    },
+                },
+            },
         )
+        assert blocked_response["result"]["isError"] is False
+        blocked = blocked_response["result"]["structuredContent"]
         assert blocked["status"] == "blocked"
         assert blocked["failure_class"] == "weight_not_ready"
         assert blocked["weight_status"] == "not_public_or_not_supported"
@@ -49,15 +61,27 @@ def test_mcp_runtime_schema_blocks_invalid_tool_arguments() -> None:
     process = start_mcp_server("mlip")
     try:
         initialize_mcp(process)
-        payload = call_mcp_tool(
+        response = mcp_request(
             process,
-            "mlip_select_model_weight",
-            {"preference": "fastest"},
-            1,
+            {
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "tools/call",
+                "params": {
+                    "name": "mlip_select_model_weight",
+                    "arguments": {"preference": "fastest"},
+                },
+            },
         )
-        assert payload["status"] == "BLOCK"
-        assert payload["failure_class"] == "schema_validation_failed"
-        assert any("preference" in error for error in payload["schema_errors"])
+        assert "error" not in response
+        result = response["result"]
+        assert result["isError"] is True
+        payload = result["structuredContent"]
+        assert payload["status"] == "error"
+        assert payload["call_status"] == "error"
+        assert payload["handler_executed"] is False
+        assert payload["error"]["code"] == "schema_validation_failed"
+        assert any("preference" in error for error in payload["error"]["details"]["schema_errors"])
     finally:
         process.kill()
 
@@ -75,7 +99,11 @@ def test_generic_remote_mutations_require_authorization(monkeypatch: Any) -> Non
     monkeypatch.setattr(chem_mcp_server, "run_process", fake_run_process)
 
     shell_payload = chem_mcp_server.remote_run_shell(
-        {"target": "default", "command": "rm -rf /tmp/chem-compute-test"}
+        {
+            "target": "default",
+            "workdir": "/home/gengzi/yzw/vasp/projects/authorization-smoke",
+            "command": "rm -rf /tmp/chem-compute-test",
+        }
     )
     assert shell_payload["status"] == "BLOCK"
     assert shell_payload["failure_class"] == "authorization_required"

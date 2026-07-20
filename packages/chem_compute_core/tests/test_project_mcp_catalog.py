@@ -227,18 +227,78 @@ def test_remote_generic_execution_tool_specs_expose_file_ticket_scope() -> None:
         tools = {tool["name"]: tool for tool in response["result"]["tools"]}
 
         for name in ["remote_run_command", "remote_submit_short_smoke_job"]:
-            schema = tools[name]["inputSchema"]["x-chem-compute-inputSchema"]
+            schema = tools[name]["inputSchema"]
+            assert schema["type"] == "object"
+            assert schema["additionalProperties"] is False
+            assert "x-chem-compute-inputSchema" not in schema
+            assert tools[name]["examples"]
+            assert "defaults" in tools[name]
+            assert tools[name]["_meta"]["chem.compute/canonicalName"] == name
             properties = schema["properties"]
             assert {
                 "resources",
                 "authorization_ticket",
                 "authorization_ticket_path",
             }.issubset(properties)
-        run_command_schema = tools["remote_run_command"]["inputSchema"][
-            "x-chem-compute-inputSchema"
-        ]
+        run_command_schema = tools["remote_run_command"]["inputSchema"]
         assert "workdir" in run_command_schema["properties"]
         assert "workdir" in run_command_schema["required"]
+    finally:
+        process.kill()
+
+
+def test_direct_mcp_schema_errors_are_structured_tool_results() -> None:
+    process = start_mcp_server("remote-cluster")
+    try:
+        initialize_mcp(process)
+        response = mcp_request(
+            process,
+            {
+                "jsonrpc": "2.0",
+                "id": 3,
+                "method": "tools/call",
+                "params": {"name": "remote_run_command", "arguments": {}},
+            },
+        )
+
+        assert "error" not in response
+        result = response["result"]
+        assert result["isError"] is True
+        payload = result["structuredContent"]
+        assert payload["contract_version"] == "chem.mcp.invocation.v1"
+        assert payload["status"] == "error"
+        assert payload["requested_tool"] == "remote_run_command"
+        assert payload["canonical_tool"] == "remote_run_command"
+        assert payload["handler_executed"] is False
+        assert payload["error"]["contract_version"] == "chem.mcp.error.v1"
+        assert payload["error"]["code"] == "schema_validation_failed"
+        assert "workdir" in payload["error"]["expected_fields"]
+        assert json.loads(result["content"][0]["text"]) == payload
+    finally:
+        process.kill()
+
+
+def test_direct_mcp_unknown_tool_is_not_a_json_rpc_error() -> None:
+    process = start_mcp_server("remote-cluster")
+    try:
+        initialize_mcp(process)
+        response = mcp_request(
+            process,
+            {
+                "jsonrpc": "2.0",
+                "id": 4,
+                "method": "tools/call",
+                "params": {"name": "remote_missing_tool", "arguments": {}},
+            },
+        )
+
+        assert "error" not in response
+        result = response["result"]
+        assert result["isError"] is True
+        payload = result["structuredContent"]
+        assert payload["status"] == "error"
+        assert payload["error"]["code"] == "unknown_tool"
+        assert payload["handler_executed"] is False
     finally:
         process.kill()
 

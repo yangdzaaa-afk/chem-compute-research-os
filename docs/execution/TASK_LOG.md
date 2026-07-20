@@ -1,5 +1,13 @@
 # Task Log
 
+## TASK-0168 canonical MCP discovery and invocation contract
+
+- Status: completed as an `L2_capability_slice` for current repository source only.
+- Implementation: `chem_mcp_shared.ToolSpec` is the single specification owner and carries optional output schema, annotations, and examples. Direct `tools/list` and router discovery expose the real strict `inputSchema`, defaults, examples, canonical name, and every accepted deprecated alias. One Draft 2020-12 validator/outcome path rejects invalid calls before handler execution, sanitizes handler exceptions, and keeps invocation failure separate from handler-returned `BLOCK` or failed business results. Router consumers now read canonical call/result/error fields without a dual envelope.
+- Boundary: `failed_by_job` remains owned by the later atomic monitor snapshot package. No installed MCP copy was synchronized or restarted; no Codex automation, SSH, Slurm, remote read/write, database/Redis state, scientific gate, claim release, or capability promotion changed.
+- Validation: `TEST-0722` records the source-backed `59 passed` catalog/router/MLIP matrix, alias metadata RED/GREEN and final `4 passed` post-fix selectors, touched Ruff/format/compile checks, repository contracts, diff hygiene, and two read-only reviews. The specification review found and closed one incomplete alias declaration; the quality review ended `APPROVED` after verifying the intended official-SDK versus router projection split.
+- Process delta: publishing aliases from a separate hard-coded subset created avoidable drift. The accepted prefix list is now a single source used by both normalization and discovery, and the regression asserts exact equality.
+
 ## TASK-0156 MCP closed-loop security remediation
 
 - Status: completed as an `L2_capability_slice` for local current-source behavior only.

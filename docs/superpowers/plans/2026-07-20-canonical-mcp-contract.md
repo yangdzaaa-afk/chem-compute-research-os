@@ -16,7 +16,7 @@
 - Modify: `packages/chem_compute_core/tests/test_project_mcp_catalog.py`
 - Modify: `packages/chem_compute_core/tests/test_project_mcp_router.py`
 
-- [ ] **Step 1: Add a direct `tools/list` assertion for the real schema**
+- [x] **Step 1: Add a direct `tools/list` assertion for the real schema**
 
 Add a regression that selects `remote_run_command` and asserts:
 
@@ -28,11 +28,11 @@ assert "workdir" in schema["required"]
 assert "x-chem-compute-inputSchema" not in schema
 ```
 
-- [ ] **Step 2: Add router discovery assertions**
+- [x] **Step 2: Add router discovery assertions**
 
 Call `chem_compute_list_tools` without an opt-in flag and assert every row contains canonical `inputSchema`, optional `outputSchema`, `annotations`, and `examples`; reject the old `input_schema` field.
 
-- [ ] **Step 3: Run the RED selectors**
+- [x] **Step 3: Run the RED selectors**
 
 Run:
 
@@ -48,7 +48,7 @@ Expected: failure because direct discovery still publishes the permissive wrappe
 - Modify: `tools/mcp/chem_mcp_shared.py`
 - Modify: `tools/mcp/chem_mcp_server.py`
 
-- [ ] **Step 1: Extend the shared immutable model**
+- [x] **Step 1: Extend the shared immutable model**
 
 Use this field order so all existing four-positional-argument constructors remain valid:
 
@@ -64,15 +64,15 @@ class ToolSpec:
     examples: tuple[JsonDict, ...] = ()
 ```
 
-- [ ] **Step 2: Delete the duplicate central `ToolSpec`**
+- [x] **Step 2: Delete the duplicate central `ToolSpec`**
 
 Import `JsonDict`, `ToolHandler`, and `ToolSpec` from `chem_mcp_shared`; remove the duplicate aliases/dataclass only where the shared definitions replace them.
 
-- [ ] **Step 3: Publish canonical SDK tool metadata**
+- [x] **Step 3: Publish canonical SDK tool metadata**
 
 Make `mcp_dispatch_schema` return the real strict schema. Build `mcp_types.Tool` with `inputSchema`, optional `outputSchema`, and SDK-compatible annotations. Do not retain the permissive wrapper or a parallel `input_schema` discovery contract.
 
-- [ ] **Step 4: Run the discovery selectors**
+- [x] **Step 4: Run the discovery selectors**
 
 Expected: the Task 1 selectors pass while existing domain `ToolSpec(...)` constructors remain unchanged.
 
@@ -84,11 +84,11 @@ Expected: the Task 1 selectors pass while existing domain `ToolSpec(...)` constr
 - Modify: `packages/chem_compute_core/tests/test_project_mcp_router.py`
 - Modify: `packages/chem_compute_core/tests/test_project_mcp_mlip.py`
 
-- [ ] **Step 1: Add direct/router RED cases**
+- [x] **Step 1: Add direct/router RED cases**
 
 Cover missing required fields, extra fields, invalid enums, unknown tools, and a handler that raises `ValueError`. Assert the handler spy remains at zero for schema failures and that exceptions expose only `exception_type`, never traceback or raw secret-bearing text.
 
-- [ ] **Step 2: Implement a pure invocation helper**
+- [x] **Step 2: Implement a pure invocation helper**
 
 The helper returns one internal outcome with:
 
@@ -120,15 +120,15 @@ The canonical error object is:
 
 Invocation errors are limited to unknown tool, schema validation, and sanitized handler exception. A handler-returned scientific or policy `BLOCK` is a successfully executed call with `result_status="blocked"`, not an MCP protocol failure.
 
-- [ ] **Step 3: Project the outcome through the official SDK**
+- [x] **Step 3: Project the outcome through the official SDK**
 
 Direct `tools/call` returns `mcp_types.CallToolResult` with both JSON text content and `structuredContent`. Set `isError=True` only for invocation errors. Malformed JSON-RPC remains a protocol error.
 
-- [ ] **Step 4: Project the outcome through the compute router**
+- [x] **Step 4: Project the outcome through the compute router**
 
 Return `contract_version="chem.mcp.invocation.v1"`, canonical server/tool metadata, `call_status`, `result_status`, `result`, and `error`. The router's top-level `status` must be `error`, `blocked`, `failed`, or `ok` consistently with the outcome; it must not wrap an inner failure as `status="ok"`.
 
-- [ ] **Step 5: Run the invocation selectors**
+- [x] **Step 5: Run the invocation selectors**
 
 Expected: direct and router calls produce byte-equivalent error objects for the same validation failure, handler spies prove fail-before-execute behavior, and successful business payloads retain their fields under router `result`.
 
@@ -139,26 +139,26 @@ Expected: direct and router calls produce byte-equivalent error objects for the 
 - Modify: `packages/chem_compute_core/tests/test_project_mcp_router.py`
 - Modify: `packages/chem_compute_core/tests/test_project_mcp_remote.py`
 
-- [ ] **Step 1: Migrate the two internal router consumers**
+- [x] **Step 1: Migrate the two internal router consumers**
 
 Update `lifecycle_delegate_tool` and `chem_compute_recommend_engine_settings` to read `call_status`, `result_status`, canonical names, `result`, and `error`. Remove their independent exception/error envelope construction.
 
-- [ ] **Step 2: Make aliases explicit without duplicate discovery rows**
+- [x] **Step 2: Make aliases explicit without duplicate discovery rows**
 
 Canonical, prefixed, and concatenated calls must resolve to the same `canonical_tool`; only non-canonical calls set `compatibility_alias_used=True`. Discovery lists canonical tools once and includes declared alias metadata rather than publishing duplicate tools.
 
-- [ ] **Step 3: Search and migrate all current-source callers**
+- [x] **Step 3: Search and migrate all current-source callers**
 
 Run:
 
 ```powershell
-$terms = @('chem_compute_call_tool', 'chem_compute_list_tools', 'input_schema', 'failed_by_job')
+$terms = @('chem_compute_call_tool', 'chem_compute_list_tools', 'input_schema')
 foreach ($term in $terms) { rg -n -F -e $term tools packages }
 ```
 
 Inspect every hit and update callers/tests that consume the superseded router fields. Do not add a long-lived dual envelope.
 
-- [ ] **Step 4: Run affected caller tests**
+- [x] **Step 4: Run affected caller tests**
 
 Run the focused lifecycle, recommendation, remote-alias, catalog, MLIP, and router selectors. Expected: all migrated callers pass and no current-source test reads the removed discovery/error fields.
 
@@ -174,18 +174,24 @@ Run the focused lifecycle, recommendation, remote-alias, catalog, MLIP, and rout
 - Modify: `docs/execution/OSS_REUSE_LEDGER.md`
 - Modify: `docs/execution/RISK_REGISTER.md`
 
-- [ ] **Step 1: Document the canonical contracts and boundaries**
+- [x] **Step 1: Document the canonical contracts and boundaries**
 
 Record official MCP SDK reuse, contract versions, alias behavior, and the fact that developer MCP results are not product receipts, scientific qualification, claim release, or promotion authority.
 
-- [ ] **Step 2: Run narrow closeout validation**
+- [x] **Step 2: Run narrow closeout validation**
 
 Run the affected focused suites through `tools/run_focused_tests.py`, then touched Ruff, format check, `py_compile`, `tools/verify_repo_contracts.py`, and `git diff --check`.
 
-- [ ] **Step 3: Review the frozen matrix**
+- [x] **Step 3: Review the frozen matrix**
 
 One read-only specification reviewer checks contract coverage; one read-only code-quality reviewer checks caller migration and accidental compatibility layers. The implementation owner alone applies fixes.
 
-- [ ] **Step 4: Commit the slice**
+- [x] **Step 4: Commit the slice**
 
 Stage only `TASK-0168` files and commit one scoped public-contract change. Do not sync/install MCP runtimes or perform remote validation in this task.
+
+## Acceptance Record
+
+- Status: completed for current repository source in `INIT-0320` with validation recorded as `TEST-0722`.
+- Contract result: direct SDK discovery publishes strict schemas and official SDK result semantics; the compute router publishes versioned discovery/invocation/error envelopes; every accepted compatibility alias is declared as deprecated metadata; current-source callers consume the canonical result fields.
+- Boundary: no installed MCP synchronization, Codex restart, SSH/Slurm action, durable state, scientific qualification, claim release, or capability promotion is claimed. Installed/live parity remains WP-11.

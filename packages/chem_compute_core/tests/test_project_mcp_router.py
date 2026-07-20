@@ -35,6 +35,84 @@ def load_chem_mcp_server():
     return module
 
 
+def router_stub_result(mcp_server, arguments, result):
+    tool = str(arguments.get("tool") or "")
+    server = str(arguments.get("server") or "")
+    outcome = {
+        "requested_tool": tool,
+        "canonical_tool": tool,
+        "compatibility_alias_used": False,
+        "handler_executed": True,
+        "call_status": "ok",
+        "result_status": mcp_server.mcp_business_result_status(result),
+        "payload": result,
+        "error": None,
+    }
+    return mcp_server.mcp_invocation_envelope(
+        outcome,
+        server=server,
+        requested_server=server,
+        server_alias_used=None,
+    )
+
+
+def router_stub_error(mcp_server, arguments, *, exception_type):
+    tool = str(arguments.get("tool") or "")
+    server = str(arguments.get("server") or "")
+    outcome = {
+        "requested_tool": tool,
+        "canonical_tool": tool,
+        "compatibility_alias_used": False,
+        "handler_executed": True,
+        "call_status": "error",
+        "result_status": "failed",
+        "payload": None,
+        "error": mcp_server.canonical_mcp_error(
+            code="handler_exception",
+            message="The MCP tool handler raised an exception.",
+            details={"exception_type": exception_type},
+        ),
+    }
+    return mcp_server.mcp_invocation_envelope(
+        outcome,
+        server=server,
+        requested_server=server,
+        server_alias_used=None,
+    )
+
+
+def write_router_authorization_ticket(
+    path: Path,
+    *,
+    authorization_id: str,
+    allowed_command: str,
+    remote_scope: str,
+) -> Path:
+    path.write_text(
+        "\n".join(
+            [
+                f"authorization_id: {authorization_id}",
+                "purpose: fixture-only router authorization",
+                "operator: assistant",
+                "target: yzw-cluster",
+                "resource_budget: max_nodes=1 max_ntasks=52 max_walltime=00:10:00",
+                "walltime_budget: max_walltime=00:10:00",
+                "allowed_commands:",
+                f"- {allowed_command}",
+                "expected_artifacts:",
+                "- OUTCAR",
+                "- OSZICAR",
+                f"stop_condition: stop if path outside {remote_scope}",
+                "created_at: '2026-07-20T00:00:00Z'",
+                "expires_at: '2099-01-01T00:00:00Z'",
+                "",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    return path
+
+
 def test_compute_router_mcp_lists_and_calls_all_domain_servers() -> None:
     process = start_mcp_server("compute")
     try:
@@ -43,12 +121,21 @@ def test_compute_router_mcp_lists_and_calls_all_domain_servers() -> None:
             process,
             {"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}},
         )
-        names = {tool["name"] for tool in listed["result"]["tools"]}
+        listed_tools = {tool["name"]: tool for tool in listed["result"]["tools"]}
+        names = set(listed_tools)
         assert {
             "chem_compute_list_servers",
             "chem_compute_list_tools",
             "chem_compute_call_tool",
         }.issubset(names)
+        list_tools_spec = listed_tools["chem_compute_list_tools"]
+        assert list_tools_spec["annotations"]["readOnlyHint"] is True
+        assert list_tools_spec["examples"] == [{"server": "remote-cluster"}]
+        call_tool_spec = listed_tools["chem_compute_call_tool"]
+        assert call_tool_spec["outputSchema"]["properties"]["contract_version"]["const"] == (
+            "chem.mcp.invocation.v1"
+        )
+        assert call_tool_spec["_meta"]["chem.compute/canonicalName"] == "chem_compute_call_tool"
 
         servers = call_mcp_tool(process, "chem_compute_list_servers", {}, 2)
         assert "remote-cluster" in servers["servers"]
@@ -63,6 +150,13 @@ def test_compute_router_mcp_lists_and_calls_all_domain_servers() -> None:
             3,
         )
         assert "remote_slurm_queue" in {tool["name"] for tool in remote_tools["tools"]}
+        remote_run_command = next(
+            tool for tool in remote_tools["tools"] if tool["name"] == "remote_run_command"
+        )
+        assert remote_run_command["inputSchema"]["additionalProperties"] is False
+        assert "workdir" in remote_run_command["inputSchema"]["required"]
+        assert "input_schema" not in remote_run_command
+        assert remote_run_command["examples"]
         remote_alias_tools = call_mcp_tool(
             process,
             "chem_compute_list_tools",
@@ -79,8 +173,16 @@ def test_compute_router_mcp_lists_and_calls_all_domain_servers() -> None:
             4,
         )
         assert remote_targets["status"] == "ok"
+        assert remote_targets["contract_version"] == "chem.mcp.invocation.v1"
+        assert remote_targets["call_status"] == "ok"
+        assert remote_targets["result_status"] == "ok"
         assert remote_targets["server"] == "remote-cluster"
         assert remote_targets["server_alias_used"] == "remote"
+        assert remote_targets["requested_tool"] == "remote_targets"
+        assert remote_targets["canonical_tool"] == "remote_targets"
+        assert remote_targets["compatibility_alias_used"] is False
+        assert remote_targets["handler_executed"] is True
+        assert remote_targets["error"] is None
         assert remote_targets["result"]["default_target"] == "yzw-cluster"
 
         vasp_profile = call_mcp_tool(
@@ -94,6 +196,223 @@ def test_compute_router_mcp_lists_and_calls_all_domain_servers() -> None:
         assert vasp_profile["result"]["remote"]["target"] == "yzw-cluster"
     finally:
         process.kill()
+
+
+def test_compute_router_validates_target_schema_before_handler(monkeypatch) -> None:
+    mcp_server = load_chem_mcp_server()
+    calls: list[dict[str, object]] = []
+
+    def handler(arguments):
+        calls.append(arguments)
+        return {"status": "ok"}
+
+    tool = mcp_server.ToolSpec(
+        name="demo_tool",
+        description="demo",
+        input_schema=mcp_server.object_schema(
+            properties={"value": {"type": "string"}},
+            required=["value"],
+        ),
+        handler=handler,
+    )
+    monkeypatch.setattr(mcp_server, "build_tools", lambda server: {tool.name: tool})
+
+    payload = mcp_server.chem_compute_call_tool(
+        {"server": "vasp", "tool": "demo_tool", "arguments": {"extra": True}}
+    )
+
+    assert calls == []
+    assert payload["contract_version"] == "chem.mcp.invocation.v1"
+    assert payload["status"] == "error"
+    assert payload["call_status"] == "error"
+    assert payload["result_status"] == "failed"
+    assert payload["handler_executed"] is False
+    assert payload["result"] is None
+    assert payload["error"]["code"] == "schema_validation_failed"
+    assert payload["error"]["expected_fields"] == ["value"]
+    assert "arguments.extra is not allowed" in payload["error"]["details"]["schema_errors"]
+
+
+def test_compute_router_preserves_full_json_schema_validation(monkeypatch) -> None:
+    mcp_server = load_chem_mcp_server()
+    calls = []
+
+    def handler(arguments):
+        calls.append(arguments)
+        return {"status": "ok"}
+
+    tool = mcp_server.ToolSpec(
+        name="schema_tool",
+        description="schema coverage",
+        input_schema=mcp_server.object_schema(
+            properties={
+                "code": {"type": "string", "pattern": "^A+$"},
+                "values": {
+                    "type": "array",
+                    "items": {"type": "integer"},
+                    "minItems": 2,
+                },
+            },
+            required=["code", "values"],
+        ),
+        handler=handler,
+    )
+    monkeypatch.setattr(mcp_server, "build_tools", lambda server: {tool.name: tool})
+
+    payload = mcp_server.chem_compute_call_tool(
+        {
+            "server": "vasp",
+            "tool": "schema_tool",
+            "arguments": {"code": "B", "values": [1]},
+        }
+    )
+
+    assert calls == []
+    assert payload["status"] == "error"
+    errors = payload["error"]["details"]["schema_errors"]
+    assert any("does not match" in error for error in errors)
+    assert any("is too short" in error for error in errors)
+
+
+def test_compute_router_sanitizes_handler_exception(monkeypatch) -> None:
+    mcp_server = load_chem_mcp_server()
+
+    def handler(arguments):
+        del arguments
+        raise ValueError("secret-token=must-not-leak")
+
+    tool = mcp_server.ToolSpec(
+        name="demo_tool",
+        description="demo",
+        input_schema=mcp_server.object_schema(properties={}),
+        handler=handler,
+    )
+    monkeypatch.setattr(mcp_server, "build_tools", lambda server: {tool.name: tool})
+
+    payload = mcp_server.chem_compute_call_tool(
+        {"server": "vasp", "tool": "demo_tool", "arguments": {}}
+    )
+
+    assert payload["status"] == "error"
+    assert payload["call_status"] == "error"
+    assert payload["handler_executed"] is True
+    assert payload["error"]["code"] == "handler_exception"
+    assert payload["error"]["details"] == {"exception_type": "ValueError"}
+    assert "secret-token" not in json.dumps(payload, sort_keys=True)
+    assert "Traceback" not in json.dumps(payload, sort_keys=True)
+
+
+def test_compute_router_propagates_domain_block_without_invocation_error(monkeypatch) -> None:
+    mcp_server = load_chem_mcp_server()
+    tool = mcp_server.ToolSpec(
+        name="demo_tool",
+        description="demo",
+        input_schema=mcp_server.object_schema(properties={}),
+        handler=lambda arguments: {"status": "BLOCK", "blockers": ["review_required"]},
+    )
+    monkeypatch.setattr(mcp_server, "build_tools", lambda server: {tool.name: tool})
+
+    payload = mcp_server.chem_compute_call_tool(
+        {"server": "vasp", "tool": "demo_tool", "arguments": {}}
+    )
+
+    assert payload["status"] == "blocked"
+    assert payload["call_status"] == "ok"
+    assert payload["result_status"] == "blocked"
+    assert payload["handler_executed"] is True
+    assert payload["error"] is None
+    assert payload["result"] == {"status": "BLOCK", "blockers": ["review_required"]}
+
+
+def test_compute_router_reports_canonical_tool_for_compatibility_alias(monkeypatch) -> None:
+    mcp_server = load_chem_mcp_server()
+    tool = mcp_server.ToolSpec(
+        name="demo_tool",
+        description="demo",
+        input_schema=mcp_server.object_schema(properties={}),
+        handler=lambda arguments: {"status": "ok"},
+    )
+    monkeypatch.setattr(mcp_server, "build_tools", lambda server: {tool.name: tool})
+
+    payload = mcp_server.chem_compute_call_tool(
+        {
+            "server": "vasp",
+            "tool": "mcp__chem_vasp__demo_tool",
+            "arguments": {},
+        }
+    )
+
+    assert payload["status"] == "ok"
+    assert payload["requested_tool"] == "mcp__chem_vasp__demo_tool"
+    assert payload["canonical_tool"] == "demo_tool"
+    assert payload["compatibility_alias_used"] is True
+
+
+def test_compatibility_alias_metadata_declares_every_accepted_alias() -> None:
+    mcp_server = load_chem_mcp_server()
+    canonical_name = "demo_tool"
+    tool = mcp_server.ToolSpec(
+        name=canonical_name,
+        description="demo",
+        input_schema=mcp_server.object_schema(properties={}),
+        handler=lambda arguments: {"status": "ok"},
+    )
+    tools = {canonical_name: tool}
+    expected_aliases = {
+        f"mcp__chem_remote_cluster.{canonical_name}",
+        f"mcp__chem_remote_cluster__{canonical_name}",
+        f"mcp__chem_remote_cluster_{canonical_name}",
+        f"mcp__chem_remote_cluster{canonical_name}",
+        f"mcp__chem-remote-cluster.{canonical_name}",
+        f"mcp__chem-remote-cluster__{canonical_name}",
+        f"mcp__chem-remote-cluster-{canonical_name}",
+        f"mcp__chem-remote-cluster{canonical_name}",
+    }
+
+    aliases = set(mcp_server.mcp_tool_compatibility_aliases("remote-cluster", canonical_name))
+
+    assert aliases == expected_aliases
+    assert all(
+        mcp_server.normalize_tool_call_name("remote-cluster", alias, tools) == canonical_name
+        for alias in aliases
+    )
+
+
+def test_compute_router_unknown_tool_uses_canonical_error_contract() -> None:
+    mcp_server = load_chem_mcp_server()
+
+    payload = mcp_server.chem_compute_call_tool(
+        {"server": "vasp", "tool": "missing_tool", "arguments": {}}
+    )
+
+    assert payload["contract_version"] == "chem.mcp.invocation.v1"
+    assert payload["status"] == "error"
+    assert payload["requested_tool"] == "missing_tool"
+    assert payload["canonical_tool"] is None
+    assert payload["handler_executed"] is False
+    assert payload["error"]["code"] == "unknown_tool"
+    assert "vasp_profile" in payload["error"]["details"]["available_tools"]
+
+
+def test_compute_router_unknown_server_uses_canonical_discovery_and_call_errors() -> None:
+    mcp_server = load_chem_mcp_server()
+
+    discovery = mcp_server.chem_compute_list_tools({"server": "vaspp"})
+    assert discovery["contract_version"] == "chem.mcp.discovery.v1"
+    assert discovery["status"] == "error"
+    assert discovery["tool_count"] == 0
+    assert discovery["tools"] == []
+    assert discovery["error"]["code"] == "unknown_server"
+    assert discovery["error"]["details"]["suggested_server"] == "vasp"
+
+    invocation = mcp_server.chem_compute_call_tool(
+        {"server": "vaspp", "tool": "vasp_profile", "arguments": {}}
+    )
+    assert invocation["contract_version"] == "chem.mcp.invocation.v1"
+    assert invocation["status"] == "error"
+    assert invocation["handler_executed"] is False
+    assert invocation["error"]["code"] == "unknown_server"
+    assert invocation["error"]["details"]["suggested_server"] == "vasp"
 
 
 def test_compute_router_exposes_generic_campaign_tools() -> None:
@@ -827,21 +1146,47 @@ def test_compute_router_real_run_preflight_and_submit_block_failed_target_result
     (vasp_workdir / "INCAR").write_text("ENCUT=400\nEDIFF=1E-5\nNSW=0\n", encoding="utf-8")
 
     original_call_tool = mcp_server.chem_compute_call_tool
+    ticket_path = tmp_path / "vasp-submit-auth.yaml"
+    workdir_scope = vasp_workdir.as_posix()
+    ticket_path.write_text(
+        "\n".join(
+            [
+                "authorization_id: auth.router-failed-submit",
+                "purpose: fixture-only router submit failure projection",
+                "operator: assistant",
+                "target: yzw-cluster",
+                "resource_budget: max_nodes=1 max_ntasks=52 max_walltime=00:10:00 authorized nodes cn7",
+                "walltime_budget: max_walltime=00:10:00",
+                "allowed_commands:",
+                "- vasp_submit",
+                f"- submit_canonical_vasp_task workdir={workdir_scope}*",
+                "- remote_scheduler:sbatch",
+                "- sbatch",
+                "expected_artifacts:",
+                "- OUTCAR",
+                "- OSZICAR",
+                f"stop_condition: stop if path outside {workdir_scope}",
+                "created_at: '2026-07-20T00:00:00Z'",
+                "expires_at: '2099-01-01T00:00:00Z'",
+                "",
+            ]
+        ),
+        encoding="utf-8",
+    )
 
     def fail_preflight_and_submit(arguments):
         tool = arguments.get("tool")
         if tool in {"preflight_vasp_submission_strategy", "submit_canonical_vasp_task"}:
-            return {
-                "server": arguments.get("server"),
-                "tool": tool,
-                "status": "ok",
-                "result": {
+            return router_stub_result(
+                mcp_server,
+                arguments,
+                {
                     "status": "ERROR",
                     "blockers": [f"{tool}_failed"],
                     "publication_ready": False,
                     "can_promote_to_success": False,
                 },
-            }
+            )
         return original_call_tool(arguments)
 
     monkeypatch.setattr(mcp_server, "chem_compute_call_tool", fail_preflight_and_submit)
@@ -854,7 +1199,7 @@ def test_compute_router_real_run_preflight_and_submit_block_failed_target_result
         "task_family": "static",
         "authorized_nodes": ["cn7"],
         "fixture_sinfo_stdout": "cn7|idle|52|0/0/52/52|\n",
-        "authorization_ticket": "auth-submit-failed-target-smoke",
+        "authorization_ticket_path": str(ticket_path),
         "execute": True,
     }
     preflight = mcp_server.chem_compute_real_run_preflight(common)
@@ -867,6 +1212,7 @@ def test_compute_router_real_run_preflight_and_submit_block_failed_target_result
 
     submit = mcp_server.chem_compute_real_run_submit(common)
     assert submit["status"] == "BLOCK"
+    assert "target_result_status" in submit, json.dumps(submit, sort_keys=True)
     assert submit["target_result_status"] == "ERROR"
     assert submit["side_effects_executed"] is False
     assert submit["scheduler_submit_executed"] is False
@@ -923,23 +1269,21 @@ def test_compute_router_real_run_gaussian_preflight_requires_authorized_remote_e
         tool = arguments.get("tool")
         delegated_tools.append(tool)
         if tool == "gaussian_submit_ready_task":
-            return {
-                "server": arguments.get("server"),
-                "tool": tool,
-                "status": "ok",
-                "result": {"status": "ok", "publication_ready": False},
-            }
+            return router_stub_result(
+                mcp_server,
+                arguments,
+                {"status": "ok", "publication_ready": False},
+            )
         if tool in {"remote_gaussian_module_probe", "remote_gaussian_scratch_check"}:
-            return {
-                "server": arguments.get("server"),
-                "tool": tool,
-                "status": "ok",
-                "result": {
+            return router_stub_result(
+                mcp_server,
+                arguments,
+                {
                     "status": "ok",
                     "execution": {"status": "completed"},
                     "publication_ready": False,
                 },
-            }
+            )
         raise AssertionError(f"unexpected delegated tool: {tool}")
 
     monkeypatch.setattr(mcp_server, "chem_compute_call_tool", fake_gaussian_preflight)
@@ -1153,13 +1497,22 @@ def test_compute_router_real_run_status_combines_vasp_scheduler_and_progress() -
     assert gaussian_scheduler_only["publication_ready"] is False
 
 
-def test_compute_router_real_run_status_blocks_target_tool_exceptions(monkeypatch) -> None:
+def test_compute_router_real_run_status_blocks_target_tool_exceptions(
+    monkeypatch,
+    tmp_path: Path,
+) -> None:
     mcp_server = load_chem_mcp_server()
     original_call_tool = mcp_server.chem_compute_call_tool
+    ticket_path = write_router_authorization_ticket(
+        tmp_path / "vasp-status-auth.yaml",
+        authorization_id="auth.router-status-exception",
+        allowed_command="vasp_status_read",
+        remote_scope="/scratch/vasp/run-1",
+    )
 
     def fail_vasp_progress(arguments):
         if arguments.get("tool") == "remote_vasp_progress":
-            raise RuntimeError("progress probe failed")
+            return router_stub_error(mcp_server, arguments, exception_type="RuntimeError")
         return original_call_tool(arguments)
 
     monkeypatch.setattr(mcp_server, "chem_compute_call_tool", fail_vasp_progress)
@@ -1170,7 +1523,7 @@ def test_compute_router_real_run_status_blocks_target_tool_exceptions(monkeypatc
             "job_ids": ["12345"],
             "workdirs": ["/scratch/vasp/run-1"],
             "execute": True,
-            "authorization_ticket": "auth-status-exception-smoke",
+            "authorization_ticket_path": str(ticket_path),
             "scheduler_arguments": {
                 "fixture_stdout": (
                     "JobId=12345 JobName=vasp-neb UserId=yangz(1000) "
@@ -1185,7 +1538,8 @@ def test_compute_router_real_run_status_blocks_target_tool_exceptions(monkeypatc
     assert "engine_progress_tool_failed" in payload["status_evidence_blockers"]
     assert "target_tool_exception" in payload["status_evidence_blockers"]
     assert payload["progress"]["call_status"] == "error"
-    assert payload["progress"]["result"]["exception_type"] == "RuntimeError"
+    assert payload["progress"]["result"] is None
+    assert payload["progress"]["error"]["details"]["exception_type"] == "RuntimeError"
     assert payload["scheduler_completed_is_scientific_success"] is False
     assert payload["can_promote_to_success"] is False
 
@@ -1225,14 +1579,19 @@ def test_compute_router_real_run_collect_failed_target_does_not_mark_transfer(
 ) -> None:
     mcp_server = load_chem_mcp_server()
     original_call_tool = mcp_server.chem_compute_call_tool
+    ticket_path = write_router_authorization_ticket(
+        tmp_path / "vasp-collect-auth.yaml",
+        authorization_id="auth.router-collect-failure",
+        allowed_command="vasp_collect_outputs",
+        remote_scope="/home/gengzi/yzw/vasp/run-1",
+    )
 
     def fail_vasp_collect(arguments):
         if arguments.get("tool") == "remote_collect_vasp_artifacts":
-            return {
-                "server": arguments.get("server"),
-                "tool": arguments.get("tool"),
-                "status": "ok",
-                "result": {
+            return router_stub_result(
+                mcp_server,
+                arguments,
+                {
                     "status": "ERROR",
                     "blockers": ["transfer_failed"],
                     "remote_artifact_transfer_executed": False,
@@ -1240,7 +1599,7 @@ def test_compute_router_real_run_collect_failed_target_does_not_mark_transfer(
                     "publication_ready": False,
                     "can_promote_to_success": False,
                 },
-            }
+            )
         return original_call_tool(arguments)
 
     monkeypatch.setattr(mcp_server, "chem_compute_call_tool", fail_vasp_collect)
@@ -1251,10 +1610,7 @@ def test_compute_router_real_run_collect_failed_target_does_not_mark_transfer(
             "remote_workdir": "/home/gengzi/yzw/vasp/run-1",
             "local_dir": str(tmp_path / "vasp_failed_collect"),
             "dry_run": False,
-            "authorization_ticket": {
-                "authorization_id": "auth-collect-smoke",
-                "status": "issued",
-            },
+            "authorization_ticket_path": str(ticket_path),
             "execute": True,
         }
     )
@@ -1276,17 +1632,16 @@ def test_compute_router_real_run_preview_failed_target_does_not_mark_preview(
 
     def fail_gaussian_preview(arguments):
         if arguments.get("tool") == "remote_gaussian_tail_log":
-            return {
-                "server": arguments.get("server"),
-                "tool": arguments.get("tool"),
-                "status": "ok",
-                "result": {
+            return router_stub_result(
+                mcp_server,
+                arguments,
+                {
                     "status": "ERROR",
                     "blockers": ["preview_failed"],
                     "publication_ready": False,
                     "can_promote_to_success": False,
                 },
-            }
+            )
         return original_call_tool(arguments)
 
     monkeypatch.setattr(mcp_server, "chem_compute_call_tool", fail_gaussian_preview)
@@ -1515,8 +1870,12 @@ def test_compute_router_lifecycle_facades_route_without_promotion(tmp_path: Path
     )
     assert vasp_missing_parse_file["status"] == "BLOCK"
     assert vasp_missing_parse_file["target_call_status"] == "error"
-    assert vasp_missing_parse_file["target_result_status"] == "BLOCK"
-    assert "target_tool_exception" in vasp_missing_parse_file["result"]["blockers"]
+    assert vasp_missing_parse_file["target_result_status"] == "failed"
+    assert vasp_missing_parse_file["target_error"]["code"] == "handler_exception"
+    assert (
+        vasp_missing_parse_file["target_error"]["details"]["exception_type"] == "FileNotFoundError"
+    )
+    assert vasp_missing_parse_file["result"] is None
     assert vasp_missing_parse_file["parser_success_is_scientific_success"] is False
     assert vasp_missing_parse_file["can_promote_to_success"] is False
 
