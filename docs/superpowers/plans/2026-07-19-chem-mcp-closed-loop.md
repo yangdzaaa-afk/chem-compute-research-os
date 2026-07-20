@@ -1,5 +1,7 @@
 # Chem MCP Closed-Loop Remediation Implementation Plan
 
+> Scope note: this file is the historical `TASK-0156` remote-safety and separately authorized smoke plan. The complete 37-item closure design is `docs/superpowers/specs/2026-07-20-chem-mcp-full-closure-design.md`; new implementation slices must follow that design rather than treating this checklist as the whole objective.
+
 ## Design
 
 The plan keeps remote file access and submit admission fail-closed through existing MCP helpers and file-ticket validation. It does not introduce a second runner, artifact store, authorization model, or legacy compatibility path.

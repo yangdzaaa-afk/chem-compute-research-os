@@ -1,0 +1,105 @@
+# Chem MCP Full Closure Design
+
+## Design
+
+### Objective and evidence baseline
+
+This design covers the complete 37-item MCP audit rather than treating the earlier remote-safety slice as the whole remediation. The current-source baseline is commit `8f0833a`.
+
+- `TASK-0156` closed the local current-source remote-read, sensitive-content, ticket-admission, process-reaping, and exact-idle safety slice.
+- Issues 5, 11, and 18 have direct current-source closure evidence.
+- Issue 1 remains partial because generic remote-path guards do not yet make the VASP/NEB parsers execute against a remote POSIX workdir.
+- Issue 37 remains partial for the full objective: VASP product evidence already prevents automatic promotion, but a durable claim-release authority has not been implemented.
+- Installed MCP copies, Codex automation state, live `yzw-cluster` transport, PostgreSQL authority, Redis leases, and real VASP end-to-end behavior are not proven by current-source fixture tests.
+
+The historical plan in `2026-07-19-chem-mcp-closed-loop.md` remains evidence for the security slice only. It is not the completion plan for this design.
+
+### Layer boundaries
+
+The closure path is split into independently testable layers. A lower layer may provide evidence to a higher layer, but it may not promote the higher layer's state.
+
+1. **MCP protocol contract** owns canonical discovery, schemas, aliases, invocation status, and sanitized errors.
+2. **Transport observation contract** owns execution location, transport, requested/resolved paths, optional-file semantics, timestamps, and bounded receipts.
+3. **Remote monitoring and engine parsing** owns atomic scheduler/VASP snapshots and structured VASP/NEB image observations.
+4. **Durable campaign authority** owns PostgreSQL lineage/state transitions and Redis fenced ownership; MCP remains a projection and action surface, not the product state authority.
+5. **Submission admission and saga** owns duplicate/resource/parent/auth checks, script/input hashes, submission receipts, compensation, and recovery.
+6. **Scientific qualification** owns magnetic, topology, path-quality, static-profile, and system-quality gates under versioned method profiles.
+7. **Claim release** owns qualification tiers and immutable promotion blockers; scheduler completion and parser success cannot release a scientific claim.
+8. **Deployment and real validation** owns automation migration, installed-copy freshness, isolated PostgreSQL/Redis validation, authorized remote smoke, and minimal real VASP acceptance.
+
+### Capability work packages
+
+| Work package | Audit items | Action | Completion standard | Verification method | Status |
+|---|---:|---|---|---|---|
+| WP-01 / `TASK-0156` | 5, 11, 18 and security portions of 1, 2, 12, 16, 25, 26 | Keep remote reads and mutations fail-closed and bounded | Current-source security regressions remain green without claiming remote/scientific closure | Existing `TEST-0721` plus regression selectors touched by later work | completed |
+| WP-02 / `TASK-0168` | 3, 4, 6, 17 | Publish canonical MCP discovery and invocation-error contract; remove the duplicate `ToolSpec`; migrate all current-source callers | Direct `tools/list` exposes the real schema; router discovery uses canonical fields; invalid calls never execute handlers; direct/router errors share one versioned shape; aliases are explicit metadata | Source-backed stdio and direct-function RED/GREEN tests, focused router/catalog suites, Ruff, compile, repository contracts | active |
+| WP-03 | 2, 10, 16 | Add one transport/path/file-probe receipt contract used by local, SSH, snapshot, tail, and parser adapters | Every observation states execution location, transport, requested/resolved path, target, and optional/required missing policy without client-workdir ambiguity | Pure contract tests, local subprocess fixtures, mocked remote-read fixtures; no live SSH | planned |
+| WP-04 | 5, 7, 11, 12, 14, 15 | Build one atomic scheduler/VASP monitor snapshot with normalized node resources and warning classes | One `observed_at` binds queue, nodes, job detail, stdout/stderr, progress, optional artifacts, and partial failures; repeated warnings are classified and counted | Deterministic snapshot fixtures and race/partial-failure tests | planned |
+| WP-05 | 1, 7, 8, 9, 28, 30 | Route remote VASP/NEB snapshots into safe parsers and emit per-image structured observations | A POSIX `remote_workdir` is never localized; each image exposes step, energy, force, convergence, fatal markers, structure hashes, and local moments where present | Local snapshot replay, mocked remote snapshot, NEB layout fixtures, parser regression suite | planned |
+| WP-06 | 19, 21, 22, 29 | Make PostgreSQL the authoritative campaign ledger and enforce irreversible transition/lineage rules | Task key, job lineage, input/output hashes, authorization refs, state transitions, reasons, and allowed next actions survive restart and reject illegal replay | Contract tests, migration tests, isolated authorized PostgreSQL write/read/restart/rollback validation | planned; database hard gate |
+| WP-07 | 20, 23, 24 plus fenced ownership | Add Redis fenced leases, snapshot history, stall detection, warning notification, and dedupe | Only the highest fencing token may advance a campaign; warning fingerprints are rate-limited; trend decisions cite a bounded observation window | Contract tests, concurrent lease tests, isolated authorized Redis restart/expiry validation | planned; infrastructure hard gate |
+| WP-08 | 13, 25, 26, 29, 30 | Implement atomic submission gate and recoverable monitor/submit saga | Resource, duplicate, parent, structure, restart-hash, authorization, script-hash, and budget checks bind one decision; submit/evidence recovery is idempotent | Pure gate tests, fake scheduler saga tests, separately authorized minimal scheduler acceptance | planned; authorization/security hard gate |
+| WP-09 | 27, 28, 31, 32, 35, 36 | Add versioned VASP scientific gates for magnetism, topology, path quality, static settings, and system quality | Each gate returns evidence, blockers, profile version, and qualification ceiling; no hidden scientific default is introduced | Curated fixtures, profile contract tests, parser/gate regression suite, methods-source evidence | planned; scientific-default hard gate |
+| WP-10 | 33, 34, 35, 36, 37 | Build endpoint-inclusive profiles, tiered qualification, and durable claim release | `screening`, `CI_NEB_converged`, `static_profile_ready`, and `claim_ready` are distinct; claim release requires durable evidence and cannot be fabricated by an MCP caller | Qualification and tamper tests, durable evidence integration, independent promotion review | planned; claim-release hard gate |
+| WP-11 | 3, 17, 19, 20 and all live boundaries | Migrate canonical aliases/callers, Codex automations, and installed MCP copies; execute authorized validation | Source, installed, and live schemas match; automations resolve current jobs from the ledger; old aliases have an explicit retirement state; authorized validation receipts are retained | Installed-wrapper smoke, automation inspection, isolated stores, `TASK-0162` to `TASK-0165`, minimal real VASP run, post-run audit | planned; real-infrastructure hard gates |
+
+### Audit-item coverage
+
+| # | Current evidence | Owning work package | Required closure evidence |
+|---:|---|---|---|
+| 1 | partial | WP-03, WP-05 | Remote VASP/NEB POSIX path reaches the remote snapshot/parser path without Windows localization |
+| 2 | partial | WP-03 | Result binds `execution_location`, `transport`, target, and resolved path |
+| 3 | partial | WP-02, WP-11 | Real `inputSchema`/optional `outputSchema` is discoverable and source-installed-live schemas match |
+| 4 | open | WP-02 | One versioned machine-readable invocation error contract |
+| 5 | closed in current source | WP-01, WP-04 | Explicit `scontrol` and `sacct` results remain available in the atomic snapshot |
+| 6 | open | WP-02 | Canonical lookup/result/error names replace misleading `failed_by_job` semantics |
+| 7 | partial | WP-04, WP-05 | NEB root is recognized as a container and image data is recursively sampled |
+| 8 | open | WP-05 | Remote snapshot to NEB parser chain is source-backed and structured |
+| 9 | open | WP-05 | Every image reports step, energy, force, convergence, and fatal markers |
+| 10 | partial | WP-03, WP-04 | Missing policy distinguishes required, optional, not-applicable, and failed observation |
+| 11 | closed in current source | WP-01, WP-04 | Physical nodes stay deduplicated with partition membership retained |
+| 12 | partial | WP-04 | Named CPU/resource fields and exact full-node-idle decision are emitted |
+| 13 | open | WP-08 | One atomic gate binds resources, duplicates, parent state, and authorization |
+| 14 | open | WP-04 | One timestamped monitor snapshot replaces multi-call assembly |
+| 15 | open | WP-04 | OMP/KMP warnings are classified, counted, sampled, and separated from fatal markers |
+| 16 | partial | WP-03 | Client workdir and remote source/path fields are unambiguous |
+| 17 | partial | WP-02, WP-11 | Canonical owner and alias deprecation/retirement are discoverable and callers migrated |
+| 18 | closed in current source | WP-01 | Sensitive VASP content cannot enter generic tail/read results |
+| 19 | open | WP-06, WP-11 | Heartbeats discover active jobs from authoritative ledger/queue state |
+| 20 | open | WP-07, WP-11 | Versioned runbook plus notification fingerprint/dedupe replaces repeated prompt state |
+| 21 | partial | WP-06 | PostgreSQL ledger is durable, replayable, idempotent, and authoritative |
+| 22 | partial | WP-06 | Illegal campaign transitions are rejected and scientific qualification stays separate |
+| 23 | open | WP-07 | Trend decisions cite consecutive observations and bounded thresholds |
+| 24 | open | WP-07 | Warning notification policy emits citeable, deduplicated receipts |
+| 25 | partial | WP-08 | Fallback execution uses the same authorization/profile receipt and never bypasses MCP audit |
+| 26 | partial | WP-08 | Script, upload, submit, job ID, and evidence form an idempotent saga |
+| 27 | partial | WP-09 | Magnetic systems enforce versioned spin/moment/profile consistency gates |
+| 28 | open | WP-05, WP-09 | Per-atom local moments are parsed and qualified against the intended magnetic state |
+| 29 | partial | WP-06, WP-08 | Restart lineage exact-binds parent structures, hashes, and authorization |
+| 30 | partial | WP-05, WP-08 | Remote NEB structures pass species/order/cell/selective-dynamics/hash checks before submit |
+| 31 | partial | WP-09 | Per-image bond/coordination topology deviations produce review blockers |
+| 32 | partial | WP-09 | RMSD, spacing, arc length, peaks, and force/path-quality metrics are gated |
+| 33 | partial | WP-10 | Screening, convergence, static-profile, and claim tiers are separate contracts |
+| 34 | partial | WP-10 | Endpoint-inclusive profile exact-binds endpoint and image energies/hashes |
+| 35 | partial | WP-09, WP-10 | Static profile exact-binds precision, smearing, `LREAL`, and dipole policy |
+| 36 | partial | WP-09, WP-10 | Slab, vacuum, coverage, k-point, dipole, and reference-state evidence bound claim ceiling |
+| 37 | partial for full objective | WP-10 | Durable claim authority owns qualification level and promotion blockers |
+
+## Execution Checklist
+
+- [x] Close WP-01 current-source remote safety in `TASK-0156`.
+- [ ] Complete WP-02 canonical MCP discovery and invocation contract in `TASK-0168`.
+- [ ] Admit and complete WP-03 transport receipt after WP-02 is stable.
+- [ ] Complete WP-04 atomic monitoring snapshot against the canonical transport contract.
+- [ ] Complete WP-05 remote VASP/NEB parsing without localizing POSIX paths.
+- [ ] Complete WP-06 PostgreSQL campaign authority under a separate database authorization.
+- [ ] Complete WP-07 Redis fenced leases and trend/notification orchestration under a separate infrastructure authorization.
+- [ ] Complete WP-08 submission gate and saga under the authorization/security boundary.
+- [ ] Complete WP-09 versioned VASP scientific gates with methods evidence.
+- [ ] Complete WP-10 claim qualification and release under an independent promotion boundary.
+- [ ] Complete WP-11 installed runtime, automation, alias, and live validation migration.
+- [ ] Re-audit every numbered item against source, installed runtime, durable state, and authorized live evidence.
+
+## Acceptance Record
+
+The full remediation is not accepted until all 37 rows have direct evidence at the scope they claim. Local fixture tests cannot prove installed-runtime freshness, SSH/Slurm behavior, durable PostgreSQL/Redis authority, scientific validity, claim release, or publication readiness. Scheduler completion, parser success, and a green monitoring snapshot remain observations only. Every real side effect requires a fresh authorization record and retained execution receipt, and every scientific or claim transition requires its own versioned gate and evidence.
