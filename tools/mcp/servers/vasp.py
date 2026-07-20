@@ -10,7 +10,9 @@ from datetime import UTC, datetime
 from itertools import pairwise
 from pathlib import Path, PurePosixPath
 from types import ModuleType
+from typing import Literal
 
+from chem_compute_core.monitor_snapshot import MonitorLogObservation, MonitorSnapshotReceipt
 from chem_compute_core.text_hygiene import write_text_lf
 from chem_compute_core.transport_observation import (
     TransportExecutionLocation,
@@ -21,6 +23,17 @@ from chem_compute_core.transport_observation import (
     TransportPathDomain,
     TransportPathObservation,
     TransportPathStatus,
+    TransportReceiptStatus,
+)
+from chem_compute_vasp.neb_observation import (
+    RuntimeFatalState,
+    VaspNebImageInput,
+    VaspNebObservation,
+    VaspNebObservationOperation,
+    VaspNebObservationRequest,
+    VaspNebObservationStatus,
+    VaspNebParserFile,
+    parse_vasp_neb_observation,
 )
 from chem_mcp_shared import (
     DEFAULT_AUDIT_ROOT,
@@ -51,6 +64,15 @@ from servers.vasp_text import (
 )
 
 WINDOWS_PATHS = os.name == "nt"
+
+VaspNebParserLogicalName = Literal["POSCAR", "CONTCAR", "OSZICAR", "OUTCAR"]
+
+VASP_NEB_PARSER_FILE_LIMITS: dict[VaspNebParserLogicalName, int] = {
+    "POSCAR": 64 * 1024,
+    "CONTCAR": 64 * 1024,
+    "OSZICAR": 64 * 1024,
+    "OUTCAR": 256 * 1024,
+}
 
 STRUCTURE_PACKAGE_REQUIRED_FAMILIES = {
     "adsorption",
@@ -116,6 +138,17 @@ def vasp_submit_chain_schema_properties() -> JsonDict:
         "final_input_materialization_preflight_ref": {"type": "string"},
         "materialization_authorization_preview_ref": {"type": "string"},
         "input_bundle_summary": {"type": "object"},
+    }
+
+
+def vasp_neb_parser_schema_properties() -> JsonDict:
+    return {
+        "workdir": {"type": "string"},
+        "remote_workdir": {"type": "string"},
+        "backend": {"type": "string", "enum": ["local", "remote"]},
+        "target": {"type": "string"},
+        "fixture_stdout": {"type": "string"},
+        "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 300},
     }
 
 
@@ -257,10 +290,16 @@ def tools() -> list[ToolSpec]:
         ),
         ToolSpec(
             name="vasp_neb_check",
-            description="Check NEB/CI-NEB image directories, endpoint consistency, VTST markers, and force-output availability.",
-            input_schema=object_schema({"workdir": {"type": "string"}}, required=["workdir"]),
-            handler=lambda arguments: vasp_family_result(
-                Path(str(arguments["workdir"])).resolve(), "neb", "acceptance"
+            description="Emit bounded local or remote NEB per-image completeness observations without scientific qualification.",
+            input_schema=object_schema(vasp_neb_parser_schema_properties()),
+            handler=vasp_neb_check,
+            examples=(
+                {"workdir": "D:/vasp/neb"},
+                {
+                    "backend": "remote",
+                    "target": "yzw-cluster",
+                    "remote_workdir": "/home/user/vasp/neb",
+                },
             ),
         ),
         ToolSpec(
@@ -337,9 +376,17 @@ def tools() -> list[ToolSpec]:
         ),
         ToolSpec(
             name="vasp_parse_neb",
-            description="Parse NEB image directories, neb.dat energies, image OSZICAR/OUTCAR summaries, barrier, and broken-image gaps.",
-            input_schema=object_schema({"workdir": {"type": "string"}}, required=["workdir"]),
-            handler=lambda arguments: parse_neb_result(Path(str(arguments["workdir"])).resolve()),
+            description="Parse bounded local or remote NEB image observations; barrier, MEP, TS, and scientific success are not qualified.",
+            input_schema=object_schema(vasp_neb_parser_schema_properties()),
+            handler=vasp_parse_neb,
+            examples=(
+                {"workdir": "D:/vasp/neb"},
+                {
+                    "backend": "remote",
+                    "target": "yzw-cluster",
+                    "remote_workdir": "/home/user/vasp/neb",
+                },
+            ),
         ),
         ToolSpec(
             name="vasp_parse_dos_band",
@@ -376,14 +423,23 @@ def tools() -> list[ToolSpec]:
             description="Validate INCAR settings against method profiles: static, relax, slab, adsorption, neb, dos, band, aimd, soc, or hse.",
             input_schema=object_schema(
                 {
-                    "workdir": {"type": "string"},
+                    **vasp_neb_parser_schema_properties(),
                     "profile": {"type": "string"},
                     "runbook": {"type": "string"},
                     "require_runbook_profile": {"type": "boolean"},
                 },
-                required=["workdir", "profile"],
+                required=["profile"],
             ),
             handler=vasp_validate_incar_profile,
+            examples=(
+                {"workdir": "D:/vasp/neb", "profile": "neb"},
+                {
+                    "backend": "remote",
+                    "target": "yzw-cluster",
+                    "remote_workdir": "/home/user/vasp/neb",
+                    "profile": "neb",
+                },
+            ),
         ),
         ToolSpec(
             name="vasp_recovery_advice",
@@ -7122,6 +7178,563 @@ def project_local_vasp_parser_result(
     )
 
 
+def _resolve_vasp_neb_parser_input(
+    arguments: JsonDict,
+) -> tuple[str, Path | str, str | None]:
+    local_workdir = optional_string(arguments.get("workdir"))
+    remote_workdir = optional_string(arguments.get("remote_workdir"))
+    if (local_workdir is None) == (remote_workdir is None):
+        raise ValueError("exactly one of workdir or remote_workdir is required")
+    backend = optional_string(arguments.get("backend"))
+    normalized_backend = backend.strip().lower() if backend else None
+    if normalized_backend not in {None, "local", "remote"}:
+        raise ValueError("backend must be local or remote")
+    if remote_workdir is not None:
+        if normalized_backend == "local":
+            raise ValueError("backend=local cannot be combined with remote_workdir")
+        target = optional_string(arguments.get("target"))
+        if target is None:
+            raise ValueError("target is required with remote_workdir")
+        remote_path = PurePosixPath(remote_workdir)
+        if "\\" in remote_workdir or not remote_path.is_absolute() or ".." in remote_path.parts:
+            raise ValueError("remote_workdir must be an absolute POSIX path without traversal")
+        return "remote", str(remote_path), normalize_remote_target(target)
+    if normalized_backend == "remote":
+        raise ValueError("backend=remote requires remote_workdir")
+    if optional_string(arguments.get("target")) is not None:
+        raise ValueError("target is only valid with remote_workdir")
+    assert local_workdir is not None
+    return "local", Path(local_workdir).resolve(), None
+
+
+def _remote_vasp_neb_snapshot(
+    arguments: JsonDict, *, remote_workdir: str, target: str
+) -> MonitorSnapshotReceipt:
+    from servers import remote_cluster as cluster
+
+    snapshot_arguments: JsonDict = {
+        "target": target,
+        "workdirs": [remote_workdir],
+        "include_parser_files": True,
+    }
+    if arguments.get("fixture_stdout") is not None:
+        snapshot_arguments["fixture_stdout"] = str(arguments.get("fixture_stdout") or "")
+    if arguments.get("timeout_seconds") is not None:
+        snapshot_arguments["timeout_seconds"] = int(arguments["timeout_seconds"])
+    snapshot = MonitorSnapshotReceipt.model_validate(
+        cluster.remote_vasp_monitor_snapshot(snapshot_arguments)
+    )
+    if snapshot.target != target:
+        raise ValueError("remote NEB snapshot target does not match requested target")
+    return snapshot
+
+
+def _monitor_log_to_neb_parser_file(
+    log: MonitorLogObservation,
+    *,
+    expected_workdir: str | None,
+    expected_resolved_workdir: PurePosixPath | None,
+) -> VaspNebParserFile:
+    if not expected_workdir:
+        raise ValueError("remote NEB image observation is missing its requested workdir")
+    path_observation = log.path_observation
+    expected_path = str(PurePosixPath(expected_workdir) / log.logical_name)
+    if path_observation.requested_path != expected_path:
+        raise ValueError("remote parser-file requested path does not match its NEB image")
+    exists = (
+        path_observation.status == TransportPathStatus.OBSERVED and path_observation.exists is True
+    )
+    if exists:
+        assert path_observation.resolved_path is not None
+        resolved_path = PurePosixPath(path_observation.resolved_path)
+        if (
+            not resolved_path.is_absolute()
+            or resolved_path.name != log.logical_name
+            or (
+                expected_resolved_workdir is not None
+                and resolved_path.parent != expected_resolved_workdir
+            )
+        ):
+            raise ValueError("remote parser-file resolved path violates its NEB image binding")
+    parser_file: VaspNebParserFile = VaspNebParserFile.model_validate(
+        {
+            "logical_name": log.logical_name,
+            "source_ref": log.source_ref,
+            "requested_path": path_observation.requested_path,
+            "resolved_path": path_observation.resolved_path if exists else None,
+            "exists": exists,
+            "full_size_bytes": path_observation.byte_size if exists else None,
+            "truncated": bool(log.truncated) if exists else False,
+            "text": log.tail if exists else "",
+        }
+    )
+    return parser_file
+
+
+def _resolved_remote_neb_root(
+    snapshot: MonitorSnapshotReceipt,
+    *,
+    remote_workdir: str,
+) -> PurePosixPath:
+    trusted_root = _trusted_remote_vasp_workdir(snapshot, remote_workdir=remote_workdir)
+    root_logs = [log for log in snapshot.logs if log.source_ref.startswith("parser_file:")]
+    for log in root_logs:
+        expected_path = str(PurePosixPath(remote_workdir) / log.logical_name)
+        if log.path_observation.requested_path != expected_path:
+            raise ValueError("remote root parser-file requested path violates the NEB root binding")
+        resolved_path = log.path_observation.resolved_path
+        if resolved_path is not None:
+            resolved = PurePosixPath(resolved_path)
+            if resolved != trusted_root / log.logical_name:
+                raise ValueError(
+                    "remote root parser-file resolved path violates the trusted workdir"
+                )
+    return trusted_root
+
+
+def _trusted_remote_vasp_workdir(
+    snapshot: MonitorSnapshotReceipt,
+    *,
+    remote_workdir: str,
+) -> PurePosixPath:
+    matches = [
+        observation
+        for observation in snapshot.transport_receipt.observations
+        if observation.logical_name == "vasp_workdir"
+        and observation.requested_path == remote_workdir
+    ]
+    if len(matches) != 1:
+        raise ValueError("remote snapshot must contain one trusted workdir observation")
+    observation = matches[0]
+    resolved_path = observation.resolved_path
+    if (
+        observation.status != TransportPathStatus.OBSERVED
+        or resolved_path is None
+        or not PurePosixPath(resolved_path).is_absolute()
+    ):
+        raise ValueError("remote snapshot trusted workdir observation is not observed and absolute")
+    return PurePosixPath(resolved_path)
+
+
+def _resolved_remote_image_workdirs(
+    snapshot: MonitorSnapshotReceipt,
+    *,
+    remote_workdir: str,
+    resolved_root: PurePosixPath,
+) -> dict[str, PurePosixPath | None]:
+    resolved_workdirs: dict[str, PurePosixPath | None] = {}
+    for image in snapshot.images:
+        expected_workdir = str(PurePosixPath(remote_workdir) / image.image_id)
+        resolved_workdir: PurePosixPath | None = None
+        for log in image.logs:
+            expected_path = str(PurePosixPath(expected_workdir) / log.logical_name)
+            if log.path_observation.requested_path != expected_path:
+                raise ValueError("remote parser-file requested path does not match its NEB image")
+            resolved_path = log.path_observation.resolved_path
+            if resolved_path is None:
+                continue
+            expected_resolved_path = resolved_root / image.image_id / log.logical_name
+            if PurePosixPath(resolved_path) != expected_resolved_path:
+                raise ValueError("remote parser-file resolved path violates the NEB root binding")
+            resolved_workdir = expected_resolved_path.parent
+        resolved_workdirs[image.image_id] = resolved_workdir
+    return resolved_workdirs
+
+
+def _snapshot_runtime_fatal_evidence(
+    snapshot: MonitorSnapshotReceipt,
+) -> tuple[tuple[str, ...], RuntimeFatalState]:
+    markers = tuple(
+        dict.fromkeys(
+            fatal.marker
+            for fatal in snapshot.fatal_markers
+            if any(not source_ref.startswith("image_file:") for source_ref in fatal.source_refs)
+        )
+    )
+    if markers:
+        return markers, "observed"
+    stderr_logs = tuple(
+        log
+        for log in snapshot.logs
+        if log.logical_name == "vasp.err" and log.source_ref.startswith("log:")
+    )
+    if any(
+        log.path_observation.status == TransportPathStatus.OBSERVED and not log.truncated
+        for log in stderr_logs
+    ):
+        return (), "none_observed"
+    return (), "unknown"
+
+
+def _remote_vasp_neb_observation(
+    arguments: JsonDict,
+    *,
+    remote_workdir: str,
+    target: str,
+    operation: VaspNebObservationOperation,
+) -> VaspNebObservation:
+    snapshot = _remote_vasp_neb_snapshot(
+        arguments,
+        remote_workdir=remote_workdir,
+        target=target,
+    )
+    snapshot_fatal_markers, snapshot_fatal_status = _snapshot_runtime_fatal_evidence(snapshot)
+    request_id = f"vasp-neb:{operation.value}:{snapshot.snapshot_id}"
+    if not snapshot.images:
+        observation_status = (
+            VaspNebObservationStatus.BLOCKED
+            if snapshot.transport_receipt.status == TransportReceiptStatus.BLOCKED
+            else VaspNebObservationStatus.FAILED
+        )
+        return VaspNebObservation(
+            request_id=request_id,
+            operation=operation,
+            source_snapshot_id=snapshot.snapshot_id,
+            observed_at=snapshot.observed_at,
+            target=snapshot.target,
+            requested_workdir=remote_workdir,
+            path_domain=TransportPathDomain.REMOTE_POSIX,
+            transport_receipt=snapshot.transport_receipt,
+            status=observation_status,
+            images=(),
+            snapshot_runtime_fatal_markers=snapshot_fatal_markers,
+            snapshot_runtime_fatal_status=snapshot_fatal_status,
+            parser_blockers=tuple(
+                [
+                    f"snapshot_{snapshot.status.value}_without_images",
+                    *(
+                        ("snapshot_runtime_fatal_markers_observed",)
+                        if snapshot_fatal_markers
+                        else ()
+                    ),
+                ]
+            ),
+        )
+    resolved_root = _resolved_remote_neb_root(
+        snapshot,
+        remote_workdir=remote_workdir,
+    )
+    resolved_workdirs = _resolved_remote_image_workdirs(
+        snapshot,
+        remote_workdir=remote_workdir,
+        resolved_root=resolved_root,
+    )
+    image_inputs = tuple(
+        VaspNebImageInput.model_validate(
+            {
+                "image_id": image.image_id,
+                "role": image.role,
+                "requested_workdir": image.workdir_observation.requested_path,
+                "resolved_workdir": (
+                    str(resolved_workdirs[image.image_id])
+                    if resolved_workdirs[image.image_id] is not None
+                    else image.workdir_observation.resolved_path
+                ),
+                "files": tuple(
+                    _monitor_log_to_neb_parser_file(
+                        log,
+                        expected_workdir=image.workdir_observation.requested_path,
+                        expected_resolved_workdir=resolved_workdirs[image.image_id],
+                    )
+                    for log in image.logs
+                    if log.logical_name in VASP_NEB_PARSER_FILE_LIMITS
+                ),
+            }
+        )
+        for image in snapshot.images
+    )
+    request = VaspNebObservationRequest(
+        request_id=request_id,
+        operation=operation,
+        source_snapshot_id=snapshot.snapshot_id,
+        observed_at=snapshot.observed_at,
+        target=snapshot.target,
+        requested_workdir=remote_workdir,
+        path_domain=TransportPathDomain.REMOTE_POSIX,
+        transport_receipt=snapshot.transport_receipt,
+        images=image_inputs,
+        snapshot_runtime_fatal_markers=snapshot_fatal_markers,
+        snapshot_runtime_fatal_status=snapshot_fatal_status,
+    )
+    return parse_vasp_neb_observation(request)
+
+
+def _local_neb_parser_file(
+    path: Path, logical_name: VaspNebParserLogicalName
+) -> tuple[VaspNebParserFile, TransportPathObservation]:
+    requested_path = str(path)
+    if path.is_symlink():
+        parser_file = VaspNebParserFile(
+            logical_name=logical_name,
+            source_ref=f"local_file:{requested_path}",
+            requested_path=requested_path,
+            exists=False,
+        )
+        observation = TransportPathObservation(
+            logical_name=logical_name,
+            path_domain=TransportPathDomain.LOCAL_FILESYSTEM,
+            requested_path=requested_path,
+            resolved_path=None,
+            missing_policy=TransportMissingPolicy.REPORT,
+            status=TransportPathStatus.FAILED,
+            exists=None,
+            error=TransportObservationError(
+                failure_class="local_vasp_parser_file_symlink_rejected",
+                message="local VASP parser files must not be symbolic links",
+                retryable=False,
+            ),
+        )
+        return parser_file, observation
+    if not path.is_file():
+        parser_file = VaspNebParserFile(
+            logical_name=logical_name,
+            source_ref=f"local_file:{requested_path}",
+            requested_path=requested_path,
+            exists=False,
+        )
+        observation = TransportPathObservation(
+            logical_name=logical_name,
+            path_domain=TransportPathDomain.LOCAL_FILESYSTEM,
+            requested_path=requested_path,
+            resolved_path=None,
+            missing_policy=TransportMissingPolicy.REPORT,
+            status=TransportPathStatus.MISSING,
+            exists=False,
+        )
+        return parser_file, observation
+    full_size = path.stat().st_size
+    limit = VASP_NEB_PARSER_FILE_LIMITS[logical_name]
+    with path.open("rb") as handle:
+        if full_size > limit:
+            handle.seek(full_size - limit)
+        raw = handle.read(limit)
+    text = raw.decode("utf-8", errors="ignore")
+    observed_size = len(text.encode("utf-8"))
+    parser_file = VaspNebParserFile(
+        logical_name=logical_name,
+        source_ref=f"local_file:{requested_path}",
+        requested_path=requested_path,
+        resolved_path=str(path.resolve()),
+        exists=True,
+        full_size_bytes=full_size,
+        truncated=full_size > observed_size,
+        text=text,
+    )
+    observation = TransportPathObservation(
+        logical_name=logical_name,
+        path_domain=TransportPathDomain.LOCAL_FILESYSTEM,
+        requested_path=requested_path,
+        resolved_path=str(path.resolve()),
+        missing_policy=TransportMissingPolicy.REPORT,
+        status=TransportPathStatus.OBSERVED,
+        exists=True,
+        byte_size=full_size,
+    )
+    return parser_file, observation
+
+
+def _local_vasp_stderr_evidence(
+    path: Path,
+) -> tuple[tuple[str, ...], RuntimeFatalState, TransportPathObservation]:
+    requested_path = str(path)
+    if path.is_symlink():
+        return (
+            (),
+            "unknown",
+            TransportPathObservation(
+                logical_name="vasp.err",
+                path_domain=TransportPathDomain.LOCAL_FILESYSTEM,
+                requested_path=requested_path,
+                resolved_path=None,
+                missing_policy=TransportMissingPolicy.REPORT,
+                status=TransportPathStatus.FAILED,
+                exists=None,
+                error=TransportObservationError(
+                    failure_class="local_vasp_stderr_symlink_rejected",
+                    message="local VASP stderr must not be a symbolic link",
+                    retryable=False,
+                ),
+            ),
+        )
+    if not path.is_file():
+        return (
+            (),
+            "unknown",
+            TransportPathObservation(
+                logical_name="vasp.err",
+                path_domain=TransportPathDomain.LOCAL_FILESYSTEM,
+                requested_path=requested_path,
+                resolved_path=None,
+                missing_policy=TransportMissingPolicy.REPORT,
+                status=TransportPathStatus.MISSING,
+                exists=False,
+            ),
+        )
+    full_size = path.stat().st_size
+    limit = 64 * 1024
+    with path.open("rb") as handle:
+        if full_size > limit:
+            handle.seek(full_size - limit)
+        raw = handle.read(limit)
+    text = raw.decode("utf-8", errors="ignore")
+    markers = tuple(str(marker) for marker in summarize_vasp_stderr_text(text)["markers"])
+    status: RuntimeFatalState = (
+        "observed" if markers else "unknown" if full_size > len(raw) else "none_observed"
+    )
+    return (
+        markers,
+        status,
+        TransportPathObservation(
+            logical_name="vasp.err",
+            path_domain=TransportPathDomain.LOCAL_FILESYSTEM,
+            requested_path=requested_path,
+            resolved_path=str(path.resolve()),
+            missing_policy=TransportMissingPolicy.REPORT,
+            status=TransportPathStatus.OBSERVED,
+            exists=True,
+            byte_size=full_size,
+        ),
+    )
+
+
+def _local_vasp_neb_observation(
+    workdir: Path, *, operation: VaspNebObservationOperation
+) -> VaspNebObservation:
+    observed_at = datetime.now(UTC)
+    image_dirs = (
+        sorted(
+            (child for child in workdir.iterdir() if child.is_dir() and child.name.isdigit()),
+            key=lambda child: int(child.name),
+        )
+        if workdir.is_dir()
+        else []
+    )
+    if len(image_dirs) > 32:
+        raise ValueError("NEB parser supports at most 32 numeric image directories")
+    path_observations: list[TransportPathObservation] = [
+        TransportPathObservation(
+            logical_name="neb_workdir",
+            path_domain=TransportPathDomain.LOCAL_FILESYSTEM,
+            requested_path=str(workdir),
+            resolved_path=str(workdir) if workdir.is_dir() else None,
+            missing_policy=TransportMissingPolicy.REQUIRED,
+            status=(
+                TransportPathStatus.OBSERVED if workdir.is_dir() else TransportPathStatus.MISSING
+            ),
+            exists=workdir.is_dir(),
+        )
+    ]
+    snapshot_fatal_markers, snapshot_fatal_status, stderr_observation = _local_vasp_stderr_evidence(
+        workdir / "vasp.err"
+    )
+    path_observations.append(stderr_observation)
+    image_inputs: list[VaspNebImageInput] = []
+    for index, image_dir in enumerate(image_dirs):
+        path_observations.append(
+            TransportPathObservation(
+                logical_name="image_workdir",
+                path_domain=TransportPathDomain.LOCAL_FILESYSTEM,
+                requested_path=str(image_dir),
+                resolved_path=str(image_dir.resolve()),
+                missing_policy=TransportMissingPolicy.REQUIRED,
+                status=TransportPathStatus.OBSERVED,
+                exists=True,
+            )
+        )
+        files: list[VaspNebParserFile] = []
+        for logical_name in VASP_NEB_PARSER_FILE_LIMITS:
+            parser_file, path_observation = _local_neb_parser_file(
+                image_dir / logical_name,
+                logical_name,
+            )
+            files.append(parser_file)
+            path_observations.append(path_observation)
+        image_inputs.append(
+            VaspNebImageInput.model_validate(
+                {
+                    "image_id": image_dir.name,
+                    "role": (
+                        "initial"
+                        if index == 0
+                        else "final"
+                        if index == len(image_dirs) - 1
+                        else "internal"
+                    ),
+                    "requested_workdir": str(image_dir),
+                    "resolved_workdir": str(image_dir.resolve()),
+                    "files": tuple(files),
+                }
+            )
+        )
+    receipt_status = (
+        TransportReceiptStatus.COMPLETED
+        if workdir.is_dir() and image_inputs
+        else TransportReceiptStatus.FAILED
+    )
+    receipt = project_transport_receipt(
+        {},
+        operation=TransportOperation.PARSER_INPUT,
+        execution_location=TransportExecutionLocation.LOCAL_PROCESS,
+        transport=TransportKind.LOCAL_FILESYSTEM,
+        target=None,
+        client_workdir=str(PROJECT_ROOT),
+        observations=tuple(path_observations),
+        observed_at=observed_at,
+        receipt_status=receipt_status,
+        limitations=("bounded_local_neb_parser_files",),
+    )["transport_receipt"]
+    request = VaspNebObservationRequest(
+        request_id=f"vasp-neb:{operation.value}:local:{observed_at.isoformat()}",
+        operation=operation,
+        source_snapshot_id=f"local-neb-snapshot:{observed_at.isoformat()}",
+        observed_at=observed_at,
+        target=None,
+        requested_workdir=str(workdir),
+        path_domain=TransportPathDomain.LOCAL_FILESYSTEM,
+        transport_receipt=receipt,
+        images=tuple(image_inputs),
+        snapshot_runtime_fatal_markers=snapshot_fatal_markers,
+        snapshot_runtime_fatal_status=snapshot_fatal_status,
+    )
+    return parse_vasp_neb_observation(request)
+
+
+def vasp_parse_neb(arguments: JsonDict) -> JsonDict:
+    location, workdir, target = _resolve_vasp_neb_parser_input(arguments)
+    if location == "remote":
+        assert isinstance(workdir, str) and target is not None
+        return _remote_vasp_neb_observation(
+            arguments,
+            remote_workdir=workdir,
+            target=target,
+            operation=VaspNebObservationOperation.PARSE,
+        ).model_dump(mode="json")
+    assert isinstance(workdir, Path)
+    observation = _local_vasp_neb_observation(
+        workdir,
+        operation=VaspNebObservationOperation.PARSE,
+    )
+    return observation.model_dump(mode="json")
+
+
+def vasp_neb_check(arguments: JsonDict) -> JsonDict:
+    location, workdir, target = _resolve_vasp_neb_parser_input(arguments)
+    if location == "remote":
+        assert isinstance(workdir, str) and target is not None
+        return _remote_vasp_neb_observation(
+            arguments,
+            remote_workdir=workdir,
+            target=target,
+            operation=VaspNebObservationOperation.CHECK,
+        ).model_dump(mode="json")
+    assert isinstance(workdir, Path)
+    observation = _local_vasp_neb_observation(
+        workdir,
+        operation=VaspNebObservationOperation.CHECK,
+    )
+    return observation.model_dump(mode="json")
+
+
 def vasp_parse_outcar_summary(arguments: JsonDict) -> JsonDict:
     raw_path = str(arguments["path"])
     path, blocker = local_vasp_parser_input(raw_path, logical_name="OUTCAR")
@@ -7494,8 +8107,12 @@ def normalize_task_family(family: str) -> str:
 def parse_incar(path: Path) -> dict[str, str]:
     if not path.exists():
         return {}
+    return parse_incar_text(path.read_text(encoding="utf-8", errors="replace"))
+
+
+def parse_incar_text(text: str) -> dict[str, str]:
     settings = {}
-    for raw_line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+    for raw_line in text.splitlines():
         line = raw_line.split("#", 1)[0].split("!", 1)[0].strip()
         if "=" not in line:
             continue
@@ -8279,11 +8896,110 @@ def parse_floats(text: str) -> list[float]:
 
 
 def vasp_validate_incar_profile(arguments: JsonDict) -> JsonDict:
-    workdir = Path(str(arguments["workdir"])).resolve()
+    location, workdir, target = _resolve_vasp_neb_parser_input(arguments)
     profile = normalize_profile(str(arguments["profile"]))
+    require_runbook_profile = bool(arguments.get("require_runbook_profile", True))
+    if location == "remote":
+        assert isinstance(workdir, str) and target is not None
+        snapshot = _remote_vasp_neb_snapshot(
+            arguments,
+            remote_workdir=workdir,
+            target=target,
+        )
+        trusted_root = _trusted_remote_vasp_workdir(snapshot, remote_workdir=workdir)
+        incar_log = _snapshot_root_parser_log(snapshot, workdir, trusted_root, "INCAR")
+        runbook_log = _snapshot_root_parser_log(snapshot, workdir, trusted_root, "runbook.md")
+        incar_text = _observed_monitor_log_text(incar_log)
+        if arguments.get("runbook") is not None:
+            runbook_text = str(arguments.get("runbook") or "")
+        else:
+            runbook_text = _observed_monitor_log_text(runbook_log)
+        result = validate_incar_profile_text(
+            incar_text=incar_text,
+            runbook_text=runbook_text,
+            profile=profile,
+            require_runbook_profile=require_runbook_profile,
+        )
+        blockers = list(result["blockers"])
+        if incar_log is None or not incar_text:
+            blockers.append("incar_snapshot_missing")
+        elif incar_log.truncated:
+            blockers.append("incar_snapshot_truncated")
+        if arguments.get("runbook") is None and runbook_log is not None and runbook_log.truncated:
+            blockers.append("runbook_snapshot_truncated")
+        return {
+            **result,
+            "status": "ok" if not blockers else "invalid",
+            "workdir": workdir,
+            "remote_workdir": workdir,
+            "target": target,
+            "blockers": list(dict.fromkeys(blockers)),
+            "transport_receipt": snapshot.transport_receipt.model_dump(mode="json"),
+        }
+    assert isinstance(workdir, Path)
+    incar_path = workdir / "INCAR"
+    incar_text = (
+        incar_path.read_text(encoding="utf-8", errors="replace") if incar_path.exists() else ""
+    )
+    runbook_text = read_runbook_argument(arguments.get("runbook"), workdir)
+    return {
+        **validate_incar_profile_text(
+            incar_text=incar_text,
+            runbook_text=runbook_text,
+            profile=profile,
+            require_runbook_profile=require_runbook_profile,
+        ),
+        "workdir": str(workdir),
+    }
+
+
+def _snapshot_root_parser_log(
+    snapshot: MonitorSnapshotReceipt,
+    remote_workdir: str,
+    trusted_root: PurePosixPath,
+    logical_name: str,
+) -> MonitorLogObservation | None:
+    requested_path = str(PurePosixPath(remote_workdir) / logical_name)
+    matches = [
+        log
+        for log in snapshot.logs
+        if log.logical_name == logical_name
+        and log.source_ref.startswith("parser_file:")
+        and log.path_observation.requested_path == requested_path
+    ]
+    if len(matches) > 1:
+        raise ValueError(f"duplicate remote parser-file observation: {logical_name}")
+    if not matches:
+        return None
+    match = matches[0]
+    resolved_path = match.path_observation.resolved_path
+    if resolved_path is not None and PurePosixPath(resolved_path) != trusted_root / logical_name:
+        raise ValueError("remote root parser-file resolved path violates the trusted workdir")
+    return match
+
+
+def _observed_monitor_log_text(log: MonitorLogObservation | None) -> str:
+    if log is None:
+        return ""
+    path_observation = log.path_observation
+    if (
+        path_observation.status != TransportPathStatus.OBSERVED
+        or path_observation.exists is not True
+    ):
+        return ""
+    return str(log.tail)
+
+
+def validate_incar_profile_text(
+    *,
+    incar_text: str,
+    runbook_text: str,
+    profile: str,
+    require_runbook_profile: bool,
+) -> JsonDict:
     if profile not in INCAR_PROFILES:
         raise ValueError(f"unsupported INCAR profile: {profile}")
-    incar = parse_incar(workdir / "INCAR")
+    incar = parse_incar_text(incar_text)
     rules = INCAR_PROFILES[profile]
     blockers = []
     warnings = []
@@ -8312,17 +9028,14 @@ def vasp_validate_incar_profile(arguments: JsonDict) -> JsonDict:
         if key in incar and (value is None or value < float(minimum)):
             blockers.append(f"{key.lower()}_below_minimum")
     apply_profile_combination_rules(profile, incar, blockers, warnings)
-    runbook_text = read_runbook_argument(arguments.get("runbook"), workdir)
     declared_profiles = extract_runbook_profiles(runbook_text)
     method_declared = profile in declared_profiles
-    require_runbook_profile = bool(arguments.get("require_runbook_profile", True))
     if not declared_profiles and require_runbook_profile:
         blockers.append("runbook_missing_method_profile")
     elif declared_profiles and not method_declared:
         blockers.append("runbook_method_profile_conflict")
     return {
         "status": "ok" if not blockers else "invalid",
-        "workdir": str(workdir),
         "profile": profile,
         "blockers": blockers,
         "warnings": warnings,

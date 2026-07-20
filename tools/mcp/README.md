@@ -50,6 +50,16 @@ Current repository source exposes `remote_vasp_monitor_snapshot` on `remote-clus
 
 This is a coherent observation, not a transactional Slurm database snapshot. It cannot authorize execution, submit work, establish durable campaign state, parse per-image energy/force/convergence or magnetism, qualify science, release claims, or promote capability. Installed-copy and live-cluster parity remain a separate authorized validation step.
 
+## Bounded VASP/NEB Parser Observation
+
+Current repository source exposes `chem_compute_vasp.neb_observation.v1` through `vasp_parse_neb` and `vasp_neb_check`, while `vasp_validate_incar_profile` reuses the same bounded root parser-file snapshot for remote validation.
+
+- Callers use either local `workdir` or remote `target + remote_workdir`; ambiguous path modes and non-absolute/traversing remote POSIX paths fail before local `Path` construction or transport. Remote calls delegate exactly once to `remote_vasp_monitor_snapshot(include_parser_files=true)`.
+- The parser binds every root and image file to the snapshot transport receipt's single observed absolute `vasp_workdir`. A coherent but out-of-scope alias such as `/tmp/INCAR` plus `/tmp/01/OUTCAR`, a target mismatch, a duplicate/missing trusted workdir, or a symlink/read failure fails closed while retaining sanitized transport evidence.
+- Each image reports bounded observations for the latest ionic step and energy, the last complete force block, required-accuracy marker state, runtime fatal markers, selected structure text, representation fingerprints, and a complete finite `magnetization (x)` table where available. Missing or truncated evidence remains partial, incomplete, or unknown.
+
+Representation fingerprints describe the observed text representation only; they are not physical-equivalence hashes. Parser completeness, scheduler completion, required-accuracy text, and local moments do not establish NEB convergence, magnetic-state validity, endpoint consistency, barrier/MEP/TS validity, scientific qualification, claim release, or capability promotion. Installed-copy and live-cluster parity remain WP-11 work.
+
 ## Install Into Local Codex
 
 Install a runtime copy into the Codex MCP directory:

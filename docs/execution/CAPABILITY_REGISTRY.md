@@ -611,6 +611,38 @@ Promotion is stricter than task completion.
   - revert to earlier replay parser contract
 - last_verified: `2026-06-20`
 
+### capability.vasp.neb_observation_parser
+
+- title: bounded VASP/NEB parser completeness observation
+- owner_package: `chem_compute_vasp`; current-source MCP projection in `tools/mcp`
+- capability_type: parser
+- status: `fixture_validated`
+- promotion_level: `candidate`
+- validation_level: current-source pure/fixture/local integration only
+- provides: immutable `chem_compute_vasp.neb_observation.v1`; local `workdir` and remote `target + remote_workdir` routing; one bounded parser-file snapshot; exact target/trusted-workdir/root/image binding; per-image ionic step, energy, last complete force maximum, required-accuracy and fatal-marker states, representation fingerprints, and complete finite local moments; explicit partial/unknown and permanent no-promotion semantics
+- requires: completed TASK-0156 remote-read safety, TASK-0168 canonical MCP schema/error behavior, TASK-0169 transport/path receipts, TASK-0170 coherent monitor snapshot, and existing VASP text parser/fatal-marker patterns
+- consumes: bounded local files or approved root/image parser frames plus `chem_compute_core.transport_observation.v1` and `chem_compute_core.monitor_snapshot.v1`
+- downstream_consumers: WP-06 durable campaign authority may persist observations; WP-08 may consume structure/restart evidence only after its own gate; WP-09/10 may consume parser facts only through separate versioned scientific and claim gates; WP-11 owns installed/live parity
+- contracts: `chem_compute_vasp.neb_observation.v1`; `VaspNebObservation`; `IF-0163`; `vasp_parse_neb`; `vasp_neb_check`; remote `vasp_validate_incar_profile`
+- fixtures: pure complete/partial/truncated/fatal/force/local-moment parser fixtures; framed remote monitor snapshots; target/path/root/alias/trusted-workdir failures; local compatibility fixtures
+- evidence_refs: `TASK-0171`; `TEST-0725`; `INIT-0323`; `IF-0163`; readiness and implementation plan under `docs/execution/readiness/TASK-0171.md` and `docs/superpowers/plans/2026-07-20-remote-vasp-neb-parser-chain.md`
+- mock_dependencies:
+  - framed snapshot transport and remote workdir observations are fixture/mocked evidence
+- dry_run_dependencies:
+  - local filesystem fixtures and current-source direct handlers only
+- real_dependencies:
+  - installed MCP freshness, live SSH/Slurm commands, remote filesystem/version parity, full collected artifacts, durable campaign state, and scientific/claim authority remain missing
+- known_limitations:
+  - bounded tails can omit earlier or incomplete records; absence remains unknown when truncation prevents a negative conclusion
+  - required-accuracy text, force parsing, local moments, fatal markers, and representation fingerprints are observations, not scientific convergence, physical equivalence, magnetic validity, path quality, barrier validity, or claim readiness
+  - the contract cannot submit, authorize, persist authoritative state, release claims, or promote capability
+- promotion_policy:
+  - usable only as a candidate current-source parser-completeness upstream for separately gated WP-06/08/09/10 implementation
+  - not promotable to internal or production parser readiness until WP-11 installed/live parity and complete-artifact/operational evidence are independently accepted
+- rollback_policy:
+  - remove `IF-0163` and the snapshot parser-file projection, restore WP-04 monitor-only image observations, and block downstream use while preserving TASK-0171 failure/test evidence; do not restore local Windows resolution of remote POSIX paths or infer science from legacy barrier fields
+- last_verified: `2026-07-20`; `TEST-0725`, repository/diff closeout, and specification/code-quality re-reviews approved in current source
+
 ### capability.vasp.task_family_intake
 
 - title: VASP task family intake decision slice

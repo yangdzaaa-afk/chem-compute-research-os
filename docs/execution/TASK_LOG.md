@@ -1,5 +1,13 @@
 # Task Log
 
+## TASK-0171 remote VASP/NEB parser chain
+
+- Status: completed as an `L2_capability_slice` for current repository source only.
+- Implementation: added immutable `chem_compute_vasp.neb_observation.v1` pure observations and routed local `workdir` or remote `target + remote_workdir` through the same top-level contract. Remote parse/check/profile calls delegate once to the bounded WP-04 snapshot, bind root/image parser files to one trusted observed `vasp_workdir`, preserve requested/resolved/size/truncation evidence, and reject target drift, ambiguous path modes, coherent `/tmp` aliases, symlinks, missing/duplicate trusted roots, and more than 32 images. Per-image output includes latest ionic step/energy, last complete force-block maximum, required-accuracy and fatal-marker states, representation fingerprints, and complete finite local-moment tables where present.
+- Safety and science boundary: FAILED parser paths retain only an explicitly observed resolved target; missing paths do not fabricate one. EOF-incomplete force or local-moment tables stay incomplete, global stderr fatal markers are not assigned to an image, and missing/truncated evidence stays partial or unknown. Representation fingerprints cannot establish physical equivalence. No authorization semantics, installed MCP, SSH/Slurm, durable campaign state, submission, magnetic/topology/path/static qualification, barrier/claim release, scientific success, or capability promotion was touched.
+- Validation: `TEST-0725` records `74` focused GREEN results (`13 + 22 + 34 + 5`), Ruff/format and `py_compile` success, focused Mypy success for the new VASP parser and snapshot modules, the unchanged 24-error historical `vasp.py` owner baseline under a correct source path, repository contracts, final diff check, and approved specification/code-quality re-reviews.
+- Process delta: one balanced Terra implementer handled the bounded mechanical fixes while the existing Halley and Raman agents were reused for specification and quality review. The first review caught that mutually consistent parser files could all escape to `/tmp`; binding to the transport receipt's trusted workdir and adding an all-path alias regression closed the class without reopening TASK-0156 or duplicating full-context agents.
+
 ## TASK-0170 atomic Slurm/VASP monitor snapshot
 
 - Status: completed as an `L2_capability_slice` for current repository source only.

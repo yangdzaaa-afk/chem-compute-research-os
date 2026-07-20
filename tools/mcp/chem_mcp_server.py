@@ -5614,6 +5614,7 @@ def remote_cluster_tools() -> list[ToolSpec]:
                     "lines": {"type": "integer", "minimum": 1, "maximum": 500},
                     "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 300},
                     "fixture_stdout": {"type": "string"},
+                    "include_parser_files": {"type": "boolean", "default": False},
                 }
             ),
             handler=remote_cluster_tool_handler("remote_vasp_monitor_snapshot"),

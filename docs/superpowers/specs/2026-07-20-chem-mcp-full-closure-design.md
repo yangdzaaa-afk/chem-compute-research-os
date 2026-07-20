@@ -36,7 +36,7 @@ The closure path is split into independently testable layers. A lower layer may 
 | WP-02 / `TASK-0168` | 3, 4, 17 | Publish canonical MCP discovery and invocation-error contract; remove the duplicate `ToolSpec`; migrate all current-source callers | Direct `tools/list` exposes the real schema; router discovery uses canonical fields; invalid calls never execute handlers; direct/router errors share one versioned shape; every accepted alias is explicit deprecated metadata | Source-backed stdio and direct-function RED/GREEN tests, focused router/catalog suites, Ruff, compile, repository contracts | completed in current source; installed/live parity remains WP-11 |
 | WP-03 / `TASK-0169` | 2, 10, 16 | Add one transport/path/file-probe receipt contract used by local, SSH, snapshot, tail, and parser adapters | Every observation states execution location, transport, requested/resolved path, target, and required/report/not-applicable missing policy without client-workdir ambiguity | Pure contract tests, local subprocess fixtures, mocked remote-read fixtures; no live SSH | completed in current source; installed/live parity remains WP-11 |
 | WP-04 / `TASK-0170` | 5, 6, 7, 11, 12, 14, 15 | Build one atomic scheduler/VASP monitor snapshot with normalized job lookup/error fields, node resources, and warning classes | One `observed_at` binds queue, nodes, `lookup_by_job`/`errors_by_job`, job detail, stdout/stderr, progress, optional artifacts, and partial failures; repeated warnings are classified and counted | Deterministic snapshot fixtures and race/partial-failure tests | completed in current source; installed/live parity remains WP-11 and scientific image parsing remains WP-05 |
-| WP-05 | 1, 7, 8, 9, 28, 30 | Route remote VASP/NEB snapshots into safe parsers and emit per-image structured observations | A POSIX `remote_workdir` is never localized; each image exposes step, energy, force, convergence, fatal markers, structure hashes, and local moments where present | Local snapshot replay, mocked remote snapshot, NEB layout fixtures, parser regression suite | planned |
+| WP-05 / `TASK-0171` | 1, 7, 8, 9, 28, 30 | Route remote VASP/NEB snapshots into safe parsers and emit per-image structured observations | A POSIX `remote_workdir` is never localized; each image exposes step, energy, force, required-accuracy marker state, fatal markers, representation fingerprints, and local moments where present. Representation fingerprints are not physical-equivalence hashes or scientific gates. | Local snapshot replay, mocked remote snapshot, NEB layout fixtures, parser regression suite | completed in current source; installed/live parity remains WP-11 and science remains WP-09/10 |
 | WP-06 | 19, 21, 22, 29 | Make PostgreSQL the authoritative campaign ledger and enforce irreversible transition/lineage rules | Task key, job lineage, input/output hashes, authorization refs, state transitions, reasons, and allowed next actions survive restart and reject illegal replay | Contract tests, migration tests, isolated authorized PostgreSQL write/read/restart/rollback validation | planned; database hard gate |
 | WP-07 | 20, 23, 24 plus fenced ownership | Add Redis fenced leases, snapshot history, stall detection, warning notification, and dedupe | Only the highest fencing token may advance a campaign; warning fingerprints are rate-limited; trend decisions cite a bounded observation window | Contract tests, concurrent lease tests, isolated authorized Redis restart/expiry validation | planned; infrastructure hard gate |
 | WP-08 | 13, 25, 26, 29, 30 | Implement atomic submission gate and recoverable monitor/submit saga | Resource, duplicate, parent, structure, restart-hash, authorization, script-hash, and budget checks bind one decision; submit/evidence recovery is idempotent | Pure gate tests, fake scheduler saga tests, separately authorized minimal scheduler acceptance | planned; authorization/security hard gate |
@@ -48,15 +48,15 @@ The closure path is split into independently testable layers. A lower layer may 
 
 | # | Current evidence | Owning work package | Required closure evidence |
 |---:|---|---|---|
-| 1 | partial | WP-03, WP-05 | Remote VASP/NEB POSIX path reaches the remote snapshot/parser path without Windows localization |
+| 1 | closed in current source | WP-03, WP-05, WP-11 | Remote VASP/NEB POSIX path reaches one trusted snapshot/parser path without Windows localization; installed/live parity remains WP-11 |
 | 2 | closed in current source | WP-03, WP-11 | Result binds `execution_location`, `transport`, target, and resolved path; installed/live parity remains separately validated |
 | 3 | partial | WP-02, WP-11 | Real `inputSchema`/optional `outputSchema` is discoverable and source-installed-live schemas match |
 | 4 | closed in current source | WP-02, WP-11 | One versioned machine-readable invocation error contract remains identical after installed/live runtime migration |
 | 5 | closed in current source | WP-01, WP-04 | Explicit `scontrol` and `sacct` results remain available in the atomic snapshot |
 | 6 | closed in current source | WP-04 | Atomic job snapshot uses canonical `lookup_by_job` and `errors_by_job` semantics instead of misleading `failed_by_job` |
-| 7 | partial | WP-04, WP-05 | NEB root is recognized as a container and image data is recursively sampled |
-| 8 | open | WP-05 | Remote snapshot to NEB parser chain is source-backed and structured |
-| 9 | open | WP-05 | Every image reports step, energy, force, convergence, and fatal markers |
+| 7 | closed in current source | WP-04, WP-05 | NEB root is recognized as a container and bounded root/image parser files are recursively sampled under one trusted workdir |
+| 8 | closed in current source | WP-05 | Remote snapshot to NEB parser chain is source-backed, typed, and exact-bound to target/workdir/path evidence |
+| 9 | closed in current source for parser observations | WP-05, WP-09 | Every image reports step, energy, last complete force maximum, required-accuracy marker state, and fatal markers without claiming scientific convergence; qualification remains WP-09 |
 | 10 | closed in current source | WP-03, WP-04 | Missing policy distinguishes required, report-only, not-applicable, and failed observation |
 | 11 | closed in current source | WP-01, WP-04 | Physical nodes stay deduplicated with partition membership retained |
 | 12 | closed in current source | WP-04 | Named CPU/resource fields and exact full-node-idle decision are emitted |
@@ -75,9 +75,9 @@ The closure path is split into independently testable layers. A lower layer may 
 | 25 | partial | WP-08 | Fallback execution uses the same authorization/profile receipt and never bypasses MCP audit |
 | 26 | partial | WP-08 | Script, upload, submit, job ID, and evidence form an idempotent saga |
 | 27 | partial | WP-09 | Magnetic systems enforce versioned spin/moment/profile consistency gates |
-| 28 | open | WP-05, WP-09 | Per-atom local moments are parsed and qualified against the intended magnetic state |
+| 28 | partial | WP-05, WP-09 | Complete finite per-atom local moments are parsed; intended magnetic-state qualification remains WP-09 |
 | 29 | partial | WP-06, WP-08 | Restart lineage exact-binds parent structures, hashes, and authorization |
-| 30 | partial | WP-05, WP-08 | Remote NEB structures pass species/order/cell/selective-dynamics/hash checks before submit |
+| 30 | partial | WP-05, WP-08 | Remote NEB structure representations expose species/order/cell fingerprints; physical consistency, Selective Dynamics, restart binding, and pre-submit admission remain WP-08 |
 | 31 | partial | WP-09 | Per-image bond/coordination topology deviations produce review blockers |
 | 32 | partial | WP-09 | RMSD, spacing, arc length, peaks, and force/path-quality metrics are gated |
 | 33 | partial | WP-10 | Screening, convergence, static-profile, and claim tiers are separate contracts |
@@ -92,7 +92,7 @@ The closure path is split into independently testable layers. A lower layer may 
 - [x] Complete WP-02 canonical MCP discovery and invocation contract in `TASK-0168`.
 - [x] Complete WP-03 transport receipt in `TASK-0169` after WP-02 is stable.
 - [x] Complete WP-04 atomic monitoring snapshot against the canonical transport contract in `TASK-0170`.
-- [ ] Complete WP-05 remote VASP/NEB parsing without localizing POSIX paths.
+- [x] Complete WP-05 remote VASP/NEB parsing without localizing POSIX paths.
 - [ ] Complete WP-06 PostgreSQL campaign authority under a separate database authorization.
 - [ ] Complete WP-07 Redis fenced leases and trend/notification orchestration under a separate infrastructure authorization.
 - [ ] Complete WP-08 submission gate and saga under the authorization/security boundary.
@@ -106,3 +106,5 @@ The closure path is split into independently testable layers. A lower layer may 
 The full remediation is not accepted until all 37 rows have direct evidence at the scope they claim. Local fixture tests cannot prove installed-runtime freshness, SSH/Slurm behavior, durable PostgreSQL/Redis authority, scientific validity, claim release, or publication readiness. Scheduler completion, parser success, and a green monitoring snapshot remain observations only. Every real side effect requires a fresh authorization record and retained execution receipt, and every scientific or claim transition requires its own versioned gate and evidence.
 
 `TASK-0170` completes WP-04 for current repository source with `TEST-0724` and `IF-0162`. It adds no scheduler transaction guarantee and does not close WP-05 remote VASP/NEB scientific parsing, WP-06/07 durable authority, WP-08 submission admission, WP-09/10 science/claims, WP-11 installed/live parity, or the overall 37-item remediation.
+
+`TASK-0171` completes WP-05 for current repository source with `TEST-0725`, `IF-0163`, and `INIT-0323`. It closes parser routing and observation fields only. It does not qualify convergence, magnetism, topology/path quality, physical structure equivalence, barrier/claim readiness, durable state, submission admission, installed/live parity, or the overall 37-item remediation.

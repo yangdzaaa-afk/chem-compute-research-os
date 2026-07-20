@@ -1599,6 +1599,33 @@ def monitor_snapshot_frame_bytes(
     return "|".join(fields).encode("ascii") + b"\n" + payload + b"\n"
 
 
+def monitor_parser_file_frame(
+    *,
+    source: str,
+    requested_path: str,
+    resolved_path: str,
+    payload: str,
+    full_size_bytes: int | None = None,
+    truncated: bool = False,
+    status: str = "observed",
+) -> str:
+    key = "|".join(
+        [
+            "v1",
+            requested_path.encode("utf-8").hex(),
+            resolved_path.encode("utf-8").hex(),
+            str(full_size_bytes if full_size_bytes is not None else len(payload.encode("utf-8"))),
+            "1" if truncated else "0",
+        ]
+    )
+    return monitor_snapshot_frame(
+        source=source,
+        key=key,
+        status=status,
+        payload=payload + "__CHEM_MONITOR_FILE_END__" if status == "observed" else "",
+    )
+
+
 def test_remote_vasp_monitor_frame_decoder_keeps_marker_like_payload_opaque() -> None:
     sys.path.insert(0, str(ROOT / "tools" / "mcp"))
     remote_cluster = importlib.import_module("servers.remote_cluster")
@@ -1874,6 +1901,115 @@ def test_remote_vasp_monitor_snapshot_decodes_one_complete_fixture_batch() -> No
     assert payload["can_promote_to_success"] is False
 
 
+def test_remote_vasp_monitor_snapshot_attaches_opt_in_parser_files_to_images() -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    remote_cluster = importlib.import_module("servers.remote_cluster")
+    workdir = "/home/gengzi/yzw/vasp/projects/example/neb"
+    fixture = monitor_snapshot_fixture(workdir=workdir)
+    fixture += monitor_parser_file_frame(
+        source="parser_file",
+        requested_path=f"{workdir}/INCAR",
+        resolved_path=f"{workdir}/INCAR",
+        payload="IMAGES = 2\nLCLIMB = .TRUE.\n",
+    )
+    fixture += monitor_parser_file_frame(
+        source="image_file",
+        requested_path=f"{workdir}/01/POSCAR",
+        resolved_path=f"{workdir}/01/POSCAR",
+        payload="image structure\n",
+    )
+    fixture += monitor_parser_file_frame(
+        source="image_file",
+        requested_path=f"{workdir}/01/OUTCAR",
+        resolved_path=f"{workdir}/01/OUTCAR",
+        payload="last bounded OUTCAR tail\n",
+        full_size_bytes=500_000,
+        truncated=True,
+    )
+    fixture += monitor_parser_file_frame(
+        source="image_file",
+        requested_path=f"{workdir}/99/OUTCAR",
+        resolved_path=f"{workdir}/99/OUTCAR",
+        payload="orphan parser frame\n",
+    )
+
+    payload = remote_cluster.remote_vasp_monitor_snapshot(
+        {
+            "target": "yzw-cluster",
+            "workdirs": [workdir],
+            "include_parser_files": True,
+            "fixture_stdout": fixture,
+        }
+    )
+
+    parser_log = next(item for item in payload["logs"] if item["logical_name"] == "INCAR")
+    assert parser_log["source_ref"] == f"parser_file:{workdir}/INCAR"
+    assert parser_log["path_observation"]["requested_path"] == f"{workdir}/INCAR"
+    assert parser_log["path_observation"]["resolved_path"] == f"{workdir}/INCAR"
+    image = next(item for item in payload["images"] if item["image_id"] == "01")
+    image_logs = {item["logical_name"]: item for item in image["logs"]}
+    assert set(image_logs) == {"OUTCAR", "POSCAR"}
+    assert image_logs["OUTCAR"]["truncated"] is True
+    assert image_logs["OUTCAR"]["path_observation"]["byte_size"] == 500_000
+    assert any(
+        item["requested_path"] == f"{workdir}/01/OUTCAR"
+        for item in payload["transport_receipt"]["observations"]
+    )
+    assert any(
+        item["requested_path"] == f"{workdir}/99/OUTCAR"
+        for item in payload["transport_receipt"]["observations"]
+    )
+
+
+def test_remote_vasp_monitor_snapshot_keeps_failed_parser_path_audit_evidence() -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    remote_monitor = importlib.import_module("servers.remote_monitor_snapshot")
+    workdir = "/home/gengzi/yzw/vasp/projects/example/neb"
+    failed = remote_monitor._path(
+        f"{workdir}/01/OUTCAR",
+        "OUTCAR",
+        resolved_path=f"{workdir}/01/POTCAR",
+        status=remote_monitor.TransportPathStatus.FAILED,
+    )
+    failed_without_resolved_path = remote_monitor._path(
+        f"{workdir}/01/OSZICAR",
+        "OSZICAR",
+        status=remote_monitor.TransportPathStatus.FAILED,
+    )
+    missing = remote_monitor._path(
+        f"{workdir}/01/POSCAR",
+        "POSCAR",
+        resolved_path=f"{workdir}/01/POSCAR",
+        status=remote_monitor.TransportPathStatus.MISSING,
+    )
+
+    assert failed.status == remote_monitor.TransportPathStatus.FAILED
+    assert failed.resolved_path == f"{workdir}/01/POTCAR"
+    assert failed.error and failed.error.message == "monitor path observation failed"
+    assert failed_without_resolved_path.resolved_path is None
+    assert missing.resolved_path is None
+
+
+def test_remote_vasp_monitor_snapshot_rejects_ambiguous_parser_file_metadata() -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    remote_cluster = importlib.import_module("servers.remote_cluster")
+    malformed = monitor_snapshot_frame(
+        source="image_file",
+        key="not-a-parser-file-key",
+        payload="OUTCAR tail",
+    )
+
+    payload = remote_cluster.remote_vasp_monitor_snapshot(
+        {"target": "yzw-cluster", "fixture_stdout": malformed}
+    )
+
+    assert payload["status"] == "failed"
+    assert any(
+        source["error"] and source["error"]["failure_class"] == "monitor_frame_protocol_error"
+        for source in payload["sources"]
+    )
+
+
 def test_remote_vasp_monitor_snapshot_keeps_partial_sources_and_sacct_fallback() -> None:
     sys.path.insert(0, str(ROOT / "tools" / "mcp"))
     remote_cluster = importlib.import_module("servers.remote_cluster")
@@ -2055,6 +2191,7 @@ def test_remote_vasp_monitor_snapshot_uses_one_guarded_bounded_remote_batch(
             "job_ids": ["41544"],
             "workdirs": [workdir],
             "lines": 80,
+            "include_parser_files": True,
         }
     )
 
@@ -2069,10 +2206,29 @@ def test_remote_vasp_monitor_snapshot_uses_one_guarded_bounded_remote_batch(
         "readlink -f",
         "tail -n 80",
         "tail -c 65536",
+        'tail -c "$2"',
+        "OUTCAR:262144",
+        "parser_file",
+        "image_file",
+        "runbook.md",
+        "neb.dat",
+        "remote_neb_image_limit_exceeded",
+        "remote_vasp_parser_file_symlink_rejected",
+        '-L "$candidate_file"',
         "__CHEM_MONITOR_FRAME__",
     ):
         assert required in command
-    for forbidden in ("mktemp", "tee ", "mkdir ", "rm -", "cp ", "scp "):
+    for forbidden in (
+        "mktemp",
+        "tee ",
+        "mkdir ",
+        "rm -",
+        "cp ",
+        "scp ",
+        "POTCAR",
+        "WAVECAR",
+        "CHGCAR",
+    ):
         assert forbidden not in command
     assert payload["transport_receipt"]["execution_location"] == "remote_target"
     assert payload["transport_receipt"]["transport"] == "ssh_command"
@@ -2130,6 +2286,7 @@ def test_remote_cluster_publishes_strict_vasp_monitor_snapshot_contract() -> Non
             "lines",
             "timeout_seconds",
             "fixture_stdout",
+            "include_parser_files",
         }
         assert tool["inputSchema"]["properties"]["job_ids"]["uniqueItems"] is True
         assert tool["inputSchema"]["properties"]["job_ids"]["items"]["minLength"] == 1
@@ -2159,6 +2316,62 @@ def test_remote_cluster_publishes_strict_vasp_monitor_snapshot_contract() -> Non
         assert payload["transport_receipt"]["execution_location"] == "fixture"
     finally:
         process.kill()
+
+
+def test_remote_vasp_monitor_snapshot_limits_parser_files_to_one_workdir_before_transport(
+    monkeypatch: Any,
+) -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    remote_cluster = importlib.import_module("servers.remote_cluster")
+    calls: list[str] = []
+    monkeypatch.setattr(
+        remote_cluster,
+        "run_remote_snapshot_process",
+        lambda **_kwargs: calls.append("called") or {},
+    )
+
+    for workdirs in (
+        [],
+        [
+            "/home/gengzi/yzw/vasp/projects/a",
+            "/home/gengzi/yzw/vasp/projects/b",
+        ],
+    ):
+        with pytest.raises(ValueError, match=r"parser files.*one workdir"):
+            remote_cluster.remote_vasp_monitor_snapshot(
+                {
+                    "workdirs": workdirs,
+                    "include_parser_files": True,
+                }
+            )
+
+    assert calls == []
+
+
+def test_remote_vasp_monitor_snapshot_marks_parser_image_limit_partial() -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    remote_cluster = importlib.import_module("servers.remote_cluster")
+    workdir = "/home/gengzi/yzw/vasp/projects/neb-run"
+    fixture = monitor_snapshot_fixture(workdir=workdir) + monitor_snapshot_frame(
+        source="parser_guard",
+        key=workdir,
+        status="failed",
+        failure_class="remote_neb_image_limit_exceeded",
+    )
+
+    payload = remote_cluster.remote_vasp_monitor_snapshot(
+        {
+            "workdirs": [workdir],
+            "include_parser_files": True,
+            "fixture_stdout": fixture,
+        }
+    )
+
+    assert payload["status"] == "partial"
+    protocol_source = next(
+        source for source in payload["sources"] if source["source_id"] == f"parser_guard:{workdir}"
+    )
+    assert protocol_source["error"]["failure_class"] == "remote_neb_image_limit_exceeded"
 
 
 @pytest.mark.parametrize(

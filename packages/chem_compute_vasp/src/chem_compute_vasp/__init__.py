@@ -37,6 +37,19 @@ from chem_compute_vasp.materialization import (
     build_vasp_final_input_materialization_admission,
     materialize_vasp_final_inputs,
 )
+from chem_compute_vasp.neb_observation import (
+    NEB_OBSERVATION_CONTRACT_VERSION,
+    VaspLocalMoment,
+    VaspNebImageInput,
+    VaspNebImageObservation,
+    VaspNebObservation,
+    VaspNebObservationOperation,
+    VaspNebObservationRequest,
+    VaspNebObservationStatus,
+    VaspNebParserFile,
+    VaspStructureFingerprint,
+    parse_vasp_neb_observation,
+)
 from chem_compute_vasp.parse import (
     VaspOutputFixtureBundleRequest,
     VaspParsedOutputPackage,
@@ -82,6 +95,7 @@ from chem_compute_vasp.task_families import (
 )
 
 __all__ = [
+    "NEB_OBSERVATION_CONTRACT_VERSION",
     "VASP_DRY_RUN_METHOD_PROFILE",
     "VASP_FINAL_INPUT_MATERIALIZATION_CONTRACT_VERSION",
     "VASP_PRODUCT_EVIDENCE_CONTRACT_VERSION",
@@ -103,8 +117,16 @@ __all__ = [
     "VaspInputRenderingRequest",
     "VaspInputTextPreview",
     "VaspKpointsSpec",
+    "VaspLocalMoment",
     "VaspLocalPreflightPackage",
     "VaspMaterializedInputFile",
+    "VaspNebImageInput",
+    "VaspNebImageObservation",
+    "VaspNebObservation",
+    "VaspNebObservationOperation",
+    "VaspNebObservationRequest",
+    "VaspNebObservationStatus",
+    "VaspNebParserFile",
     "VaspOutputFixtureBundleRequest",
     "VaspParsedOutputPackage",
     "VaspPotcarPolicyManifest",
@@ -116,6 +138,7 @@ __all__ = [
     "VaspResourceEnvelope",
     "VaspRunnerSubmitPackage",
     "VaspRunnerSubmitPreflightRequest",
+    "VaspStructureFingerprint",
     "VaspStructurePreview",
     "VaspStructurePreviewRequest",
     "VaspTaskFamily",
@@ -140,6 +163,7 @@ __all__ = [
     "evaluate_vasp_local_preflight",
     "finalize_vasp_product_evidence_document",
     "materialize_vasp_final_inputs",
+    "parse_vasp_neb_observation",
     "parse_vasp_oszicar_fixture",
     "parse_vasp_output_fixture_bundle",
     "preview_vasp_input_materialization_authorization",
