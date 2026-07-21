@@ -59,7 +59,6 @@ Legend:
 ## Still intentionally not production-complete
 
 1. Shared multi-tenant PostgreSQL/Redis HA/TLS/backup/ops.
-2. External claim publication / claim_ready with approved reviewer.
-3. Scientific success declarations.
-4. Live Codex MCP process restart attestation (operator session action).
-5. Optional product `SshSlurmRunner` end-to-end for every engine family.
+2. Scientific success / external scientific publication (engineering claim_ready is not scientific publication).
+3. Live Codex MCP process restart attestation (operator session action).
+4. Multi-engine product RunnerPort end-to-end beyond VASP/marker.

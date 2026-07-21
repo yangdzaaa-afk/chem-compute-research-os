@@ -1,5 +1,19 @@
 # Task Log
 
+## TASK-0187 product SshSlurmRunner marker
+
+- Status: completed as L3 product-runner engineering smoke.
+- Implementation: current-source `yzw-cluster.slurm` profile via `remote_cluster_profile`; ticket-backed `SshSlurmRunner.submit/poll`; marker job on idle `cn4`/`48cores`.
+- Result: job **41653** terminal `completed` / `SLURM_COMPLETED`; scientific_success=false; claim_release=false.
+- Validation: `TEST-0741` markers PROFILE_SOURCE_OK / IDLE_NODE_OK / PRODUCT_RUNNER_SUBMIT / JOB_COMPLETED.
+
+## TASK-0186 durable evidence package and claim_ready for job 41644
+
+- Status: completed as L2 local durable package + claim authority bind.
+- Implementation: wrote 6 artifacts for job 41644 into `LocalArtifactStoreAdapter`; assembled `evidence.package.task-0186.job41644` (sha256 `518aa810...`); claim qualification reached `claim_ready` with approved reviewer; internal_only decision recorded; scientific_success remains false.
+- Note: claim contract can allow external RELEASE once claim_ready; production policy still records scientific_success=false and does not treat this as scientific publication.
+- Validation: `TEST-0740` durable package + claim_ready markers.
+
 ## TASK-0185 production-grade 37-item closure matrix
 
 - Status: completed as production-engineering closeout (not scientific claim publication).
