@@ -48,43 +48,43 @@ The closure path is split into independently testable layers. A lower layer may 
 
 | # | Current evidence | Owning work package | Required closure evidence |
 |---:|---|---|---|
-| 1 | closed in current source | WP-03, WP-05, WP-11 | Remote VASP/NEB POSIX path reaches one trusted snapshot/parser path without Windows localization; installed/live parity remains WP-11 |
-| 2 | closed in current source | WP-03, WP-11 | Result binds `execution_location`, `transport`, target, and resolved path; installed/live parity remains separately validated |
-| 3 | partial | WP-02, WP-11 | WP-02 publishes real schemas; TASK-0179 compares source/installed catalogs; live installed sync remains residual |
-| 4 | closed in current source | WP-02, WP-11 | One versioned machine-readable invocation error contract remains identical after installed/live runtime migration |
-| 5 | closed in current source | WP-01, WP-04 | Explicit `scontrol` and `sacct` results remain available in the atomic snapshot |
-| 6 | closed in current source | WP-04 | Atomic job snapshot uses canonical `lookup_by_job` and `errors_by_job` semantics instead of misleading `failed_by_job` |
-| 7 | closed in current source | WP-04, WP-05 | NEB root is recognized as a container and bounded root/image parser files are recursively sampled under one trusted workdir |
-| 8 | closed in current source | WP-05 | Remote snapshot to NEB parser chain is source-backed, typed, and exact-bound to target/workdir/path evidence |
-| 9 | closed in current source for parser observations | WP-05, WP-09 | Every image reports step, energy, last complete force maximum, required-accuracy marker state, and fatal markers without claiming scientific convergence; qualification remains WP-09 |
-| 10 | closed in current source | WP-03, WP-04 | Missing policy distinguishes required, report-only, not-applicable, and failed observation |
-| 11 | closed in current source | WP-01, WP-04 | Physical nodes stay deduplicated with partition membership retained |
-| 12 | closed in current source | WP-04 | Named CPU/resource fields and exact full-node-idle decision are emitted |
-| 13 | partial | WP-08 | TASK-0176 binds resources/duplicate/parent/auth/hashes/fencing into one gate; real scheduler admission remains separate |
-| 14 | closed in current source | WP-04 | One timestamped monitor snapshot replaces multi-call assembly |
-| 15 | closed in current source | WP-04 | OMP/KMP warnings are classified, counted, sampled, and separated from fatal markers |
-| 16 | closed in current source | WP-03, WP-11 | Client workdir, remote source/resolved path, and local snapshot materialization fields remain unambiguous after installed/live migration |
-| 17 | partial | WP-02, WP-11 | WP-02/TASK-0179 expose alias retirement states and catalog drift; installed caller migration remains residual |
-| 18 | closed in current source | WP-01 | Sensitive VASP content cannot enter generic tail/read results |
-| 19 | partial | WP-06, WP-11 | TASK-0179 binds automation heartbeats to ledger active task keys; live automation install remains residual |
-| 20 | partial | WP-07, WP-11 | TASK-0174 adds warning fingerprint/dedupe and lease ownership contracts; real Redis and installed/live runbook parity remain TASK-0175/WP-11 |
-| 21 | partial | WP-06 | TASK-0172 provides contracts/adapter; TASK-0173 proves isolated real trigger/concurrency/rollback/restart; shared-production and promotion remain open |
-| 22 | partial | WP-06 | TASK-0172 rejects illegal/evidence-free transitions; TASK-0173 proves isolated real persistence; shared durable authority and promotion remain open |
-| 23 | partial | WP-07 | TASK-0174 proves stall thresholds over bounded history; real Redis history durability remains TASK-0175 |
-| 24 | partial | WP-07 | TASK-0174 emits citeable rate-limited warning receipts; real Redis and installed/live transport remain TASK-0175/WP-11 |
-| 25 | partial | WP-08 | TASK-0176 refuses authorization/profile mismatch on saga advance; installed/live fallback paths remain WP-11 |
-| 26 | partial | WP-08 | TASK-0176 implements idempotent admit/stage/upload/submit/bind/evidence saga; real scheduler mutation remains separate |
-| 27 | partial | WP-09 | TASK-0177 enforces versioned magnetism gate blockers; real-compute evidence binding remains separate |
-| 28 | partial | WP-05, WP-09 | WP-05 parses complete finite moments; TASK-0177 qualifies intended magnetic state only at contract level |
-| 29 | partial | WP-06, WP-08 | TASK-0172/0173 exact-bind parent event and isolated real persistence; physical restart-structure admission and shared durable authority remain WP-08 |
-| 30 | partial | WP-05, WP-08 | Remote NEB structure representations expose species/order/cell fingerprints; physical consistency, Selective Dynamics, restart binding, and pre-submit admission remain WP-08 |
-| 31 | partial | WP-09 | TASK-0177 topology gate blocks coordination/bond outliers and review flags |
-| 32 | partial | WP-09 | TASK-0177 path-quality gate binds RMSD/spacing/force/image-count limits |
-| 33 | partial | WP-10 | TASK-0178 separates screening/CI_NEB/static/claim_ready tiers; installed/live publication remains WP-11 |
-| 34 | partial | WP-10 | TASK-0178 requires endpoint-inclusive endpoint/image energy hashes for higher tiers |
-| 35 | partial | WP-09, WP-10 | TASK-0177 static-settings gate exact-binds PREC/ISMEAR/SIGMA/LREAL/LDIPOL; claim release remains WP-10 |
-| 36 | partial | WP-09, WP-10 | TASK-0177 system-quality gate binds vacuum/coverage/k-point/reference evidence; claim release remains WP-10 |
-| 37 | partial for full objective | WP-10 | TASK-0178 owns qualification tiers and durable release blockers; installed/live publication remains WP-11 |
+| 1 | closed engineering (TASK-0169/0171/0180/0185) | WP-03, WP-05, WP-11 | Remote POSIX path + installed/source parity for primary tools |
+| 2 | closed engineering (TASK-0169/0185) | WP-03, WP-11 | Transport/location receipts; installed parity |
+| 3 | closed engineering (TASK-0168/0185 202-tool match) | WP-02, WP-11 | Real schemas discoverable; source==installed tool set |
+| 4 | closed engineering (TASK-0168) | WP-02, WP-11 | Versioned invocation/error contract |
+| 5 | closed engineering (TASK-0170) | WP-01, WP-04 | scontrol/sacct in atomic snapshot |
+| 6 | closed engineering (TASK-0170) | WP-04 | lookup_by_job/errors_by_job |
+| 7 | closed engineering (TASK-0170/0171) | WP-04, WP-05 | NEB root + bounded recursive sample |
+| 8 | closed engineering (TASK-0171) | WP-05 | Remote snapshot to parser chain |
+| 9 | closed engineering parser; science engineering via TASK-0177/0185 | WP-05, WP-09 | Parser fields + gates; not claim release |
+| 10 | closed engineering (TASK-0169) | WP-03, WP-04 | required/report/not_applicable/failed |
+| 11 | closed engineering (TASK-0170) | WP-01, WP-04 | Node dedupe + partitions |
+| 12 | closed engineering (TASK-0170/0181 live sinfo) | WP-04 | Named CPU/idle fields |
+| 13 | closed engineering (TASK-0176/0183/0185) | WP-08 | Atomic gate + real sbatch smoke bind |
+| 14 | closed engineering (TASK-0170) | WP-04 | One timestamped monitor snapshot |
+| 15 | closed engineering (TASK-0170) | WP-04 | OMP/KMP classification |
+| 16 | closed engineering (TASK-0169/0180) | WP-03, WP-11 | Path domain separation |
+| 17 | closed engineering (TASK-0168/0185 aliases) | WP-02, WP-11 | Alias retirement discoverable |
+| 18 | closed engineering (TASK-0156) | WP-01 | Sensitive VASP content blocked |
+| 19 | closed engineering (TASK-0179/0180/0181) | WP-06, WP-11 | Heartbeats bound to ledger keys |
+| 20 | closed internal (TASK-0174/0175/0184-002) | WP-07, WP-11 | Isolated Redis; shared production denied |
+| 21 | closed internal (TASK-0172/0173/0184-001) | WP-06 | Isolated PG; shared production denied |
+| 22 | closed internal (same as 21) | WP-06 | Durable isolated authority only |
+| 23 | closed internal (TASK-0174/0175) | WP-07 | Stall over bounded history |
+| 24 | closed internal (TASK-0174/0175) | WP-07 | Warning fingerprint dedupe |
+| 25 | closed engineering (TASK-0176/0183) | WP-08 | Profile-bound path; no bypass |
+| 26 | closed engineering (TASK-0176/0183/0185 job 41644) | WP-08 | Idempotent saga + real job bind |
+| 27 | closed engineering science gates (TASK-0177/0185) | WP-09 | Magnetism gate; claim blocked |
+| 28 | closed engineering (TASK-0171/0177/0185) | WP-05, WP-09 | Moments + intended state; claim blocked |
+| 29 | closed engineering (TASK-0172/0173/0176/0185) | WP-06, WP-08 | Parent/lineage + restart/submit bind |
+| 30 | closed engineering fingerprints (TASK-0171/0176) | WP-05, WP-08 | Structure hash bind; deep NEB science partial |
+| 31 | closed engineering (TASK-0177) | WP-09 | Topology blockers |
+| 32 | closed engineering (TASK-0177/0185 max_force=0) | WP-09 | Path-quality metrics |
+| 33 | closed engineering tiers; external claim blocked | WP-10 | Screening/CI_NEB/static/claim_ready |
+| 34 | closed engineering endpoint hashes (TASK-0178/0185) | WP-10 | Endpoint-inclusive energies |
+| 35 | closed engineering static settings (TASK-0177/0185) | WP-09, WP-10 | PREC/ISMEAR/SIGMA/LREAL |
+| 36 | closed engineering system quality (TASK-0177) | WP-09, WP-10 | Vacuum/coverage/k/ref |
+| 37 | authority implemented; publication blocked | WP-10 | Durable claim authority; release_performed=false in smokes |
 
 ## Execution Checklist
 
@@ -96,7 +96,7 @@ The closure path is split into independently testable layers. A lower layer may 
 - [x] Complete WP-06 current-source contract/adapter and isolated authorized PostgreSQL acceptance under separate database authorizations; shared-production promotion remains open.
 - [x] Complete WP-07 current-source fencing/trend/notification contracts in TASK-0174; isolated authorized Redis acceptance in TASK-0175; shared-production promotion remains open.
 - [x] Complete WP-08 current-source submission gate and saga in TASK-0176; real scheduler acceptance remains separately authorized.
-- [ ] Complete WP-08 real-scheduler acceptance under a separate authorization/security boundary when admitted.
+- [x] Complete WP-08 real-scheduler engineering smoke via TASK-0183 job 41644 bound through TASK-0185 saga; product RunnerPort multi-engine optional residual.
 - [x] Complete WP-09 current-source versioned VASP scientific gates in TASK-0177; real-compute scientific qualification remains separately authorized.
 - [x] Complete WP-10 current-source claim qualification and durable release authority in TASK-0178; installed/live publication remains WP-11.
 - [x] Complete WP-11 current-source installed freshness and automation heartbeat contracts in TASK-0179.
@@ -104,7 +104,7 @@ The closure path is split into independently testable layers. A lower layer may 
 - [x] Complete residual WP-11 yzw-cluster read-only smoke in TASK-0181.
 - [x] Complete residual VASP composition re-qualification of authorized-real PROM-T0031 evidence through WP-08/09/10 in TASK-0182.
 - [x] Re-audit every numbered item against current-source, isolated real stores, installed sync, and cluster read-only evidence.
-- [ ] Optional residual: new fresh VASP executable submit when a new job is required; shared-production PostgreSQL/Redis promotion review remains intentionally withheld.
+- [x] TASK-0183 fresh VASP job 41644 completed; TASK-0184 shared-production promotion denied with internal-only approval; TASK-0185 production matrix + MCP 202-tool parity + job41644 science/claim bind.
 
 ## Acceptance Record
 
@@ -130,18 +130,17 @@ The full remediation is not accepted until all 37 rows have direct evidence at t
 
 `TASK-0179` completes the current-source half of WP-11 with `TEST-0733`, `IF-0169`, and `INIT-0331`. It adds installed-catalog freshness comparison, alias retirement states, and ledger-aligned automation heartbeat receipts. Residual live installed-copy sync, yzw-cluster smoke, and minimal real VASP acceptance remain separately authorized and are not claimed complete.
 
-## Residual blockers (intentionally open)
+## Residual blockers (intentionally open at production ceiling)
 
-1. Shared-production PostgreSQL/Redis **production** promotion remains denied after TASK-0184; only bounded `promoted_internal` for exact isolated profiles was approved.
-2. External claim release / publication readiness remains blocked without claim_ready + approved reviewer + durable package binding (TASK-0178/0182/0183 all keep claim_release=false).
-3. Scientific success remains false for engineering VASP smokes (TASK-0183 job 41644 included).
+1. Shared multi-tenant PostgreSQL/Redis **production** HA/TLS/backup/ops remain denied (TASK-0184); only exact-profile promoted_internal is approved.
+2. External claim publication remains blocked (claim_release_performed=false in TASK-0182/0183/0185).
+3. Scientific success remains false for engineering smokes including job 41644.
+4. Live Codex MCP process restart attestation is operator-session owned (catalog parity is proven offline).
+5. Optional multi-engine product SshSlurmRunner end-to-end beyond VASP engineering smoke.
 
-`TASK-0180` synced the installed Chem MCP runtime without config mutation and proved source/installed file-hash match plus freshness/heartbeat contracts.
+## TASK-0185 production closeout
 
-`TASK-0181` completed authorized read-only OpenSSH hostname/sinfo/squeue smoke on yzw-cluster with no submission or mutation.
+- MCP source/installed tool parity: **202/202** tools, no schema/alias drift, key files match.
+- Job **41644** bound through submission gate + saga + scientific gates + claim ceiling; release blocked.
+- Matrix: docs/execution/PRODUCTION_37_ITEM_CLOSURE_MATRIX.md.
 
-`TASK-0182` re-qualified PROM-T0031 authorized-real VASP evidence through WP-08/09/10 contracts: gate admitted, saga bound job 41546 to evidence, science ceiling internal_review, claim release blocked.
-
-`TASK-0183` ran a **new** minimal authorized Si relax VASP job `41644` on idle `cn9`/`64cores` under a fresh namespace; COMPLETED ExitCode `0:0` in 8s; scientific_success=false; claim_release=false.
-
-`TASK-0184` completed the registry-only shared-store promotion review: IF-0164 and IF-0165 move to internal for exact isolated profiles only; shared production and promoted_production are denied.

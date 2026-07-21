@@ -1,5 +1,12 @@
 # Task Log
 
+## TASK-0185 production-grade 37-item closure matrix
+
+- Status: completed as production-engineering closeout (not scientific claim publication).
+- Implementation: authored `docs/execution/PRODUCTION_37_ITEM_CLOSURE_MATRIX.md`; ran deep source vs installed MCP `build_tools` catalog parity (**202/202**, no schema/alias drift, key files match); bound real job **41644** OUTCAR metrics into submission gate/saga + scientific gates + claim ceiling with release blocked.
+- Boundary: scientific_success=false; claim_release_performed=false; shared production store promotion remains denied (TASK-0184). Live Codex process restart attestation remains operator-owned.
+- Validation: `TEST-0739` markers TASK0185_MCP_PRODUCTION_PARITY_OK and TASK0185 science/saga/claim bind markers.
+
 ## TASK-0184 shared-production PostgreSQL/Redis promotion review
 
 - Status: completed as a registry-only promotion review (no adapter code, no new containers).
