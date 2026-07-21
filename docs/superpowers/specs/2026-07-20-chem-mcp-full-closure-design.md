@@ -133,14 +133,14 @@ The full remediation is not accepted until all 37 rows have direct evidence at t
 ## Residual blockers (intentionally open at production ceiling)
 
 1. Shared multi-tenant PostgreSQL/Redis **production** HA/TLS/backup/ops remain denied (TASK-0184); only exact-profile promoted_internal is approved.
-2. External claim publication remains blocked (claim_release_performed=false in TASK-0182/0183/0185).
-3. Scientific success remains false for engineering smokes including job 41644.
-4. Live Codex MCP process restart attestation is operator-session owned (catalog parity is proven offline).
-5. Optional multi-engine product SshSlurmRunner end-to-end beyond VASP engineering smoke.
+2. Scientific success / external scientific publication remains false even when engineering claim_ready is reachable (TASK-0186).
+3. Live Codex MCP process restart attestation is operator-session owned (catalog parity is proven offline).
+4. Multi-engine product RunnerPort end-to-end beyond VASP/marker remains optional.
 
-## TASK-0185 production closeout
+## TASK-0185/0186/0187 production closeout
 
 - MCP source/installed tool parity: **202/202** tools, no schema/alias drift, key files match.
-- Job **41644** bound through submission gate + saga + scientific gates + claim ceiling; release blocked.
+- Job **41644** durable package + claim_ready engineering path (TASK-0186); scientific_success=false.
+- Product SshSlurmRunner marker job **41653** completed on idle cn4 (TASK-0187).
 - Matrix: docs/execution/PRODUCTION_37_ITEM_CLOSURE_MATRIX.md.
 

@@ -24,7 +24,7 @@ Legend:
 | 10 | closed_engineering | TASK-0169 missing policy | observation only |
 | 11 | closed_engineering | TASK-0170 node dedupe | observation only |
 | 12 | closed_engineering | TASK-0170 named CPU/idle fields; TASK-0181 sinfo live | observation only |
-| 13 | closed_engineering | TASK-0176 gate; TASK-0183 real sbatch admission path (engineering) | real product RunnerPort saga live still optional |
+| 13 | closed_engineering | TASK-0176 gate; TASK-0183 VASP; TASK-0187 product SshSlurmRunner marker 41653 | product RunnerPort live proven for marker |
 | 14 | closed_engineering | TASK-0170 atomic snapshot | observation only |
 | 15 | closed_engineering | TASK-0170 OMP/KMP classification | observation only |
 | 16 | closed_engineering | TASK-0169 path domains; TASK-0180 install sync | observation only |
@@ -37,7 +37,7 @@ Legend:
 | 23 | closed_internal | TASK-0174/0175 stall history | shared Redis production denied |
 | 24 | closed_internal | TASK-0174/0175 warning dedupe | shared Redis production denied |
 | 25 | closed_engineering | TASK-0176 profile bind refusal; TASK-0183 owned sbatch | product fallback MCP path engineering |
-| 26 | closed_engineering | TASK-0176 saga; TASK-0183/0185 bind job 41644 | product RunnerPort saga optional residual |
+| 26 | closed_engineering | TASK-0176 saga; TASK-0183/0185/0186 bind 41644; TASK-0187 product runner 41653 | product RunnerPort live proven |
 | 27 | closed_engineering + partial_science | TASK-0177 magnetism; TASK-0185 job41644 bind | not claim-ready |
 | 28 | closed_engineering + partial_science | TASK-0171 moments + TASK-0177/0185 | not claim-ready |
 | 29 | closed_engineering | TASK-0172/0173 parent lineage; TASK-0176/0185 restart/submit bind | shared durable multi-tenant denied |
@@ -48,7 +48,7 @@ Legend:
 | 34 | closed_engineering + partial_science | TASK-0178 endpoint hashes; TASK-0185 energy bind | external claim release blocked |
 | 35 | closed_engineering + partial_science | TASK-0177 static settings from INCAR | external claim release blocked |
 | 36 | closed_engineering + partial_science | TASK-0177 system quality | external claim release blocked |
-| 37 | partial_science / blocked_shared_prod | TASK-0178 authority; release_performed always false in smokes | durable claim authority exists; publication not approved |
+| 37 | closed_engineering + partial_science | TASK-0178/0186 claim_ready durable package; scientific publication still policy-false | claim_ready engineering proven; scientific publication still false |
 
 ## Production decisions already recorded
 
