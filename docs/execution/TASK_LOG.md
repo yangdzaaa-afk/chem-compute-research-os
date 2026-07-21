@@ -1,5 +1,12 @@
 # Task Log
 
+## TASK-0176 atomic submission gate and recoverable saga
+
+- Status: completed as an `L2_capability_slice` for current repository source only.
+- Implementation: added `chem_compute_core.submission_gate.v1` (one atomic admission decision binding resources, duplicates, parent readiness, structure/restart/script/input hashes, authorization/profile equality, and fencing token) and `chem_compute_core.submission_saga.v1` (idempotent profile-bound admit→stage→upload→submit→bind→evidence steps with compensation). Ops provides `InMemorySubmissionSagaStore` for fake recovery paths.
+- Boundary: no real scheduler mutation, SSH/Slurm, science qualification, claim release, or capability promotion. Real scheduler acceptance remains a later authorized hard gate.
+- Validation: `TEST-0730` focused `6 passed`; Ruff clean.
+
 ## TASK-0175 Redis fenced lease real acceptance
 
 - Status: completed as an `L3_real_compute_or_infra` authorized isolated Redis acceptance slice for the exact task profile only.

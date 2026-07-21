@@ -611,6 +611,26 @@ Promotion is stricter than task completion.
   - revert to earlier replay parser contract
 - last_verified: `2026-06-20`
 
+### capability.campaign.submission_gate_saga
+
+- title: atomic submission admission and recoverable submit saga
+- owner_package: `chem_compute_core`; in-memory adapter in `chem_compute_ops`
+- capability_type: execution_admission
+- status: `integration_validated`
+- promotion_level: `candidate`
+- validation_level: current-source pure contracts plus in-memory saga store only
+- closure_level: `L4 dry_run_integration_validated`
+- provides: one multi-condition submission gate; idempotent profile-bound saga steps; compensation without science/claim authority
+- requires: authorization tickets, runner profile refs, fencing tokens, structure/input hashes, parent readiness signals
+- downstream_consumers: later authorized real-scheduler acceptance; WP-09/10 science/claims remain independent
+- contracts: `chem_compute_core.submission_gate.v1`; `chem_compute_core.submission_saga.v1`; `IF-0166`
+- evidence_refs: `TASK-0176`; `TEST-0730`; `INIT-0328`
+- known_limitations:
+  - no real scheduler mutation or installed MCP path
+  - cannot authorize science success or claim release
+- promotion_policy: candidate only; real scheduler acceptance is a separate hard gate
+- last_verified: `2026-07-21`; `TEST-0730` `6 passed`
+
 ### capability.campaign.redis_fenced_lease
 
 - title: fenced campaign ownership lease with stall and warning notifications
