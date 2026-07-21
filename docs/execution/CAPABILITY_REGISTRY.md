@@ -678,39 +678,39 @@ Promotion is stricter than task completion.
 - title: fenced campaign ownership lease with stall and warning notifications
 - owner_package: `chem_compute_core`; in-memory and Redis adapters in `chem_compute_ops`
 - capability_type: campaign_state_authority
-- status: `authorized_real_validated`
-- promotion_level: `candidate`
+- status: `promoted_internal`
+- promotion_level: `internal`
 - validation_level: current-source pure/in-memory contracts plus one authorized isolated loopback Redis 7 acceptance
 - closure_level: `L6 authorized_external_or_hpc_validated` for the exact isolated Redis profile only
 - provides: immutable fenced-lease acquire/renew/release; highest-token advance checks; bounded snapshot history; stall decisions; warning fingerprint/dedupe receipts; real Redis concurrent fencing and fresh-client persistence evidence under TASK-0175
 - requires: campaign aggregate keys from ledger authority; monitor observation samples from TASK-0170 shape
 - consumes: campaign/task ownership keys, observation hashes, warning codes
-- downstream_consumers: WP-08 saga; WP-11 heartbeat
+- downstream_consumers: WP-08 saga; WP-11 heartbeat under fresh exact-profile tickets only
 - contracts: `chem_compute_core.fenced_lease.v1`; `chem_compute_core.monitor_trend.v1`; `IF-0165`
-- evidence_refs: `TASK-0174`; `TEST-0728`; `INIT-0326`; `TASK-0175`; `TEST-0729`; `INIT-0327`; readiness docs for TASK-0174/0175
+- evidence_refs: `TASK-0174`; `TEST-0728`; `INIT-0326`; `TASK-0175`; `TEST-0729`; `INIT-0327`; `TASK-0184`; `TEST-0738`; readiness docs for TASK-0174/0175/0184
 - known_limitations:
   - accepted only for exact authorized loopback Redis profile/namespace
-  - shared production Redis, HA/TLS ops, science, claims, and promotion remain blocked
+  - shared production Redis, HA/TLS ops, science, claims, and production promotion remain blocked
 - promotion_policy:
-  - candidate real-validated only; not `promoted_internal` or production
-- last_verified: `2026-07-21`; `TEST-0729` final v1 pass; promotion deliberately withheld
+  - `TASK-0184-002` approves bounded internal use only; shared-production and `promoted_production` denied
+- last_verified: `2026-07-21`; promotion review `TASK-0184-002`
 
 ### capability.campaign.postgresql_ledger_authority
 
 - title: evidence-bound PostgreSQL campaign operational ledger
 - owner_package: `chem_compute_core`; PostgreSQL adapter in `chem_compute_ops`
 - capability_type: campaign_state_authority
-- status: `authorized_real_validated`
-- promotion_level: `candidate`
+- status: `promoted_internal`
+- promotion_level: `internal`
 - validation_level: current-source pure/fake contracts plus one authorized isolated loopback PostgreSQL 18.4 acceptance profile
 - closure_level: `L6 authorized_external_or_hpc_validated` for the exact isolated profile only
 - provides: immutable `chem_compute_core.campaign_ledger.v1`; monotonic operational transition matrix; canonical request/event hashes; exact prior/parent event binding; aggregate/version/idempotency/ref/evidence replay; deterministic event ID; append-only event and rebuildable projection migrations; authorized single-transaction append; exact/read/rebuild/active projections; typed sanitized read failures; real-provider trigger/concurrency/rollback/cleanup evidence under TASK-0173
 - requires: promoted-internal bounded `IF-0154` metadata adapter foundation, fresh task-specific authorization for any real database use, and completed current-source observation/parser upstreams from TASK-0168 to TASK-0171
 - consumes: task/plan lineage, authorization receipt hashes, input hashes, runner/submission/job receipts, scheduler observations, collected output hashes, and parser evidence
-- downstream_consumers: WP-07 fenced monitoring/history; WP-08 submission saga; WP-11 heartbeat migration; WP-09/10 may consume operational facts only through independent science/claim gates
+- downstream_consumers: WP-07 fenced monitoring/history; WP-08 submission saga; WP-11 heartbeat migration under fresh exact-profile tickets only; WP-09/10 may consume operational facts only through independent science/claim gates
 - contracts: `chem_compute_core.campaign_ledger.v1`; `IF-0164`; `CampaignLedgerTransitionRequest`; `CampaignLedgerEvent`; `CampaignLedgerProjection`; `CampaignLedgerAppendReceipt`; `CampaignLedgerReadError`; `PostgresqlCampaignLedgerAdapter`
 - fixtures: legal/illegal matrix, evidence-free refusal, prior/projection/parent tamper, aggregate/idempotency/hash/ref replay, corrupt projection/replay receipts, complete event-chain validation, active state/JSON drift, authorization-denial receipt consistency, stateful fake transaction rollback, duplicate event ID, authorization refusal, active tasks, corrupted/failed reads, migration/trigger DDL; real selector under TASK-0173
-- evidence_refs: `TASK-0172`; `TEST-0726`; `INIT-0324`; `TASK-0173`; `TEST-0727`; `INIT-0325`; `IF-0164`; readiness/design/plan dated `2026-07-20`; final v3 audit sha256 `38e64bbceea8c6327165797a6c18f14ffa24f199c4e65551e49201aa5afe211c`
+- evidence_refs: `TASK-0172`; `TEST-0726`; `INIT-0324`; `TASK-0173`; `TEST-0727`; `INIT-0325`; `IF-0164`; `TASK-0184`; `TEST-0738`; readiness/design/plan dated `2026-07-20`; final v3 audit sha256 `38e64bbceea8c6327165797a6c18f14ffa24f199c4e65551e49201aa5afe211c`
 - mock_dependencies:
   - stateful fake cursor/connection remains authoritative for exhaustive corruption cases not economically re-run on every real acceptance
 - dry_run_dependencies: none for the accepted isolated profile
@@ -718,14 +718,12 @@ Promotion is stricter than task completion.
   - accepted only for exact authorized loopback PostgreSQL profile/namespace; shared production PostgreSQL remains unvalidated
 - known_limitations:
   - allowed actions are transition candidates, not submission permission
-  - no Redis fencing, monitor history, stall/notification policy, scheduler saga, installed heartbeat migration, scientific qualification, claim release, shared-production PostgreSQL, or production operations
-  - status is authorized-real validated, not `promoted_internal` or `promoted_production`
+  - no shared-production PostgreSQL, HA/TLS/backup/PITR, multi-tenant authority, scientific qualification, claim release, or production promotion
 - promotion_policy:
-  - usable as a candidate real-validated implementation upstream for separately gated WP-07/08/11 development under fresh tickets
-  - not usable as shared durable runtime authority or promotable to internal/production without an independent promotion review
+  - `TASK-0184-001` approves bounded internal use only under fresh exact-profile tickets; shared-production and `promoted_production` denied
 - rollback_policy:
-  - remove `IF-0164` and dedicated campaign tables/exports, block downstream runtime use, preserve TASK-0172/0173 tests and evidence, and retain the existing generic PostgreSQL metadata adapter unchanged
-- last_verified: `2026-07-21`; `TEST-0727` final v3 pass; promotion deliberately withheld
+  - remove `TASK-0184-001` / return status to `authorized_real_validated` / `candidate`, block shared-authority claims, preserve TASK-0172/0173 evidence
+- last_verified: `2026-07-21`; promotion review `TASK-0184-001`
 
 ### capability.vasp.neb_observation_parser
 
@@ -2810,3 +2808,38 @@ Promotion is stricter than task completion.
 - rollback_plan: remove the PROM-T0031 evidence binding and return this capability to `L4 contract/integration_validated` / `candidate`; reopen the real-qualification portion of `GAP-009`; block PROM-T0032 review; preserve all v1-v7 authorizations, jobs, remote namespaces, artifacts, manifests, audits, and failure evidence. Do not restore the six-column parser defect, legacy evidence schemas, engine-owned stores, direct runners, or caller-supplied ceilings.
 - decision_rationale: reuse the current core runner, authorization, artifact, provenance, evidence, reference-state, and method contracts plus ops adapters. The only production-code repair accepts VASP's real six-column force rows. The `NSW=2` change is an explicit task-scoped method profile version with separate source/materialized hashes, not a silent global default. No dependency, compatibility layer, legacy package, or installed Chem MCP was used.
 - approved_for_downstream_use: yes, only as candidate evidence for `PROM-T0032`; no scientific success, claim release, external publication, automatic production use, or capability promotion.
+
+### TASK-0184 shared-production PostgreSQL/Redis promotion review
+
+#### TASK-0184-001 PostgreSQL campaign ledger authority
+
+- promotion_id: TASK-0184-001
+- capability_id: capability.campaign.postgresql_ledger_authority
+- interface_id: IF-0164
+- from_status: uthorized_real_validated / candidate
+- to_status: promoted_internal / internal
+- shared_production_decision: **denied**
+- required_validation_level: isolated authorized real PostgreSQL trigger/concurrency/rollback/cleanup at L6 for the exact loopback profile
+- actual_validation_level: L6 isolated loopback only (TEST-0727 final v3)
+- evidence_refs: TASK-0172; TASK-0173; TEST-0726; TEST-0727; INIT-0324; INIT-0325; final audit sha256 38e64bbceea8c6327165797a6c18f14ffa24f199c4e65551e49201aa5afe211c
+- mock_debt_remaining: process-local tickets; one loopback container; no shared TLS/HA/backup/PITR/monitoring/multi-tenant authority
+- rollback_plan: remove this promotion record, return capability and IF-0164 to authorized_real_validated/candidate, block shared-authority downstream claims, preserve all TASK-0172/0173 evidence
+- decision_rationale: isolated real lifecycle evidence supports bounded internal reuse under fresh exact-profile tickets. Absence of shared operational evidence prohibits production or multi-tenant authority.
+- approved_for_downstream_use: yes, only for implementation/preflight that issues a fresh task-specific ticket against an exact isolated profile/namespace. Downstream must not infer shared production availability, HA, backup, scientific truth, claim release, or production readiness.
+
+#### TASK-0184-002 Redis fenced lease authority
+
+- promotion_id: TASK-0184-002
+- capability_id: capability.campaign.redis_fenced_lease
+- interface_id: IF-0165
+- from_status: uthorized_real_validated / candidate
+- to_status: promoted_internal / internal
+- shared_production_decision: **denied**
+- required_validation_level: isolated authorized real Redis concurrent fencing/history/cleanup at L6 for the exact loopback profile
+- actual_validation_level: L6 isolated loopback only (TEST-0729 final v1)
+- evidence_refs: TASK-0174; TASK-0175; TEST-0728; TEST-0729; INIT-0326; INIT-0327; preflight sha256 75915388cc8bc34274f5bd6bad39318c3879c3673107d97a28f3223f6bcbf5b8
+- mock_debt_remaining: process-local tickets; one loopback container; no shared TLS/HA/replication/monitoring/multi-tenant authority
+- rollback_plan: remove this promotion record, return capability and IF-0165 to authorized_real_validated/candidate, block shared Redis authority claims, preserve TASK-0174/0175 evidence
+- decision_rationale: isolated concurrent fencing and cleanup support bounded internal reuse. Shared production Redis operations are not evidenced.
+- approved_for_downstream_use: yes, only under a fresh exact-profile ticket and isolated namespace. No shared Redis availability, HA, science, claim release, or production readiness may be inferred.
+

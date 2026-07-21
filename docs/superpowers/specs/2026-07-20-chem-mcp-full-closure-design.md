@@ -130,14 +130,18 @@ The full remediation is not accepted until all 37 rows have direct evidence at t
 
 `TASK-0179` completes the current-source half of WP-11 with `TEST-0733`, `IF-0169`, and `INIT-0331`. It adds installed-catalog freshness comparison, alias retirement states, and ledger-aligned automation heartbeat receipts. Residual live installed-copy sync, yzw-cluster smoke, and minimal real VASP acceptance remain separately authorized and are not claimed complete.
 
-## Residual blockers (intentionally open or optional)
+## Residual blockers (intentionally open)
 
-1. Shared-production PostgreSQL/Redis promotion beyond isolated loopback profiles remains intentionally withheld (candidate only).
-2. A brand-new VASP executable submit is optional when fresh compute is required; TASK-0182 re-qualified preserved authorized-real job 41546 through submission saga + scientific gates + claim ceilings without claim release.
-3. Real-scheduler marker-job acceptance beyond product runner evidence already recorded in PROM-T0023 remains optional engineering confirmation.
+1. Shared-production PostgreSQL/Redis **production** promotion remains denied after TASK-0184; only bounded `promoted_internal` for exact isolated profiles was approved.
+2. External claim release / publication readiness remains blocked without claim_ready + approved reviewer + durable package binding (TASK-0178/0182/0183 all keep claim_release=false).
+3. Scientific success remains false for engineering VASP smokes (TASK-0183 job 41644 included).
 
 `TASK-0180` synced the installed Chem MCP runtime without config mutation and proved source/installed file-hash match plus freshness/heartbeat contracts.
 
 `TASK-0181` completed authorized read-only OpenSSH hostname/sinfo/squeue smoke on yzw-cluster with no submission or mutation.
 
 `TASK-0182` re-qualified PROM-T0031 authorized-real VASP evidence through WP-08/09/10 contracts: gate admitted, saga bound job 41546 to evidence, science ceiling internal_review, claim release blocked.
+
+`TASK-0183` ran a **new** minimal authorized Si relax VASP job `41644` on idle `cn9`/`64cores` under a fresh namespace; COMPLETED ExitCode `0:0` in 8s; scientific_success=false; claim_release=false.
+
+`TASK-0184` completed the registry-only shared-store promotion review: IF-0164 and IF-0165 move to internal for exact isolated profiles only; shared production and promoted_production are denied.

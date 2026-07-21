@@ -1,5 +1,19 @@
 # Task Log
 
+## TASK-0184 shared-production PostgreSQL/Redis promotion review
+
+- Status: completed as a registry-only promotion review (no adapter code, no new containers).
+- Decision: approve `promoted_internal` / `internal` for exact isolated PostgreSQL campaign-ledger and Redis fenced-lease profiles under fresh tickets; **deny** shared-production and `promoted_production`.
+- Evidence: TASK-0172/0173 and TASK-0174/0175 isolated real acceptance; IF-0164/IF-0165 updated to internal stability with explicit remaining operational blockers.
+- Validation: `TEST-0738` document/registry consistency for promotion records `TASK-0184-001` and `TASK-0184-002`.
+
+## TASK-0183 minimal authorized real VASP Si relax
+
+- Status: completed as L3 authorized real VASP engineering smoke.
+- Implementation: new authorization and remote namespace `.../task_0183/si_relax_20260721_v1`; staged Si POSCAR/INCAR/KPOINTS/POTCAR; sbatch on idle `cn9`/`64cores`; job `41644` COMPLETED ExitCode `0:0` in `00:00:08`; collected OUTCAR/OSZICAR/CONTCAR/slurm logs.
+- Boundary: scientific_success=false; claim_release_performed=false; capability_promotion_performed=false. POTCAR staged but not reported as product content evidence.
+- Validation: `TEST-0737` markers TASK0183_SBATCH_OK/JOB_COMPLETED/OUTCAR_OK/COLLECT_OK/NO_CLAIM_RELEASE/NO_SCIENCE_SUCCESS.
+
 ## TASK-0182 re-qualify PROM-T0031 authorized-real VASP through WP-08/09/10
 
 - Status: completed as an L2 composition acceptance over preserved authorized-real evidence (job 41546).
