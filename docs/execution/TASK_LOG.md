@@ -1,5 +1,13 @@
 # Task Log
 
+## TASK-0174 Redis fenced lease and monitor trend contracts
+
+- Status: completed as an `L2_capability_slice` for current repository source and in-memory store only.
+- Implementation: added immutable `chem_compute_core.fenced_lease.v1` acquire/renew/release decisions with strictly increasing fencing tokens, and `chem_compute_core.monitor_trend.v1` bounded observation history, stall decisions, and warning fingerprint/dedupe receipts. Ops provides `InMemoryFencedLeaseStore` as the current-source stand-in for Redis-shaped ownership and notification state.
+- Boundary: no real Redis service/container, shared infrastructure, scheduler submission, scientific qualification, claim release, installed MCP, or capability promotion. Real Redis acceptance remains `TASK-0175`.
+- Validation: `TEST-0728` records focused `5 passed`; Ruff/format pass on the new modules.
+- Process delta: keep WP-07 split like WP-06—current-source contracts first, authorized real Redis later—so pure fencing/trend rules do not wait on infrastructure admission.
+
 ## TASK-0173 PostgreSQL campaign ledger real acceptance
 
 - Status: completed as an `L3_real_compute_or_infra` authorized isolated PostgreSQL acceptance slice for the exact task profile only.
