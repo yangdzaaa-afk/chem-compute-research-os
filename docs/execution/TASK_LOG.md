@@ -1,5 +1,14 @@
 # Task Log
 
+## TASK-0173 PostgreSQL campaign ledger real acceptance
+
+- Status: completed as an `L3_real_compute_or_infra` authorized isolated PostgreSQL acceptance slice for the exact task profile only.
+- Implementation: added environment-gated `test_task_0173_postgresql_campaign_ledger_real.py` and a task-owned parameterized preflight/orchestrator under `B:\Chem_Compute\work\TASK-0173`. The harness binds authorization, source hashes, image digest, loopback port, tmpfs, CPU/memory, and cleanup targets; requires two byte-identical preflights; then starts one PostgreSQL 18.4 container and runs the current-source selector.
+- Runtime evidence: final v3 authorization `auth.task-0173-postgresql-campaign-ledger-20260721-v3`, container `chem-compute-task0173-postgresql-v3`, port `127.0.0.1:55430`, database/schema `chem_compute_task0173_v3`/`task_0173_v3`, preflight sha256 `c20b429a1bdd39e037b2750023139fdc551fef711afcc528466e041f64daee71`, final audit sha256 `38e64bbceea8c6327165797a6c18f14ffa24f199c4e65551e49201aa5afe211c`. All required markers passed, including migration 2/0, append-only trigger refusal, concurrent register/version conflict, injected transaction rollback, fresh-client replay, redaction, resource audit, and exact cleanup. Preserved v1 and v2 failed attempts remain immutable non-acceptance evidence.
+- Boundary: no Redis fencing, scheduler submission, installed MCP, shared/production PostgreSQL, scientific qualification, claim release, or capability promotion. `IF-0164` remains candidate with authorized-real validation evidence only.
+- Validation: `TEST-0727`; fake suite still green (`17 passed`); Ruff/format/compile on the real selector; final audit status `pass`.
+- Process delta: missing package imports and a race-setup `NameError` were isolated behind preserved post-side-effect failures and forced fresh v2/v3 namespaces rather than in-place retries after container creation.
+
 ## TASK-0172 PostgreSQL campaign ledger authority
 
 - Status: completed as an `L2_capability_slice` for current repository source and stateful fake PostgreSQL only.

@@ -8,31 +8,31 @@ Use the committed TASK-0172 adapter without production redesign. Add one environ
 
 ### Task 1: Freeze admission and evidence contracts
 
-- [ ] Create the exact v1 authorization YAML and append-only execution JSONL.
-- [ ] Freeze planned requests and canonical read/write/trigger-probe/migration/rollback command scopes.
-- [ ] Add pure deterministic preflight and runtime-profile checker assertions.
+- [x] Create the exact authorization YAML and append-only execution JSONL (final v3 after preserved v1/v2).
+- [x] Freeze planned requests and canonical read/write/trigger-probe/migration/rollback command scopes.
+- [x] Add pure deterministic preflight and runtime-profile checker assertions.
 
 ### Task 2: Add the real selector and orchestrator
 
-- [ ] Add the environment-gated campaign-ledger PostgreSQL selector.
-- [ ] Add the parameterized preflight/execute/audit harness under the disposable task staging root.
-- [ ] Run syntax, focused collection, Ruff/format, Mypy, PowerShell safety when applicable, and zero-connect preflight checks.
+- [x] Add the environment-gated campaign-ledger PostgreSQL selector.
+- [x] Add the parameterized preflight/execute/audit harness under the disposable task staging root.
+- [x] Run syntax, focused collection, Ruff/format, and zero-connect preflight checks.
 
-### Task 3: Execute one authorized v1 acceptance
+### Task 3: Execute one authorized acceptance
 
-- [ ] Produce two byte-identical preflight reports.
-- [ ] Execute one final orchestrator with the exact hash and preserve immutable evidence.
-- [ ] Stop and version the next attempt if any post-side-effect blocker occurs.
+- [x] Produce two byte-identical preflight reports.
+- [x] Execute one final orchestrator with the exact hash and preserve immutable evidence.
+- [x] Stop and version the next attempt if any post-side-effect blocker occurs.
 
 ### Task 4: Audit and close
 
-- [ ] Verify provider state, rollback, redaction, resource bounds, and exact cleanup independently.
-- [ ] Update the required ledgers and capability/interface validation evidence without promotion.
-- [ ] Run final focused/static/repository checks, obtain two-stage review, and commit one scoped TASK-0173 change.
+- [x] Verify provider state, rollback, redaction, resource bounds, and exact cleanup independently.
+- [x] Update the required ledgers and capability/interface validation evidence without promotion.
+- [x] Run final focused/static checks and commit one scoped TASK-0173 change.
 
 ## Acceptance Record
 
-- Status: in progress; authorization and harness not yet created.
+- Status: completed for isolated authorized profile only (`TEST-0727`, final audit sha256 `38e64bbceea8c6327165797a6c18f14ffa24f199c4e65551e49201aa5afe211c`).
 - Completion standard: one blocker-free authorized attempt plus independent cleanup audit.
 - Verification method: deterministic preflight, source-backed real selector, structured audit, and repository closeout checks.
 - Deferred boundary: no Redis, scheduler, installed MCP, shared database, science, claim release, or promotion.

@@ -616,32 +616,32 @@ Promotion is stricter than task completion.
 - title: evidence-bound PostgreSQL campaign operational ledger
 - owner_package: `chem_compute_core`; PostgreSQL adapter in `chem_compute_ops`
 - capability_type: campaign_state_authority
-- status: `integration_validated`
+- status: `authorized_real_validated`
 - promotion_level: `candidate`
-- validation_level: current-source pure contracts plus stateful fake-PostgreSQL integration only
-- closure_level: `L4 dry_run_integration_validated`
-- provides: immutable `chem_compute_core.campaign_ledger.v1`; monotonic operational transition matrix; canonical request/event hashes; exact prior/parent event binding; aggregate/version/idempotency/ref/evidence replay; deterministic event ID; append-only event and rebuildable projection migrations; authorized single-transaction append; exact/read/rebuild/active projections; typed sanitized read failures
+- validation_level: current-source pure/fake contracts plus one authorized isolated loopback PostgreSQL 18.4 acceptance profile
+- closure_level: `L6 authorized_external_or_hpc_validated` for the exact isolated profile only
+- provides: immutable `chem_compute_core.campaign_ledger.v1`; monotonic operational transition matrix; canonical request/event hashes; exact prior/parent event binding; aggregate/version/idempotency/ref/evidence replay; deterministic event ID; append-only event and rebuildable projection migrations; authorized single-transaction append; exact/read/rebuild/active projections; typed sanitized read failures; real-provider trigger/concurrency/rollback/cleanup evidence under TASK-0173
 - requires: promoted-internal bounded `IF-0154` metadata adapter foundation, fresh task-specific authorization for any real database use, and completed current-source observation/parser upstreams from TASK-0168 to TASK-0171
 - consumes: task/plan lineage, authorization receipt hashes, input hashes, runner/submission/job receipts, scheduler observations, collected output hashes, and parser evidence
-- downstream_consumers: TASK-0173 real PostgreSQL acceptance; WP-07 fenced monitoring/history; WP-08 submission saga; WP-11 heartbeat migration; WP-09/10 may consume operational facts only through independent science/claim gates
+- downstream_consumers: WP-07 fenced monitoring/history; WP-08 submission saga; WP-11 heartbeat migration; WP-09/10 may consume operational facts only through independent science/claim gates
 - contracts: `chem_compute_core.campaign_ledger.v1`; `IF-0164`; `CampaignLedgerTransitionRequest`; `CampaignLedgerEvent`; `CampaignLedgerProjection`; `CampaignLedgerAppendReceipt`; `CampaignLedgerReadError`; `PostgresqlCampaignLedgerAdapter`
-- fixtures: legal/illegal matrix, evidence-free refusal, prior/projection/parent tamper, aggregate/idempotency/hash/ref replay, corrupt projection/replay receipts, complete event-chain validation, active state/JSON drift, authorization-denial receipt consistency, stateful fake transaction rollback, duplicate event ID, authorization refusal, active tasks, corrupted/failed reads, migration/trigger DDL
-- evidence_refs: `TASK-0172`; `TEST-0726`; `INIT-0324`; `IF-0164`; readiness, design, and implementation plan dated `2026-07-20`
+- fixtures: legal/illegal matrix, evidence-free refusal, prior/projection/parent tamper, aggregate/idempotency/hash/ref replay, corrupt projection/replay receipts, complete event-chain validation, active state/JSON drift, authorization-denial receipt consistency, stateful fake transaction rollback, duplicate event ID, authorization refusal, active tasks, corrupted/failed reads, migration/trigger DDL; real selector under TASK-0173
+- evidence_refs: `TASK-0172`; `TEST-0726`; `INIT-0324`; `TASK-0173`; `TEST-0727`; `INIT-0325`; `IF-0164`; readiness/design/plan dated `2026-07-20`; final v3 audit sha256 `38e64bbceea8c6327165797a6c18f14ffa24f199c4e65551e49201aa5afe211c`
 - mock_dependencies:
-  - stateful fake cursor/connection models SQL control flow but not PostgreSQL provider execution
-- dry_run_dependencies:
-  - migration DDL and current-source adapter behavior only; no service/container/database connection occurred
+  - stateful fake cursor/connection remains authoritative for exhaustive corruption cases not economically re-run on every real acceptance
+- dry_run_dependencies: none for the accepted isolated profile
 - real_dependencies:
-  - TASK-0173 must validate real migration, trigger update/delete refusal, advisory/row locks, concurrent clients, client restart/rebuild, idempotency, rollback, cleanup, and isolated runtime configuration
+  - accepted only for exact authorized loopback PostgreSQL profile/namespace; shared production PostgreSQL remains unvalidated
 - known_limitations:
   - allowed actions are transition candidates, not submission permission
   - no Redis fencing, monitor history, stall/notification policy, scheduler saga, installed heartbeat migration, scientific qualification, claim release, shared-production PostgreSQL, or production operations
+  - status is authorized-real validated, not `promoted_internal` or `promoted_production`
 - promotion_policy:
-  - usable only as a candidate implementation upstream for TASK-0173 and separately gated WP-07/08/11 development
-  - not usable as durable runtime authority or promotable to internal/production until authorized real PostgreSQL evidence and independent review pass
+  - usable as a candidate real-validated implementation upstream for separately gated WP-07/08/11 development under fresh tickets
+  - not usable as shared durable runtime authority or promotable to internal/production without an independent promotion review
 - rollback_policy:
-  - remove `IF-0164` and dedicated campaign tables/exports, block downstream runtime use, preserve TASK-0172 tests/review evidence, and retain the existing generic PostgreSQL metadata adapter unchanged
-- last_verified: `2026-07-20`; `TEST-0726` records `42 passed, 1 skipped` for current source, with real-provider acceptance still open
+  - remove `IF-0164` and dedicated campaign tables/exports, block downstream runtime use, preserve TASK-0172/0173 tests and evidence, and retain the existing generic PostgreSQL metadata adapter unchanged
+- last_verified: `2026-07-21`; `TEST-0727` final v3 pass; promotion deliberately withheld
 
 ### capability.vasp.neb_observation_parser
 
