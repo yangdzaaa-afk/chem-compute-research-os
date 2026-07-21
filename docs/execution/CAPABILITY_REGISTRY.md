@@ -614,24 +614,24 @@ Promotion is stricter than task completion.
 ### capability.campaign.redis_fenced_lease
 
 - title: fenced campaign ownership lease with stall and warning notifications
-- owner_package: `chem_compute_core`; in-memory adapter in `chem_compute_ops`
+- owner_package: `chem_compute_core`; in-memory and Redis adapters in `chem_compute_ops`
 - capability_type: campaign_state_authority
-- status: `integration_validated`
+- status: `authorized_real_validated`
 - promotion_level: `candidate`
-- validation_level: current-source pure contracts plus in-memory store only
-- closure_level: `L4 dry_run_integration_validated`
-- provides: immutable fenced-lease acquire/renew/release; highest-token advance checks; bounded snapshot history; stall decisions; warning fingerprint/dedupe receipts
+- validation_level: current-source pure/in-memory contracts plus one authorized isolated loopback Redis 7 acceptance
+- closure_level: `L6 authorized_external_or_hpc_validated` for the exact isolated Redis profile only
+- provides: immutable fenced-lease acquire/renew/release; highest-token advance checks; bounded snapshot history; stall decisions; warning fingerprint/dedupe receipts; real Redis concurrent fencing and fresh-client persistence evidence under TASK-0175
 - requires: campaign aggregate keys from ledger authority; monitor observation samples from TASK-0170 shape
 - consumes: campaign/task ownership keys, observation hashes, warning codes
-- downstream_consumers: TASK-0175 real Redis acceptance; WP-08 saga; WP-11 heartbeat
+- downstream_consumers: WP-08 saga; WP-11 heartbeat
 - contracts: `chem_compute_core.fenced_lease.v1`; `chem_compute_core.monitor_trend.v1`; `IF-0165`
-- evidence_refs: `TASK-0174`; `TEST-0728`; `INIT-0326`; readiness `docs/execution/readiness/TASK-0174.md`
+- evidence_refs: `TASK-0174`; `TEST-0728`; `INIT-0326`; `TASK-0175`; `TEST-0729`; `INIT-0327`; readiness docs for TASK-0174/0175
 - known_limitations:
-  - no real Redis transport, restart, expiry, or shared production
-  - cannot authorize submission, science, claims, or promotion
+  - accepted only for exact authorized loopback Redis profile/namespace
+  - shared production Redis, HA/TLS ops, science, claims, and promotion remain blocked
 - promotion_policy:
-  - candidate only for current-source implementation and TASK-0175 planning
-- last_verified: `2026-07-21`; `TEST-0728` `5 passed`
+  - candidate real-validated only; not `promoted_internal` or production
+- last_verified: `2026-07-21`; `TEST-0729` final v1 pass; promotion deliberately withheld
 
 ### capability.campaign.postgresql_ledger_authority
 

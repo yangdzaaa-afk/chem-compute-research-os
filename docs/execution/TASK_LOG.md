@@ -1,5 +1,13 @@
 # Task Log
 
+## TASK-0175 Redis fenced lease real acceptance
+
+- Status: completed as an `L3_real_compute_or_infra` authorized isolated Redis acceptance slice for the exact task profile only.
+- Implementation: added `RedisFencedLeaseStore` over official redis-py with watched acquire/renew/release, persisted history/warning lists, and exact key-prefix cleanup. Added environment-gated real selector and a task-owned dual-preflight Docker orchestrator under `B:\Chem_Compute\work\TASK-0175`.
+- Runtime evidence: authorization `auth.task-0175-redis-fenced-lease-20260721-v1`, container `chem-compute-task0175-redis-v1`, port `127.0.0.1:56379`, image digest `sha256:6ab0b6e7381779332f97b8ca76193e45b0756f38d4c0dcda72dbb3c32061ab99`, preflight sha256 `75915388cc8bc34274f5bd6bad39318c3879c3673107d97a28f3223f6bcbf5b8`. All required markers passed and container/port cleanup completed.
+- Boundary: no shared Redis, scheduler, science, claim release, installed MCP, or capability promotion.
+- Validation: `TEST-0729`; focused real selector `1 passed`; dual identical preflights; final audit status `pass`.
+
 ## TASK-0174 Redis fenced lease and monitor trend contracts
 
 - Status: completed as an `L2_capability_slice` for current repository source and in-memory store only.
