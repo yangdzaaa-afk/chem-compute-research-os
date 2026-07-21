@@ -620,10 +620,11 @@ Promotion is stricter than task completion.
 - promotion_level: `candidate`
 - validation_level: current-source pure contracts only
 - closure_level: `L4 dry_run_integration_validated`
-- provides: source/installed catalog comparison; alias retirement states; ledger-aligned automation heartbeat receipts
-- evidence_refs: `TASK-0179`; `TEST-0733`; `INIT-0331`; `IF-0169`
-- known_limitations: no live installed-copy sync, no yzw-cluster smoke, no real VASP acceptance
-- last_verified: `2026-07-21`; `TEST-0733` `2 passed`
+- provides: source/installed catalog comparison; source-authoritative alias retirement states; ledger-aligned automation heartbeat receipts
+- contracts: `chem_compute_core.installed_runtime.v2`; `IF-0169`
+- evidence_refs: `TASK-0188`; `TEST-0742`; prior `TASK-0179`/`TEST-0733` superseded for alias-retirement semantics
+- known_limitations: no post-v2 installed-copy sync, no live catalog validation, no yzw-cluster smoke
+- last_verified: `2026-07-21`; `TEST-0742`
 
 ### capability.knowledge.claim_authority
 
@@ -634,10 +635,11 @@ Promotion is stricter than task completion.
 - promotion_level: `candidate`
 - validation_level: current-source pure contracts only
 - closure_level: `L4 dry_run_integration_validated`
-- provides: screening/CI_NEB/static/claim_ready tiers; durable package-bound release; permanent scientific-success false on release path
-- evidence_refs: `TASK-0178`; `TEST-0732`; `INIT-0330`; `IF-0168`
-- known_limitations: no installed MCP path; no live publication workflow; production promotion withheld
-- last_verified: `2026-07-21`; `TEST-0732` `2 passed`
+- provides: screening/CI_NEB/static/claim_ready tiers; core-policy-governed fail-closed release projection; permanent scientific-success false
+- contracts: `chem_compute_knowledge.claim_authority.v2`; core `ClaimReleasePolicy`; `IF-0168`
+- evidence_refs: `TASK-0188`; `TEST-0742`; prior `TASK-0178`/`TEST-0732` superseded for release semantics
+- known_limitations: caller-supplied qualification is not persisted authority; external release is always blocked; no installed/live publication workflow
+- last_verified: `2026-07-21`; `TEST-0742`
 
 ### capability.vasp.scientific_gates
 
@@ -648,10 +650,11 @@ Promotion is stricter than task completion.
 - promotion_level: `candidate`
 - validation_level: current-source pure/fixture assessments only
 - closure_level: `L4 dry_run_integration_validated`
-- provides: magnetism, topology, path-quality, static-settings, system-quality gates; profile-bound ceilings; permanent no-claim flags
-- evidence_refs: `TASK-0177`; `TEST-0731`; `INIT-0329`; `IF-0167`
+- provides: exactly one magnetism, topology, path-quality, static-settings, and system-quality gate under one profile; derived ceilings; permanent no-claim flags
+- contracts: `chem_compute_vasp.scientific_gates.v2`; `IF-0167`
+- evidence_refs: `TASK-0188`; `TEST-0742`; prior `TASK-0177`/`TEST-0731` superseded for bundle-integrity semantics
 - known_limitations: no real VASP evidence ingestion path in this task; cannot release claims
-- last_verified: `2026-07-21`; `TEST-0731` `2 passed`
+- last_verified: `2026-07-21`; `TEST-0742`
 
 ### capability.campaign.submission_gate_saga
 
@@ -665,35 +668,35 @@ Promotion is stricter than task completion.
 - provides: one multi-condition submission gate; idempotent profile-bound saga steps; compensation without science/claim authority
 - requires: authorization tickets, runner profile refs, fencing tokens, structure/input hashes, parent readiness signals
 - downstream_consumers: later authorized real-scheduler acceptance; WP-09/10 science/claims remain independent
-- contracts: `chem_compute_core.submission_gate.v1`; `chem_compute_core.submission_saga.v1`; `IF-0166`
-- evidence_refs: `TASK-0176`; `TEST-0730`; `INIT-0328`
+- contracts: `chem_compute_core.submission_gate.v2`; `chem_compute_core.submission_saga.v2`; `IF-0166`
+- evidence_refs: `TASK-0188`; `TEST-0742`; prior `TASK-0176`/`TEST-0730` superseded for fencing/idempotency semantics
 - known_limitations:
   - no real scheduler mutation or installed MCP path
   - cannot authorize science success or claim release
 - promotion_policy: candidate only; real scheduler acceptance is a separate hard gate
-- last_verified: `2026-07-21`; `TEST-0730` `6 passed`
+- last_verified: `2026-07-21`; `TEST-0742`
 
 ### capability.campaign.redis_fenced_lease
 
 - title: fenced campaign ownership lease with stall and warning notifications
 - owner_package: `chem_compute_core`; in-memory and Redis adapters in `chem_compute_ops`
 - capability_type: campaign_state_authority
-- status: `promoted_internal`
-- promotion_level: `internal`
-- validation_level: current-source pure/in-memory contracts plus one authorized isolated loopback Redis 7 acceptance
-- closure_level: `L6 authorized_external_or_hpc_validated` for the exact isolated Redis profile only
-- provides: immutable fenced-lease acquire/renew/release; highest-token advance checks; bounded snapshot history; stall decisions; warning fingerprint/dedupe receipts; real Redis concurrent fencing and fresh-client persistence evidence under TASK-0175
+- status: `integration_validated`
+- promotion_level: `candidate`
+- validation_level: current-source pure/in-memory and deterministic provider-transaction tests only
+- closure_level: `L4 dry_run_integration_validated`
+- provides: owner-bound fenced-lease acquire/renew/release; highest-token advance checks; collision-free Redis keys; atomic bounded history and warning rate-limit retries
 - requires: campaign aggregate keys from ledger authority; monitor observation samples from TASK-0170 shape
 - consumes: campaign/task ownership keys, observation hashes, warning codes
 - downstream_consumers: WP-08 saga; WP-11 heartbeat under fresh exact-profile tickets only
-- contracts: `chem_compute_core.fenced_lease.v1`; `chem_compute_core.monitor_trend.v1`; `IF-0165`
-- evidence_refs: `TASK-0174`; `TEST-0728`; `INIT-0326`; `TASK-0175`; `TEST-0729`; `INIT-0327`; `TASK-0184`; `TEST-0738`; readiness docs for TASK-0174/0175/0184
+- contracts: `chem_compute_core.fenced_lease.v2`; `chem_compute_core.monitor_trend.v1`; `IF-0165`
+- evidence_refs: `TASK-0188`; `TEST-0742`; TASK-0175/TEST-0729 and TASK-0184-002 retained as invalidated historical evidence
 - known_limitations:
-  - accepted only for exact authorized loopback Redis profile/namespace
-  - shared production Redis, HA/TLS ops, science, claims, and production promotion remain blocked
+  - repaired v2 provider semantics have not been rerun against real Redis
+  - shared production Redis, HA/TLS ops, science, claims, and all promotion remain blocked
 - promotion_policy:
-  - `TASK-0184-002` approves bounded internal use only; shared-production and `promoted_production` denied
-- last_verified: `2026-07-21`; promotion review `TASK-0184-002`
+  - candidate only until a fresh authorization proves strict single-winner acquire, atomic history/rate limiting, restart, and cleanup
+- last_verified: `2026-07-21`; `TEST-0742`
 
 ### capability.campaign.postgresql_ledger_authority
 
@@ -2830,6 +2833,7 @@ Promotion is stricter than task completion.
 #### TASK-0184-002 Redis fenced lease authority
 
 - promotion_id: TASK-0184-002
+- correction_status: invalidated by `TASK-0188`; historical decision retained, no longer current authority
 - capability_id: capability.campaign.redis_fenced_lease
 - interface_id: IF-0165
 - from_status: uthorized_real_validated / candidate
@@ -2841,5 +2845,5 @@ Promotion is stricter than task completion.
 - mock_debt_remaining: process-local tickets; one loopback container; no shared TLS/HA/replication/monitoring/multi-tenant authority
 - rollback_plan: remove this promotion record, return capability and IF-0165 to authorized_real_validated/candidate, block shared Redis authority claims, preserve TASK-0174/0175 evidence
 - decision_rationale: isolated concurrent fencing and cleanup support bounded internal reuse. Shared production Redis operations are not evidenced.
-- approved_for_downstream_use: yes, only under a fresh exact-profile ticket and isolated namespace. No shared Redis availability, HA, science, claim release, or production readiness may be inferred.
+- approved_for_downstream_use: no; repaired v2 semantics require a fresh separately authorized real Redis acceptance before reconsideration.
 

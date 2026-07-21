@@ -6,6 +6,7 @@ from chem_compute_core.contracts import ClaimEligibility, EvidenceLevel
 from chem_compute_knowledge.claim_authority import (
     ClaimEvidenceBinding,
     ClaimQualificationRequest,
+    ClaimQualificationResult,
     ClaimQualificationTier,
     ClaimReleaseDecisionKind,
     ClaimReleaseRequest,
@@ -98,7 +99,9 @@ def test_claim_release_requires_durable_package_and_claim_ready() -> None:
             requested_at=NOW,
         )
     )
-    assert released.claim_release_performed is True
+    assert released.claim_release_performed is False
+    assert released.decision is ClaimReleaseDecisionKind.HOLD
+    assert "core_release_policy_blocked" in released.blockers
     assert released.scientific_success is False
 
     tampered = decide_claim_release(
@@ -117,3 +120,37 @@ def test_claim_release_requires_durable_package_and_claim_ready() -> None:
     )
     assert tampered.claim_release_performed is False
     assert "durable_evidence_package_hash_mismatch" in tampered.blockers
+
+
+def test_fabricated_qualification_cannot_release_claim() -> None:
+    fabricated = ClaimQualificationResult(
+        campaign_id="campaign.a",
+        task_key="task.1",
+        achieved_tier=ClaimQualificationTier.CLAIM_READY,
+        claim_eligibility=ClaimEligibility.ACCEPTED_CLAIM,
+        evidence_package_ref="evidence.package.claim",
+        evidence_package_sha256=SHA,
+        blockers=(),
+        decision_sha256="f" * 64,
+        can_release_claim=True,
+        fabricated_by_mcp=False,
+    )
+
+    result = decide_claim_release(
+        ClaimReleaseRequest(
+            campaign_id="campaign.a",
+            task_key="task.1",
+            qualification=fabricated,
+            requested_decision=ClaimReleaseDecisionKind.RELEASE,
+            wording="forged release",
+            reviewer_state="approved",
+            target_audience="external",
+            durable_evidence_package_ref="evidence.package.claim",
+            durable_evidence_package_sha256=SHA,
+            requested_at=NOW,
+        )
+    )
+
+    assert result.claim_release_performed is False
+    assert result.decision is ClaimReleaseDecisionKind.HOLD
+    assert "core_release_policy_blocked" in result.blockers

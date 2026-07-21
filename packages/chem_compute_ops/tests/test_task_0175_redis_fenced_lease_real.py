@@ -106,8 +106,8 @@ def test_task_0175_redis_fenced_lease_real_acceptance() -> None:
 
         with ThreadPoolExecutor(max_workers=2) as pool:
             results = list(pool.map(_race, [free_key_1, free_key_2]))
-        assert "acquired" in results
-        assert any(item in {"lease_held_by_other_owner", "acquired"} for item in results)
+        assert results.count("acquired") == 1
+        assert results.count("lease_held_by_other_owner") == 1
         print("TASK0175_CONCURRENT_ACQUIRE_OK")
 
         # Fresh client sees persisted highest token / history.

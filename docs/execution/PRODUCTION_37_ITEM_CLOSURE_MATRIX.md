@@ -1,64 +1,66 @@
 # Production 37-Item Closure Matrix
 
-Generated for TASK-0185 production-grade MCP remediation closeout.  
+Originally generated for TASK-0185 and superseded by the TASK-0188 adversarial correction.
 Evidence ceilings are explicit: **engineering production-path** is not the same as **scientific claim release** or **shared multi-tenant production ops**.
 
 Legend:
 
 - `closed_engineering`: required engineering evidence exists at claimed scope
 - `closed_internal`: bounded internal promotion approved; shared production denied
+- `partial_engineering`: only current-source or component evidence remains; the claimed live/composed edge is invalid or unverified
 - `partial_science`: scientific claim path blocked by design
 - `blocked_shared_prod`: shared production intentionally not approved
 
 | # | Status | Evidence anchors | Production ceiling |
 |---:|---|---|---|
-| 1 | closed_engineering | WP-03/05; TASK-0169/0171; installed parity TASK-0180/0185 (202 tools) | remote path not Windows-localized; live Codex process restart still operator-owned |
-| 2 | closed_engineering | TASK-0169 transport receipt; TASK-0180/0185 installed parity | observation receipts only |
-| 3 | closed_engineering | TASK-0168 schemas; TASK-0185 tools parity 202/202 match | source==installed catalog for primary servers |
+| 1 | closed_engineering | WP-03/05; TASK-0169/0171 path and parser contracts | remote path not Windows-localized; installed-v2 parity is separate |
+| 2 | closed_engineering | TASK-0169 transport receipt | observation receipts only; installed-v2 parity is separate |
+| 3 | partial_engineering | TASK-0168 schemas; TASK-0188 retired-alias regression | TASK-0185 parity invalid; post-v2 installed sync not performed |
 | 4 | closed_engineering | TASK-0168 invocation/error contract | developer MCP contract |
 | 5 | closed_engineering | TASK-0170 monitor snapshot scontrol/sacct | observation only |
 | 6 | closed_engineering | TASK-0170 lookup_by_job/errors_by_job | observation only |
 | 7 | closed_engineering | TASK-0170/0171 NEB root + recursive sample | observation only |
 | 8 | closed_engineering | TASK-0171 remote parser chain | observation only |
-| 9 | closed_engineering + partial_science | TASK-0171 parser fields; TASK-0177/0185 science gates | science qualification engineering; not claim |
+| 9 | closed_engineering + partial_science | TASK-0171 parser fields; TASK-0188 five-family science gates | science qualification engineering; not claim |
 | 10 | closed_engineering | TASK-0169 missing policy | observation only |
 | 11 | closed_engineering | TASK-0170 node dedupe | observation only |
 | 12 | closed_engineering | TASK-0170 named CPU/idle fields; TASK-0181 sinfo live | observation only |
-| 13 | closed_engineering | TASK-0176 gate; TASK-0183 VASP; TASK-0187 product SshSlurmRunner marker 41653 | product RunnerPort live proven for marker |
+| 13 | partial_engineering | TASK-0188 gate; independent PROM-T0023 RunnerPort jobs 41482/41483 | gate-to-runner live composition invalidated with TASK-0183/0187 |
 | 14 | closed_engineering | TASK-0170 atomic snapshot | observation only |
 | 15 | closed_engineering | TASK-0170 OMP/KMP classification | observation only |
 | 16 | closed_engineering | TASK-0169 path domains; TASK-0180 install sync | observation only |
-| 17 | closed_engineering | TASK-0168 aliases; TASK-0185 alias/schema parity | retirement discoverable; live Codex restart operator-owned |
+| 17 | partial_engineering | TASK-0168 aliases; TASK-0188 source-authoritative retirement check | installed-v2 sync and live restart attestation pending |
 | 18 | closed_engineering | TASK-0156 sensitive content guards | security engineering |
 | 19 | closed_engineering | TASK-0179 heartbeat ledger alignment; TASK-0180/0181 live path | automation ledger bind engineering |
-| 20 | closed_internal | TASK-0174/0175 Redis; TASK-0184-002 internal | shared Redis production denied |
+| 20 | partial_engineering + blocked_shared_prod | TASK-0188 owner/key/atomicity regressions | TASK-0175/TASK-0184-002 invalidated; repaired v2 real Redis acceptance pending |
 | 21 | closed_internal | TASK-0172/0173 PG; TASK-0184-001 internal | shared PG production denied |
 | 22 | closed_internal | same as 21 | shared authority denied |
-| 23 | closed_internal | TASK-0174/0175 stall history | shared Redis production denied |
-| 24 | closed_internal | TASK-0174/0175 warning dedupe | shared Redis production denied |
-| 25 | closed_engineering | TASK-0176 profile bind refusal; TASK-0183 owned sbatch | product fallback MCP path engineering |
-| 26 | closed_engineering | TASK-0176 saga; TASK-0183/0185/0186 bind 41644; TASK-0187 product runner 41653 | product RunnerPort live proven |
-| 27 | closed_engineering + partial_science | TASK-0177 magnetism; TASK-0185 job41644 bind | not claim-ready |
-| 28 | closed_engineering + partial_science | TASK-0171 moments + TASK-0177/0185 | not claim-ready |
-| 29 | closed_engineering | TASK-0172/0173 parent lineage; TASK-0176/0185 restart/submit bind | shared durable multi-tenant denied |
+| 23 | partial_engineering + blocked_shared_prod | TASK-0188 atomic bounded history regression | repaired v2 real Redis concurrency/restart pending |
+| 24 | partial_engineering + blocked_shared_prod | TASK-0188 atomic warning rate-limit regression | repaired v2 real Redis concurrency/restart pending |
+| 25 | partial_engineering | TASK-0188 profile/fencing admission refusal | no valid authorized gate-to-sbatch composition evidence |
+| 26 | partial_engineering | TASK-0188 Saga v2; independent PROM-T0023 RunnerPort | TASK-0183/0185/0186/0187 composition evidence invalidated |
+| 27 | closed_engineering + partial_science | TASK-0188 complete magnetism bundle regression | current-source gate only; not claim-ready |
+| 28 | closed_engineering + partial_science | TASK-0171 moments + TASK-0188 complete gate bundle | current-source composition only; not claim-ready |
+| 29 | closed_internal + partial_engineering | TASK-0172/0173 PostgreSQL lineage; TASK-0188 restart/submit contracts | PostgreSQL internal evidence retained; live submit composition invalidated |
 | 30 | closed_engineering | TASK-0171 fingerprints; TASK-0176 structure hash | physical NEB topology science partial |
-| 31 | closed_engineering + partial_science | TASK-0177 topology | not claim-ready |
-| 32 | closed_engineering + partial_science | TASK-0177 path quality; TASK-0185 max_force=0 | not claim-ready |
-| 33 | closed_engineering + partial_science | TASK-0178 tiers; TASK-0182/0185 static_profile_ready | external claim release blocked |
-| 34 | closed_engineering + partial_science | TASK-0178 endpoint hashes; TASK-0185 energy bind | external claim release blocked |
-| 35 | closed_engineering + partial_science | TASK-0177 static settings from INCAR | external claim release blocked |
-| 36 | closed_engineering + partial_science | TASK-0177 system quality | external claim release blocked |
-| 37 | closed_engineering + partial_science | TASK-0178/0186 claim_ready durable package; scientific publication still policy-false | claim_ready engineering proven; scientific publication still false |
+| 31 | closed_engineering + partial_science | TASK-0188 complete topology bundle regression | current-source gate only; not claim-ready |
+| 32 | closed_engineering + partial_science | TASK-0188 complete path-quality bundle regression | current-source gate only; not claim-ready |
+| 33 | closed_engineering + partial_science | TASK-0188 qualification tiers and core release policy | caller-supplied qualification cannot publish; persisted authority missing |
+| 34 | closed_engineering + partial_science | TASK-0188 endpoint/hash qualification checks | invalid TASK-0185 energy bind is not an anchor |
+| 35 | closed_engineering + partial_science | TASK-0188 complete static-settings bundle regression | current-source gate only; not claim-ready |
+| 36 | closed_engineering + partial_science | TASK-0188 complete system-quality bundle regression | current-source gate only; not claim-ready |
+| 37 | partial_engineering + partial_science | TASK-0188 core-policy refusal and forged-qualification regression | local claim_ready assessment is non-authoritative; external release and publication blocked |
 
 ## Production decisions already recorded
 
-- `TASK-0184-001` / `TASK-0184-002`: promote IF-0164/IF-0165 to **internal** exact-profile only; **deny production**.
-- `TASK-0183` job `41644`: engineering COMPLETED; scientific_success=false; claim_release=false.
-- `TASK-0185`: MCP 202-tool source/installed parity OK; job 41644 science/saga/claim bind OK with release blocked.
+- `TASK-0184-001`: IF-0164 PostgreSQL remains **internal** exact-profile only; **deny production**.
+- `TASK-0184-002`: IF-0165 Redis promotion is invalidated by TASK-0188 and returns to **candidate** pending a fresh v2 real acceptance.
+- `TASK-0183/0185/0186/0187`: blocked by TASK-0188 evidence corrections; job observations remain history, not acceptance anchors.
 
 ## Still intentionally not production-complete
 
-1. Shared multi-tenant PostgreSQL/Redis HA/TLS/backup/ops.
-2. Scientific success / external scientific publication (engineering claim_ready is not scientific publication).
-3. Live Codex MCP process restart attestation (operator session action).
-4. Multi-engine product RunnerPort end-to-end beyond VASP/marker.
+1. Fresh authorized Redis v2 acceptance for strict single-winner acquisition, collision-free keys, and atomic history/rate limiting.
+2. Installed MCP v2 sync/live parity without retired aliases exposed as canonical.
+3. Fresh authorized submission-gate/Saga/RunnerPort composition; independent RunnerPort evidence alone is retained.
+4. Persisted claim authority, scientific success, and external scientific publication.
+5. Shared multi-tenant PostgreSQL/Redis HA/TLS/backup/ops and live Codex MCP restart attestation.

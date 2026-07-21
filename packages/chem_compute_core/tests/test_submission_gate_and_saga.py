@@ -84,6 +84,16 @@ def test_submission_gate_blocks_multiple_missing_conditions() -> None:
     assert SubmissionGateBlockerCode.AUTHORIZATION_PROFILE_MISMATCH in codes
 
 
+def test_submission_gate_blocks_missing_fencing_state() -> None:
+    decision = evaluate_submission_gate(
+        _admitted_request(fencing_token=None, highest_fencing_token=None)
+    )
+
+    assert decision.status is SubmissionGateStatus.BLOCKED
+    assert decision.can_submit is False
+    assert SubmissionGateBlockerCode.MISSING_FENCING_TOKEN in decision.blockers
+
+
 def test_submission_saga_happy_path_is_idempotent_and_profile_bound() -> None:
     gate = evaluate_submission_gate(_admitted_request())
     projection = empty_submission_saga(campaign_id="campaign.a", task_key="task.1")
@@ -236,6 +246,46 @@ def test_submission_saga_rejects_profile_bypass_and_illegal_transition() -> None
     )
     assert illegal.status == "failed"
     assert illegal.failure_class == "illegal_transition"
+
+
+def test_submission_saga_rejects_conflicting_idempotency_replay() -> None:
+    gate = evaluate_submission_gate(_admitted_request())
+    projection = empty_submission_saga(campaign_id="campaign.a", task_key="task.1")
+    admitted = advance_submission_saga(
+        projection,
+        SubmissionSagaAdvanceRequest(
+            campaign_id="campaign.a",
+            task_key="task.1",
+            step=SubmissionSagaStep.ADMIT,
+            idempotency_key="admit-1",
+            occurred_at=NOW,
+            authorization_ref="auth.task-0176",
+            runner_profile_ref="runner.yzw-cluster.slurm",
+            payload_sha256=SHA_A,
+            gate_decision_sha256=gate.decision_sha256,
+        ),
+        gate_decision=gate,
+    )
+    assert admitted.projection is not None
+
+    conflict = advance_submission_saga(
+        admitted.projection,
+        SubmissionSagaAdvanceRequest(
+            campaign_id="campaign.a",
+            task_key="task.1",
+            step=SubmissionSagaStep.ADMIT,
+            idempotency_key="admit-1",
+            occurred_at=NOW,
+            authorization_ref="auth.task-0176",
+            runner_profile_ref="runner.yzw-cluster.slurm",
+            payload_sha256=SHA_B,
+            gate_decision_sha256=gate.decision_sha256,
+        ),
+        gate_decision=gate,
+    )
+
+    assert conflict.status == "failed"
+    assert conflict.failure_class == "idempotency_key_conflict"
 
 
 def test_submission_saga_compensation_requires_reason() -> None:

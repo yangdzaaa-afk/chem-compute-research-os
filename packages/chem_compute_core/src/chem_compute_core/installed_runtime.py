@@ -15,7 +15,7 @@ from typing import Self
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-INSTALLED_RUNTIME_CONTRACT_VERSION = "chem_compute_core.installed_runtime.v1"
+INSTALLED_RUNTIME_CONTRACT_VERSION = "chem_compute_core.installed_runtime.v2"
 _SHA256_PATTERN = "^[0-9a-f]{64}$"
 
 
@@ -146,14 +146,13 @@ def compare_runtime_catalogs(
             )
         )
     )
-    retired_still_primary = tuple(
-        sorted(
-            name
-            for name, tool in installed_map.items()
-            if tool.alias_status is AliasRetirementState.RETIRED
-            and name in {alias for entry in installed.tools for alias in entry.aliases}
-        )
-    )
+    source_retired_aliases = {
+        alias
+        for tool in source.tools
+        if tool.alias_status is AliasRetirementState.RETIRED
+        for alias in tool.aliases
+    }
+    retired_still_primary = tuple(sorted(source_retired_aliases & set(installed_map)))
     blockers: list[str] = []
     if missing:
         blockers.append("installed_catalog_missing_canonical_tools")

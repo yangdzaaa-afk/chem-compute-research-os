@@ -18,7 +18,7 @@ from chem_compute_core.contracts import (
 )
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-VASP_SCIENTIFIC_GATES_CONTRACT_VERSION = "chem_compute_vasp.scientific_gates.v1"
+VASP_SCIENTIFIC_GATES_CONTRACT_VERSION = "chem_compute_vasp.scientific_gates.v2"
 _SHA256_PATTERN = "^[0-9a-f]{64}$"
 
 
@@ -143,10 +143,26 @@ class VaspScientificGateBundle(_FrozenModel):
 
     @model_validator(mode="after")
     def validate_bundle(self) -> Self:
-        if not self.assessments:
-            raise ValueError("scientific gate bundle requires assessments")
+        _validate_bundle_structure(self.assessments)
         if self.scientific_success or self.claim_release_allowed:
             raise ValueError("scientific gate bundle cannot claim success or release claims")
+        blockers = _bundle_blockers(self.assessments)
+        expected_ceiling = (
+            VaspQualificationCeiling.BLOCKED
+            if blockers
+            else VaspQualificationCeiling.INTERNAL_REVIEW
+        )
+        expected_eligibility = (
+            ClaimEligibility.ENGINEERING_VALIDATION
+            if blockers
+            else ClaimEligibility.INTERNAL_REVIEW
+        )
+        if self.blockers != blockers:
+            raise ValueError("scientific gate bundle blockers must be derived from assessments")
+        if self.overall_ceiling is not expected_ceiling:
+            raise ValueError("scientific gate bundle ceiling must be derived from assessments")
+        if self.overall_claim_eligibility is not expected_eligibility:
+            raise ValueError("scientific gate bundle eligibility must be derived from assessments")
         return self
 
 
@@ -373,11 +389,8 @@ def evaluate_system_quality_gate(
 def assemble_scientific_gate_bundle(
     assessments: tuple[VaspScientificGateAssessment, ...],
 ) -> VaspScientificGateBundle:
-    if not assessments:
-        raise ValueError("scientific gate bundle requires assessments")
-    blockers = tuple(
-        f"{item.family.value}:{blocker}" for item in assessments for blocker in item.gate.blockers
-    )
+    _validate_bundle_structure(assessments)
+    blockers = _bundle_blockers(assessments)
     if blockers:
         ceiling = VaspQualificationCeiling.BLOCKED
         eligibility = ClaimEligibility.ENGINEERING_VALIDATION
@@ -392,3 +405,44 @@ def assemble_scientific_gate_bundle(
         scientific_success=False,
         claim_release_allowed=False,
     )
+
+
+def _validate_bundle_structure(
+    assessments: tuple[VaspScientificGateAssessment, ...],
+) -> None:
+    expected_families = set(VaspScientificGateFamily)
+    observed_families = [item.family for item in assessments]
+    if (
+        len(observed_families) != len(expected_families)
+        or set(observed_families) != expected_families
+    ):
+        raise ValueError("scientific gate bundle requires exactly one assessment per family")
+    profiles = {
+        (
+            item.method_profile.profile_id,
+            item.method_profile.profile_version,
+            item.method_profile.profile_sha256,
+        )
+        for item in assessments
+    }
+    if len(profiles) != 1:
+        raise ValueError("scientific gate bundle assessments must bind one method profile")
+
+
+def _bundle_blockers(
+    assessments: tuple[VaspScientificGateAssessment, ...],
+) -> tuple[str, ...]:
+    blockers: list[str] = []
+    for item in assessments:
+        prefix = item.family.value
+        blockers.extend(f"{prefix}:{blocker}" for blocker in item.gate.blockers)
+        if item.gate.status is not GateStatus.PASS and not item.gate.blockers:
+            blockers.append(f"{prefix}:gate_status_{item.gate.status.value}")
+        if not item.gate.evidence_refs:
+            blockers.append(f"{prefix}:missing_evidence_refs")
+        if item.gate.status is GateStatus.PASS and (
+            item.qualification_ceiling is not VaspQualificationCeiling.INTERNAL_REVIEW
+            or item.claim_eligibility is not ClaimEligibility.INTERNAL_REVIEW
+        ):
+            blockers.append(f"{prefix}:assessment_ceiling_inconsistent")
+    return tuple(blockers)

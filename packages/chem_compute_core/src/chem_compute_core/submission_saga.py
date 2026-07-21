@@ -21,7 +21,7 @@ from chem_compute_core.submission_gate import (
     SubmissionGateStatus,
 )
 
-SUBMISSION_SAGA_CONTRACT_VERSION = "chem_compute_core.submission_saga.v1"
+SUBMISSION_SAGA_CONTRACT_VERSION = "chem_compute_core.submission_saga.v2"
 _SHA256_PATTERN = "^[0-9a-f]{64}$"
 
 
@@ -133,6 +133,7 @@ class SubmissionSagaProjection(_FrozenModel):
     scheduler_job_id: str | None = None
     evidence_ref: str | None = None
     applied_idempotency_keys: tuple[str, ...] = ()
+    applied_idempotency_request_sha256s: tuple[str, ...] = ()
     can_promote_to_success: bool = False
     can_release_claim: bool = False
 
@@ -140,6 +141,8 @@ class SubmissionSagaProjection(_FrozenModel):
     def forbid_promotion_flags(self) -> Self:
         if self.can_promote_to_success or self.can_release_claim:
             raise ValueError("submission saga cannot promote science or release claims")
+        if len(self.applied_idempotency_keys) != len(self.applied_idempotency_request_sha256s):
+            raise ValueError("submission saga idempotency keys require request hashes")
         return self
 
 
@@ -155,6 +158,17 @@ def _event_sha256(payload: dict[str, object]) -> str:
         json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode(
             "utf-8"
         )
+    ).hexdigest()
+
+
+def _advance_request_sha256(request: SubmissionSagaAdvanceRequest) -> str:
+    return sha256(
+        json.dumps(
+            request.model_dump(mode="json"),
+            sort_keys=True,
+            separators=(",", ":"),
+            ensure_ascii=True,
+        ).encode("utf-8")
     ).hexdigest()
 
 
@@ -178,6 +192,7 @@ def advance_submission_saga(
 ) -> SubmissionSagaAdvanceResult:
     projection = SubmissionSagaProjection.model_validate(projection.model_dump(mode="json"))
     request = SubmissionSagaAdvanceRequest.model_validate(request.model_dump(mode="json"))
+    request_sha256 = _advance_request_sha256(request)
 
     if projection.campaign_id != request.campaign_id or projection.task_key != request.task_key:
         return SubmissionSagaAdvanceResult(
@@ -186,6 +201,12 @@ def advance_submission_saga(
         )
 
     if request.idempotency_key in projection.applied_idempotency_keys:
+        index = projection.applied_idempotency_keys.index(request.idempotency_key)
+        if projection.applied_idempotency_request_sha256s[index] != request_sha256:
+            return SubmissionSagaAdvanceResult(
+                status="failed",
+                failure_class="idempotency_key_conflict",
+            )
         return SubmissionSagaAdvanceResult(
             status="idempotent_replay",
             projection=projection,
@@ -320,6 +341,10 @@ def advance_submission_saga(
             "applied_idempotency_keys": (
                 *projection.applied_idempotency_keys,
                 request.idempotency_key,
+            ),
+            "applied_idempotency_request_sha256s": (
+                *projection.applied_idempotency_request_sha256s,
+                request_sha256,
             ),
             "can_promote_to_success": False,
             "can_release_claim": False,

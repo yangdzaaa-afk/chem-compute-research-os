@@ -50,6 +50,42 @@ def test_runtime_catalog_detects_missing_and_drift() -> None:
     assert report.live_validation_performed is False
 
 
+def test_runtime_catalog_flags_retired_alias_exposed_as_canonical() -> None:
+    source = RuntimeCatalogSnapshot(
+        source="repository",
+        commit="5cb186ce1dba2a18a08c31d475015cc949c28323",
+        observed_at=NOW,
+        tools=(
+            ToolCatalogEntry(
+                canonical_name="submit_canonical_vasp_task",
+                aliases=("remote_submit_canonical_vasp_task",),
+                alias_status=AliasRetirementState.RETIRED,
+                input_schema_sha256=SHA,
+            ),
+        ),
+    )
+    installed = RuntimeCatalogSnapshot(
+        source="installed",
+        commit=source.commit,
+        observed_at=NOW,
+        tools=(
+            source.tools[0],
+            ToolCatalogEntry(
+                canonical_name="remote_submit_canonical_vasp_task",
+                aliases=(),
+                alias_status=AliasRetirementState.CANONICAL,
+                input_schema_sha256=SHA,
+            ),
+        ),
+    )
+
+    report = compare_runtime_catalogs(source=source, installed=installed)
+
+    assert report.status is RuntimeFreshnessStatus.DRIFT
+    assert "remote_submit_canonical_vasp_task" in report.retired_aliases_still_primary
+    assert "retired_aliases_still_primary" in report.blockers
+
+
 def test_automation_heartbeat_requires_ledger_alignment() -> None:
     aligned = evaluate_automation_heartbeat(
         AutomationHeartbeatRequest(

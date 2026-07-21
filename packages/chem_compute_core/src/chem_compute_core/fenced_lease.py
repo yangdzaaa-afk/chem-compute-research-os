@@ -15,7 +15,7 @@ from typing import Self
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-FENCED_LEASE_CONTRACT_VERSION = "chem_compute_core.fenced_lease.v1"
+FENCED_LEASE_CONTRACT_VERSION = "chem_compute_core.fenced_lease.v2"
 _SHA256_PATTERN = "^[0-9a-f]{64}$"
 
 
@@ -241,6 +241,12 @@ def decide_release(
             status="failed",
             failure_class="lease_missing",
             observed_highest_token=highest_token,
+        )
+    if current.key != request.key:
+        return FencedLeaseDecision(
+            status="failed",
+            failure_class="lease_key_mismatch",
+            observed_highest_token=highest_token or current.fencing_token,
         )
     if not may_advance_with_token(
         candidate_token=request.fencing_token,

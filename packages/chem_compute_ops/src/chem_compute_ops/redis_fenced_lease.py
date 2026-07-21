@@ -79,7 +79,7 @@ class RedisFencedLeaseStore:
         return bool(self._client.ping())
 
     def _scope(self, campaign_id: str, task_key: str) -> str:
-        return f"{campaign_id}:{task_key}"
+        return f"{_key_segment(campaign_id)}:{_key_segment(task_key)}"
 
     def _grant_key(self, campaign_id: str, task_key: str) -> str:
         return f"{self._prefix}:lease:{self._scope(campaign_id, task_key)}"
@@ -91,7 +91,9 @@ class RedisFencedLeaseStore:
         return f"{self._prefix}:history:{self._scope(campaign_id, task_key)}"
 
     def _warning_key(self, campaign_id: str, task_key: str, warning_code: str) -> str:
-        return f"{self._prefix}:warn:{self._scope(campaign_id, task_key)}:{warning_code}"
+        return (
+            f"{self._prefix}:warn:{self._scope(campaign_id, task_key)}:{_key_segment(warning_code)}"
+        )
 
     def _load_grant(self, campaign_id: str, task_key: str) -> FencedLeaseGrant | None:
         raw = self._client.get(self._grant_key(campaign_id, task_key))
@@ -220,25 +222,39 @@ class RedisFencedLeaseStore:
     ) -> SnapshotHistoryWindow:
         history_key = self._history_key(campaign_id, task_key)
         max_samples = max_samples or self._max_history
-        raw_items = self._client.lrange(history_key, 0, -1)
-        samples = tuple(ObservationSample.model_validate(json.loads(item)) for item in raw_items)
-        history = SnapshotHistoryWindow(
-            campaign_id=campaign_id,
-            task_key=task_key,
-            max_samples=max_samples,
-            samples=samples,
-        )
-        updated = append_observation(history, sample)
-        pipe = self._client.pipeline()
-        pipe.delete(history_key)
-        for item in updated.samples:
-            pipe.rpush(
-                history_key,
-                json.dumps(item.model_dump(mode="json"), sort_keys=True, separators=(",", ":")),
-            )
-        pipe.ltrim(history_key, -max_samples, -1)
-        pipe.execute()
-        return updated
+        with self._client.pipeline() as pipe:
+            while True:
+                try:
+                    pipe.watch(history_key)
+                    raw_items = pipe.lrange(history_key, 0, -1)
+                    samples = tuple(
+                        ObservationSample.model_validate(json.loads(item)) for item in raw_items
+                    )
+                    history = SnapshotHistoryWindow(
+                        campaign_id=campaign_id,
+                        task_key=task_key,
+                        max_samples=max_samples,
+                        samples=samples,
+                    )
+                    updated = append_observation(history, sample)
+                    pipe.multi()
+                    pipe.delete(history_key)
+                    for item in updated.samples:
+                        pipe.rpush(
+                            history_key,
+                            json.dumps(
+                                item.model_dump(mode="json"),
+                                sort_keys=True,
+                                separators=(",", ":"),
+                            ),
+                        )
+                    pipe.ltrim(history_key, -max_samples, -1)
+                    pipe.execute()
+                    return updated
+                except Exception as exc:
+                    if _is_watch_error(exc):
+                        continue
+                    raise
 
     def evaluate_stall(
         self,
@@ -270,24 +286,34 @@ class RedisFencedLeaseStore:
         max_emits_in_window: int = 1,
     ) -> WarningNotificationReceipt:
         warn_key = self._warning_key(campaign_id, task_key, warning_code)
-        raw_items = self._client.lrange(warn_key, 0, -1)
-        prior = tuple(datetime.fromisoformat(item) for item in raw_items)
-        receipt = decide_warning_notification(
-            campaign_id=campaign_id,
-            task_key=task_key,
-            warning_code=warning_code,
-            observed_at=observed_at,
-            source_observation_sha256=source_observation_sha256,
-            prior_emits=prior,
-            window_seconds=window_seconds,
-            max_emits_in_window=max_emits_in_window,
-        )
-        if receipt.action.value == "emit":
-            pipe = self._client.pipeline()
-            pipe.rpush(warn_key, observed_at.isoformat())
-            pipe.expire(warn_key, window_seconds)
-            pipe.execute()
-        return receipt
+        with self._client.pipeline() as pipe:
+            while True:
+                try:
+                    pipe.watch(warn_key)
+                    raw_items = pipe.lrange(warn_key, 0, -1)
+                    prior = tuple(datetime.fromisoformat(item) for item in raw_items)
+                    receipt = decide_warning_notification(
+                        campaign_id=campaign_id,
+                        task_key=task_key,
+                        warning_code=warning_code,
+                        observed_at=observed_at,
+                        source_observation_sha256=source_observation_sha256,
+                        prior_emits=prior,
+                        window_seconds=window_seconds,
+                        max_emits_in_window=max_emits_in_window,
+                    )
+                    if receipt.action.value != "emit":
+                        pipe.unwatch()
+                        return receipt
+                    pipe.multi()
+                    pipe.rpush(warn_key, observed_at.isoformat())
+                    pipe.expire(warn_key, window_seconds)
+                    pipe.execute()
+                    return receipt
+                except Exception as exc:
+                    if _is_watch_error(exc):
+                        continue
+                    raise
 
     def delete_namespace_keys(self) -> int:
         """Delete only keys under the configured prefix. Returns deleted count."""
@@ -316,3 +342,8 @@ def _is_watch_error(exc: BaseException) -> bool:
         if candidate is not None and isinstance(exc, candidate):
             return True
     return False
+
+
+def _key_segment(value: str) -> str:
+    encoded = value.encode("utf-8")
+    return f"{len(encoded)}:{value}"

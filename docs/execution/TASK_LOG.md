@@ -1,5 +1,13 @@
 # Task Log
 
+## TASK-0188 adversarial authority and evidence-integrity remediation
+
+- Status: completed locally as an L2 fail-closed repair; no capability promotion or real side effect.
+- Implementation: owner-bound lease release; complete fencing admission; request-hash-bound Saga idempotency; collision-free Redis keys and atomic history/rate-limit transactions; source-authoritative retired-alias checks; core-owned claim-release refusal; five-kind, unique, method-profile-bound VASP gate bundles.
+- Evidence correction: append-only corrections invalidate TASK-0183 and TASK-0187 authorization timelines. TASK-0185/TASK-0186 composition and reporting claims are blocked; TASK-0175/TASK-0184-002 Redis acceptance is downgraded to candidate. Historical job and provider observations remain retained but cannot anchor acceptance.
+- Validation: initial adversarial RED `13 failed, 16 passed`; final focused `29 passed`; knowledge + VASP package suites `105 passed`; Redis ops selector `3 passed, 1 skipped`; touched-file Ruff and format checks pass; repository contracts pass. The broader core package run remains non-green at `768 passed, 20 failed, 3 skipped`; all 20 failures are in untouched Gaussian/VASP MCP fixtures, missing optional dependencies, or older remote-observation contracts and are not represented as TASK-0188 closure.
+- Deferred: no real Redis, installed-runtime sync, SSH/Slurm, VASP execution, database/object-store write, external release, or publication validation was performed.
+
 ## TASK-0187 product SshSlurmRunner marker
 
 - Status: completed as L3 product-runner engineering smoke.

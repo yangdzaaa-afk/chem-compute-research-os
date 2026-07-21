@@ -102,6 +102,40 @@ def test_acquire_renew_release_and_stale_token_refusal() -> None:
     assert released.status == "released"
 
 
+def test_release_rejects_cross_owner_even_with_current_token() -> None:
+    owner_a = FencedLeaseKey(campaign_id="campaign.a", task_key="task.1", owner_id="owner.a")
+    acquired = decide_acquire(
+        FencedLeaseAcquireRequest(
+            key=owner_a,
+            requested_at=NOW,
+            ttl_seconds=60,
+            purpose="monitor ownership",
+        ),
+        current=None,
+        highest_token=None,
+    )
+    assert acquired.grant is not None
+
+    decision = decide_release(
+        FencedLeaseReleaseRequest(
+            key=FencedLeaseKey(
+                campaign_id="campaign.a",
+                task_key="task.1",
+                owner_id="owner.b",
+            ),
+            fencing_token=acquired.grant.fencing_token,
+            requested_at=NOW + timedelta(seconds=1),
+            reason="cross-owner release attempt",
+        ),
+        current=acquired.grant,
+        highest_token=acquired.grant.fencing_token,
+    )
+
+    assert decision.status == "failed"
+    assert decision.failure_class == "lease_key_mismatch"
+    assert decision.grant is None
+
+
 def test_snapshot_history_stall_and_warning_dedupe() -> None:
     history = SnapshotHistoryWindow(
         campaign_id="campaign.a",

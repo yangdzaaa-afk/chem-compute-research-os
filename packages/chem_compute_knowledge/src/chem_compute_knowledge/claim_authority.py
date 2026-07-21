@@ -12,10 +12,17 @@ from enum import StrEnum
 from hashlib import sha256
 from typing import Self
 
-from chem_compute_core.contracts import ClaimEligibility, ClaimReleaseState, EvidenceLevel
+from chem_compute_core.contracts import (
+    ClaimEligibility,
+    ClaimReleasePolicy,
+    ClaimReleaseState,
+    DomainRef,
+    EvidenceLevel,
+    EvidenceRecord,
+)
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-CLAIM_AUTHORITY_CONTRACT_VERSION = "chem_compute_knowledge.claim_authority.v1"
+CLAIM_AUTHORITY_CONTRACT_VERSION = "chem_compute_knowledge.claim_authority.v2"
 _SHA256_PATTERN = "^[0-9a-f]{64}$"
 
 
@@ -85,8 +92,25 @@ class ClaimQualificationResult(_FrozenModel):
     def validate_flags(self) -> Self:
         if self.fabricated_by_mcp:
             raise ValueError("claim qualification cannot be fabricated by MCP callers")
-        if self.can_release_claim and self.achieved_tier is not ClaimQualificationTier.CLAIM_READY:
-            raise ValueError("only claim_ready tier may set can_release_claim")
+        if self.blockers or self.achieved_tier is None:
+            expected_eligibility = ClaimEligibility.ENGINEERING_VALIDATION
+            expected_release = False
+        elif self.achieved_tier is ClaimQualificationTier.CLAIM_READY:
+            expected_eligibility = ClaimEligibility.ACCEPTED_CLAIM
+            expected_release = True
+        elif self.achieved_tier in {
+            ClaimQualificationTier.CI_NEB_CONVERGED,
+            ClaimQualificationTier.STATIC_PROFILE_READY,
+        }:
+            expected_eligibility = ClaimEligibility.INTERNAL_REVIEW
+            expected_release = False
+        else:
+            expected_eligibility = ClaimEligibility.ENGINEERING_VALIDATION
+            expected_release = False
+        if self.claim_eligibility is not expected_eligibility:
+            raise ValueError("claim eligibility must match the achieved qualification tier")
+        if self.can_release_claim is not expected_release:
+            raise ValueError("claim release flag must match the achieved qualification tier")
         return self
 
 
@@ -247,16 +271,37 @@ def decide_claim_release(request: ClaimReleaseRequest) -> ClaimReleaseResult:
         blockers.append("achieved_tier_not_claim_ready")
     if request.reviewer_state not in {"approved", "accepted"}:
         blockers.append("reviewer_not_approved")
+    target_state = {
+        ClaimReleaseDecisionKind.HOLD: ClaimReleaseState.NEEDS_MORE_EVIDENCE,
+        ClaimReleaseDecisionKind.INTERNAL_ONLY: ClaimReleaseState.INTERNAL_REVIEW,
+        ClaimReleaseDecisionKind.RELEASE: ClaimReleaseState.EXTERNAL_RELEASE,
+        ClaimReleaseDecisionKind.REJECT: ClaimReleaseState.REJECTED,
+    }[request.requested_decision]
+    evidence_record = EvidenceRecord(
+        evidence_id=f"qualification:{qualification.decision_sha256}",
+        level=EvidenceLevel.AUTHORIZED_REAL_COMPUTE,
+        claim_eligibility=qualification.claim_eligibility,
+        artifact_refs=[
+            DomainRef(
+                ref_id=request.durable_evidence_package_ref,
+                ref_type="evidence_package",
+            )
+        ],
+        summary=request.wording,
+        limitations=["qualification result is not a persisted release authority"],
+    )
+    policy = ClaimReleasePolicy.default(
+        policy_id="chem_compute_core.claim_release.default",
+        version="1",
+    )
+    if not policy.allows_state([evidence_record], target_state):
+        blockers.append("core_release_policy_blocked")
     if request.requested_decision is ClaimReleaseDecisionKind.RELEASE and blockers:
         decision = ClaimReleaseDecisionKind.HOLD
     else:
         decision = request.requested_decision
 
-    if decision is ClaimReleaseDecisionKind.RELEASE and not blockers:
-        release_state = ClaimReleaseState.EXTERNAL_RELEASE
-        eligibility = ClaimEligibility.EXTERNAL_RELEASE
-        performed = True
-    elif decision is ClaimReleaseDecisionKind.INTERNAL_ONLY and not blockers:
+    if decision is ClaimReleaseDecisionKind.INTERNAL_ONLY and not blockers:
         release_state = ClaimReleaseState.INTERNAL_REVIEW
         eligibility = ClaimEligibility.INTERNAL_REVIEW
         performed = False

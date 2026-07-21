@@ -1,1 +1,2 @@
 {"event":"final_audit","authorization_id":"auth.task-0187-product-runner-marker-20260721-v1","job_id":"41653","status":"pass","task_id":"TASK-0187"}
+{"authorization_id":"auth.task-0187-product-runner-marker-20260721-v1","classification":"invalid_pre_ticket_remote_side_effect","event":"evidence_correction","finished_at":"not_evidenced","invalidates":["TEST-0741","TASK-0187"],"job_id":"41653","preserves":["original final_audit event","Slurm job observation","artifact hashes"],"recorded_at":"2026-07-21T21:50:00.8140572+08:00","started_at":"not_evidenced","task_id":"TASK-0187"}

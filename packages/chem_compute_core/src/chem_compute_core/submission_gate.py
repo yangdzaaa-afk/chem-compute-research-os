@@ -15,7 +15,7 @@ from typing import Self
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-SUBMISSION_GATE_CONTRACT_VERSION = "chem_compute_core.submission_gate.v1"
+SUBMISSION_GATE_CONTRACT_VERSION = "chem_compute_core.submission_gate.v2"
 _SHA256_PATTERN = "^[0-9a-f]{64}$"
 
 
@@ -161,11 +161,10 @@ def evaluate_submission_gate(request: SubmissionGateRequest) -> SubmissionGateDe
     if expected_by_label != actual_by_label:
         blockers.append(SubmissionGateBlockerCode.INPUT_HASH_MISMATCH)
 
-    if request.highest_fencing_token is not None:
-        if request.fencing_token is None:
-            blockers.append(SubmissionGateBlockerCode.MISSING_FENCING_TOKEN)
-        elif request.fencing_token != request.highest_fencing_token:
-            blockers.append(SubmissionGateBlockerCode.FENCING_TOKEN_STALE)
+    if request.fencing_token is None or request.highest_fencing_token is None:
+        blockers.append(SubmissionGateBlockerCode.MISSING_FENCING_TOKEN)
+    elif request.fencing_token != request.highest_fencing_token:
+        blockers.append(SubmissionGateBlockerCode.FENCING_TOKEN_STALE)
 
     request_sha = submission_gate_request_sha256(request)
     status = SubmissionGateStatus.ADMITTED if not blockers else SubmissionGateStatus.BLOCKED
