@@ -611,6 +611,20 @@ Promotion is stricter than task completion.
   - revert to earlier replay parser contract
 - last_verified: `2026-06-20`
 
+### capability.ops.installed_runtime_freshness
+
+- title: installed Chem MCP freshness and automation heartbeat alignment
+- owner_package: `chem_compute_core`
+- capability_type: runtime_governance
+- status: `fixture_validated`
+- promotion_level: `candidate`
+- validation_level: current-source pure contracts only
+- closure_level: `L4 dry_run_integration_validated`
+- provides: source/installed catalog comparison; alias retirement states; ledger-aligned automation heartbeat receipts
+- evidence_refs: `TASK-0179`; `TEST-0733`; `INIT-0331`; `IF-0169`
+- known_limitations: no live installed-copy sync, no yzw-cluster smoke, no real VASP acceptance
+- last_verified: `2026-07-21`; `TEST-0733` `2 passed`
+
 ### capability.knowledge.claim_authority
 
 - title: durable claim qualification tiers and release authority

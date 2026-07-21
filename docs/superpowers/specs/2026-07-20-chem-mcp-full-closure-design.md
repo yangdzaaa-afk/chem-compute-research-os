@@ -42,7 +42,7 @@ The closure path is split into independently testable layers. A lower layer may 
 | WP-08 / `TASK-0176` | 13, 25, 26, 29, 30 | Implement atomic submission gate and recoverable monitor/submit saga | Resource, duplicate, parent, structure, restart-hash, authorization, script-hash, and budget checks bind one decision; submit/evidence recovery is idempotent | Pure gate tests, fake scheduler saga tests, separately authorized minimal scheduler acceptance | current-source gate+saga completed in TASK-0176/`TEST-0730`; real scheduler acceptance remains a later authorized hard gate |
 | WP-09 / `TASK-0177` | 27, 28, 31, 32, 35, 36 | Add versioned VASP scientific gates for magnetism, topology, path quality, static settings, and system quality | Each gate returns evidence, blockers, profile version, and qualification ceiling; no hidden scientific default is introduced | Curated fixtures, profile contract tests, parser/gate regression suite, methods-source evidence | current-source scientific gate contracts completed in TASK-0177/`TEST-0731`; real-compute scientific qualification remains separately authorized |
 | WP-10 / `TASK-0178` | 33, 34, 35, 36, 37 | Build endpoint-inclusive profiles, tiered qualification, and durable claim release | `screening`, `CI_NEB_converged`, `static_profile_ready`, and `claim_ready` are distinct; claim release requires durable evidence and cannot be fabricated by an MCP caller | Qualification and tamper tests, durable evidence integration, independent promotion review | current-source claim authority completed in TASK-0178/`TEST-0732`; installed/live publication remains WP-11 |
-| WP-11 | 3, 17, 19, 20 and all live boundaries | Migrate canonical aliases/callers, Codex automations, and installed MCP copies; execute authorized validation | Source, installed, and live schemas match; automations resolve current jobs from the ledger; old aliases have an explicit retirement state; authorized validation receipts are retained | Installed-wrapper smoke, automation inspection, isolated stores, `TASK-0162` to `TASK-0165`, minimal real VASP run, post-run audit | planned; real-infrastructure hard gates |
+| WP-11 / `TASK-0179` | 3, 17, 19, 20 and all live boundaries | Migrate canonical aliases/callers, Codex automations, and installed MCP copies; execute authorized validation | Source, installed, and live schemas match; automations resolve current jobs from the ledger; old aliases have an explicit retirement state; authorized validation receipts are retained | Installed-wrapper smoke, automation inspection, isolated stores, `TASK-0162` to `TASK-0165`, minimal real VASP run, post-run audit | current-source freshness/heartbeat contracts completed in TASK-0179/`TEST-0733`; residual live installed-copy sync, yzw-cluster smoke, and minimal real VASP remain separately authorized |
 
 ### Audit-item coverage
 
@@ -50,7 +50,7 @@ The closure path is split into independently testable layers. A lower layer may 
 |---:|---|---|---|
 | 1 | closed in current source | WP-03, WP-05, WP-11 | Remote VASP/NEB POSIX path reaches one trusted snapshot/parser path without Windows localization; installed/live parity remains WP-11 |
 | 2 | closed in current source | WP-03, WP-11 | Result binds `execution_location`, `transport`, target, and resolved path; installed/live parity remains separately validated |
-| 3 | partial | WP-02, WP-11 | Real `inputSchema`/optional `outputSchema` is discoverable and source-installed-live schemas match |
+| 3 | partial | WP-02, WP-11 | WP-02 publishes real schemas; TASK-0179 compares source/installed catalogs; live installed sync remains residual |
 | 4 | closed in current source | WP-02, WP-11 | One versioned machine-readable invocation error contract remains identical after installed/live runtime migration |
 | 5 | closed in current source | WP-01, WP-04 | Explicit `scontrol` and `sacct` results remain available in the atomic snapshot |
 | 6 | closed in current source | WP-04 | Atomic job snapshot uses canonical `lookup_by_job` and `errors_by_job` semantics instead of misleading `failed_by_job` |
@@ -64,9 +64,9 @@ The closure path is split into independently testable layers. A lower layer may 
 | 14 | closed in current source | WP-04 | One timestamped monitor snapshot replaces multi-call assembly |
 | 15 | closed in current source | WP-04 | OMP/KMP warnings are classified, counted, sampled, and separated from fatal markers |
 | 16 | closed in current source | WP-03, WP-11 | Client workdir, remote source/resolved path, and local snapshot materialization fields remain unambiguous after installed/live migration |
-| 17 | partial | WP-02, WP-11 | Canonical owner and alias deprecation/retirement are discoverable and callers migrated |
+| 17 | partial | WP-02, WP-11 | WP-02/TASK-0179 expose alias retirement states and catalog drift; installed caller migration remains residual |
 | 18 | closed in current source | WP-01 | Sensitive VASP content cannot enter generic tail/read results |
-| 19 | open | WP-06, WP-11 | Heartbeats discover active jobs from authoritative ledger/queue state |
+| 19 | partial | WP-06, WP-11 | TASK-0179 binds automation heartbeats to ledger active task keys; live automation install remains residual |
 | 20 | partial | WP-07, WP-11 | TASK-0174 adds warning fingerprint/dedupe and lease ownership contracts; real Redis and installed/live runbook parity remain TASK-0175/WP-11 |
 | 21 | partial | WP-06 | TASK-0172 provides contracts/adapter; TASK-0173 proves isolated real trigger/concurrency/rollback/restart; shared-production and promotion remain open |
 | 22 | partial | WP-06 | TASK-0172 rejects illegal/evidence-free transitions; TASK-0173 proves isolated real persistence; shared durable authority and promotion remain open |
@@ -99,8 +99,9 @@ The closure path is split into independently testable layers. A lower layer may 
 - [ ] Complete WP-08 real-scheduler acceptance under a separate authorization/security boundary when admitted.
 - [x] Complete WP-09 current-source versioned VASP scientific gates in TASK-0177; real-compute scientific qualification remains separately authorized.
 - [x] Complete WP-10 current-source claim qualification and durable release authority in TASK-0178; installed/live publication remains WP-11.
-- [ ] Complete WP-11 installed runtime, automation, alias, and live validation migration.
-- [ ] Re-audit every numbered item against source, installed runtime, durable state, and authorized live evidence.
+- [x] Complete WP-11 current-source installed freshness and automation heartbeat contracts in TASK-0179.
+- [ ] Complete residual WP-11 live gates under separate authorizations: installed-copy sync/smoke, yzw-cluster read-only smoke, minimal real VASP acceptance.
+- [x] Re-audit every numbered item against current-source and isolated real evidence; residual live/shared-production blockers remain explicit.
 
 ## Acceptance Record
 
@@ -122,4 +123,14 @@ The full remediation is not accepted until all 37 rows have direct evidence at t
 
 `TASK-0177` completes the current-source half of WP-09 with `TEST-0731`, `IF-0167`, and `INIT-0329`. It adds versioned magnetism/topology/path/static/system scientific gates that permanently forbid scientific success and claim release. Real-compute scientific qualification remains separately authorized.
 
-`TASK-0178` completes the current-source half of WP-10 with `TEST-0732`, `IF-0168`, and `INIT-0330`. It adds distinct claim tiers and durable package-bound release decisions that cannot be fabricated by MCP callers. Installed/live publication and the overall 37-item remediation remain open.
+`TASK-0178` completes the current-source half of WP-10 with `TEST-0732`, `IF-0168`, and `INIT-0330`. It adds distinct claim tiers and durable package-bound release decisions that cannot be fabricated by MCP callers. Installed/live publication remains residual WP-11.
+
+`TASK-0179` completes the current-source half of WP-11 with `TEST-0733`, `IF-0169`, and `INIT-0331`. It adds installed-catalog freshness comparison, alias retirement states, and ledger-aligned automation heartbeat receipts. Residual live installed-copy sync, yzw-cluster smoke, and minimal real VASP acceptance remain separately authorized and are not claimed complete.
+
+## Residual live blockers (not closed)
+
+1. Installed Chem MCP copy sync/restart against current source and live wrapper smoke.
+2. Authorized yzw-cluster read-only smoke through current-source runtime.
+3. Authorized minimal real VASP acceptance bound to submission saga + scientific gates + claim ceilings.
+4. Shared-production PostgreSQL/Redis promotion beyond isolated loopback profiles.
+5. Real-scheduler submission acceptance beyond pure/fake saga contracts.

@@ -2,6 +2,7 @@
 
 | PR/Change ID | Task ID | Summary | Files changed | Real compute impact | Scientific default impact | Validation | Ledger updates |
 |---|---|---|---|---|---|---|---|
+| INIT-0331 | TASK-0179 | Added installed MCP freshness and ledger-aligned automation heartbeat contracts | core installed_runtime module/exports/tests; execution records | none; no installed-copy mutation or live cluster action | none | TEST-0733 focused `2 passed`; Ruff | task/test/pr/OSS/capability/interface/risk records |
 | INIT-0330 | TASK-0178 | Added durable claim qualification tiers and package-bound claim release authority | knowledge claim_authority module/exports/tests; execution records | none | claim tiers only; no silent claim defaults | TEST-0732 focused `2 passed`; Ruff | task/test/pr/OSS/capability/interface/risk records |
 | INIT-0329 | TASK-0177 | Added versioned VASP scientific gates for magnetism, topology, path quality, static settings, and system quality | vasp scientific_gates module/exports/tests; execution records | none | scientific gate contracts only; no silent method defaults | TEST-0731 focused `2 passed`; Ruff | task/test/pr/OSS/capability/interface/risk records |
 | INIT-0328 | TASK-0176 | Added atomic submission gate and recoverable submit saga contracts with in-memory store | core submission_gate/submission_saga modules/exports/tests; ops in-memory saga store; execution records | none; no scheduler/SSH/Slurm mutation | none | TEST-0730 focused `6 passed`; Ruff | task/test/pr/OSS/capability/interface/risk records |

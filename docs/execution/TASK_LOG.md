@@ -1,5 +1,12 @@
 # Task Log
 
+## TASK-0179 installed MCP freshness and automation heartbeat contracts
+
+- Status: completed as an `L2_capability_slice` for current repository source only.
+- Implementation: added `chem_compute_core.installed_runtime.v1` comparing source vs installed tool catalogs (schema/alias/commit drift), alias retirement states, and automation heartbeat alignment against campaign-ledger active task keys. Live cluster actions and capability promotion remain forbidden in the contracts.
+- Boundary: no installed-copy mutation, no yzw-cluster smoke, no real VASP submit in this task. Those remain residual authorized WP-11 live gates.
+- Validation: `TEST-0733` focused `2 passed`; Ruff clean.
+
 ## TASK-0178 durable claim qualification and release authority
 
 - Status: completed as an `L2_capability_slice` for current repository source only.
