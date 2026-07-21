@@ -12,6 +12,18 @@ from chem_compute_core.vector_index import (
     build_qdrant_vector_index_profile,
 )
 
+from chem_compute_knowledge.claim_authority import (
+    CLAIM_AUTHORITY_CONTRACT_VERSION,
+    ClaimEvidenceBinding,
+    ClaimQualificationRequest,
+    ClaimQualificationResult,
+    ClaimQualificationTier,
+    ClaimReleaseDecisionKind,
+    ClaimReleaseRequest,
+    ClaimReleaseResult,
+    decide_claim_release,
+    evaluate_claim_qualification,
+)
 from chem_compute_knowledge.claim_binding import (
     ClaimEvidenceBindingCreate,
     ClaimEvidenceBindingModel,
@@ -51,10 +63,18 @@ from chem_compute_knowledge.vector_index import (
 )
 
 __all__ = [
+    "CLAIM_AUTHORITY_CONTRACT_VERSION",
     "ClaimDraftRequest",
+    "ClaimEvidenceBinding",
     "ClaimEvidenceBindingCreate",
     "ClaimEvidenceBindingModel",
     "ClaimModel",
+    "ClaimQualificationRequest",
+    "ClaimQualificationResult",
+    "ClaimQualificationTier",
+    "ClaimReleaseDecisionKind",
+    "ClaimReleaseRequest",
+    "ClaimReleaseResult",
     "ClaimState",
     "DryRunClaimEvidenceProjection",
     "EvidenceRecordCreate",
@@ -81,7 +101,9 @@ __all__ = [
     "build_local_vector_index_profile",
     "build_qdrant_vector_index_profile",
     "build_research_decision_evidence_binding",
+    "decide_claim_release",
     "decide_release_decision",
+    "evaluate_claim_qualification",
     "read_local_vector_index_records",
     "write_local_vector_index_records",
 ]

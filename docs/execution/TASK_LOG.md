@@ -1,5 +1,12 @@
 # Task Log
 
+## TASK-0178 durable claim qualification and release authority
+
+- Status: completed as an `L2_capability_slice` for current repository source only.
+- Implementation: added `chem_compute_knowledge.claim_authority.v1` with distinct qualification tiers (`screening`, `ci_neb_converged`, `static_profile_ready`, `claim_ready`) and a durable package-bound release decision. Endpoint-inclusive energy hashes and reviewer approval are required before claim readiness; package hash/ref mismatch blocks release.
+- Boundary: no MCP fabrication path, no automatic scientific success, no installed-runtime migration, no capability promotion.
+- Validation: `TEST-0732` focused `2 passed`; Ruff clean.
+
 ## TASK-0177 versioned VASP scientific gates
 
 - Status: completed as an `L2_capability_slice` for current repository source only.

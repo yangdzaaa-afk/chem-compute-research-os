@@ -41,7 +41,7 @@ The closure path is split into independently testable layers. A lower layer may 
 | WP-07 / `TASK-0174` + `TASK-0175` | 20, 23, 24 plus fenced ownership | Add Redis fenced leases, snapshot history, stall detection, warning notification, and dedupe | Only the highest fencing token may advance a campaign; warning fingerprints are rate-limited; trend decisions cite a bounded observation window | Contract tests, concurrent lease tests, isolated authorized Redis restart/expiry validation | current-source completed in TASK-0174/`TEST-0728`; isolated authorized Redis acceptance completed in TASK-0175/`TEST-0729`; shared-production promotion remains open |
 | WP-08 / `TASK-0176` | 13, 25, 26, 29, 30 | Implement atomic submission gate and recoverable monitor/submit saga | Resource, duplicate, parent, structure, restart-hash, authorization, script-hash, and budget checks bind one decision; submit/evidence recovery is idempotent | Pure gate tests, fake scheduler saga tests, separately authorized minimal scheduler acceptance | current-source gate+saga completed in TASK-0176/`TEST-0730`; real scheduler acceptance remains a later authorized hard gate |
 | WP-09 / `TASK-0177` | 27, 28, 31, 32, 35, 36 | Add versioned VASP scientific gates for magnetism, topology, path quality, static settings, and system quality | Each gate returns evidence, blockers, profile version, and qualification ceiling; no hidden scientific default is introduced | Curated fixtures, profile contract tests, parser/gate regression suite, methods-source evidence | current-source scientific gate contracts completed in TASK-0177/`TEST-0731`; real-compute scientific qualification remains separately authorized |
-| WP-10 | 33, 34, 35, 36, 37 | Build endpoint-inclusive profiles, tiered qualification, and durable claim release | `screening`, `CI_NEB_converged`, `static_profile_ready`, and `claim_ready` are distinct; claim release requires durable evidence and cannot be fabricated by an MCP caller | Qualification and tamper tests, durable evidence integration, independent promotion review | planned; claim-release hard gate |
+| WP-10 / `TASK-0178` | 33, 34, 35, 36, 37 | Build endpoint-inclusive profiles, tiered qualification, and durable claim release | `screening`, `CI_NEB_converged`, `static_profile_ready`, and `claim_ready` are distinct; claim release requires durable evidence and cannot be fabricated by an MCP caller | Qualification and tamper tests, durable evidence integration, independent promotion review | current-source claim authority completed in TASK-0178/`TEST-0732`; installed/live publication remains WP-11 |
 | WP-11 | 3, 17, 19, 20 and all live boundaries | Migrate canonical aliases/callers, Codex automations, and installed MCP copies; execute authorized validation | Source, installed, and live schemas match; automations resolve current jobs from the ledger; old aliases have an explicit retirement state; authorized validation receipts are retained | Installed-wrapper smoke, automation inspection, isolated stores, `TASK-0162` to `TASK-0165`, minimal real VASP run, post-run audit | planned; real-infrastructure hard gates |
 
 ### Audit-item coverage
@@ -80,11 +80,11 @@ The closure path is split into independently testable layers. A lower layer may 
 | 30 | partial | WP-05, WP-08 | Remote NEB structure representations expose species/order/cell fingerprints; physical consistency, Selective Dynamics, restart binding, and pre-submit admission remain WP-08 |
 | 31 | partial | WP-09 | TASK-0177 topology gate blocks coordination/bond outliers and review flags |
 | 32 | partial | WP-09 | TASK-0177 path-quality gate binds RMSD/spacing/force/image-count limits |
-| 33 | partial | WP-10 | Screening, convergence, static-profile, and claim tiers are separate contracts |
-| 34 | partial | WP-10 | Endpoint-inclusive profile exact-binds endpoint and image energies/hashes |
+| 33 | partial | WP-10 | TASK-0178 separates screening/CI_NEB/static/claim_ready tiers; installed/live publication remains WP-11 |
+| 34 | partial | WP-10 | TASK-0178 requires endpoint-inclusive endpoint/image energy hashes for higher tiers |
 | 35 | partial | WP-09, WP-10 | TASK-0177 static-settings gate exact-binds PREC/ISMEAR/SIGMA/LREAL/LDIPOL; claim release remains WP-10 |
 | 36 | partial | WP-09, WP-10 | TASK-0177 system-quality gate binds vacuum/coverage/k-point/reference evidence; claim release remains WP-10 |
-| 37 | partial for full objective | WP-10 | Durable claim authority owns qualification level and promotion blockers |
+| 37 | partial for full objective | WP-10 | TASK-0178 owns qualification tiers and durable release blockers; installed/live publication remains WP-11 |
 
 ## Execution Checklist
 
@@ -98,7 +98,7 @@ The closure path is split into independently testable layers. A lower layer may 
 - [x] Complete WP-08 current-source submission gate and saga in TASK-0176; real scheduler acceptance remains separately authorized.
 - [ ] Complete WP-08 real-scheduler acceptance under a separate authorization/security boundary when admitted.
 - [x] Complete WP-09 current-source versioned VASP scientific gates in TASK-0177; real-compute scientific qualification remains separately authorized.
-- [ ] Complete WP-10 claim qualification and release under an independent promotion boundary.
+- [x] Complete WP-10 current-source claim qualification and durable release authority in TASK-0178; installed/live publication remains WP-11.
 - [ ] Complete WP-11 installed runtime, automation, alias, and live validation migration.
 - [ ] Re-audit every numbered item against source, installed runtime, durable state, and authorized live evidence.
 
@@ -120,4 +120,6 @@ The full remediation is not accepted until all 37 rows have direct evidence at t
 
 `TASK-0176` completes the current-source half of WP-08 with `TEST-0730`, `IF-0166`, and `INIT-0328`. It adds one multi-condition submission gate and an idempotent profile-bound submit saga with compensation. Real scheduler mutation, science, claims, installed/live parity, and the overall 37-item remediation remain open.
 
-`TASK-0177` completes the current-source half of WP-09 with `TEST-0731`, `IF-0167`, and `INIT-0329`. It adds versioned magnetism/topology/path/static/system scientific gates that permanently forbid scientific success and claim release. Real-compute scientific qualification and durable claim authority remain open.
+`TASK-0177` completes the current-source half of WP-09 with `TEST-0731`, `IF-0167`, and `INIT-0329`. It adds versioned magnetism/topology/path/static/system scientific gates that permanently forbid scientific success and claim release. Real-compute scientific qualification remains separately authorized.
+
+`TASK-0178` completes the current-source half of WP-10 with `TEST-0732`, `IF-0168`, and `INIT-0330`. It adds distinct claim tiers and durable package-bound release decisions that cannot be fabricated by MCP callers. Installed/live publication and the overall 37-item remediation remain open.

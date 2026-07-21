@@ -611,6 +611,20 @@ Promotion is stricter than task completion.
   - revert to earlier replay parser contract
 - last_verified: `2026-06-20`
 
+### capability.knowledge.claim_authority
+
+- title: durable claim qualification tiers and release authority
+- owner_package: `chem_compute_knowledge`
+- capability_type: claim_governance
+- status: `fixture_validated`
+- promotion_level: `candidate`
+- validation_level: current-source pure contracts only
+- closure_level: `L4 dry_run_integration_validated`
+- provides: screening/CI_NEB/static/claim_ready tiers; durable package-bound release; permanent scientific-success false on release path
+- evidence_refs: `TASK-0178`; `TEST-0732`; `INIT-0330`; `IF-0168`
+- known_limitations: no installed MCP path; no live publication workflow; production promotion withheld
+- last_verified: `2026-07-21`; `TEST-0732` `2 passed`
+
 ### capability.vasp.scientific_gates
 
 - title: versioned VASP scientific qualification gates
