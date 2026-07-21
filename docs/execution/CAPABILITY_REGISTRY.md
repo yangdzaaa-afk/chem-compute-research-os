@@ -611,6 +611,20 @@ Promotion is stricter than task completion.
   - revert to earlier replay parser contract
 - last_verified: `2026-06-20`
 
+### capability.vasp.scientific_gates
+
+- title: versioned VASP scientific qualification gates
+- owner_package: `chem_compute_vasp`
+- capability_type: scientific_validation
+- status: `fixture_validated`
+- promotion_level: `candidate`
+- validation_level: current-source pure/fixture assessments only
+- closure_level: `L4 dry_run_integration_validated`
+- provides: magnetism, topology, path-quality, static-settings, system-quality gates; profile-bound ceilings; permanent no-claim flags
+- evidence_refs: `TASK-0177`; `TEST-0731`; `INIT-0329`; `IF-0167`
+- known_limitations: no real VASP evidence ingestion path in this task; cannot release claims
+- last_verified: `2026-07-21`; `TEST-0731` `2 passed`
+
 ### capability.campaign.submission_gate_saga
 
 - title: atomic submission admission and recoverable submit saga

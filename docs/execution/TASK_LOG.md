@@ -1,5 +1,12 @@
 # Task Log
 
+## TASK-0177 versioned VASP scientific gates
+
+- Status: completed as an `L2_capability_slice` for current repository source only.
+- Implementation: added `chem_compute_vasp.scientific_gates.v1` with versioned magnetism, topology, path-quality, static-settings, and system-quality gates. Each assessment binds method-profile id/version/hash, emits immutable blockers, derives qualification ceilings, and permanently forbids scientific success and claim release.
+- Boundary: no real VASP compute, no claim release, no capability promotion.
+- Validation: `TEST-0731` focused `2 passed`; Ruff clean.
+
 ## TASK-0176 atomic submission gate and recoverable saga
 
 - Status: completed as an `L2_capability_slice` for current repository source only.
