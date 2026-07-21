@@ -1,0 +1,2 @@
+{"authorization_id":"auth.task-0181-yzw-cluster-readonly-20260721-v1","event":"authorization_created","recorded_at":"2026-07-21T14:10:00+08:00","side_effects_started":false,"task_id":"TASK-0181"}
+{"event":"final_audit","authorization_id":"auth.task-0181-yzw-cluster-readonly-20260721-v1","status":"pass","task_id":"TASK-0181","job_submission":false}

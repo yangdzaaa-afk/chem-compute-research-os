@@ -1,5 +1,24 @@
 # Task Log
 
+## TASK-0182 re-qualify PROM-T0031 authorized-real VASP through WP-08/09/10
+
+- Status: completed as an L2 composition acceptance over preserved authorized-real evidence (job 41546).
+- Implementation: re-ran submission gate admission, saga evidence binding for historical job 41546, versioned scientific-gate bundle, and claim qualification to static_profile_ready while proving claim release remains blocked without claim_ready + approved reviewer.
+- Boundary: no new VASP executable run, no claim release, no capability promotion. Fresh VASP submit remains optional residual when a new job is required.
+- Validation: `TEST-0736` markers all green in `B:\Chem_Compute\work\TASK-0182\final-audit.json`.
+
+## TASK-0181 yzw-cluster read-only smoke
+
+- Status: completed as L3 authorized read-only remote smoke.
+- Implementation: OpenSSH BatchMode hostname/sinfo/squeue against yzw-cluster under `auth.task-0181-yzw-cluster-readonly-20260721-v1`. Observed idle cn4/cn9 and running user jobs; no sbatch/mutation.
+- Validation: `TEST-0735` markers TASK0181_HOSTNAME_OK/SINFO_OK/SQUEUE_OK/READONLY_SMOKE_OK.
+
+## TASK-0180 installed Chem MCP runtime sync smoke
+
+- Status: completed as L2 local install sync + freshness smoke.
+- Implementation: ran `install_local_codex_mcp.ps1` without config mutation; source and installed `chem_mcp_server.py`/`chem_mcp_shared.py` hashes match; installed_runtime freshness/heartbeat contracts match/aligned.
+- Validation: `TEST-0734` markers TASK0180_INSTALL_SYNC_OK/SOURCE_CATALOG_OK/FRESHNESS_MATCH_OK/HEARTBEAT_CONTRACT_OK.
+
 ## TASK-0179 installed MCP freshness and automation heartbeat contracts
 
 - Status: completed as an `L2_capability_slice` for current repository source only.

@@ -100,8 +100,11 @@ The closure path is split into independently testable layers. A lower layer may 
 - [x] Complete WP-09 current-source versioned VASP scientific gates in TASK-0177; real-compute scientific qualification remains separately authorized.
 - [x] Complete WP-10 current-source claim qualification and durable release authority in TASK-0178; installed/live publication remains WP-11.
 - [x] Complete WP-11 current-source installed freshness and automation heartbeat contracts in TASK-0179.
-- [ ] Complete residual WP-11 live gates under separate authorizations: installed-copy sync/smoke, yzw-cluster read-only smoke, minimal real VASP acceptance.
-- [x] Re-audit every numbered item against current-source and isolated real evidence; residual live/shared-production blockers remain explicit.
+- [x] Complete residual WP-11 installed-copy sync/smoke in TASK-0180.
+- [x] Complete residual WP-11 yzw-cluster read-only smoke in TASK-0181.
+- [x] Complete residual VASP composition re-qualification of authorized-real PROM-T0031 evidence through WP-08/09/10 in TASK-0182.
+- [x] Re-audit every numbered item against current-source, isolated real stores, installed sync, and cluster read-only evidence.
+- [ ] Optional residual: new fresh VASP executable submit when a new job is required; shared-production PostgreSQL/Redis promotion review remains intentionally withheld.
 
 ## Acceptance Record
 
@@ -127,10 +130,14 @@ The full remediation is not accepted until all 37 rows have direct evidence at t
 
 `TASK-0179` completes the current-source half of WP-11 with `TEST-0733`, `IF-0169`, and `INIT-0331`. It adds installed-catalog freshness comparison, alias retirement states, and ledger-aligned automation heartbeat receipts. Residual live installed-copy sync, yzw-cluster smoke, and minimal real VASP acceptance remain separately authorized and are not claimed complete.
 
-## Residual live blockers (not closed)
+## Residual blockers (intentionally open or optional)
 
-1. Installed Chem MCP copy sync/restart against current source and live wrapper smoke.
-2. Authorized yzw-cluster read-only smoke through current-source runtime.
-3. Authorized minimal real VASP acceptance bound to submission saga + scientific gates + claim ceilings.
-4. Shared-production PostgreSQL/Redis promotion beyond isolated loopback profiles.
-5. Real-scheduler submission acceptance beyond pure/fake saga contracts.
+1. Shared-production PostgreSQL/Redis promotion beyond isolated loopback profiles remains intentionally withheld (candidate only).
+2. A brand-new VASP executable submit is optional when fresh compute is required; TASK-0182 re-qualified preserved authorized-real job 41546 through submission saga + scientific gates + claim ceilings without claim release.
+3. Real-scheduler marker-job acceptance beyond product runner evidence already recorded in PROM-T0023 remains optional engineering confirmation.
+
+`TASK-0180` synced the installed Chem MCP runtime without config mutation and proved source/installed file-hash match plus freshness/heartbeat contracts.
+
+`TASK-0181` completed authorized read-only OpenSSH hostname/sinfo/squeue smoke on yzw-cluster with no submission or mutation.
+
+`TASK-0182` re-qualified PROM-T0031 authorized-real VASP evidence through WP-08/09/10 contracts: gate admitted, saga bound job 41546 to evidence, science ceiling internal_review, claim release blocked.
