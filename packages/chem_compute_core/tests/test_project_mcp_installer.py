@@ -181,6 +181,8 @@ def test_local_codex_mcp_installer_embeds_protocol_python_in_wrappers(
     assert f"$ConfiguredProtocolPython = '{protocol_python}'" in wrapper_text
     assert "$env:CHEM_COMPUTE_PROTOCOL_PYTHON" in wrapper_text
     assert r"B:\Chem_Compute\.venv-main\Scripts\python.exe" in wrapper_text
+    assert "$PackageRoots = @()" in wrapper_text
+    assert "$env:PYTHONPATH =" in wrapper_text
 
 
 def test_local_codex_mcp_installer_full_profile_requires_explicit_selection(

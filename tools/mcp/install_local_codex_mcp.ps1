@@ -91,6 +91,22 @@ if (-not `$RepoRoot) {
 }
 `$env:CHEM_COMPUTE_REPO_ROOT = `$RepoRoot
 
+`$PackageRoot = Join-Path -Path `$RepoRoot -ChildPath "packages"
+`$PackageRoots = @()
+if (Test-Path -LiteralPath `$PackageRoot) {
+    `$PackageRoots = @(Get-ChildItem -LiteralPath `$PackageRoot -Directory | ForEach-Object {
+        `$src = Join-Path -Path `$_.FullName -ChildPath "src"
+        if (Test-Path -LiteralPath `$src) {
+            `$src
+        }
+    })
+}
+`$PythonPathEntries = @(`$PackageRoots + `$RepoRoot)
+if (`$env:PYTHONPATH) {
+    `$PythonPathEntries += `$env:PYTHONPATH -split [regex]::Escape([System.IO.Path]::PathSeparator)
+}
+`$env:PYTHONPATH = (`$PythonPathEntries | Where-Object { `$_ } | Select-Object -Unique) -join [System.IO.Path]::PathSeparator
+
 `$Server = Join-Path -Path `$RuntimeRoot -ChildPath "chem_mcp_server.py"
 `$ConfiguredProtocolPython = '$configuredProtocolPython'
 `$PythonCandidates = @()
