@@ -2847,3 +2847,19 @@ Promotion is stricter than task completion.
 - decision_rationale: isolated concurrent fencing and cleanup support bounded internal reuse. Shared production Redis operations are not evidenced.
 - approved_for_downstream_use: no; repaired v2 semantics require a fresh separately authorized real Redis acceptance before reconsideration.
 
+### capability.core.structure_review_contract
+
+- capability_id: `capability.core.structure_review_contract`
+- completed_at: `2026-07-24`
+- maturity: `L3 fixture_replay_validated` / `candidate`; no dependable-upstream or capability promotion was requested or granted.
+- owner: `chem_compute_core`
+- requires: fixture-level `capability.core.authoritative_state_models`, `capability.core.artifact_provenance_receipt`, and `capability.research.decision_package_to_taskgraph` references; trusted runtime resolver/store implementations remain outside this slice.
+- provides: immutable `chem_compute_core.structure_review.v1` request, authority, resolved-requirement, render/reviewer evidence, finding, deterministic reducer and receipt contracts; typed evidence-resolution errors and read receipts; stale-aware consumer ports/results; `chem_compute_core.structure_review_replay.v1` self-validating replay documents.
+- evidence_refs: `TASK-0191`; `TEST-0743`; `INIT-0340`; `IF-0170`; `ADR-0017`; four indexed fixtures under `fixtures/core/structure_review/`.
+- dependency_gate_result: pass for explicit `TASK-0192` local implementation use of the candidate Core models and reducer under its own readiness and artifact tests; fail for treating fixture resolvers, refs, issuers, or replay documents as durable production authority.
+- closure_gate_result: caller claims are comparison-only; authority evidence binds the original request identity and resolved task/profile/roster; required backend/view/reviewer and reviewer-authority sets are exact; evidence order/content/expiry drift is revalidated; High/Critical findings cannot be waived by agent outcomes; current evidence derives missing, invalid, untrusted, stale, or blocked consumption without mutating historical receipts.
+- downstream_usability: `TASK-0192` may import and populate these contracts for local dual-render implementation and fixture/local-artifact validation only. `FinalInputApprovalV2`, materialization, submission, engines other than VASP, and production consumers remain separately gated.
+- mock_dry_run_debt: all authority, renderer, reviewer and current-evidence objects are typed fixtures or ports; no durable resolver/store, signed issuer, model provider, real render artifact, installed MCP, remote system, scheduler, or scientific acceptance evidence exists in this capability.
+- rollback_plan: stop downstream candidate use, remove `IF-0170` and the capability entry, revert `INIT-0340` code/fixtures/exports, and return `TASK-0192` to blocked; preserve failed and passing test evidence for audit.
+- decision_rationale: reuse current Core authority/evidence/claim-boundary abstractions and the existing Pydantic dependency in a narrow engine-neutral contract. Keep raw parsing, rendering, VASP profiles/rules and service orchestration in `chem_compute_vasp`; keep persistence and provider execution behind ports.
+- approved_for_downstream_use: yes, only for `TASK-0192` local implementation under its exact readiness, no-side-effect and local-artifact gates; no production dependency, execution, science, claim release, or promotion inference.

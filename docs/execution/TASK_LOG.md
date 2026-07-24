@@ -1,5 +1,12 @@
 # Task Log
 
+## TASK-0191 authority-backed structure-review core contract
+
+- Status: completed locally as an L3 fixture-replay-validated candidate; no capability promotion or real side effect.
+- Implementation: frozen authority snapshots and resolution receipts; typed evidence envelopes and resolver failure classes; exact request/subject/source/profile/reviewer bindings; deterministic backend/reviewer/finding reduction; immutable stale-aware receipt consumption; full typed replay documents and four indexed fixtures.
+- Validation: adversarial RED ended at `10 failed, 44 deselected`; targeted GREEN `10 passed`; final structure-review selectors `64 passed`; payload index `4 passed`; touched Ruff format/check, compileall, repository contracts, and diff checks pass. The full Core package ran `833 passed, 20 failed, 2 skipped`; after fixing the task-owned fixture index, last-failure replay was `1 passed, 19 failed`, with all residual failures in untouched Gaussian/MCP, optional-tool, older VASP fixture, or structure-scientific-validation paths.
+- Deferred: no renderer, reviewer provider, evidence store, filesystem/network/model action, installed-runtime sync, SSH/Slurm, VASP execution, materialization, submit, scientific success, claim release, dependable-upstream promotion, or capability promotion was performed.
+
 ## TASK-0188 adversarial authority and evidence-integrity remediation
 
 - Status: completed locally as an L2 fail-closed repair; no capability promotion or real side effect.

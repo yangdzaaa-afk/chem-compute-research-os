@@ -47,6 +47,7 @@
       "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages\\chem_compute_core\\tests\\test_authorization_ticket.py -q",
       "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages\\chem_compute_core\\tests\\test_artifact_provenance_receipt.py -q",
       "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages\\chem_compute_core\\tests\\test_state_center.py -q",
+      "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages\\chem_compute_core\\tests\\test_structure_review.py packages\\chem_compute_core\\tests\\test_structure_review_evidence_resolution.py",
       "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages\\chem_compute_campaign\\tests\\test_mission_service.py -q",
       "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages\\chem_compute_lit\\tests\\test_source_route.py -q",
       "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages\\chem_compute_lit\\tests\\test_crossref_dry_run_adapter.py -q",
@@ -161,6 +162,86 @@
       "side_effect_level": "P0",
       "qualification_ceiling": "engineering_validation_only",
       "expected_behavior": "Parses local state transition example without publishing events."
+    },
+    {
+      "entry_id": "fixture.core.structure_review.complete_pass",
+      "path": "fixtures/core/structure_review/complete_pass.json",
+      "media_type": "application/json",
+      "owner_package": "chem_compute_core",
+      "payload_kind": "structure_review_replay",
+      "contract_refs": [
+        "chem_compute_core.structure_review.v1",
+        "chem_compute_core.structure_review_replay.v1",
+        "StructureReviewReplayDocument"
+      ],
+      "validation_command": "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages\\chem_compute_core\\tests\\test_structure_review.py packages\\chem_compute_core\\tests\\test_structure_review_evidence_resolution.py",
+      "authoritative_refs": [
+        "authority-snapshot.structure-review.001",
+        "structure-review-request.fixture.001"
+      ],
+      "side_effect_level": "P0",
+      "qualification_ceiling": "engineering_validation_only",
+      "expected_behavior": "Replays a complete authority-backed dual-backend review as pass and accepts the unchanged current evidence without authorizing execution or scientific success."
+    },
+    {
+      "entry_id": "fixture.core.structure_review.high_finding_fail",
+      "path": "fixtures/core/structure_review/high_finding_fail.json",
+      "media_type": "application/json",
+      "owner_package": "chem_compute_core",
+      "payload_kind": "structure_review_replay",
+      "contract_refs": [
+        "chem_compute_core.structure_review.v1",
+        "chem_compute_core.structure_review_replay.v1",
+        "StructureReviewReplayDocument"
+      ],
+      "validation_command": "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages\\chem_compute_core\\tests\\test_structure_review.py packages\\chem_compute_core\\tests\\test_structure_review_evidence_resolution.py",
+      "authoritative_refs": [
+        "authority-snapshot.structure-review.001",
+        "structure-review-request.fixture.001"
+      ],
+      "side_effect_level": "P0",
+      "qualification_ceiling": "engineering_validation_only",
+      "expected_behavior": "Replays a High finding that forces fail and blocked consumption even when all required reviewers report pass."
+    },
+    {
+      "entry_id": "fixture.core.structure_review.missing_backend_blocked",
+      "path": "fixtures/core/structure_review/missing_backend_blocked.json",
+      "media_type": "application/json",
+      "owner_package": "chem_compute_core",
+      "payload_kind": "structure_review_replay",
+      "contract_refs": [
+        "chem_compute_core.structure_review.v1",
+        "chem_compute_core.structure_review_replay.v1",
+        "StructureReviewReplayDocument"
+      ],
+      "validation_command": "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages\\chem_compute_core\\tests\\test_structure_review.py packages\\chem_compute_core\\tests\\test_structure_review_evidence_resolution.py",
+      "authoritative_refs": [
+        "authority-snapshot.structure-review.001",
+        "structure-review-request.fixture.001"
+      ],
+      "side_effect_level": "P0",
+      "qualification_ceiling": "engineering_validation_only",
+      "expected_behavior": "Replays missing required backend evidence as handoff incomplete and blocked consumption."
+    },
+    {
+      "entry_id": "fixture.core.structure_review.stale_receipt",
+      "path": "fixtures/core/structure_review/stale_receipt.json",
+      "media_type": "application/json",
+      "owner_package": "chem_compute_core",
+      "payload_kind": "structure_review_replay",
+      "contract_refs": [
+        "chem_compute_core.structure_review.v1",
+        "chem_compute_core.structure_review_replay.v1",
+        "StructureReviewReplayDocument"
+      ],
+      "validation_command": "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages\\chem_compute_core\\tests\\test_structure_review.py packages\\chem_compute_core\\tests\\test_structure_review_evidence_resolution.py",
+      "authoritative_refs": [
+        "authority-snapshot.structure-review.001",
+        "structure-review-request.fixture.001"
+      ],
+      "side_effect_level": "P0",
+      "qualification_ceiling": "engineering_validation_only",
+      "expected_behavior": "Replays an immutable passing receipt whose current evidence drift derives stale consumption without rewriting history."
     },
     {
       "entry_id": "fixture.campaign.minimal_mission_seed",
