@@ -1,5 +1,15 @@
 # Task Log
 
+## TASK-0192 VASP periodic-structure dual-render review
+
+- Status: completed locally as an `L4 dry_run_integration_validated` / `candidate`; no dependable-upstream or capability promotion was requested or granted.
+- Implementation: added independent OVITO/Tachyon and ASE/PyVista/VTK raw POSCAR parser/render subprocess chains, a pymatgen third semantic parser, deterministic task-family render/rule profiles, four fixed views plus contact sheets, pixel/coverage/runtime/content-addressed evidence checks, and a formal `StructureReviewService` that persists and reads back typed backend/reviewer evidence before delegating the only outcome reduction to Core.
+- Review and MCP path: the service runs the exact visual-geometry, VASP-task-family, and adversarial-consistency reviewer roster and resolves reviewer authority. The thin `structure_review_vasp` MCP tool accepts a trusted `CHEM_COMPUTE_STRUCTURE_REVIEW_SERVICE_FACTORY=<module>:<factory>` binding, returns the formal typed receipt when configured, returns structured `blocked` when unconfigured, confines local paths to `allowed_local_root`, and rejects path escape plus POTCAR-class sensitive inputs.
+- Visual evidence: directly inspected `work/task-0192-stage4-real-render-v4/structure-review-real-renders0/{ovito-1,pyvista-1}/contact-sheet.png`. Both backends render all four nonblank views with complete atoms and unit cells inside the canvas; OVITO's shaded spheres and PyVista's flat surfaces remain visibly independent styles, with no canvas clipping.
+- Validation: final focused matrix passed `84` in `132.87s`, covering renderer/rule/service selectors and five configured, unconfigured, delegation, path-boundary, and catalog MCP regressions. Touched Ruff checks, test-file format checks, `git diff --check`, specification review, and code-quality review passed.
+- Boundary: no VASP executable, SSH, SLURM, scheduler submit, remote write, POTCAR-byte read/store, materialization approval, scientific success, claim release, dependable-upstream use, or capability promotion occurred. Production reviewer providers, durable authority/evidence stores, and a default production service factory remain future work.
+- Process delta: catalog-only MCP coverage had hidden the missing runtime factory path. The closeout now requires real source-backed `tools/call` regressions for both configured and unconfigured service factories so discovery success cannot be mistaken for callable behavior.
+
 ## TASK-0191 authority-backed structure-review core contract
 
 - Status: completed locally as an L3 fixture-replay-validated candidate; no capability promotion or real side effect.
