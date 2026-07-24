@@ -144,6 +144,9 @@ __all__ = [
     "RenderIntegrityError",
     "SemanticComparison",
     "SemanticComparisonError",
+    "StructureReviewEvidenceWriter",
+    "StructureReviewService",
+    "StructureReviewServiceError",
     "StructureSemanticRecord",
     "VaspDurableArtifactEvidence",
     "VaspEngine",
@@ -193,6 +196,10 @@ __all__ = [
     "VaspStructureFingerprint",
     "VaspStructurePreview",
     "VaspStructurePreviewRequest",
+    "VaspStructureReviewBackendPort",
+    "VaspStructureReviewBackendResult",
+    "VaspStructureReviewPacket",
+    "VaspStructureReviewRequestResolver",
     "VaspSystemQualityGateInput",
     "VaspTaskFamily",
     "VaspTaskFamilyDecision",
@@ -257,6 +264,34 @@ _LAZY_STRUCTURE_REVIEW_EXPORTS = {
     "StructureSemanticRecord": (
         "chem_compute_vasp.structure_review_rules",
         "StructureSemanticRecord",
+    ),
+    "StructureReviewEvidenceWriter": (
+        "chem_compute_vasp.structure_review_service",
+        "StructureReviewEvidenceWriter",
+    ),
+    "StructureReviewService": (
+        "chem_compute_vasp.structure_review_service",
+        "StructureReviewService",
+    ),
+    "StructureReviewServiceError": (
+        "chem_compute_vasp.structure_review_service",
+        "StructureReviewServiceError",
+    ),
+    "VaspStructureReviewBackendPort": (
+        "chem_compute_vasp.structure_review_service",
+        "VaspStructureReviewBackendPort",
+    ),
+    "VaspStructureReviewBackendResult": (
+        "chem_compute_vasp.structure_review_service",
+        "VaspStructureReviewBackendResult",
+    ),
+    "VaspStructureReviewPacket": (
+        "chem_compute_vasp.structure_review_service",
+        "VaspStructureReviewPacket",
+    ),
+    "VaspStructureReviewRequestResolver": (
+        "chem_compute_vasp.structure_review_service",
+        "VaspStructureReviewRequestResolver",
     ),
     "compare_three_parser_semantics": (
         "chem_compute_vasp.structure_review_rules",
