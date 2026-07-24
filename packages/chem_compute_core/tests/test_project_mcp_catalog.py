@@ -408,6 +408,7 @@ def test_fourth_wave_mcp_servers_list_expected_tools() -> None:
             "structure_build_vacancy_interstitial",
             "structure_batch_generate_candidates",
             "structure_scientific_preflight_by_task_family",
+            "structure_review_vasp",
             "structure_from_smiles",
             "structure_from_pubchem",
             "structure_conformer_search",

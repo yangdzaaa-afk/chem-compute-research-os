@@ -3,9 +3,11 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import os
 from pathlib import Path
 from typing import Any
 
+import pytest
 from _mcp_test_helpers import (
     call_mcp_tool,
     import_structure_server,
@@ -99,6 +101,222 @@ def test_structure_provider_catalog_exposes_registered_source_boundaries() -> No
     assert payload["evidence_ceiling"] == "source_metadata_only"
     assert payload["can_promote_to_claim_evidence"] is False
     assert "ResearchDecisionPackage" in payload["qualification_boundary"]
+
+
+def test_structure_review_vasp_delegates_to_formal_service_and_preserves_receipt(
+    tmp_path: Path,
+    monkeypatch: Any,
+) -> None:
+    from chem_compute_core.contracts import EngineFamily
+
+    from chem_compute_core import (
+        DomainRef,
+        StructureReviewReplayDocument,
+        StructureReviewRunResult,
+        reduce_structure_review,
+    )
+
+    structure = import_structure_server()
+    fixture = (
+        Path(__file__).resolve().parents[3]
+        / "fixtures"
+        / "core"
+        / "structure_review"
+        / "complete_pass.json"
+    )
+    replay = StructureReviewReplayDocument.model_validate_json(fixture.read_bytes())
+    expected = StructureReviewRunResult(
+        review_receipt=reduce_structure_review(replay.reduction_request()),
+        execution_receipt_refs=(
+            DomainRef(ref_id="execution.fixture", ref_type="execution_receipt"),
+        ),
+        artifact_refs=(DomainRef(ref_id="artifact.fixture", ref_type="artifact"),),
+    )
+
+    class RecordingService:
+        def __init__(self) -> None:
+            self.requests = []
+
+        def review(self, request):
+            self.requests.append(request)
+            return expected
+
+    service = RecordingService()
+    monkeypatch.setattr(structure, "_structure_review_service_factory", lambda: service)
+    poscar = tmp_path / "POSCAR"
+    poscar.write_text(
+        "Si\n1\n5 0 0\n0 5 0\n0 0 5\nSi\n1\nDirect\n0 0 0\n",
+        encoding="utf-8",
+    )
+
+    payload = structure.structure_review_vasp(
+        {
+            "request_id": "mcp-review.fixture",
+            "invocation_kind": "manual",
+            "allowed_local_root": str(tmp_path),
+            "review_subject_locator": str(poscar),
+            "raw_source_locators": [str(poscar)],
+            "caller_claims": {"task_family": "adsorption"},
+            "expected_hashes": {},
+        }
+    )
+
+    assert len(service.requests) == 1
+    request = service.requests[0]
+    assert request.engine_family == EngineFamily.VASP
+    assert request.review_subject_locator == str(poscar.resolve())
+    assert request.raw_source_locators == (str(poscar.resolve()),)
+    assert request.caller_claims == (("task_family", "adsorption"),)
+    assert payload["status"] == "ok"
+    assert payload["outcome"] == expected.review_receipt.outcome.value
+    assert payload["review_receipt"] == expected.review_receipt.model_dump(mode="json")
+    assert payload["execution_receipt_refs"] == [
+        {"ref_id": "execution.fixture", "ref_type": "execution_receipt"}
+    ]
+    assert payload["artifact_refs"] == [{"ref_id": "artifact.fixture", "ref_type": "artifact"}]
+    assert payload["scientific_success"] is False
+    assert payload["runner_dispatch_permitted"] is False
+
+
+def test_structure_review_vasp_source_backed_mcp_loads_configured_service(
+    tmp_path: Path,
+) -> None:
+    fixture = (
+        Path(__file__).resolve().parents[3]
+        / "fixtures"
+        / "core"
+        / "structure_review"
+        / "complete_pass.json"
+    )
+    factory_module = tmp_path / "configured_structure_review_service.py"
+    factory_module.write_text(
+        "import os\n"
+        "from pathlib import Path\n"
+        "from chem_compute_core import StructureReviewReplayDocument, "
+        "StructureReviewRunResult, reduce_structure_review\n"
+        "\n"
+        "class FixtureService:\n"
+        "    def review(self, _request):\n"
+        "        fixture = Path(os.environ['CHEM_COMPUTE_STRUCTURE_REVIEW_FIXTURE'])\n"
+        "        replay = StructureReviewReplayDocument.model_validate_json(fixture.read_bytes())\n"
+        "        return StructureReviewRunResult(\n"
+        "            review_receipt=reduce_structure_review(replay.reduction_request()),\n"
+        "            execution_receipt_refs=(),\n"
+        "            artifact_refs=(),\n"
+        "        )\n"
+        "\n"
+        "def build_service():\n"
+        "    return FixtureService()\n",
+        encoding="utf-8",
+    )
+    poscar = tmp_path / "POSCAR"
+    poscar.write_text(
+        "Si\n1\n5 0 0\n0 5 0\n0 0 5\nSi\n1\nDirect\n0 0 0\n",
+        encoding="utf-8",
+    )
+    inherited_pythonpath = os.environ.get("PYTHONPATH", "")
+    pythonpath = os.pathsep.join(item for item in (str(tmp_path), inherited_pythonpath) if item)
+    process = start_mcp_server(
+        "structure",
+        env_overrides={
+            "CHEM_COMPUTE_STRUCTURE_REVIEW_SERVICE_FACTORY": (
+                "configured_structure_review_service:build_service"
+            ),
+            "CHEM_COMPUTE_STRUCTURE_REVIEW_FIXTURE": str(fixture),
+            "PYTHONPATH": pythonpath,
+        },
+    )
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "structure_review_vasp",
+            {
+                "request_id": "mcp-review.subprocess",
+                "invocation_kind": "manual",
+                "allowed_local_root": str(tmp_path),
+                "review_subject_locator": str(poscar),
+                "raw_source_locators": [str(poscar)],
+            },
+        )
+    finally:
+        process.kill()
+
+    assert payload["status"] == "ok", payload
+    assert payload["request_id"] == "mcp-review.subprocess"
+    assert payload["review_receipt"]["outcome"] == "pass"
+    assert payload["scientific_success"] is False
+    assert payload["capability_promotion_performed"] is False
+
+
+def test_structure_review_vasp_unconfigured_source_backed_mcp_blocks_cleanly(
+    tmp_path: Path,
+) -> None:
+    poscar = tmp_path / "POSCAR"
+    poscar.write_text(
+        "Si\n1\n5 0 0\n0 5 0\n0 0 5\nSi\n1\nDirect\n0 0 0\n",
+        encoding="utf-8",
+    )
+    process = start_mcp_server(
+        "structure",
+        env_overrides={"CHEM_COMPUTE_STRUCTURE_REVIEW_SERVICE_FACTORY": ""},
+    )
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "structure_review_vasp",
+            {
+                "request_id": "mcp-review.unconfigured",
+                "invocation_kind": "manual",
+                "allowed_local_root": str(tmp_path),
+                "review_subject_locator": str(poscar),
+                "raw_source_locators": [str(poscar)],
+            },
+        )
+    finally:
+        process.kill()
+
+    assert payload["status"] == "blocked", payload
+    assert payload["request_id"] == "mcp-review.unconfigured"
+    assert payload["review_receipt"] is None
+    assert payload["blockers"] == ["structure_review_service_not_configured"]
+    assert payload["execution_authorized"] is False
+    assert payload["runner_dispatch_permitted"] is False
+    assert payload["scientific_success"] is False
+    assert payload["capability_promotion_performed"] is False
+
+
+def test_structure_review_vasp_rejects_sensitive_or_out_of_root_paths(tmp_path: Path) -> None:
+    structure = import_structure_server()
+    allowed = tmp_path / "allowed"
+    allowed.mkdir()
+    potcar = allowed / "POTCAR"
+    potcar.write_text("sensitive fixture", encoding="utf-8")
+    outside = tmp_path / "outside" / "POSCAR"
+    outside.parent.mkdir()
+    outside.write_text("outside", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="sensitive"):
+        structure.structure_review_vasp(
+            {
+                "request_id": "mcp-review.potcar",
+                "invocation_kind": "manual",
+                "allowed_local_root": str(allowed),
+                "review_subject_locator": str(potcar),
+                "raw_source_locators": [str(potcar)],
+            }
+        )
+    with pytest.raises(ValueError, match="allowed local root"):
+        structure.structure_review_vasp(
+            {
+                "request_id": "mcp-review.outside",
+                "invocation_kind": "manual",
+                "allowed_local_root": str(allowed),
+                "review_subject_locator": str(outside),
+                "raw_source_locators": [str(outside)],
+            }
+        )
 
 
 def test_structure_source_record_blocks_missing_required_token(monkeypatch: Any) -> None:

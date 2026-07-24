@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import importlib
 import json
 import math
 import os
@@ -9,6 +10,7 @@ import ssl
 import tempfile
 import urllib.error
 import urllib.request
+from collections.abc import Callable, Mapping
 from pathlib import Path
 
 from chem_mcp_shared import (
@@ -40,6 +42,9 @@ print(__import__("json").dumps(mods, ensure_ascii=False))
 SOURCE_METADATA_EVIDENCE_CEILING = "source_metadata_only"
 LIVE_SOURCE_MAX_BYTES = 2_000_000
 LIVE_SOURCE_USER_AGENT = "ChemCompute-MCP-live-provider/0.1"
+STRUCTURE_REVIEW_SERVICE_FACTORY_ENV = "CHEM_COMPUTE_STRUCTURE_REVIEW_SERVICE_FACTORY"
+
+_structure_review_service_factory: Callable[[], object] | None = None
 
 STRUCTURE_PROVIDER_CATALOG: list[JsonDict] = [
     {
@@ -231,6 +236,48 @@ def tools() -> list[ToolSpec]:
                 required=["source_record", "task_family"],
             ),
             handler=structure_prepare_canonical_package,
+        ),
+        ToolSpec(
+            name="structure_review_vasp",
+            description="Run the authority-backed VASP dual-render review service for one controlled local structure request.",
+            input_schema=object_schema(
+                {
+                    "request_id": {"type": "string"},
+                    "invocation_kind": {"type": "string", "enum": ["manual", "pre_submit"]},
+                    "allowed_local_root": {"type": "string"},
+                    "review_subject_locator": {"type": "string"},
+                    "review_subject_ref": {
+                        "type": "object",
+                        "properties": {
+                            "ref_id": {"type": "string"},
+                            "ref_type": {"type": "string"},
+                        },
+                        "required": ["ref_id", "ref_type"],
+                        "additionalProperties": False,
+                    },
+                    "input_candidate_locator": {"type": "string"},
+                    "input_candidate_ref": {
+                        "type": "object",
+                        "properties": {
+                            "ref_id": {"type": "string"},
+                            "ref_type": {"type": "string"},
+                        },
+                        "required": ["ref_id", "ref_type"],
+                        "additionalProperties": False,
+                    },
+                    "raw_source_locators": {"type": "array", "items": {"type": "string"}},
+                    "caller_claims": {
+                        "type": "object",
+                        "additionalProperties": {"type": "string"},
+                    },
+                    "expected_hashes": {
+                        "type": "object",
+                        "additionalProperties": {"type": "string"},
+                    },
+                },
+                required=["request_id", "invocation_kind"],
+            ),
+            handler=structure_review_vasp,
         ),
         ToolSpec(
             name="structure_convert_with_ase",
@@ -662,6 +709,192 @@ def tools() -> list[ToolSpec]:
             handler=structure_build_surface_adsorbate,
         ),
     ]
+
+
+def configure_structure_review_service_factory(factory: Callable[[], object]) -> None:
+    if not callable(factory):
+        raise TypeError("structure review service factory must be callable")
+    global _structure_review_service_factory
+    _structure_review_service_factory = factory
+
+
+def structure_review_vasp(arguments: JsonDict) -> JsonDict:
+    from chem_compute_core.contracts import EngineFamily
+
+    from chem_compute_core import DomainRef, StructureReviewRequest, StructureReviewRunResult
+
+    review_subject_locator = _controlled_structure_review_path(
+        arguments,
+        "review_subject_locator",
+    )
+    input_candidate_locator = _controlled_structure_review_path(
+        arguments,
+        "input_candidate_locator",
+    )
+    raw_source_locators = tuple(
+        _controlled_structure_review_path_value(arguments, value, "raw_source_locator")
+        for value in _string_list(arguments.get("raw_source_locators"), "raw_source_locators")
+    )
+    request = StructureReviewRequest(
+        request_id=_required_string(arguments, "request_id"),
+        engine_family=EngineFamily.VASP,
+        invocation_kind=_required_string(arguments, "invocation_kind"),
+        review_subject_locator=review_subject_locator,
+        review_subject_ref=_optional_domain_ref(
+            arguments.get("review_subject_ref"),
+            "review_subject_ref",
+            DomainRef,
+        ),
+        input_candidate_locator=input_candidate_locator,
+        input_candidate_ref=_optional_domain_ref(
+            arguments.get("input_candidate_ref"),
+            "input_candidate_ref",
+            DomainRef,
+        ),
+        raw_source_locators=raw_source_locators,
+        caller_claims=_string_pairs(arguments.get("caller_claims"), "caller_claims"),
+        expected_hashes=_string_pairs(arguments.get("expected_hashes"), "expected_hashes"),
+    )
+    factory = _structure_review_service_factory or _structure_review_factory_from_environment()
+    if factory is None:
+        return {
+            "status": "blocked",
+            "request_id": request.request_id,
+            "outcome": None,
+            "review_receipt": None,
+            "execution_receipt_refs": [],
+            "artifact_refs": [],
+            "findings": [],
+            "blockers": ["structure_review_service_not_configured"],
+            "warnings": [],
+            "execution_authorized": False,
+            "materialization_permitted": False,
+            "runner_dispatch_permitted": False,
+            "scientific_success": False,
+            "claim_release_performed": False,
+            "capability_promotion_performed": False,
+        }
+    service = factory()
+    review = getattr(service, "review", None)
+    if not callable(review):
+        raise TypeError("configured structure review service has no review method")
+    raw_result = review(request)
+    if not hasattr(raw_result, "model_dump"):
+        raise TypeError("structure review service returned an untyped result")
+    result = StructureReviewRunResult.model_validate(raw_result.model_dump(mode="python"))
+    receipt = result.review_receipt
+    requirements = receipt.resolved_request.resolved_requirements
+    return {
+        "status": "ok",
+        "request_id": request.request_id,
+        "outcome": receipt.outcome.value,
+        "review_receipt": receipt.model_dump(mode="json"),
+        "execution_receipt_refs": [
+            item.model_dump(mode="json") for item in result.execution_receipt_refs
+        ],
+        "artifact_refs": [item.model_dump(mode="json") for item in result.artifact_refs],
+        "findings": [item.model_dump(mode="json") for item in receipt.findings],
+        "blockers": list(receipt.blockers),
+        "warnings": list(receipt.warnings),
+        "subject_manifest_sha256": receipt.resolved_request.subject_manifest_sha256,
+        "runtime_fingerprint_sha256": receipt.resolved_request.runtime_fingerprint_sha256,
+        "engine_rule_profile_ref": requirements.engine_rule_profile_ref.model_dump(mode="json"),
+        "render_profile_by_backend": {
+            backend_id: profile.model_dump(mode="json")
+            for backend_id, profile in requirements.render_profile_by_backend
+        },
+        "review_policy_ref": requirements.review_policy_ref.model_dump(mode="json"),
+        "qualification_ceiling": receipt.qualification_ceiling.value,
+        "execution_authorized": receipt.execution_authorized,
+        "materialization_permitted": receipt.materialization_permitted,
+        "runner_dispatch_permitted": receipt.runner_dispatch_permitted,
+        "scientific_success": receipt.scientific_success,
+        "claim_release_performed": receipt.claim_release_performed,
+        "capability_promotion_performed": receipt.capability_promotion_performed,
+    }
+
+
+def _controlled_structure_review_path(arguments: JsonDict, field: str) -> str | None:
+    value = arguments.get(field)
+    if value is None:
+        return None
+    return _controlled_structure_review_path_value(arguments, value, field)
+
+
+def _controlled_structure_review_path_value(
+    arguments: JsonDict,
+    value: object,
+    field: str,
+) -> str:
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f"{field} must be a non-empty path")
+    root_value = arguments.get("allowed_local_root")
+    if not isinstance(root_value, str) or not root_value.strip():
+        raise ValueError("allowed_local_root is required for local structure review paths")
+    allowed_root = Path(root_value).expanduser().resolve(strict=True)
+    if not allowed_root.is_dir():
+        raise ValueError("allowed local root must be a directory")
+    requested = Path(value).expanduser()
+    if not requested.is_absolute():
+        requested = allowed_root / requested
+    resolved = requested.resolve(strict=True)
+    try:
+        resolved.relative_to(allowed_root)
+    except ValueError as exc:
+        raise ValueError(f"{field} is outside the allowed local root") from exc
+    if is_remote_sensitive_content_name(resolved.name):
+        raise ValueError(f"{field} references a sensitive content path")
+    return str(resolved)
+
+
+def _optional_domain_ref(value: object, field: str, domain_ref_type) -> object | None:
+    if value is None:
+        return None
+    if not isinstance(value, Mapping):
+        raise ValueError(f"{field} must be an object")
+    return domain_ref_type.model_validate(value)
+
+
+def _required_string(arguments: JsonDict, field: str) -> str:
+    value = arguments.get(field)
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f"{field} must be a non-empty string")
+    return value.strip()
+
+
+def _string_list(value: object, field: str) -> tuple[str, ...]:
+    if value is None:
+        return ()
+    if not isinstance(value, list) or any(not isinstance(item, str) for item in value):
+        raise ValueError(f"{field} must be an array of strings")
+    return tuple(value)
+
+
+def _string_pairs(value: object, field: str) -> tuple[tuple[str, str], ...]:
+    if value is None:
+        return ()
+    if not isinstance(value, Mapping) or any(
+        not isinstance(key, str) or not isinstance(item, str) for key, item in value.items()
+    ):
+        raise ValueError(f"{field} must map strings to strings")
+    return tuple(sorted(value.items()))
+
+
+def _structure_review_factory_from_environment() -> Callable[[], object] | None:
+    factory_path = os.environ.get(STRUCTURE_REVIEW_SERVICE_FACTORY_ENV, "").strip()
+    if not factory_path:
+        return None
+    module_name, separator, attribute_name = factory_path.partition(":")
+    if not separator or not module_name or not attribute_name:
+        raise RuntimeError(
+            f"structure review service is not configured; set {STRUCTURE_REVIEW_SERVICE_FACTORY_ENV}="
+            "<module>:<factory>"
+        )
+    module = importlib.import_module(module_name)
+    factory = getattr(module, attribute_name, None)
+    if not callable(factory):
+        raise TypeError("configured structure review service factory is not callable")
+    return factory
 
 
 def structure_profile(_arguments: JsonDict) -> JsonDict:
