@@ -1,5 +1,7 @@
 """VASP engine plugin package."""
 
+from importlib import import_module
+
 from chem_compute_vasp.analyze import (
     analyze_vasp_parsed_result,
     build_vasp_adsorption_energy_fixture_analysis,
@@ -104,6 +106,17 @@ from chem_compute_vasp.structure_ops import (
     VaspStructurePreviewRequest,
     build_vasp_structure_preview,
 )
+from chem_compute_vasp.structure_review_profiles import (
+    OVITO_RENDER_PROFILE,
+    PYVISTA_RENDER_PROFILE,
+    REQUIRED_VIEW_IDS,
+    RawVaspRenderRequest,
+    RenderBackendFailure,
+    RenderBackendProfile,
+    RenderIntegrityError,
+    build_camera_manifest,
+    validate_camera_manifest,
+)
 from chem_compute_vasp.task_families import (
     ForbiddenSideEffectError,
     QualificationBoundaryError,
@@ -115,12 +128,23 @@ from chem_compute_vasp.task_families import (
 
 __all__ = [
     "NEB_OBSERVATION_CONTRACT_VERSION",
+    "OVITO_RENDER_PROFILE",
+    "PYVISTA_RENDER_PROFILE",
+    "REQUIRED_VIEW_IDS",
     "VASP_DRY_RUN_METHOD_PROFILE",
     "VASP_FINAL_INPUT_MATERIALIZATION_CONTRACT_VERSION",
     "VASP_PRODUCT_EVIDENCE_CONTRACT_VERSION",
     "VASP_SCIENTIFIC_GATES_CONTRACT_VERSION",
     "ForbiddenSideEffectError",
+    "ImageIntegrity",
     "QualificationBoundaryError",
+    "RawVaspRenderRequest",
+    "RenderBackendFailure",
+    "RenderBackendProfile",
+    "RenderIntegrityError",
+    "SemanticComparison",
+    "SemanticComparisonError",
+    "StructureSemanticRecord",
     "VaspDurableArtifactEvidence",
     "VaspEngine",
     "VaspEvidenceArtifactKind",
@@ -179,6 +203,7 @@ __all__ = [
     "assemble_scientific_gate_bundle",
     "assemble_vasp_product_evidence",
     "audit_vasp_production_readiness",
+    "build_camera_manifest",
     "build_vasp_adsorption_energy_fixture_analysis",
     "build_vasp_execution_preview",
     "build_vasp_final_input_materialization_admission",
@@ -188,6 +213,7 @@ __all__ = [
     "build_vasp_structure_preview",
     "classify_vasp_failure",
     "classify_vasp_task_family",
+    "compare_three_parser_semantics",
     "compile_vasp_input_preview",
     "create_vasp_engine",
     "evaluate_magnetism_gate",
@@ -198,12 +224,86 @@ __all__ = [
     "evaluate_vasp_input_materialization_readiness",
     "evaluate_vasp_local_preflight",
     "finalize_vasp_product_evidence_document",
+    "inspect_rgba_panel",
+    "load_backend_semantic",
     "materialize_vasp_final_inputs",
+    "parse_ase_vasp_semantic",
+    "parse_pymatgen_vasp_semantic",
     "parse_vasp_neb_observation",
     "parse_vasp_oszicar_fixture",
     "parse_vasp_output_fixture_bundle",
     "preview_vasp_input_materialization_authorization",
+    "render_ovito_raw_vasp",
+    "render_pyvista_raw_vasp",
     "render_vasp_input_bundle",
+    "validate_camera_manifest",
+    "validate_dual_render_consensus",
+    "validate_render_output",
+    "validate_rgba_panel",
     "validate_vasp_final_input_approval",
 ]
 __version__ = "0.1.0"
+
+_LAZY_STRUCTURE_REVIEW_EXPORTS = {
+    "ImageIntegrity": ("chem_compute_vasp.structure_review_rules", "ImageIntegrity"),
+    "SemanticComparison": (
+        "chem_compute_vasp.structure_review_rules",
+        "SemanticComparison",
+    ),
+    "SemanticComparisonError": (
+        "chem_compute_vasp.structure_review_rules",
+        "SemanticComparisonError",
+    ),
+    "StructureSemanticRecord": (
+        "chem_compute_vasp.structure_review_rules",
+        "StructureSemanticRecord",
+    ),
+    "compare_three_parser_semantics": (
+        "chem_compute_vasp.structure_review_rules",
+        "compare_three_parser_semantics",
+    ),
+    "inspect_rgba_panel": ("chem_compute_vasp.structure_review_rules", "inspect_rgba_panel"),
+    "load_backend_semantic": (
+        "chem_compute_vasp.structure_review_rules",
+        "load_backend_semantic",
+    ),
+    "parse_ase_vasp_semantic": (
+        "chem_compute_vasp.structure_review_rules",
+        "parse_ase_vasp_semantic",
+    ),
+    "parse_pymatgen_vasp_semantic": (
+        "chem_compute_vasp.structure_review_rules",
+        "parse_pymatgen_vasp_semantic",
+    ),
+    "render_ovito_raw_vasp": (
+        "chem_compute_vasp.render_ovito",
+        "render_ovito_raw_vasp",
+    ),
+    "render_pyvista_raw_vasp": (
+        "chem_compute_vasp.render_pyvista",
+        "render_pyvista_raw_vasp",
+    ),
+    "validate_dual_render_consensus": (
+        "chem_compute_vasp.structure_review_orchestration",
+        "validate_dual_render_consensus",
+    ),
+    "validate_render_output": (
+        "chem_compute_vasp.structure_review_rules",
+        "validate_render_output",
+    ),
+    "validate_rgba_panel": ("chem_compute_vasp.structure_review_rules", "validate_rgba_panel"),
+}
+
+
+def __getattr__(name: str) -> object:
+    try:
+        module_name, attribute_name = _LAZY_STRUCTURE_REVIEW_EXPORTS[name]
+    except KeyError as exc:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}") from exc
+    value = getattr(import_module(module_name), attribute_name)
+    globals()[name] = value
+    return value
+
+
+def __dir__() -> list[str]:
+    return sorted(set(globals()) | set(_LAZY_STRUCTURE_REVIEW_EXPORTS))
