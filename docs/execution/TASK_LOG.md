@@ -1,5 +1,14 @@
 # Task Log
 
+## TASK-0193 VASP submission control v3
+
+- Status: completed locally as an `L4 dry_run_integration_validated` / `candidate`; task completion does not grant dependable-upstream status or capability promotion.
+- Implementation: added resolver-backed `FinalInputApprovalV2`, exact four-file VASP candidate bindings, post-stage `SubmissionGateV3`, immutable-binding Saga v3, a content-addressed/exclusive-create local staging candidate, and the only VASP `RunnerPort.submit` owner in `VaspSubmissionService`. Unknown outcomes, malformed results with an observed job ID, and post-submit evidence failures retain non-retryable state; same-service repeats replay the first terminal result without a second runner call.
+- Entrypoint closure: VASP MCP submit tools and the lifecycle router accept only `request_id`, `submission_locator`, and `submission_ref`; direct VASP engine submit, legacy mutable staging, literal/quoted/dynamic shell or module scheduler wrappers, and the old workdir/ticket submit path fail closed. Gaussian outer authorization behavior remains unchanged.
+- Validation: `TEST-0745` records all adversarial RED/GREEN checks, integrated affected control-chain `101 passed`, residual V3/Saga/staging/entrypoint/MCP/export `23 passed`, the earlier `331 passed, 1 test-identity failure` matrix, and its exact post-fix sequence `2 passed`. Touched Ruff and format checks pass.
+- Boundary: local staging proves content addressing, exclusive creation, path-link/reparse refusal, exact readback, and tamper detection only. It reports `production_isolation_verified=false`, so `SubmissionGateV3` blocks the real runner path. The terminal-result cache is process-local and does not prove restart durability or cross-instance atomicity. No production ACL/service identity, durable resolver/evidence/Saga store, remote immutable staging/readback, job-start verification, SSH, SLURM, scheduler submit, scientific success, claim release, dependable-upstream use, or capability promotion occurred.
+- Process delta: read-only adversarial audit found five real gaps before commit; each was reproduced with a focused RED and closed locally. Combined MCP tests also exposed a test-only class-identity assertion after module-cache invalidation; the exact reproducer passed after rebinding to the current export.
+
 ## TASK-0192 VASP periodic-structure dual-render review
 
 - Status: completed locally as an `L4 dry_run_integration_validated` / `candidate`; no dependable-upstream or capability promotion was requested or granted.

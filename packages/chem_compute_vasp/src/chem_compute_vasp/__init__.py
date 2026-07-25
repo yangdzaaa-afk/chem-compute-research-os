@@ -10,7 +10,10 @@ from chem_compute_vasp.execution_preview import (
     VaspExecutionPreview,
     build_vasp_execution_preview,
 )
-from chem_compute_vasp.final_input_approval import validate_vasp_final_input_approval
+from chem_compute_vasp.final_input_approval import (
+    validate_vasp_final_input_approval,
+    validate_vasp_submission_approval_v2,
+)
 from chem_compute_vasp.input_compile import (
     VaspFinalInputMaterializationPreflight,
     VaspInputMaterializationAuthorizationPreview,
@@ -31,7 +34,10 @@ from chem_compute_vasp.input_compile import (
     render_vasp_input_bundle,
 )
 from chem_compute_vasp.materialization import (
+    IMMUTABLE_VASP_STAGING_CONTRACT_VERSION,
     VASP_FINAL_INPUT_MATERIALIZATION_CONTRACT_VERSION,
+    ImmutableVaspStagingReceipt,
+    ImmutableVaspStagingService,
     VaspFinalInputMaterializationAdmission,
     VaspFinalInputMaterializationReceipt,
     VaspFinalInputMaterializationRequest,
@@ -117,6 +123,19 @@ from chem_compute_vasp.structure_review_profiles import (
     build_camera_manifest,
     validate_camera_manifest,
 )
+from chem_compute_vasp.submission_service import (
+    VASP_SUBMISSION_SERVICE_CONTRACT_VERSION,
+    VaspResolvedSubmission,
+    VaspStagingResult,
+    VaspSubmissionEvidence,
+    VaspSubmissionEvidencePort,
+    VaspSubmissionLocatorRequest,
+    VaspSubmissionResolverPort,
+    VaspSubmissionResult,
+    VaspSubmissionService,
+    VaspSubmissionStagingPort,
+    VaspSubmissionStatus,
+)
 from chem_compute_vasp.task_families import (
     ForbiddenSideEffectError,
     QualificationBoundaryError,
@@ -127,6 +146,7 @@ from chem_compute_vasp.task_families import (
 )
 
 __all__ = [
+    "IMMUTABLE_VASP_STAGING_CONTRACT_VERSION",
     "NEB_OBSERVATION_CONTRACT_VERSION",
     "OVITO_RENDER_PROFILE",
     "PYVISTA_RENDER_PROFILE",
@@ -135,8 +155,11 @@ __all__ = [
     "VASP_FINAL_INPUT_MATERIALIZATION_CONTRACT_VERSION",
     "VASP_PRODUCT_EVIDENCE_CONTRACT_VERSION",
     "VASP_SCIENTIFIC_GATES_CONTRACT_VERSION",
+    "VASP_SUBMISSION_SERVICE_CONTRACT_VERSION",
     "ForbiddenSideEffectError",
     "ImageIntegrity",
+    "ImmutableVaspStagingReceipt",
+    "ImmutableVaspStagingService",
     "QualificationBoundaryError",
     "RawVaspRenderRequest",
     "RenderBackendFailure",
@@ -186,12 +209,14 @@ __all__ = [
     "VaspProductionAuditEntry",
     "VaspQualificationCeiling",
     "VaspRenderedInputFile",
+    "VaspResolvedSubmission",
     "VaspResourceEnvelope",
     "VaspRunnerSubmitPackage",
     "VaspRunnerSubmitPreflightRequest",
     "VaspScientificGateAssessment",
     "VaspScientificGateBundle",
     "VaspScientificGateFamily",
+    "VaspStagingResult",
     "VaspStaticSettingsGateInput",
     "VaspStructureFingerprint",
     "VaspStructurePreview",
@@ -200,6 +225,14 @@ __all__ = [
     "VaspStructureReviewBackendResult",
     "VaspStructureReviewPacket",
     "VaspStructureReviewRequestResolver",
+    "VaspSubmissionEvidence",
+    "VaspSubmissionEvidencePort",
+    "VaspSubmissionLocatorRequest",
+    "VaspSubmissionResolverPort",
+    "VaspSubmissionResult",
+    "VaspSubmissionService",
+    "VaspSubmissionStagingPort",
+    "VaspSubmissionStatus",
     "VaspSystemQualityGateInput",
     "VaspTaskFamily",
     "VaspTaskFamilyDecision",
@@ -248,6 +281,7 @@ __all__ = [
     "validate_render_output",
     "validate_rgba_panel",
     "validate_vasp_final_input_approval",
+    "validate_vasp_submission_approval_v2",
 ]
 __version__ = "0.1.0"
 

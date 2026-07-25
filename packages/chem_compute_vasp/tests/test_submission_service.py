@@ -1,0 +1,728 @@
+from __future__ import annotations
+
+import importlib
+import json
+from datetime import UTC, datetime, timedelta
+from functools import lru_cache
+from pathlib import Path
+
+import pytest
+from chem_compute_core.contracts import (
+    ArtifactRole,
+    ComputeAuthorization,
+    ExecutionPackage,
+    GateStatus,
+    MaterializedInputBundle,
+    MaterializedInputFile,
+    RunHandle,
+    RunnerQueueState,
+    RunnerQueueStatus,
+    RunnerSubmitRequest,
+    RunnerSubmitResult,
+)
+from chem_compute_vasp.final_input_approval import (
+    validate_vasp_submission_approval_v2,
+)
+from chem_compute_vasp.submission_service import (
+    VaspResolvedSubmission,
+    VaspStagingResult,
+    VaspSubmissionLocatorRequest,
+    VaspSubmissionService,
+    VaspSubmissionStatus,
+)
+from pydantic import ValidationError
+
+import chem_compute_core as core
+
+NOW = datetime(2026, 7, 25, 10, 0, tzinfo=UTC)
+FIXTURE_ROOT = Path(__file__).resolve().parents[3] / "fixtures" / "core"
+
+
+def _approved_vasp_base(
+    replay: core.StructureReviewReplayDocument,
+) -> core.FinalInputApprovalDecision:
+    payload = json.loads(
+        (FIXTURE_ROOT / "final_input_approval_complete_request.json").read_text(encoding="utf-8")
+    )
+    resolved = replay.resolved_request
+    payload["request_id"] = "final-input-approval-request.vasp.service.fixture"
+    payload["engine_family"] = "vasp"
+    payload["input_candidate_ref"] = resolved.input_candidate_ref.model_dump(mode="json")
+    payload["input_candidate_sha256"] = resolved.input_candidate_sha256
+    payload["method_profile_ref"] = {
+        "ref_id": "vasp.fixture.relax.v1@1.0.0",
+        "ref_type": "method_profile",
+    }
+    payload["method_profile_engine_family"] = "vasp"
+    method_gate = next(
+        gate
+        for gate in payload["structure_gates"]
+        if gate["gate_id"] == "core.structure.method_profile.v1"
+    )
+    method_gate["evidence_refs"] = [
+        "method_profile:vasp.fixture.relax.v1@1.0.0",
+        "method_profile_engine_family:vasp",
+        f"method_profile_sha256:{payload['method_profile_sha256']}",
+    ]
+    return core.evaluate_final_input_approval(
+        core.FinalInputApprovalRequest.model_validate(payload)
+    )
+
+
+@lru_cache(maxsize=2)
+def _approval_v2(*, full_bindings: bool = True) -> core.FinalInputApprovalV2:
+    replay = core.StructureReviewReplayDocument.model_validate_json(
+        (FIXTURE_ROOT / "structure_review" / "complete_pass.json").read_text(encoding="utf-8")
+    )
+    receipt = core.reduce_structure_review(replay.reduction_request())
+
+    class Resolver:
+        def resolve(self, ref, expected_type, expected_version):
+            assert ref == replay.consumer_current_evidence.object_ref
+            assert expected_type == "structure_review_current_evidence"
+            assert expected_version == "1.0.0"
+            return replay.consumer_current_evidence
+
+    class CandidateResolver:
+        def resolve(self, ref, expected_sha256):
+            assert ref == replay.resolved_request.input_candidate_ref
+            assert expected_sha256 == replay.resolved_request.input_candidate_sha256
+            poscar = replay.resolved_request.raw_source_bindings[0]
+            if not full_bindings:
+                return (poscar,)
+            return (
+                core.ArtifactDigestBinding(
+                    role="parameter_input",
+                    logical_path="INCAR",
+                    media_type="text/plain",
+                    byte_size=1,
+                    sha256="a" * 64,
+                ),
+                core.ArtifactDigestBinding(
+                    role="kpoint_input",
+                    logical_path="KPOINTS",
+                    media_type="text/plain",
+                    byte_size=1,
+                    sha256="b" * 64,
+                ),
+                poscar,
+                core.ArtifactDigestBinding(
+                    role="pseudopotential_manifest",
+                    logical_path="POTCAR.manifest.json",
+                    media_type="application/json",
+                    byte_size=1,
+                    sha256="c" * 64,
+                ),
+            )
+
+    return core.evaluate_final_input_approval_v2(
+        core.FinalInputApprovalV2Request(
+            request_id="final-input-approval-v2.service.fixture",
+            base_approval=_approved_vasp_base(replay),
+            structure_review_receipt=receipt,
+            structure_review_consumption_request=replay.consumption_request,
+        ),
+        structure_review_resolver=Resolver(),
+        input_candidate_resolver=CandidateResolver(),
+    )
+
+
+def test_vasp_submission_approval_rejects_partial_candidate_bindings() -> None:
+    gate = validate_vasp_submission_approval_v2(
+        _manifest("local/partial-approval.fixture"),
+        _approval_v2(full_bindings=False),
+    )
+
+    assert gate.status is GateStatus.FAIL
+    assert "vasp_final_input_approval_v2_input_set_mismatch" in gate.blockers
+
+
+@pytest.mark.parametrize("logical_path", ["INCAR", "KPOINTS", "POTCAR.manifest.json"])
+def test_vasp_submission_approval_rejects_nonstructure_input_drift(
+    logical_path: str,
+) -> None:
+    original = _manifest(f"local/{logical_path.lower()}.fixture")
+    changed = core.SubmissionInputManifest.issue(
+        namespace=original.namespace,
+        files=tuple(
+            item.model_copy(update={"sha256": "e" * 64}) if item.label == logical_path else item
+            for item in original.files
+        ),
+        structure_sha256=original.structure_sha256,
+        script_sha256=original.script_sha256,
+        restart_sha256=original.restart_sha256,
+    )
+
+    gate = validate_vasp_submission_approval_v2(changed, _approval_v2())
+
+    assert gate.status is GateStatus.FAIL
+    assert "vasp_final_input_approval_v2_manifest_mismatch" in gate.blockers
+
+
+@lru_cache(maxsize=4)
+def _manifest(namespace: str) -> core.SubmissionInputManifest:
+    poscar_sha = next(
+        item.sha256
+        for item in _approval_v2().expected_input_bindings
+        if item.logical_path == "POSCAR"
+    )
+    return core.SubmissionInputManifest.issue(
+        namespace=namespace,
+        files=(
+            core.SubmissionHashBinding(label="INCAR", sha256="a" * 64),
+            core.SubmissionHashBinding(label="KPOINTS", sha256="b" * 64),
+            core.SubmissionHashBinding(label="POSCAR", sha256=poscar_sha),
+            core.SubmissionHashBinding(
+                label="POTCAR.manifest.json",
+                sha256="c" * 64,
+            ),
+            core.SubmissionHashBinding(label="submit.sh", sha256="d" * 64),
+        ),
+        structure_sha256=poscar_sha,
+        script_sha256="d" * 64,
+    )
+
+
+def _readback(
+    manifest: core.SubmissionInputManifest,
+    *,
+    read_at: datetime,
+    production_isolation_verified: bool = True,
+) -> core.TrustedSubmissionReadback:
+    return core.TrustedSubmissionReadback.issue(
+        manifest=manifest,
+        authorization_ref="authorization.fixture",
+        runner_profile_ref="runner.vasp.fixture",
+        service_identity="vasp-submission-service",
+        caller_identity="mcp-caller",
+        scheduler_identity="slurm-runner",
+        isolation_authority_ref=core.DomainRef(
+            ref_id="staging-isolation.fixture",
+            ref_type="staging_isolation_authority",
+        ),
+        read_at=read_at,
+        content_addressed=True,
+        immutable=True,
+        path_safety_verified=True,
+        overwrite_allowed=False,
+        production_isolation_verified=production_isolation_verified,
+    )
+
+
+def _authorization() -> ComputeAuthorization:
+    return ComputeAuthorization(
+        authorization_id="authorization.fixture",
+        operator="assistant.fixture",
+        purpose="Exercise the VASP submission service with typed fakes only.",
+        allowed_plugins=["vasp.default"],
+        allowed_runner_profiles=["runner.vasp.fixture"],
+        max_walltime_minutes=10,
+        expires_at=NOW + timedelta(hours=1),
+        allowed_commands=["sbatch submit.sh"],
+        max_nodes=1,
+        max_cpus=8,
+        max_gpus=0,
+        max_storage_gb=1.0,
+        stop_conditions=["pytest fake runner only"],
+        authorization_ticket_ref="authorization.fixture",
+        approval_decision_ref="approval.fixture",
+        side_effect_level="P4",
+        allowed_actions=["run.submit"],
+        target_environment="cluster",
+    )
+
+
+def _resolved(source: Path) -> VaspResolvedSubmission:
+    source_ref = core.DomainRef(
+        ref_id="materialized-input.fixture",
+        ref_type="materialized_input_bundle",
+    )
+    authorization = _authorization()
+    return VaspResolvedSubmission(
+        request_locator=str(source),
+        request_ref=source_ref,
+        source_locator=source,
+        source_ref=source_ref,
+        campaign_id="campaign.fixture",
+        task_key="task.vasp.fixture",
+        purpose="Submit one fixture through the V3 control chain.",
+        final_input_approval=_approval_v2(),
+        expected_local_manifest=_manifest("local/materialized.fixture"),
+        authorization=authorization,
+        runner_profile_ref="runner.vasp.fixture",
+        ticket_runner_profile_ref="runner.vasp.fixture",
+        fencing_token=7,
+        highest_fencing_token=7,
+        parent_ready=True,
+        active_duplicate=False,
+        requested_cpus=4,
+        budget_cpus=8,
+        authority_fresh=True,
+        runtime_fresh=True,
+        profile_fresh=True,
+        execution_package=ExecutionPackage(
+            execution_package_id="execution-package.vasp.fixture",
+            mission_ref=core.DomainRef(ref_id="mission.fixture", ref_type="mission"),
+            task_graph_ref=core.DomainRef(
+                ref_id="task-graph.fixture",
+                ref_type="task_graph",
+            ),
+            node_ref=core.DomainRef(
+                ref_id="task.vasp.fixture",
+                ref_type="task_node",
+            ),
+            capability_ref=core.DomainRef(
+                ref_id="capability.vasp.submission_control_v3",
+                ref_type="capability",
+            ),
+            engine_or_provider_ref=core.DomainRef(
+                ref_id="vasp.default",
+                ref_type="engine_plugin",
+            ),
+            authorization_ticket_ref=authorization.ref(),
+            materialized_input_refs=[source_ref],
+            runner_profile_ref="runner.vasp.fixture",
+            command_or_submission_descriptor="sbatch submit.sh",
+            expected_artifact_roles=[ArtifactRole.LOG],
+            collect_policy="collect_vasp_required_outputs",
+            failure_policy="route_vasp_failures_to_recovery_policy",
+        ),
+        input_bundle=MaterializedInputBundle(
+            task_id="task.vasp.fixture",
+            workdir=source,
+            file_manifest=[
+                MaterializedInputFile(
+                    relative_path=binding.label,
+                    role="vasp_input",
+                    description="Fixture input bound by SubmissionInputManifest.",
+                    write_mode="already_materialized",
+                    would_write=False,
+                )
+                for binding in _manifest("local/materialized.fixture").files
+            ],
+        ),
+    )
+
+
+class _Resolver:
+    def __init__(self, resolved: VaspResolvedSubmission) -> None:
+        self.resolved = resolved
+
+    def resolve(
+        self,
+        request: VaspSubmissionLocatorRequest,
+    ) -> VaspResolvedSubmission:
+        assert request.submission_locator == self.resolved.request_locator
+        assert request.submission_ref == self.resolved.request_ref
+        return self.resolved
+
+
+class _Staging:
+    def __init__(
+        self,
+        order: list[str],
+        *,
+        tamper_staged: bool = False,
+        production_isolation_verified: bool = True,
+    ) -> None:
+        self.order = order
+        self.tamper_staged = tamper_staged
+        self.production_isolation_verified = production_isolation_verified
+        self.expected_staged_manifest = _manifest("sealed/vasp.fixture")
+        self.staged_locator = Path("C:/sealed/vasp.fixture")
+
+    def read_local(self, *, source_locator: Path, source_ref: core.DomainRef):
+        self.order.append("local_readback")
+        return _readback(
+            _manifest("local/materialized.fixture"),
+            read_at=NOW,
+            production_isolation_verified=self.production_isolation_verified,
+        )
+
+    def stage(self, *, source_locator: Path, source_ref: core.DomainRef):
+        self.order.append("stage")
+        return VaspStagingResult(
+            staged_locator=self.staged_locator,
+            staged_ref=core.DomainRef(
+                ref_id="immutable-vasp-staging.fixture",
+                ref_type="immutable_vasp_staging",
+            ),
+            manifest=self.expected_staged_manifest,
+        )
+
+    def readback(self, *, staged_locator: Path):
+        self.order.append("staged_readback")
+        manifest = self.expected_staged_manifest
+        if self.tamper_staged:
+            manifest = core.SubmissionInputManifest.issue(
+                namespace=manifest.namespace,
+                files=tuple(
+                    item.model_copy(update={"sha256": "e" * 64}) if item.label == "INCAR" else item
+                    for item in manifest.files
+                ),
+                structure_sha256=manifest.structure_sha256,
+                script_sha256=manifest.script_sha256,
+            )
+        return _readback(
+            manifest,
+            read_at=NOW + timedelta(seconds=1),
+            production_isolation_verified=self.production_isolation_verified,
+        )
+
+
+class _Runner:
+    profile_id = "runner.vasp.fixture"
+
+    def __init__(self, order: list[str], *, outcome: str = "submitted") -> None:
+        self.order = order
+        self.outcome = outcome
+        self.calls: list[RunnerSubmitRequest] = []
+
+    def submit(self, request: RunnerSubmitRequest) -> RunnerSubmitResult:
+        self.order.append("runner_submit")
+        self.calls.append(request)
+        if self.outcome == "raise":
+            raise TimeoutError("scheduler response timed out")
+        if self.outcome == "missing_handle":
+            return RunnerSubmitResult(
+                request_id=request.request_id,
+                queue_status=RunnerQueueStatus(
+                    run_id="run-193-unknown",
+                    state=RunnerQueueState.OBSERVED,
+                ),
+            )
+        if self.outcome == "malformed_with_handle":
+            handle = RunHandle(
+                run_id="run-193-malformed",
+                task_id=request.input_bundle.task_id,
+                runner_profile_id=self.profile_id,
+                external_id="job-193-malformed",
+            )
+
+            class MalformedRunnerResult:
+                run_handle = handle
+
+                def model_dump(self, mode="python"):
+                    return {
+                        "request_id": request.request_id,
+                        "queue_status": {
+                            "run_id": "different-run-id",
+                            "state": RunnerQueueState.SUBMITTED,
+                        },
+                        "run_handle": handle.model_dump(mode=mode),
+                    }
+
+            return MalformedRunnerResult()
+        handle = RunHandle(
+            run_id="run-193-fixture",
+            task_id=request.input_bundle.task_id,
+            runner_profile_id=self.profile_id,
+            external_id="job-193-fixture",
+        )
+        return RunnerSubmitResult(
+            request_id=request.request_id,
+            queue_status=RunnerQueueStatus(
+                run_id=handle.run_id,
+                state=RunnerQueueState.SUBMITTED,
+            ),
+            run_handle=handle,
+        )
+
+
+class _EvidenceWriter:
+    def __init__(
+        self,
+        order: list[str],
+        *,
+        fail: bool = False,
+        evidence_ref: str = "evidence://submission/run-193-fixture",
+    ) -> None:
+        self.order = order
+        self.fail = fail
+        self.evidence_ref = evidence_ref
+        self.calls = 0
+
+    def record(self, evidence) -> str:
+        self.order.append("evidence_record")
+        self.calls += 1
+        if self.fail:
+            raise RuntimeError("provenance store unavailable")
+        return self.evidence_ref
+
+
+def _request(source: Path) -> VaspSubmissionLocatorRequest:
+    return VaspSubmissionLocatorRequest(
+        request_id="vasp-submission.fixture",
+        submission_locator=str(source),
+        submission_ref=core.DomainRef(
+            ref_id="materialized-input.fixture",
+            ref_type="materialized_input_bundle",
+        ),
+    )
+
+
+def _service(
+    source: Path,
+    *,
+    staging: _Staging,
+    runner: _Runner,
+    evidence_writer: _EvidenceWriter,
+) -> VaspSubmissionService:
+    return VaspSubmissionService(
+        resolver=_Resolver(_resolved(source)),
+        staging=staging,
+        runner=runner,
+        evidence_writer=evidence_writer,
+        clock=lambda: NOW + timedelta(seconds=2),
+    )
+
+
+def test_submission_service_owns_stage_gate_runner_and_evidence_order(
+    tmp_path: Path,
+) -> None:
+    source = (tmp_path / "source").absolute()
+    order: list[str] = []
+    staging = _Staging(order)
+    runner = _Runner(order)
+    writer = _EvidenceWriter(order)
+
+    result = _service(
+        source,
+        staging=staging,
+        runner=runner,
+        evidence_writer=writer,
+    ).submit(_request(source))
+
+    assert result.status is VaspSubmissionStatus.EVIDENCE_RECORDED
+    assert result.gate is not None
+    assert result.gate.status is core.SubmissionGateStatus.ADMITTED
+    assert result.saga.state is core.SubmissionSagaV3State.EVIDENCE_RECORDED
+    assert result.scheduler_job_id == "job-193-fixture"
+    assert result.submission_performed is True
+    assert result.resubmission_permitted is False
+    assert result.can_promote_to_success is False
+    assert result.can_release_claim is False
+    assert order == [
+        "local_readback",
+        "stage",
+        "staged_readback",
+        "runner_submit",
+        "evidence_record",
+    ]
+    assert len(runner.calls) == 1
+    assert runner.calls[0].input_bundle.workdir == staging.staged_locator
+    assert runner.calls[0].execution_package.materialized_input_refs == [
+        core.DomainRef(
+            ref_id="immutable-vasp-staging.fixture",
+            ref_type="immutable_vasp_staging",
+        )
+    ]
+
+
+@pytest.mark.parametrize(
+    ("tamper_staged", "production_isolation_verified"),
+    [(True, True), (False, False)],
+)
+def test_submission_service_blocks_drift_before_runner_call(
+    tmp_path: Path,
+    tamper_staged: bool,
+    production_isolation_verified: bool,
+) -> None:
+    source = (tmp_path / "source").absolute()
+    order: list[str] = []
+    staging = _Staging(
+        order,
+        tamper_staged=tamper_staged,
+        production_isolation_verified=production_isolation_verified,
+    )
+    runner = _Runner(order)
+    writer = _EvidenceWriter(order)
+
+    result = _service(
+        source,
+        staging=staging,
+        runner=runner,
+        evidence_writer=writer,
+    ).submit(_request(source))
+
+    assert result.status is VaspSubmissionStatus.BLOCKED
+    assert result.gate is not None
+    assert result.gate.status is core.SubmissionGateStatus.BLOCKED
+    assert result.saga.state is core.SubmissionSagaV3State.COMPENSATED
+    assert runner.calls == []
+    assert writer.calls == 0
+    assert "runner_submit" not in order
+
+
+def test_submission_service_preserves_job_after_provenance_failure(
+    tmp_path: Path,
+) -> None:
+    source = (tmp_path / "source").absolute()
+    order: list[str] = []
+    staging = _Staging(order)
+    runner = _Runner(order)
+    writer = _EvidenceWriter(order, fail=True)
+
+    result = _service(
+        source,
+        staging=staging,
+        runner=runner,
+        evidence_writer=writer,
+    ).submit(_request(source))
+
+    assert result.status is VaspSubmissionStatus.FAILED_AFTER_SUBMIT
+    assert result.saga.state is core.SubmissionSagaV3State.FAILED_AFTER_SUBMIT
+    assert result.scheduler_job_id == "job-193-fixture"
+    assert result.submission_performed is True
+    assert result.resubmission_permitted is False
+    assert len(runner.calls) == 1
+    assert writer.calls == 1
+
+
+def test_submission_service_preserves_job_when_evidence_ref_is_empty(
+    tmp_path: Path,
+) -> None:
+    source = (tmp_path / "source").absolute()
+    order: list[str] = []
+    staging = _Staging(order)
+    runner = _Runner(order)
+    writer = _EvidenceWriter(order, evidence_ref="")
+
+    result = _service(
+        source,
+        staging=staging,
+        runner=runner,
+        evidence_writer=writer,
+    ).submit(_request(source))
+
+    assert result.status is VaspSubmissionStatus.FAILED_AFTER_SUBMIT
+    assert result.saga.state is core.SubmissionSagaV3State.FAILED_AFTER_SUBMIT
+    assert result.scheduler_job_id == "job-193-fixture"
+    assert result.submission_performed is True
+    assert result.resubmission_permitted is False
+    assert result.failure_reason == "provenance_record_failed:ValueError"
+    assert len(runner.calls) == 1
+    assert writer.calls == 1
+
+
+@pytest.mark.parametrize(
+    ("outcome", "failure_reason", "runner_result_present"),
+    [
+        ("raise", "runner_submit_failed:TimeoutError", False),
+        ("missing_handle", "runner_submit_missing_run_handle", True),
+    ],
+)
+def test_submission_service_marks_unknown_runner_outcome_as_non_retryable(
+    tmp_path: Path,
+    outcome: str,
+    failure_reason: str,
+    runner_result_present: bool,
+) -> None:
+    source = (tmp_path / "source").absolute()
+    order: list[str] = []
+    staging = _Staging(order)
+    runner = _Runner(order, outcome=outcome)
+    writer = _EvidenceWriter(order)
+
+    result = _service(
+        source,
+        staging=staging,
+        runner=runner,
+        evidence_writer=writer,
+    ).submit(_request(source))
+
+    assert result.status is VaspSubmissionStatus.SUBMISSION_RESULT_UNKNOWN
+    assert result.saga.state is core.SubmissionSagaV3State.SUBMISSION_RESULT_UNKNOWN
+    assert result.failure_reason == failure_reason
+    assert result.submission_attempted is True
+    assert result.submission_performed is False
+    assert result.resubmission_permitted is False
+    assert (result.runner_result is not None) is runner_result_present
+    assert result.scheduler_job_id is None
+    assert len(runner.calls) == 1
+    assert writer.calls == 0
+
+
+def test_submission_service_does_not_repeat_unknown_submit_in_same_service(
+    tmp_path: Path,
+) -> None:
+    source = (tmp_path / "source").absolute()
+    order: list[str] = []
+    staging = _Staging(order)
+    runner = _Runner(order, outcome="raise")
+    writer = _EvidenceWriter(order)
+    service = _service(
+        source,
+        staging=staging,
+        runner=runner,
+        evidence_writer=writer,
+    )
+
+    first = service.submit(_request(source))
+    second = service.submit(_request(source))
+
+    assert first.status is VaspSubmissionStatus.SUBMISSION_RESULT_UNKNOWN
+    assert second == first
+    assert len(runner.calls) == 1
+    assert writer.calls == 0
+
+
+def test_submission_service_preserves_job_id_from_malformed_runner_result(
+    tmp_path: Path,
+) -> None:
+    source = (tmp_path / "source").absolute()
+    order: list[str] = []
+    staging = _Staging(order)
+    runner = _Runner(order, outcome="malformed_with_handle")
+    writer = _EvidenceWriter(order)
+
+    result = _service(
+        source,
+        staging=staging,
+        runner=runner,
+        evidence_writer=writer,
+    ).submit(_request(source))
+
+    assert result.status is VaspSubmissionStatus.FAILED_AFTER_SUBMIT
+    assert result.scheduler_job_id == "job-193-malformed"
+    assert result.runner_result is None
+    assert result.submission_performed is True
+    assert result.resubmission_permitted is False
+    assert result.failure_reason == "runner_submit_result_invalid:ValidationError"
+    assert len(runner.calls) == 1
+    assert writer.calls == 0
+
+
+def test_submission_request_and_resolved_contract_reject_caller_v1_and_actuals(
+    tmp_path: Path,
+) -> None:
+    forbidden_request_fields = {
+        "final_input_approval",
+        "actual_structure_hash",
+        "actual_staged_manifest_sha256",
+        "trusted_manifest",
+        "service_identity",
+        "production_isolation_verified",
+    }
+    assert forbidden_request_fields.isdisjoint(VaspSubmissionLocatorRequest.model_fields)
+
+    payload = _resolved((tmp_path / "source").absolute()).model_dump(mode="python")
+    payload["final_input_approval"] = _approval_v2().request.base_approval.model_dump(mode="python")
+    with pytest.raises(ValidationError):
+        VaspResolvedSubmission.model_validate(payload)
+
+
+def test_vasp_package_exports_submission_v3_contracts() -> None:
+    import chem_compute_vasp as vasp
+
+    current_submission = importlib.import_module("chem_compute_vasp.submission_service")
+    current_materialization = importlib.import_module("chem_compute_vasp.materialization")
+    current_approval = importlib.import_module("chem_compute_vasp.final_input_approval")
+
+    assert vasp.VaspSubmissionService is current_submission.VaspSubmissionService
+    assert vasp.VaspSubmissionLocatorRequest is current_submission.VaspSubmissionLocatorRequest
+    assert vasp.ImmutableVaspStagingService is current_materialization.ImmutableVaspStagingService
+    assert (
+        vasp.validate_vasp_submission_approval_v2
+        is current_approval.validate_vasp_submission_approval_v2
+    )

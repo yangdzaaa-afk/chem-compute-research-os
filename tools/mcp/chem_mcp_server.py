@@ -746,6 +746,17 @@ def compute_router_tools() -> list[ToolSpec]:
             input_schema=passthrough_object_schema(
                 {
                     "engine": {"type": "string"},
+                    "request_id": {"type": "string"},
+                    "submission_locator": {"type": "string"},
+                    "submission_ref": {
+                        "type": "object",
+                        "properties": {
+                            "ref_id": {"type": "string"},
+                            "ref_type": {"type": "string"},
+                        },
+                        "required": ["ref_id", "ref_type"],
+                        "additionalProperties": False,
+                    },
                     "workdir": {"type": "string"},
                     "task_family": {"type": "string"},
                     "target": {"type": "string"},
@@ -2120,36 +2131,18 @@ def chem_compute_real_run_submit(arguments: JsonDict) -> JsonDict:
                 "final_input_approval_performed": False,
             },
         )
-    ticket_path_value = optional_string(target_args.get("authorization_ticket_path"))
-    authorization = validate_remote_authorization(target_args, action=f"{engine}_submit")
-    if authorization.get("status") != "authorized" and not ticket_path_value:
-        return lifecycle_planned_response(
-            engine=engine,
-            action="submit",
-            target_tool=target_tool,
-            status="BLOCK",
-            extra={
-                "blockers": ["authorization_ticket_required"],
-                "authorization": authorization,
-                "authorization_required": True,
-                "side_effects_executed": False,
-                "mutating_side_effects_executed": False,
-                "scheduler_submit_executed": False,
-                "final_input_approval_performed": False,
-                "claim_release_performed": False,
-            },
-        )
-    if ticket_path_value:
-        ticket_path = Path(ticket_path_value).expanduser()
-        if not ticket_path.exists() or not ticket_path.is_file():
+    if engine != "vasp":
+        ticket_path_value = optional_string(target_args.get("authorization_ticket_path"))
+        authorization = validate_remote_authorization(target_args, action=f"{engine}_submit")
+        if authorization.get("status") != "authorized" and not ticket_path_value:
             return lifecycle_planned_response(
                 engine=engine,
                 action="submit",
                 target_tool=target_tool,
                 status="BLOCK",
                 extra={
-                    "blockers": ["authorization_ticket_path_missing"],
-                    "authorization_ticket_path": str(ticket_path),
+                    "blockers": ["authorization_ticket_required"],
+                    "authorization": authorization,
                     "authorization_required": True,
                     "side_effects_executed": False,
                     "mutating_side_effects_executed": False,
@@ -2158,15 +2151,47 @@ def chem_compute_real_run_submit(arguments: JsonDict) -> JsonDict:
                     "claim_release_performed": False,
                 },
             )
+        if ticket_path_value:
+            ticket_path = Path(ticket_path_value).expanduser()
+            if not ticket_path.exists() or not ticket_path.is_file():
+                return lifecycle_planned_response(
+                    engine=engine,
+                    action="submit",
+                    target_tool=target_tool,
+                    status="BLOCK",
+                    extra={
+                        "blockers": ["authorization_ticket_path_missing"],
+                        "authorization_ticket_path": str(ticket_path),
+                        "authorization_required": True,
+                        "side_effects_executed": False,
+                        "mutating_side_effects_executed": False,
+                        "scheduler_submit_executed": False,
+                        "final_input_approval_performed": False,
+                        "claim_release_performed": False,
+                    },
+                )
     delegated = lifecycle_delegate_tool(server=server, tool=tool, arguments=target_args)
     result = delegated.get("result") if isinstance(delegated.get("result"), dict) else {}
     target_result_status = str(result.get("status") or "")
-    scheduler_submitted = target_result_status.lower() == "submitted"
+    if engine == "vasp":
+        scheduler_submitted = bool(result.get("submission_performed"))
+        scheduler_submit_attempted = bool(result.get("submission_attempted") or scheduler_submitted)
+        submission_result_unknown = target_result_status.lower() == "submission_result_unknown"
+    else:
+        scheduler_submitted = target_result_status.lower() == "submitted"
+        scheduler_submit_attempted = scheduler_submitted
+        submission_result_unknown = False
     blocked = lifecycle_target_result_is_blocking(
         call_status=delegated.get("call_status"),
         result_status=target_result_status,
     )
-    response_status = "submitted" if scheduler_submitted else "BLOCK" if blocked else "REVIEW"
+    response_status = (
+        "submitted"
+        if scheduler_submitted and target_result_status.lower() == "evidence_recorded"
+        else "BLOCK"
+        if blocked
+        else "REVIEW"
+    )
     return {
         "status": response_status,
         "schema_version": "chem_compute_real_run_submit.v1",
@@ -2176,9 +2201,13 @@ def chem_compute_real_run_submit(arguments: JsonDict) -> JsonDict:
         "result": delegated.get("result"),
         "target_call_status": delegated.get("call_status"),
         "target_result_status": result.get("status"),
-        "side_effects_executed": scheduler_submitted,
-        "mutating_side_effects_executed": scheduler_submitted,
-        "scheduler_submit_executed": scheduler_submitted,
+        "side_effects_executed": scheduler_submit_attempted,
+        "mutating_side_effects_executed": scheduler_submit_attempted,
+        "scheduler_submit_attempted": scheduler_submit_attempted,
+        "scheduler_submit_executed": scheduler_submit_attempted,
+        "scheduler_submission_confirmed": scheduler_submitted,
+        "scheduler_submit_outcome_known": not submission_result_unknown,
+        "resubmission_permitted": result.get("resubmission_permitted"),
         "authorization_preserved": True,
         "final_input_approval_performed": False,
         "claim_release_performed": False,
@@ -5493,7 +5522,7 @@ def remote_cluster_tools() -> list[ToolSpec]:
         ),
         ToolSpec(
             name="remote_scheduler",
-            description="Run audited Slurm/PBS scheduler commands such as squeue, sbatch, sacct, qstat, or qdel.",
+            description="Run audited scheduler observation or cancellation commands. Generic sbatch/qsub submission is blocked and must use an engine submission service.",
             input_schema=object_schema(
                 {
                     "target": {"type": "string"},
@@ -5733,7 +5762,7 @@ def remote_cluster_tools() -> list[ToolSpec]:
         ),
         ToolSpec(
             name="remote_stage_vasp_input_bundle",
-            description="Stage a VASP input bundle to a remote/local workdir and write a staging manifest.",
+            description="Retired overwrite-capable VASP staging entrypoint. Always blocks and directs callers to the immutable VASP staging service.",
             input_schema=object_schema(
                 {
                     "backend": {"type": "string"},
@@ -5751,13 +5780,17 @@ def remote_cluster_tools() -> list[ToolSpec]:
         ),
         ToolSpec(
             name="remote_submit_short_smoke_job",
-            description="Submit or run a short bounded remote smoke command without long compute.",
+            description="Run one fixed bounded hostname or whoami probe locally or remotely without scheduler submission.",
             input_schema=object_schema(
                 {
                     "backend": {"type": "string"},
                     "target": {"type": "string"},
                     "workdir": {"type": "string"},
-                    "command": {"type": "string"},
+                    "command": {
+                        "type": "string",
+                        "enum": ["hostname", "whoami"],
+                        "default": "hostname",
+                    },
                     "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 300},
                     "resources": {"type": "object"},
                     "authorization_ticket": {"type": "string"},
@@ -6673,17 +6706,54 @@ def remote_run_command(arguments: JsonDict) -> JsonDict:
     )
 
 
+ENGINE_SPECIFIC_SCHEDULER_SUBMIT_COMMANDS = {"sbatch", "qsub"}
+SHORT_SMOKE_PROBE_ARGV = {
+    "hostname": ("hostname",),
+    "whoami": ("whoami",),
+}
+
+
+def engine_specific_submit_required(*, entrypoint: str, requested_command: str) -> JsonDict:
+    return {
+        "status": "BLOCK",
+        "failure_class": "submission_entrypoint_policy",
+        "blockers": ["engine_specific_submit_required"],
+        "entrypoint": entrypoint,
+        "requested_command": requested_command,
+        "submission_performed": False,
+        "resubmission_permitted": True,
+        "can_promote_to_success": False,
+        "side_effect_level": "P0_readonly",
+    }
+
+
+def shell_requests_scheduler_submit(command: str) -> bool:
+    scheduler_literal = re.search(
+        r"(^|[;&|()\s'\"`])(?:[^\s;&|()'\"`]+/)?(?:sbatch|qsub)(?=$|[;&|()\s'\"`])",
+        command,
+        flags=re.IGNORECASE,
+    )
+    dynamic_dispatch = re.search(
+        r"(?:\$|`|(^|[;&|()\s])(?:[A-Za-z_][A-Za-z0-9_]*\s*=|eval\b|source\b|alias\b|function\b|(?:ba|da|k|z)?sh\b|csh\b|tcsh\b|\.\.?/[^\s;&|()]+\.(?:sh|bash|pbs|sbatch)\b))",
+        command,
+        flags=re.IGNORECASE,
+    )
+    return scheduler_literal is not None or dynamic_dispatch is not None
+
+
 def remote_run_shell(arguments: JsonDict) -> JsonDict:
     command = str(arguments["command"])
+    if shell_requests_scheduler_submit(command):
+        return engine_specific_submit_required(
+            entrypoint="remote_run_shell",
+            requested_command=command,
+        )
     workdir = optional_string(arguments.get("workdir"))
     timeout_seconds = int(arguments.get("timeout_seconds") or 120)
     expected_outputs = [str(path) for path in arguments.get("expected_outputs") or []]
     resources = dict(arguments.get("resources") or {})
     target = normalize_remote_target(optional_string(arguments.get("target")))
     side_effect_level = classify_remote_shell_side_effect(command)
-    unsafe_sbatch = unsafe_shell_sbatch_block(command, workdir)
-    if unsafe_sbatch:
-        return unsafe_sbatch
     if not workdir:
         return remote_policy_block(
             failure_class="remote_path_policy",
@@ -6730,30 +6800,15 @@ def classify_remote_shell_side_effect(command: str) -> str:
     return "P3_remote_shell"
 
 
-def unsafe_shell_sbatch_block(command: str, workdir: str | None) -> JsonDict | None:
-    lowered = command.lower()
-    if not re.search(r"(^|[;&|()\s])sbatch\b", lowered):
-        return None
-    if re.search(r"(^|[\s])(?:--chdir(?:=|\s)|-D(?:=|\s))", command):
-        return None
-    if re.search(r"(^|[;&|]\s*)cd\s+[^;&|]+\s+&&\s*sbatch\b", command):
-        return None
-    blocker = "sbatch_chdir_required" if workdir else "sbatch_workdir_required"
-    return {
-        "status": "BLOCK",
-        "failure_class": "submission_wrapper_failure",
-        "blockers": [blocker],
-        "command_preview": command,
-        "workdir": workdir,
-        "message": "remote_run_shell requires sbatch submissions to set --chdir or run from the target workdir",
-        "can_promote_to_success": False,
-    }
-
-
 def remote_run_with_modules(arguments: JsonDict) -> JsonDict:
     modules = [str(module) for module in arguments.get("modules") or []]
     executable = str(arguments["executable"])
     args = [str(arg) for arg in arguments.get("args") or []]
+    if shell_requests_scheduler_submit(" ".join([executable, *args])):
+        return engine_specific_submit_required(
+            entrypoint="remote_run_with_modules",
+            requested_command=executable,
+        )
     workdir = str(arguments["workdir"])
     timeout_seconds = int(arguments.get("timeout_seconds") or 120)
     expected_outputs = [str(path) for path in arguments.get("expected_outputs") or []]
@@ -6799,138 +6854,17 @@ def remote_run_with_modules(arguments: JsonDict) -> JsonDict:
 
 
 def remote_stage_vasp_input_bundle(arguments: JsonDict) -> JsonDict:
-    backend = str(arguments.get("backend") or "remote").lower()
-    source = Path(str(arguments["local_bundle_dir"])).resolve()
-    remote_workdir = str(arguments["remote_workdir"])
-    manifest_path = Path(
-        str(arguments.get("manifest_path") or source / "stage_manifest.json")
-    ).resolve()
-    names = ["INCAR", "KPOINTS", "POSCAR", "POTCAR", "runbook.md"]
-    missing = [name for name in names[:4] if not (source / name).exists()]
-    if missing:
-        return {"status": "invalid", "missing": missing, "local_bundle_dir": str(source)}
-    if backend == "local":
-        destination = Path(remote_workdir).resolve()
-        destination.mkdir(parents=True, exist_ok=True)
-        staged = []
-        for name in names:
-            src = source / name
-            if src.exists():
-                dst = destination / name
-                shutil.copy2(src, dst)
-                staged.append({"name": name, "path": str(dst), "sha256": file_sha256(dst)})
-        manifest = {
-            "backend": backend,
-            "source": str(source),
-            "remote_workdir": str(destination),
-            "files": staged,
-        }
-        write_text_lf(manifest_path, json.dumps(manifest, indent=2))
-        return {
-            "status": "ok",
-            "backend": backend,
-            "remote_workdir": str(destination),
-            "manifest_path": str(manifest_path),
-            "files": staged,
-        }
-    authorization = validate_remote_authorization(arguments, action="stage_vasp_input_bundle")
-    if authorization.get("status") != "authorized":
-        blockers = list(authorization.get("blockers") or [])
-        if not blockers:
-            blockers.append("authorization_ticket_required")
-        return {
-            "status": "BLOCK",
-            "backend": backend,
-            "local_bundle_dir": str(source),
-            "remote_workdir": remote_workdir,
-            "blockers": blockers,
-            "authorization": authorization,
-            "side_effect_level": "P3_remote_file_write",
-            "can_promote_to_success": False,
-        }
-    staged_files = [name for name in names if (source / name).exists()]
-    with tempfile.TemporaryDirectory(prefix="chem_compute_stage_") as temp_dir:
-        archive_path = Path(temp_dir) / "vasp_input_bundle.tgz"
-        with tarfile.open(archive_path, "w:gz") as archive:
-            for name in staged_files:
-                archive.add(source / name, arcname=name)
-        preflight_block, stage_transfer = _prepare_authorized_stage_transfer(
-            arguments,
-            local_path=archive_path,
-            archive_name="vasp_input_bundle.tgz",
-            authorization=authorization,
-        )
-        if preflight_block:
-            return {
-                **preflight_block,
-                "backend": backend,
-                "local_bundle_dir": str(source),
-                "remote_workdir": remote_workdir,
-            }
-        if stage_transfer is None:
-            raise RuntimeError("stage transfer preflight returned no receipt")
-        resolved_remote_workdir = stage_transfer.resolved_workdir
-        remote_archive = stage_transfer.transfer.resolved_remote_path
-        mkdir_result = run_remote_process(
-            target=optional_string(arguments.get("target")),
-            remote_command="bash -lc "
-            + quote_linux(f"mkdir -p {quote_linux(resolved_remote_workdir)}"),
-            timeout_seconds=int(arguments.get("timeout_seconds") or 120),
-            expected_outputs=[],
-            tool_id="remote-stage-mkdir",
-            side_effect_level="P3_remote_file_write",
-        )
-        put_result = (
-            _execute_remote_transfer_put(stage_transfer.transfer)
-            if mkdir_result.get("status") == "completed"
-            else {"status": "skipped", "reason": "remote_stage_mkdir_failed"}
-        )
-    remote_lines = [
-        f"mkdir -p {quote_linux(resolved_remote_workdir)}",
-        f"tar -xzf {quote_linux(remote_archive)} -C {quote_linux(resolved_remote_workdir)}",
-        "cat > "
-        + quote_linux(resolved_remote_workdir + "/.chem_compute_stage_manifest.json")
-        + " <<'EOF'",
-        json.dumps({"source": str(source), "files": staged_files}, indent=2),
-        "EOF",
-    ]
-    unpack_result = (
-        run_remote_process(
-            target=optional_string(arguments.get("target")),
-            remote_command="bash -lc " + quote_linux("\n".join(remote_lines)),
-            timeout_seconds=int(arguments.get("timeout_seconds") or 120),
-            expected_outputs=[],
-            tool_id="remote-stage-vasp-input-bundle",
-            side_effect_level="P3_remote_file_write",
-        )
-        if put_result.get("status") == "completed"
-        else {"status": "skipped", "reason": "remote_stage_transfer_failed"}
-    )
-    manifest = {
-        "backend": backend,
-        "source": str(source),
-        "remote_workdir": resolved_remote_workdir,
-        "requested_remote_workdir": remote_workdir,
-        "files": staged_files,
-        "mkdir_status": mkdir_result.get("status"),
-        "put_status": put_result.get("status"),
-        "unpack_status": unpack_result.get("status"),
-    }
-    write_text_lf(manifest_path, json.dumps(manifest, indent=2))
     return {
-        "status": "ok"
-        if mkdir_result.get("status") == "completed"
-        and put_result.get("status") == "completed"
-        and unpack_result.get("status") == "completed"
-        else "failed",
-        "backend": backend,
-        "remote_workdir": resolved_remote_workdir,
-        "requested_remote_workdir": remote_workdir,
-        "manifest_path": str(manifest_path),
-        "mkdir_result": mkdir_result,
-        "put_result": put_result,
-        "unpack_result": unpack_result,
-        "files": staged_files,
+        "status": "BLOCK",
+        "failure_class": "submission_entrypoint_policy",
+        "blockers": ["immutable_vasp_staging_service_required"],
+        "backend": str(arguments.get("backend") or "remote").lower(),
+        "local_bundle_dir": optional_string(arguments.get("local_bundle_dir")),
+        "remote_workdir": optional_string(arguments.get("remote_workdir")),
+        "submission_performed": False,
+        "resubmission_permitted": True,
+        "can_promote_to_success": False,
+        "side_effect_level": "P0_readonly",
     }
 
 
@@ -6938,11 +6872,12 @@ def remote_submit_short_smoke_job(arguments: JsonDict) -> JsonDict:
     backend = str(arguments.get("backend") or "remote").lower()
     workdir = str(arguments["workdir"])
     command = str(arguments.get("command") or "hostname")
+    probe_argv = SHORT_SMOKE_PROBE_ARGV.get(command)
+    if probe_argv is None:
+        return remote_generic_probe_policy_denial("short_smoke_probe_not_allowed")
     if backend == "local":
-        if is_dangerous_remote_command(command):
-            raise ValueError("dangerous command is not allowed for smoke job")
         return run_process(
-            command=["powershell", "-NoProfile", "-Command", command],
+            command=list(probe_argv),
             workdir=workdir,
             timeout_seconds=int(arguments.get("timeout_seconds") or 60),
             expected_outputs=[],
@@ -6953,10 +6888,10 @@ def remote_submit_short_smoke_job(arguments: JsonDict) -> JsonDict:
         )
     timeout_seconds = int(arguments.get("timeout_seconds") or 60)
     target = normalize_remote_target(optional_string(arguments.get("target")))
-    probe_argv = remote_generic_probe_argv(command)
-    if probe_argv is None:
-        return remote_generic_probe_policy_denial()
-    policy_block = remote_generic_probe_admission_block(workdir=workdir, argv=probe_argv)
+    policy_block = remote_generic_probe_admission_block(
+        workdir=workdir,
+        argv=list(probe_argv),
+    )
     if policy_block:
         return policy_block
     side_effect_level = "P3_remote_probe"
@@ -6975,11 +6910,12 @@ def remote_submit_short_smoke_job(arguments: JsonDict) -> JsonDict:
     )
     if block:
         return block
-    if is_dangerous_remote_command(command):
-        raise ValueError("dangerous command is not allowed for smoke job")
     return run_remote_process(
         target=target,
-        remote_command=build_guarded_remote_probe_command(workdir=workdir, argv=probe_argv),
+        remote_command=build_guarded_remote_probe_command(
+            workdir=workdir,
+            argv=list(probe_argv),
+        ),
         timeout_seconds=timeout_seconds,
         expected_outputs=[],
         tool_id="remote-short-smoke",
@@ -10343,14 +10279,6 @@ def remote_tail_scheduler_logs(arguments: JsonDict) -> JsonDict:
     return result
 
 
-def remote_posix_dirname(path: str) -> str | None:
-    text = path.strip().rstrip("/")
-    if "/" not in text:
-        return None
-    parent = text.rsplit("/", 1)[0]
-    return parent or "/"
-
-
 def remote_path_under(path: str, parent: str) -> bool:
     normalized_path = normalize_remote_path_text(path)
     normalized_parent = normalize_remote_path_text(parent)
@@ -10371,156 +10299,19 @@ def invalid_remote_artifact_pattern(name: str) -> bool:
     )
 
 
-def sbatch_chdir_arg(args: list[str]) -> str | None:
-    for index, arg in enumerate(args):
-        if arg.startswith("--chdir="):
-            return arg.split("=", 1)[1]
-        if arg == "--chdir" and index + 1 < len(args):
-            return args[index + 1]
-        if arg.startswith("-D="):
-            return arg.split("=", 1)[1]
-        if arg == "-D" and index + 1 < len(args):
-            return args[index + 1]
-        if arg.startswith("-D") and len(arg) > 2:
-            return arg[2:]
-    return None
-
-
-def infer_sbatch_script_path(args: list[str]) -> str | None:
-    suffixes = (".sh", ".sbatch", ".slurm")
-    for arg in reversed(args):
-        if arg.startswith("-"):
-            continue
-        lowered = arg.lower()
-        if "/" in arg or lowered.endswith(suffixes):
-            return arg
-    return None
-
-
-def expected_sbatch_command_path(workdir: str, script_path: str | None) -> str | None:
-    if not script_path:
-        return None
-    text = script_path.strip()
-    if text.startswith("/"):
-        return normalize_remote_path_text(text)
-    while text.startswith("./"):
-        text = text[2:]
-    return normalize_remote_path_text(workdir) + "/" + text
-
-
-def scheduler_sbatch_plan(arguments: JsonDict, args: list[str]) -> JsonDict:
-    explicit_workdir = optional_string(arguments.get("workdir"))
-    script_path = infer_sbatch_script_path(args)
-    existing_chdir = sbatch_chdir_arg(args)
-    workdir = explicit_workdir or existing_chdir
-    if not workdir and script_path:
-        workdir = remote_posix_dirname(script_path)
-    if not workdir:
-        return {
-            "status": "BLOCK",
-            "failure_class": "submission_wrapper_failure",
-            "blockers": ["sbatch_workdir_required"],
-            "scheduler_command": "sbatch",
-            "scheduler_args": args,
-            "message": "remote_scheduler requires sbatch to run with a target workdir via workdir, --chdir, -D, or an absolute submit script path",
-            "can_promote_to_success": False,
-        }
-    planned_args = list(args)
-    strategy = "sbatch_existing_chdir"
-    if not existing_chdir:
-        planned_args.insert(0, f"--chdir={workdir}")
-        strategy = "sbatch_chdir"
-    return {
-        "status": "ok",
-        "args": planned_args,
-        "workdir": workdir,
-        "script_path": script_path,
-        "expected_command_path": expected_sbatch_command_path(workdir, script_path),
-        "submission_wrapper": {
-            "strategy": strategy,
-            "workdir": workdir,
-            "script_path": script_path,
-            "expected_command_path": expected_sbatch_command_path(workdir, script_path),
-        },
-    }
-
-
-def verify_scheduler_sbatch_workdir(
-    arguments: JsonDict,
-    *,
-    target: str | None,
-    job_id: str,
-    workdir: str,
-    script_path: str | None,
-) -> JsonDict:
-    detail_execution = run_remote_process(
-        target=target,
-        remote_command=quote_linux_args(["scontrol", "show", "job", job_id, "-o"]),
-        timeout_seconds=int(arguments.get("timeout_seconds") or 120),
-        expected_outputs=[],
-        tool_id="scontrol",
-        side_effect_level="P3_remote_probe",
-    )
-    jobs = get_remote_cluster_handlers().parse_scontrol_jobs(
-        str(detail_execution.get("stdout") or "")
-    )
-    if detail_execution.get("status") != "completed" or not jobs:
-        return {
-            "status": "BLOCK",
-            "job_id": job_id,
-            "expected": {"WorkDir": workdir, "Command": script_path},
-            "actual": {},
-            "execution": detail_execution,
-            "blockers": ["post_submit_job_detail_unavailable"],
-        }
-    job = jobs[0]
-    actual_workdir = str(job.get("WorkDir") or "")
-    actual_command = str(job.get("Command") or "")
-    stdout_path = str(job.get("StdOut") or "")
-    stderr_path = str(job.get("StdErr") or "")
-    blockers: list[str] = []
-    if normalize_remote_path_text(actual_workdir) != normalize_remote_path_text(workdir):
-        blockers.append("post_submit_workdir_mismatch")
-    command_matches = True
-    if script_path:
-        command_matches = normalize_remote_path_text(actual_command) == normalize_remote_path_text(
-            script_path
-        )
-        if not command_matches:
-            blockers.append("post_submit_command_mismatch")
-    command_under_workdir = bool(actual_command) and remote_path_under(actual_command, workdir)
-    if actual_command and not command_under_workdir:
-        blockers.append("post_submit_command_outside_workdir")
-    stdio_paths = [path for path in [stdout_path, stderr_path] if path]
-    stdio_under_workdir = bool(stdio_paths) and all(
-        remote_path_under(path, workdir) for path in stdio_paths
-    )
-    if not stdio_under_workdir:
-        blockers.append("post_submit_stdio_outside_workdir")
-    return {
-        "status": "PASS" if not blockers else "BLOCK",
-        "job_id": job_id,
-        "expected": {"WorkDir": workdir, "Command": script_path},
-        "actual": job,
-        "execution": detail_execution,
-        "workdir_matches": "post_submit_workdir_mismatch" not in blockers,
-        "command_matches_workdir": command_matches,
-        "command_under_workdir": command_under_workdir,
-        "stdio_under_workdir": stdio_under_workdir,
-        "blockers": blockers,
-    }
-
-
 def remote_scheduler(arguments: JsonDict) -> JsonDict:
     scheduler_command = str(arguments["scheduler_command"])
+    if scheduler_command in ENGINE_SPECIFIC_SCHEDULER_SUBMIT_COMMANDS:
+        return engine_specific_submit_required(
+            entrypoint="remote_scheduler",
+            requested_command=scheduler_command,
+        )
     allowed = {
-        "sbatch",
         "squeue",
         "sinfo",
         "sacct",
         "scontrol",
         "scancel",
-        "qsub",
         "qstat",
         "qdel",
         "pbsnodes",
@@ -10528,15 +10319,7 @@ def remote_scheduler(arguments: JsonDict) -> JsonDict:
     if scheduler_command not in allowed:
         raise ValueError(f"unsupported scheduler command: {scheduler_command}")
     args = [str(arg) for arg in arguments.get("args") or []]
-    sbatch_plan: JsonDict | None = None
-    if scheduler_command == "sbatch":
-        sbatch_plan = scheduler_sbatch_plan(arguments, args)
-        if sbatch_plan.get("status") == "BLOCK":
-            return sbatch_plan
-        args = [str(arg) for arg in sbatch_plan["args"]]
-        arguments = dict(arguments)
-        arguments.setdefault("workdir", sbatch_plan["workdir"])
-    mutation_commands = {"sbatch", "scancel", "qsub", "qdel"}
+    mutation_commands = {"scancel", "qdel"}
     side_effect_level = (
         "P4_scheduler_mutation" if scheduler_command in mutation_commands else "P3_remote_probe"
     )
@@ -10547,8 +10330,6 @@ def remote_scheduler(arguments: JsonDict) -> JsonDict:
         expected_artifacts = [str(item) for item in arguments.get("expected_outputs") or []]
         resources = dict(arguments.get("resources") or {})
         remote_paths = [workdir] if workdir else []
-        if sbatch_plan and optional_string(sbatch_plan.get("expected_command_path")):
-            remote_paths.append(str(sbatch_plan["expected_command_path"]))
         candidate = canonical_remote_mutation_command(
             "remote_scheduler",
             scheduler_command=scheduler_command,
@@ -10578,44 +10359,7 @@ def remote_scheduler(arguments: JsonDict) -> JsonDict:
         tool_id=scheduler_command,
         side_effect_level=side_effect_level,
     )
-    if scheduler_command != "sbatch" or not sbatch_plan:
-        return result
-    payload = dict(result)
-    workdir = str(sbatch_plan["workdir"])
-    script_path = optional_string(sbatch_plan.get("expected_command_path"))
-    job_id = parse_scheduler_submit_job_id(str(payload.get("stdout") or ""))
-    payload.update(
-        {
-            "scheduler_command": scheduler_command,
-            "scheduler_args": args,
-            "job_id": job_id,
-            "workdir": workdir,
-            "submission_wrapper": sbatch_plan["submission_wrapper"],
-        }
-    )
-    if not job_id:
-        payload["scheduler_workdir_verification"] = {
-            "status": "SKIP",
-            "reason": "job_id_missing",
-            "expected": {"WorkDir": workdir, "Command": script_path},
-        }
-        return payload
-    verification = verify_scheduler_sbatch_workdir(
-        arguments,
-        target=optional_string(arguments.get("target")),
-        job_id=job_id,
-        workdir=workdir,
-        script_path=script_path,
-    )
-    payload["scheduler_workdir_verification"] = verification
-    if payload.get("status") == "completed" and verification.get("status") != "PASS":
-        payload["status"] = "REVIEW"
-        payload["failure_class"] = "submission_wrapper_failure"
-        payload["blockers"] = [
-            "post_submit_verification_failed",
-            *[str(item) for item in verification.get("blockers") or []],
-        ]
-    return payload
+    return result
 
 
 def remote_tail_file(arguments: JsonDict) -> JsonDict:

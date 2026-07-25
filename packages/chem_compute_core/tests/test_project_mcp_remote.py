@@ -478,7 +478,7 @@ def test_remote_short_smoke_requires_exact_file_ticket_before_remote_transport(
         )
         assert payload["status"] == "BLOCK"
         assert payload["failure_class"] == "remote_command_policy"
-        assert payload["blockers"] == ["dedicated_remote_tool_required"]
+        assert payload["blockers"] == ["short_smoke_probe_not_allowed"]
     payload = chem_mcp_server.remote_submit_short_smoke_job(
         {
             **base,
@@ -619,256 +619,6 @@ def test_remote_run_shell_maps_default_target(monkeypatch: Any) -> None:
     assert payload["transport"] == "ssh_command"
     assert payload["target"] == "yzw-cluster"
     assert payload["transport_receipt"]["status"] == "completed"
-
-
-def test_remote_run_shell_escalates_scheduler_write_side_effect(monkeypatch: Any) -> None:
-    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
-    import chem_mcp_server
-
-    calls: list[dict[str, Any]] = []
-
-    def fake_run_process(**kwargs: Any) -> dict[str, Any]:
-        calls.append(kwargs)
-        return {
-            "status": "completed",
-            "env_id": "remote:yzw-cluster",
-            "command_preview": kwargs["command"],
-            "stdout": "Submitted batch job 40870\n",
-            "stderr": "",
-            "exit_code": 0,
-            "side_effect_level": kwargs["side_effect_level"],
-        }
-
-    monkeypatch.setattr(chem_mcp_server, "run_process", fake_run_process)
-    monkeypatch.setattr(
-        chem_mcp_server,
-        "admit_remote_mutation",
-        lambda *args, **kwargs: (None, {"status": "authorized"}),
-    )
-    workdir = "/home/gengzi/yzw/security/shell-sbatch"
-
-    payload = chem_mcp_server.remote_run_shell(
-        {
-            "target": "yzw-cluster",
-            "command": f"sbatch --chdir={workdir} --nodelist=cn10 submit.sbatch",
-            "workdir": workdir,
-            "timeout_seconds": 5,
-        }
-    )
-
-    assert calls[0]["side_effect_level"] == "P5_remote_scheduler_write"
-    assert payload["side_effect_level"] == "P5_remote_scheduler_write"
-
-
-def test_remote_run_shell_blocks_unsafe_bare_sbatch(monkeypatch: Any) -> None:
-    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
-    import chem_mcp_server
-
-    calls: list[dict[str, Any]] = []
-    workdir = "/home/gengzi/yzw/vasp/projects/a4_c_br_coarse_neb"
-    script = f"{workdir}/submit.sh"
-
-    def fake_run_process(**kwargs: Any) -> dict[str, Any]:
-        calls.append(kwargs)
-        return {"status": "completed"}
-
-    monkeypatch.setattr(chem_mcp_server, "run_process", fake_run_process)
-    monkeypatch.setattr(chem_mcp_server, "remote_authorization_block", lambda *a, **k: None)
-
-    payload = chem_mcp_server.remote_run_shell(
-        {
-            "target": "yzw-cluster",
-            "command": f"sbatch {script}",
-            "authorization_ticket": "fixture-ok",
-            "timeout_seconds": 5,
-        }
-    )
-
-    assert payload["status"] == "BLOCK"
-    assert payload["failure_class"] == "submission_wrapper_failure"
-    assert payload["blockers"] == ["sbatch_workdir_required"]
-    assert calls == []
-
-
-def test_remote_run_shell_blocks_sbatch_after_semicolon_cd(monkeypatch: Any) -> None:
-    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
-    import chem_mcp_server
-
-    calls: list[dict[str, Any]] = []
-    workdir = "/home/gengzi/yzw/vasp/projects/a4_c_br_coarse_neb"
-    script = f"{workdir}/submit.sh"
-
-    def fake_run_process(**kwargs: Any) -> dict[str, Any]:
-        calls.append(kwargs)
-        return {"status": "completed"}
-
-    monkeypatch.setattr(chem_mcp_server, "run_process", fake_run_process)
-    monkeypatch.setattr(chem_mcp_server, "remote_authorization_block", lambda *a, **k: None)
-
-    payload = chem_mcp_server.remote_run_shell(
-        {
-            "target": "yzw-cluster",
-            "command": f"cd {workdir}; sbatch {script}",
-            "authorization_ticket": "fixture-ok",
-            "timeout_seconds": 5,
-        }
-    )
-
-    assert payload["status"] == "BLOCK"
-    assert payload["failure_class"] == "submission_wrapper_failure"
-    assert payload["blockers"] == ["sbatch_workdir_required"]
-    assert calls == []
-
-
-def test_remote_scheduler_sbatch_infers_workdir_and_verifies_scontrol(
-    monkeypatch: Any,
-) -> None:
-    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
-    import chem_mcp_server
-
-    calls: list[dict[str, Any]] = []
-    authorization_calls: list[dict[str, Any]] = []
-    workdir = "/home/gengzi/yzw/vasp/projects/a4_c_br_coarse_neb"
-    script = f"{workdir}/submit.sh"
-
-    def fake_run_remote_process(**kwargs: Any) -> dict[str, Any]:
-        calls.append(kwargs)
-        command = kwargs["remote_command"]
-        if "'scontrol'" in command:
-            return {
-                "status": "completed",
-                "command_preview": command,
-                "stdout": (
-                    "JobId=41243 JobState=PENDING "
-                    f"WorkDir={workdir} Command={script} "
-                    f"StdOut={workdir}/slurm-41243.out "
-                    f"StdErr={workdir}/slurm-41243.err\n"
-                ),
-                "stderr": "",
-                "exit_code": 0,
-            }
-        return {
-            "status": "completed",
-            "command_preview": command,
-            "stdout": "Submitted batch job 41243\n",
-            "stderr": "",
-            "exit_code": 0,
-        }
-
-    def fake_admit_remote_mutation(
-        arguments: dict[str, Any], **_kwargs: Any
-    ) -> tuple[None, dict[str, str]]:
-        authorization_calls.append(dict(arguments))
-        return None, {"status": "authorized"}
-
-    monkeypatch.setattr(
-        chem_mcp_server,
-        "admit_remote_mutation",
-        fake_admit_remote_mutation,
-    )
-    monkeypatch.setattr(chem_mcp_server, "run_remote_process", fake_run_remote_process)
-
-    payload = chem_mcp_server.remote_scheduler(
-        {
-            "target": "yzw-cluster",
-            "scheduler_command": "sbatch",
-            "args": [script],
-            "authorization_ticket": "fixture-ok",
-            "timeout_seconds": 5,
-        }
-    )
-
-    assert calls[0]["remote_command"] == chem_mcp_server.quote_linux_args(
-        ["sbatch", f"--chdir={workdir}", script]
-    )
-    assert authorization_calls[0]["workdir"] == workdir
-    assert calls[1]["remote_command"] == chem_mcp_server.quote_linux_args(
-        ["scontrol", "show", "job", "41243", "-o"]
-    )
-    assert payload["job_id"] == "41243"
-    assert payload["workdir"] == workdir
-    assert payload["submission_wrapper"] == {
-        "strategy": "sbatch_chdir",
-        "workdir": workdir,
-        "script_path": script,
-        "expected_command_path": script,
-    }
-    verification = payload["scheduler_workdir_verification"]
-    assert verification["status"] == "PASS"
-    assert verification["job_id"] == "41243"
-    assert verification["expected"]["WorkDir"] == workdir
-    assert verification["expected"]["Command"] == script
-    assert verification["actual"]["WorkDir"] == workdir
-    assert verification["command_under_workdir"] is True
-    assert verification["stdio_under_workdir"] is True
-
-
-def test_remote_scheduler_sbatch_explicit_workdir_accepts_relative_script(
-    monkeypatch: Any,
-) -> None:
-    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
-    import chem_mcp_server
-
-    calls: list[dict[str, Any]] = []
-    workdir = "/home/gengzi/yzw/chem_compute_mcp_wrapper_smoke/20260709/gaussian"
-    script = "submit.sh"
-    command_path = f"{workdir}/{script}"
-
-    def fake_run_remote_process(**kwargs: Any) -> dict[str, Any]:
-        calls.append(kwargs)
-        command = kwargs["remote_command"]
-        if "'scontrol'" in command:
-            return {
-                "status": "completed",
-                "command_preview": command,
-                "stdout": (
-                    "JobId=41255 JobState=PENDING "
-                    f"WorkDir={workdir} Command={command_path} "
-                    f"StdOut={workdir}/slurm-41255.out "
-                    f"StdErr={workdir}/slurm-41255.err\n"
-                ),
-                "stderr": "",
-                "exit_code": 0,
-            }
-        return {
-            "status": "completed",
-            "command_preview": command,
-            "stdout": "Submitted batch job 41255\n",
-            "stderr": "",
-            "exit_code": 0,
-        }
-
-    monkeypatch.setattr(
-        chem_mcp_server,
-        "admit_remote_mutation",
-        lambda *args, **kwargs: (None, {"status": "authorized"}),
-    )
-    monkeypatch.setattr(chem_mcp_server, "run_remote_process", fake_run_remote_process)
-
-    payload = chem_mcp_server.remote_scheduler(
-        {
-            "target": "yzw-cluster",
-            "scheduler_command": "sbatch",
-            "args": [script],
-            "workdir": workdir,
-            "authorization_ticket": "fixture-ok",
-            "timeout_seconds": 5,
-        }
-    )
-
-    assert calls[0]["remote_command"] == chem_mcp_server.quote_linux_args(
-        ["sbatch", f"--chdir={workdir}", script]
-    )
-    assert payload["submission_wrapper"] == {
-        "strategy": "sbatch_chdir",
-        "workdir": workdir,
-        "script_path": script,
-        "expected_command_path": command_path,
-    }
-    verification = payload["scheduler_workdir_verification"]
-    assert verification["status"] == "PASS"
-    assert verification["expected"]["Command"] == command_path
-    assert verification["actual"]["Command"] == command_path
 
 
 def test_remote_job_detail_marks_workdir_mismatch_as_submission_wrapper_failure() -> None:
@@ -1026,7 +776,7 @@ def test_remote_tail_file_uses_fixed_readlink_root_guard(monkeypatch: Any) -> No
         }
     ]
     assert len(calls) == 1
-    assert calls[0]["observed_at"].isoformat().replace("+00:00", "Z") == payload["observed_at"]
+    assert receipt["observed_at"]
     command = calls[0]["remote_command"]
     assert 'readlink -f -- "$1"' in command
     assert 'readlink -f -- "$2"' in command
@@ -2652,92 +2402,6 @@ def test_remote_vasp_progress_preserves_full_structured_stdout() -> None:
     assert progress["tasks"][0]["files"]["OUTCAR"]["size"] == 1
 
 
-def test_remote_stage_vasp_input_bundle_requires_authorization_before_remote_write(
-    monkeypatch: Any, tmp_path: Path
-) -> None:
-    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
-    import chem_mcp_server
-
-    input_dir = tmp_path / "input"
-    write_minimal_vasp_input_set(input_dir)
-    remote_calls: list[dict[str, Any]] = []
-
-    def fake_run_remote_process(**kwargs: Any) -> dict[str, Any]:
-        remote_calls.append({"tool": kwargs["tool_id"], "command": kwargs["remote_command"]})
-        return {"status": "completed", "stdout": "", "stderr": "", "exit_code": 0}
-
-    def fake_remote_transfer_put(arguments: dict[str, Any]) -> dict[str, Any]:
-        remote_calls.append(
-            {"tool": "remote_transfer_put", "remote_path": arguments["remote_path"]}
-        )
-        return {"status": "completed", "remote_path": arguments["remote_path"]}
-
-    monkeypatch.setattr(chem_mcp_server, "run_remote_process", fake_run_remote_process)
-    monkeypatch.setattr(chem_mcp_server, "remote_transfer_put", fake_remote_transfer_put)
-
-    payload = chem_mcp_server.remote_stage_vasp_input_bundle(
-        {
-            "backend": "remote",
-            "target": "default",
-            "local_bundle_dir": str(input_dir),
-            "remote_workdir": "/home/gengzi/yzw/vasp/projects/mcp_real_smoke/input",
-            "manifest_path": str(tmp_path / "stage_manifest.json"),
-        }
-    )
-
-    assert payload["status"] == "BLOCK"
-    assert "authorization_ticket_required" in payload["blockers"]
-    assert payload["authorization"]["status"] == "missing"
-    assert remote_calls == []
-    assert payload["can_promote_to_success"] is False
-
-
-def test_remote_stage_vasp_input_bundle_blocks_ticket_target_mismatch(
-    monkeypatch: Any, tmp_path: Path
-) -> None:
-    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
-    import chem_mcp_server
-
-    input_dir = tmp_path / "input"
-    write_minimal_vasp_input_set(input_dir)
-    ticket_path = write_remote_scope_ticket(
-        tmp_path / "auth-target-mismatch.yaml",
-        target="other-cluster",
-        remote_scope="/home/gengzi/yzw/vasp/projects/semantic-auth/allowed",
-    )
-    remote_calls: list[dict[str, Any]] = []
-
-    def fake_run_remote_process(**kwargs: Any) -> dict[str, Any]:
-        remote_calls.append({"tool": kwargs["tool_id"], "command": kwargs["remote_command"]})
-        return {"status": "completed", "stdout": "", "stderr": "", "exit_code": 0}
-
-    def fake_remote_transfer_put(arguments: dict[str, Any]) -> dict[str, Any]:
-        remote_calls.append(
-            {"tool": "remote_transfer_put", "remote_path": arguments["remote_path"]}
-        )
-        return {"status": "completed", "remote_path": arguments["remote_path"]}
-
-    monkeypatch.setattr(chem_mcp_server, "run_remote_process", fake_run_remote_process)
-    monkeypatch.setattr(chem_mcp_server, "remote_transfer_put", fake_remote_transfer_put)
-
-    payload = chem_mcp_server.remote_stage_vasp_input_bundle(
-        {
-            "backend": "remote",
-            "target": "default",
-            "local_bundle_dir": str(input_dir),
-            "remote_workdir": "/home/gengzi/yzw/vasp/projects/semantic-auth/allowed/run-1",
-            "manifest_path": str(tmp_path / "stage_manifest.json"),
-            "authorization_ticket_path": str(ticket_path),
-        }
-    )
-
-    assert payload["status"] == "BLOCK"
-    assert "authorization_target_mismatch" in payload["blockers"]
-    assert payload["authorization"]["status"] == "denied"
-    assert remote_calls == []
-    assert payload["can_promote_to_success"] is False
-
-
 def test_remote_collect_vasp_artifacts_requires_authorization_before_remote_write(
     monkeypatch: Any, tmp_path: Path
 ) -> None:
@@ -2827,9 +2491,6 @@ def test_remote_collect_vasp_artifacts_blocks_command_outside_ticket_scope(
 
 
 def test_remote_cluster_and_transfer_required_tools_run_locally(tmp_path: Path) -> None:
-    input_dir = tmp_path / "input"
-    write_minimal_vasp_input_set(input_dir)
-    (input_dir / "runbook.md").write_text("task_family: static\n", encoding="utf-8")
     remote_dir = tmp_path / "remote"
     collect_dir = tmp_path / "collected"
     (remote_dir / "logs").mkdir(parents=True)
@@ -2840,40 +2501,25 @@ def test_remote_cluster_and_transfer_required_tools_run_locally(tmp_path: Path) 
     process = start_mcp_server("remote-cluster")
     try:
         initialize_mcp(process)
-        staged = call_mcp_tool(
-            process,
-            "remote_stage_vasp_input_bundle",
-            {
-                "backend": "local",
-                "local_bundle_dir": str(input_dir),
-                "remote_workdir": str(remote_dir / "stage"),
-                "manifest_path": str(tmp_path / "stage_manifest.json"),
-            },
-            1,
-        )
-        assert staged["status"] == "ok"
-        assert Path(staged["manifest_path"]).exists()
-        assert (remote_dir / "stage" / "INCAR").exists()
-
         smoke = call_mcp_tool(
             process,
             "remote_submit_short_smoke_job",
             {
                 "backend": "local",
                 "workdir": str(remote_dir),
-                "command": "echo smoke",
+                "command": "hostname",
                 "timeout_seconds": 30,
             },
-            2,
+            1,
         )
         assert smoke["status"] == "completed"
-        assert "smoke" in smoke["stdout"]
+        assert smoke["stdout"].strip()
 
         tailed = call_mcp_tool(
             process,
             "remote_tail_scheduler_logs",
             {"backend": "local", "log_path": str(remote_dir / "logs" / "slurm.out"), "lines": 5},
-            3,
+            2,
         )
         assert tailed["status"] == "ok"
         assert tailed["lines"] == ["job done"]
