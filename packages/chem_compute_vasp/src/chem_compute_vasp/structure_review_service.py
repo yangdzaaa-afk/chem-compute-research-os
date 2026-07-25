@@ -19,6 +19,7 @@ from chem_compute_core import (
     StructureReviewAuthorityResolver,
     StructureReviewEvidenceResolver,
     StructureReviewFinding,
+    StructureReviewReceipt,
     StructureReviewReductionRequest,
     StructureReviewRequest,
     StructureReviewRequirementResolver,
@@ -59,6 +60,17 @@ class VaspStructureReviewPacket(_StrictModel):
         min_length=1
     )
     deterministic_findings: tuple[StructureReviewFinding, ...] = ()
+
+
+class VaspStructureReviewPreparation(_StrictModel):
+    packet: VaspStructureReviewPacket
+    execution_receipt_refs: tuple[DomainRef, ...] = ()
+    artifact_refs: tuple[DomainRef, ...] = ()
+
+
+class VaspStructureReviewPreparationResult(_StrictModel):
+    preparation: VaspStructureReviewPreparation
+    preparation_ref: DomainRef
 
 
 @runtime_checkable
@@ -113,6 +125,14 @@ class StructureReviewService:
         self._clock = clock
 
     def review(self, request: StructureReviewRequest) -> StructureReviewRunResult:
+        prepared = self.prepare(request)
+        reviews = self._collect_reviews(prepared.preparation.packet)
+        return self.finalize(prepared.preparation_ref, reviews)
+
+    def prepare(
+        self,
+        request: StructureReviewRequest,
+    ) -> VaspStructureReviewPreparationResult:
         checked_request = _validate_model(
             request, StructureReviewRequest, "structure review request"
         )
@@ -137,22 +157,74 @@ class StructureReviewService:
             render_backend_evidence=backend_evidence,
             deterministic_findings=backend_result.deterministic_findings,
         )
-        review_evidence, reviewer_authority_evidence = self._run_reviewers(packet)
+        preparation = VaspStructureReviewPreparation(
+            packet=packet,
+            execution_receipt_refs=backend_result.execution_receipt_refs,
+            artifact_refs=backend_result.artifact_refs,
+        )
+        preparation_evidence = self._write_and_resolve(
+            preparation,
+            object_type="vasp_structure_review_preparation",
+            schema_id="schema.vasp_structure_review_preparation",
+            content_type=VaspStructureReviewPreparation,
+        )
+        return VaspStructureReviewPreparationResult(
+            preparation=preparation_evidence.content,
+            preparation_ref=preparation_evidence.object_ref,
+        )
+
+    def finalize(
+        self,
+        preparation_ref: DomainRef,
+        reviews: Mapping[str, AgentReviewReceipt],
+    ) -> StructureReviewRunResult:
+        preparation_evidence = self._resolve_preparation(preparation_ref)
+        preparation = preparation_evidence.content
+        packet = preparation.packet
+        review_evidence, reviewer_authority_evidence = self._persist_reviews(packet, reviews)
         receipt = reduce_structure_review(
             StructureReviewReductionRequest(
-                resolved_request=resolved_request,
-                render_backend_evidence=backend_evidence,
-                deterministic_findings=backend_result.deterministic_findings,
+                resolved_request=packet.resolved_request,
+                render_backend_evidence=packet.render_backend_evidence,
+                deterministic_findings=packet.deterministic_findings,
                 agent_review_evidence=review_evidence,
                 reviewer_authority_evidence=reviewer_authority_evidence,
                 issued_at=self._clock(),
             )
         )
-        return StructureReviewRunResult(
-            review_receipt=receipt,
-            execution_receipt_refs=backend_result.execution_receipt_refs,
-            artifact_refs=backend_result.artifact_refs,
+        receipt_evidence = self._write_and_resolve(
+            receipt,
+            object_type="structure_review_receipt",
+            schema_id="schema.structure_review_receipt",
+            content_type=StructureReviewReceipt,
         )
+        return StructureReviewRunResult(
+            review_receipt=receipt_evidence.content,
+            review_receipt_ref=receipt_evidence.object_ref,
+            execution_receipt_refs=preparation.execution_receipt_refs,
+            artifact_refs=preparation.artifact_refs,
+        )
+
+    def _resolve_preparation(
+        self,
+        preparation_ref: DomainRef,
+    ) -> ResolvedEvidenceEnvelope[VaspStructureReviewPreparation]:
+        try:
+            return _checked_evidence(
+                self._evidence_resolver.resolve(
+                    preparation_ref,
+                    "vasp_structure_review_preparation",
+                    _SCHEMA_VERSION,
+                ),
+                object_type="vasp_structure_review_preparation",
+                schema_id="schema.vasp_structure_review_preparation",
+                content_type=VaspStructureReviewPreparation,
+                expected_ref=preparation_ref,
+            )
+        except Exception as exc:
+            raise StructureReviewServiceError(
+                "vasp_structure_review_preparation evidence readback failed"
+            ) from exc
 
     def _resolve_requirement_authority(
         self,
@@ -197,18 +269,13 @@ class StructureReviewService:
             raise StructureReviewServiceError("required reviewer roster mismatch")
         return resolved
 
-    def _run_reviewers(
+    def _collect_reviews(
         self,
         packet: VaspStructureReviewPacket,
-    ) -> tuple[
-        tuple[ResolvedEvidenceEnvelope[AgentReviewReceipt], ...],
-        tuple[ResolvedEvidenceEnvelope[ReviewerAuthorityResolutionReceipt], ...],
-    ]:
+    ) -> dict[str, AgentReviewReceipt]:
         requirements = packet.resolved_request.resolved_requirements
         profiles = dict(requirements.agent_profile_by_role)
-        packet_sha256 = canonical_model_sha256(packet)
-        review_evidence: list[ResolvedEvidenceEnvelope[AgentReviewReceipt]] = []
-        authority_evidence: list[ResolvedEvidenceEnvelope[ReviewerAuthorityResolutionReceipt]] = []
+        reviews: dict[str, AgentReviewReceipt] = {}
         for role in requirements.required_reviewer_roster:
             reviewer = self._reviewers.get(role)
             if reviewer is None:
@@ -221,6 +288,33 @@ class StructureReviewService:
                 )
             except Exception as exc:
                 raise StructureReviewServiceError(f"reviewer failed: {role}") from exc
+            reviews[role] = review
+        return reviews
+
+    def _persist_reviews(
+        self,
+        packet: VaspStructureReviewPacket,
+        reviews: Mapping[str, AgentReviewReceipt],
+    ) -> tuple[
+        tuple[ResolvedEvidenceEnvelope[AgentReviewReceipt], ...],
+        tuple[ResolvedEvidenceEnvelope[ReviewerAuthorityResolutionReceipt], ...],
+    ]:
+        requirements = packet.resolved_request.resolved_requirements
+        packet_sha256 = canonical_model_sha256(packet)
+        roster = tuple(requirements.required_reviewer_roster)
+        if set(reviews) != set(roster) or len(reviews) != len(roster):
+            raise StructureReviewServiceError("submitted reviewer roster mismatch")
+        review_evidence: list[ResolvedEvidenceEnvelope[AgentReviewReceipt]] = []
+        authority_evidence: list[ResolvedEvidenceEnvelope[ReviewerAuthorityResolutionReceipt]] = []
+        for role in roster:
+            try:
+                review = _validate_model(
+                    reviews[role],
+                    AgentReviewReceipt,
+                    f"agent review receipt for {role}",
+                )
+            except KeyError as exc:
+                raise StructureReviewServiceError(f"required reviewer missing: {role}") from exc
             if review.reviewer_role != role:
                 raise StructureReviewServiceError(f"reviewer role mismatch: expected {role}")
             if review.review_packet_sha256 != packet_sha256:
@@ -337,5 +431,7 @@ __all__ = [
     "VaspStructureReviewBackendPort",
     "VaspStructureReviewBackendResult",
     "VaspStructureReviewPacket",
+    "VaspStructureReviewPreparation",
+    "VaspStructureReviewPreparationResult",
     "VaspStructureReviewRequestResolver",
 ]

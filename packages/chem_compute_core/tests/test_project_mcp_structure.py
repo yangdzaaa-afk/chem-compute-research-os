@@ -127,6 +127,10 @@ def test_structure_review_vasp_delegates_to_formal_service_and_preserves_receipt
     replay = StructureReviewReplayDocument.model_validate_json(fixture.read_bytes())
     expected = StructureReviewRunResult(
         review_receipt=reduce_structure_review(replay.reduction_request()),
+        review_receipt_ref=DomainRef(
+            ref_id="structure-review-receipt.fixture",
+            ref_type="structure_review_receipt",
+        ),
         execution_receipt_refs=(
             DomainRef(ref_id="execution.fixture", ref_type="execution_receipt"),
         ),
@@ -142,7 +146,13 @@ def test_structure_review_vasp_delegates_to_formal_service_and_preserves_receipt
             return expected
 
     service = RecordingService()
-    monkeypatch.setattr(structure, "_structure_review_service_factory", lambda: service)
+    requested_projects: list[Path] = []
+
+    def build_service(project_root: Path) -> RecordingService:
+        requested_projects.append(project_root)
+        return service
+
+    monkeypatch.setattr(structure, "_structure_review_service_factory", build_service)
     poscar = tmp_path / "POSCAR"
     poscar.write_text(
         "Si\n1\n5 0 0\n0 5 0\n0 0 5\nSi\n1\nDirect\n0 0 0\n",
@@ -153,7 +163,7 @@ def test_structure_review_vasp_delegates_to_formal_service_and_preserves_receipt
         {
             "request_id": "mcp-review.fixture",
             "invocation_kind": "manual",
-            "allowed_local_root": str(tmp_path),
+            "project_root": str(tmp_path),
             "review_subject_locator": str(poscar),
             "raw_source_locators": [str(poscar)],
             "caller_claims": {"task_family": "adsorption"},
@@ -162,6 +172,7 @@ def test_structure_review_vasp_delegates_to_formal_service_and_preserves_receipt
     )
 
     assert len(service.requests) == 1
+    assert requested_projects == [tmp_path.resolve()]
     request = service.requests[0]
     assert request.engine_family == EngineFamily.VASP
     assert request.review_subject_locator == str(poscar.resolve())
@@ -170,12 +181,233 @@ def test_structure_review_vasp_delegates_to_formal_service_and_preserves_receipt
     assert payload["status"] == "ok"
     assert payload["outcome"] == expected.review_receipt.outcome.value
     assert payload["review_receipt"] == expected.review_receipt.model_dump(mode="json")
+    assert payload["review_receipt_ref"] == {
+        "ref_id": "structure-review-receipt.fixture",
+        "ref_type": "structure_review_receipt",
+    }
     assert payload["execution_receipt_refs"] == [
         {"ref_id": "execution.fixture", "ref_type": "execution_receipt"}
     ]
     assert payload["artifact_refs"] == [{"ref_id": "artifact.fixture", "ref_type": "artifact"}]
     assert payload["scientific_success"] is False
     assert payload["runner_dispatch_permitted"] is False
+
+
+def test_structure_review_prepare_vasp_returns_codex_prompts_and_mcp_images(
+    tmp_path: Path,
+    monkeypatch: Any,
+) -> None:
+    structure = import_structure_server()
+    from chem_compute_ops.codex_host_structure_reviewer import (
+        CODEX_HOST_OUTPUT_SCHEMA_VERSION,
+        CODEX_HOST_PROVIDER_ID,
+        CodexHostReviewBundle,
+        CodexHostReviewerPrompt,
+        CodexHostReviewImageBinding,
+        CodexHostStructureReviewOutput,
+    )
+    from chem_compute_ops.openai_structure_reviewer import ResolvedReviewImage
+    from chem_compute_vasp.structure_review_service import VaspStructureReviewPreparation
+    from structure_review_factory import CodexHostPreparedReview
+
+    from chem_compute_core import DomainRef, StructureReviewReplayDocument
+    from chem_compute_vasp import VaspStructureReviewPacket
+
+    image_bytes = b"\x89PNG\r\n\x1a\nstructure-review-mcp-fixture"
+    image_sha256 = hashlib.sha256(image_bytes).hexdigest()
+    image_ref = DomainRef(
+        ref_id="artifact.structure-review.TOP",
+        ref_type="rendered_view_manifest",
+    )
+    roles = (
+        "visual_geometry_reviewer",
+        "vasp_task_family_reviewer",
+        "adversarial_consistency_reviewer",
+    )
+    bundle = CodexHostReviewBundle(
+        review_packet_sha256="a" * 64,
+        model_id="gpt-5.6-sol",
+        provider_id=CODEX_HOST_PROVIDER_ID,
+        image_bindings=(
+            CodexHostReviewImageBinding(
+                backend_id="ovito-tachyon",
+                view_id="TOP",
+                artifact_ref=image_ref,
+                artifact_sha256=image_sha256,
+            ),
+        ),
+        reviewer_prompts=tuple(
+            CodexHostReviewerPrompt(
+                reviewer_role=role,
+                agent_profile_ref=DomainRef(
+                    ref_id=f"codex-host.structure-review.{role}.v1",
+                    ref_type="agent_profile",
+                ),
+                system_prompt="Review only the packet-bound evidence.",
+                role_instruction=f"Perform the {role} review.",
+                output_schema_version=CODEX_HOST_OUTPUT_SCHEMA_VERSION,
+                prompt_protocol_sha256=str(index) * 64,
+            )
+            for index, role in enumerate(roles, start=1)
+        ),
+        output_schema=CodexHostStructureReviewOutput.model_json_schema(),
+    )
+    preparation_ref = DomainRef(
+        ref_id="vasp-structure-review-preparation.fixture",
+        ref_type="vasp_structure_review_preparation",
+    )
+    replay_path = (
+        Path(__file__).resolve().parents[3]
+        / "fixtures"
+        / "core"
+        / "structure_review"
+        / "complete_pass.json"
+    )
+    reduction = StructureReviewReplayDocument.model_validate_json(
+        replay_path.read_bytes()
+    ).reduction_request()
+    prepared = CodexHostPreparedReview(
+        preparation=VaspStructureReviewPreparation(
+            packet=VaspStructureReviewPacket(
+                resolved_request=reduction.resolved_request,
+                render_backend_evidence=reduction.render_backend_evidence,
+                deterministic_findings=reduction.deterministic_findings,
+            )
+        ),
+        preparation_ref=preparation_ref,
+        review_bundle=bundle,
+        images=(
+            ResolvedReviewImage.from_bytes(
+                artifact_ref=image_ref,
+                content=image_bytes,
+                media_type="image/png",
+            ),
+        ),
+    )
+
+    class RecordingRuntime:
+        def __init__(self) -> None:
+            self.requests = []
+
+        def prepare(self, request):
+            self.requests.append(request)
+            return prepared
+
+    runtime = RecordingRuntime()
+    monkeypatch.setattr(structure, "_structure_review_service_factory", lambda _root: runtime)
+    poscar = tmp_path / "POSCAR"
+    poscar.write_text(
+        "Si\n1\n5 0 0\n0 5 0\n0 0 5\nSi\n1\nDirect\n0 0 0\n",
+        encoding="utf-8",
+    )
+
+    payload = structure.structure_review_prepare_vasp(
+        {
+            "request_id": "mcp-review.prepare",
+            "invocation_kind": "manual",
+            "project_root": str(tmp_path),
+            "review_subject_locator": str(poscar),
+            "raw_source_locators": [str(poscar)],
+        }
+    )
+
+    assert len(runtime.requests) == 1
+    assert payload["status"] == "prepared_for_codex_review"
+    assert payload["preparation_ref"] == preparation_ref.model_dump(mode="json")
+    assert payload["review_packet_sha256"] == "a" * 64
+    assert [item["reviewer_role"] for item in payload["reviewer_prompts"]] == list(roles)
+    assert payload["output_schema"] == CodexHostStructureReviewOutput.model_json_schema()
+    assert payload["images"] == [
+        {
+            "backend_id": "ovito-tachyon",
+            "view_id": "TOP",
+            "artifact_ref": image_ref.model_dump(mode="json"),
+            "artifact_sha256": image_sha256,
+            "media_type": "image/png",
+        }
+    ]
+    assert [item["type"] for item in payload["__mcp_content__"]] == ["text", "image"]
+    assert base64.b64decode(payload["__mcp_content__"][1]["data"]) == image_bytes
+    assert payload["__mcp_content__"][1]["_meta"]["view_id"] == "TOP"
+    assert payload["runner_dispatch_permitted"] is False
+
+
+def test_structure_review_finalize_vasp_validates_outputs_and_returns_receipt(
+    tmp_path: Path,
+    monkeypatch: Any,
+) -> None:
+    from chem_compute_ops.codex_host_structure_reviewer import CodexHostStructureReviewOutput
+
+    from chem_compute_core import (
+        DomainRef,
+        StructureReviewReplayDocument,
+        StructureReviewRunResult,
+        reduce_structure_review,
+    )
+
+    structure = import_structure_server()
+    fixture = (
+        Path(__file__).resolve().parents[3]
+        / "fixtures"
+        / "core"
+        / "structure_review"
+        / "complete_pass.json"
+    )
+    replay = StructureReviewReplayDocument.model_validate_json(fixture.read_bytes())
+    expected = StructureReviewRunResult(
+        review_receipt=reduce_structure_review(replay.reduction_request()),
+        review_receipt_ref=DomainRef(
+            ref_id="structure-review-receipt.finalized",
+            ref_type="structure_review_receipt",
+        ),
+        execution_receipt_refs=(),
+        artifact_refs=(),
+    )
+    preparation_ref = DomainRef(
+        ref_id="vasp-structure-review-preparation.fixture",
+        ref_type="vasp_structure_review_preparation",
+    )
+    roles = (
+        "visual_geometry_reviewer",
+        "vasp_task_family_reviewer",
+        "adversarial_consistency_reviewer",
+    )
+
+    class RecordingRuntime:
+        def __init__(self) -> None:
+            self.finalized = None
+
+        def finalize(self, submitted_ref, outputs):
+            self.finalized = (submitted_ref, outputs)
+            return expected
+
+    runtime = RecordingRuntime()
+    monkeypatch.setattr(structure, "_structure_review_service_factory", lambda _root: runtime)
+
+    payload = structure.structure_review_finalize_vasp(
+        {
+            "project_root": str(tmp_path),
+            "preparation_ref": preparation_ref.model_dump(mode="json"),
+            "reviewer_outputs": [
+                {
+                    "reviewer_role": role,
+                    "outcome": "pass",
+                    "findings": [],
+                    "limitations": [],
+                }
+                for role in roles
+            ],
+        }
+    )
+
+    assert runtime.finalized is not None
+    assert runtime.finalized[0] == preparation_ref
+    assert all(isinstance(item, CodexHostStructureReviewOutput) for item in runtime.finalized[1])
+    assert payload["status"] == "ok"
+    assert payload["request_id"] == expected.review_receipt.resolved_request.request_id
+    assert payload["review_receipt_ref"] == expected.review_receipt_ref.model_dump(mode="json")
+    assert payload["scientific_success"] is False
+    assert payload["capability_promotion_performed"] is False
 
 
 def test_structure_review_vasp_source_backed_mcp_loads_configured_service(
@@ -201,11 +433,15 @@ def test_structure_review_vasp_source_backed_mcp_loads_configured_service(
         "        replay = StructureReviewReplayDocument.model_validate_json(fixture.read_bytes())\n"
         "        return StructureReviewRunResult(\n"
         "            review_receipt=reduce_structure_review(replay.reduction_request()),\n"
+        "            review_receipt_ref=__import__('chem_compute_core').DomainRef(\n"
+        "                ref_id='structure-review-receipt.fixture',\n"
+        "                ref_type='structure_review_receipt',\n"
+        "            ),\n"
         "            execution_receipt_refs=(),\n"
         "            artifact_refs=(),\n"
         "        )\n"
         "\n"
-        "def build_service():\n"
+        "def build_service(_project_root):\n"
         "    return FixtureService()\n",
         encoding="utf-8",
     )
@@ -234,7 +470,7 @@ def test_structure_review_vasp_source_backed_mcp_loads_configured_service(
             {
                 "request_id": "mcp-review.subprocess",
                 "invocation_kind": "manual",
-                "allowed_local_root": str(tmp_path),
+                "project_root": str(tmp_path),
                 "review_subject_locator": str(poscar),
                 "raw_source_locators": [str(poscar)],
             },
@@ -269,7 +505,7 @@ def test_structure_review_vasp_unconfigured_source_backed_mcp_blocks_cleanly(
             {
                 "request_id": "mcp-review.unconfigured",
                 "invocation_kind": "manual",
-                "allowed_local_root": str(tmp_path),
+                "project_root": str(tmp_path),
                 "review_subject_locator": str(poscar),
                 "raw_source_locators": [str(poscar)],
             },
@@ -280,7 +516,8 @@ def test_structure_review_vasp_unconfigured_source_backed_mcp_blocks_cleanly(
     assert payload["status"] == "blocked", payload
     assert payload["request_id"] == "mcp-review.unconfigured"
     assert payload["review_receipt"] is None
-    assert payload["blockers"] == ["structure_review_service_not_configured"]
+    assert payload["review_receipt_ref"] is None
+    assert payload["blockers"] == ["structure_review_runtime_config_missing"]
     assert payload["execution_authorized"] is False
     assert payload["runner_dispatch_permitted"] is False
     assert payload["scientific_success"] is False
@@ -302,17 +539,17 @@ def test_structure_review_vasp_rejects_sensitive_or_out_of_root_paths(tmp_path: 
             {
                 "request_id": "mcp-review.potcar",
                 "invocation_kind": "manual",
-                "allowed_local_root": str(allowed),
+                "project_root": str(allowed),
                 "review_subject_locator": str(potcar),
                 "raw_source_locators": [str(potcar)],
             }
         )
-    with pytest.raises(ValueError, match="allowed local root"):
+    with pytest.raises(ValueError, match="calculation project root"):
         structure.structure_review_vasp(
             {
                 "request_id": "mcp-review.outside",
                 "invocation_kind": "manual",
-                "allowed_local_root": str(allowed),
+                "project_root": str(allowed),
                 "review_subject_locator": str(outside),
                 "raw_source_locators": [str(outside)],
             }

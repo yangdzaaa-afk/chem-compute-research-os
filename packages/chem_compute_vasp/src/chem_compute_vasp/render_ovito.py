@@ -87,6 +87,7 @@ def render_ovito_raw_vasp(
     try:
         completed = subprocess.run(
             command,
+            stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
             timeout=timeout_seconds,

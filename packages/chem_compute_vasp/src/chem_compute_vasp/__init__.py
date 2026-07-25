@@ -160,6 +160,7 @@ __all__ = [
     "ImageIntegrity",
     "ImmutableVaspStagingReceipt",
     "ImmutableVaspStagingService",
+    "ProductionVaspStructureReviewRequestResolver",
     "QualificationBoundaryError",
     "RawVaspRenderRequest",
     "RenderBackendFailure",
@@ -171,6 +172,8 @@ __all__ = [
     "StructureReviewService",
     "StructureReviewServiceError",
     "StructureSemanticRecord",
+    "VaspDualRenderBackend",
+    "VaspDualRenderBackendError",
     "VaspDurableArtifactEvidence",
     "VaspEngine",
     "VaspEvidenceArtifactKind",
@@ -287,6 +290,10 @@ __version__ = "0.1.0"
 
 _LAZY_STRUCTURE_REVIEW_EXPORTS = {
     "ImageIntegrity": ("chem_compute_vasp.structure_review_rules", "ImageIntegrity"),
+    "ProductionVaspStructureReviewRequestResolver": (
+        "chem_compute_vasp.production_structure_review",
+        "ProductionVaspStructureReviewRequestResolver",
+    ),
     "SemanticComparison": (
         "chem_compute_vasp.structure_review_rules",
         "SemanticComparison",
@@ -314,6 +321,14 @@ _LAZY_STRUCTURE_REVIEW_EXPORTS = {
     "VaspStructureReviewBackendPort": (
         "chem_compute_vasp.structure_review_service",
         "VaspStructureReviewBackendPort",
+    ),
+    "VaspDualRenderBackend": (
+        "chem_compute_vasp.production_structure_review",
+        "VaspDualRenderBackend",
+    ),
+    "VaspDualRenderBackendError": (
+        "chem_compute_vasp.production_structure_review",
+        "VaspDualRenderBackendError",
     ),
     "VaspStructureReviewBackendResult": (
         "chem_compute_vasp.structure_review_service",

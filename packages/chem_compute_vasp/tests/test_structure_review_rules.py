@@ -636,6 +636,45 @@ def test_runtime_source_identity_includes_projected_coverage_gate() -> None:
         assert "structure_review_coverage.py" in source_names
 
 
+def test_runtime_package_probe_does_not_inherit_mcp_stdin(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    runtime = importlib.import_module("chem_compute_vasp.structure_review_runtime")
+
+    def _probe(*args: object, **kwargs: object) -> subprocess.CompletedProcess[str]:
+        assert kwargs.get("stdin") is subprocess.DEVNULL, "package probe inherited MCP stdin"
+        return subprocess.CompletedProcess(
+            args[0],
+            0,
+            stdout='{"pillow":"12.3.0"}',
+            stderr="",
+        )
+
+    monkeypatch.setattr(runtime.subprocess, "run", _probe)
+
+    assert runtime._probe_package_versions(Path(sys.executable), ("pillow",)) == {
+        "pillow": "12.3.0"
+    }
+
+
+@pytest.mark.parametrize("git_name", ("git.exe", "git.cmd"))
+def test_runtime_git_probe_does_not_inherit_mcp_stdin(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    git_name: str,
+) -> None:
+    runtime = importlib.import_module("chem_compute_vasp.structure_review_runtime")
+    monkeypatch.setattr(runtime.shutil, "which", lambda _name: str(tmp_path / git_name))
+
+    def _git(*args: object, **kwargs: object) -> subprocess.CompletedProcess[str]:
+        assert kwargs.get("stdin") is subprocess.DEVNULL, "git probe inherited MCP stdin"
+        return subprocess.CompletedProcess(args[0], 0, stdout="a" * 40, stderr="")
+
+    monkeypatch.setattr(runtime.subprocess, "run", _git)
+
+    assert runtime._git_output(tmp_path, ("rev-parse", "HEAD")) == "a" * 40
+
+
 def test_runtime_process_manifest_rejects_changed_source_and_wrong_interpreter(
     tmp_path: Path,
 ) -> None:

@@ -95,6 +95,7 @@ class StructureReviewConsumptionResult(_StrictModel):
 
 class StructureReviewRunResult(_StrictModel):
     review_receipt: StructureReviewReceipt
+    review_receipt_ref: DomainRef
     execution_receipt_refs: tuple[DomainRef, ...] = ()
     artifact_refs: tuple[DomainRef, ...] = ()
 

@@ -1,0 +1,51 @@
+schema_version: chem_compute_mcp.structure_review_deployment_authorization.v2
+authorization_id: auth.task-0196-structure-review-staging-20260726-v9
+task_id: TASK-0196
+status: authorized
+approval_decision_ref: approval.task-0196.user-items-1-5-project-local-evidence-20260725
+side_effect_level: P3
+preflight_sha256: 8fc199ee5a9e9a9baddd82099124f67cdd0ba9ad8c86d0f5b5afa5e0d5202217
+plan_sha256: f004b577e0cb19d5186a7eeff2dae769e277f61707785d4c7b889a152637eea3
+source_commit: 34b2248a89188ba2ec9d8cc7df1eee99f4bda02c
+source_dirty_tree_sha256: 6d174850e31d2e3cdb862a3b73b2f3680ccb619e2353b898b67a905ca518d6c7
+operator: yangz / Codex
+purpose: TASK-0196 disposable v9 validation of a portable independent Codex-hosted structure-review MCP with project-local evidence
+code_version: 34b2248a89188ba2ec9d8cc7df1eee99f4bda02c
+runner_profile: local.structure-review.staging.v9
+allowed_paths:
+  - D:\SYSTEM\Desktop\chem_compute_codex_worktrees\structure-review-v1\work\task-0196-disposable-v9\codex-mcp\chem-compute-project-mcp
+  - D:\SYSTEM\Desktop\chem_compute_codex_worktrees\structure-review-v1\work\task-0196-disposable-v9\codex-mcp
+  - D:\SYSTEM\Desktop\chem_compute_codex_worktrees\structure-review-v1\work\task-0196-disposable-v9\codex-home\config.toml
+  - D:\SYSTEM\Desktop\chem_compute_codex_worktrees\structure-review-v1\work\task-0196-disposable-v9\calculation-project
+allowed_actions:
+  - codex_mcp.install
+  - codex_mcp.restart
+  - local_runtime.write
+  - metadata_store.migrate
+  - object_store.write
+  - signing_identity.create
+allowed_commands:
+  - powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools\mcp\install_local_codex_mcp.ps1 with isolated Codex MCP and config roots
+  - powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools\mcp\restart_local_codex_mcp.ps1 with the isolated installed runtime root
+  - B:\Chem_Compute\.venv-main\Scripts\python.exe installed structure_review_runtime_acceptance.py with the signed config and project root
+  - installed isolated chem-compute MCP prepare and finalize calls for one bounded local acceptance input
+resource_limits:
+  cpu_cores: 4
+  memory_mb: 4096
+  storage_bytes: 536870912
+  openai_requests: 0
+walltime_budget_minutes: 45
+expected_artifacts:
+  - independent three-package MCP source snapshot and immutable install manifest
+  - DPAPI CurrentUser protected Ed25519 staging identity with restricted ACL
+  - signed runtime configuration for codex.host and one-year raw/image retention
+  - project-local SQLite authority index, CAS artifacts, eight PNG renders, and signed blocked review receipt
+stop_conditions:
+  - stop on preflight, plan, source, path, profile, authorization, dependency, manifest, signature, or ACL mismatch
+  - stop before touching the real Codex config or installed MCP root
+  - stop before any external model API call, SSH, SLURM, VASP, remote write, scheduler submit, or shared production-data mutation
+  - stop before any scientific-success, dependable-upstream, claim-release, or capability-promotion assertion
+  - stop after this authorized namespace is created on failure and preserve its evidence
+target_environment: local
+created_at: '2026-07-26T02:10:00+08:00'
+expires_at: '2026-07-26T08:10:00+08:00'

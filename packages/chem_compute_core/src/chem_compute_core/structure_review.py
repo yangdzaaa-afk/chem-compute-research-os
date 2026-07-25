@@ -1194,7 +1194,7 @@ def _require_unique(values: tuple[str, ...], label: str) -> None:
 
 
 def _receipt_sha256(receipt: StructureReviewReceipt) -> str:
-    return _sha256_json(receipt.model_dump(mode="json", exclude={"receipt_id", "content_sha256"}))
+    return _sha256_json(receipt.model_dump(mode="python", exclude={"receipt_id", "content_sha256"}))
 
 
 def _receipt_payload(values: dict[str, object]) -> dict[str, object]:
@@ -1216,7 +1216,7 @@ def _receipt_payload(values: dict[str, object]) -> dict[str, object]:
 
 def _normalized_payload(values: object) -> object:
     if isinstance(values, BaseModel):
-        return values.model_dump(mode="json")
+        return _normalized_payload(values.model_dump(mode="python"))
     if isinstance(values, datetime):
         return _utc(values).isoformat().replace("+00:00", "Z")
     if isinstance(values, StrEnum):

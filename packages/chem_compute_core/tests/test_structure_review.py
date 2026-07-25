@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import json
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, timezone
 from hashlib import sha256
 from pathlib import Path
 
@@ -254,6 +254,7 @@ def _reviewer(
     *,
     outcome: str = "pass",
     finding: core.StructureReviewFinding | None = None,
+    snapshot_offset_hours: int = 0,
 ) -> tuple[core.ResolvedEvidenceEnvelope, core.ResolvedEvidenceEnvelope]:
     attestation = core.ReviewerAttestation.issue(
         reviewer_role=role,
@@ -283,6 +284,7 @@ def _reviewer(
         object_type="reviewer_attestation",
         object_ref=attestation.attestation_id,
     )
+    snapshot_timezone = timezone(timedelta(hours=snapshot_offset_hours))
     authority_snapshot = core.ReviewerAuthoritySnapshot(
         issuer_authority_ref=attestation.issuer_authority_ref,
         orchestration_run_ref=attestation.orchestration_run_ref,
@@ -293,8 +295,8 @@ def _reviewer(
         output_schema_version=attestation.output_schema_version,
         trusted=True,
         revoked=False,
-        valid_from=NOW - timedelta(minutes=1),
-        valid_until=NOW + timedelta(hours=1),
+        valid_from=(NOW - timedelta(minutes=1)).astimezone(snapshot_timezone),
+        valid_until=(NOW + timedelta(hours=1)).astimezone(snapshot_timezone),
     )
     snapshot_evidence = _envelope(
         authority_snapshot,
@@ -468,6 +470,36 @@ def test_reviewer_authority_cannot_accept_caller_trust_decision_or_revocation_fl
             revoked=False,
             issued_at=NOW,
         )
+
+
+def test_reviewer_authority_accepts_equivalent_nested_timezone_offsets() -> None:
+    _review_evidence, authority_evidence = _reviewer(
+        "geometry",
+        snapshot_offset_hours=8,
+    )
+
+    assert authority_evidence.content.decision == "trusted"
+
+
+def test_reducer_hash_normalizes_equivalent_nested_timezone_offsets() -> None:
+    reduction = _reduction()
+    reviews = []
+    authorities = []
+    for role in ("geometry", "chemistry", "intent"):
+        review, authority = _reviewer(role, snapshot_offset_hours=8)
+        reviews.append(review)
+        authorities.append(authority)
+    reduction = reduction.model_copy(
+        update={
+            "agent_review_evidence": tuple(reviews),
+            "reviewer_authority_evidence": tuple(authorities),
+        }
+    )
+
+    receipt = core.reduce_structure_review(reduction)
+
+    assert receipt.outcome == core.StructureReviewOutcome.PASS
+    assert core.StructureReviewReceipt.model_validate(receipt.model_dump(mode="python")) == receipt
 
 
 def test_reducer_requires_typed_envelopes_and_rejects_raw_self_signed_receipts() -> None:

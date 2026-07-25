@@ -428,6 +428,27 @@ def test_structure_review_service_public_api_is_lazy_exported() -> None:
     assert vasp.VaspStructureReviewPacket is VaspStructureReviewPacket
 
 
+def test_structure_review_service_prepare_then_finalize_accepts_host_reviews() -> None:
+    context, store = _fixture()
+    service, reviewers = _service(context, store)
+
+    prepared = service.prepare(context.request)
+    profiles = dict(context.resolved_request.resolved_requirements.agent_profile_by_role)
+    reviews = {
+        role: reviewer.review(prepared.preparation.packet, profiles[role])
+        for role, reviewer in reviewers.items()
+    }
+    result = service.finalize(prepared.preparation_ref, reviews)
+
+    assert prepared.preparation_ref.ref_type == "vasp_structure_review_preparation"
+    assert prepared.preparation.packet.resolved_request == context.resolved_request
+    assert result.review_receipt.outcome == StructureReviewOutcome.PASS
+    assert result.execution_receipt_refs == prepared.preparation.execution_receipt_refs
+    assert result.artifact_refs == prepared.preparation.artifact_refs
+    assert Counter(store.write_types)["vasp_structure_review_preparation"] == 1
+    assert Counter(store.resolve_types)["vasp_structure_review_preparation"] == 2
+
+
 def test_structure_review_service_runs_three_reviewers_through_store_readback() -> None:
     context, store = _fixture()
     service, reviewers = _service(context, store)
@@ -441,6 +462,7 @@ def test_structure_review_service_runs_three_reviewers_through_store_readback() 
     assert result.artifact_refs == (
         DomainRef(ref_id="render-artifact.fixture", ref_type="artifact"),
     )
+    assert result.review_receipt_ref.ref_type == "structure_review_receipt"
     assert {role: len(reviewer.packet_hashes) for role, reviewer in reviewers.items()} == {
         "visual_geometry_reviewer": 1,
         "vasp_task_family_reviewer": 1,
@@ -450,9 +472,11 @@ def test_structure_review_service_runs_three_reviewers_through_store_readback() 
     assert Counter(store.write_types)["render_backend_receipt"] == 2
     assert Counter(store.write_types)["reviewer_attestation"] == 3
     assert Counter(store.write_types)["agent_review_receipt"] == 3
+    assert Counter(store.write_types)["structure_review_receipt"] == 1
     assert Counter(store.resolve_types)["render_backend_receipt"] == 2
     assert Counter(store.resolve_types)["reviewer_attestation"] == 3
     assert Counter(store.resolve_types)["agent_review_receipt"] == 3
+    assert Counter(store.resolve_types)["structure_review_receipt"] == 1
 
 
 def test_structure_review_service_fails_closed_on_tampered_readback() -> None:
@@ -461,6 +485,15 @@ def test_structure_review_service_fails_closed_on_tampered_readback() -> None:
     service, _ = _service(context, store)
 
     with pytest.raises(StructureReviewServiceError, match="render_backend_receipt"):
+        service.review(context.request)
+
+
+def test_structure_review_service_fails_closed_on_tampered_final_receipt() -> None:
+    context, store = _fixture()
+    store.tamper_type = "structure_review_receipt"
+    service, _ = _service(context, store)
+
+    with pytest.raises(StructureReviewServiceError, match="structure_review_receipt"):
         service.review(context.request)
 
 

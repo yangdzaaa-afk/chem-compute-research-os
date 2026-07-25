@@ -1,0 +1,305 @@
+from __future__ import annotations
+
+from datetime import UTC, datetime, timedelta
+from hashlib import sha256
+from pathlib import Path
+from typing import Any
+
+import pytest
+from chem_compute_core.contracts import EngineFamily
+from chem_compute_vasp.production_structure_review import (
+    ProductionVaspStructureReviewRequestResolver,
+    VaspDualRenderBackend,
+    VaspDualRenderBackendError,
+)
+from chem_compute_vasp.structure_review_profiles import REQUIRED_VIEW_IDS
+
+from chem_compute_core import (
+    ArtifactDigestBinding,
+    DomainRef,
+    RenderBackendReceipt,
+    RenderedViewArtifact,
+    ResolvedEvidenceEnvelope,
+    ResolvedStructureReviewRequest,
+    StructureReviewAuthorityResolutionReceipt,
+    StructureReviewReplayDocument,
+    StructureReviewRequest,
+    TypedStorageReadReceipt,
+    canonical_model_sha256,
+)
+
+_NOW = datetime(2026, 7, 25, 8, 0, tzinfo=UTC)
+_FIXTURE = (
+    Path(__file__).resolve().parents[3]
+    / "fixtures"
+    / "core"
+    / "structure_review"
+    / "complete_pass.json"
+)
+_POSCAR = b"Si\n1.0\n5 0 0\n0 5 0\n0 0 5\nSi\n1\nDirect\n0 0 0\n"
+_PNG = b"\x89PNG\r\n\x1a\nproduction-review"
+
+
+class _ArtifactWriter:
+    def __init__(self) -> None:
+        self.calls: list[dict[str, Any]] = []
+        self.payload_by_ref: dict[str, bytes] = {}
+
+    def write_artifact(self, **kwargs: Any) -> DomainRef:
+        self.calls.append(kwargs)
+        content = kwargs["content"]
+        logical_ref = kwargs.get("logical_ref")
+        object_type = kwargs["object_type"]
+        digest = sha256(content).hexdigest()
+        result = logical_ref or DomainRef(
+            ref_id=f"stored.{object_type}.{digest}",
+            ref_type=object_type,
+        )
+        self.payload_by_ref[result.ref_id] = content
+        return result
+
+
+def _replay() -> StructureReviewReplayDocument:
+    return StructureReviewReplayDocument.model_validate_json(_FIXTURE.read_bytes())
+
+
+def _evidence(content: Any, object_type: str) -> ResolvedEvidenceEnvelope:
+    digest = canonical_model_sha256(content)
+    object_ref = DomainRef(ref_id=f"test.{object_type}.{digest}", ref_type=object_type)
+    resolver_ref = DomainRef(ref_id="test.resolver.v1", ref_type="resolver")
+    issuer_ref = DomainRef(ref_id="test.authority.v1", ref_type="authority")
+    manifest_sha256 = sha256(f"manifest:{digest}".encode("ascii")).hexdigest()
+    fresh_until = _NOW + timedelta(days=1)
+    read_receipt = TypedStorageReadReceipt.issue(
+        storage_profile_ref=DomainRef(ref_id="test.store.v1", ref_type="storage_profile"),
+        resolver_profile_ref=resolver_ref,
+        object_ref=object_ref,
+        object_type=object_type,
+        schema_id=f"schema.{object_type}",
+        schema_version="1.0.0",
+        revision="1",
+        object_sha256=digest,
+        manifest_sha256=manifest_sha256,
+        issuer_authority_ref=issuer_ref,
+        authority_snapshot_sha256="a" * 64,
+        read_at=_NOW,
+        fresh_until=fresh_until,
+    )
+    return ResolvedEvidenceEnvelope[type(content)].issue(
+        object_ref=object_ref,
+        object_type=object_type,
+        schema_id=f"schema.{object_type}",
+        schema_version="1.0.0",
+        revision="1",
+        content=content,
+        manifest_sha256=manifest_sha256,
+        storage_read_receipt=read_receipt,
+        resolver_profile_ref=resolver_ref,
+        issuer_id="test.structure-review-store",
+        issuer_authority_ref=issuer_ref,
+        authority_snapshot_sha256="a" * 64,
+        resolved_at=_NOW,
+        fresh_until=fresh_until,
+    )
+
+
+def _authority_for(request: StructureReviewRequest) -> ResolvedEvidenceEnvelope:
+    authority = StructureReviewAuthorityResolutionReceipt.resolve(
+        request=request,
+        authority_snapshot_evidence=_replay().authority_snapshot_evidence,
+        issued_at=_NOW,
+    )
+    assert authority.blockers == ()
+    return _evidence(authority, "structure_review_authority_resolution_receipt")
+
+
+def test_request_resolver_reads_and_persists_only_the_controlled_structure_input(
+    tmp_path: Path,
+) -> None:
+    poscar = tmp_path / "POSCAR"
+    poscar.write_bytes(_POSCAR)
+    request = StructureReviewRequest(
+        request_id="review.production.request",
+        engine_family=EngineFamily.VASP,
+        invocation_kind="manual",
+        review_subject_locator=str(poscar),
+        raw_source_locators=(str(poscar),),
+    )
+    writer = _ArtifactWriter()
+    resolver = ProductionVaspStructureReviewRequestResolver(
+        artifact_writer=writer,
+        runtime_fingerprint_sha256="9" * 64,
+    )
+
+    resolved = resolver.resolve(request, _authority_for(request))
+
+    expected_sha256 = sha256(_POSCAR).hexdigest()
+    assert resolved.request_sha256 == canonical_model_sha256(request)
+    assert resolved.review_subject_sha256 == expected_sha256
+    assert resolved.raw_source_bindings == (
+        ArtifactDigestBinding(
+            role="review_subject",
+            logical_path=str(poscar.resolve()),
+            media_type="text/x-vasp-poscar",
+            byte_size=len(_POSCAR),
+            sha256=expected_sha256,
+        ),
+    )
+    assert resolved.semantic.atom_order == ("Si",)
+    assert resolved.runtime_fingerprint_sha256 == "9" * 64
+    assert len(writer.calls) == 1
+    assert writer.calls[0]["object_type"] == "structure_review_input"
+    assert writer.calls[0]["retention_class"] == "one_year"
+    assert writer.calls[0]["content"] == _POSCAR
+
+
+def test_request_resolver_rejects_potcar_class_inputs_before_read(tmp_path: Path) -> None:
+    potcar = tmp_path / "POTCAR"
+    potcar.write_bytes(b"must-not-be-read")
+    request = StructureReviewRequest(
+        request_id="review.production.potcar",
+        engine_family=EngineFamily.VASP,
+        invocation_kind="manual",
+        review_subject_locator=str(potcar),
+    )
+    writer = _ArtifactWriter()
+    resolver = ProductionVaspStructureReviewRequestResolver(
+        artifact_writer=writer,
+        runtime_fingerprint_sha256="9" * 64,
+    )
+
+    with pytest.raises(ValueError, match="POTCAR-class"):
+        resolver.resolve(request, _authority_for(request))
+
+    assert writer.calls == []
+
+
+def _resolved_request(tmp_path: Path) -> ResolvedStructureReviewRequest:
+    poscar = tmp_path / "POSCAR"
+    poscar.write_bytes(_POSCAR)
+    raw_sha256 = sha256(_POSCAR).hexdigest()
+    replay = _replay()
+    payload = replay.resolved_request.model_dump(mode="python")
+    payload.update(
+        review_subject_sha256=raw_sha256,
+        raw_source_bindings=(
+            ArtifactDigestBinding(
+                role="review_subject",
+                logical_path=str(poscar.resolve()),
+                media_type="text/x-vasp-poscar",
+                byte_size=len(_POSCAR),
+                sha256=raw_sha256,
+            ),
+        ),
+        subject_manifest_sha256="8" * 64,
+    )
+    return ResolvedStructureReviewRequest.model_validate(payload)
+
+
+def _fake_renderer(calls: list[Any], semantic_sha256: str):
+    def render(request: Any, **kwargs: Any) -> RenderBackendReceipt:
+        calls.append((request, kwargs))
+        output = Path(request.output_directory)
+        output.mkdir(parents=True, exist_ok=True)
+        produced = []
+        for view_id in REQUIRED_VIEW_IDS:
+            panel = output / f"{view_id}.png"
+            panel.write_bytes(_PNG + view_id.encode("ascii"))
+            digest = sha256(panel.read_bytes()).hexdigest()
+            produced.append(
+                RenderedViewArtifact(
+                    view_id=view_id,
+                    artifact_ref=DomainRef(
+                        ref_id=f"rendered-view.{request.profile.backend_id}.{view_id}",
+                        ref_type="rendered_view_manifest",
+                    ),
+                    artifact_sha256=digest,
+                    canonical_png_sha256=digest,
+                    pixel_sha256=digest,
+                    width=256,
+                    height=256,
+                    color_mode="RGBA",
+                    non_background_fraction=0.5,
+                )
+            )
+        (output / "contact-sheet.png").write_bytes(_PNG + b"contact")
+        return RenderBackendReceipt.issue(
+            backend_id=request.profile.backend_id,
+            backend_version=request.profile.backend_version,
+            parser_path_id=request.profile.parser_path_id,
+            parser_version=request.profile.parser_version,
+            renderer_id=request.profile.renderer_id,
+            renderer_version=request.profile.renderer_version,
+            raw_input_sha256=request.raw_input_sha256,
+            source_manifest_sha256="1" * 64,
+            semantic_sha256=semantic_sha256,
+            render_profile_ref=DomainRef(
+                ref_id=request.profile.profile_id,
+                ref_type="render_profile",
+            ),
+            render_config_sha256="3" * 64,
+            camera_manifest_sha256="4" * 64,
+            scene_manifest_sha256="5" * 64,
+            required_view_ids=REQUIRED_VIEW_IDS,
+            produced_views=tuple(produced),
+            started_at=_NOW,
+            completed_at=_NOW,
+            exit_status="completed",
+        )
+
+    return render
+
+
+def test_dual_render_backend_runs_independent_chains_and_persists_bound_images(
+    tmp_path: Path,
+) -> None:
+    resolved = _resolved_request(tmp_path)
+    writer = _ArtifactWriter()
+    ovito_calls: list[Any] = []
+    pyvista_calls: list[Any] = []
+    backend = VaspDualRenderBackend(
+        artifact_writer=writer,
+        output_root=tmp_path / "render-work",
+        main_python_executable=Path("B:/Chem_Compute/.venv-main/Scripts/python.exe"),
+        ovito_python_executable=Path("B:/Chem_Compute/.venv-main/Scripts/python.exe"),
+        render_python_executable=Path("B:/Chem_Compute/.venv-main/Scripts/python.exe"),
+        ovito_renderer=_fake_renderer(ovito_calls, resolved.canonical_semantic_sha256),
+        pyvista_renderer=_fake_renderer(pyvista_calls, resolved.canonical_semantic_sha256),
+        consensus_validator=lambda *_args: resolved.canonical_semantic_sha256,
+    )
+
+    result = backend.run(resolved)
+
+    assert len(result.render_receipts) == 2
+    assert len(ovito_calls) == 1
+    assert len(pyvista_calls) == 1
+    first_request = ovito_calls[0][0]
+    second_request = pyvista_calls[0][0]
+    assert ovito_calls[0][1]["timeout_seconds"] == 240
+    assert pyvista_calls[0][1]["timeout_seconds"] == 240
+    assert first_request.raw_source_locator == second_request.raw_source_locator
+    assert first_request.raw_input_sha256 == second_request.raw_input_sha256
+    assert first_request.output_directory != second_request.output_directory
+    image_writes = [
+        call for call in writer.calls if call["object_type"] == "rendered_structure_image"
+    ]
+    assert len(image_writes) == 10
+    assert all(call["retention_class"] == "one_year" for call in image_writes)
+    assert len(result.artifact_refs) == 10
+
+
+def test_dual_render_backend_blocks_semantic_consensus_drift(tmp_path: Path) -> None:
+    resolved = _resolved_request(tmp_path)
+    backend = VaspDualRenderBackend(
+        artifact_writer=_ArtifactWriter(),
+        output_root=tmp_path / "render-work",
+        main_python_executable=Path("B:/Chem_Compute/.venv-main/Scripts/python.exe"),
+        ovito_python_executable=Path("B:/Chem_Compute/.venv-main/Scripts/python.exe"),
+        render_python_executable=Path("B:/Chem_Compute/.venv-main/Scripts/python.exe"),
+        ovito_renderer=_fake_renderer([], resolved.canonical_semantic_sha256),
+        pyvista_renderer=_fake_renderer([], resolved.canonical_semantic_sha256),
+        consensus_validator=lambda *_args: "7" * 64,
+    )
+
+    with pytest.raises(VaspDualRenderBackendError, match="semantic consensus mismatch"):
+        backend.run(resolved)

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import importlib
 import importlib.util
 import json
 import os
@@ -67,7 +68,11 @@ RUNTIME_ROOT = Path(__file__).resolve().parent
 PROJECT_ROOT = Path(
     os.environ.get("CHEM_COMPUTE_REPO_ROOT") or Path(__file__).resolve().parents[2]
 ).resolve()
-B_DRIVE_RUNTIME_ROOT = Path(os.environ.get("CHEM_COMPUTE_RUNTIME_ROOT", r"B:\Chem_Compute"))
+B_DRIVE_RUNTIME_ROOT = Path(
+    os.environ.get("CHEM_COMPUTE_RUNTIME_ROOT")
+    or os.environ.get("CHEM_COMPUTE_HOME")
+    or PROJECT_ROOT
+).resolve()
 B_DRIVE_MAIN_PYTHON = Path(
     os.environ.get(
         "CHEM_COMPUTE_MAIN_PYTHON",
@@ -92,9 +97,13 @@ B_DRIVE_PYPROCAR_PYTHON = Path(
         str(B_DRIVE_RUNTIME_ROOT / ".venvs" / "pyprocar" / "Scripts" / "python.exe"),
     )
 )
-DEFAULT_DESIGN_ROOT = Path(r"D:\SYSTEM\Desktop\ChemCompute_终态设计文档树")
+DEFAULT_DESIGN_ROOT = Path(
+    os.environ.get("CHEM_COMPUTE_DESIGN_ROOT") or PROJECT_ROOT / "design"
+).resolve()
 DEFAULT_DESIGN_DB = DEFAULT_DESIGN_ROOT / ".kb" / "design_kb.sqlite"
-DEFAULT_LEGACY_ROOT = Path(r"D:\SYSTEM\Desktop\codex-main\chemistry_programs")
+DEFAULT_LEGACY_ROOT = Path(
+    os.environ.get("CHEM_COMPUTE_LEGACY_ROOT") or PROJECT_ROOT / "legacy"
+).resolve()
 DEFAULT_AUDIT_ROOT = DEFAULT_DESIGN_ROOT / "07_附录" / "08_本机_远端_Codex工具能力审计_2026-06-22"
 DEFAULT_PROVIDER = "siliconflow"
 DEFAULT_MODEL = "Qwen/Qwen3-VL-Embedding-8B"
@@ -186,8 +195,21 @@ def main(argv: list[str] | None = None) -> int:
         help="Which project MCP server to expose over stdio.",
     )
     args = parser.parse_args(argv)
+    _preload_configured_structure_review_runtime(args.server)
     anyio.run(run_sdk_mcp_server, args.server)
     return 0
+
+
+def _preload_configured_structure_review_runtime(server: str) -> None:
+    if server not in {"compute", "structure"}:
+        return
+    installation_root = os.environ.get("CHEM_COMPUTE_INSTALL_ROOT")
+    if not installation_root:
+        return
+    config_path = Path(installation_root).resolve() / "config" / "structure-review-runtime.json"
+    if not config_path.is_file():
+        return
+    importlib.import_module("pymatgen.io.vasp")
 
 
 async def run_sdk_mcp_server(server: str) -> None:
@@ -208,7 +230,7 @@ async def run_sdk_mcp_server(server: str) -> None:
         )
         if outcome["call_status"] == "error":
             return mcp_error_call_result(outcome)
-        return outcome["payload"]
+        return mcp_success_call_result(outcome["payload"])
 
     async with stdio_server() as (read_stream, write_stream):
         await app.run(
@@ -514,6 +536,38 @@ def mcp_error_call_result(outcome: JsonDict) -> mcp_types.CallToolResult:
         ],
         structuredContent=payload,
         isError=True,
+    )
+
+
+def mcp_success_call_result(payload: JsonDict) -> mcp_types.CallToolResult:
+    structured_content = dict(payload)
+    rich_content = structured_content.pop("__mcp_content__", ())
+    nested_result = structured_content.get("result")
+    if isinstance(nested_result, dict) and "__mcp_content__" in nested_result:
+        nested_result = dict(nested_result)
+        nested_rich_content = nested_result.pop("__mcp_content__")
+        structured_content["result"] = nested_result
+        rich_content = (*rich_content, *nested_rich_content)
+    content: list[mcp_types.TextContent | mcp_types.ImageContent] = [
+        mcp_types.TextContent(
+            type="text",
+            text=json.dumps(structured_content, ensure_ascii=False, sort_keys=True),
+        )
+    ]
+    for item in rich_content:
+        if not isinstance(item, dict):
+            raise TypeError("MCP rich content items must be objects")
+        content_type = item.get("type")
+        if content_type == "text":
+            content.append(mcp_types.TextContent.model_validate(item))
+        elif content_type == "image":
+            content.append(mcp_types.ImageContent.model_validate(item))
+        else:
+            raise ValueError(f"unsupported MCP rich content type: {content_type!r}")
+    return mcp_types.CallToolResult(
+        content=content,
+        structuredContent=structured_content,
+        isError=False,
     )
 
 

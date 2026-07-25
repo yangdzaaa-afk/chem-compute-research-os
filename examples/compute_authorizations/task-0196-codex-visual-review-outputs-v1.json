@@ -1,0 +1,55 @@
+[
+  {
+    "reviewer_role": "visual_geometry_reviewer",
+    "outcome": "pass_with_warnings",
+    "findings": [
+      {
+        "rule_id": "codex.visual.periodic_boundary_clipping",
+        "rule_version": "1.0.0",
+        "category": "visualization_completeness",
+        "severity": "medium",
+        "message": "Both render chains show the atom sphere clipped by the frame in TOP, SIDE-U, and SIDE-V. The OBLIQUE views are consistent, but the orthographic clipping limits direct inspection of periodic-boundary contacts.",
+        "evidence_refs": [
+          "rendered-view.fb24283b6d18ef9869aa55248ae8fb8e640791777194c9bda1559a3462744aca",
+          "rendered-view.f5fec58602dd98a2d0e714d0975c249177c1709adc77ac8c667c86fcc91f8ad8",
+          "rendered-view.0853eca42853c0c2982e761e5e3ba5650e82cf35a154e28e79c0a3bd6d2ffb0b",
+          "rendered-view.3bd1020d20b8fcb12693baf75a69335dccc3679fc44286afec6c197883de8109",
+          "rendered-view.67a506b31e3dec776f114750549d991cc6e1f29028bce3023f01f0eccd6317a4",
+          "rendered-view.42eb9da25ca7827dc2240d265ff153e8157d15ebf560befbce01f27e23a25c83"
+        ],
+        "affected_atom_ids": [0],
+        "affected_image_ids": [
+          "rendered-view.fb24283b6d18ef9869aa55248ae8fb8e640791777194c9bda1559a3462744aca",
+          "rendered-view.f5fec58602dd98a2d0e714d0975c249177c1709adc77ac8c667c86fcc91f8ad8",
+          "rendered-view.0853eca42853c0c2982e761e5e3ba5650e82cf35a154e28e79c0a3bd6d2ffb0b",
+          "rendered-view.3bd1020d20b8fcb12693baf75a69335dccc3679fc44286afec6c197883de8109",
+          "rendered-view.67a506b31e3dec776f114750549d991cc6e1f29028bce3023f01f0eccd6317a4",
+          "rendered-view.42eb9da25ca7827dc2240d265ff153e8157d15ebf560befbce01f27e23a25c83"
+        ],
+        "view_ids": ["TOP", "SIDE-U", "SIDE-V"],
+        "metrics": [["clipped_orthographic_view_count", "6"]]
+      }
+    ],
+    "limitations": [
+      "The reviewed subject is a single-atom transport-acceptance fixture, not a production scientific structure."
+    ]
+  },
+  {
+    "reviewer_role": "vasp_task_family_reviewer",
+    "outcome": "block",
+    "findings": [],
+    "limitations": [
+      "The prepared request declares only a generic manual review and does not bind a relaxation, static, NEB, adsorption, or other task-family intent.",
+      "No task-specific atom roles or calculation inputs are available to establish VASP task-family suitability."
+    ]
+  },
+  {
+    "reviewer_role": "adversarial_consistency_reviewer",
+    "outcome": "pass",
+    "findings": [],
+    "limitations": [
+      "The two render chains depict consistent cell geometry, atom placement, and boundary clipping.",
+      "Pixel review cannot validate backend source-manifest equality; signed renderer receipts remain authoritative for provenance checks."
+    ]
+  }
+]

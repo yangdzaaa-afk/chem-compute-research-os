@@ -703,6 +703,60 @@ def test_subprocess_timeout_and_process_failure_are_fail_closed(
         )
 
 
+@pytest.mark.parametrize("backend", ("ovito", "pyvista"))
+def test_renderer_entry_workers_do_not_inherit_mcp_stdin(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    backend: str,
+) -> None:
+    module = importlib.import_module(f"chem_compute_vasp.render_{backend}")
+    profile = vasp.OVITO_RENDER_PROFILE if backend == "ovito" else vasp.PYVISTA_RENDER_PROFILE
+    request = _request(tmp_path, profile, f"{backend}-stdin-isolation")
+
+    def _failed_worker(*args: object, **kwargs: object) -> subprocess.CompletedProcess[str]:
+        assert kwargs.get("stdin") is subprocess.DEVNULL, "renderer worker inherited MCP stdin"
+        return subprocess.CompletedProcess(args[0], 1, stdout="", stderr="sentinel failure")
+
+    monkeypatch.setattr(module.subprocess, "run", _failed_worker)
+    with pytest.raises(vasp.RenderBackendFailure, match="sentinel failure"):
+        if backend == "ovito":
+            module.render_ovito_raw_vasp(
+                request,
+                python_executable=RENDER_PYTHON,
+            )
+        else:
+            module.render_pyvista_raw_vasp(
+                request,
+                main_python_executable=Path(sys.executable),
+                render_python_executable=RENDER_PYTHON,
+            )
+
+
+def test_nested_pyvista_worker_does_not_inherit_mcp_stdin(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    module = importlib.import_module("chem_compute_vasp.render_pyvista")
+    request = _request(tmp_path, vasp.PYVISTA_RENDER_PROFILE, "pyvista-nested-stdin-isolation")
+    request_file = module._prepare_request(request)
+    original_run = subprocess.run
+
+    def _failed_worker(*args: object, **kwargs: object) -> subprocess.CompletedProcess[str]:
+        command = args[0]
+        if not isinstance(command, (list, tuple)) or "pyvista-worker" not in command:
+            return original_run(*args, **kwargs)
+        assert kwargs.get("stdin") is subprocess.DEVNULL, "renderer worker inherited MCP stdin"
+        return subprocess.CompletedProcess(command, 1, stdout="", stderr="sentinel failure")
+
+    monkeypatch.setattr(module.subprocess, "run", _failed_worker)
+    with pytest.raises(vasp.RenderIntegrityError, match="sentinel failure"):
+        module._ase_worker(
+            request_file,
+            RENDER_PYTHON,
+            nested_timeout=180,
+        )
+
+
 def test_one_backend_failure_does_not_prevent_the_other_backend(tmp_path: Path) -> None:
     bad_ovito = _request(tmp_path, vasp.OVITO_RENDER_PROFILE, "bad-ovito")
     bad_ovito = replace(bad_ovito, raw_input_sha256="0" * 64)

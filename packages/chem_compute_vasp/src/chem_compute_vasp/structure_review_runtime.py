@@ -376,6 +376,7 @@ def _git_output(root: Path, arguments: Sequence[str]) -> str | None:
         if Path(git_command).suffix.casefold() in {".bat", ".cmd"}:
             completed = subprocess.run(
                 subprocess.list2cmdline(command),
+                stdin=subprocess.DEVNULL,
                 capture_output=True,
                 text=True,
                 timeout=5,
@@ -384,7 +385,12 @@ def _git_output(root: Path, arguments: Sequence[str]) -> str | None:
             )
         else:
             completed = subprocess.run(
-                command, capture_output=True, text=True, timeout=5, check=False
+                command,
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                text=True,
+                timeout=5,
+                check=False,
             )
     except (OSError, subprocess.TimeoutExpired):
         return None
@@ -401,6 +407,7 @@ def _probe_package_versions(interpreter: Path, package_names: Sequence[str]) -> 
     try:
         completed = subprocess.run(
             command,
+            stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
             timeout=30,
