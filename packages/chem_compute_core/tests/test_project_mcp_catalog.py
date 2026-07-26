@@ -440,6 +440,7 @@ def test_third_wave_mcp_servers_list_expected_tools() -> None:
             "vasp_acceptance_check",
             "vasp_task_family_check",
             "vasp_neb_check",
+            "vasp_neb_qualify_barrier",
             "vasp_dos_band_check",
             "vasp_phonon_check",
             "vasp_aimd_check",

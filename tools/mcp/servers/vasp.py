@@ -25,6 +25,10 @@ from chem_compute_core.transport_observation import (
     TransportPathStatus,
     TransportReceiptStatus,
 )
+from chem_compute_vasp.neb_barrier_qualification import (
+    VaspNebBarrierQualificationRequest,
+    qualify_vasp_neb_barrier,
+)
 from chem_compute_vasp.neb_observation import (
     RuntimeFatalState,
     VaspNebImageInput,
@@ -340,6 +344,18 @@ def tools() -> list[ToolSpec]:
                     "remote_workdir": "/home/user/vasp/neb",
                 },
             ),
+        ),
+        ToolSpec(
+            name="vasp_neb_qualify_barrier",
+            description=(
+                "Evaluate a preassembled evidence-bound VASP NEB barrier request; "
+                "the result cannot exceed an internal-review candidate and never runs VASP."
+            ),
+            input_schema=object_schema(
+                {"request": {"type": "object"}},
+                required=["request"],
+            ),
+            handler=vasp_neb_qualify_barrier,
         ),
         ToolSpec(
             name="vasp_dos_band_check",
@@ -7549,6 +7565,11 @@ def vasp_neb_check(arguments: JsonDict) -> JsonDict:
         operation=VaspNebObservationOperation.CHECK,
     )
     return observation.model_dump(mode="json")
+
+
+def vasp_neb_qualify_barrier(arguments: JsonDict) -> JsonDict:
+    request = VaspNebBarrierQualificationRequest.model_validate(arguments["request"])
+    return qualify_vasp_neb_barrier(request).model_dump(mode="json")
 
 
 def vasp_parse_outcar_summary(arguments: JsonDict) -> JsonDict:

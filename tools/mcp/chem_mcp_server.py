@@ -405,7 +405,13 @@ def canonical_mcp_error(
 
 
 def mcp_business_result_status(payload: JsonDict) -> str:
-    raw_status = str(payload.get("status") or payload.get("call_status") or "").strip().lower()
+    gate = payload.get("gate")
+    gate_status = gate.get("status") if isinstance(gate, dict) else None
+    raw_status = (
+        str(payload.get("status") or payload.get("call_status") or gate_status or "")
+        .strip()
+        .lower()
+    )
     if raw_status in {"block", "blocked"}:
         return "blocked"
     if raw_status in {"error", "failed", "failure", "invalid"}:

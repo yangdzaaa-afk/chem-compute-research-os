@@ -399,6 +399,26 @@ def test_compute_router_propagates_domain_block_without_invocation_error(monkeyp
     assert payload["result"] == {"status": "BLOCK", "blockers": ["review_required"]}
 
 
+def test_compute_router_propagates_nested_gate_block(monkeypatch) -> None:
+    mcp_server = load_chem_mcp_server()
+    tool = mcp_server.ToolSpec(
+        name="demo_tool",
+        description="demo",
+        input_schema=mcp_server.object_schema(properties={}),
+        handler=lambda arguments: {"gate": {"status": "blocked", "blockers": ["evidence_drift"]}},
+    )
+    monkeypatch.setattr(mcp_server, "build_tools", lambda server: {tool.name: tool})
+
+    payload = mcp_server.chem_compute_call_tool(
+        {"server": "vasp", "tool": "demo_tool", "arguments": {}}
+    )
+
+    assert payload["status"] == "blocked"
+    assert payload["call_status"] == "ok"
+    assert payload["result_status"] == "blocked"
+    assert payload["result"]["gate"]["blockers"] == ["evidence_drift"]
+
+
 def test_compute_router_reports_canonical_tool_for_compatibility_alias(monkeypatch) -> None:
     mcp_server = load_chem_mcp_server()
     tool = mcp_server.ToolSpec(

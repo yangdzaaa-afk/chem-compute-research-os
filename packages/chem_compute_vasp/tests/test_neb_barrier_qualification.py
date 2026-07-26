@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+import importlib
+import sys
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 import pytest
 from chem_compute_core.contracts import (
@@ -343,6 +346,135 @@ def test_neb_barrier_qualification_passes_only_as_internal_review_candidate() ->
 def test_neb_barrier_qualification_is_exported_from_vasp_package() -> None:
     assert vasp.qualify_vasp_neb_barrier is qualify_vasp_neb_barrier
     assert vasp.VaspNebBarrierQualification is VaspNebBarrierQualification
+
+
+def test_neb_barrier_qualification_mcp_projection_preserves_ceiling(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    root = Path(__file__).resolve().parents[3]
+    monkeypatch.syspath_prepend(str(root / "tools" / "mcp"))
+    sys.modules.pop("servers.vasp", None)
+    mcp_vasp = importlib.import_module("servers.vasp")
+    request = _request()
+
+    result = mcp_vasp.vasp_neb_qualify_barrier({"request": request.model_dump(mode="json")})
+    expected = qualify_vasp_neb_barrier(request).model_dump(mode="json")
+
+    assert result == expected
+    assert result["qualification_ceiling"] == "internal_review_candidate"
+    assert result["scientific_success"] is False
+    spec = next(item for item in mcp_vasp.tools() if item.name == "vasp_neb_qualify_barrier")
+    assert spec.input_schema["required"] == ["request"]
+    assert spec.input_schema["properties"]["request"]["type"] == "object"
+    with pytest.raises(ValidationError):
+        mcp_vasp.vasp_neb_qualify_barrier({"request": {}})
+
+
+def test_neb_barrier_qualification_source_mcp_protocol(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    root = Path(__file__).resolve().parents[3]
+    monkeypatch.syspath_prepend(str(root / "packages" / "chem_compute_core" / "tests"))
+    from _mcp_test_helpers import call_mcp_tool, initialize_mcp, start_mcp_server
+
+    process = start_mcp_server("vasp")
+    try:
+        initialize_mcp(process)
+        result = call_mcp_tool(
+            process,
+            "vasp_neb_qualify_barrier",
+            {"request": _request().model_dump(mode="json")},
+        )
+    finally:
+        process.kill()
+
+    assert result["gate"]["status"] == "pass"
+    assert result["qualification_ceiling"] == "internal_review_candidate"
+    assert result["scientific_success"] is False
+
+
+def test_neb_barrier_installed_acceptance_reissues_drift_evidence(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    root = Path(__file__).resolve().parents[3]
+    monkeypatch.syspath_prepend(str(root / "tools" / "mcp"))
+    acceptance = importlib.import_module("neb_barrier_runtime_acceptance")
+    request = _request()
+
+    drift_request = acceptance._build_drift_request(
+        request,
+        VaspNebBackendAnalysisEvidence,
+        VaspNebBarrierQualificationRequest,
+    )
+    drift = qualify_vasp_neb_barrier(drift_request)
+
+    assert drift_request.analysis_evidence.content_sha256 != (
+        request.analysis_evidence.content_sha256
+    )
+    assert "analysis_energy_observation_mismatch" in drift.gate.blockers
+    assert drift.qualification_ceiling is VaspNebBarrierQualificationCeiling.BLOCKED
+
+
+def test_neb_barrier_installed_acceptance_validates_discovery_schema(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    root = Path(__file__).resolve().parents[3]
+    monkeypatch.syspath_prepend(str(root / "tools" / "mcp"))
+    acceptance = importlib.import_module("neb_barrier_runtime_acceptance")
+
+    result = acceptance._validate_discovery(
+        {
+            "status": "ok",
+            "server": "vasp",
+            "tool_count": 1,
+            "tools": [
+                {
+                    "name": "vasp_neb_qualify_barrier",
+                    "inputSchema": {
+                        "type": "object",
+                        "properties": {"request": {"type": "object"}},
+                        "required": ["request"],
+                    },
+                }
+            ],
+        }
+    )
+
+    assert result["status"] == "pass"
+    assert result["required_arguments"] == ["request"]
+
+
+def test_neb_barrier_acceptance_protocol_validates_source_router(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    root = Path(__file__).resolve().parents[3]
+    monkeypatch.syspath_prepend(str(root / "tools" / "mcp"))
+    acceptance = importlib.import_module("neb_barrier_runtime_acceptance")
+    request = _request()
+    drift_request = acceptance._build_drift_request(
+        request,
+        VaspNebBackendAnalysisEvidence,
+        VaspNebBarrierQualificationRequest,
+    )
+    paths = acceptance.RuntimePaths(
+        source_root=root,
+        installation_root=root,
+        protocol_python=Path(sys.executable),
+        config_path=root / "pyproject.toml",
+        request_path=root / "pyproject.toml",
+    )
+
+    result = acceptance.anyio.run(
+        acceptance._run_protocol_session,
+        paths,
+        request,
+        drift_request,
+    )
+
+    assert result["discovery"]["status"] == "pass"
+    assert result["candidate"]["qualification_ceiling"] == ("internal_review_candidate")
+    assert result["drift"]["router_status"] == "blocked"
+    assert "analysis_energy_observation_mismatch" in result["drift"]["blockers"]
 
 
 def test_neb_barrier_qualification_blocks_parser_and_backend_energy_drift() -> None:
