@@ -42,6 +42,7 @@ class RuntimePaths:
     protocol_python: Path
     config_path: Path
     request_path: Path
+    git_executable: Path = Path("git")
 
 
 def _sha256_file(path: Path) -> str:
@@ -62,10 +63,13 @@ def _write_json(path: Path, payload: object, *, exclusive: bool) -> None:
 
 
 def _git(
-    source_root: Path, *arguments: str, check: bool = True
+    source_root: Path,
+    git_executable: Path,
+    *arguments: str,
+    check: bool = True,
 ) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
-        ["git", *arguments],
+        [str(git_executable), *arguments],
         cwd=source_root,
         check=check,
         capture_output=True,
@@ -150,13 +154,20 @@ def _source_file_hashes(source_root: Path) -> dict[str, str]:
     return hashes
 
 
-def _assert_code_snapshot(source_root: Path, code_commit: str) -> None:
-    _git(source_root, "cat-file", "-e", f"{code_commit}^{{commit}}")
-    status = _git(source_root, "status", "--porcelain").stdout
+def _assert_code_snapshot(paths: RuntimePaths, code_commit: str) -> None:
+    _git(
+        paths.source_root,
+        paths.git_executable,
+        "cat-file",
+        "-e",
+        f"{code_commit}^{{commit}}",
+    )
+    status = _git(paths.source_root, paths.git_executable, "status", "--porcelain").stdout
     if status:
         raise NebBarrierAcceptanceError("source worktree is dirty")
     diff = _git(
-        source_root,
+        paths.source_root,
+        paths.git_executable,
         "diff",
         "--quiet",
         code_commit,
@@ -178,7 +189,7 @@ def build_preflight(paths: RuntimePaths, *, code_commit: str) -> dict[str, Any]:
     drift_gate: str | None = None
     drift_blockers: list[str] = []
     try:
-        _assert_code_snapshot(paths.source_root, code_commit)
+        _assert_code_snapshot(paths, code_commit)
         source_hashes = _source_file_hashes(paths.source_root)
         request_sha256 = _sha256_file(paths.request_path)
         request, drift_request, symbols = _load_request(paths, installed=False)
@@ -469,7 +480,7 @@ def run_acceptance(
     preflight = json.loads(preflight_path.read_text(encoding="utf-8"))
     if preflight.get("status") != "pass" or preflight.get("code_commit") != code_commit:
         raise NebBarrierAcceptanceError("preflight is not passing for the requested code commit")
-    _assert_code_snapshot(paths.source_root, code_commit)
+    _assert_code_snapshot(paths, code_commit)
     config_pre_sha256 = _sha256_file(paths.config_path)
     if config_pre_sha256 != expected_config_sha256:
         raise NebBarrierAcceptanceError("Codex config hash changed before acceptance")
@@ -545,6 +556,7 @@ def _runtime_paths(arguments: argparse.Namespace) -> RuntimePaths:
         protocol_python=Path(arguments.protocol_python).resolve(),
         config_path=Path(arguments.config_path).resolve(),
         request_path=Path(arguments.request_json).resolve(),
+        git_executable=Path(arguments.git_executable).resolve(),
     )
 
 
@@ -559,6 +571,7 @@ def _build_parser() -> argparse.ArgumentParser:
         child.add_argument("--config-path", required=True)
         child.add_argument("--request-json", required=True)
         child.add_argument("--code-commit", required=True)
+        child.add_argument("--git-executable", default="git")
     preflight = subparsers.choices["preflight"]
     preflight.add_argument("--output", required=True)
     accept = subparsers.choices["accept"]
