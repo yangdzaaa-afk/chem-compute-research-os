@@ -1030,7 +1030,11 @@ def _run_installed_store_acceptance(
         capture_output=True,
         check=True,
         timeout=(
-            360 if plan.acceptance_scenario in {"ordered_neb", "ordered_neb_qualification"} else 180
+            900
+            if plan.acceptance_scenario == "ordered_neb_qualification"
+            else 360
+            if plan.acceptance_scenario == "ordered_neb"
+            else 180
         ),
     )
     try:

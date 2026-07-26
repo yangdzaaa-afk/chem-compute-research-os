@@ -579,15 +579,18 @@ def test_installed_store_acceptance_validates_neb_project_qualification(
         },
     }
 
-    monkeypatch.setattr(
-        deployment_module.subprocess,
-        "run",
-        lambda *_args, **_kwargs: SimpleNamespace(stdout=json.dumps(payload)),
-    )
+    run_kwargs: dict[str, object] = {}
+
+    def run(*_args: object, **kwargs: object) -> SimpleNamespace:
+        run_kwargs.update(kwargs)
+        return SimpleNamespace(stdout=json.dumps(payload))
+
+    monkeypatch.setattr(deployment_module.subprocess, "run", run)
 
     result = deployment_module._run_installed_store_acceptance(plan, materialized)
 
     assert result == payload
+    assert run_kwargs["timeout"] == 900
 
 
 def test_installed_mcp_acceptance_protocol_is_loaded_before_script_entrypoint() -> None:

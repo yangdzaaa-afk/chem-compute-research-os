@@ -1,0 +1,58 @@
+schema_version: chem_compute_mcp.structure_review_deployment_authorization.v2
+authorization_id: auth.task-0203-neb-qualification-workstation-20260727-v2
+task_id: TASK-0203
+status: authorized
+approval_decision_ref: approval.task-0203.user-installed-neb-sync-acceptance-20260727
+side_effect_level: P3
+preflight_sha256: 6ad5d7733be177191d70961f91514170fccb867cc137d21f6b30035b0f91912e
+plan_sha256: e711e7741f7156ffb547d6e59429fcf0ea5abc7c2db4ccd0e5ce3dee340ea939
+source_commit: ab913226ecea87a5bb99e0395fbb35b979ba17e0
+source_dirty_tree_sha256: 724abfcd6b74c44b5fe8ccd200d9bc5c4cfeae5a9f304fb2246f8a55ed6a1ef2
+operator: yangz / Codex
+purpose: TASK-0203 synchronize corrected periodic OVITO rendering and automatic task-ref NEB qualification into the independent Codex-hosted Chem MCP, then prove fresh-process candidate plus exact byte-drift blocking while preserving Codex config and project-local evidence
+code_version: ab913226ecea87a5bb99e0395fbb35b979ba17e0
+runner_profile: local.structure-review.workstation.neb-qualification.v2
+allowed_paths:
+  - C:\Users\yangz\.codex\mcp\chem-compute-project-mcp
+  - C:\Users\yangz\.codex\mcp
+  - C:\Users\yangz\.codex\config.toml
+  - D:\SYSTEM\Desktop\chem_compute_codex_worktrees\structure-review-v1\work\task-0203-workstation-neb-qualification-v2\calculation-project
+allowed_actions:
+  - codex_mcp.restart
+  - codex_mcp.update
+  - local_runtime.write
+  - metadata_store.migrate
+  - object_store.write
+  - runtime_config.replace
+  - signing_identity.reuse
+allowed_commands:
+  - B:\Chem_Compute\.venv-main\Scripts\python.exe tools\mcp\structure_review_runtime_deployment.py install with the exact TASK-0203 v2 plan, deterministic preflight, and authorization
+  - powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools\mcp\install_local_codex_mcp.ps1 without -UpdateConfig
+  - powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools\mcp\restart_local_codex_mcp.ps1 for the exact independent installed runtime
+  - B:\Chem_Compute\.venv-main\Scripts\python.exe installed structure_review_runtime_acceptance.py with TASK-0203 ordered_neb_qualification and the explicit v2 project root
+  - installed independent chem-compute MCP discovery and vasp_neb_qualify_project calls for one current candidate and one exact same-size file-drift block
+resource_limits:
+  cpu_cores: 4
+  memory_mb: 4096
+  storage_bytes: 536870912
+  model_api_requests: 0
+walltime_budget_minutes: 60
+expected_artifacts:
+  - updated independent four-package MCP source snapshot and immutable install manifest containing corrected periodic OVITO rendering, task-ref NEB qualification, unified signed runtime, complete package-owned fixture, and installed acceptance protocol
+  - archived prior install manifest and prior signed runtime config without copying private identity material
+  - reused DPAPI CurrentUser protected Ed25519 signing identity with verified binding and ACL
+  - newly signed runtime configuration bound to the updated manifest, codex.host provider, and one-year raw structure and rendered-image retention
+  - project-local SQLite authority index, CAS artifacts, current signed lifecycle receipt, eleven exact NEB inputs, qualification context, candidate result, and deterministic replay under the explicit v2 calculation project
+  - fresh official MCP SDK evidence proving tool discovery, internal-review candidate, exact same-size OSZICAR byte drift, and neb_file_hash_mismatch blocking
+  - unchanged real Codex config SHA-256 and unchanged signing identity file SHA-256
+stop_conditions:
+  - stop on preflight, plan, source, existing-install, current-binding, path, profile, authorization, manifest, signature, identity, ACL, or config-hash mismatch
+  - stop if runtime manifest rebinding is required or runtime_manifest.rebind would be used
+  - stop before using -UpdateConfig or writing any byte to C:\Users\yangz\.codex\config.toml
+  - stop if any calculation input, SQLite, CAS, render, receipt, signature, context, or qualification evidence would resolve outside the explicit project_root\.chem-compute\structure-review boundary
+  - stop before any external model API call, SSH, SLURM, VASP, remote write, scheduler submit, or shared production-data mutation
+  - stop before any execution authorization, scientific-success, dependable-upstream, claim-release, external-release, or capability-promotion assertion
+  - stop after the authorization-scoped update record or project namespace is created on failure and preserve its evidence
+target_environment: local
+created_at: '2026-07-27T07:31:34+08:00'
+expires_at: '2027-07-27T07:29:27+08:00'
