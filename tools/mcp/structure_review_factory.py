@@ -31,11 +31,28 @@ from chem_compute_ops.structure_review_store import (
     StructureReviewRetentionPolicy,
     WindowsDpapiProtector,
 )
+from chem_compute_vasp.neb_barrier_qualification import (
+    VaspNebBackendAnalysisEvidence,
+    VaspNebBarrierQualification,
+    VaspNebBarrierQualificationRequest,
+    VaspNebInputQualificationEvidence,
+    VaspNebStructureReviewQualificationBinding,
+)
+from chem_compute_vasp.neb_observation import VaspNebObservation
+from chem_compute_vasp.neb_project_qualification import (
+    PymatgenNebAnalysisAdapter,
+    SignedStoreVaspNebQualificationAuthority,
+    VaspNebAnalysisBackend,
+    VaspNebProjectQualificationResult,
+    VaspNebProjectQualificationService,
+    VaspNebQualificationTaskContext,
+)
 from chem_compute_vasp.neb_structure_review import VaspNebPathEvidence
 from chem_compute_vasp.production_structure_review import (
     ProductionVaspStructureReviewRequestResolver,
     VaspDualRenderBackend,
 )
+from chem_compute_vasp.scientific_gates import VaspScientificGateAssessment
 from chem_compute_vasp.structure_review_lifecycle import (
     VaspStructureReviewCandidateCoordinator,
     VaspStructureReviewLifecycleBinding,
@@ -852,6 +869,15 @@ def build_structure_review_store(
         "vasp_structure_review_preparation": VaspStructureReviewPreparation,
         "vasp_structure_review_task_context": VaspStructureReviewTaskContext,
         "vasp_structure_review_lifecycle_state": VaspStructureReviewLifecycleState,
+        "vasp_neb_qualification_task_context": VaspNebQualificationTaskContext,
+        "vasp_neb_input_qualification_evidence": VaspNebInputQualificationEvidence,
+        "vasp_neb_observation": VaspNebObservation,
+        "vasp_neb_backend_analysis_evidence": VaspNebBackendAnalysisEvidence,
+        "vasp_neb_structure_review_binding": VaspNebStructureReviewQualificationBinding,
+        "vasp_neb_path_quality_assessment": VaspScientificGateAssessment,
+        "vasp_neb_barrier_qualification_request": VaspNebBarrierQualificationRequest,
+        "vasp_neb_barrier_qualification": VaspNebBarrierQualification,
+        "vasp_neb_project_qualification_result": VaspNebProjectQualificationResult,
     }
     return SignedStructureReviewStore(
         artifact_store=LocalArtifactStoreAdapter(object_profile),
@@ -866,6 +892,28 @@ def build_structure_review_store(
         purpose=settings.purpose,
         retention_policy=StructureReviewRetentionPolicy(raw_and_image_days=settings.retention_days),
         freshness_days=settings.evidence_freshness_days,
+    )
+
+
+def build_vasp_neb_project_qualification_service(
+    settings: StructureReviewRuntimeSettings,
+    identity: Ed25519SigningIdentity,
+    *,
+    project_root: str | Path,
+    analyzer: VaspNebAnalysisBackend | None = None,
+    clock: Callable[[], datetime] | None = None,
+) -> VaspNebProjectQualificationService:
+    store = build_structure_review_store(
+        settings,
+        identity,
+        project_root=project_root,
+        clock=clock,
+    )
+    store.initialize()
+    return VaspNebProjectQualificationService(
+        project_root=project_root,
+        authority=SignedStoreVaspNebQualificationAuthority(store),
+        analyzer=analyzer or PymatgenNebAnalysisAdapter(),
     )
 
 
@@ -950,6 +998,7 @@ __all__ = [
     "StructureReviewRuntimeSettings",
     "build_structure_review_service",
     "build_structure_review_store",
+    "build_vasp_neb_project_qualification_service",
     "issue_signed_runtime_config",
     "load_signed_runtime_config",
     "resolve_structure_review_project_paths",

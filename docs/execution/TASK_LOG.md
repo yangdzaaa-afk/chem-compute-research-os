@@ -1,5 +1,14 @@
 # Task Log
 
+## TASK-0202 authoritative project-local NEB qualification assembly
+
+- Status: completed at `L5 local_real_execution_validated` / `candidate` for automatic local project evidence assembly; no dependable-upstream status or capability promotion was granted.
+- Agent route: after a trusted upstream registers one signed context, the service caller supplies only `task_ref`; the explicit calculation `project_root` is fixed by service composition. The service resolves current authority state rather than accepting caller-selected observations, review receipts, thresholds, or backend results.
+- Evidence closure: the existing project-local signed SQLite/CAS store now indexes the current NEB qualification context and latest result, reads signed artifact bytes back, and retains full calculation artifacts for one year. The VASP adapter confines and snapshots every expected INCAR/POSCAR/CONTCAR/OSZICAR/OUTCAR, uses pymatgen `NEBAnalysis` over complete artifacts, assembles the existing fail-closed evaluator request, and persists all evidence plus candidate/blocked results deterministically.
+- Failure closure: missing/extra/reordered images, noncanonical or escaping paths, symlinks, file size/hash/stat drift, analysis-time mutation, CAS readback mismatch, current task/candidate/path-evidence drift, stale review, signed binding/profile drift, and unexpected post-context assembly errors cannot produce a candidate.
+- Validation: official pymatgen `2026.5.4` fixture replay and the complete service chain passed; focused store/factory/project matrix produced `38 passed, 1 skipped`, and the NEB/parser/path/lifecycle matrix produced `57 passed, 1 skipped`. The skip records that the workstation temporary volume rejected creation of a test file symlink. Touched Ruff/format and diff checks passed; compile and repository contracts are recorded in `TEST-0754`.
+- Boundary: no installed MCP synchronization, model API, VASP process, SSH, SLURM, remote write, scheduler submit, interpolated saddle claim, scientific success, accepted candidate, claim release, dependable-upstream use, external release, or promotion was performed or granted.
+
 ## TASK-0201 installed Chem MCP NEB barrier qualification
 
 - Status: completed installed-runtime parity for the existing `L4 dry_run_integration_validated` / `candidate` contract; no dependable-upstream status or capability promotion was granted.

@@ -15,6 +15,7 @@ from chem_compute_vasp import (
     VaspNebAdjacentStepMetric,
     VaspNebImageMetric,
     VaspNebPathEvidence,
+    VaspNebProjectQualificationService,
 )
 
 
@@ -195,6 +196,46 @@ def test_official_factory_store_round_trips_neb_path_evidence(tmp_path: Path) ->
     resolved = store.resolve(evidence_ref, "vasp_neb_path_evidence", "1.0.0")
 
     assert resolved.content == evidence
+
+
+def test_official_factory_composes_neb_project_qualification_service(
+    tmp_path: Path,
+) -> None:
+    now = datetime.now(UTC)
+    identity = Ed25519SigningIdentity.create(
+        tmp_path / "identity.json",
+        protector=_Protector(),
+        clock=lambda: now,
+    )
+    project_root = tmp_path / "calculation-project"
+    project_root.mkdir()
+    settings = _settings(tmp_path, now)
+
+    store = factory.build_structure_review_store(
+        settings,
+        identity,
+        project_root=project_root,
+        clock=lambda: now,
+    )
+    service = factory.build_vasp_neb_project_qualification_service(
+        settings,
+        identity,
+        project_root=project_root,
+        clock=lambda: now,
+    )
+
+    assert isinstance(service, VaspNebProjectQualificationService)
+    assert {
+        "vasp_neb_qualification_task_context",
+        "vasp_neb_input_qualification_evidence",
+        "vasp_neb_observation",
+        "vasp_neb_backend_analysis_evidence",
+        "vasp_neb_structure_review_binding",
+        "vasp_neb_path_quality_assessment",
+        "vasp_neb_barrier_qualification_request",
+        "vasp_neb_barrier_qualification",
+        "vasp_neb_project_qualification_result",
+    }.issubset(store.model_types)
 
 
 def test_structure_review_paths_are_derived_from_each_calculation_project(

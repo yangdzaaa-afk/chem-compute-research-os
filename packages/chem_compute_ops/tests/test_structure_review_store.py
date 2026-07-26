@@ -602,6 +602,92 @@ def test_signed_store_owns_current_task_context_and_lifecycle_state(
     assert store.read_lifecycle_state_binding(second_preparation_ref) is None
 
 
+def test_signed_store_persists_neb_qualification_context_and_latest_result(
+    tmp_path: Path,
+) -> None:
+    store, _ = _store(tmp_path)
+    task_ref = DomainRef(
+        ref_id="task.vasp.neb.fixture",
+        ref_type="calculation_task",
+    )
+    context_ref = store.write(
+        content=_Evidence(value="trusted-neb-context-v1"),
+        object_type="test_evidence",
+        schema_id="schema.test_evidence",
+        schema_version="1.0.0",
+        revision="1",
+    )
+
+    store.bind_neb_qualification_context(
+        task_ref=task_ref,
+        qualification_context_ref=context_ref,
+    )
+
+    assert store.resolve_neb_qualification_context_ref(task_ref) == context_ref
+    assert (
+        store.read_neb_qualification_result_ref(
+            task_ref=task_ref,
+            qualification_context_ref=context_ref,
+        )
+        is None
+    )
+
+    first_result_ref = store.write(
+        content=_Evidence(value="neb-result-v1"),
+        object_type="test_evidence",
+        schema_id="schema.test_evidence",
+        schema_version="1.0.0",
+        revision="1",
+    )
+    store.compare_and_set_neb_qualification_result_ref(
+        task_ref=task_ref,
+        qualification_context_ref=context_ref,
+        expected_result_ref=None,
+        new_result_ref=first_result_ref,
+    )
+
+    reconstructed, _ = _store(tmp_path, identity=store.identity)
+    assert reconstructed.resolve_neb_qualification_context_ref(task_ref) == context_ref
+    assert (
+        reconstructed.read_neb_qualification_result_ref(
+            task_ref=task_ref,
+            qualification_context_ref=context_ref,
+        )
+        == first_result_ref
+    )
+
+    second_result_ref = store.write(
+        content=_Evidence(value="neb-result-v2"),
+        object_type="test_evidence",
+        schema_id="schema.test_evidence",
+        schema_version="1.0.0",
+        revision="1",
+    )
+    with pytest.raises(EvidenceUntrustedError, match="qualification result changed"):
+        store.compare_and_set_neb_qualification_result_ref(
+            task_ref=task_ref,
+            qualification_context_ref=context_ref,
+            expected_result_ref=None,
+            new_result_ref=second_result_ref,
+        )
+
+
+def test_signed_store_reads_complete_artifact_bytes_after_signature_verification(
+    tmp_path: Path,
+) -> None:
+    store, _ = _store(tmp_path)
+    content = b"complete NEB OUTCAR fixture bytes"
+    artifact_ref = store.write_artifact(
+        content=content,
+        object_type="vasp_neb_outcar",
+        media_type="text/plain",
+        retention_class="one_year",
+        producer_ref="task.vasp.neb.fixture",
+    )
+
+    assert store.read_artifact_bytes(artifact_ref) == content
+
+
 def _store(
     tmp_path: Path,
     *,
@@ -639,7 +725,7 @@ def _store(
         resource_limits={"storage_bytes": 50_000_000},
         target_environment="local",
         stop_conditions=["disposable test paths only"],
-        expires_at=_NOW + timedelta(days=1),
+        expires_at=_NOW + timedelta(days=3650),
     )
     model_types = {
         "test_evidence": _Evidence,

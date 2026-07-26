@@ -520,6 +520,7 @@ class SignedStructureReviewStore:
             (
                 _metadata_records_migration(),
                 _structure_review_lifecycle_index_migration(),
+                _neb_qualification_index_migration(),
             ),
         )
         if receipt.status != "applied":
@@ -613,6 +614,176 @@ class SignedStructureReviewStore:
         context_ref = DomainRef(ref_id=row[0], ref_type=row[1])
         self.inspect(context_ref)
         return context_ref
+
+    def bind_neb_qualification_context(
+        self,
+        *,
+        task_ref: DomainRef,
+        qualification_context_ref: DomainRef,
+    ) -> None:
+        if task_ref.ref_type != "calculation_task":
+            raise ValueError("NEB qualification task ref type mismatch")
+        self.inspect(qualification_context_ref)
+        database_path = _metadata_database_path(self.metadata_profile)
+        with sqlite3.connect(database_path) as connection, connection:
+            row = connection.execute(
+                """
+                select qualification_context_ref_id, qualification_context_ref_type
+                from structure_review_neb_qualification_index
+                where task_ref_id = ? and task_ref_type = ?
+                """,
+                (task_ref.ref_id, task_ref.ref_type),
+            ).fetchone()
+            if row is None:
+                connection.execute(
+                    """
+                    insert into structure_review_neb_qualification_index
+                    (
+                        task_ref_id,
+                        task_ref_type,
+                        qualification_context_ref_id,
+                        qualification_context_ref_type,
+                        latest_result_ref_id,
+                        latest_result_ref_type,
+                        generation,
+                        updated_at
+                    )
+                    values (?, ?, ?, ?, null, null, 0, ?)
+                    """,
+                    (
+                        task_ref.ref_id,
+                        task_ref.ref_type,
+                        qualification_context_ref.ref_id,
+                        qualification_context_ref.ref_type,
+                        _utc(self.clock()).isoformat(),
+                    ),
+                )
+                return
+            current_context_ref = DomainRef(ref_id=row[0], ref_type=row[1])
+            if current_context_ref == qualification_context_ref:
+                return
+            connection.execute(
+                """
+                update structure_review_neb_qualification_index
+                set
+                    qualification_context_ref_id = ?,
+                    qualification_context_ref_type = ?,
+                    latest_result_ref_id = null,
+                    latest_result_ref_type = null,
+                    generation = generation + 1,
+                    updated_at = ?
+                where task_ref_id = ? and task_ref_type = ?
+                """,
+                (
+                    qualification_context_ref.ref_id,
+                    qualification_context_ref.ref_type,
+                    _utc(self.clock()).isoformat(),
+                    task_ref.ref_id,
+                    task_ref.ref_type,
+                ),
+            )
+
+    def resolve_neb_qualification_context_ref(self, task_ref: DomainRef) -> DomainRef:
+        database_path = _metadata_database_path(self.metadata_profile)
+        with sqlite3.connect(database_path) as connection:
+            row = connection.execute(
+                """
+                select qualification_context_ref_id, qualification_context_ref_type
+                from structure_review_neb_qualification_index
+                where task_ref_id = ? and task_ref_type = ?
+                """,
+                (task_ref.ref_id, task_ref.ref_type),
+            ).fetchone()
+        if row is None:
+            raise EvidenceNotFoundError("NEB qualification context was not found")
+        context_ref = DomainRef(ref_id=row[0], ref_type=row[1])
+        self.inspect(context_ref)
+        return context_ref
+
+    def read_neb_qualification_result_ref(
+        self,
+        *,
+        task_ref: DomainRef,
+        qualification_context_ref: DomainRef,
+    ) -> DomainRef | None:
+        database_path = _metadata_database_path(self.metadata_profile)
+        with sqlite3.connect(database_path) as connection:
+            row = connection.execute(
+                """
+                select
+                    qualification_context_ref_id,
+                    qualification_context_ref_type,
+                    latest_result_ref_id,
+                    latest_result_ref_type
+                from structure_review_neb_qualification_index
+                where task_ref_id = ? and task_ref_type = ?
+                """,
+                (task_ref.ref_id, task_ref.ref_type),
+            ).fetchone()
+        if row is None:
+            raise EvidenceNotFoundError("NEB qualification context was not found")
+        current_context_ref = DomainRef(ref_id=row[0], ref_type=row[1])
+        if current_context_ref != qualification_context_ref:
+            raise EvidenceUntrustedError("NEB qualification context changed")
+        if row[2] is None:
+            return None
+        result_ref = DomainRef(ref_id=row[2], ref_type=row[3])
+        self.inspect(result_ref)
+        return result_ref
+
+    def compare_and_set_neb_qualification_result_ref(
+        self,
+        *,
+        task_ref: DomainRef,
+        qualification_context_ref: DomainRef,
+        expected_result_ref: DomainRef | None,
+        new_result_ref: DomainRef,
+    ) -> None:
+        self.inspect(new_result_ref)
+        database_path = _metadata_database_path(self.metadata_profile)
+        with sqlite3.connect(database_path) as connection:
+            connection.execute("begin immediate")
+            row = connection.execute(
+                """
+                select
+                    qualification_context_ref_id,
+                    qualification_context_ref_type,
+                    latest_result_ref_id,
+                    latest_result_ref_type
+                from structure_review_neb_qualification_index
+                where task_ref_id = ? and task_ref_type = ?
+                """,
+                (task_ref.ref_id, task_ref.ref_type),
+            ).fetchone()
+            if row is None:
+                raise EvidenceNotFoundError("NEB qualification context was not found")
+            current_context_ref = DomainRef(ref_id=row[0], ref_type=row[1])
+            if current_context_ref != qualification_context_ref:
+                raise EvidenceUntrustedError("NEB qualification context changed")
+            current_result_ref = (
+                DomainRef(ref_id=row[2], ref_type=row[3]) if row[2] is not None else None
+            )
+            if current_result_ref != expected_result_ref:
+                raise EvidenceUntrustedError("NEB qualification result changed")
+            connection.execute(
+                """
+                update structure_review_neb_qualification_index
+                set
+                    latest_result_ref_id = ?,
+                    latest_result_ref_type = ?,
+                    generation = generation + 1,
+                    updated_at = ?
+                where task_ref_id = ? and task_ref_type = ?
+                """,
+                (
+                    new_result_ref.ref_id,
+                    new_result_ref.ref_type,
+                    _utc(self.clock()).isoformat(),
+                    task_ref.ref_id,
+                    task_ref.ref_type,
+                ),
+            )
+            connection.commit()
 
     def read_lifecycle_state_ref(
         self,
@@ -867,6 +1038,10 @@ class SignedStructureReviewStore:
             media_type="image/png",
             content_sha256=signed.content_sha256,
         )
+
+    def read_artifact_bytes(self, artifact_ref: DomainRef) -> bytes:
+        _, content, _ = self._load_and_verify(artifact_ref)
+        return content
 
     def inspect(self, ref: DomainRef) -> SignedStructureReviewObject:
         signed, _, _ = self._load_and_verify(ref)
@@ -1423,6 +1598,34 @@ def _structure_review_lifecycle_index_migration() -> MetadataStoreMigration:
             """,
         ),
         rollback_sql=("drop table structure_review_lifecycle_index",),
+    )
+
+
+def _neb_qualification_index_migration() -> MetadataStoreMigration:
+    return MetadataStoreMigration(
+        migration_id="structure-review-metadata.0003.neb-qualification-index",
+        target_version=3,
+        apply_sql=(
+            """
+            create table structure_review_neb_qualification_index (
+                task_ref_id text not null,
+                task_ref_type text not null,
+                qualification_context_ref_id text not null,
+                qualification_context_ref_type text not null,
+                latest_result_ref_id text,
+                latest_result_ref_type text,
+                generation integer not null,
+                updated_at text not null,
+                primary key (task_ref_id, task_ref_type),
+                check (
+                    (latest_result_ref_id is null and latest_result_ref_type is null)
+                    or
+                    (latest_result_ref_id is not null and latest_result_ref_type is not null)
+                )
+            )
+            """,
+        ),
+        rollback_sql=("drop table structure_review_neb_qualification_index",),
     )
 
 
