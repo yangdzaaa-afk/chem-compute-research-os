@@ -15,6 +15,7 @@ from chem_compute_core.structure_review import (
     StructureReviewConsumptionStatus,
     StructureReviewFinding,
     StructureReviewOutcome,
+    StructureReviewPathEvidenceBinding,
     StructureReviewReductionRequest,
     reduce_structure_review,
 )
@@ -54,6 +55,13 @@ class StructureReviewReplayDocument(_ReplayModel):
     resolved_request: ResolvedStructureReviewRequest
     render_backend_evidence: tuple[ResolvedEvidenceEnvelope[RenderBackendReceipt], ...] = Field(
         min_length=1
+    )
+    image_render_backend_evidence: tuple[ResolvedEvidenceEnvelope[RenderBackendReceipt], ...] = (
+        Field(default=(), exclude_if=lambda value: not value)
+    )
+    path_evidence_bindings: tuple[StructureReviewPathEvidenceBinding, ...] = Field(
+        default=(),
+        exclude_if=lambda value: not value,
     )
     agent_review_evidence: tuple[ResolvedEvidenceEnvelope[AgentReviewReceipt], ...] = Field(
         min_length=1
@@ -109,6 +117,10 @@ class StructureReviewReplayDocument(_ReplayModel):
             raise ValueError("replay current authority snapshot binding mismatch")
         if current.content.authority_resolution_evidence != authority:
             raise ValueError("replay current authority resolution binding mismatch")
+        if current.content.image_render_backend_evidence != self.image_render_backend_evidence:
+            raise ValueError("replay current image render evidence binding mismatch")
+        if current.content.path_evidence_bindings != self.path_evidence_bindings:
+            raise ValueError("replay current path evidence binding mismatch")
 
         requirements = self.resolved_request.resolved_requirements
         metadata_bindings = (
@@ -210,6 +222,8 @@ class StructureReviewReplayDocument(_ReplayModel):
         return StructureReviewReductionRequest(
             resolved_request=self.resolved_request,
             render_backend_evidence=self.render_backend_evidence,
+            image_render_backend_evidence=self.image_render_backend_evidence,
+            path_evidence_bindings=self.path_evidence_bindings,
             deterministic_findings=self.reducer_input.deterministic_findings,
             agent_review_evidence=self.agent_review_evidence,
             reviewer_authority_evidence=self.reviewer_authority_evidence,

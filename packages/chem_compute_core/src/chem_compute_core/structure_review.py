@@ -54,6 +54,12 @@ class StructureReviewInvocationKind(StrEnum):
     PRE_SUBMIT = "pre_submit"
 
 
+class StructureReviewImageRole(StrEnum):
+    INITIAL = "initial"
+    INTERNAL = "internal"
+    FINAL = "final"
+
+
 def _validate_digest(value: str, label: str) -> str:
     if not _SHA256_PATTERN.fullmatch(value):
         raise ValueError(f"{label} must be lowercase hexadecimal sha256")
@@ -129,6 +135,49 @@ def canonical_structure_semantic_sha256(semantic: StructureSemantic) -> str:
     return _sha256_json(payload)
 
 
+class StructureReviewImageSource(_StrictModel):
+    image_id: str = Field(min_length=1, pattern=r"^\d+$")
+    role: StructureReviewImageRole
+    raw_source_locator: str | None = None
+    raw_source_ref: DomainRef | None = None
+    expected_sha256: str | None = None
+
+    @field_validator("expected_sha256")
+    @classmethod
+    def validate_expected_digest(cls, value: str | None) -> str | None:
+        return _validate_digest(value, "structure image expected hash") if value else value
+
+    @model_validator(mode="after")
+    def require_source(self) -> StructureReviewImageSource:
+        if self.raw_source_locator is None and self.raw_source_ref is None:
+            raise ValueError("structure image locator or ref is required")
+        return self
+
+
+def canonical_structure_image_source_manifest_sha256(
+    images: tuple[StructureReviewImageSource, ...],
+) -> str:
+    checked = tuple(
+        StructureReviewImageSource.model_validate(image.model_dump(mode="python"))
+        for image in images
+    )
+    _validate_structure_image_sequence(checked)
+    if any(image.expected_sha256 is None for image in checked):
+        raise ValueError("structure image source manifest requires every actual byte hash")
+    return _sha256_json(
+        {
+            "images": tuple(
+                {
+                    "image_id": image.image_id,
+                    "role": image.role,
+                    "raw_input_sha256": image.expected_sha256,
+                }
+                for image in checked
+            )
+        }
+    )
+
+
 class StructureReviewRequest(_StrictModel):
     request_id: str = Field(min_length=1)
     engine_family: EngineFamily
@@ -142,16 +191,63 @@ class StructureReviewRequest(_StrictModel):
     input_candidate_locator: str | None = None
     input_candidate_ref: DomainRef | None = None
     raw_source_locators: tuple[str, ...] = ()
+    image_sources: tuple[StructureReviewImageSource, ...] = Field(
+        default=(),
+        exclude_if=lambda value: not value,
+    )
     caller_claims: tuple[tuple[str, str], ...] = ()
     expected_hashes: tuple[tuple[str, str], ...] = ()
 
     @model_validator(mode="after")
     def require_subject(self) -> StructureReviewRequest:
-        if self.review_subject_locator is None and self.review_subject_ref is None:
+        if (
+            self.review_subject_locator is None
+            and self.review_subject_ref is None
+            and not self.image_sources
+        ):
             raise ValueError("structure review subject locator or ref is required")
         if len({key for key, _ in self.caller_claims}) != len(self.caller_claims):
             raise ValueError("caller claims must have unique keys")
+        if self.image_sources:
+            _validate_structure_image_sequence(self.image_sources)
+            image_locators = tuple(
+                item.raw_source_locator
+                for item in self.image_sources
+                if item.raw_source_locator is not None
+            )
+            if self.raw_source_locators and self.raw_source_locators != image_locators:
+                raise ValueError("structure image raw source locator order mismatch")
         return self
+
+
+def _validate_structure_image_sequence(
+    images: tuple[StructureReviewImageSource, ...],
+) -> None:
+    _validate_structure_image_identity(
+        tuple(item.image_id for item in images),
+        tuple(item.role for item in images),
+    )
+
+
+def _validate_structure_image_identity(
+    image_ids: tuple[str, ...],
+    roles: tuple[StructureReviewImageRole, ...],
+) -> None:
+    if len(image_ids) < 3:
+        raise ValueError("structure image sequence must contain endpoints and an internal image")
+    if len(set(image_ids)) != len(image_ids):
+        raise ValueError("structure image IDs must be unique")
+    widths = {len(image_id) for image_id in image_ids}
+    numeric_ids = tuple(int(image_id) for image_id in image_ids)
+    if len(widths) != 1 or numeric_ids != tuple(range(len(image_ids))):
+        raise ValueError("structure image IDs must be continuous and ordered from zero")
+    expected_roles = (
+        StructureReviewImageRole.INITIAL,
+        *(StructureReviewImageRole.INTERNAL for _ in image_ids[1:-1]),
+        StructureReviewImageRole.FINAL,
+    )
+    if roles != expected_roles:
+        raise ValueError("structure image role order must be initial, internal, final")
 
 
 class StructureReviewAuthorityContext(_StrictModel):
@@ -416,6 +512,52 @@ class StructureReviewAuthorityResolutionReceipt(_StrictModel):
         return self
 
 
+class ResolvedStructureReviewImage(_StrictModel):
+    image_id: str = Field(min_length=1, pattern=r"^\d+$")
+    role: StructureReviewImageRole
+    source_ref: DomainRef
+    raw_source_binding: ArtifactDigestBinding
+    semantic: StructureSemantic
+    semantic_sha256: str
+
+    @field_validator("semantic_sha256")
+    @classmethod
+    def validate_digest(cls, value: str) -> str:
+        return _validate_digest(value, "resolved structure image semantic hash")
+
+    @model_validator(mode="after")
+    def validate_semantic(self) -> ResolvedStructureReviewImage:
+        if self.semantic_sha256 != canonical_structure_semantic_sha256(self.semantic):
+            raise ValueError("resolved structure image semantic hash mismatch")
+        return self
+
+
+def canonical_structure_image_sequence_sha256(
+    images: tuple[ResolvedStructureReviewImage, ...],
+) -> str:
+    checked = tuple(
+        ResolvedStructureReviewImage.model_validate(image.model_dump(mode="python"))
+        for image in images
+    )
+    _validate_structure_image_identity(
+        tuple(item.image_id for item in checked),
+        tuple(item.role for item in checked),
+    )
+    return _sha256_json(
+        {
+            "images": tuple(
+                {
+                    "image_id": image.image_id,
+                    "role": image.role,
+                    "raw_input_sha256": image.raw_source_binding.sha256,
+                    "semantic_sha256": image.semantic_sha256,
+                }
+                for image in checked
+            )
+        }
+    )
+
+
 class ResolvedStructureReviewRequest(_StrictModel):
     request_id: str = Field(min_length=1)
     request_sha256: str
@@ -426,6 +568,10 @@ class ResolvedStructureReviewRequest(_StrictModel):
     input_candidate_ref: DomainRef | None = None
     input_candidate_sha256: str | None = None
     raw_source_bindings: tuple[ArtifactDigestBinding, ...] = Field(min_length=1)
+    image_sequence: tuple[ResolvedStructureReviewImage, ...] = Field(
+        default=(),
+        exclude_if=lambda value: not value,
+    )
     subject_manifest_sha256: str
     semantic: StructureSemantic
     canonical_semantic_sha256: str
@@ -496,12 +642,120 @@ class ResolvedStructureReviewRequest(_StrictModel):
             raise ValueError("authority request input candidate binding mismatch")
         if authority.blockers:
             raise ValueError("resolved request cannot consume blocked authority")
-        if self.canonical_semantic_sha256 != canonical_structure_semantic_sha256(self.semantic):
+        if self.image_sequence:
+            _validate_structure_image_identity(
+                tuple(item.image_id for item in self.image_sequence),
+                tuple(item.role for item in self.image_sequence),
+            )
+            if not authority_request.image_sources:
+                raise ValueError(
+                    "resolved structure image sequence lacks authority request sources"
+                )
+            if len(authority_request.image_sources) != len(self.image_sequence):
+                raise ValueError("resolved structure image sequence length mismatch")
+            for requested, resolved in zip(
+                authority_request.image_sources,
+                self.image_sequence,
+                strict=True,
+            ):
+                if requested.image_id != resolved.image_id or requested.role != resolved.role:
+                    raise ValueError("resolved structure image authority identity mismatch")
+                if (
+                    requested.expected_sha256 is not None
+                    and requested.expected_sha256 != resolved.raw_source_binding.sha256
+                ):
+                    raise ValueError("resolved structure image authority hash mismatch")
+                if (
+                    requested.raw_source_ref is not None
+                    and requested.raw_source_ref != resolved.source_ref
+                ):
+                    raise ValueError("resolved structure image authority ref mismatch")
+            expected_bindings = tuple(image.raw_source_binding for image in self.image_sequence)
+            if self.raw_source_bindings != expected_bindings:
+                raise ValueError("resolved structure image raw bindings mismatch")
+            if self.semantic != self.image_sequence[0].semantic:
+                raise ValueError("resolved structure sequence representative semantic mismatch")
+            if self.review_subject_sha256 != canonical_structure_image_source_manifest_sha256(
+                tuple(
+                    StructureReviewImageSource(
+                        image_id=image.image_id,
+                        role=image.role,
+                        raw_source_locator=image.raw_source_binding.logical_path,
+                        raw_source_ref=image.source_ref,
+                        expected_sha256=image.raw_source_binding.sha256,
+                    )
+                    for image in self.image_sequence
+                )
+            ):
+                raise ValueError("resolved structure image source manifest hash mismatch")
+            if self.canonical_semantic_sha256 != canonical_structure_image_sequence_sha256(
+                self.image_sequence
+            ):
+                raise ValueError("canonical structure image sequence hash mismatch")
+        elif self.canonical_semantic_sha256 != canonical_structure_semantic_sha256(self.semantic):
             raise ValueError("canonical semantic hash mismatch")
         if self.invocation_kind == StructureReviewInvocationKind.PRE_SUBMIT and (
             self.input_candidate_ref is None or self.input_candidate_sha256 is None
         ):
             raise ValueError("pre-submit review requires an input candidate binding")
+        return self
+
+
+class StructureReviewPathEvidenceBinding(_StrictModel):
+    evidence_envelope_ref: DomainRef
+    evidence_envelope_sha256: str
+    object_ref: DomainRef
+    object_type: str = Field(min_length=1)
+    schema_id: str = Field(min_length=1)
+    schema_version: str = Field(min_length=1)
+    content_sha256: str
+    image_ids: tuple[str, ...] = Field(min_length=3)
+    sequence_semantic_sha256: str
+    fresh_until: datetime
+
+    @classmethod
+    def from_resolved_evidence(
+        cls,
+        evidence: ResolvedEvidenceEnvelope[BaseModel],
+        *,
+        image_ids: tuple[str, ...],
+        sequence_semantic_sha256: str,
+    ) -> StructureReviewPathEvidenceBinding:
+        return cls(
+            evidence_envelope_ref=evidence.envelope_ref,
+            evidence_envelope_sha256=evidence.envelope_sha256,
+            object_ref=evidence.object_ref,
+            object_type=evidence.object_type,
+            schema_id=evidence.schema_id,
+            schema_version=evidence.schema_version,
+            content_sha256=evidence.content_sha256,
+            image_ids=image_ids,
+            sequence_semantic_sha256=sequence_semantic_sha256,
+            fresh_until=evidence.fresh_until,
+        )
+
+    @field_validator(
+        "evidence_envelope_sha256",
+        "content_sha256",
+        "sequence_semantic_sha256",
+    )
+    @classmethod
+    def validate_digest(cls, value: str) -> str:
+        return _validate_digest(value, "structure review path evidence hash")
+
+    @model_validator(mode="after")
+    def validate_binding(self) -> StructureReviewPathEvidenceBinding:
+        expected_envelope_ref = DomainRef(
+            ref_id=f"resolved-evidence.{self.evidence_envelope_sha256}",
+            ref_type="resolved_evidence",
+        )
+        if self.evidence_envelope_ref != expected_envelope_ref:
+            raise ValueError("path evidence envelope ref/hash mismatch")
+        if self.object_ref.ref_type != self.object_type:
+            raise ValueError("path evidence object type mismatch")
+        if len(set(self.image_ids)) != len(self.image_ids):
+            raise ValueError("path evidence image IDs must be unique")
+        _utc(self.fresh_until)
         return self
 
 
@@ -546,6 +800,20 @@ class RenderBackendReceipt(_StrictModel):
     exit_status: str = Field(min_length=1)
     warnings: tuple[str, ...] = ()
     limitations: tuple[str, ...] = ()
+    image_id: str | None = Field(
+        default=None,
+        min_length=1,
+        pattern=r"^\d+$",
+        exclude_if=lambda value: value is None,
+    )
+    image_role: StructureReviewImageRole | None = Field(
+        default=None,
+        exclude_if=lambda value: value is None,
+    )
+    covered_image_ids: tuple[str, ...] = Field(
+        default=(),
+        exclude_if=lambda value: not value,
+    )
 
     @classmethod
     def issue(cls, **values: object) -> RenderBackendReceipt:
@@ -583,6 +851,11 @@ class RenderBackendReceipt(_StrictModel):
         _require_unique(produced_ids, "produced render view")
         if set(produced_ids) != set(self.required_view_ids):
             raise ValueError("produced render views must exactly match required views")
+        if (self.image_id is None) != (self.image_role is None):
+            raise ValueError("render image ID and role must be provided together")
+        if self.image_id is not None and self.covered_image_ids:
+            raise ValueError("per-image render receipt cannot claim path coverage")
+        _require_unique(self.covered_image_ids, "covered render image")
         values = self.model_dump(
             mode="python",
             exclude={"receipt_id", "content_sha256", "render_package_sha256"},
@@ -800,6 +1073,13 @@ class ReviewerAuthorityResolutionReceipt(_StrictModel):
 class StructureReviewReductionRequest(_StrictModel):
     resolved_request: ResolvedStructureReviewRequest
     render_backend_evidence: tuple[ResolvedEvidenceEnvelope[RenderBackendReceipt], ...]
+    image_render_backend_evidence: tuple[ResolvedEvidenceEnvelope[RenderBackendReceipt], ...] = (
+        Field(default=(), exclude_if=lambda value: not value)
+    )
+    path_evidence_bindings: tuple[StructureReviewPathEvidenceBinding, ...] = Field(
+        default=(),
+        exclude_if=lambda value: not value,
+    )
     deterministic_findings: tuple[StructureReviewFinding, ...] = ()
     agent_review_evidence: tuple[ResolvedEvidenceEnvelope[AgentReviewReceipt], ...]
     reviewer_authority_evidence: tuple[
@@ -815,6 +1095,13 @@ class StructureReviewReceipt(_StrictModel):
     content_sha256: str
     resolved_request: ResolvedStructureReviewRequest
     render_backend_evidence: tuple[ResolvedEvidenceEnvelope[RenderBackendReceipt], ...]
+    image_render_backend_evidence: tuple[ResolvedEvidenceEnvelope[RenderBackendReceipt], ...] = (
+        Field(default=(), exclude_if=lambda value: not value)
+    )
+    path_evidence_bindings: tuple[StructureReviewPathEvidenceBinding, ...] = Field(
+        default=(),
+        exclude_if=lambda value: not value,
+    )
     findings: tuple[StructureReviewFinding, ...]
     agent_review_evidence: tuple[ResolvedEvidenceEnvelope[AgentReviewReceipt], ...]
     reviewer_authority_evidence: tuple[
@@ -856,6 +1143,8 @@ class StructureReviewReceipt(_StrictModel):
         derived = _derive_result(
             self.resolved_request,
             self.render_backend_evidence,
+            self.image_render_backend_evidence,
+            self.path_evidence_bindings,
             self.findings,
             self.agent_review_evidence,
             self.reviewer_authority_evidence,
@@ -865,6 +1154,8 @@ class StructureReviewReceipt(_StrictModel):
         earliest_expiry = _earliest_evidence_expiry(
             self.resolved_request,
             self.render_backend_evidence,
+            self.image_render_backend_evidence,
+            self.path_evidence_bindings,
             self.agent_review_evidence,
             self.reviewer_authority_evidence,
         )
@@ -885,6 +1176,13 @@ def reduce_structure_review(request: StructureReviewReductionRequest) -> Structu
     backends = tuple(
         sorted(checked.render_backend_evidence, key=lambda item: item.content.backend_id)
     )
+    image_backends = checked.image_render_backend_evidence
+    path_evidence_bindings = tuple(
+        sorted(
+            checked.path_evidence_bindings,
+            key=lambda item: (item.object_type, item.object_ref.ref_id),
+        )
+    )
     reviews = tuple(
         sorted(checked.agent_review_evidence, key=lambda item: item.content.reviewer_role)
     )
@@ -903,6 +1201,8 @@ def reduce_structure_review(request: StructureReviewReductionRequest) -> Structu
     outcome, blockers, warnings = _derive_result(
         checked.resolved_request,
         backends,
+        image_backends,
+        path_evidence_bindings,
         findings,
         reviews,
         authorities,
@@ -911,6 +1211,8 @@ def reduce_structure_review(request: StructureReviewReductionRequest) -> Structu
     earliest_expiry = _earliest_evidence_expiry(
         checked.resolved_request,
         backends,
+        image_backends,
+        path_evidence_bindings,
         reviews,
         authorities,
     )
@@ -935,6 +1237,10 @@ def reduce_structure_review(request: StructureReviewReductionRequest) -> Structu
         "issued_at": checked.issued_at,
         "valid_until": valid_until,
     }
+    if image_backends:
+        values["image_render_backend_evidence"] = image_backends
+    if path_evidence_bindings:
+        values["path_evidence_bindings"] = path_evidence_bindings
     digest = _sha256_json(_receipt_payload(values))
     return StructureReviewReceipt(
         receipt_id=f"structure-review.{digest}",
@@ -946,6 +1252,8 @@ def reduce_structure_review(request: StructureReviewReductionRequest) -> Structu
 def _derive_result(
     request: ResolvedStructureReviewRequest,
     backend_evidence: tuple[ResolvedEvidenceEnvelope[RenderBackendReceipt], ...],
+    image_backend_evidence: tuple[ResolvedEvidenceEnvelope[RenderBackendReceipt], ...],
+    path_evidence_bindings: tuple[StructureReviewPathEvidenceBinding, ...],
     findings: tuple[StructureReviewFinding, ...],
     review_evidence: tuple[ResolvedEvidenceEnvelope[AgentReviewReceipt], ...],
     authority_evidence: tuple[ResolvedEvidenceEnvelope[ReviewerAuthorityResolutionReceipt], ...],
@@ -954,33 +1262,14 @@ def _derive_result(
 ) -> tuple[StructureReviewOutcome, tuple[str, ...], tuple[str, ...]]:
     requirements = request.resolved_requirements
     blockers: list[str] = list(conflicts)
-    backends = [
-        _checked_envelope(item, "render_backend_receipt", RenderBackendReceipt).content
-        for item in backend_evidence
-    ]
-    backend_ids = tuple(item.backend_id for item in backends)
-    blockers.extend(_exact_set_blockers(backend_ids, requirements.required_backend_ids, "backend"))
-    raw_hashes = {item.sha256 for item in request.raw_source_bindings}
-    profile_by_backend = dict(requirements.render_profile_by_backend)
-    for backend in backends:
-        if backend.raw_input_sha256 not in raw_hashes:
-            blockers.append(f"backend_raw_input_mismatch:{backend.backend_id}")
-        if backend.source_manifest_sha256 != request.subject_manifest_sha256:
-            blockers.append(f"backend_source_manifest_mismatch:{backend.backend_id}")
-        if backend.semantic_sha256 != request.canonical_semantic_sha256:
-            blockers.append(f"backend_semantic_mismatch:{backend.backend_id}")
-        if profile_by_backend.get(backend.backend_id) != backend.render_profile_ref:
-            blockers.append(f"backend_render_profile_mismatch:{backend.backend_id}")
-        if tuple(backend.required_view_ids) != tuple(requirements.required_view_ids):
-            blockers.append(f"backend_required_view_profile_mismatch:{backend.backend_id}")
-        produced_ids = tuple(view.view_id for view in backend.produced_views)
-        blockers.extend(
-            f"missing_required_view:{backend.backend_id}:{view_id}"
-            for view_id in requirements.required_view_ids
-            if view_id not in produced_ids
+    blockers.extend(
+        structure_review_render_blockers(
+            request,
+            backend_evidence,
+            image_backend_evidence,
         )
-        if backend.exit_status != "completed":
-            blockers.append(f"backend_not_completed:{backend.backend_id}")
+    )
+    blockers.extend(structure_review_path_evidence_blockers(request, path_evidence_bindings))
     reviews = [
         _checked_envelope(item, "agent_review_receipt", AgentReviewReceipt).content
         for item in review_evidence
@@ -1041,6 +1330,155 @@ def _derive_result(
     if warnings:
         return StructureReviewOutcome.PASS_WITH_WARNINGS, (), warnings
     return StructureReviewOutcome.PASS, (), ()
+
+
+def structure_review_render_blockers(
+    request: ResolvedStructureReviewRequest,
+    backend_evidence: tuple[ResolvedEvidenceEnvelope[RenderBackendReceipt], ...],
+    image_backend_evidence: tuple[ResolvedEvidenceEnvelope[RenderBackendReceipt], ...] = (),
+) -> tuple[str, ...]:
+    checked_request = ResolvedStructureReviewRequest.model_validate(
+        request.model_dump(mode="python")
+    )
+    requirements = checked_request.resolved_requirements
+    blockers: list[str] = []
+    backends = [
+        _checked_envelope(item, "render_backend_receipt", RenderBackendReceipt).content
+        for item in backend_evidence
+    ]
+    backend_ids = tuple(item.backend_id for item in backends)
+    blockers.extend(_exact_set_blockers(backend_ids, requirements.required_backend_ids, "backend"))
+    raw_hashes = {item.sha256 for item in checked_request.raw_source_bindings}
+    profile_by_backend = dict(requirements.render_profile_by_backend)
+    for backend in backends:
+        expected_raw_sha256 = (
+            checked_request.review_subject_sha256 if checked_request.image_sequence else None
+        )
+        if (
+            backend.raw_input_sha256 != expected_raw_sha256
+            if expected_raw_sha256 is not None
+            else backend.raw_input_sha256 not in raw_hashes
+        ):
+            blockers.append(f"backend_raw_input_mismatch:{backend.backend_id}")
+        if backend.source_manifest_sha256 != checked_request.subject_manifest_sha256:
+            blockers.append(f"backend_source_manifest_mismatch:{backend.backend_id}")
+        if backend.semantic_sha256 != checked_request.canonical_semantic_sha256:
+            blockers.append(f"backend_semantic_mismatch:{backend.backend_id}")
+        if profile_by_backend.get(backend.backend_id) != backend.render_profile_ref:
+            blockers.append(f"backend_render_profile_mismatch:{backend.backend_id}")
+        if tuple(backend.required_view_ids) != tuple(requirements.required_view_ids):
+            blockers.append(f"backend_required_view_profile_mismatch:{backend.backend_id}")
+        produced_ids = tuple(view.view_id for view in backend.produced_views)
+        blockers.extend(
+            f"missing_required_view:{backend.backend_id}:{view_id}"
+            for view_id in requirements.required_view_ids
+            if view_id not in produced_ids
+        )
+        if backend.exit_status != "completed":
+            blockers.append(f"backend_not_completed:{backend.backend_id}")
+    expected_image_ids = tuple(item.image_id for item in checked_request.image_sequence)
+    if not expected_image_ids:
+        if image_backend_evidence:
+            blockers.append("unexpected_image_render_evidence")
+        blockers.extend(
+            f"unexpected_backend_image_coverage:{backend.backend_id}"
+            for backend in backends
+            if backend.covered_image_ids or backend.image_id is not None
+        )
+        return tuple(sorted(set(blockers)))
+
+    for backend in backends:
+        if backend.image_id is not None:
+            blockers.append(f"aggregate_backend_has_image_identity:{backend.backend_id}")
+        if backend.covered_image_ids != expected_image_ids:
+            blockers.append(f"backend_image_coverage_mismatch:{backend.backend_id}")
+
+    image_receipts = [
+        _checked_envelope(item, "render_backend_receipt", RenderBackendReceipt).content
+        for item in image_backend_evidence
+    ]
+    image_by_id = {item.image_id: item for item in checked_request.image_sequence}
+    for backend_id in requirements.required_backend_ids:
+        backend_images = [item for item in image_receipts if item.backend_id == backend_id]
+        actual_ids = tuple(item.image_id or "<missing>" for item in backend_images)
+        blockers.extend(
+            f"duplicate_image_render:{backend_id}:{image_id}"
+            for image_id in set(actual_ids)
+            if image_id != "<missing>" and actual_ids.count(image_id) > 1
+        )
+        blockers.extend(
+            f"missing_image_render:{backend_id}:{image_id}"
+            for image_id in expected_image_ids
+            if image_id not in actual_ids
+        )
+        blockers.extend(
+            f"unexpected_image_render:{backend_id}:{image_id}"
+            for image_id in actual_ids
+            if image_id not in set(expected_image_ids)
+        )
+        if actual_ids != expected_image_ids:
+            blockers.append(f"image_render_order_mismatch:{backend_id}")
+
+    blockers.extend(
+        f"unexpected_image_render_backend:{item.backend_id}"
+        for item in image_receipts
+        if item.backend_id not in set(requirements.required_backend_ids)
+    )
+    for receipt in image_receipts:
+        if receipt.image_id is None or receipt.image_role is None:
+            blockers.append(f"image_render_identity_missing:{receipt.backend_id}")
+            continue
+        image = image_by_id.get(receipt.image_id)
+        if image is None:
+            continue
+        label = f"{receipt.backend_id}:{receipt.image_id}"
+        if receipt.image_role != image.role:
+            blockers.append(f"image_render_role_mismatch:{label}")
+        if receipt.raw_input_sha256 != image.raw_source_binding.sha256:
+            blockers.append(f"image_render_raw_input_mismatch:{label}")
+        if receipt.semantic_sha256 != image.semantic_sha256:
+            blockers.append(f"image_render_semantic_mismatch:{label}")
+        if profile_by_backend.get(receipt.backend_id) != receipt.render_profile_ref:
+            blockers.append(f"image_render_profile_mismatch:{label}")
+        if tuple(receipt.required_view_ids) != tuple(requirements.required_view_ids):
+            blockers.append(f"image_render_required_view_mismatch:{label}")
+        if receipt.exit_status != "completed":
+            blockers.append(f"image_render_not_completed:{label}")
+        if receipt.covered_image_ids:
+            blockers.append(f"image_render_claims_path_coverage:{label}")
+    return tuple(sorted(set(blockers)))
+
+
+def structure_review_path_evidence_blockers(
+    request: ResolvedStructureReviewRequest,
+    path_evidence_bindings: tuple[StructureReviewPathEvidenceBinding, ...] = (),
+) -> tuple[str, ...]:
+    checked_request = ResolvedStructureReviewRequest.model_validate(
+        request.model_dump(mode="python")
+    )
+    bindings = tuple(
+        StructureReviewPathEvidenceBinding.model_validate(item.model_dump(mode="python"))
+        for item in path_evidence_bindings
+    )
+    expected_image_ids = tuple(image.image_id for image in checked_request.image_sequence)
+    if not expected_image_ids:
+        return ("unexpected_path_evidence",) if bindings else ()
+    if not bindings:
+        return ("missing_path_evidence",)
+
+    blockers: list[str] = []
+    object_types = tuple(binding.object_type for binding in bindings)
+    blockers.extend(
+        f"duplicate_path_evidence:{object_type}"
+        for object_type in set(object_types)
+        if object_types.count(object_type) > 1
+    )
+    for binding in bindings:
+        if binding.image_ids != expected_image_ids:
+            blockers.append(f"path_evidence_image_order_mismatch:{binding.object_type}")
+        if binding.sequence_semantic_sha256 != checked_request.canonical_semantic_sha256:
+            blockers.append(f"path_evidence_semantic_mismatch:{binding.object_type}")
+    return tuple(sorted(set(blockers)))
 
 
 def _finding_union(
@@ -1136,6 +1574,8 @@ def _envelope_expiry(envelope: ResolvedEvidenceEnvelope) -> datetime:
 def _earliest_evidence_expiry(
     request: ResolvedStructureReviewRequest,
     backend_evidence: tuple[ResolvedEvidenceEnvelope[RenderBackendReceipt], ...],
+    image_backend_evidence: tuple[ResolvedEvidenceEnvelope[RenderBackendReceipt], ...],
+    path_evidence_bindings: tuple[StructureReviewPathEvidenceBinding, ...],
     review_evidence: tuple[ResolvedEvidenceEnvelope[AgentReviewReceipt], ...],
     authority_evidence: tuple[ResolvedEvidenceEnvelope[ReviewerAuthorityResolutionReceipt], ...],
 ) -> datetime:
@@ -1147,6 +1587,10 @@ def _earliest_evidence_expiry(
     expiries.append(_envelope_expiry(authority_receipt.authority_snapshot_evidence))
     for envelope in backend_evidence:
         expiries.append(_envelope_expiry(envelope))
+    for envelope in image_backend_evidence:
+        expiries.append(_envelope_expiry(envelope))
+    for binding in path_evidence_bindings:
+        expiries.append(_utc(binding.fresh_until))
     for envelope in review_evidence:
         expiries.append(_envelope_expiry(envelope))
         if envelope.content.attestation.valid_until is not None:
@@ -1305,6 +1749,7 @@ __all__ = [
     "AgentReviewReceipt",
     "RenderBackendReceipt",
     "RenderedViewArtifact",
+    "ResolvedStructureReviewImage",
     "ResolvedStructureReviewRequest",
     "ResolvedStructureReviewRequirements",
     "ReviewerAttestation",
@@ -1315,12 +1760,19 @@ __all__ = [
     "StructureReviewAuthoritySnapshot",
     "StructureReviewConsumptionStatus",
     "StructureReviewFinding",
+    "StructureReviewImageRole",
+    "StructureReviewImageSource",
     "StructureReviewInvocationKind",
     "StructureReviewOutcome",
+    "StructureReviewPathEvidenceBinding",
     "StructureReviewReceipt",
     "StructureReviewReductionRequest",
     "StructureReviewRequest",
     "StructureSemantic",
+    "canonical_structure_image_sequence_sha256",
+    "canonical_structure_image_source_manifest_sha256",
     "canonical_structure_semantic_sha256",
     "reduce_structure_review",
+    "structure_review_path_evidence_blockers",
+    "structure_review_render_blockers",
 ]

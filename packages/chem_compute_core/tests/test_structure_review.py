@@ -99,6 +99,72 @@ def _request(*, caller_task_family: str = "adsorption") -> core.StructureReviewR
     )
 
 
+def test_structure_review_request_accepts_only_a_complete_ordered_image_sequence() -> None:
+    assert hasattr(core, "StructureReviewImageSource")
+    image_sources = tuple(
+        core.StructureReviewImageSource(
+            image_id=image_id,
+            role=role,
+            raw_source_locator=f"{image_id}/POSCAR",
+        )
+        for image_id, role in (
+            ("00", "initial"),
+            ("01", "internal"),
+            ("02", "final"),
+        )
+    )
+
+    request = core.StructureReviewRequest(
+        request_id="structure-review-request.neb.001",
+        engine_family=EngineFamily.VASP,
+        invocation_kind=core.StructureReviewInvocationKind.PRE_SUBMIT,
+        review_subject_ref=_ref("vasp-neb-candidate.001", "vasp_input_candidate"),
+        input_candidate_ref=_ref("vasp-neb-candidate.001", "vasp_input_candidate"),
+        raw_source_locators=tuple(item.raw_source_locator for item in image_sources),
+        image_sources=image_sources,
+    )
+
+    assert tuple(item.image_id for item in request.image_sources) == ("00", "01", "02")
+    assert tuple(item.role.value for item in request.image_sources) == (
+        "initial",
+        "internal",
+        "final",
+    )
+
+    with pytest.raises(ValidationError, match="continuous"):
+        core.StructureReviewRequest(
+            request_id="structure-review-request.neb.gap",
+            engine_family=EngineFamily.VASP,
+            invocation_kind=core.StructureReviewInvocationKind.MANUAL,
+            image_sources=(
+                image_sources[0],
+                image_sources[1].model_copy(update={"image_id": "02"}),
+                image_sources[2].model_copy(update={"image_id": "03"}),
+            ),
+        )
+
+    with pytest.raises(ValidationError, match="role order"):
+        core.StructureReviewRequest(
+            request_id="structure-review-request.neb.roles",
+            engine_family=EngineFamily.VASP,
+            invocation_kind=core.StructureReviewInvocationKind.MANUAL,
+            image_sources=(
+                image_sources[0],
+                image_sources[1].model_copy(update={"role": "final"}),
+                image_sources[2].model_copy(update={"role": "internal"}),
+            ),
+        )
+
+    with pytest.raises(ValidationError, match="raw source locator order"):
+        core.StructureReviewRequest(
+            request_id="structure-review-request.neb.locators",
+            engine_family=EngineFamily.VASP,
+            invocation_kind=core.StructureReviewInvocationKind.MANUAL,
+            raw_source_locators=("00/POSCAR", "02/POSCAR", "01/POSCAR"),
+            image_sources=image_sources,
+        )
+
+
 def _authority_snapshot() -> core.StructureReviewAuthoritySnapshot:
     fixture = _fixture("complete_pass.json")
     return core.StructureReviewAuthoritySnapshot(
@@ -243,6 +309,224 @@ def _backend_evidence(backend_id: str, **kwargs: object) -> core.ResolvedEvidenc
     )
 
 
+def _resolved_neb_request() -> core.ResolvedStructureReviewRequest:
+    image_specs = (
+        ("00", "initial", "1" * 64, 0.00),
+        ("01", "internal", "2" * 64, 0.05),
+        ("02", "final", "3" * 64, 0.10),
+    )
+    sources = tuple(
+        core.StructureReviewImageSource(
+            image_id=image_id,
+            role=role,
+            raw_source_locator=f"{image_id}/POSCAR",
+            raw_source_ref=_ref(f"structure.neb.{image_id}", "structure_review_input"),
+            expected_sha256=raw_sha256,
+        )
+        for image_id, role, raw_sha256, _ in image_specs
+    )
+    candidate_ref = _ref("vasp-neb-candidate.fixture.001", "vasp_input_candidate")
+    request = core.StructureReviewRequest(
+        request_id="structure-review-request.neb.fixture.001",
+        engine_family=EngineFamily.VASP,
+        invocation_kind=core.StructureReviewInvocationKind.PRE_SUBMIT,
+        review_subject_ref=candidate_ref,
+        input_candidate_ref=candidate_ref,
+        raw_source_locators=tuple(item.raw_source_locator for item in sources),
+        image_sources=sources,
+    )
+    snapshot = _authority_snapshot().model_copy(
+        update={"task_family": "neb", "review_profile": "neb"}
+    )
+    snapshot_evidence = _envelope(
+        snapshot,
+        object_type="structure_review_authority_snapshot",
+        object_ref="authority-snapshot.structure-review.neb.001",
+    )
+    authority = core.StructureReviewAuthorityResolutionReceipt.resolve(
+        request=request,
+        authority_snapshot_evidence=snapshot_evidence,
+        issued_at=NOW,
+    )
+    authority_evidence = _envelope(
+        authority,
+        object_type="structure_review_authority_resolution_receipt",
+        object_ref=authority.receipt_id,
+    )
+    images = tuple(
+        core.ResolvedStructureReviewImage(
+            image_id=image_id,
+            role=role,
+            source_ref=source.raw_source_ref,
+            raw_source_binding=core.ArtifactDigestBinding(
+                role=f"neb_image:{image_id}:{role}",
+                logical_path=source.raw_source_locator,
+                media_type="text/x-vasp-poscar",
+                byte_size=128,
+                sha256=raw_sha256,
+            ),
+            semantic=_semantic().model_copy(
+                update={
+                    "fractional_coordinates": (
+                        (0.0, 0.0, 0.0),
+                        (0.5 + displacement, 0.5, 0.2),
+                    )
+                }
+            ),
+            semantic_sha256=core.canonical_structure_semantic_sha256(
+                _semantic().model_copy(
+                    update={
+                        "fractional_coordinates": (
+                            (0.0, 0.0, 0.0),
+                            (0.5 + displacement, 0.5, 0.2),
+                        )
+                    }
+                )
+            ),
+        )
+        for (image_id, role, raw_sha256, displacement), source in zip(
+            image_specs, sources, strict=True
+        )
+    )
+    source_manifest_sha256 = core.canonical_structure_image_source_manifest_sha256(sources)
+    return core.ResolvedStructureReviewRequest(
+        request_id=request.request_id,
+        request_sha256=canonical_model_sha256(request),
+        invocation_kind=request.invocation_kind,
+        engine_family=request.engine_family,
+        review_subject_ref=candidate_ref,
+        review_subject_sha256=source_manifest_sha256,
+        input_candidate_ref=candidate_ref,
+        input_candidate_sha256=source_manifest_sha256,
+        raw_source_bindings=tuple(item.raw_source_binding for item in images),
+        image_sequence=images,
+        subject_manifest_sha256="d" * 64,
+        semantic=images[0].semantic,
+        canonical_semantic_sha256=core.canonical_structure_image_sequence_sha256(images),
+        authority_snapshot_evidence=snapshot_evidence,
+        authority_resolution_evidence=authority_evidence,
+        runtime_fingerprint_sha256="6" * 64,
+    )
+
+
+def _neb_backend_receipt(
+    backend_id: str,
+    request: core.ResolvedStructureReviewRequest,
+    *,
+    image: core.ResolvedStructureReviewImage | None = None,
+) -> core.RenderBackendReceipt:
+    requirements = request.resolved_requirements
+    image_label = "path" if image is None else image.image_id
+    views = tuple(
+        core.RenderedViewArtifact(
+            view_id=view_id,
+            artifact_ref=_ref(
+                f"artifact.neb.{backend_id}.{image_label}.{view_id}",
+                "artifact",
+            ),
+            artifact_sha256="a" * 64,
+            canonical_png_sha256="b" * 64,
+            pixel_sha256="c" * 64,
+            width=1024,
+            height=1024,
+            color_mode="RGBA",
+            non_background_fraction=0.4,
+        )
+        for view_id in requirements.required_view_ids
+    )
+    values: dict[str, object] = {
+        "backend_id": backend_id,
+        "backend_version": "1.0.0",
+        "parser_path_id": f"{backend_id}.vasp.raw",
+        "parser_version": "1.0.0",
+        "renderer_id": f"{backend_id}.renderer",
+        "renderer_version": "1.0.0",
+        "raw_input_sha256": (
+            request.review_subject_sha256 if image is None else image.raw_source_binding.sha256
+        ),
+        "source_manifest_sha256": request.subject_manifest_sha256,
+        "semantic_sha256": (
+            request.canonical_semantic_sha256 if image is None else image.semantic_sha256
+        ),
+        "render_profile_ref": dict(requirements.render_profile_by_backend)[backend_id],
+        "render_config_sha256": "7" * 64,
+        "camera_manifest_sha256": "8" * 64,
+        "scene_manifest_sha256": "9" * 64,
+        "required_view_ids": requirements.required_view_ids,
+        "produced_views": views,
+        "started_at": NOW,
+        "completed_at": NOW + timedelta(seconds=1),
+        "exit_status": "completed",
+    }
+    if image is None:
+        values["covered_image_ids"] = tuple(item.image_id for item in request.image_sequence)
+    else:
+        values.update(image_id=image.image_id, image_role=image.role)
+    return core.RenderBackendReceipt.issue(**values)
+
+
+def _neb_path_evidence_binding(
+    request: core.ResolvedStructureReviewRequest,
+) -> core.StructureReviewPathEvidenceBinding:
+    return core.StructureReviewPathEvidenceBinding(
+        evidence_envelope_ref=_ref(
+            f"resolved-evidence.{'9' * 64}",
+            "resolved_evidence",
+        ),
+        evidence_envelope_sha256="9" * 64,
+        object_ref=_ref(
+            "vasp-neb-path-evidence.fixture.001",
+            "vasp_neb_path_evidence",
+        ),
+        object_type="vasp_neb_path_evidence",
+        schema_id="schema.vasp_neb_path_evidence",
+        schema_version="1.0.0",
+        content_sha256="8" * 64,
+        image_ids=tuple(image.image_id for image in request.image_sequence),
+        sequence_semantic_sha256=request.canonical_semantic_sha256,
+        fresh_until=NOW + timedelta(hours=1),
+    )
+
+
+def _neb_reduction() -> core.StructureReviewReductionRequest:
+    resolved = _resolved_neb_request()
+    return _reduction().model_copy(
+        update={
+            "resolved_request": resolved,
+            "render_backend_evidence": tuple(
+                _envelope(
+                    _neb_backend_receipt(backend_id, resolved),
+                    object_type="render_backend_receipt",
+                    object_ref=f"render-backend.neb.{backend_id}.path",
+                )
+                for backend_id in resolved.resolved_requirements.required_backend_ids
+            ),
+            "image_render_backend_evidence": tuple(
+                _envelope(
+                    _neb_backend_receipt(backend_id, resolved, image=image),
+                    object_type="render_backend_receipt",
+                    object_ref=f"render-backend.neb.{backend_id}.{image.image_id}",
+                )
+                for backend_id in resolved.resolved_requirements.required_backend_ids
+                for image in resolved.image_sequence
+            ),
+            "path_evidence_bindings": (_neb_path_evidence_binding(resolved),),
+        }
+    )
+
+
+def _reissue_backend_receipt(
+    receipt: core.RenderBackendReceipt,
+    **updates: object,
+) -> core.RenderBackendReceipt:
+    values = receipt.model_dump(
+        mode="python",
+        exclude={"receipt_id", "content_sha256", "render_package_sha256"},
+    )
+    values.update(updates)
+    return core.RenderBackendReceipt.issue(**values)
+
+
 def _finding(severity: Severity = Severity.HIGH) -> core.StructureReviewFinding:
     payload = dict(_fixture("high_finding_fail.json")["finding"])
     payload["severity"] = severity
@@ -383,6 +667,8 @@ def _current_evidence(
         authority_snapshot_evidence=request.authority_snapshot_evidence,
         authority_resolution_evidence=request.authority_resolution_evidence,
         render_backend_evidence=receipt.render_backend_evidence,
+        image_render_backend_evidence=receipt.image_render_backend_evidence,
+        path_evidence_bindings=receipt.path_evidence_bindings,
         agent_review_evidence=receipt.agent_review_evidence,
         reviewer_authority_evidence=receipt.reviewer_authority_evidence,
     )
@@ -566,6 +852,128 @@ def test_backend_and_reviewer_sets_are_exact(
     )
     assert receipt.outcome == core.StructureReviewOutcome.HANDOFF_INCOMPLETE
     assert blocker in receipt.blockers
+
+
+def test_neb_reducer_accepts_complete_ordered_per_image_dual_render_evidence() -> None:
+    reduction = _neb_reduction()
+
+    receipt = core.reduce_structure_review(reduction)
+
+    assert receipt.outcome == core.StructureReviewOutcome.PASS
+    assert receipt.path_evidence_bindings == reduction.path_evidence_bindings
+    assert tuple(
+        (item.content.backend_id, item.content.image_id)
+        for item in receipt.image_render_backend_evidence
+    ) == (
+        ("ovito", "00"),
+        ("ovito", "01"),
+        ("ovito", "02"),
+        ("pyvista", "00"),
+        ("pyvista", "01"),
+        ("pyvista", "02"),
+    )
+
+
+@pytest.mark.parametrize(
+    ("mutation", "blocker"),
+    [
+        ("missing", "missing_path_evidence"),
+        (
+            "reordered",
+            "path_evidence_image_order_mismatch:vasp_neb_path_evidence",
+        ),
+        (
+            "semantic_drift",
+            "path_evidence_semantic_mismatch:vasp_neb_path_evidence",
+        ),
+    ],
+)
+def test_neb_reducer_blocks_missing_or_drifting_path_evidence(
+    mutation: str,
+    blocker: str,
+) -> None:
+    reduction = _neb_reduction()
+    binding = reduction.path_evidence_bindings[0]
+    if mutation == "missing":
+        bindings = ()
+    elif mutation == "reordered":
+        bindings = (binding.model_copy(update={"image_ids": ("00", "02", "01")}),)
+    else:
+        bindings = (binding.model_copy(update={"sequence_semantic_sha256": "7" * 64}),)
+
+    receipt = core.reduce_structure_review(
+        reduction.model_copy(update={"path_evidence_bindings": bindings})
+    )
+
+    assert receipt.outcome == core.StructureReviewOutcome.HANDOFF_INCOMPLETE
+    assert blocker in receipt.blockers
+
+
+@pytest.mark.parametrize(
+    ("mutation", "blocker"),
+    [
+        ("missing", "missing_image_render:pyvista:01"),
+        ("reordered", "image_render_order_mismatch:pyvista"),
+        ("raw_drift", "image_render_raw_input_mismatch:pyvista:01"),
+        ("semantic_drift", "image_render_semantic_mismatch:pyvista:01"),
+    ],
+)
+def test_neb_reducer_blocks_incomplete_or_drifting_per_image_evidence(
+    mutation: str,
+    blocker: str,
+) -> None:
+    reduction = _neb_reduction()
+    evidence = list(reduction.image_render_backend_evidence)
+    if mutation == "missing":
+        evidence.pop(4)
+    elif mutation == "reordered":
+        evidence[3], evidence[4] = evidence[4], evidence[3]
+    else:
+        original = evidence[4].content
+        replacement = _reissue_backend_receipt(
+            original,
+            **(
+                {"raw_input_sha256": "f" * 64}
+                if mutation == "raw_drift"
+                else {"semantic_sha256": "f" * 64}
+            ),
+        )
+        evidence[4] = _envelope(
+            replacement,
+            object_type="render_backend_receipt",
+            object_ref=f"render-backend.neb.pyvista.01.{mutation}",
+        )
+
+    receipt = core.reduce_structure_review(
+        reduction.model_copy(update={"image_render_backend_evidence": tuple(evidence)})
+    )
+
+    assert receipt.outcome == core.StructureReviewOutcome.HANDOFF_INCOMPLETE
+    assert blocker in receipt.blockers
+
+
+def test_neb_consumer_binds_current_per_image_render_evidence() -> None:
+    receipt = core.reduce_structure_review(_neb_reduction())
+    current = _current_evidence(receipt)
+
+    accepted = _consume(receipt, current)
+    stale = _consume(
+        receipt,
+        current.model_copy(
+            update={"image_render_backend_evidence": current.image_render_backend_evidence[:-1]}
+        ),
+    )
+
+    assert accepted.status == core.StructureReviewConsumptionStatus.ACCEPTED
+    assert stale.status == core.StructureReviewConsumptionStatus.STALE
+    assert "image_render_backend_evidence_changed" in stale.blockers
+
+    stale_path = _consume(
+        receipt,
+        current.model_copy(update={"path_evidence_bindings": ()}),
+    )
+    assert stale_path.status == core.StructureReviewConsumptionStatus.STALE
+    assert "path_evidence_bindings_changed" in stale_path.blockers
 
 
 @pytest.mark.parametrize(

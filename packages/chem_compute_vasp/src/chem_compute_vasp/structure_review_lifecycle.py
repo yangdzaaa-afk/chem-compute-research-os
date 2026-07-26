@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Sequence
 from enum import StrEnum
 from hashlib import sha256
 from pathlib import Path
@@ -11,9 +12,11 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from chem_compute_core import (
     DomainRef,
     StructureReviewAuthorityContext,
+    StructureReviewImageSource,
     StructureReviewInvocationKind,
     StructureReviewRequest,
     canonical_model_sha256,
+    canonical_structure_image_source_manifest_sha256,
 )
 
 from .task_families import VaspTaskFamily, VaspTaskFamilyDecision
@@ -243,7 +246,7 @@ class VaspStructureReviewLifecycleService:
         *,
         task_ref: DomainRef,
         task_context_ref: DomainRef,
-        candidate_locator: str | Path,
+        candidate_locator: str | Path | Sequence[StructureReviewImageSource],
         decision: VaspStructureReviewDecision,
         previous_state: VaspStructureReviewLifecycleState | None = None,
     ) -> VaspStructureReviewLifecyclePreparation | VaspStructureReviewLifecycleBlock:
@@ -257,20 +260,30 @@ class VaspStructureReviewLifecycleService:
             if previous_state is not None
             else None
         )
-        path = Path(candidate_locator).expanduser().resolve(strict=True)
-        if not path.is_file():
-            raise ValueError("VASP structure-review candidate must resolve to a file")
-        candidate_bytes = path.read_bytes()
-        if not candidate_bytes:
-            raise ValueError("VASP structure-review candidate is empty")
-        candidate_sha256 = sha256(candidate_bytes).hexdigest()
+        is_image_sequence = not isinstance(candidate_locator, (str, Path))
+        image_sources: tuple[StructureReviewImageSource, ...] = ()
+        path: Path | None = None
+        if is_image_sequence:
+            image_sources = _resolved_image_sources(candidate_locator)
+            candidate_sha256 = canonical_structure_image_source_manifest_sha256(image_sources)
+        else:
+            path = Path(candidate_locator).expanduser().resolve(strict=True)
+            if not path.is_file():
+                raise ValueError("VASP structure-review candidate must resolve to a file")
+            candidate_bytes = path.read_bytes()
+            if not candidate_bytes:
+                raise ValueError("VASP structure-review candidate is empty")
+            candidate_sha256 = sha256(candidate_bytes).hexdigest()
         candidate_ref = content_addressed_vasp_candidate_ref(candidate_sha256)
         if checked_previous_state is not None and (
             checked_previous_state.task_ref != task_ref
             or checked_previous_state.task_context_ref != task_context_ref
         ):
             raise ValueError("VASP structure-review previous state authority mismatch")
-        if checked_decision.geometry_review_profile == VaspGeometryReviewProfile.NEB:
+        if (
+            checked_decision.geometry_review_profile == VaspGeometryReviewProfile.NEB
+            and not image_sources
+        ):
             return VaspStructureReviewLifecycleBlock(
                 task_ref=task_ref,
                 task_context_ref=task_context_ref,
@@ -278,6 +291,11 @@ class VaspStructureReviewLifecycleService:
                 candidate_sha256=candidate_sha256,
                 task_family_decision_ref=checked_decision.task_family_decision_ref,
             )
+        if (
+            image_sources
+            and checked_decision.geometry_review_profile != VaspGeometryReviewProfile.NEB
+        ):
+            raise ValueError("ordered VASP image candidates require the NEB review profile")
         context_digest = sha256(
             (
                 f"{canonical_model_sha256(checked_decision)}:"
@@ -313,11 +331,16 @@ class VaspStructureReviewLifecycleService:
             engine_family=EngineFamily.VASP,
             invocation_kind=StructureReviewInvocationKind.PRE_SUBMIT,
             authority_context_ref=authority_context_ref,
-            review_subject_locator=str(path),
+            review_subject_locator=str(path) if path is not None else None,
             review_subject_ref=candidate_ref,
-            input_candidate_locator=str(path),
+            input_candidate_locator=str(path) if path is not None else None,
             input_candidate_ref=candidate_ref,
-            raw_source_locators=(str(path),),
+            raw_source_locators=(
+                (str(path),)
+                if path is not None
+                else tuple(item.raw_source_locator for item in image_sources)
+            ),
+            image_sources=image_sources,
             caller_claims=(
                 ("review_profile", checked_decision.geometry_review_profile.value),
                 ("task_family", checked_decision.computational_task_family.value),
@@ -379,7 +402,7 @@ class VaspStructureReviewCandidateCoordinator:
         self,
         *,
         task_ref: DomainRef,
-        candidate_locator: str | Path,
+        candidate_locator: str | Path | Sequence[StructureReviewImageSource],
     ) -> VaspStructureReviewLifecyclePreparation | VaspStructureReviewLifecycleBlock:
         task_context_ref, raw_task_context = self._project_state.resolve_task_context(task_ref)
         task_context = VaspStructureReviewTaskContext.model_validate(
@@ -469,6 +492,44 @@ def _resolved_preparation_ref(preparation: object) -> DomainRef:
     if preparation_ref.ref_type != "vasp_structure_review_preparation":
         raise ValueError("VASP structure-review preparation ref type mismatch")
     return preparation_ref
+
+
+def _resolved_image_sources(
+    candidate_locator: Sequence[StructureReviewImageSource],
+) -> tuple[StructureReviewImageSource, ...]:
+    checked_sources = tuple(
+        StructureReviewImageSource.model_validate(source.model_dump(mode="python"))
+        for source in candidate_locator
+    )
+    resolved: list[StructureReviewImageSource] = []
+    for source in checked_sources:
+        if source.raw_source_locator is None:
+            raise ValueError("VASP NEB image review requires trusted local structure locators")
+        path = Path(source.raw_source_locator).expanduser().resolve(strict=True)
+        if not path.is_file():
+            raise ValueError("VASP NEB image candidate must resolve to a file")
+        content = path.read_bytes()
+        if not content:
+            raise ValueError("VASP NEB image candidate is empty")
+        digest = sha256(content).hexdigest()
+        if source.expected_sha256 is not None and source.expected_sha256 != digest:
+            raise ValueError(f"VASP NEB image hash mismatch:{source.image_id}")
+        resolved.append(
+            source.model_copy(
+                update={
+                    "raw_source_locator": str(path),
+                    "expected_sha256": digest,
+                }
+            )
+        )
+    validated = StructureReviewRequest(
+        request_id="vasp-neb-candidate-sequence-validation",
+        engine_family=EngineFamily.VASP,
+        invocation_kind=StructureReviewInvocationKind.MANUAL,
+        raw_source_locators=tuple(source.raw_source_locator for source in resolved),
+        image_sources=tuple(resolved),
+    )
+    return validated.image_sources
 
 
 def derive_vasp_structure_review_decision(

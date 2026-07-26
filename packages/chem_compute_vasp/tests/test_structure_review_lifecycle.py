@@ -8,6 +8,7 @@ from typing import Any
 
 import pytest
 
+import chem_compute_core as core
 from chem_compute_core import DomainRef
 from chem_compute_vasp import VaspTaskFamily, VaspTaskFamilyDecision
 
@@ -422,6 +423,76 @@ def test_neb_single_structure_fails_closed_before_review_preparation(
     assert result.candidate_sha256 == sha256(_POSCAR).hexdigest()
     assert writer.calls == []
     assert preparer.calls == []
+
+
+def test_neb_ordered_image_sequence_automatically_prepares_one_authority_bound_review(
+    tmp_path: Path,
+) -> None:
+    assert hasattr(core, "StructureReviewImageSource")
+    structure_review_image_source = core.StructureReviewImageSource
+    lifecycle = importlib.import_module("chem_compute_vasp.structure_review_lifecycle")
+    images = []
+    for image_id, role, coordinate in (
+        ("00", "initial", "0.00 0 0"),
+        ("01", "internal", "0.10 0 0"),
+        ("02", "final", "0.20 0 0"),
+    ):
+        path = tmp_path / image_id / "POSCAR"
+        path.parent.mkdir()
+        path.write_bytes(_POSCAR.replace(b"0 0 0", coordinate.encode("ascii")))
+        images.append(
+            structure_review_image_source(
+                image_id=image_id,
+                role=role,
+                raw_source_locator=str(path),
+            )
+        )
+    decision = lifecycle.derive_vasp_structure_review_decision(
+        task_graph_ref=_ref("task-graph.neb-sequence.v1", "task_graph"),
+        modeling_decision_ref=_ref(
+            "modeling-decision.neb-sequence.v1",
+            "modeling_decision",
+        ),
+        task_family_decision=_task_family_decision(VaspTaskFamily.NEB),
+        system_model_type="periodic",
+        task_intent="review the ordered NEB image path",
+    )
+    writer = _AuthorityContextWriter()
+    preparer = _ReviewPreparer()
+    service = lifecycle.VaspStructureReviewLifecycleService(
+        authority_context_writer=writer,
+        review_preparer=preparer,
+    )
+
+    result = service.prepare_candidate(
+        task_ref=_TASK_REF,
+        task_context_ref=_TASK_CONTEXT_REF,
+        candidate_locator=tuple(images),
+        decision=decision,
+    )
+
+    expected_sources = tuple(
+        item.model_copy(
+            update={
+                "raw_source_locator": str(Path(item.raw_source_locator).resolve()),
+                "expected_sha256": sha256(Path(item.raw_source_locator).read_bytes()).hexdigest(),
+            }
+        )
+        for item in images
+    )
+    assert not isinstance(result, lifecycle.VaspStructureReviewLifecycleBlock)
+    assert result.blockers == ()
+    assert result.authority_context.review_profile == "neb"
+    assert result.request.review_subject_locator is None
+    assert result.request.input_candidate_locator is None
+    assert result.request.image_sources == expected_sources
+    assert result.request.raw_source_locators == tuple(
+        item.raw_source_locator for item in expected_sources
+    )
+    assert result.authority_context.review_subject_sha256 == result.state.candidate_sha256
+    assert result.authority_context.input_candidate_sha256 == result.state.candidate_sha256
+    assert preparer.calls == [result.request]
+    assert len(writer.calls) == 1
 
 
 def test_identical_candidate_and_authority_reuses_existing_review_preparation(

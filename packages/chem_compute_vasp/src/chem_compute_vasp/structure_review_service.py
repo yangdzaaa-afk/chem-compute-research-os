@@ -4,7 +4,7 @@ from collections.abc import Callable, Mapping
 from datetime import datetime
 from typing import Protocol, runtime_checkable
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from chem_compute_core import (
     AgentReviewerPort,
@@ -19,6 +19,7 @@ from chem_compute_core import (
     StructureReviewAuthorityResolver,
     StructureReviewEvidenceResolver,
     StructureReviewFinding,
+    StructureReviewPathEvidenceBinding,
     StructureReviewReceipt,
     StructureReviewReductionRequest,
     StructureReviewRequest,
@@ -26,7 +27,10 @@ from chem_compute_core import (
     StructureReviewRunResult,
     canonical_model_sha256,
     reduce_structure_review,
+    structure_review_render_blockers,
 )
+
+from .neb_structure_review import VaspNebPathEvidence
 
 _REVIEWER_ROLES = frozenset(
     {
@@ -48,6 +52,14 @@ class _StrictModel(BaseModel):
 
 class VaspStructureReviewBackendResult(_StrictModel):
     render_receipts: tuple[RenderBackendReceipt, ...] = Field(min_length=1)
+    image_render_receipts: tuple[RenderBackendReceipt, ...] = Field(
+        default=(),
+        exclude_if=lambda value: not value,
+    )
+    neb_path_evidence: VaspNebPathEvidence | None = Field(
+        default=None,
+        exclude_if=lambda value: value is None,
+    )
     deterministic_findings: tuple[StructureReviewFinding, ...] = ()
     execution_receipt_refs: tuple[DomainRef, ...] = ()
     artifact_refs: tuple[DomainRef, ...] = ()
@@ -59,7 +71,38 @@ class VaspStructureReviewPacket(_StrictModel):
     render_backend_evidence: tuple[ResolvedEvidenceEnvelope[RenderBackendReceipt], ...] = Field(
         min_length=1
     )
+    image_render_backend_evidence: tuple[ResolvedEvidenceEnvelope[RenderBackendReceipt], ...] = (
+        Field(default=(), exclude_if=lambda value: not value)
+    )
+    neb_path_evidence: VaspNebPathEvidence | None = Field(
+        default=None,
+        exclude_if=lambda value: value is None,
+    )
+    path_evidence_bindings: tuple[StructureReviewPathEvidenceBinding, ...] = Field(
+        default=(),
+        exclude_if=lambda value: not value,
+    )
     deterministic_findings: tuple[StructureReviewFinding, ...] = ()
+
+    @model_validator(mode="after")
+    def validate_path_evidence(self) -> VaspStructureReviewPacket:
+        expected_image_ids = tuple(image.image_id for image in self.resolved_request.image_sequence)
+        if not expected_image_ids:
+            if self.neb_path_evidence is not None or self.path_evidence_bindings:
+                raise ValueError("single-structure packet cannot bind NEB path evidence")
+            return self
+        if self.neb_path_evidence is None or len(self.path_evidence_bindings) != 1:
+            raise ValueError("NEB packet requires one path evidence binding")
+        binding = self.path_evidence_bindings[0]
+        if binding.object_type != "vasp_neb_path_evidence":
+            raise ValueError("NEB packet path evidence type mismatch")
+        if binding.image_ids != expected_image_ids:
+            raise ValueError("NEB packet path evidence image order mismatch")
+        if binding.sequence_semantic_sha256 != self.resolved_request.canonical_semantic_sha256:
+            raise ValueError("NEB packet path evidence semantic mismatch")
+        if binding.content_sha256 != canonical_model_sha256(self.neb_path_evidence):
+            raise ValueError("NEB packet path evidence content mismatch")
+        return self
 
 
 class VaspStructureReviewPreparation(_StrictModel):
@@ -143,6 +186,34 @@ class StructureReviewService:
             VaspStructureReviewBackendResult,
             "VASP structure review backend result",
         )
+        if resolved_request.image_sequence:
+            path_evidence = backend_result.neb_path_evidence
+            if path_evidence is None:
+                raise StructureReviewServiceError("NEB path evidence is required")
+            expected_image_ids = tuple(image.image_id for image in resolved_request.image_sequence)
+            if path_evidence.image_ids != expected_image_ids:
+                raise StructureReviewServiceError("NEB path evidence image order mismatch")
+            if path_evidence.sequence_semantic_sha256 != resolved_request.canonical_semantic_sha256:
+                raise StructureReviewServiceError("NEB path evidence semantic mismatch")
+        elif backend_result.neb_path_evidence is not None:
+            raise StructureReviewServiceError(
+                "NEB path evidence cannot accompany a single-structure review"
+            )
+        path_evidence_bindings: tuple[StructureReviewPathEvidenceBinding, ...] = ()
+        if backend_result.neb_path_evidence is not None:
+            path_evidence = self._write_and_resolve(
+                backend_result.neb_path_evidence,
+                object_type="vasp_neb_path_evidence",
+                schema_id="schema.vasp_neb_path_evidence",
+                content_type=VaspNebPathEvidence,
+            )
+            path_evidence_bindings = (
+                StructureReviewPathEvidenceBinding.from_resolved_evidence(
+                    path_evidence,
+                    image_ids=tuple(image.image_id for image in resolved_request.image_sequence),
+                    sequence_semantic_sha256=resolved_request.canonical_semantic_sha256,
+                ),
+            )
         backend_evidence = tuple(
             self._write_and_resolve(
                 receipt,
@@ -152,9 +223,30 @@ class StructureReviewService:
             )
             for receipt in backend_result.render_receipts
         )
+        image_backend_evidence = tuple(
+            self._write_and_resolve(
+                receipt,
+                object_type="render_backend_receipt",
+                schema_id="schema.render_backend_receipt",
+                content_type=RenderBackendReceipt,
+            )
+            for receipt in backend_result.image_render_receipts
+        )
+        render_blockers = structure_review_render_blockers(
+            resolved_request,
+            backend_evidence,
+            image_backend_evidence,
+        )
+        if render_blockers:
+            raise StructureReviewServiceError(
+                "VASP structure review render evidence is incomplete:" + ",".join(render_blockers)
+            )
         packet = VaspStructureReviewPacket(
             resolved_request=resolved_request,
             render_backend_evidence=backend_evidence,
+            image_render_backend_evidence=image_backend_evidence,
+            neb_path_evidence=backend_result.neb_path_evidence,
+            path_evidence_bindings=path_evidence_bindings,
             deterministic_findings=backend_result.deterministic_findings,
         )
         preparation = VaspStructureReviewPreparation(
@@ -186,6 +278,8 @@ class StructureReviewService:
             StructureReviewReductionRequest(
                 resolved_request=packet.resolved_request,
                 render_backend_evidence=packet.render_backend_evidence,
+                image_render_backend_evidence=packet.image_render_backend_evidence,
+                path_evidence_bindings=packet.path_evidence_bindings,
                 deterministic_findings=packet.deterministic_findings,
                 agent_review_evidence=review_evidence,
                 reviewer_authority_evidence=reviewer_authority_evidence,

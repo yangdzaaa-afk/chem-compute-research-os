@@ -52,7 +52,7 @@ from chem_compute_campaign import (
     build_campaign_dry_run_cli_payload,
     orchestrate_campaign_dry_run,
 )
-from chem_compute_core import canonical_model_sha256
+from chem_compute_core import StructureReviewImageSource, canonical_model_sha256
 from chem_compute_lit import (
     SourceQualityGateRequest,
     build_source_route_package,
@@ -533,6 +533,63 @@ def test_candidate_delivery_registers_authority_context_then_triggers_by_task_re
     assert expected_context.decision.computational_task_family == VaspTaskFamily.ADSORPTION
     assert expected_context.task_center_readiness_ref.ref_id == (readiness.readiness_package_id)
     assert expected_context.task_center_readiness_sha256 == canonical_model_sha256(readiness)
+
+
+def test_candidate_delivery_preserves_ordered_neb_image_sources(
+    tmp_path: Path,
+) -> None:
+    request = _bridge_request()
+    readiness = _readiness_for_bridge_request(request)
+    sources = []
+    for image_id, role in (("00", "initial"), ("01", "internal"), ("02", "final")):
+        candidate = tmp_path / image_id / "POSCAR"
+        candidate.parent.mkdir()
+        candidate.write_text(
+            "Si\n1\n5 0 0\n0 5 0\n0 0 5\nSi\n1\nDirect\n0 0 0\n",
+            encoding="utf-8",
+        )
+        sources.append(
+            StructureReviewImageSource(
+                image_id=image_id,
+                role=role,
+                raw_source_locator=str(candidate),
+            )
+        )
+
+    class RecordingRuntime:
+        def __init__(self) -> None:
+            self.candidate_calls: list[dict[str, Any]] = []
+
+        def register_task_context(self, context: Any) -> Any:
+            return context
+
+        def candidate_ready(self, **kwargs: Any) -> str:
+            self.candidate_calls.append(kwargs)
+            return "prepared"
+
+    runtime = RecordingRuntime()
+    gate_request = VaspPreviewReadinessGateRequest(
+        bridge_request=request,
+        task_center_readiness=readiness,
+    )
+    image_sources = tuple(sources)
+
+    result = deliver_vasp_candidate_from_task_center_readiness(
+        gate_request,
+        candidate_locator=image_sources,
+        review_runtime=runtime,
+    )
+
+    expected_context = build_vasp_structure_review_task_context_from_task_center_readiness(
+        gate_request
+    )
+    assert result == "prepared"
+    assert runtime.candidate_calls == [
+        {
+            "task_ref": expected_context.task_ref,
+            "candidate_locator": image_sources,
+        }
+    ]
 
 
 def test_readiness_gated_vasp_preview_bridge_compiles_from_admitted_readiness() -> None:

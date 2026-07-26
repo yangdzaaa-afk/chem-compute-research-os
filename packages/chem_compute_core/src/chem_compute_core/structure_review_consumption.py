@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Protocol, runtime_checkable
 
-from pydantic import BaseModel, ConfigDict, ValidationError, field_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from chem_compute_core.contracts import DomainRef, GateResult, GateStatus, Severity
 from chem_compute_core.evidence_resolution import (
@@ -23,6 +23,7 @@ from chem_compute_core.structure_review import (
     StructureReviewAuthoritySnapshot,
     StructureReviewConsumptionStatus,
     StructureReviewOutcome,
+    StructureReviewPathEvidenceBinding,
     StructureReviewReceipt,
     StructureReviewRequest,
     _checked_envelope,
@@ -69,6 +70,13 @@ class StructureReviewCurrentEvidence(_StrictModel):
         StructureReviewAuthorityResolutionReceipt
     ]
     render_backend_evidence: tuple[ResolvedEvidenceEnvelope[RenderBackendReceipt], ...]
+    image_render_backend_evidence: tuple[ResolvedEvidenceEnvelope[RenderBackendReceipt], ...] = (
+        Field(default=(), exclude_if=lambda value: not value)
+    )
+    path_evidence_bindings: tuple[StructureReviewPathEvidenceBinding, ...] = Field(
+        default=(),
+        exclude_if=lambda value: not value,
+    )
     agent_review_evidence: tuple[ResolvedEvidenceEnvelope[AgentReviewReceipt], ...]
     reviewer_authority_evidence: tuple[
         ResolvedEvidenceEnvelope[ReviewerAuthorityResolutionReceipt], ...
@@ -274,6 +282,16 @@ def consume_structure_review_receipt(
             _envelope_ids(checked.render_backend_evidence),
         ),
         (
+            "image_render_backend_evidence",
+            _envelope_ids(current.image_render_backend_evidence),
+            _envelope_ids(checked.image_render_backend_evidence),
+        ),
+        (
+            "path_evidence_bindings",
+            current.path_evidence_bindings,
+            checked.path_evidence_bindings,
+        ),
+        (
             "agent_review_evidence",
             _envelope_ids(current.agent_review_evidence),
             _envelope_ids(checked.agent_review_evidence),
@@ -359,6 +377,8 @@ def _current_evidence_expiry_blockers(
     )
     for index, item in enumerate(current.render_backend_evidence):
         check(f"render_backend_evidence:{index}", item)
+    for index, item in enumerate(current.image_render_backend_evidence):
+        check(f"image_render_backend_evidence:{index}", item)
     for index, item in enumerate(current.agent_review_evidence):
         check(f"agent_review_evidence:{index}", item)
         valid_until = item.content.attestation.valid_until

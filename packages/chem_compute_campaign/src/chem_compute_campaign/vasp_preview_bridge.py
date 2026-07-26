@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -12,7 +12,7 @@ from chem_compute_campaign.research_decision import (
     ResearchDecisionPackageModel,
 )
 from chem_compute_campaign.task_graph import ResearchDecisionTaskGraphModel
-from chem_compute_core import DomainRef, canonical_model_sha256
+from chem_compute_core import DomainRef, StructureReviewImageSource, canonical_model_sha256
 from chem_compute_vasp import (
     VaspInputPreviewReceipt,
     VaspInputPreviewRequest,
@@ -161,13 +161,23 @@ def build_vasp_structure_review_task_context_from_task_center_readiness(
 def deliver_vasp_candidate_from_task_center_readiness(
     request: VaspPreviewReadinessGateRequest,
     *,
-    candidate_locator: str | Path,
+    candidate_locator: str | Path | Sequence[StructureReviewImageSource],
     review_runtime: Any,
 ) -> Any:
     task_context = build_vasp_structure_review_task_context_from_task_center_readiness(request)
-    candidate_path = Path(candidate_locator).expanduser().resolve(strict=True)
-    if not candidate_path.is_file():
-        raise ValueError("VASP structure-review candidate must resolve to a file")
+    if isinstance(candidate_locator, (str, Path)):
+        delivered_candidate: Path | tuple[StructureReviewImageSource, ...] = (
+            Path(candidate_locator).expanduser().resolve(strict=True)
+        )
+        if not delivered_candidate.is_file():
+            raise ValueError("VASP structure-review candidate must resolve to a file")
+    else:
+        delivered_candidate = tuple(
+            StructureReviewImageSource.model_validate(item.model_dump(mode="python"))
+            for item in candidate_locator
+        )
+        if not delivered_candidate:
+            raise ValueError("VASP ordered structure-review candidates cannot be empty")
     register_task_context = getattr(review_runtime, "register_task_context", None)
     candidate_ready = getattr(review_runtime, "candidate_ready", None)
     if not callable(register_task_context) or not callable(candidate_ready):
@@ -177,7 +187,7 @@ def deliver_vasp_candidate_from_task_center_readiness(
     register_task_context(task_context)
     return candidate_ready(
         task_ref=task_context.task_ref,
-        candidate_locator=candidate_path,
+        candidate_locator=delivered_candidate,
     )
 
 

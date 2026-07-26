@@ -153,6 +153,7 @@ __all__ = [
     "REQUIRED_VIEW_IDS",
     "VASP_DRY_RUN_METHOD_PROFILE",
     "VASP_FINAL_INPUT_MATERIALIZATION_CONTRACT_VERSION",
+    "VASP_NEB_STRUCTURE_REVIEW_PROFILE",
     "VASP_PRODUCT_EVIDENCE_CONTRACT_VERSION",
     "VASP_SCIENTIFIC_GATES_CONTRACT_VERSION",
     "VASP_SUBMISSION_SERVICE_CONTRACT_VERSION",
@@ -196,13 +197,17 @@ __all__ = [
     "VaspMagnetismGateInput",
     "VaspMaterializedInputFile",
     "VaspMethodProfileBinding",
+    "VaspNebAdjacentStepMetric",
     "VaspNebImageInput",
+    "VaspNebImageMetric",
     "VaspNebImageObservation",
     "VaspNebObservation",
     "VaspNebObservationOperation",
     "VaspNebObservationRequest",
     "VaspNebObservationStatus",
     "VaspNebParserFile",
+    "VaspNebPathEvidence",
+    "VaspNebStructureReviewProfile",
     "VaspOutputFixtureBundleRequest",
     "VaspParsedOutputPackage",
     "VaspPathQualityGateInput",
@@ -252,6 +257,7 @@ __all__ = [
     "VaspTaskFamilyIntakeRequest",
     "VaspTopologyGateInput",
     "__version__",
+    "analyze_vasp_neb_image_sequence",
     "analyze_vasp_parsed_result",
     "assemble_scientific_gate_bundle",
     "assemble_vasp_product_evidence",
@@ -330,9 +336,29 @@ _LAZY_STRUCTURE_REVIEW_EXPORTS = {
         "chem_compute_vasp.structure_review_service",
         "StructureReviewServiceError",
     ),
+    "VASP_NEB_STRUCTURE_REVIEW_PROFILE": (
+        "chem_compute_vasp.neb_structure_review",
+        "VASP_NEB_STRUCTURE_REVIEW_PROFILE",
+    ),
     "VaspGeometryReviewProfile": (
         "chem_compute_vasp.structure_review_lifecycle",
         "VaspGeometryReviewProfile",
+    ),
+    "VaspNebAdjacentStepMetric": (
+        "chem_compute_vasp.neb_structure_review",
+        "VaspNebAdjacentStepMetric",
+    ),
+    "VaspNebImageMetric": (
+        "chem_compute_vasp.neb_structure_review",
+        "VaspNebImageMetric",
+    ),
+    "VaspNebPathEvidence": (
+        "chem_compute_vasp.neb_structure_review",
+        "VaspNebPathEvidence",
+    ),
+    "VaspNebStructureReviewProfile": (
+        "chem_compute_vasp.neb_structure_review",
+        "VaspNebStructureReviewProfile",
     ),
     "VaspStructureReviewBackendPort": (
         "chem_compute_vasp.structure_review_service",
@@ -397,6 +423,10 @@ _LAZY_STRUCTURE_REVIEW_EXPORTS = {
     "compare_three_parser_semantics": (
         "chem_compute_vasp.structure_review_rules",
         "compare_three_parser_semantics",
+    ),
+    "analyze_vasp_neb_image_sequence": (
+        "chem_compute_vasp.neb_structure_review",
+        "analyze_vasp_neb_image_sequence",
     ),
     "content_addressed_vasp_candidate_ref": (
         "chem_compute_vasp.structure_review_lifecycle",

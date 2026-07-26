@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 from chem_compute_core.evidence_resolution import canonical_model_bytes
+from chem_compute_vasp.neb_structure_review import analyze_vasp_neb_image_sequence
 from chem_compute_vasp.structure_review_service import (
     StructureReviewService,
     StructureReviewServiceError,
@@ -20,10 +21,12 @@ from pydantic import BaseModel
 import chem_compute_vasp as vasp
 from chem_compute_core import (
     AgentReviewReceipt,
+    ArtifactDigestBinding,
     DomainRef,
     EvidenceInvalidError,
     RenderBackendReceipt,
     ResolvedEvidenceEnvelope,
+    ResolvedStructureReviewImage,
     ResolvedStructureReviewRequest,
     ReviewerAttestation,
     ReviewerAuthorityResolutionReceipt,
@@ -31,11 +34,15 @@ from chem_compute_core import (
     StructureReviewAuthorityResolutionReceipt,
     StructureReviewAuthoritySnapshot,
     StructureReviewFinding,
+    StructureReviewImageSource,
     StructureReviewOutcome,
     StructureReviewReplayDocument,
     StructureReviewRequest,
     TypedStorageReadReceipt,
     canonical_model_sha256,
+    canonical_structure_image_sequence_sha256,
+    canonical_structure_image_source_manifest_sha256,
+    canonical_structure_semantic_sha256,
 )
 
 _REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -55,6 +62,8 @@ class _FixtureContext:
     ]
     resolved_request: ResolvedStructureReviewRequest
     render_receipts: tuple[RenderBackendReceipt, ...]
+    image_render_receipts: tuple[RenderBackendReceipt, ...]
+    neb_path_evidence: object | None
     deterministic_findings: tuple[StructureReviewFinding, ...]
     review_templates: Mapping[str, AgentReviewReceipt]
     reviewer_authority_snapshots: Mapping[str, ResolvedEvidenceEnvelope[ReviewerAuthoritySnapshot]]
@@ -186,6 +195,8 @@ class _Backend:
         assert request == self.context.resolved_request
         return VaspStructureReviewBackendResult(
             render_receipts=self.context.render_receipts,
+            image_render_receipts=self.context.image_render_receipts,
+            neb_path_evidence=self.context.neb_path_evidence,
             deterministic_findings=self.context.deterministic_findings,
             execution_receipt_refs=(
                 DomainRef(ref_id="render-execution.fixture", ref_type="execution_receipt"),
@@ -378,6 +389,8 @@ def _fixture() -> tuple[_FixtureContext, _RoundTripEvidenceStore]:
         authority_resolution_evidence=authority_resolution_evidence,
         resolved_request=resolved_request,
         render_receipts=tuple(item.content for item in replay.render_backend_evidence),
+        image_render_receipts=(),
+        neb_path_evidence=None,
         deterministic_findings=replay.reducer_input.deterministic_findings,
         review_templates={
             role: original_reviews[original_role] for role, original_role in _ROLE_MAP.items()
@@ -388,6 +401,172 @@ def _fixture() -> tuple[_FixtureContext, _RoundTripEvidenceStore]:
     store.write_types.clear()
     store.resolve_types.clear()
     return context, store
+
+
+def _neb_fixture(
+    *,
+    missing_image: tuple[str, str] | None = None,
+    include_path_evidence: bool = True,
+) -> tuple[_FixtureContext, _RoundTripEvidenceStore]:
+    context, store = _fixture()
+    image_specs = (
+        ("00", "initial", "1" * 64, 0.00),
+        ("01", "internal", "2" * 64, 0.05),
+        ("02", "final", "3" * 64, 0.10),
+    )
+    sources = tuple(
+        StructureReviewImageSource(
+            image_id=image_id,
+            role=role,
+            raw_source_locator=f"{image_id}/POSCAR",
+            raw_source_ref=DomainRef(
+                ref_id=f"structure-review-input.neb.{image_id}",
+                ref_type="structure_review_input",
+            ),
+            expected_sha256=raw_sha256,
+        )
+        for image_id, role, raw_sha256, _ in image_specs
+    )
+    candidate_ref = DomainRef(
+        ref_id="vasp-neb-candidate.service.001",
+        ref_type="vasp_input_candidate",
+    )
+    request = StructureReviewRequest(
+        request_id="structure-review-request.neb.service.001",
+        engine_family=context.request.engine_family,
+        invocation_kind=context.request.invocation_kind,
+        review_subject_ref=candidate_ref,
+        input_candidate_ref=candidate_ref,
+        raw_source_locators=tuple(item.raw_source_locator for item in sources),
+        image_sources=sources,
+    )
+    snapshot = context.resolved_request.authority_snapshot_evidence.content.model_copy(
+        update={"task_family": "neb", "review_profile": "neb"}
+    )
+    snapshot_ref = store.write(
+        content=snapshot,
+        object_type="structure_review_authority_snapshot",
+        schema_id="schema.structure_review_authority_snapshot",
+        schema_version="1.0.0",
+        revision="1",
+    )
+    snapshot_evidence = store.resolve(
+        snapshot_ref,
+        "structure_review_authority_snapshot",
+        "1.0.0",
+    )
+    authority = StructureReviewAuthorityResolutionReceipt.resolve(
+        request=request,
+        authority_snapshot_evidence=snapshot_evidence,
+        issued_at=context.issued_at,
+    )
+    authority_ref = store.write(
+        content=authority,
+        object_type="structure_review_authority_resolution_receipt",
+        schema_id="schema.structure_review_authority_resolution_receipt",
+        schema_version="1.0.0",
+        revision="1",
+    )
+    authority_evidence = store.resolve(
+        authority_ref,
+        "structure_review_authority_resolution_receipt",
+        "1.0.0",
+    )
+    base_semantic = context.resolved_request.semantic
+    images = []
+    for (image_id, role, raw_sha256, displacement), source in zip(
+        image_specs,
+        sources,
+        strict=True,
+    ):
+        coordinates = list(base_semantic.fractional_coordinates)
+        first = coordinates[0]
+        coordinates[0] = (first[0] + displacement, first[1], first[2])
+        semantic = base_semantic.model_copy(update={"fractional_coordinates": tuple(coordinates)})
+        images.append(
+            ResolvedStructureReviewImage(
+                image_id=image_id,
+                role=role,
+                source_ref=source.raw_source_ref,
+                raw_source_binding=ArtifactDigestBinding(
+                    role=f"neb_image:{image_id}:{role}",
+                    logical_path=source.raw_source_locator,
+                    media_type="text/x-vasp-poscar",
+                    byte_size=128,
+                    sha256=raw_sha256,
+                ),
+                semantic=semantic,
+                semantic_sha256=canonical_structure_semantic_sha256(semantic),
+            )
+        )
+    image_sequence = tuple(images)
+    source_manifest_sha256 = canonical_structure_image_source_manifest_sha256(sources)
+    resolved = ResolvedStructureReviewRequest(
+        request_id=request.request_id,
+        request_sha256=canonical_model_sha256(request),
+        invocation_kind=request.invocation_kind,
+        engine_family=request.engine_family,
+        review_subject_ref=candidate_ref,
+        review_subject_sha256=source_manifest_sha256,
+        input_candidate_ref=candidate_ref,
+        input_candidate_sha256=source_manifest_sha256,
+        raw_source_bindings=tuple(item.raw_source_binding for item in image_sequence),
+        image_sequence=image_sequence,
+        subject_manifest_sha256="d" * 64,
+        semantic=image_sequence[0].semantic,
+        canonical_semantic_sha256=canonical_structure_image_sequence_sha256(image_sequence),
+        authority_snapshot_evidence=snapshot_evidence,
+        authority_resolution_evidence=authority_evidence,
+        runtime_fingerprint_sha256=context.resolved_request.runtime_fingerprint_sha256,
+    )
+
+    def reissue(receipt: RenderBackendReceipt, **updates: object) -> RenderBackendReceipt:
+        values = receipt.model_dump(
+            mode="python",
+            exclude={"receipt_id", "content_sha256", "render_package_sha256"},
+        )
+        values.update(updates)
+        return RenderBackendReceipt.issue(**values)
+
+    path_receipts = tuple(
+        reissue(
+            receipt,
+            raw_input_sha256=resolved.review_subject_sha256,
+            source_manifest_sha256=resolved.subject_manifest_sha256,
+            semantic_sha256=resolved.canonical_semantic_sha256,
+            covered_image_ids=tuple(item.image_id for item in image_sequence),
+        )
+        for receipt in context.render_receipts
+    )
+    image_receipts = tuple(
+        reissue(
+            receipt,
+            raw_input_sha256=image.raw_source_binding.sha256,
+            source_manifest_sha256=resolved.subject_manifest_sha256,
+            semantic_sha256=image.semantic_sha256,
+            image_id=image.image_id,
+            image_role=image.role,
+        )
+        for receipt in context.render_receipts
+        for image in image_sequence
+        if missing_image != (receipt.backend_id, image.image_id)
+    )
+    path_evidence, findings = analyze_vasp_neb_image_sequence(image_sequence)
+    updated = _FixtureContext(
+        request=request,
+        authority_resolution_evidence=authority_evidence,
+        resolved_request=resolved,
+        render_receipts=path_receipts,
+        image_render_receipts=image_receipts,
+        neb_path_evidence=path_evidence if include_path_evidence else None,
+        deterministic_findings=findings,
+        review_templates=context.review_templates,
+        reviewer_authority_snapshots=context.reviewer_authority_snapshots,
+        issued_at=context.issued_at,
+    )
+    store.write_types.clear()
+    store.resolve_types.clear()
+    return updated, store
 
 
 def _service(
@@ -447,6 +626,64 @@ def test_structure_review_service_prepare_then_finalize_accepts_host_reviews() -
     assert result.artifact_refs == prepared.preparation.artifact_refs
     assert Counter(store.write_types)["vasp_structure_review_preparation"] == 1
     assert Counter(store.resolve_types)["vasp_structure_review_preparation"] == 2
+
+
+def test_structure_review_service_prepares_and_finalizes_complete_neb_path() -> None:
+    context, store = _neb_fixture()
+    service, reviewers = _service(context, store)
+
+    prepared = service.prepare(context.request)
+    packet = prepared.preparation.packet
+    profiles = dict(context.resolved_request.resolved_requirements.agent_profile_by_role)
+    reviews = {
+        role: reviewer.review(packet, profiles[role]) for role, reviewer in reviewers.items()
+    }
+    result = service.finalize(prepared.preparation_ref, reviews)
+
+    assert packet.neb_path_evidence == context.neb_path_evidence
+    assert len(packet.path_evidence_bindings) == 1
+    path_binding = packet.path_evidence_bindings[0]
+    assert path_binding.object_type == "vasp_neb_path_evidence"
+    assert path_binding.image_ids == ("00", "01", "02")
+    assert (
+        path_binding.sequence_semantic_sha256 == context.resolved_request.canonical_semantic_sha256
+    )
+    assert len(packet.render_backend_evidence) == 2
+    assert len(packet.image_render_backend_evidence) == 6
+    assert result.review_receipt.outcome == StructureReviewOutcome.PASS
+    assert len(result.review_receipt.image_render_backend_evidence) == 6
+    assert result.review_receipt.path_evidence_bindings == packet.path_evidence_bindings
+    assert Counter(store.write_types)["render_backend_receipt"] == 8
+    assert Counter(store.write_types)["vasp_neb_path_evidence"] == 1
+    assert Counter(store.resolve_types)["vasp_neb_path_evidence"] == 1
+
+
+def test_structure_review_service_blocks_missing_neb_image_before_reviewers() -> None:
+    context, store = _neb_fixture(missing_image=("pyvista", "01"))
+    service, reviewers = _service(context, store)
+
+    with pytest.raises(
+        StructureReviewServiceError,
+        match="missing_image_render:pyvista:01",
+    ):
+        service.review(context.request)
+
+    assert all(reviewer.packet_hashes == [] for reviewer in reviewers.values())
+    assert "vasp_structure_review_preparation" not in store.write_types
+
+
+def test_structure_review_service_blocks_missing_neb_path_evidence_before_reviewers() -> None:
+    context, store = _neb_fixture(include_path_evidence=False)
+    service, reviewers = _service(context, store)
+
+    with pytest.raises(
+        StructureReviewServiceError,
+        match="NEB path evidence is required",
+    ):
+        service.review(context.request)
+
+    assert all(reviewer.packet_hashes == [] for reviewer in reviewers.values())
+    assert "vasp_structure_review_preparation" not in store.write_types
 
 
 def test_structure_review_service_runs_three_reviewers_through_store_readback() -> None:
