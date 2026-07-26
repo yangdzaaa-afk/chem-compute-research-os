@@ -1,5 +1,13 @@
 # Task Log
 
+## TASK-0200 fail-closed VASP NEB barrier qualification
+
+- Status: completed at `L4 dry_run_integration_validated` / `candidate` for current-source internal-review qualification only; no dependable-upstream status or capability promotion was granted.
+- Capability: added immutable profile, input evidence, backend-analysis evidence, structure-review binding, request, and result contracts plus one pure evaluator. A passing result reports forward/reverse discrete maximum-image barriers, reaction energy, adjacent energy jump, tangent-force and observed Cartesian-force maxima under an explicit versioned profile.
+- Failure boundary: incomplete/non-check parser observations, image-order drift, profile/input mismatch, unsafe NEB settings, stale or non-passing visual review, path-risk evidence, non-passing path-quality gates, backend/hash/snapshot/energy drift, missing full-artifact readback, unconverged images, fatal markers, excessive forces/jumps, and endpoint energy peaks all block qualification.
+- Scientific boundary: `TOTAL-FORCE` maxima remain separate from NEB tangent-force evidence; no interpolation is performed. Scientific success, accepted-candidate status, publication readiness, execution permission, claim release, dependable-upstream use, and capability promotion are permanently false or unavailable.
+- Reuse and validation: current Chem Compute contracts were reused; pymatgen `NEBAnalysis` is reserved for a later complete-artifact adapter, while ASE/VTST were not copied or invoked. `TEST-0752` covers 26 focused NEB/parser/path/scientific-gate tests plus package export and static/contract checks.
+
 ## PROM-T0032 bounded VASP production-chain promotion
 
 - Status: completed as two bounded internal promotions, `PROM-T0032-001` for authorized final-input materialization and `PROM-T0032-002` for VASP product-evidence composition. No production or scientific authority was granted.
