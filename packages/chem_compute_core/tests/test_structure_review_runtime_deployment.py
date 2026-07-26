@@ -303,6 +303,9 @@ def test_structure_review_preflight_allows_bound_independent_install_update(
         ),
         installation_root_exists=True,
         independent_install_detected=True,
+        existing_runtime_manifest_binding_sha256=(
+            existing_hashes["existing_install_manifest_sha256"]
+        ),
         api_credential_present=False,
         **existing_hashes,
     )
@@ -750,6 +753,9 @@ def test_materialize_runtime_update_reuses_identity_and_replaces_signed_config(
         python_runtimes=initial_report.python_runtimes,
         installation_root_exists=True,
         independent_install_detected=True,
+        existing_runtime_manifest_binding_sha256=(
+            existing_hashes["existing_install_manifest_sha256"]
+        ),
         codex_config_sha256=update_plan.codex_config_preinstall_sha256,
         api_credential_present=False,
         **existing_hashes,
@@ -833,6 +839,76 @@ def test_materialize_runtime_update_reuses_identity_and_replaces_signed_config(
     assert document.settings.install_manifest_sha256 == (update_result.install_manifest_sha256)
 
 
+def test_preflight_blocks_unplanned_runtime_manifest_binding_mismatch(
+    tmp_path: Path,
+) -> None:
+    _plan_value, report, _authorization, _prior_binding = _runtime_rebinding_inputs(
+        tmp_path,
+        allow_rebinding=False,
+        authorize_rebinding=False,
+    )
+
+    assert report.status == "blocked"
+    assert report.blockers == ("existing_runtime_manifest_binding_mismatch",)
+    assert report.runtime_manifest_rebinding_required is True
+
+
+def test_runtime_manifest_rebinding_requires_authorized_action(tmp_path: Path) -> None:
+    plan, report, authorization, _prior_binding = _runtime_rebinding_inputs(
+        tmp_path,
+        allow_rebinding=True,
+        authorize_rebinding=False,
+    )
+
+    assert report.status == "ready"
+    with pytest.raises(
+        StructureReviewDeploymentError,
+        match="authorization deployment action mismatch",
+    ):
+        materialize_runtime(
+            plan=plan,
+            report=report,
+            authorization=authorization,
+            expected_preflight_sha256=authorization.preflight_sha256,
+            protector=_Protector(),
+            now=_NOW + timedelta(minutes=4),
+            acl_restrictor=lambda _path: None,
+        )
+
+
+def test_materialize_runtime_repairs_explicit_manifest_binding_mismatch(
+    tmp_path: Path,
+) -> None:
+    plan, report, authorization, prior_binding = _runtime_rebinding_inputs(
+        tmp_path,
+        allow_rebinding=True,
+        authorize_rebinding=True,
+    )
+
+    result = materialize_runtime(
+        plan=plan,
+        report=report,
+        authorization=authorization,
+        expected_preflight_sha256=authorization.preflight_sha256,
+        protector=_Protector(),
+        now=_NOW + timedelta(minutes=4),
+        acl_restrictor=lambda _path: None,
+    )
+
+    identity = Ed25519SigningIdentity.load(
+        result.identity_path,
+        protector=_Protector(),
+    )
+    document = structure_review_factory.load_signed_runtime_config(
+        result.runtime_config_path,
+        identity,
+    )
+    assert result.runtime_manifest_rebinding_performed is True
+    assert result.previous_runtime_manifest_binding_sha256 == prior_binding
+    assert prior_binding != result.install_manifest_sha256
+    assert document.settings.install_manifest_sha256 == result.install_manifest_sha256
+
+
 def test_independent_update_archives_prior_manifest_and_signed_config(
     tmp_path: Path,
 ) -> None:
@@ -845,7 +921,18 @@ def test_independent_update_archives_prior_manifest_and_signed_config(
     runtime_config_path = base_plan.installation_root / "config" / "structure-review-runtime.json"
     manifest_bytes = b'{"schema_version":"chem_compute_mcp.independent_install_manifest.v1"}\n'
     identity_bytes = b"protected-identity-record\n"
-    runtime_config_bytes = b"signed-runtime-config\n"
+    runtime_config_bytes = (
+        json.dumps(
+            {
+                "settings": {
+                    "install_manifest_sha256": sha256(manifest_bytes).hexdigest(),
+                }
+            },
+            separators=(",", ":"),
+            sort_keys=True,
+        ).encode("utf-8")
+        + b"\n"
+    )
     manifest_path.write_bytes(manifest_bytes)
     identity_path.parent.mkdir()
     identity_path.write_bytes(identity_bytes)
@@ -1258,6 +1345,124 @@ def _materialization_inputs(
         encoding="utf-8",
     )
     return plan, report, authorization
+
+
+def _runtime_rebinding_inputs(
+    tmp_path: Path,
+    *,
+    allow_rebinding: bool,
+    authorize_rebinding: bool,
+) -> tuple[
+    StructureReviewDeploymentPlan,
+    object,
+    StructureReviewDeploymentAuthorization,
+    str,
+]:
+    initial_plan, initial_report, initial_authorization = _materialization_inputs(tmp_path)
+    initial_result = materialize_runtime(
+        plan=initial_plan,
+        report=initial_report,
+        authorization=initial_authorization,
+        expected_preflight_sha256=initial_authorization.preflight_sha256,
+        protector=_Protector(),
+        now=_NOW + timedelta(minutes=2),
+        acl_restrictor=lambda _path: None,
+    )
+    prior_binding = initial_result.install_manifest_sha256
+    identity_bytes = initial_result.identity_path.read_bytes()
+    prior_config_bytes = initial_result.runtime_config_path.read_bytes()
+    initial_result.install_manifest_path.write_text(
+        json.dumps(
+            {
+                "schema_version": "chem_compute_mcp.independent_install_manifest.v1",
+                "layout": "self_contained_source_snapshot",
+                "file_count": 1,
+                "files": [
+                    {
+                        "relative_path": "tools/mcp/synchronized.py",
+                        "sha256": "d" * 64,
+                        "byte_size": 1,
+                    }
+                ],
+            },
+            separators=(",", ":"),
+            sort_keys=True,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    existing_hashes = {
+        "existing_install_manifest_sha256": sha256(
+            initial_result.install_manifest_path.read_bytes()
+        ).hexdigest(),
+        "existing_identity_record_sha256": sha256(identity_bytes).hexdigest(),
+        "existing_runtime_config_sha256": sha256(prior_config_bytes).hexdigest(),
+    }
+    update_values = initial_plan.model_dump(mode="python")
+    update_values.update(
+        {
+            "authorization_id": "auth.task-0203.runtime-manifest-rebinding-test",
+            "task_id": "TASK-0203",
+            "acceptance_project_root": tmp_path / "calculation-project-rebinding",
+            "allow_independent_install_update": True,
+            "update_codex_config": False,
+            "purpose": "TASK-0203 repair an explicit installed runtime manifest binding",
+            **existing_hashes,
+        }
+    )
+    if allow_rebinding:
+        update_values.update(
+            {
+                "allow_runtime_manifest_rebinding": True,
+                "existing_runtime_manifest_binding_sha256": prior_binding,
+            }
+        )
+    plan = StructureReviewDeploymentPlan.model_validate(update_values)
+    probe = StructureReviewPreflightProbe(
+        source_commit=initial_report.source_commit,
+        source_dirty_tree_sha256=initial_report.source_dirty_tree_sha256,
+        source_files=initial_report.source_files,
+        python_runtimes=initial_report.python_runtimes,
+        installation_root_exists=True,
+        independent_install_detected=True,
+        existing_runtime_manifest_binding_sha256=prior_binding,
+        codex_config_sha256=plan.codex_config_preinstall_sha256,
+        api_credential_present=False,
+        **existing_hashes,
+    )
+    report = assemble_preflight_report(plan, probe)
+    preflight_bytes = canonical_json_bytes(report.model_dump(mode="json")) + b"\n"
+    authorization_values = initial_authorization.model_dump(mode="python")
+    allowed_actions = [
+        "codex_mcp.restart",
+        "codex_mcp.update",
+        "local_runtime.write",
+        "metadata_store.migrate",
+        "object_store.write",
+        "runtime_config.replace",
+        "signing_identity.reuse",
+    ]
+    if authorize_rebinding:
+        allowed_actions.append("runtime_manifest.rebind")
+    authorization_values.update(
+        {
+            "authorization_id": plan.authorization_id,
+            "task_id": plan.task_id,
+            "preflight_sha256": sha256(preflight_bytes).hexdigest(),
+            "plan_sha256": plan.plan_sha256,
+            "purpose": plan.purpose,
+            "runner_profile": "local.structure-review.task-0203.runtime-rebinding-test",
+            "allowed_paths": (
+                plan.installation_root,
+                plan.codex_mcp_root,
+                plan.codex_config_path,
+                plan.acceptance_project_root,
+            ),
+            "allowed_actions": tuple(sorted(allowed_actions)),
+        }
+    )
+    authorization = StructureReviewDeploymentAuthorization.model_validate(authorization_values)
+    return plan, report, authorization, prior_binding
 
 
 def _plan(tmp_path: Path) -> StructureReviewDeploymentPlan:

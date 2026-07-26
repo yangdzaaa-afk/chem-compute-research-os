@@ -128,6 +128,10 @@ class StructureReviewDeploymentPlan(BaseModel):
         default=False,
         exclude_if=lambda value: not value,
     )
+    allow_runtime_manifest_rebinding: bool = Field(
+        default=False,
+        exclude_if=lambda value: not value,
+    )
     update_codex_config: bool = Field(
         default=True,
         exclude_if=lambda value: value,
@@ -141,6 +145,10 @@ class StructureReviewDeploymentPlan(BaseModel):
         exclude_if=lambda value: value is None,
     )
     existing_runtime_config_sha256: str | None = Field(
+        default=None,
+        exclude_if=lambda value: value is None,
+    )
+    existing_runtime_manifest_binding_sha256: str | None = Field(
         default=None,
         exclude_if=lambda value: value is None,
     )
@@ -207,9 +215,15 @@ class StructureReviewDeploymentPlan(BaseModel):
             self.existing_runtime_config_sha256,
         )
         if self.schema_version == _PLAN_SCHEMA_VERSION_V2:
-            if self.allow_independent_install_update or not self.update_codex_config:
+            if (
+                self.allow_independent_install_update
+                or self.allow_runtime_manifest_rebinding
+                or not self.update_codex_config
+            ):
                 raise ValueError("deployment plan v2 does not support independent updates")
-            if any(value is not None for value in existing_hashes):
+            if any(value is not None for value in existing_hashes) or (
+                self.existing_runtime_manifest_binding_sha256 is not None
+            ):
                 raise ValueError("deployment plan v2 cannot bind an existing installation")
         if self.allow_legacy_bridge_migration and self.allow_independent_install_update:
             raise ValueError("legacy migration and independent update are mutually exclusive")
@@ -220,6 +234,18 @@ class StructureReviewDeploymentPlan(BaseModel):
                 raise ValueError("independent install update requires existing-state hashes")
         elif any(value is not None for value in existing_hashes):
             raise ValueError("existing-state hashes require independent install update")
+        if self.allow_runtime_manifest_rebinding:
+            if not self.allow_independent_install_update:
+                raise ValueError("runtime manifest rebinding requires independent update")
+            if self.existing_runtime_manifest_binding_sha256 is None:
+                raise ValueError("runtime manifest rebinding requires the existing binding hash")
+            if (
+                self.existing_runtime_manifest_binding_sha256
+                == self.existing_install_manifest_sha256
+            ):
+                raise ValueError("runtime manifest rebinding requires an existing mismatch")
+        elif self.existing_runtime_manifest_binding_sha256 is not None:
+            raise ValueError("existing runtime manifest binding requires explicit rebinding")
         return self
 
     @field_validator("codex_config_preinstall_sha256")
@@ -236,6 +262,7 @@ class StructureReviewDeploymentPlan(BaseModel):
         "existing_install_manifest_sha256",
         "existing_identity_record_sha256",
         "existing_runtime_config_sha256",
+        "existing_runtime_manifest_binding_sha256",
     )
     @classmethod
     def validate_optional_digest(cls, value: str | None) -> str | None:
@@ -275,6 +302,10 @@ class StructureReviewPreflightProbe(BaseModel):
         default=None,
         exclude_if=lambda value: value is None,
     )
+    existing_runtime_manifest_binding_sha256: str | None = Field(
+        default=None,
+        exclude_if=lambda value: value is None,
+    )
     codex_config_sha256: str = _EMPTY_SHA256
     api_credential_present: bool
 
@@ -299,6 +330,7 @@ class StructureReviewPreflightProbe(BaseModel):
         "existing_install_manifest_sha256",
         "existing_identity_record_sha256",
         "existing_runtime_config_sha256",
+        "existing_runtime_manifest_binding_sha256",
     )
     @classmethod
     def validate_optional_digest(cls, value: str | None) -> str | None:
@@ -322,6 +354,7 @@ class StructureReviewPreflightProbe(BaseModel):
             self.existing_install_manifest_sha256,
             self.existing_identity_record_sha256,
             self.existing_runtime_config_sha256,
+            self.existing_runtime_manifest_binding_sha256,
         )
         if self.independent_install_detected:
             if not self.installation_root_exists or any(value is None for value in existing_hashes):
@@ -380,6 +413,14 @@ class StructureReviewPreflightReport(BaseModel):
         default=None,
         exclude_if=lambda value: value is None,
     )
+    existing_runtime_manifest_binding_sha256: str | None = Field(
+        default=None,
+        exclude_if=lambda value: value is None,
+    )
+    runtime_manifest_rebinding_required: bool = Field(
+        default=False,
+        exclude_if=lambda value: not value,
+    )
     retention_policy: tuple[tuple[str, str], ...]
     dependency_install_required: tuple[str, ...]
     live_model_acceptance_ready: bool
@@ -404,6 +445,7 @@ class StructureReviewPreflightReport(BaseModel):
         "existing_install_manifest_sha256",
         "existing_identity_record_sha256",
         "existing_runtime_config_sha256",
+        "existing_runtime_manifest_binding_sha256",
     )
     @classmethod
     def validate_optional_digest(cls, value: str | None) -> str | None:

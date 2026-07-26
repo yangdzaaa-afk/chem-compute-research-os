@@ -41,6 +41,18 @@ if __package__:
         _require_sha256,
         canonical_json_bytes,
     )
+    from .structure_review_runtime_installation_state import (
+        InstallationStateError,
+    )
+    from .structure_review_runtime_installation_state import (
+        inspect_independent_installation as _inspect_independent_installation,
+    )
+    from .structure_review_runtime_installation_state import (
+        is_legacy_bridge_installation as _is_legacy_bridge_installation,
+    )
+    from .structure_review_runtime_installation_state import (
+        verify_independent_installation_bindings as _validate_independent_installation_bindings,
+    )
 else:
     import structure_review_runtime_acceptance_protocol as _acceptance_protocol
     from structure_review_runtime_deployment_contracts import (
@@ -60,6 +72,18 @@ else:
         StructureReviewPreflightReport,
         _require_sha256,
         canonical_json_bytes,
+    )
+    from structure_review_runtime_installation_state import (
+        InstallationStateError,
+    )
+    from structure_review_runtime_installation_state import (
+        inspect_independent_installation as _inspect_independent_installation,
+    )
+    from structure_review_runtime_installation_state import (
+        is_legacy_bridge_installation as _is_legacy_bridge_installation,
+    )
+    from structure_review_runtime_installation_state import (
+        verify_independent_installation_bindings as _validate_independent_installation_bindings,
     )
 
 INSTALLED_MCP_SESSION_TIMEOUT = _acceptance_protocol.INSTALLED_MCP_SESSION_TIMEOUT
@@ -102,12 +126,21 @@ class StructureReviewMaterializationResult(BaseModel):
         default=None,
         exclude_if=lambda value: value is None,
     )
+    previous_runtime_manifest_binding_sha256: str | None = Field(
+        default=None,
+        exclude_if=lambda value: value is None,
+    )
+    runtime_manifest_rebinding_performed: bool = Field(
+        default=False,
+        exclude_if=lambda value: not value,
+    )
 
     @field_validator(
         "install_manifest_sha256",
         "runtime_config_sha256",
         "preflight_sha256",
         "previous_runtime_config_sha256",
+        "previous_runtime_manifest_binding_sha256",
     )
     @classmethod
     def validate_digest(cls, value: str | None) -> str | None:
@@ -120,6 +153,7 @@ def assemble_preflight_report(
 ) -> StructureReviewPreflightReport:
     blockers: list[str] = []
     install_required: list[str] = []
+    runtime_manifest_rebinding_required = False
     if not probe.installation_root_exists:
         installation_mode = "fresh_install"
     elif plan.allow_legacy_bridge_migration and probe.legacy_bridge_detected:
@@ -149,6 +183,22 @@ def assemble_preflight_report(
             for actual, expected, label in existing_bindings:
                 if actual != expected:
                     blockers.append(f"existing_{label}_sha256_mismatch")
+            actual_manifest_sha256 = probe.existing_install_manifest_sha256
+            runtime_manifest_binding_sha256 = probe.existing_runtime_manifest_binding_sha256
+            if (
+                actual_manifest_sha256 is not None
+                and runtime_manifest_binding_sha256 is not None
+                and runtime_manifest_binding_sha256 != actual_manifest_sha256
+            ):
+                runtime_manifest_rebinding_required = True
+                if not plan.allow_runtime_manifest_rebinding:
+                    blockers.append("existing_runtime_manifest_binding_mismatch")
+                elif runtime_manifest_binding_sha256 != (
+                    plan.existing_runtime_manifest_binding_sha256
+                ):
+                    blockers.append("existing_runtime_manifest_binding_sha256_mismatch")
+            elif plan.allow_runtime_manifest_rebinding:
+                blockers.append("runtime_manifest_rebinding_not_required")
     else:
         installation_mode = "blocked_existing_install"
         blockers.append("installation_root_already_exists")
@@ -202,6 +252,8 @@ def assemble_preflight_report(
         existing_install_manifest_sha256=probe.existing_install_manifest_sha256,
         existing_identity_record_sha256=probe.existing_identity_record_sha256,
         existing_runtime_config_sha256=probe.existing_runtime_config_sha256,
+        existing_runtime_manifest_binding_sha256=(probe.existing_runtime_manifest_binding_sha256),
+        runtime_manifest_rebinding_required=runtime_manifest_rebinding_required,
         retention_policy=(
             ("raw_structure_and_images", f"{plan.retention_days}_days"),
             ("review_receipts_and_hashes", "permanent"),
@@ -268,55 +320,17 @@ def collect_preflight_probe(
             if existing_installation is not None
             else None
         ),
+        existing_runtime_manifest_binding_sha256=(
+            existing_installation["runtime_manifest_binding_sha256"]
+            if existing_installation is not None
+            else None
+        ),
         codex_config_sha256=(
             sha256(plan.codex_config_path.read_bytes()).hexdigest()
             if plan.codex_config_path.is_file()
             else _EMPTY_SHA256
         ),
         api_credential_present=api_credential_present,
-    )
-
-
-def _inspect_independent_installation(root: Path) -> dict[str, str] | None:
-    manifest_path = root / "install-manifest.json"
-    identity_path = root / "identity" / "structure-review-ed25519.json"
-    runtime_config_path = root / "config" / "structure-review-runtime.json"
-    required_directories = (root / "packages", root / "tools")
-    required_files = (manifest_path, identity_path, runtime_config_path)
-    if not all(path.is_dir() for path in required_directories) or not all(
-        path.is_file() for path in required_files
-    ):
-        return None
-    try:
-        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
-        return None
-    if manifest.get("schema_version") != "chem_compute_mcp.independent_install_manifest.v1":
-        return None
-    return {
-        "install_manifest_sha256": sha256(manifest_path.read_bytes()).hexdigest(),
-        "identity_record_sha256": sha256(identity_path.read_bytes()).hexdigest(),
-        "runtime_config_sha256": sha256(runtime_config_path.read_bytes()).hexdigest(),
-    }
-
-
-def _is_legacy_bridge_installation(installation_root: Path) -> bool:
-    if not installation_root.is_dir():
-        return False
-    required_legacy_paths = (
-        installation_root / "chem_mcp_server.py",
-        installation_root / "chem_mcp_shared.py",
-        installation_root / "servers",
-    )
-    independent_or_persistent_paths = (
-        installation_root / "install-manifest.json",
-        installation_root / "packages",
-        installation_root / "tools",
-        installation_root / "identity" / "structure-review-ed25519.json",
-        installation_root / "config" / "structure-review-runtime.json",
-    )
-    return all(path.exists() for path in required_legacy_paths) and not any(
-        path.exists() for path in independent_or_persistent_paths
     )
 
 
@@ -344,6 +358,7 @@ def materialize_runtime(
     runtime_config_path = installation_root / "config" / "structure-review-runtime.json"
     identity_reused = report.installation_mode == "independent_install_update"
     previous_runtime_config_sha256: str | None = None
+    previous_runtime_manifest_binding_sha256: str | None = None
     if identity_reused:
         if not plan.allow_independent_install_update:
             raise StructureReviewDeploymentError("identity reuse is not planned")
@@ -377,9 +392,13 @@ def materialize_runtime(
         prior_document = load_signed_runtime_config(runtime_config_path, identity)
         if prior_document.settings.installation_root != installation_root:
             raise StructureReviewDeploymentError("existing runtime installation root mismatch")
-        if prior_document.settings.install_manifest_sha256 != (
-            plan.existing_install_manifest_sha256
-        ):
+        previous_runtime_manifest_binding_sha256 = prior_document.settings.install_manifest_sha256
+        expected_runtime_manifest_binding_sha256 = (
+            plan.existing_runtime_manifest_binding_sha256
+            if plan.allow_runtime_manifest_rebinding
+            else plan.existing_install_manifest_sha256
+        )
+        if previous_runtime_manifest_binding_sha256 != (expected_runtime_manifest_binding_sha256):
             raise StructureReviewDeploymentError("existing runtime manifest binding mismatch")
     else:
         identity = Ed25519SigningIdentity.create(
@@ -445,6 +464,10 @@ def materialize_runtime(
         preflight_sha256=actual_preflight_sha256,
         identity_reused=identity_reused,
         previous_runtime_config_sha256=previous_runtime_config_sha256,
+        previous_runtime_manifest_binding_sha256=(previous_runtime_manifest_binding_sha256),
+        runtime_manifest_rebinding_performed=(
+            identity_reused and plan.allow_runtime_manifest_rebinding
+        ),
     )
 
 
@@ -1164,6 +1187,8 @@ def _validate_authorization_bindings(
             "runtime_config.replace",
             "signing_identity.reuse",
         }
+        if plan.allow_runtime_manifest_rebinding:
+            required_actions.add("runtime_manifest.rebind")
     else:
         required_actions = {
             "codex_mcp.install",
@@ -1190,30 +1215,10 @@ def _validate_authorization_bindings(
 def _verify_existing_installation_bindings(
     plan: StructureReviewDeploymentPlan,
 ) -> dict[str, str]:
-    observation = _inspect_independent_installation(plan.installation_root)
-    if observation is None:
-        raise StructureReviewDeploymentError("independent installation is invalid")
-    bindings = (
-        (
-            observation["install_manifest_sha256"],
-            plan.existing_install_manifest_sha256,
-            "install manifest",
-        ),
-        (
-            observation["identity_record_sha256"],
-            plan.existing_identity_record_sha256,
-            "identity record",
-        ),
-        (
-            observation["runtime_config_sha256"],
-            plan.existing_runtime_config_sha256,
-            "runtime config",
-        ),
-    )
-    for actual, expected, label in bindings:
-        if actual != expected:
-            raise StructureReviewDeploymentError(f"existing {label} hash mismatch")
-    return observation
+    try:
+        return _validate_independent_installation_bindings(plan)
+    except InstallationStateError as exc:
+        raise StructureReviewDeploymentError(str(exc)) from exc
 
 
 def _collect_source_file_digests(
@@ -1239,6 +1244,7 @@ def _collect_source_file_digests(
         source_root / "tools" / "mcp" / "structure_review_runtime_acceptance_protocol.py",
         source_root / "tools" / "mcp" / "structure_review_runtime_deployment_contracts.py",
         source_root / "tools" / "mcp" / "structure_review_runtime_deployment.py",
+        source_root / "tools" / "mcp" / "structure_review_runtime_installation_state.py",
         source_root / "tools" / "mcp" / "structure_review_runtime_probe.py",
     )
     for path in required_files:
