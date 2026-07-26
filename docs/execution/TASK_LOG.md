@@ -1,5 +1,15 @@
 # Task Log
 
+## TASK-0197 automatic authority-resolved VASP candidate review
+
+- Status: completed as an `L4 dry_run_integration_validated` / `candidate` source capability slice. The existing manual installed-review capability remains `L5 local_real_execution_validated`; this task does not extend that installed evidence or grant dependable-upstream status or capability promotion.
+- Automatic handoff: admitted TaskCenter readiness and its bound TaskGraph, ModelingDecision and VASP task-family decision now produce a signed project task context. Candidate delivery exposes only `task_ref` plus the actual candidate locator; the runtime computes the candidate SHA-256 from file bytes and creates the pre-submit review request without accepting caller profile or hash claims.
+- Routing: ordinary periodic candidates route to `generic`; slab models route to `slab`; adsorption and defect task families route to `adsorption` and `defect`. NEB is recognized as `neb` but fails closed with `multi_structure_review_required` because the public contract still represents one structure rather than an ordered image set.
+- Durable lifecycle: project-local signed SQLite/CAS state binds `task_ref -> task_context -> current lifecycle state`, reverse-binds the current preparation, uses compare-and-set to reject stale replacement, survives runtime reconstruction, and appends the final receipt through `CodexHostStructureReviewRuntime.finalize()`. A changed candidate preserves old receipts as history but cannot use them as current authority.
+- Entrypoint boundary: automatic delivery is a trusted Campaign-to-runtime boundary, not a human-facing MCP command and not a background queue consumer. Manual MCP prepare/finalize remains diagnostic and uses the same review service. Automatic closure is composed only for the default `codex.host` runtime; the optional OpenAI Responses provider remains an explicit manual full-flow provider.
+- Validation: `TEST-0747` records the final source matrix `129 passed`, the exact MCP boundary `7 passed, 19 deselected`, touched Ruff/format checks across 16 files, compileall, repository contracts, and `git diff --check`. Earlier RED/GREEN runs covered final-receipt writeback, SQLite reverse lookup, reconstruction recovery, runtime writeback, and stale-candidate refusal.
+- Boundary: no installed MCP sync, Codex configuration change, background service, external model API request, VASP executable, SSH, SLURM, remote write, scheduler submission, production isolation claim, scientific success, claim release, dependable-upstream use, or capability promotion occurred.
+
 ## TASK-0194/TASK-0195/TASK-0196 portable installed structure review
 
 - Status: completed as an `L5 local_real_execution_validated` / `candidate` for manual local Codex-hosted review only; no dependable-upstream status or capability promotion was requested or granted.

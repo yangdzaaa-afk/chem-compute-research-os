@@ -783,8 +783,6 @@ def structure_review_vasp(arguments: JsonDict) -> JsonDict:
 
 
 def structure_review_prepare_vasp(arguments: JsonDict) -> JsonDict:
-    from structure_review_factory import CodexHostPreparedReview
-
     project_root = _structure_review_project_root(arguments)
     request = _structure_review_request(arguments)
     try:
@@ -801,62 +799,74 @@ def structure_review_prepare_vasp(arguments: JsonDict) -> JsonDict:
         )
     try:
         raw_prepared = prepare(request)
-        if not hasattr(raw_prepared, "model_dump"):
-            raise TypeError("structure review prepare returned an untyped result")
-        prepared = CodexHostPreparedReview.model_validate(raw_prepared.model_dump(mode="python"))
-        bundle = prepared.review_bundle
-        images_by_ref = {
-            (image.artifact_ref.ref_id, image.artifact_ref.ref_type): image
-            for image in prepared.images
-        }
-        if len(images_by_ref) != len(prepared.images):
-            raise ValueError("prepared review contains duplicate image refs")
-        image_rows: list[JsonDict] = []
-        rich_content: list[JsonDict] = []
-        for binding in bundle.image_bindings:
-            image = images_by_ref.pop(
-                (binding.artifact_ref.ref_id, binding.artifact_ref.ref_type),
-                None,
-            )
-            if image is None:
-                raise ValueError("prepared review image binding is unresolved")
-            if image.content_sha256 != binding.artifact_sha256:
-                raise ValueError("prepared review image hash mismatch")
-            metadata = {
-                "backend_id": binding.backend_id,
-                "view_id": binding.view_id,
-                "artifact_ref": binding.artifact_ref.model_dump(mode="json"),
-                "artifact_sha256": binding.artifact_sha256,
-                "media_type": image.media_type,
-            }
-            image_rows.append(metadata)
-            rich_content.extend(
-                (
-                    {
-                        "type": "text",
-                        "text": (
-                            f"backend={binding.backend_id} view={binding.view_id} "
-                            f"artifact_ref={binding.artifact_ref.ref_id} "
-                            f"sha256={binding.artifact_sha256}"
-                        ),
-                        "_meta": metadata,
-                    },
-                    {
-                        "type": "image",
-                        "data": base64.b64encode(image.content).decode("ascii"),
-                        "mimeType": image.media_type,
-                        "_meta": metadata,
-                    },
-                )
-            )
-        if images_by_ref:
-            raise ValueError("prepared review contains unbound images")
+        return _structure_review_prepared_payload(
+            raw_prepared,
+            request_id=request.request_id,
+        )
     except Exception as exc:
         blocker = getattr(exc, "blocker", "structure_review_prepare_failed")
         return _blocked_structure_review_payload(request.request_id, str(blocker))
+
+
+def _structure_review_prepared_payload(
+    raw_prepared: object,
+    *,
+    request_id: str,
+) -> JsonDict:
+    from structure_review_factory import CodexHostPreparedReview
+
+    if not hasattr(raw_prepared, "model_dump"):
+        raise TypeError("structure review prepare returned an untyped result")
+    prepared = CodexHostPreparedReview.model_validate(raw_prepared.model_dump(mode="python"))
+    bundle = prepared.review_bundle
+    images_by_ref = {
+        (image.artifact_ref.ref_id, image.artifact_ref.ref_type): image for image in prepared.images
+    }
+    if len(images_by_ref) != len(prepared.images):
+        raise ValueError("prepared review contains duplicate image refs")
+    image_rows: list[JsonDict] = []
+    rich_content: list[JsonDict] = []
+    for binding in bundle.image_bindings:
+        image = images_by_ref.pop(
+            (binding.artifact_ref.ref_id, binding.artifact_ref.ref_type),
+            None,
+        )
+        if image is None:
+            raise ValueError("prepared review image binding is unresolved")
+        if image.content_sha256 != binding.artifact_sha256:
+            raise ValueError("prepared review image hash mismatch")
+        metadata = {
+            "backend_id": binding.backend_id,
+            "view_id": binding.view_id,
+            "artifact_ref": binding.artifact_ref.model_dump(mode="json"),
+            "artifact_sha256": binding.artifact_sha256,
+            "media_type": image.media_type,
+        }
+        image_rows.append(metadata)
+        rich_content.extend(
+            (
+                {
+                    "type": "text",
+                    "text": (
+                        f"backend={binding.backend_id} view={binding.view_id} "
+                        f"artifact_ref={binding.artifact_ref.ref_id} "
+                        f"sha256={binding.artifact_sha256}"
+                    ),
+                    "_meta": metadata,
+                },
+                {
+                    "type": "image",
+                    "data": base64.b64encode(image.content).decode("ascii"),
+                    "mimeType": image.media_type,
+                    "_meta": metadata,
+                },
+            )
+        )
+    if images_by_ref:
+        raise ValueError("prepared review contains unbound images")
     return {
         "status": "prepared_for_codex_review",
-        "request_id": request.request_id,
+        "request_id": request_id,
         "preparation_ref": prepared.preparation_ref.model_dump(mode="json"),
         "review_packet_sha256": bundle.review_packet_sha256,
         "model_id": bundle.model_id,

@@ -174,6 +174,63 @@ def test_request_resolver_rejects_potcar_class_inputs_before_read(tmp_path: Path
     assert writer.calls == []
 
 
+def test_pre_submit_request_resolver_rejects_authority_candidate_hash_drift_before_write(
+    tmp_path: Path,
+) -> None:
+    poscar = tmp_path / "POSCAR"
+    poscar.write_bytes(_POSCAR)
+    candidate_ref = DomainRef(
+        ref_id="vasp-input.authority-drift.v1",
+        ref_type="vasp_rendered_input",
+    )
+    actual_sha256 = sha256(_POSCAR).hexdigest()
+    authority_candidate_sha256 = "0" * 64
+    request = StructureReviewRequest(
+        request_id="review.production.authority-drift",
+        engine_family=EngineFamily.VASP,
+        invocation_kind="pre_submit",
+        review_subject_locator=str(poscar),
+        review_subject_ref=candidate_ref,
+        input_candidate_locator=str(poscar),
+        input_candidate_ref=candidate_ref,
+        raw_source_locators=(str(poscar),),
+        expected_hashes=(
+            ("input_candidate", authority_candidate_sha256),
+            ("review_subject", actual_sha256),
+        ),
+    )
+    replay = _replay()
+    expected_hashes = dict(replay.authority_snapshot_evidence.content.expected_hashes)
+    expected_hashes.update(
+        input_candidate=authority_candidate_sha256,
+        review_subject=actual_sha256,
+    )
+    snapshot = replay.authority_snapshot_evidence.content.model_copy(
+        update={"expected_hashes": tuple(sorted(expected_hashes.items()))}
+    )
+    snapshot_evidence = _evidence(snapshot, "structure_review_authority_snapshot")
+    authority = StructureReviewAuthorityResolutionReceipt.resolve(
+        request=request,
+        authority_snapshot_evidence=snapshot_evidence,
+        issued_at=_NOW,
+    )
+    assert authority.blockers == ()
+    authority_evidence = _evidence(
+        authority,
+        "structure_review_authority_resolution_receipt",
+    )
+    writer = _ArtifactWriter()
+    resolver = ProductionVaspStructureReviewRequestResolver(
+        artifact_writer=writer,
+        runtime_fingerprint_sha256="9" * 64,
+    )
+
+    with pytest.raises(ValueError, match="authority candidate hash mismatch"):
+        resolver.resolve(request, authority_evidence)
+
+    assert writer.calls == []
+
+
 def _resolved_request(tmp_path: Path) -> ResolvedStructureReviewRequest:
     poscar = tmp_path / "POSCAR"
     poscar.write_bytes(_POSCAR)
@@ -192,6 +249,32 @@ def _resolved_request(tmp_path: Path) -> ResolvedStructureReviewRequest:
             ),
         ),
         subject_manifest_sha256="8" * 64,
+    )
+    return ResolvedStructureReviewRequest.model_validate(payload)
+
+
+def _resolved_request_with_review_profile(
+    tmp_path: Path,
+    review_profile: str,
+) -> ResolvedStructureReviewRequest:
+    resolved = _resolved_request(tmp_path)
+    snapshot = resolved.authority_snapshot_evidence.content.model_copy(
+        update={"review_profile": review_profile}
+    )
+    snapshot_evidence = _evidence(snapshot, "structure_review_authority_snapshot")
+    authority = StructureReviewAuthorityResolutionReceipt.resolve(
+        request=resolved.authority_resolution_evidence.content.request,
+        authority_snapshot_evidence=snapshot_evidence,
+        issued_at=_NOW,
+    )
+    authority_evidence = _evidence(
+        authority,
+        "structure_review_authority_resolution_receipt",
+    )
+    payload = resolved.model_dump(mode="python")
+    payload.update(
+        authority_snapshot_evidence=snapshot_evidence,
+        authority_resolution_evidence=authority_evidence,
     )
     return ResolvedStructureReviewRequest.model_validate(payload)
 
@@ -286,6 +369,42 @@ def test_dual_render_backend_runs_independent_chains_and_persists_bound_images(
     assert len(image_writes) == 10
     assert all(call["retention_class"] == "one_year" for call in image_writes)
     assert len(result.artifact_refs) == 10
+
+
+def test_dual_render_backend_rejects_single_structure_neb_before_rendering(
+    tmp_path: Path,
+) -> None:
+    resolved = _resolved_request_with_review_profile(tmp_path, "neb")
+    writer = _ArtifactWriter()
+    ovito_calls: list[Any] = []
+    pyvista_calls: list[Any] = []
+    output_root = tmp_path / "render-work"
+    backend = VaspDualRenderBackend(
+        artifact_writer=writer,
+        output_root=output_root,
+        main_python_executable=Path("B:/Chem_Compute/.venv-main/Scripts/python.exe"),
+        ovito_python_executable=Path("B:/Chem_Compute/.venv-main/Scripts/python.exe"),
+        render_python_executable=Path("B:/Chem_Compute/.venv-main/Scripts/python.exe"),
+        ovito_renderer=_fake_renderer(
+            ovito_calls,
+            resolved.canonical_semantic_sha256,
+        ),
+        pyvista_renderer=_fake_renderer(
+            pyvista_calls,
+            resolved.canonical_semantic_sha256,
+        ),
+    )
+
+    with pytest.raises(
+        VaspDualRenderBackendError,
+        match="multi_structure_review_required",
+    ):
+        backend.run(resolved)
+
+    assert ovito_calls == []
+    assert pyvista_calls == []
+    assert writer.calls == []
+    assert not output_root.exists()
 
 
 def test_dual_render_backend_blocks_semantic_consensus_drift(tmp_path: Path) -> None:

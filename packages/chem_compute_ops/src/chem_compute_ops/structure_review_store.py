@@ -4,6 +4,7 @@ import base64
 import ctypes
 import json
 import os
+import sqlite3
 from collections.abc import Callable, Mapping
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
@@ -42,6 +43,7 @@ from chem_compute_core import (
     ReviewerAuthorityResolutionReceipt,
     ReviewerAuthoritySnapshot,
     SideEffectLevel,
+    StructureReviewAuthorityContext,
     StructureReviewAuthorityResolutionReceipt,
     StructureReviewAuthoritySnapshot,
     StructureReviewRequest,
@@ -316,6 +318,7 @@ class StructureReviewAuthorityPolicy(BaseModel):
     parent_structure_ref: DomainRef | None = None
     atom_roles: tuple[tuple[str, tuple[int, ...]], ...] = ()
     engine_rule_profile_ref: DomainRef
+    engine_rule_profile_by_review_profile: tuple[tuple[str, DomainRef], ...] = ()
     render_profile_by_backend: tuple[tuple[str, DomainRef], ...] = Field(min_length=1)
     review_policy_ref: DomainRef
     agent_profile_by_role: tuple[tuple[str, DomainRef], ...] = Field(min_length=1)
@@ -337,6 +340,10 @@ class StructureReviewAuthorityPolicy(BaseModel):
             raise ValueError("authority policy issuer mismatch")
         if len(dict(self.expected_hashes)) != len(self.expected_hashes):
             raise ValueError("authority policy expected hashes must be unique")
+        if len(dict(self.engine_rule_profile_by_review_profile)) != len(
+            self.engine_rule_profile_by_review_profile
+        ):
+            raise ValueError("authority policy review-profile rules must be unique")
         for _, digest in self.expected_hashes:
             _require_sha256(digest, "authority policy expected hash")
         return self
@@ -510,12 +517,224 @@ class SignedStructureReviewStore:
     def initialize(self) -> None:
         receipt = apply_local_metadata_migrations(
             self.metadata_profile,
-            (_metadata_records_migration(),),
+            (
+                _metadata_records_migration(),
+                _structure_review_lifecycle_index_migration(),
+            ),
         )
         if receipt.status != "applied":
             raise StructureReviewStoreError(
                 f"structure-review metadata migration failed: {receipt.failure_class}"
             )
+
+    def bind_task_context(
+        self,
+        *,
+        task_ref: DomainRef,
+        task_context_ref: DomainRef,
+    ) -> None:
+        self.inspect(task_context_ref)
+        database_path = _metadata_database_path(self.metadata_profile)
+        with sqlite3.connect(database_path) as connection, connection:
+            row = connection.execute(
+                """
+                select task_context_ref_id, task_context_ref_type
+                from structure_review_lifecycle_index
+                where task_ref_id = ? and task_ref_type = ?
+                """,
+                (task_ref.ref_id, task_ref.ref_type),
+            ).fetchone()
+            if row is None:
+                connection.execute(
+                    """
+                    insert into structure_review_lifecycle_index
+                    (
+                        task_ref_id,
+                        task_ref_type,
+                        task_context_ref_id,
+                        task_context_ref_type,
+                        lifecycle_state_ref_id,
+                        lifecycle_state_ref_type,
+                        preparation_ref_id,
+                        preparation_ref_type,
+                        generation,
+                        updated_at
+                    )
+                    values (?, ?, ?, ?, null, null, null, null, 0, ?)
+                    """,
+                    (
+                        task_ref.ref_id,
+                        task_ref.ref_type,
+                        task_context_ref.ref_id,
+                        task_context_ref.ref_type,
+                        _utc(self.clock()).isoformat(),
+                    ),
+                )
+                return
+            current_context_ref = DomainRef(ref_id=row[0], ref_type=row[1])
+            if current_context_ref == task_context_ref:
+                return
+            connection.execute(
+                """
+                update structure_review_lifecycle_index
+                set
+                    task_context_ref_id = ?,
+                    task_context_ref_type = ?,
+                    lifecycle_state_ref_id = null,
+                    lifecycle_state_ref_type = null,
+                    preparation_ref_id = null,
+                    preparation_ref_type = null,
+                    generation = generation + 1,
+                    updated_at = ?
+                where task_ref_id = ? and task_ref_type = ?
+                """,
+                (
+                    task_context_ref.ref_id,
+                    task_context_ref.ref_type,
+                    _utc(self.clock()).isoformat(),
+                    task_ref.ref_id,
+                    task_ref.ref_type,
+                ),
+            )
+
+    def resolve_task_context_ref(self, task_ref: DomainRef) -> DomainRef:
+        database_path = _metadata_database_path(self.metadata_profile)
+        with sqlite3.connect(database_path) as connection:
+            row = connection.execute(
+                """
+                select task_context_ref_id, task_context_ref_type
+                from structure_review_lifecycle_index
+                where task_ref_id = ? and task_ref_type = ?
+                """,
+                (task_ref.ref_id, task_ref.ref_type),
+            ).fetchone()
+        if row is None:
+            raise EvidenceNotFoundError("structure-review task context was not found")
+        context_ref = DomainRef(ref_id=row[0], ref_type=row[1])
+        self.inspect(context_ref)
+        return context_ref
+
+    def read_lifecycle_state_ref(
+        self,
+        *,
+        task_ref: DomainRef,
+        task_context_ref: DomainRef,
+    ) -> DomainRef | None:
+        database_path = _metadata_database_path(self.metadata_profile)
+        with sqlite3.connect(database_path) as connection:
+            row = connection.execute(
+                """
+                select
+                    task_context_ref_id,
+                    task_context_ref_type,
+                    lifecycle_state_ref_id,
+                    lifecycle_state_ref_type
+                from structure_review_lifecycle_index
+                where task_ref_id = ? and task_ref_type = ?
+                """,
+                (task_ref.ref_id, task_ref.ref_type),
+            ).fetchone()
+        if row is None:
+            raise EvidenceNotFoundError("structure-review task context was not found")
+        current_context_ref = DomainRef(ref_id=row[0], ref_type=row[1])
+        if current_context_ref != task_context_ref:
+            raise EvidenceUntrustedError("structure-review task context changed")
+        if row[2] is None:
+            return None
+        state_ref = DomainRef(ref_id=row[2], ref_type=row[3])
+        self.inspect(state_ref)
+        return state_ref
+
+    def compare_and_set_lifecycle_state_ref(
+        self,
+        *,
+        task_ref: DomainRef,
+        task_context_ref: DomainRef,
+        expected_state_ref: DomainRef | None,
+        new_state_ref: DomainRef,
+        preparation_ref: DomainRef,
+    ) -> None:
+        self.inspect(new_state_ref)
+        if preparation_ref.ref_type != "vasp_structure_review_preparation":
+            raise ValueError("structure-review preparation ref type mismatch")
+        database_path = _metadata_database_path(self.metadata_profile)
+        with sqlite3.connect(database_path) as connection:
+            connection.execute("begin immediate")
+            row = connection.execute(
+                """
+                select
+                    task_context_ref_id,
+                    task_context_ref_type,
+                    lifecycle_state_ref_id,
+                    lifecycle_state_ref_type
+                from structure_review_lifecycle_index
+                where task_ref_id = ? and task_ref_type = ?
+                """,
+                (task_ref.ref_id, task_ref.ref_type),
+            ).fetchone()
+            if row is None:
+                raise EvidenceNotFoundError("structure-review task context was not found")
+            current_context_ref = DomainRef(ref_id=row[0], ref_type=row[1])
+            if current_context_ref != task_context_ref:
+                raise EvidenceUntrustedError("structure-review task context changed")
+            current_state_ref = (
+                DomainRef(ref_id=row[2], ref_type=row[3]) if row[2] is not None else None
+            )
+            if current_state_ref != expected_state_ref:
+                raise EvidenceUntrustedError("structure-review lifecycle state changed")
+            connection.execute(
+                """
+                update structure_review_lifecycle_index
+                set
+                    lifecycle_state_ref_id = ?,
+                    lifecycle_state_ref_type = ?,
+                    preparation_ref_id = ?,
+                    preparation_ref_type = ?,
+                    generation = generation + 1,
+                    updated_at = ?
+                where task_ref_id = ? and task_ref_type = ?
+                """,
+                (
+                    new_state_ref.ref_id,
+                    new_state_ref.ref_type,
+                    preparation_ref.ref_id,
+                    preparation_ref.ref_type,
+                    _utc(self.clock()).isoformat(),
+                    task_ref.ref_id,
+                    task_ref.ref_type,
+                ),
+            )
+            connection.commit()
+
+    def read_lifecycle_state_binding(
+        self,
+        preparation_ref: DomainRef,
+    ) -> tuple[DomainRef, DomainRef, DomainRef] | None:
+        if preparation_ref.ref_type != "vasp_structure_review_preparation":
+            raise ValueError("structure-review preparation ref type mismatch")
+        database_path = _metadata_database_path(self.metadata_profile)
+        with sqlite3.connect(database_path) as connection:
+            row = connection.execute(
+                """
+                select
+                    task_ref_id,
+                    task_ref_type,
+                    task_context_ref_id,
+                    task_context_ref_type,
+                    lifecycle_state_ref_id,
+                    lifecycle_state_ref_type
+                from structure_review_lifecycle_index
+                where preparation_ref_id = ? and preparation_ref_type = ?
+                """,
+                (preparation_ref.ref_id, preparation_ref.ref_type),
+            ).fetchone()
+        if row is None:
+            return None
+        task_ref = DomainRef(ref_id=row[0], ref_type=row[1])
+        task_context_ref = DomainRef(ref_id=row[2], ref_type=row[3])
+        state_ref = DomainRef(ref_id=row[4], ref_type=row[5])
+        self.inspect(state_ref)
+        return task_ref, task_context_ref, state_ref
 
     def write(
         self,
@@ -944,18 +1163,47 @@ class PersistentStructureReviewRequirementResolver:
         policy = StructureReviewAuthorityPolicy.model_validate(
             self.policy_evidence.content.model_dump(mode="python")
         )
+        context_evidence = self._resolve_authority_context(checked_request)
+        context = context_evidence.content if context_evidence is not None else None
         expected_hashes = dict(policy.expected_hashes)
         expected_hashes["authority_policy"] = self.policy_evidence.content_sha256
+        if context_evidence is not None:
+            expected_hashes.update(
+                {
+                    "authority_context": context_evidence.content_sha256,
+                    "input_candidate": context.input_candidate_sha256,
+                    "review_subject": context.review_subject_sha256,
+                }
+            )
+        task_graph_ref = context.task_graph_ref if context is not None else policy.task_graph_ref
+        modeling_decision_ref = (
+            context.modeling_decision_ref if context is not None else policy.modeling_decision_ref
+        )
+        task_family = context.task_family if context is not None else policy.task_family
+        review_profile = context.review_profile if context is not None else policy.task_family
+        engine_rule_profile_ref = policy.engine_rule_profile_ref
+        if context is not None:
+            engine_rule_profile_ref = dict(policy.engine_rule_profile_by_review_profile).get(
+                review_profile
+            )
+            if engine_rule_profile_ref is None:
+                raise EvidenceUntrustedError(
+                    "structure-review authority context profile is not registered"
+                )
         snapshot = StructureReviewAuthoritySnapshot(
-            task_graph_ref=policy.task_graph_ref,
-            modeling_decision_ref=policy.modeling_decision_ref,
+            task_graph_ref=task_graph_ref,
+            modeling_decision_ref=modeling_decision_ref,
+            task_decision_ref=(context.task_decision_ref if context is not None else None),
             parent_registry_ref=policy.parent_registry_ref,
             profile_registry_ref=policy.profile_registry_ref,
-            task_family=policy.task_family,
-            task_intent=policy.task_intent,
-            parent_structure_ref=policy.parent_structure_ref,
-            atom_roles=policy.atom_roles,
-            engine_rule_profile_ref=policy.engine_rule_profile_ref,
+            task_family=task_family,
+            review_profile=review_profile,
+            task_intent=context.task_intent if context is not None else policy.task_intent,
+            parent_structure_ref=(
+                context.parent_structure_ref if context is not None else policy.parent_structure_ref
+            ),
+            atom_roles=context.atom_roles if context is not None else policy.atom_roles,
+            engine_rule_profile_ref=engine_rule_profile_ref,
             render_profile_by_backend=policy.render_profile_by_backend,
             review_policy_ref=policy.review_policy_ref,
             agent_profile_by_role=policy.agent_profile_by_role,
@@ -995,6 +1243,35 @@ class PersistentStructureReviewRequirementResolver:
             receipt_ref,
             "structure_review_authority_resolution_receipt",
             _EVIDENCE_SCHEMA_VERSION,
+        )
+
+    def _resolve_authority_context(
+        self,
+        request: StructureReviewRequest,
+    ) -> ResolvedEvidenceEnvelope[StructureReviewAuthorityContext] | None:
+        context_ref = request.authority_context_ref
+        if context_ref is None:
+            if request.invocation_kind.value == "pre_submit":
+                raise EvidenceUntrustedError(
+                    "pre-submit structure review requires an authority context"
+                )
+            return None
+        evidence = self.store.resolve(
+            context_ref,
+            "structure_review_authority_context",
+            _EVIDENCE_SCHEMA_VERSION,
+        )
+        context = StructureReviewAuthorityContext.model_validate(
+            evidence.content.model_dump(mode="python")
+        )
+        if context.engine_family != request.engine_family:
+            raise EvidenceUntrustedError("structure-review authority context engine mismatch")
+        if request.review_subject_ref != context.review_subject_ref:
+            raise EvidenceUntrustedError("structure-review authority context subject mismatch")
+        if request.input_candidate_ref != context.input_candidate_ref:
+            raise EvidenceUntrustedError("structure-review authority context candidate mismatch")
+        return ResolvedEvidenceEnvelope[StructureReviewAuthorityContext].model_validate(
+            evidence.model_dump(mode="python")
         )
 
 
@@ -1111,6 +1388,49 @@ def _metadata_records_migration() -> MetadataStoreMigration:
         ),
         rollback_sql=("drop table metadata_records",),
     )
+
+
+def _structure_review_lifecycle_index_migration() -> MetadataStoreMigration:
+    return MetadataStoreMigration(
+        migration_id="structure-review-metadata.0002.lifecycle-index",
+        target_version=2,
+        apply_sql=(
+            """
+            create table structure_review_lifecycle_index (
+                task_ref_id text not null,
+                task_ref_type text not null,
+                task_context_ref_id text not null,
+                task_context_ref_type text not null,
+                lifecycle_state_ref_id text,
+                lifecycle_state_ref_type text,
+                preparation_ref_id text,
+                preparation_ref_type text,
+                generation integer not null,
+                updated_at text not null,
+                primary key (task_ref_id, task_ref_type),
+                unique (preparation_ref_id, preparation_ref_type),
+                check (
+                    (lifecycle_state_ref_id is null and lifecycle_state_ref_type is null)
+                    or
+                    (lifecycle_state_ref_id is not null and lifecycle_state_ref_type is not null)
+                ),
+                check (
+                    (preparation_ref_id is null and preparation_ref_type is null)
+                    or
+                    (preparation_ref_id is not null and preparation_ref_type is not null)
+                )
+            )
+            """,
+        ),
+        rollback_sql=("drop table structure_review_lifecycle_index",),
+    )
+
+
+def _metadata_database_path(profile: MetadataStoreProfile) -> Path:
+    prefix = "sqlite:///"
+    if not profile.database_uri.startswith(prefix):
+        raise ValueError("structure-review lifecycle index requires local SQLite")
+    return Path(profile.database_uri.removeprefix(prefix))
 
 
 def _record_id(ref: DomainRef) -> str:

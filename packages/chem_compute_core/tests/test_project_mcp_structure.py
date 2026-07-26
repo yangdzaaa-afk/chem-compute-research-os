@@ -332,6 +332,14 @@ def test_structure_review_prepare_vasp_returns_codex_prompts_and_mcp_images(
     assert payload["runner_dispatch_permitted"] is False
 
 
+def test_structure_candidate_review_hook_is_not_an_external_mcp_tool() -> None:
+    structure = import_structure_server()
+    names = {item.name for item in structure.tools()}
+
+    assert "structure_review_prepare_vasp_candidate" not in names
+    assert not hasattr(structure, "structure_review_prepare_vasp_candidate")
+
+
 def test_structure_review_finalize_vasp_validates_outputs_and_returns_receipt(
     tmp_path: Path,
     monkeypatch: Any,

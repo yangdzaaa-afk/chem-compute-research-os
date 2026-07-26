@@ -182,6 +182,7 @@ __all__ = [
     "VaspFinalInputMaterializationPreflight",
     "VaspFinalInputMaterializationReceipt",
     "VaspFinalInputMaterializationRequest",
+    "VaspGeometryReviewProfile",
     "VaspInputMaterializationAuthorizationPreview",
     "VaspInputMaterializationReadiness",
     "VaspInputPreviewReceipt",
@@ -226,8 +227,17 @@ __all__ = [
     "VaspStructurePreviewRequest",
     "VaspStructureReviewBackendPort",
     "VaspStructureReviewBackendResult",
+    "VaspStructureReviewCandidateCoordinator",
+    "VaspStructureReviewDecision",
+    "VaspStructureReviewLifecycleBinding",
+    "VaspStructureReviewLifecycleBlock",
+    "VaspStructureReviewLifecycleCompletion",
+    "VaspStructureReviewLifecyclePreparation",
+    "VaspStructureReviewLifecycleService",
+    "VaspStructureReviewLifecycleState",
     "VaspStructureReviewPacket",
     "VaspStructureReviewRequestResolver",
+    "VaspStructureReviewTaskContext",
     "VaspSubmissionEvidence",
     "VaspSubmissionEvidencePort",
     "VaspSubmissionLocatorRequest",
@@ -258,7 +268,9 @@ __all__ = [
     "classify_vasp_task_family",
     "compare_three_parser_semantics",
     "compile_vasp_input_preview",
+    "content_addressed_vasp_candidate_ref",
     "create_vasp_engine",
+    "derive_vasp_structure_review_decision",
     "evaluate_magnetism_gate",
     "evaluate_path_quality_gate",
     "evaluate_static_settings_gate",
@@ -318,9 +330,49 @@ _LAZY_STRUCTURE_REVIEW_EXPORTS = {
         "chem_compute_vasp.structure_review_service",
         "StructureReviewServiceError",
     ),
+    "VaspGeometryReviewProfile": (
+        "chem_compute_vasp.structure_review_lifecycle",
+        "VaspGeometryReviewProfile",
+    ),
     "VaspStructureReviewBackendPort": (
         "chem_compute_vasp.structure_review_service",
         "VaspStructureReviewBackendPort",
+    ),
+    "VaspStructureReviewDecision": (
+        "chem_compute_vasp.structure_review_lifecycle",
+        "VaspStructureReviewDecision",
+    ),
+    "VaspStructureReviewCandidateCoordinator": (
+        "chem_compute_vasp.structure_review_lifecycle",
+        "VaspStructureReviewCandidateCoordinator",
+    ),
+    "VaspStructureReviewLifecycleBlock": (
+        "chem_compute_vasp.structure_review_lifecycle",
+        "VaspStructureReviewLifecycleBlock",
+    ),
+    "VaspStructureReviewLifecycleBinding": (
+        "chem_compute_vasp.structure_review_lifecycle",
+        "VaspStructureReviewLifecycleBinding",
+    ),
+    "VaspStructureReviewLifecycleCompletion": (
+        "chem_compute_vasp.structure_review_lifecycle",
+        "VaspStructureReviewLifecycleCompletion",
+    ),
+    "VaspStructureReviewLifecyclePreparation": (
+        "chem_compute_vasp.structure_review_lifecycle",
+        "VaspStructureReviewLifecyclePreparation",
+    ),
+    "VaspStructureReviewLifecycleService": (
+        "chem_compute_vasp.structure_review_lifecycle",
+        "VaspStructureReviewLifecycleService",
+    ),
+    "VaspStructureReviewLifecycleState": (
+        "chem_compute_vasp.structure_review_lifecycle",
+        "VaspStructureReviewLifecycleState",
+    ),
+    "VaspStructureReviewTaskContext": (
+        "chem_compute_vasp.structure_review_lifecycle",
+        "VaspStructureReviewTaskContext",
     ),
     "VaspDualRenderBackend": (
         "chem_compute_vasp.production_structure_review",
@@ -345,6 +397,14 @@ _LAZY_STRUCTURE_REVIEW_EXPORTS = {
     "compare_three_parser_semantics": (
         "chem_compute_vasp.structure_review_rules",
         "compare_three_parser_semantics",
+    ),
+    "content_addressed_vasp_candidate_ref": (
+        "chem_compute_vasp.structure_review_lifecycle",
+        "content_addressed_vasp_candidate_ref",
+    ),
+    "derive_vasp_structure_review_decision": (
+        "chem_compute_vasp.structure_review_lifecycle",
+        "derive_vasp_structure_review_decision",
     ),
     "inspect_rgba_panel": ("chem_compute_vasp.structure_review_rules", "inspect_rgba_panel"),
     "load_backend_semantic": (

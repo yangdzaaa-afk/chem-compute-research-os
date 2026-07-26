@@ -133,6 +133,10 @@ class StructureReviewRequest(_StrictModel):
     request_id: str = Field(min_length=1)
     engine_family: EngineFamily
     invocation_kind: StructureReviewInvocationKind
+    authority_context_ref: DomainRef | None = Field(
+        default=None,
+        exclude_if=lambda value: value is None,
+    )
     review_subject_locator: str | None = None
     review_subject_ref: DomainRef | None = None
     input_candidate_locator: str | None = None
@@ -150,12 +154,49 @@ class StructureReviewRequest(_StrictModel):
         return self
 
 
+class StructureReviewAuthorityContext(_StrictModel):
+    context_id: str = Field(min_length=1)
+    engine_family: EngineFamily
+    task_graph_ref: DomainRef
+    modeling_decision_ref: DomainRef
+    task_decision_ref: DomainRef
+    task_family: str = Field(min_length=1)
+    review_profile: str = Field(min_length=1)
+    task_intent: str = Field(min_length=1)
+    review_subject_ref: DomainRef
+    review_subject_sha256: str
+    input_candidate_ref: DomainRef
+    input_candidate_sha256: str
+    parent_structure_ref: DomainRef | None = None
+    atom_roles: tuple[tuple[str, tuple[int, ...]], ...] = ()
+
+    @field_validator("review_subject_sha256", "input_candidate_sha256")
+    @classmethod
+    def validate_context_digest(cls, value: str) -> str:
+        return _validate_digest(value, "structure review authority context hash")
+
+    @model_validator(mode="after")
+    def validate_context(self) -> StructureReviewAuthorityContext:
+        if len(dict(self.atom_roles)) != len(self.atom_roles):
+            raise ValueError("structure review authority context atom roles must be unique")
+        return self
+
+
 class StructureReviewAuthoritySnapshot(_StrictModel):
     task_graph_ref: DomainRef
     modeling_decision_ref: DomainRef
+    task_decision_ref: DomainRef | None = Field(
+        default=None,
+        exclude_if=lambda value: value is None,
+    )
     parent_registry_ref: DomainRef
     profile_registry_ref: DomainRef
     task_family: str = Field(min_length=1)
+    review_profile: str | None = Field(
+        default=None,
+        min_length=1,
+        exclude_if=lambda value: value is None,
+    )
     task_intent: str = Field(min_length=1)
     parent_structure_ref: DomainRef | None = None
     atom_roles: tuple[tuple[str, tuple[int, ...]], ...]
@@ -192,6 +233,15 @@ class StructureReviewAuthoritySnapshot(_StrictModel):
 class ResolvedStructureReviewRequirements(_StrictModel):
     requirements_id: str = Field(min_length=1)
     task_family: str = Field(min_length=1)
+    review_profile: str | None = Field(
+        default=None,
+        min_length=1,
+        exclude_if=lambda value: value is None,
+    )
+    task_decision_ref: DomainRef | None = Field(
+        default=None,
+        exclude_if=lambda value: value is None,
+    )
     task_intent: str = Field(min_length=1)
     parent_structure_ref: DomainRef | None = None
     atom_roles: tuple[tuple[str, tuple[int, ...]], ...]
@@ -239,6 +289,10 @@ class ResolvedStructureReviewRequirements(_StrictModel):
             "authority_snapshot_evidence_ref": checked.envelope_ref,
             "authority_snapshot_sha256": checked.envelope_sha256,
         }
+        if snapshot.review_profile is not None:
+            values["review_profile"] = snapshot.review_profile
+        if snapshot.task_decision_ref is not None:
+            values["task_decision_ref"] = snapshot.task_decision_ref
         digest = _sha256_json(_normalized_payload(values))
         return cls(requirements_id=f"structure-review-requirements.{digest}", **values)
 
@@ -1120,6 +1174,7 @@ def _claim_blockers(
 ) -> tuple[str, ...]:
     expected = {
         "task_family": requirements.task_family,
+        "review_profile": requirements.review_profile or requirements.task_family,
         "task_intent": requirements.task_intent,
         "engine_rule_profile": requirements.engine_rule_profile_ref.ref_id,
         "review_policy": requirements.review_policy_ref.ref_id,
@@ -1255,6 +1310,7 @@ __all__ = [
     "ReviewerAttestation",
     "ReviewerAuthorityResolutionReceipt",
     "ReviewerAuthoritySnapshot",
+    "StructureReviewAuthorityContext",
     "StructureReviewAuthorityResolutionReceipt",
     "StructureReviewAuthoritySnapshot",
     "StructureReviewConsumptionStatus",

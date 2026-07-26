@@ -104,6 +104,28 @@ class ProductionVaspStructureReviewRequestResolver:
         if len(raw_bytes) > self._max_input_bytes:
             raise ValueError("VASP structure input exceeds the configured byte limit")
         raw_sha256 = sha256(raw_bytes).hexdigest()
+        authority_hashes = dict(authority.content.resolved_requirements.expected_hashes)
+        expected_subject_sha256 = authority_hashes.get("review_subject")
+        if expected_subject_sha256 is not None and expected_subject_sha256 != raw_sha256:
+            raise ValueError("structure-review authority subject hash mismatch")
+        candidate_bytes: bytes | None = None
+        input_candidate_sha256: str | None = None
+        if checked_request.input_candidate_locator is not None:
+            candidate_path = _controlled_vasp_structure_path(
+                checked_request.input_candidate_locator
+            )
+            candidate_bytes = candidate_path.read_bytes()
+            if not candidate_bytes:
+                raise ValueError("VASP input candidate is empty")
+            if len(candidate_bytes) > self._max_input_bytes:
+                raise ValueError("VASP input candidate exceeds the configured byte limit")
+            input_candidate_sha256 = sha256(candidate_bytes).hexdigest()
+            expected_candidate_sha256 = authority_hashes.get("input_candidate")
+            if (
+                expected_candidate_sha256 is not None
+                and expected_candidate_sha256 != input_candidate_sha256
+            ):
+                raise ValueError("structure-review authority candidate hash mismatch")
         semantic_record = parse_pymatgen_vasp_semantic(
             subject_path,
             expected_sha256=raw_sha256,
@@ -125,15 +147,7 @@ class ProductionVaspStructureReviewRequestResolver:
             sha256=raw_sha256,
         )
         input_candidate_ref: DomainRef | None = checked_request.input_candidate_ref
-        input_candidate_sha256: str | None = None
-        if checked_request.input_candidate_locator is not None:
-            candidate_path = _controlled_vasp_structure_path(
-                checked_request.input_candidate_locator
-            )
-            candidate_bytes = candidate_path.read_bytes()
-            if len(candidate_bytes) > self._max_input_bytes:
-                raise ValueError("VASP input candidate exceeds the configured byte limit")
-            input_candidate_sha256 = sha256(candidate_bytes).hexdigest()
+        if candidate_bytes is not None:
             input_candidate_ref = self._artifact_writer.write_artifact(
                 content=candidate_bytes,
                 object_type="structure_review_input_candidate",
@@ -208,10 +222,13 @@ class VaspDualRenderBackend:
         actual_sha256 = sha256(raw_path.read_bytes()).hexdigest()
         if actual_sha256 != binding.sha256 or actual_sha256 != checked.review_subject_sha256:
             raise VaspDualRenderBackendError("raw structure input hash drift")
-        task_family = checked.resolved_requirements.task_family
+        requirements = checked.resolved_requirements
+        review_profile = requirements.review_profile or requirements.task_family
+        if review_profile == "neb":
+            raise VaspDualRenderBackendError("multi_structure_review_required")
         try:
-            ovito_profile = OVITO_RENDER_PROFILE.for_system_kind(task_family)
-            pyvista_profile = PYVISTA_RENDER_PROFILE.for_system_kind(task_family)
+            ovito_profile = OVITO_RENDER_PROFILE.for_system_kind(review_profile)
+            pyvista_profile = PYVISTA_RENDER_PROFILE.for_system_kind(review_profile)
         except ValueError as exc:
             raise VaspDualRenderBackendError("unsupported VASP review task family") from exc
         self._output_root.mkdir(parents=True, exist_ok=True)

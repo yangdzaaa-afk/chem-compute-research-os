@@ -28,8 +28,10 @@ from chem_compute_core import (
     ReviewerAuthorityResolutionReceipt,
     ReviewerAuthoritySnapshot,
     SideEffectLevel,
+    StructureReviewAuthorityContext,
     StructureReviewAuthorityResolutionReceipt,
     StructureReviewAuthoritySnapshot,
+    StructureReviewInvocationKind,
     StructureReviewRequest,
     build_local_metadata_store_profile,
     build_local_object_store_profile,
@@ -294,6 +296,141 @@ def test_persistent_requirement_and_reviewer_authorities_are_resolved(
     assert authority.content.blockers == ()
 
 
+def test_signed_context_controls_pre_submit_manual_and_profile_downgrade(
+    tmp_path: Path,
+) -> None:
+    store, _ = _store(tmp_path)
+    store.model_types["structure_review_authority_context"] = StructureReviewAuthorityContext
+    candidate_ref = DomainRef(
+        ref_id="vasp-input.relax-slab.v1",
+        ref_type="vasp_rendered_input",
+    )
+    context = StructureReviewAuthorityContext(
+        context_id="structure-review-context.relax-slab.v1",
+        engine_family=EngineFamily.VASP,
+        task_graph_ref=DomainRef(
+            ref_id="task-graph.relax-slab.v1",
+            ref_type="task_graph",
+        ),
+        modeling_decision_ref=DomainRef(
+            ref_id="modeling-decision.relax-slab.v1",
+            ref_type="modeling_decision",
+        ),
+        task_decision_ref=DomainRef(
+            ref_id="vasp-task-family.relaxation.v1",
+            ref_type="vasp_task_family_decision",
+        ),
+        task_family="relaxation",
+        review_profile="slab",
+        task_intent="relax the approved surface slab geometry",
+        review_subject_ref=candidate_ref,
+        review_subject_sha256="b" * 64,
+        input_candidate_ref=candidate_ref,
+        input_candidate_sha256="b" * 64,
+        parent_structure_ref=DomainRef(
+            ref_id="structure.bulk-parent.v1",
+            ref_type="canonical_structure",
+        ),
+    )
+    context_ref = store.write(
+        content=context,
+        object_type="structure_review_authority_context",
+        schema_id="schema.structure_review_authority_context",
+        schema_version="1.0.0",
+        revision="1",
+    )
+    resolver = PersistentStructureReviewRequirementResolver(
+        policy=_requirement_policy(store.identity.authority_ref),
+        store=store,
+        clock=lambda: _NOW,
+    )
+    request = StructureReviewRequest(
+        request_id="review.authority.relax-slab",
+        engine_family=EngineFamily.VASP,
+        invocation_kind="pre_submit",
+        authority_context_ref=context_ref,
+        review_subject_ref=candidate_ref,
+        input_candidate_ref=candidate_ref,
+        caller_claims=(
+            ("review_profile", "slab"),
+            ("task_family", "relaxation"),
+        ),
+        expected_hashes=(
+            ("input_candidate", "b" * 64),
+            ("review_subject", "b" * 64),
+        ),
+    )
+
+    requirement = resolver.resolve(request)
+
+    assert requirement.content.blockers == ()
+    resolved = requirement.content.resolved_requirements
+    assert resolved.task_family == "relaxation"
+    assert getattr(resolved, "review_profile", None) == "slab"
+    snapshot = requirement.content.authority_snapshot_evidence.content
+    assert snapshot.task_graph_ref == context.task_graph_ref
+    assert snapshot.modeling_decision_ref == context.modeling_decision_ref
+    assert snapshot.task_decision_ref == context.task_decision_ref
+
+    downgraded_request = request.model_copy(
+        update={
+            "request_id": "review.authority.relax-slab.downgrade",
+            "caller_claims": (
+                ("review_profile", "generic"),
+                ("task_family", "relaxation"),
+            ),
+        }
+    )
+    downgraded = resolver.resolve(downgraded_request)
+
+    assert downgraded.content.resolved_requirements.review_profile == "slab"
+    assert downgraded.content.blockers == ("caller claim mismatch:review_profile",)
+
+    manual_request = request.model_copy(
+        update={
+            "request_id": "review.authority.relax-slab.manual",
+            "invocation_kind": StructureReviewInvocationKind.MANUAL,
+        }
+    )
+    manual = resolver.resolve(manual_request)
+
+    assert manual.content.blockers == ()
+    assert manual.content.resolved_requirements == requirement.content.resolved_requirements
+    assert (
+        manual.content.authority_snapshot_evidence.content
+        == requirement.content.authority_snapshot_evidence.content
+    )
+    assert manual.content.request.invocation_kind.value == "manual"
+    assert requirement.content.request.invocation_kind.value == "pre_submit"
+
+
+def test_pre_submit_requirement_rejects_runtime_global_policy_without_context(
+    tmp_path: Path,
+) -> None:
+    store, _ = _store(tmp_path)
+    resolver = PersistentStructureReviewRequirementResolver(
+        policy=_requirement_policy(store.identity.authority_ref),
+        store=store,
+        clock=lambda: _NOW,
+    )
+    request = StructureReviewRequest(
+        request_id="review.authority.context-missing",
+        engine_family=EngineFamily.VASP,
+        invocation_kind="pre_submit",
+        review_subject_ref=DomainRef(
+            ref_id="vasp-input.context-missing",
+            ref_type="vasp_rendered_input",
+        ),
+        input_candidate_ref=DomainRef(
+            ref_id="vasp-input.context-missing",
+            ref_type="vasp_rendered_input",
+        ),
+    )
+
+    with pytest.raises(EvidenceUntrustedError, match="authority context"):
+        resolver.resolve(request)
+
+
 def test_reviewer_authority_revocation_is_persisted(tmp_path: Path) -> None:
     store, _ = _store(tmp_path)
     requirement_policy = _requirement_policy(store.identity.authority_ref)
@@ -340,6 +477,131 @@ def test_reviewer_authority_revocation_is_persisted(tmp_path: Path) -> None:
     assert authority.content.blockers == ("reviewer_authority_revoked",)
 
 
+def test_signed_store_owns_current_task_context_and_lifecycle_state(
+    tmp_path: Path,
+) -> None:
+    store, _ = _store(tmp_path)
+    task_ref = DomainRef(
+        ref_id="task.vasp.adsorption.fixture",
+        ref_type="calculation_task",
+    )
+    first_context_ref = store.write(
+        content=_Evidence(value="trusted-context-v1"),
+        object_type="test_evidence",
+        schema_id="schema.test_evidence",
+        schema_version="1.0.0",
+        revision="1",
+    )
+
+    store.bind_task_context(
+        task_ref=task_ref,
+        task_context_ref=first_context_ref,
+    )
+
+    assert store.resolve_task_context_ref(task_ref) == first_context_ref
+    assert (
+        store.read_lifecycle_state_ref(
+            task_ref=task_ref,
+            task_context_ref=first_context_ref,
+        )
+        is None
+    )
+
+    first_state_ref = store.write(
+        content=_Evidence(value="candidate-state-v1"),
+        object_type="test_evidence",
+        schema_id="schema.test_evidence",
+        schema_version="1.0.0",
+        revision="1",
+    )
+    first_preparation_ref = DomainRef(
+        ref_id="vasp-structure-review-preparation.fixture-v1",
+        ref_type="vasp_structure_review_preparation",
+    )
+    store.compare_and_set_lifecycle_state_ref(
+        task_ref=task_ref,
+        task_context_ref=first_context_ref,
+        expected_state_ref=None,
+        new_state_ref=first_state_ref,
+        preparation_ref=first_preparation_ref,
+    )
+    assert (
+        store.read_lifecycle_state_ref(
+            task_ref=task_ref,
+            task_context_ref=first_context_ref,
+        )
+        == first_state_ref
+    )
+    assert store.read_lifecycle_state_binding(first_preparation_ref) == (
+        task_ref,
+        first_context_ref,
+        first_state_ref,
+    )
+
+    second_state_ref = store.write(
+        content=_Evidence(value="candidate-state-v2"),
+        object_type="test_evidence",
+        schema_id="schema.test_evidence",
+        schema_version="1.0.0",
+        revision="1",
+    )
+    second_preparation_ref = DomainRef(
+        ref_id="vasp-structure-review-preparation.fixture-v2",
+        ref_type="vasp_structure_review_preparation",
+    )
+    with pytest.raises(EvidenceUntrustedError, match="lifecycle state changed"):
+        store.compare_and_set_lifecycle_state_ref(
+            task_ref=task_ref,
+            task_context_ref=first_context_ref,
+            expected_state_ref=None,
+            new_state_ref=second_state_ref,
+            preparation_ref=second_preparation_ref,
+        )
+
+    store.compare_and_set_lifecycle_state_ref(
+        task_ref=task_ref,
+        task_context_ref=first_context_ref,
+        expected_state_ref=first_state_ref,
+        new_state_ref=second_state_ref,
+        preparation_ref=second_preparation_ref,
+    )
+    assert (
+        store.read_lifecycle_state_ref(
+            task_ref=task_ref,
+            task_context_ref=first_context_ref,
+        )
+        == second_state_ref
+    )
+    assert store.read_lifecycle_state_binding(first_preparation_ref) is None
+    assert store.read_lifecycle_state_binding(second_preparation_ref) == (
+        task_ref,
+        first_context_ref,
+        second_state_ref,
+    )
+
+    replacement_context_ref = store.write(
+        content=_Evidence(value="trusted-context-v2"),
+        object_type="test_evidence",
+        schema_id="schema.test_evidence",
+        schema_version="1.0.0",
+        revision="1",
+    )
+    store.bind_task_context(
+        task_ref=task_ref,
+        task_context_ref=replacement_context_ref,
+    )
+
+    assert store.resolve_task_context_ref(task_ref) == replacement_context_ref
+    assert (
+        store.read_lifecycle_state_ref(
+            task_ref=task_ref,
+            task_context_ref=replacement_context_ref,
+        )
+        is None
+    )
+    assert store.read_lifecycle_state_binding(second_preparation_ref) is None
+
+
 def _store(
     tmp_path: Path,
     *,
@@ -382,6 +644,7 @@ def _store(
     model_types = {
         "test_evidence": _Evidence,
         "structure_review_authority_policy": StructureReviewAuthorityPolicy,
+        "structure_review_authority_context": StructureReviewAuthorityContext,
         "reviewer_authority_policy": ReviewerAuthorityPolicy,
         "structure_review_authority_snapshot": StructureReviewAuthoritySnapshot,
         "structure_review_authority_resolution_receipt": (
@@ -437,6 +700,16 @@ def _requirement_policy(authority_ref: DomainRef) -> StructureReviewAuthorityPol
         engine_rule_profile_ref=DomainRef(
             ref_id="vasp.structure-review.rules.v1",
             ref_type="engine_rule_profile",
+        ),
+        engine_rule_profile_by_review_profile=tuple(
+            (
+                profile,
+                DomainRef(
+                    ref_id=f"vasp.structure-review.rules.{profile}.v1",
+                    ref_type="engine_rule_profile",
+                ),
+            )
+            for profile in ("generic", "slab", "adsorption", "defect", "neb")
         ),
         render_profile_by_backend=(
             (

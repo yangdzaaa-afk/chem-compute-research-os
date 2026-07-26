@@ -35,6 +35,15 @@ from chem_compute_vasp.production_structure_review import (
     ProductionVaspStructureReviewRequestResolver,
     VaspDualRenderBackend,
 )
+from chem_compute_vasp.structure_review_lifecycle import (
+    VaspStructureReviewCandidateCoordinator,
+    VaspStructureReviewLifecycleBinding,
+    VaspStructureReviewLifecycleBlock,
+    VaspStructureReviewLifecyclePreparation,
+    VaspStructureReviewLifecycleService,
+    VaspStructureReviewLifecycleState,
+    VaspStructureReviewTaskContext,
+)
 from chem_compute_vasp.structure_review_profiles import (
     OVITO_RENDER_PROFILE,
     PYVISTA_RENDER_PROFILE,
@@ -57,8 +66,10 @@ from chem_compute_core import (
     ReviewerAuthorityResolutionReceipt,
     ReviewerAuthoritySnapshot,
     SideEffectLevel,
+    StructureReviewAuthorityContext,
     StructureReviewAuthorityResolutionReceipt,
     StructureReviewAuthoritySnapshot,
+    StructureReviewInvocationKind,
     StructureReviewReceipt,
     StructureReviewRequest,
     StructureReviewRunResult,
@@ -312,6 +323,120 @@ class CodexHostPreparedReview(BaseModel):
     images: tuple[ResolvedReviewImage, ...] = Field(min_length=1)
 
 
+class _SignedVaspStructureReviewProjectState:
+    def __init__(self, store: SignedStructureReviewStore) -> None:
+        self._store = store
+
+    def register_task_context(
+        self,
+        context: VaspStructureReviewTaskContext,
+    ) -> DomainRef:
+        checked = VaspStructureReviewTaskContext.model_validate(context.model_dump(mode="python"))
+        context_ref = self._store.write(
+            content=checked,
+            object_type="vasp_structure_review_task_context",
+            schema_id="schema.vasp_structure_review_task_context",
+            schema_version="1.0.0",
+            revision="1",
+        )
+        self._store.bind_task_context(
+            task_ref=checked.task_ref,
+            task_context_ref=context_ref,
+        )
+        return context_ref
+
+    def resolve_task_context(
+        self,
+        task_ref: DomainRef,
+    ) -> tuple[DomainRef, VaspStructureReviewTaskContext]:
+        context_ref = self._store.resolve_task_context_ref(task_ref)
+        evidence = self._store.resolve(
+            context_ref,
+            "vasp_structure_review_task_context",
+            "1.0.0",
+        )
+        context = VaspStructureReviewTaskContext.model_validate(
+            evidence.content.model_dump(mode="python")
+        )
+        if context.task_ref != task_ref:
+            raise StructureReviewBootstrapError("structure_review_task_context_mismatch")
+        return context_ref, context
+
+    def read_lifecycle_state(
+        self,
+        *,
+        task_ref: DomainRef,
+        task_context_ref: DomainRef,
+    ) -> tuple[DomainRef, VaspStructureReviewLifecycleState] | None:
+        state_ref = self._store.read_lifecycle_state_ref(
+            task_ref=task_ref,
+            task_context_ref=task_context_ref,
+        )
+        if state_ref is None:
+            return None
+        evidence = self._store.resolve(
+            state_ref,
+            "vasp_structure_review_lifecycle_state",
+            "1.0.0",
+        )
+        state = VaspStructureReviewLifecycleState.model_validate(
+            evidence.content.model_dump(mode="python")
+        )
+        if state.task_ref != task_ref or state.task_context_ref != task_context_ref:
+            raise StructureReviewBootstrapError("structure_review_lifecycle_state_mismatch")
+        return state_ref, state
+
+    def write_lifecycle_state(
+        self,
+        *,
+        task_ref: DomainRef,
+        task_context_ref: DomainRef,
+        state: VaspStructureReviewLifecycleState,
+        expected_state_ref: DomainRef | None,
+    ) -> DomainRef:
+        checked = VaspStructureReviewLifecycleState.model_validate(state.model_dump(mode="python"))
+        if checked.task_ref != task_ref or checked.task_context_ref != task_context_ref:
+            raise StructureReviewBootstrapError("structure_review_lifecycle_state_mismatch")
+        state_ref = self._store.write(
+            content=checked,
+            object_type="vasp_structure_review_lifecycle_state",
+            schema_id="schema.vasp_structure_review_lifecycle_state",
+            schema_version="1.0.0",
+            revision="1",
+        )
+        self._store.compare_and_set_lifecycle_state_ref(
+            task_ref=task_ref,
+            task_context_ref=task_context_ref,
+            expected_state_ref=expected_state_ref,
+            new_state_ref=state_ref,
+            preparation_ref=checked.preparation_ref,
+        )
+        return state_ref
+
+    def resolve_lifecycle_state_by_preparation_ref(
+        self,
+        preparation_ref: DomainRef,
+    ) -> VaspStructureReviewLifecycleBinding | None:
+        raw_binding = self._store.read_lifecycle_state_binding(preparation_ref)
+        if raw_binding is None:
+            return None
+        task_ref, task_context_ref, state_ref = raw_binding
+        evidence = self._store.resolve(
+            state_ref,
+            "vasp_structure_review_lifecycle_state",
+            "1.0.0",
+        )
+        state = VaspStructureReviewLifecycleState.model_validate(
+            evidence.content.model_dump(mode="python")
+        )
+        return VaspStructureReviewLifecycleBinding(
+            task_ref=task_ref,
+            task_context_ref=task_context_ref,
+            lifecycle_state_ref=state_ref,
+            state=state,
+        )
+
+
 class CodexHostStructureReviewRuntime:
     def __init__(
         self,
@@ -326,6 +451,14 @@ class CodexHostStructureReviewRuntime:
         self._assembler = assembler
         self.model_id = model_id
         self.provider_id = CODEX_HOST_PROVIDER_ID
+        self._project_state = _SignedVaspStructureReviewProjectState(store)
+        self._candidate_coordinator = VaspStructureReviewCandidateCoordinator(
+            project_state=self._project_state,
+            lifecycle_service=VaspStructureReviewLifecycleService(
+                authority_context_writer=store,
+                review_preparer=self,
+            ),
+        )
 
     def prepare(self, request: StructureReviewRequest) -> CodexHostPreparedReview:
         prepared = self._service.prepare(request)
@@ -349,6 +482,23 @@ class CodexHostStructureReviewRuntime:
             images=tuple(images),
         )
 
+    def register_task_context(
+        self,
+        context: VaspStructureReviewTaskContext,
+    ) -> DomainRef:
+        return self._project_state.register_task_context(context)
+
+    def candidate_ready(
+        self,
+        *,
+        task_ref: DomainRef,
+        candidate_locator: str | Path,
+    ) -> VaspStructureReviewLifecyclePreparation | VaspStructureReviewLifecycleBlock:
+        return self._candidate_coordinator.candidate_ready(
+            task_ref=task_ref,
+            candidate_locator=candidate_locator,
+        )
+
     def finalize(
         self,
         preparation_ref: DomainRef,
@@ -369,7 +519,18 @@ class CodexHostStructureReviewRuntime:
             for output in outputs
         )
         reviews = self._assembler.assemble(preparation.packet, checked_outputs)
-        return self._service.finalize(preparation_ref, reviews)
+        result = self._service.finalize(preparation_ref, reviews)
+        completion = self._candidate_coordinator.record_review_receipt(
+            preparation_ref=preparation_ref,
+            review_receipt_ref=result.review_receipt_ref,
+        )
+        if (
+            preparation.packet.resolved_request.invocation_kind
+            == StructureReviewInvocationKind.PRE_SUBMIT
+            and completion is None
+        ):
+            raise StructureReviewBootstrapError("structure_review_lifecycle_state_not_current")
+        return result
 
 
 def issue_signed_runtime_config(
@@ -546,6 +707,16 @@ def _compose_service(
             ref_id="vasp.structure-review.rules.v1",
             ref_type="engine_rule_profile",
         ),
+        engine_rule_profile_by_review_profile=tuple(
+            (
+                profile,
+                DomainRef(
+                    ref_id=f"vasp.structure-review.rules.{profile}.v1",
+                    ref_type="engine_rule_profile",
+                ),
+            )
+            for profile in ("generic", "slab", "adsorption", "defect", "neb")
+        ),
         render_profile_by_backend=render_profiles,
         review_policy_ref=DomainRef(
             ref_id="vasp.structure-review.review-policy.v1",
@@ -668,6 +839,7 @@ def build_structure_review_store(
         "agent_review_receipt": AgentReviewReceipt,
         "structure_review_receipt": StructureReviewReceipt,
         "structure_review_authority_policy": StructureReviewAuthorityPolicy,
+        "structure_review_authority_context": StructureReviewAuthorityContext,
         "reviewer_authority_policy": ReviewerAuthorityPolicy,
         "structure_review_authority_snapshot": StructureReviewAuthoritySnapshot,
         "structure_review_authority_resolution_receipt": (
@@ -676,6 +848,8 @@ def build_structure_review_store(
         "reviewer_authority_snapshot": ReviewerAuthoritySnapshot,
         "reviewer_authority_resolution_receipt": ReviewerAuthorityResolutionReceipt,
         "vasp_structure_review_preparation": VaspStructureReviewPreparation,
+        "vasp_structure_review_task_context": VaspStructureReviewTaskContext,
+        "vasp_structure_review_lifecycle_state": VaspStructureReviewLifecycleState,
     }
     return SignedStructureReviewStore(
         artifact_store=LocalArtifactStoreAdapter(object_profile),
