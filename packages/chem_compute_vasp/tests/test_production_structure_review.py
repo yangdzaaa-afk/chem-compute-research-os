@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from pathlib import Path
@@ -205,8 +206,20 @@ def test_request_resolver_reads_and_persists_only_the_controlled_structure_input
     resolved = resolver.resolve(request, _authority_for(request))
 
     expected_sha256 = sha256(_POSCAR).hexdigest()
+    expected_source_manifest_sha256 = sha256(
+        json.dumps(
+            {
+                "schema_version": "chem_compute_vasp.raw_source_manifest.v1",
+                "raw_source_locator": str(poscar.resolve()),
+                "raw_input_sha256": expected_sha256,
+            },
+            sort_keys=True,
+            separators=(",", ":"),
+        ).encode("utf-8")
+    ).hexdigest()
     assert resolved.request_sha256 == canonical_model_sha256(request)
     assert resolved.review_subject_sha256 == expected_sha256
+    assert resolved.subject_manifest_sha256 == expected_source_manifest_sha256
     assert resolved.raw_source_bindings == (
         ArtifactDigestBinding(
             role="review_subject",

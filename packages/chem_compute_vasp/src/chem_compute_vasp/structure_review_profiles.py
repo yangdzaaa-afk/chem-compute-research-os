@@ -76,6 +76,27 @@ def canonical_json_sha256(value: object) -> str:
     return hashlib.sha256(canonical_json_bytes(value)).hexdigest()
 
 
+def raw_vasp_source_manifest(
+    raw_source_locator: str,
+    raw_input_sha256: str,
+) -> dict[str, object]:
+    _validate_sha256(raw_input_sha256, "raw_input_sha256")
+    if not Path(raw_source_locator).is_absolute():
+        raise RenderIntegrityError("raw_source_locator_must_be_absolute")
+    return {
+        "schema_version": "chem_compute_vasp.raw_source_manifest.v1",
+        "raw_source_locator": raw_source_locator,
+        "raw_input_sha256": raw_input_sha256,
+    }
+
+
+def raw_vasp_source_manifest_sha256(
+    raw_source_locator: str,
+    raw_input_sha256: str,
+) -> str:
+    return canonical_json_sha256(raw_vasp_source_manifest(raw_source_locator, raw_input_sha256))
+
+
 def write_content_addressed_json(
     output_directory: Path,
     prefix: str,
@@ -805,6 +826,8 @@ __all__ = [
     "build_camera_manifest",
     "canonical_json_bytes",
     "canonical_json_sha256",
+    "raw_vasp_source_manifest",
+    "raw_vasp_source_manifest_sha256",
     "species_style",
     "validate_camera_manifest",
     "write_content_addressed_json",

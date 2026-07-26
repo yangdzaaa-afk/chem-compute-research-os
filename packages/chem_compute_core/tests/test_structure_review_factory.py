@@ -10,6 +10,12 @@ from chem_compute_ops.structure_review_store import Ed25519SigningIdentity
 from tools.mcp import structure_review_factory as factory
 
 from chem_compute_core import AuthorizationTicketModel, SideEffectLevel
+from chem_compute_vasp import (
+    VASP_NEB_STRUCTURE_REVIEW_PROFILE,
+    VaspNebAdjacentStepMetric,
+    VaspNebImageMetric,
+    VaspNebPathEvidence,
+)
 
 
 class _Protector:
@@ -147,6 +153,48 @@ def test_official_factory_store_helper_persists_signed_acceptance_marker(
     project_paths = factory.resolve_structure_review_project_paths(project_root)
     assert project_paths.metadata_database_path.is_file()
     assert project_paths.object_store_root.is_dir()
+
+
+def test_official_factory_store_round_trips_neb_path_evidence(tmp_path: Path) -> None:
+    now = datetime.now(UTC)
+    identity = Ed25519SigningIdentity.create(
+        tmp_path / "identity.json",
+        protector=_Protector(),
+        clock=lambda: now,
+    )
+    project_root = tmp_path / "calculation-project"
+    project_root.mkdir()
+    store = factory.build_structure_review_store(
+        _settings(tmp_path, now),
+        identity,
+        project_root=project_root,
+        clock=lambda: now,
+    )
+    store.initialize()
+    evidence = VaspNebPathEvidence.issue(
+        profile_ref=VASP_NEB_STRUCTURE_REVIEW_PROFILE.profile_ref,
+        profile_version=VASP_NEB_STRUCTURE_REVIEW_PROFILE.version,
+        sequence_semantic_sha256="a" * 64,
+        image_ids=("00", "01", "02"),
+        image_metrics=tuple(
+            VaspNebImageMetric(image_id=image_id) for image_id in ("00", "01", "02")
+        ),
+        adjacent_steps=(
+            VaspNebAdjacentStepMetric(from_image_id="00", to_image_id="01"),
+            VaspNebAdjacentStepMetric(from_image_id="01", to_image_id="02"),
+        ),
+    )
+
+    evidence_ref = store.write(
+        content=evidence,
+        object_type="vasp_neb_path_evidence",
+        schema_id="schema.vasp_neb_path_evidence",
+        schema_version="1.0.0",
+        revision="1",
+    )
+    resolved = store.resolve(evidence_ref, "vasp_neb_path_evidence", "1.0.0")
+
+    assert resolved.content == evidence
 
 
 def test_structure_review_paths_are_derived_from_each_calculation_project(

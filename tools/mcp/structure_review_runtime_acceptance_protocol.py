@@ -24,6 +24,7 @@ class StructureReviewDeploymentError(RuntimeError):
 
 
 class InstalledMcpAcceptancePlan(Protocol):
+    task_id: str
     installation_root: Path
     acceptance_project_root: Path
     main_python_executable: Path
@@ -47,7 +48,8 @@ def _run_installed_mcp_prepare_acceptance(
     poscar = input_root / "POSCAR"
     with poscar.open("xb") as stream:
         stream.write(b"Si\n1.0\n5 0 0\n0 5 0\n0 0 5\nSi\n1\nDirect\n0 0 0\n")
-    return anyio.run(_run_installed_mcp_acceptance_session, plan, poscar)
+    request_id = f"{plan.task_id.lower()}-installed-prepare-smoke"
+    return anyio.run(_run_installed_mcp_acceptance_session, plan, poscar, request_id)
 
 
 def _installed_mcp_server_parameters(
@@ -76,6 +78,7 @@ def _installed_mcp_stderr_capture() -> IO[str]:
 async def _run_installed_mcp_acceptance_session(
     plan: InstalledMcpAcceptancePlan,
     poscar: Path,
+    request_id: str,
 ) -> dict[str, object]:
     stage = "transport_open"
     with _installed_mcp_stderr_capture() as stderr:
@@ -97,7 +100,7 @@ async def _run_installed_mcp_acceptance_session(
                                 "server": "structure",
                                 "tool": "structure_review_prepare_vasp",
                                 "arguments": {
-                                    "request_id": "task-0196-installed-prepare-smoke",
+                                    "request_id": request_id,
                                     "invocation_kind": "manual",
                                     "project_root": str(plan.acceptance_project_root),
                                     "review_subject_locator": str(poscar),
@@ -166,7 +169,7 @@ async def _run_installed_mcp_acceptance_session(
             ) from exc
     return {
         "status": "pass",
-        "request_id": "task-0196-installed-prepare-smoke",
+        "request_id": request_id,
         "fresh_process_started": True,
         "prepare": prepare_acceptance,
         "finalize": finalize_acceptance,
@@ -183,13 +186,31 @@ def _installed_mcp_failure(
     exception_fingerprint = (f"{type(exc).__module__}.{type(exc).__qualname__}:{exc}").encode(
         "utf-8", errors="replace"
     )
+    detail = _nested_deployment_error_detail(exc)
+    detail_field = f" detail={detail}" if detail is not None else ""
     return StructureReviewDeploymentError(
         "installed MCP SDK acceptance failed: "
         f"stage={stage} "
         f"exception_type={type(exc).__name__} "
         f"exception_sha256={sha256(exception_fingerprint).hexdigest()} "
         f"stderr_sha256={sha256(stderr_text.encode('utf-8')).hexdigest()}"
+        f"{detail_field}"
     )
+
+
+def _nested_deployment_error_detail(exc: BaseException) -> str | None:
+    if isinstance(exc, StructureReviewDeploymentError):
+        return str(exc)
+    if not isinstance(exc, BaseExceptionGroup):
+        return None
+    details = tuple(
+        detail
+        for nested in exc.exceptions
+        if (detail := _nested_deployment_error_detail(nested)) is not None
+    )
+    if not details:
+        return None
+    return ";".join(dict.fromkeys(details))
 
 
 def _validate_installed_mcp_prepare_response(

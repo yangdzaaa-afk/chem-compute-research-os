@@ -39,6 +39,7 @@ from .structure_review_profiles import (
     PYVISTA_RENDER_PROFILE,
     REQUIRED_VIEW_IDS,
     RawVaspRenderRequest,
+    raw_vasp_source_manifest_sha256,
 )
 from .structure_review_rules import (
     StructureSemanticRecord,
@@ -177,12 +178,9 @@ class ProductionVaspStructureReviewRequestResolver:
                 )
         elif input_candidate_ref is not None:
             raise ValueError("input candidate refs require a trusted local candidate locator")
-        subject_manifest_sha256 = _canonical_sha256(
-            {
-                "review_subject_ref": subject_ref.model_dump(mode="json"),
-                "raw_source_bindings": [raw_binding.model_dump(mode="json")],
-                "semantic_sha256": canonical_structure_semantic_sha256(semantic),
-            }
+        subject_manifest_sha256 = raw_vasp_source_manifest_sha256(
+            str(subject_path),
+            raw_sha256,
         )
         return ResolvedStructureReviewRequest(
             request_id=checked_request.request_id,

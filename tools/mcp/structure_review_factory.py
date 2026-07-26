@@ -31,6 +31,7 @@ from chem_compute_ops.structure_review_store import (
     StructureReviewRetentionPolicy,
     WindowsDpapiProtector,
 )
+from chem_compute_vasp.neb_structure_review import VaspNebPathEvidence
 from chem_compute_vasp.production_structure_review import (
     ProductionVaspStructureReviewRequestResolver,
     VaspDualRenderBackend,
@@ -847,6 +848,7 @@ def build_structure_review_store(
         ),
         "reviewer_authority_snapshot": ReviewerAuthoritySnapshot,
         "reviewer_authority_resolution_receipt": ReviewerAuthorityResolutionReceipt,
+        "vasp_neb_path_evidence": VaspNebPathEvidence,
         "vasp_structure_review_preparation": VaspStructureReviewPreparation,
         "vasp_structure_review_task_context": VaspStructureReviewTaskContext,
         "vasp_structure_review_lifecycle_state": VaspStructureReviewLifecycleState,

@@ -190,6 +190,7 @@ def assemble_preflight_report(
         package_names=plan.package_names,
         model_id=plan.model_id,
         provider_id=plan.provider_id,
+        acceptance_scenario=plan.acceptance_scenario,
         installation_mode=installation_mode,
         codex_config_update_enabled=plan.update_codex_config,
         existing_install_manifest_sha256=probe.existing_install_manifest_sha256,
@@ -737,6 +738,8 @@ def _install_dependencies(
         "--disable-pip-version-check",
         "--no-input",
         "--upgrade",
+        "--force-reinstall",
+        "--ignore-installed",
         *requirements,
     ]
     completed = subprocess.run(
@@ -987,13 +990,17 @@ def _run_installed_store_acceptance(
             str(materialized.identity_path),
             "--project-root",
             str(plan.acceptance_project_root),
+            "--task-id",
+            plan.task_id,
+            "--scenario",
+            plan.acceptance_scenario,
         ],
         cwd=runtime_root,
         env=environment,
         text=True,
         capture_output=True,
         check=True,
-        timeout=180,
+        timeout=360 if plan.acceptance_scenario == "ordered_neb" else 180,
     )
     try:
         payload = json.loads(completed.stdout)
@@ -1003,6 +1010,11 @@ def _run_installed_store_acceptance(
         ) from exc
     if payload.get("status") != "pass":
         raise StructureReviewDeploymentError("installed store acceptance failed")
+    if (
+        payload.get("task_id") != plan.task_id
+        or payload.get("acceptance_scenario") != plan.acceptance_scenario
+    ):
+        raise StructureReviewDeploymentError("installed store acceptance scope mismatch")
     automatic_lifecycle = payload.get("automatic_lifecycle")
     if not isinstance(automatic_lifecycle, dict) or automatic_lifecycle.get("status") != "pass":
         raise StructureReviewDeploymentError("installed automatic lifecycle acceptance failed")
@@ -1016,6 +1028,34 @@ def _run_installed_store_acceptance(
         raise StructureReviewDeploymentError(
             "installed automatic lifecycle acceptance evidence mismatch"
         )
+    boundary_fields = (
+        "execution_authorized",
+        "scientific_success",
+        "capability_promotion_performed",
+    )
+    if any(automatic_lifecycle.get(field) is not False for field in boundary_fields):
+        raise StructureReviewDeploymentError(
+            "installed automatic lifecycle crossed an authority boundary"
+        )
+    if plan.acceptance_scenario == "ordered_neb":
+        expected_neb_evidence = {
+            "acceptance_scenario": "ordered_neb",
+            "image_count": 3,
+            "image_ids": ["00", "01", "02"],
+            "image_roles": ["initial", "internal", "final"],
+            "path_render_receipt_count": 2,
+            "image_render_receipt_count": 6,
+            "artifact_ref_count": 40,
+            "path_evidence_binding_count": 1,
+            "barrier_qualification_performed": False,
+        }
+        if any(
+            automatic_lifecycle.get(field) != expected
+            for field, expected in expected_neb_evidence.items()
+        ):
+            raise StructureReviewDeploymentError(
+                "installed ordered NEB acceptance evidence mismatch"
+            )
     return payload
 
 

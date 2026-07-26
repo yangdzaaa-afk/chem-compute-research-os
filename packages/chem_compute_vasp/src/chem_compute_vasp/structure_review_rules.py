@@ -24,6 +24,7 @@ if __package__:
         RenderIntegrityError,
         canonical_json_bytes,
         canonical_json_sha256,
+        raw_vasp_source_manifest,
         species_style,
         validate_camera_manifest,
         validate_raw_vasp_snapshot,
@@ -44,6 +45,7 @@ else:
         RenderIntegrityError,
         canonical_json_bytes,
         canonical_json_sha256,
+        raw_vasp_source_manifest,
         species_style,
         validate_camera_manifest,
         validate_raw_vasp_snapshot,
@@ -593,11 +595,10 @@ def write_backend_manifests(
     scene_prefix: str,
 ) -> BackendManifestFiles:
     output = Path(request.output_directory)
-    source_manifest = {
-        "schema_version": "chem_compute_vasp.raw_source_manifest.v1",
-        "raw_source_locator": request.raw_source_locator,
-        "raw_input_sha256": request.raw_input_sha256,
-    }
+    source_manifest = raw_vasp_source_manifest(
+        request.raw_source_locator,
+        request.raw_input_sha256,
+    )
     source_file, source_sha = write_content_addressed_json(
         output,
         "source-manifest",

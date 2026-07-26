@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Callable
 from datetime import datetime
 from hashlib import sha256
@@ -29,6 +30,12 @@ def canonical_json_bytes(payload: object) -> bytes:
 def _require_sha256(value: str) -> str:
     if len(value) != 64 or any(character not in "0123456789abcdef" for character in value):
         raise ValueError("value must be lowercase SHA-256")
+    return value
+
+
+def _require_task_id(value: str) -> str:
+    if re.fullmatch(r"TASK-\d{4}", value) is None:
+        raise ValueError("task ID must match TASK-####")
     return value
 
 
@@ -92,7 +99,7 @@ class StructureReviewDeploymentPlan(BaseModel):
 
     schema_version: Literal[_PLAN_SCHEMA_VERSION_V2, _PLAN_SCHEMA_VERSION] = _PLAN_SCHEMA_VERSION
     authorization_id: str = Field(min_length=1)
-    task_id: Literal["TASK-0196"] = "TASK-0196"
+    task_id: str = "TASK-0196"
     source_root: Path
     installation_root: Path
     codex_mcp_root: Path
@@ -108,6 +115,10 @@ class StructureReviewDeploymentPlan(BaseModel):
     installable_main_requirements: tuple[str, ...] = ()
     model_id: Literal["gpt-5.6-sol"] = "gpt-5.6-sol"
     provider_id: Literal["codex.host"] = "codex.host"
+    acceptance_scenario: Literal["single_structure", "ordered_neb"] = Field(
+        default="single_structure",
+        exclude_if=lambda value: value == "single_structure",
+    )
     allow_legacy_bridge_migration: bool = False
     allow_independent_install_update: bool = Field(
         default=False,
@@ -211,6 +222,11 @@ class StructureReviewDeploymentPlan(BaseModel):
     @classmethod
     def validate_config_digest(cls, value: str) -> str:
         return _require_sha256(value)
+
+    @field_validator("task_id")
+    @classmethod
+    def validate_task_id(cls, value: str) -> str:
+        return _require_task_id(value)
 
     @field_validator(
         "existing_install_manifest_sha256",
@@ -320,7 +336,7 @@ class StructureReviewPreflightReport(BaseModel):
     ] = _PREFLIGHT_SCHEMA_VERSION
     plan_sha256: str
     authorization_id: str
-    task_id: Literal["TASK-0196"]
+    task_id: str
     source_commit: str
     source_dirty_tree_sha256: str
     source_files: tuple[DeploymentFileDigest, ...]
@@ -330,6 +346,10 @@ class StructureReviewPreflightReport(BaseModel):
     package_names: tuple[str, ...]
     model_id: Literal["gpt-5.6-sol"]
     provider_id: Literal["codex.host"]
+    acceptance_scenario: Literal["single_structure", "ordered_neb"] = Field(
+        default="single_structure",
+        exclude_if=lambda value: value == "single_structure",
+    )
     installation_mode: Literal[
         "fresh_install",
         "legacy_bridge_migration",
@@ -367,6 +387,11 @@ class StructureReviewPreflightReport(BaseModel):
     def validate_digest(cls, value: str) -> str:
         return _require_sha256(value)
 
+    @field_validator("task_id")
+    @classmethod
+    def validate_task_id(cls, value: str) -> str:
+        return _require_task_id(value)
+
     @field_validator(
         "existing_install_manifest_sha256",
         "existing_identity_record_sha256",
@@ -384,7 +409,7 @@ class StructureReviewDeploymentAuthorization(BaseModel):
         "chem_compute_mcp.structure_review_deployment_authorization.v2"
     )
     authorization_id: str = Field(min_length=1)
-    task_id: Literal["TASK-0196"] = "TASK-0196"
+    task_id: str = "TASK-0196"
     status: Literal["authorized"] = "authorized"
     approval_decision_ref: str = Field(min_length=1)
     side_effect_level: Literal["P3"] = "P3"
@@ -422,6 +447,11 @@ class StructureReviewDeploymentAuthorization(BaseModel):
         if any(character not in "0123456789abcdef" for character in value):
             raise ValueError("source commit must be lowercase hexadecimal")
         return value
+
+    @field_validator("task_id")
+    @classmethod
+    def validate_task_id(cls, value: str) -> str:
+        return _require_task_id(value)
 
     @model_validator(mode="after")
     def validate_authorization(self) -> StructureReviewDeploymentAuthorization:

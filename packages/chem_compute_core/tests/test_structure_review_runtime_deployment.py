@@ -45,6 +45,28 @@ def test_v2_deployment_plan_remains_canonical_after_update_contract_added() -> N
     assert plan.plan_sha256 == "e036f41d024530fdb591129e42bcb6acf294b2a04a501df2a5341bf2ca43848e"
 
 
+def test_deployment_plan_supports_task_scoped_ordered_neb_acceptance(
+    tmp_path: Path,
+) -> None:
+    values = _plan(tmp_path).model_dump(mode="python")
+    values.update(
+        {
+            "authorization_id": "auth.task-0199.installed-neb-test",
+            "task_id": "TASK-0199",
+            "acceptance_scenario": "ordered_neb",
+            "purpose": "TASK-0199 installed ordered NEB acceptance",
+        }
+    )
+
+    plan = StructureReviewDeploymentPlan.model_validate(values)
+
+    assert plan.task_id == "TASK-0199"
+    assert plan.acceptance_scenario == "ordered_neb"
+    assert plan.model_dump(mode="json")["acceptance_scenario"] == "ordered_neb"
+    with pytest.raises(ValueError, match="task ID"):
+        StructureReviewDeploymentPlan.model_validate({**values, "task_id": "task-0199"})
+
+
 def test_structure_review_preflight_report_is_byte_deterministic(tmp_path: Path) -> None:
     plan = _plan(tmp_path)
     probe = StructureReviewPreflightProbe(
@@ -346,6 +368,36 @@ def test_installed_mcp_acceptance_budget_covers_windows_cold_start() -> None:
     assert deployment_module.INSTALLED_MCP_SESSION_TIMEOUT == 360
 
 
+def test_dependency_repair_force_reinstalls_preflight_mismatches(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    observed_command: list[str] = []
+
+    def run(command: list[str], **_kwargs: object) -> SimpleNamespace:
+        observed_command.extend(command)
+        return SimpleNamespace(stdout="repaired", stderr="", returncode=0)
+
+    monkeypatch.setattr(deployment_module.subprocess, "run", run)
+
+    result = deployment_module._install_dependencies(
+        SimpleNamespace(
+            main_python_executable=tmp_path / "python.exe",
+            source_root=tmp_path,
+        ),
+        SimpleNamespace(dependency_install_required=("cryptography==49.0.0",)),
+        SimpleNamespace(
+            allowed_actions=("local_dependency.install",),
+            walltime_budget_minutes=5,
+        ),
+    )
+
+    assert "--force-reinstall" in observed_command
+    assert "--ignore-installed" in observed_command
+    assert result["status"] == "installed"
+    assert result["requirements"] == ["cryptography==49.0.0"]
+
+
 def test_installed_store_acceptance_requires_automatic_lifecycle_reconstruction(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -360,7 +412,15 @@ def test_installed_store_acceptance_requires_automatic_lifecycle_reconstruction(
 
     def run(*_args: object, **kwargs: object) -> SimpleNamespace:
         run_kwargs.update(kwargs)
-        return SimpleNamespace(stdout=json.dumps({"status": "pass"}))
+        return SimpleNamespace(
+            stdout=json.dumps(
+                {
+                    "status": "pass",
+                    "task_id": plan.task_id,
+                    "acceptance_scenario": plan.acceptance_scenario,
+                }
+            )
+        )
 
     monkeypatch.setattr(deployment_module.subprocess, "run", run)
 
@@ -377,6 +437,72 @@ def test_installed_store_acceptance_requires_automatic_lifecycle_reconstruction(
         materialized.runtime_config_path
     )
     assert environment["CHEM_COMPUTE_STRUCTURE_REVIEW_IDENTITY"] == str(materialized.identity_path)
+
+
+def test_installed_store_acceptance_runs_task_scoped_ordered_neb_scenario(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    values = _plan(tmp_path).model_dump(mode="python")
+    values.update(
+        {
+            "authorization_id": "auth.task-0199.installed-neb-test",
+            "task_id": "TASK-0199",
+            "acceptance_scenario": "ordered_neb",
+            "purpose": "TASK-0199 installed ordered NEB acceptance",
+        }
+    )
+    plan = StructureReviewDeploymentPlan.model_validate(values)
+    plan.installation_root.mkdir(parents=True)
+    materialized = SimpleNamespace(
+        runtime_config_path=plan.installation_root / "config.json",
+        identity_path=plan.installation_root / "identity.json",
+    )
+    observed_command: list[str] = []
+    run_kwargs: dict[str, object] = {}
+    payload = {
+        "status": "pass",
+        "task_id": "TASK-0199",
+        "acceptance_scenario": "ordered_neb",
+        "automatic_lifecycle": {
+            "status": "pass",
+            "acceptance_scenario": "ordered_neb",
+            "reconstructed_from_project_store": True,
+            "idempotent_replay": True,
+            "review_receipt_count": 1,
+            "final_outcome": "fail",
+            "model_api_requests": 0,
+            "image_count": 3,
+            "image_ids": ["00", "01", "02"],
+            "image_roles": ["initial", "internal", "final"],
+            "path_render_receipt_count": 2,
+            "image_render_receipt_count": 6,
+            "artifact_ref_count": 40,
+            "path_evidence_binding_count": 1,
+            "barrier_qualification_performed": False,
+            "execution_authorized": False,
+            "scientific_success": False,
+            "capability_promotion_performed": False,
+        },
+    }
+
+    def run(command: list[str], **kwargs: object) -> SimpleNamespace:
+        observed_command.extend(command)
+        run_kwargs.update(kwargs)
+        return SimpleNamespace(stdout=json.dumps(payload))
+
+    monkeypatch.setattr(deployment_module.subprocess, "run", run)
+
+    result = deployment_module._run_installed_store_acceptance(plan, materialized)
+
+    assert result == payload
+    assert observed_command[-4:] == [
+        "--task-id",
+        "TASK-0199",
+        "--scenario",
+        "ordered_neb",
+    ]
+    assert run_kwargs["timeout"] == 360
 
 
 def test_installed_mcp_acceptance_protocol_is_loaded_before_script_entrypoint() -> None:
@@ -399,6 +525,36 @@ def test_installed_mcp_failure_evidence_names_stage_without_raw_error_text() -> 
     assert "exception_type=ValueError" in message
     assert "exception_sha256=" in message
     assert "stderr_sha256=" in message
+    assert "sensitive" not in message
+    assert r"C:\Users\person" not in message
+
+
+def test_installed_mcp_failure_preserves_nested_safe_deployment_detail() -> None:
+    error = deployment_module._installed_mcp_failure(
+        stage="prepare_validate",
+        exc=ExceptionGroup(
+            "MCP task group failed",
+            [
+                RuntimeError(r"sensitive C:\Users\person\project path"),
+                ExceptionGroup(
+                    "nested",
+                    [
+                        StructureReviewDeploymentError(
+                            "installed MCP prepare blocked: "
+                            "['backend_source_manifest_mismatch:ovito-tachyon']"
+                        )
+                    ],
+                ),
+            ],
+        ),
+        stderr_text="",
+    )
+
+    message = str(error)
+    assert (
+        "detail=installed MCP prepare blocked: "
+        "['backend_source_manifest_mismatch:ovito-tachyon']" in message
+    )
     assert "sensitive" not in message
     assert r"C:\Users\person" not in message
 
