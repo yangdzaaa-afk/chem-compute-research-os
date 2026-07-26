@@ -5,6 +5,7 @@ import json
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from _mcp_test_helpers import ROOT
@@ -345,6 +346,39 @@ def test_installed_mcp_acceptance_budget_covers_windows_cold_start() -> None:
     assert deployment_module.INSTALLED_MCP_SESSION_TIMEOUT == 360
 
 
+def test_installed_store_acceptance_requires_automatic_lifecycle_reconstruction(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    plan = _plan(tmp_path)
+    plan.installation_root.mkdir(parents=True)
+    materialized = SimpleNamespace(
+        runtime_config_path=plan.installation_root / "config.json",
+        identity_path=plan.installation_root / "identity.json",
+    )
+    run_kwargs: dict[str, object] = {}
+
+    def run(*_args: object, **kwargs: object) -> SimpleNamespace:
+        run_kwargs.update(kwargs)
+        return SimpleNamespace(stdout=json.dumps({"status": "pass"}))
+
+    monkeypatch.setattr(deployment_module.subprocess, "run", run)
+
+    with pytest.raises(
+        StructureReviewDeploymentError,
+        match="automatic lifecycle acceptance",
+    ):
+        deployment_module._run_installed_store_acceptance(plan, materialized)
+
+    environment = run_kwargs["env"]
+    assert isinstance(environment, dict)
+    assert environment["CHEM_COMPUTE_INSTALL_ROOT"] == str(plan.installation_root)
+    assert environment["CHEM_COMPUTE_STRUCTURE_REVIEW_CONFIG"] == str(
+        materialized.runtime_config_path
+    )
+    assert environment["CHEM_COMPUTE_STRUCTURE_REVIEW_IDENTITY"] == str(materialized.identity_path)
+
+
 def test_installed_mcp_acceptance_protocol_is_loaded_before_script_entrypoint() -> None:
     source = Path(deployment_module.__file__).read_text(encoding="utf-8")
 
@@ -639,6 +673,43 @@ def test_collect_preflight_probe_binds_packages_and_official_mcp_entry(
         assert any(path.startswith(f"packages/{package_name}/src/") for path in relative_paths)
     assert probe.api_credential_present is False
     assert probe.installation_root_exists is False
+
+
+def test_git_state_pathspecs_cover_every_snapshotted_package(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    commands: list[list[str]] = []
+
+    def run(command: list[str], **_kwargs: object) -> SimpleNamespace:
+        commands.append(command)
+        stdout = b"a" * 40 + b"\n" if command[1:3] == ["rev-parse", "HEAD"] else b""
+        return SimpleNamespace(stdout=stdout)
+
+    monkeypatch.setattr(
+        deployment_module,
+        "_resolve_git_executable",
+        lambda: tmp_path / "git.exe",
+    )
+    monkeypatch.setattr(deployment_module.subprocess, "run", run)
+    source_files = (
+        DeploymentFileDigest(
+            relative_path=("packages/chem_compute_campaign/src/chem_compute_campaign/lifecycle.py"),
+            sha256="b" * 64,
+            byte_size=42,
+        ),
+        DeploymentFileDigest(
+            relative_path="packages/chem_compute_core/src/chem_compute_core/models.py",
+            sha256="c" * 64,
+            byte_size=43,
+        ),
+    )
+
+    deployment_module._collect_git_state(tmp_path, source_files)
+
+    status_command = commands[1]
+    assert "packages/chem_compute_campaign/src" in status_command
+    assert "packages/chem_compute_core/src" in status_command
 
 
 def test_git_executable_resolution_uses_real_managed_executable(

@@ -972,6 +972,9 @@ def _run_installed_store_acceptance(
     acceptance_script = runtime_root / "tools" / "mcp" / "structure_review_runtime_acceptance.py"
     plan.acceptance_project_root.mkdir(parents=True, exist_ok=False)
     environment = os.environ.copy()
+    environment["CHEM_COMPUTE_INSTALL_ROOT"] = str(runtime_root)
+    environment["CHEM_COMPUTE_STRUCTURE_REVIEW_CONFIG"] = str(materialized.runtime_config_path)
+    environment["CHEM_COMPUTE_STRUCTURE_REVIEW_IDENTITY"] = str(materialized.identity_path)
     environment["PYTHONPATH"] = _installed_pythonpath(plan)
     environment["PYTHONDONTWRITEBYTECODE"] = "1"
     completed = subprocess.run(
@@ -1000,6 +1003,19 @@ def _run_installed_store_acceptance(
         ) from exc
     if payload.get("status") != "pass":
         raise StructureReviewDeploymentError("installed store acceptance failed")
+    automatic_lifecycle = payload.get("automatic_lifecycle")
+    if not isinstance(automatic_lifecycle, dict) or automatic_lifecycle.get("status") != "pass":
+        raise StructureReviewDeploymentError("installed automatic lifecycle acceptance failed")
+    if (
+        automatic_lifecycle.get("reconstructed_from_project_store") is not True
+        or automatic_lifecycle.get("idempotent_replay") is not True
+        or automatic_lifecycle.get("review_receipt_count") != 1
+        or automatic_lifecycle.get("final_outcome") != "fail"
+        or automatic_lifecycle.get("model_api_requests") != 0
+    ):
+        raise StructureReviewDeploymentError(
+            "installed automatic lifecycle acceptance evidence mismatch"
+        )
     return payload
 
 
@@ -1207,13 +1223,14 @@ def _collect_git_state(
         check=True,
     )
     commit = commit_result.stdout.decode("ascii").strip()
-    pathspecs = [
-        "packages/chem_compute_core/src",
-        "packages/chem_compute_ops/src",
-        "packages/chem_compute_vasp/src",
-        "tools/design_kb.py",
-        "tools/mcp",
-    ]
+    package_pathspecs = {
+        "/".join(Path(item.relative_path).parts[:3])
+        for item in source_files
+        if len(Path(item.relative_path).parts) >= 4
+        and Path(item.relative_path).parts[0] == "packages"
+        and Path(item.relative_path).parts[2] == "src"
+    }
+    pathspecs = [*sorted(package_pathspecs), "tools/design_kb.py", "tools/mcp"]
     status_result = subprocess.run(
         [
             str(git_executable),
