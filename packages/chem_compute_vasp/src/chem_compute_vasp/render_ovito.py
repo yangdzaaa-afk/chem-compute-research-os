@@ -159,7 +159,7 @@ def _worker(request_file: Path) -> None:
 
     import numpy as np
     from ovito.io import import_file
-    from ovito.modifiers import PythonModifier
+    from ovito.modifiers import PythonModifier, WrapPeriodicImagesModifier
     from ovito.vis import TachyonRenderer, Viewport
 
     pipeline = import_file(str(raw_path), input_format="vasp")
@@ -217,6 +217,7 @@ def _worker(request_file: Path) -> None:
             value / 255.0 for value in request.profile.cell_color_rgba[:3]
         )
 
+    pipeline.modifiers.append(WrapPeriodicImagesModifier())
     pipeline.modifiers.append(PythonModifier(function=apply_fixed_style))
     cell_visual = pipeline.compute().cell.vis
 

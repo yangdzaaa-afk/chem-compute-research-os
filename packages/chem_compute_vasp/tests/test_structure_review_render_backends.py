@@ -18,6 +18,15 @@ from PIL import Image, ImageDraw
 import chem_compute_vasp as vasp
 
 FIXTURE = Path(__file__).parent / "fixtures" / "structure_review" / "POSCAR"
+NEB_PERIODIC_WRAP_FIXTURE = (
+    Path(__file__).resolve().parents[1]
+    / "src"
+    / "chem_compute_vasp"
+    / "reference_fixtures"
+    / "neb_project_qualification"
+    / "00"
+    / "POSCAR"
+)
 RENDER_PYTHON = Path(
     os.environ.get(
         "CHEM_COMPUTE_RENDER_PYTHON",
@@ -154,6 +163,25 @@ def test_backend_request_preparation_creates_content_addressed_raw_snapshot(
     assert snapshot.read_bytes() == original
     raw.write_bytes(original.replace(b"Si O", b"C  Cl", 1))
     assert snapshot.read_bytes() == original
+
+
+def test_ovito_real_render_wraps_near_boundary_periodic_coordinates(
+    tmp_path: Path,
+) -> None:
+    assert RENDER_PYTHON.is_file(), f"render Python is missing: {RENDER_PYTHON}"
+    request = vasp.RawVaspRenderRequest.create(
+        raw_source=NEB_PERIODIC_WRAP_FIXTURE,
+        output_directory=tmp_path / "ovito-neb-periodic-wrap",
+        profile=vasp.OVITO_RENDER_PROFILE.for_system_kind("neb"),
+    )
+
+    receipt = vasp.render_ovito_raw_vasp(
+        request,
+        python_executable=RENDER_PYTHON,
+        timeout_seconds=180,
+    )
+
+    assert tuple(view.view_id for view in receipt.produced_views) == vasp.REQUIRED_VIEW_IDS
 
 
 @pytest.fixture(scope="module")
