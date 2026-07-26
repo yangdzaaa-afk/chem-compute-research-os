@@ -148,14 +148,20 @@ class ProductionVaspStructureReviewRequestResolver:
         )
         input_candidate_ref: DomainRef | None = checked_request.input_candidate_ref
         if candidate_bytes is not None:
-            input_candidate_ref = self._artifact_writer.write_artifact(
-                content=candidate_bytes,
-                object_type="structure_review_input_candidate",
-                media_type="text/x-vasp-poscar",
-                retention_class="one_year",
-                producer_ref=checked_request.request_id,
-                logical_ref=checked_request.input_candidate_ref,
-            )
+            if (
+                checked_request.input_candidate_ref == subject_ref
+                and input_candidate_sha256 == raw_sha256
+            ):
+                input_candidate_ref = subject_ref
+            else:
+                input_candidate_ref = self._artifact_writer.write_artifact(
+                    content=candidate_bytes,
+                    object_type="structure_review_input_candidate",
+                    media_type="text/x-vasp-poscar",
+                    retention_class="one_year",
+                    producer_ref=checked_request.request_id,
+                    logical_ref=checked_request.input_candidate_ref,
+                )
         elif input_candidate_ref is not None:
             raise ValueError("input candidate refs require a trusted local candidate locator")
         subject_manifest_sha256 = _canonical_sha256(

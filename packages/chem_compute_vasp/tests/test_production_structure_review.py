@@ -231,6 +231,59 @@ def test_pre_submit_request_resolver_rejects_authority_candidate_hash_drift_befo
     assert writer.calls == []
 
 
+def test_pre_submit_request_resolver_reuses_identical_subject_candidate_artifact(
+    tmp_path: Path,
+) -> None:
+    poscar = tmp_path / "POSCAR"
+    poscar.write_bytes(_POSCAR)
+    candidate_sha256 = sha256(_POSCAR).hexdigest()
+    candidate_ref = DomainRef(
+        ref_id=f"vasp-input-candidate.{candidate_sha256}",
+        ref_type="vasp_input_candidate",
+    )
+    request = StructureReviewRequest(
+        request_id="review.production.identical-subject-candidate",
+        engine_family=EngineFamily.VASP,
+        invocation_kind="pre_submit",
+        review_subject_locator=str(poscar),
+        review_subject_ref=candidate_ref,
+        input_candidate_locator=str(poscar),
+        input_candidate_ref=candidate_ref,
+        raw_source_locators=(str(poscar),),
+        expected_hashes=(
+            ("input_candidate", candidate_sha256),
+            ("review_subject", candidate_sha256),
+        ),
+    )
+    snapshot = _replay().authority_snapshot_evidence.content.model_copy(
+        update={"expected_hashes": request.expected_hashes}
+    )
+    authority = StructureReviewAuthorityResolutionReceipt.resolve(
+        request=request,
+        authority_snapshot_evidence=_evidence(
+            snapshot,
+            "structure_review_authority_snapshot",
+        ),
+        issued_at=_NOW,
+    )
+    assert authority.blockers == ()
+    writer = _ArtifactWriter()
+    resolver = ProductionVaspStructureReviewRequestResolver(
+        artifact_writer=writer,
+        runtime_fingerprint_sha256="9" * 64,
+    )
+
+    resolved = resolver.resolve(
+        request,
+        _evidence(authority, "structure_review_authority_resolution_receipt"),
+    )
+
+    assert resolved.review_subject_ref == candidate_ref
+    assert resolved.input_candidate_ref == candidate_ref
+    assert len(writer.calls) == 1
+    assert writer.calls[0]["object_type"] == "structure_review_input"
+
+
 def _resolved_request(tmp_path: Path) -> ResolvedStructureReviewRequest:
     poscar = tmp_path / "POSCAR"
     poscar.write_bytes(_POSCAR)
