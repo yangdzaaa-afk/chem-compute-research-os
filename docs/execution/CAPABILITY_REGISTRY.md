@@ -2938,20 +2938,20 @@ Promotion is stricter than task completion.
 ### capability.vasp.neb_barrier_qualification
 
 - capability_id: `capability.vasp.neb_barrier_qualification`
-- completed_at: `2026-07-26`
+- completed_at: `2026-07-27`
 - maturity: `L4 dry_run_integration_validated` / `candidate`; no dependable-upstream status or capability promotion was requested or granted.
 - owner: `chem_compute_vasp`.
 - requires: candidate `capability.vasp.neb_observation_parser`, `capability.vasp.scientific_gates`, and `capability.vasp.periodic_structure_dual_render_review`; exact versioned method/input evidence; complete ordered observation; independent full-artifact backend analysis; deterministic path evidence; current structure-review binding; matching path-quality assessment.
 - provides: immutable content-addressed profile/input/backend/review/request/result contracts and one pure fail-closed evaluator; transparent discrete maximum-image forward/reverse barrier, reaction energy, adjacent energy jump, backend tangent-force maximum, and separately named observed Cartesian-force maximum; explicit blockers and permanent no-claim fields.
 - contracts: `chem_compute_vasp.neb_barrier_qualification.v1`; `IF-0174`.
-- evidence_refs: `TASK-0200`; `TEST-0752`; `INIT-0349`; `IF-0174`.
-- dependency_gate_result: pass only for current-source fixture/local internal-review candidate composition. The evaluator refuses parser, image-order, profile, input, path, review, backend, snapshot, hash, convergence, force, fatal-marker, energy-jump, and endpoint-peak inconsistencies.
-- closure_gate_result: the prior parser/path-review outputs could not produce any governed barrier result. The new contract can produce a content-addressed discrete barrier only from mutually bound passing evidence and otherwise returns a blocked gate. `TOTAL-FORCE` is never reclassified as NEB tangent force.
-- downstream_usability: usable as implementation context for a later installed MCP/provider adapter and separately authorized real NEB qualification. It is not an approved production dependency and grants no execution, scheduler, scientific, claim, publication, or promotion authority.
-- mock_dry_run_debt: observations and evidence are synthetic; no full OUTCAR/CONTCAR backend adapter, authoritative resolver/store readback, installed MCP invocation, repeated real NEB run, spline/interpolated saddle estimate, or claim acceptance has been validated.
+- evidence_refs: `TASK-0200`; `TASK-0201`; `TEST-0752`; `TEST-0753`; `INIT-0349`; `INIT-0350`; `IF-0174`; `RISK-0151`; installed acceptance SHA-256 `1c0a771b2d5897a23060cafa49f24c13af1229e1e5b74c73992e1a57df37df42`.
+- dependency_gate_result: pass for current-source and freshly installed local internal-review candidate composition from a preassembled typed request. The evaluator refuses parser, image-order, profile, input, path, review, backend, snapshot, hash, convergence, force, fatal-marker, energy-jump, and endpoint-peak inconsistencies; the installed router propagates nested gate blocking.
+- closure_gate_result: the contract produces a content-addressed discrete barrier only from mutually bound passing evidence and otherwise returns a blocked gate. TASK-0201 synchronized all 342 manifest files, matched 312 source projections plus 30 generated wrappers, discovered/called the tool through a fresh official-SDK process, and proved candidate pass plus backend-energy-drift block while preserving Codex config. `TOTAL-FORCE` is never reclassified as NEB tangent force.
+- downstream_usability: Codex or another agent may invoke the installed MCP with a preassembled typed request for bounded internal review. It is not an approved production dependency and grants no automatic evidence authority, execution, scheduler, scientific, claim, publication, or promotion authority.
+- mock_dry_run_debt: observations and evidence remain synthetic; no automatic project-evidence assembler, full OUTCAR/CONTCAR backend adapter, authoritative resolver/store readback, repeated real NEB run, spline/interpolated saddle estimate, or claim acceptance has been validated.
 - rollback_plan: remove `IF-0174`, the qualification module/export/tests, and this candidate entry while preserving parser and ordered geometry-review evidence; do not restore legacy barrier inference or reinterpret Cartesian force as tangent force.
 - decision_rationale: keep the first qualification transparent and package-owned, use existing typed evidence/gate contracts, reserve pymatgen `NEBAnalysis` for a later complete-artifact adapter, and avoid copying ASE/VTST behavior into an evidence shape they cannot safely consume.
-- approved_for_downstream_use: no dependable upstream. Only current-source internal-review candidate evaluation under exact `TASK-0200` evidence boundaries is allowed; installed runtime, production isolation, VASP/SSH/SLURM execution, science, claims, external release, and promotion remain separately blocked.
+- approved_for_downstream_use: no dependable upstream. Current-source or freshly installed agent evaluation is allowed only for preassembled requests under exact `TASK-0200/TASK-0201` evidence boundaries; automatic authority/provider resolution, production isolation, VASP/SSH/SLURM execution, science, claims, external release, and promotion remain separately blocked.
 
 ### capability.vasp.submission_control_v3
 

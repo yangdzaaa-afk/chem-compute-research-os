@@ -1,5 +1,15 @@
 # Task Log
 
+## TASK-0201 installed Chem MCP NEB barrier qualification
+
+- Status: completed installed-runtime parity for the existing `L4 dry_run_integration_validated` / `candidate` contract; no dependable-upstream status or capability promotion was granted.
+- Agent route: the VASP MCP exposes `vasp_neb_qualify_barrier` as a thin projection of the typed evaluator. The compute router now propagates nested `gate.status`, so a domain qualification block cannot appear as a successful business result.
+- Installed acceptance: source commit `c976566` and authorization `auth.task-0201-neb-barrier-mcp-workstation-20260727-v1` produced deterministic preflight `2f7caa4a...`, installed manifest `8dbdeb65...`, and acceptance `1c0a771b...`. A fresh official MCP SDK session discovered the tool, returned only `internal_review_candidate` for the exact request, and returned router/gate `blocked` for reissued backend-energy drift containing `analysis_energy_observation_mismatch`.
+- Portability/config: all 342 manifest files matched installed bytes; 312 source projections matched current source and 30 wrappers were generated independently. No legacy bridge or source-worktree path remained. The existing Codex entry already targets the independent installed runtime, and config SHA-256 `eee693b4...` remained unchanged because installation omitted `-UpdateConfig`.
+- Validation: focused RED/GREEN and official-SDK source staging passed; the affected matrix produced `74 passed, 1 failed`, with the sole failure in the untouched workstation legacy-root expectation. Ruff, format, compile, PowerShell safety, repository contracts, diff checks, deterministic preflight, installed protocol calls, and post-install audit passed.
+- Boundary: the request is synthetic and preassembled. No authoritative project evidence provider/store, full OUTCAR/CONTCAR adapter, real NEB, model API, SSH, SLURM, remote write, scheduler submit, science, claims, dependable-upstream use, external release, or promotion was performed or granted.
+- Process delta: Python on this Windows host cannot directly execute the B-drive `git.cmd` wrapper through an argument-list subprocess. The reusable acceptance harness now requires the resolved `git.exe`, and deterministic staging exercises that binding before any authorization-scoped install namespace or mutation.
+
 ## TASK-0200 fail-closed VASP NEB barrier qualification
 
 - Status: completed at `L4 dry_run_integration_validated` / `candidate` for current-source internal-review qualification only; no dependable-upstream status or capability promotion was granted.
