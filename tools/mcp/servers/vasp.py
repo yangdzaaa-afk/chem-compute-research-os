@@ -6,6 +6,7 @@ import json
 import math
 import os
 import re
+from collections.abc import Callable
 from datetime import UTC, datetime
 from itertools import pairwise
 from pathlib import Path, PurePosixPath
@@ -56,6 +57,7 @@ from chem_mcp_shared import (
 )
 from pydantic import ValidationError
 
+from chem_compute_core import DomainRef
 from servers import vasp_remote_audit
 from servers.authorization import validate_authorization_ticket_scope
 from servers.vasp_remote_audit import remote_path_name, safe_snapshot_dir_name
@@ -84,6 +86,7 @@ class _VaspSubmissionServicePort(Protocol):
 
 
 _vasp_submission_service: _VaspSubmissionServicePort | None = None
+_neb_project_qualification_runtime_factory: Callable[[Path], object] | None = None
 
 VaspNebParserLogicalName = Literal["POSCAR", "CONTCAR", "OSZICAR", "OUTCAR"]
 
@@ -356,6 +359,29 @@ def tools() -> list[ToolSpec]:
                 required=["request"],
             ),
             handler=vasp_neb_qualify_barrier,
+        ),
+        ToolSpec(
+            name="vasp_neb_qualify_project",
+            description=(
+                "Resolve current signed project evidence and qualify a completed VASP NEB "
+                "from project_root plus task_ref; never runs VASP."
+            ),
+            input_schema=object_schema(
+                {
+                    "project_root": {"type": "string"},
+                    "task_ref": {
+                        "type": "object",
+                        "properties": {
+                            "ref_id": {"type": "string"},
+                            "ref_type": {"type": "string"},
+                        },
+                        "required": ["ref_id", "ref_type"],
+                        "additionalProperties": False,
+                    },
+                },
+                required=["project_root", "task_ref"],
+            ),
+            handler=vasp_neb_qualify_project,
         ),
         ToolSpec(
             name="vasp_dos_band_check",
@@ -7570,6 +7596,74 @@ def vasp_neb_check(arguments: JsonDict) -> JsonDict:
 def vasp_neb_qualify_barrier(arguments: JsonDict) -> JsonDict:
     request = VaspNebBarrierQualificationRequest.model_validate(arguments["request"])
     return qualify_vasp_neb_barrier(request).model_dump(mode="json")
+
+
+def vasp_neb_qualify_project(arguments: JsonDict) -> JsonDict:
+    try:
+        project_root = Path(str(arguments["project_root"]))
+        if project_root.is_symlink() or not project_root.is_dir():
+            raise ValueError("project root is not a real directory")
+        project_root = project_root.resolve(strict=True)
+        task_ref = DomainRef.model_validate(arguments["task_ref"])
+        if task_ref.ref_type != "calculation_task":
+            raise ValueError("task ref type mismatch")
+    except (OSError, ValidationError, ValueError):
+        return _blocked_neb_project_qualification(
+            arguments.get("task_ref"),
+            "neb_project_qualification_input_invalid",
+        )
+    try:
+        factory = (
+            _neb_project_qualification_runtime_factory
+            or _neb_project_runtime_factory_from_environment()
+        )
+        runtime = factory(project_root)
+        qualify = getattr(runtime, "qualify_neb_project", None)
+        if not callable(qualify):
+            raise TypeError("runtime qualifier is unavailable")
+        result = qualify(task_ref)
+        if not hasattr(result, "model_dump"):
+            raise TypeError("runtime qualifier returned an untyped result")
+        return result.model_dump(mode="json")
+    except Exception as exc:
+        blocker = getattr(exc, "blocker", "neb_project_qualification_runtime_failed")
+        return _blocked_neb_project_qualification(task_ref, str(blocker))
+
+
+def _neb_project_runtime_factory_from_environment() -> Callable[[Path], object]:
+    factory_path = os.environ.get(
+        "CHEM_COMPUTE_STRUCTURE_REVIEW_SERVICE_FACTORY",
+        "structure_review_factory:build_structure_review_service",
+    ).strip()
+    module_name, separator, attribute_name = factory_path.partition(":")
+    if not separator or not module_name or not attribute_name:
+        raise RuntimeError("NEB project qualification runtime factory is invalid")
+    module = importlib.import_module(module_name)
+    factory = getattr(module, attribute_name, None)
+    if not callable(factory):
+        raise TypeError("NEB project qualification runtime factory is unavailable")
+    return factory
+
+
+def _blocked_neb_project_qualification(
+    task_ref: object,
+    blocker: str,
+) -> JsonDict:
+    return {
+        "status": "blocked",
+        "task_ref": (
+            task_ref.model_dump(mode="json")
+            if isinstance(task_ref, DomainRef)
+            else task_ref
+            if isinstance(task_ref, dict)
+            else None
+        ),
+        "blockers": [blocker],
+        "full_artifact_readback_verified": False,
+        "scientific_success": False,
+        "claim_release_performed": False,
+        "capability_promotion_performed": False,
+    }
 
 
 def vasp_parse_outcar_summary(arguments: JsonDict) -> JsonDict:

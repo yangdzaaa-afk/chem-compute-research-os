@@ -4,12 +4,13 @@ import json
 import sys
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from chem_compute_ops.structure_review_store import Ed25519SigningIdentity
 from tools.mcp import structure_review_factory as factory
 
-from chem_compute_core import AuthorizationTicketModel, SideEffectLevel
+from chem_compute_core import AuthorizationTicketModel, DomainRef, SideEffectLevel
 from chem_compute_vasp import (
     VASP_NEB_STRUCTURE_REVIEW_PROFILE,
     VaspNebAdjacentStepMetric,
@@ -506,6 +507,54 @@ def test_codex_host_finalize_records_receipt_and_rejects_stale_pre_submit() -> N
         match="structure_review_lifecycle_state_not_current",
     ):
         runtime.finalize(preparation_ref, (output,))
+
+
+def test_codex_host_runtime_registers_and_qualifies_neb_project() -> None:
+    task_ref = DomainRef(
+        ref_id="task.vasp.neb.runtime-fixture",
+        ref_type="calculation_task",
+    )
+    context = SimpleNamespace(task_ref=task_ref)
+    context_ref = DomainRef(
+        ref_id="vasp-neb-qualification-context.runtime-fixture",
+        ref_type="vasp_neb_qualification_task_context",
+    )
+    result = SimpleNamespace(status="internal_review_candidate")
+
+    class Authority:
+        def __init__(self) -> None:
+            self.contexts: list[object] = []
+
+        def register_neb_qualification_context(self, value: object) -> DomainRef:
+            self.contexts.append(value)
+            return context_ref
+
+    class QualificationService:
+        def __init__(self) -> None:
+            self.task_refs: list[DomainRef] = []
+
+        def qualify(self, value: DomainRef) -> object:
+            self.task_refs.append(value)
+            return result
+
+    authority = Authority()
+    qualification_service = QualificationService()
+    runtime = factory.CodexHostStructureReviewRuntime(
+        service=SimpleNamespace(),
+        store=SimpleNamespace(),
+        assembler=SimpleNamespace(),
+        model_id="gpt-5.6-sol",
+        neb_qualification_authority=authority,
+        neb_qualification_service=qualification_service,
+    )
+
+    registered = runtime.register_neb_qualification_context(context)
+    qualified = runtime.qualify_neb_project(task_ref)
+
+    assert registered == context_ref
+    assert authority.contexts == [context]
+    assert qualified is result
+    assert qualification_service.task_refs == [task_ref]
 
 
 def _settings(tmp_path: Path, now: datetime) -> factory.StructureReviewRuntimeSettings:

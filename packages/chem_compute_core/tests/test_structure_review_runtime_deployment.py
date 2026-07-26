@@ -67,6 +67,26 @@ def test_deployment_plan_supports_task_scoped_ordered_neb_acceptance(
         StructureReviewDeploymentPlan.model_validate({**values, "task_id": "task-0199"})
 
 
+def test_deployment_plan_supports_installed_neb_project_qualification(
+    tmp_path: Path,
+) -> None:
+    values = _plan(tmp_path).model_dump(mode="python")
+    values.update(
+        {
+            "authorization_id": "auth.task-0203.installed-neb-project-test",
+            "task_id": "TASK-0203",
+            "acceptance_scenario": "ordered_neb_qualification",
+            "purpose": "TASK-0203 installed task-ref NEB qualification acceptance",
+        }
+    )
+
+    plan = StructureReviewDeploymentPlan.model_validate(values)
+
+    assert plan.task_id == "TASK-0203"
+    assert plan.acceptance_scenario == "ordered_neb_qualification"
+    assert plan.model_dump(mode="json")["acceptance_scenario"] == ("ordered_neb_qualification")
+
+
 def test_structure_review_preflight_report_is_byte_deterministic(tmp_path: Path) -> None:
     plan = _plan(tmp_path)
     probe = StructureReviewPreflightProbe(
@@ -353,6 +373,7 @@ def test_installed_mcp_client_matches_direct_codex_command(tmp_path: Path) -> No
     assert parameters.cwd == plan.installation_root
     assert parameters.env == {
         "CHEM_COMPUTE_INSTALL_ROOT": str(plan.installation_root),
+        "OPENBLAS_NUM_THREADS": "1",
         "PYTHONDONTWRITEBYTECODE": "1",
         "PYTHONPATH": deployment_module._installed_pythonpath(plan),
     }
@@ -503,6 +524,67 @@ def test_installed_store_acceptance_runs_task_scoped_ordered_neb_scenario(
         "ordered_neb",
     ]
     assert run_kwargs["timeout"] == 360
+
+
+def test_installed_store_acceptance_validates_neb_project_qualification(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    values = _plan(tmp_path).model_dump(mode="python")
+    values.update(
+        {
+            "authorization_id": "auth.task-0203.installed-neb-project-test",
+            "task_id": "TASK-0203",
+            "acceptance_scenario": "ordered_neb_qualification",
+            "purpose": "TASK-0203 installed task-ref NEB qualification acceptance",
+        }
+    )
+    plan = StructureReviewDeploymentPlan.model_validate(values)
+    plan.installation_root.mkdir(parents=True)
+    materialized = SimpleNamespace(
+        runtime_config_path=plan.installation_root / "config.json",
+        identity_path=plan.installation_root / "identity.json",
+    )
+    payload = {
+        "status": "pass",
+        "task_id": "TASK-0203",
+        "acceptance_scenario": "ordered_neb_qualification",
+        "automatic_lifecycle": {
+            "status": "pass",
+            "acceptance_scenario": "ordered_neb_qualification",
+            "reconstructed_from_project_store": True,
+            "idempotent_replay": True,
+            "review_receipt_count": 1,
+            "final_outcome": "pass",
+            "model_api_requests": 0,
+            "image_count": 3,
+            "image_ids": ["00", "01", "02"],
+            "image_roles": ["initial", "internal", "final"],
+            "path_render_receipt_count": 2,
+            "image_render_receipt_count": 6,
+            "artifact_ref_count": 40,
+            "path_evidence_binding_count": 1,
+            "barrier_qualification_performed": False,
+            "qualification_performed": True,
+            "qualification_status": "internal_review_candidate",
+            "qualification_artifact_ref_count": 11,
+            "full_artifact_readback_verified": True,
+            "qualification_replay_identical": True,
+            "execution_authorized": False,
+            "scientific_success": False,
+            "capability_promotion_performed": False,
+        },
+    }
+
+    monkeypatch.setattr(
+        deployment_module.subprocess,
+        "run",
+        lambda *_args, **_kwargs: SimpleNamespace(stdout=json.dumps(payload)),
+    )
+
+    result = deployment_module._run_installed_store_acceptance(plan, materialized)
+
+    assert result == payload
 
 
 def test_installed_mcp_acceptance_protocol_is_loaded_before_script_entrypoint() -> None:
@@ -972,6 +1054,77 @@ def test_installed_mcp_block_reviews_reduce_to_non_authorizing_fail_receipt() ->
     }
 
 
+def test_installed_mcp_neb_project_discovery_requires_task_ref_schema() -> None:
+    response = _installed_router_response(
+        {
+            "status": "ok",
+            "server": "vasp",
+            "tool_count": 1,
+            "tools": [
+                {
+                    "name": "vasp_neb_qualify_project",
+                    "inputSchema": {
+                        "type": "object",
+                        "properties": {
+                            "project_root": {"type": "string"},
+                            "task_ref": {"type": "object"},
+                        },
+                        "required": ["project_root", "task_ref"],
+                    },
+                }
+            ],
+        }
+    )
+
+    result = deployment_module._validate_installed_neb_project_discovery_response(response)
+
+    assert result["status"] == "pass"
+    assert result["required_arguments"] == ["project_root", "task_ref"]
+
+
+def test_installed_mcp_neb_project_candidate_and_drift_are_bounded() -> None:
+    candidate = _installed_router_response(
+        {
+            "status": "internal_review_candidate",
+            "blockers": [],
+            "full_artifact_readback_verified": True,
+            "scientific_success": False,
+            "claim_release_performed": False,
+            "capability_promotion_performed": False,
+            "qualification": {
+                "qualification_ceiling": "internal_review_candidate",
+                "scientific_success": False,
+            },
+        }
+    )
+    drift = _installed_router_response(
+        {
+            "status": "blocked",
+            "blockers": ["neb_file_hash_mismatch"],
+            "full_artifact_readback_verified": False,
+            "scientific_success": False,
+            "claim_release_performed": False,
+            "capability_promotion_performed": False,
+        },
+        router_status="blocked",
+        result_status="blocked",
+    )
+
+    accepted = deployment_module._validate_installed_neb_project_qualification_response(
+        candidate,
+        expect_blocked=False,
+    )
+    blocked = deployment_module._validate_installed_neb_project_qualification_response(
+        drift,
+        expect_blocked=True,
+    )
+
+    assert accepted["qualification_status"] == "internal_review_candidate"
+    assert accepted["full_artifact_readback_verified"] is True
+    assert blocked["qualification_status"] == "blocked"
+    assert blocked["blockers"] == ["neb_file_hash_mismatch"]
+
+
 class _Protector:
     prefix = b"deployment-test:"
 
@@ -1209,6 +1362,33 @@ def _installed_prepare_response() -> dict[str, object]:
                     "text": json.dumps(router_payload, sort_keys=True),
                 },
                 *content,
+            ],
+            "structuredContent": router_payload,
+            "isError": False,
+        }
+    }
+
+
+def _installed_router_response(
+    domain_result: dict[str, object],
+    *,
+    router_status: str = "ok",
+    result_status: str = "ok",
+) -> dict[str, object]:
+    router_payload = {
+        "contract_version": "chem.mcp.invocation.v1",
+        "status": router_status,
+        "call_status": "ok",
+        "result_status": result_status,
+        "result": domain_result,
+    }
+    return {
+        "result": {
+            "content": [
+                {
+                    "type": "text",
+                    "text": json.dumps(router_payload, sort_keys=True),
+                }
             ],
             "structuredContent": router_payload,
             "isError": False,

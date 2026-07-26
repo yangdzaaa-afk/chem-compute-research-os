@@ -76,6 +76,12 @@ _validate_installed_mcp_finalize_response = (
 _validate_installed_mcp_prepare_response = (
     _acceptance_protocol._validate_installed_mcp_prepare_response
 )
+_validate_installed_neb_project_discovery_response = (
+    _acceptance_protocol._validate_installed_neb_project_discovery_response
+)
+_validate_installed_neb_project_qualification_response = (
+    _acceptance_protocol._validate_installed_neb_project_qualification_response
+)
 
 
 class StructureReviewMaterializationResult(BaseModel):
@@ -1000,7 +1006,9 @@ def _run_installed_store_acceptance(
         text=True,
         capture_output=True,
         check=True,
-        timeout=360 if plan.acceptance_scenario == "ordered_neb" else 180,
+        timeout=(
+            360 if plan.acceptance_scenario in {"ordered_neb", "ordered_neb_qualification"} else 180
+        ),
     )
     try:
         payload = json.loads(completed.stdout)
@@ -1018,11 +1026,13 @@ def _run_installed_store_acceptance(
     automatic_lifecycle = payload.get("automatic_lifecycle")
     if not isinstance(automatic_lifecycle, dict) or automatic_lifecycle.get("status") != "pass":
         raise StructureReviewDeploymentError("installed automatic lifecycle acceptance failed")
+    qualification_scenario = plan.acceptance_scenario == "ordered_neb_qualification"
+    expected_outcome = "pass" if qualification_scenario else "fail"
     if (
         automatic_lifecycle.get("reconstructed_from_project_store") is not True
         or automatic_lifecycle.get("idempotent_replay") is not True
         or automatic_lifecycle.get("review_receipt_count") != 1
-        or automatic_lifecycle.get("final_outcome") != "fail"
+        or automatic_lifecycle.get("final_outcome") != expected_outcome
         or automatic_lifecycle.get("model_api_requests") != 0
     ):
         raise StructureReviewDeploymentError(
@@ -1037,9 +1047,9 @@ def _run_installed_store_acceptance(
         raise StructureReviewDeploymentError(
             "installed automatic lifecycle crossed an authority boundary"
         )
-    if plan.acceptance_scenario == "ordered_neb":
+    if plan.acceptance_scenario in {"ordered_neb", "ordered_neb_qualification"}:
         expected_neb_evidence = {
-            "acceptance_scenario": "ordered_neb",
+            "acceptance_scenario": plan.acceptance_scenario,
             "image_count": 3,
             "image_ids": ["00", "01", "02"],
             "image_roles": ["initial", "internal", "final"],
@@ -1055,6 +1065,21 @@ def _run_installed_store_acceptance(
         ):
             raise StructureReviewDeploymentError(
                 "installed ordered NEB acceptance evidence mismatch"
+            )
+    if qualification_scenario:
+        expected_qualification_evidence = {
+            "qualification_performed": True,
+            "qualification_status": "internal_review_candidate",
+            "qualification_artifact_ref_count": 11,
+            "full_artifact_readback_verified": True,
+            "qualification_replay_identical": True,
+        }
+        if any(
+            automatic_lifecycle.get(field) != expected
+            for field, expected in expected_qualification_evidence.items()
+        ):
+            raise StructureReviewDeploymentError(
+                "installed NEB project qualification evidence mismatch"
             )
     return payload
 

@@ -463,12 +463,16 @@ class CodexHostStructureReviewRuntime:
         store: SignedStructureReviewStore,
         assembler: CodexHostStructureReviewAssembler,
         model_id: str,
+        neb_qualification_authority: SignedStoreVaspNebQualificationAuthority | None = None,
+        neb_qualification_service: VaspNebProjectQualificationService | None = None,
     ) -> None:
         self._service = service
         self._store = store
         self._assembler = assembler
         self.model_id = model_id
         self.provider_id = CODEX_HOST_PROVIDER_ID
+        self._neb_qualification_authority = neb_qualification_authority
+        self._neb_qualification_service = neb_qualification_service
         self._project_state = _SignedVaspStructureReviewProjectState(store)
         self._candidate_coordinator = VaspStructureReviewCandidateCoordinator(
             project_state=self._project_state,
@@ -505,6 +509,22 @@ class CodexHostStructureReviewRuntime:
         context: VaspStructureReviewTaskContext,
     ) -> DomainRef:
         return self._project_state.register_task_context(context)
+
+    def register_neb_qualification_context(
+        self,
+        context: VaspNebQualificationTaskContext,
+    ) -> DomainRef:
+        if self._neb_qualification_authority is None:
+            raise StructureReviewBootstrapError("neb_qualification_authority_unavailable")
+        return self._neb_qualification_authority.register_neb_qualification_context(context)
+
+    def qualify_neb_project(
+        self,
+        task_ref: DomainRef,
+    ) -> VaspNebProjectQualificationResult:
+        if self._neb_qualification_service is None:
+            raise StructureReviewBootstrapError("neb_qualification_service_unavailable")
+        return self._neb_qualification_service.qualify(task_ref)
 
     def candidate_ready(
         self,
@@ -810,6 +830,7 @@ def _compose_service(
         clock=clock,
     )
     if settings.provider_id == CODEX_HOST_PROVIDER_ID:
+        neb_authority = SignedStoreVaspNebQualificationAuthority(store)
         return CodexHostStructureReviewRuntime(
             service=service,
             store=store,
@@ -821,6 +842,12 @@ def _compose_service(
                 clock=clock,
             ),
             model_id=settings.model_id,
+            neb_qualification_authority=neb_authority,
+            neb_qualification_service=VaspNebProjectQualificationService(
+                project_root=project_paths.project_root,
+                authority=neb_authority,
+                analyzer=PymatgenNebAnalysisAdapter(),
+            ),
         )
     return service
 

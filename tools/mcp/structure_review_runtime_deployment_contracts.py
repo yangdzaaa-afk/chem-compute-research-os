@@ -115,7 +115,11 @@ class StructureReviewDeploymentPlan(BaseModel):
     installable_main_requirements: tuple[str, ...] = ()
     model_id: Literal["gpt-5.6-sol"] = "gpt-5.6-sol"
     provider_id: Literal["codex.host"] = "codex.host"
-    acceptance_scenario: Literal["single_structure", "ordered_neb"] = Field(
+    acceptance_scenario: Literal[
+        "single_structure",
+        "ordered_neb",
+        "ordered_neb_qualification",
+    ] = Field(
         default="single_structure",
         exclude_if=lambda value: value == "single_structure",
     )
@@ -346,7 +350,11 @@ class StructureReviewPreflightReport(BaseModel):
     package_names: tuple[str, ...]
     model_id: Literal["gpt-5.6-sol"]
     provider_id: Literal["codex.host"]
-    acceptance_scenario: Literal["single_structure", "ordered_neb"] = Field(
+    acceptance_scenario: Literal[
+        "single_structure",
+        "ordered_neb",
+        "ordered_neb_qualification",
+    ] = Field(
         default="single_structure",
         exclude_if=lambda value: value == "single_structure",
     )

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import importlib
+import sys
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from pathlib import Path
@@ -38,7 +40,13 @@ from chem_compute_vasp.structure_review_lifecycle import VaspStructureReviewLife
 from pydantic import BaseModel
 
 _NOW = datetime(2026, 7, 27, 3, 0, tzinfo=UTC)
-_PYMATGEN_FIXTURE = Path(__file__).parent / "fixtures" / "neb_project_qualification"
+_PYMATGEN_FIXTURE = (
+    Path(__file__).resolve().parents[1]
+    / "src"
+    / "chem_compute_vasp"
+    / "reference_fixtures"
+    / "neb_project_qualification"
+)
 _TASK_REF = DomainRef(ref_id="task.vasp.neb.project-fixture", ref_type="calculation_task")
 _CANDIDATE_REF = DomainRef(
     ref_id="vasp-neb-candidate.project-fixture",
@@ -859,3 +867,85 @@ def test_project_service_rejects_symlinked_required_file(tmp_path: Path) -> None
     assert result.status == "blocked"
     assert result.blockers == ("neb_symlink_rejected",)
     assert authority.latest_result_ref is not None
+
+
+def test_neb_project_qualification_mcp_projection_uses_task_ref_only(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    root = Path(__file__).resolve().parents[3]
+    monkeypatch.syspath_prepend(str(root / "tools" / "mcp"))
+    sys.modules.pop("servers.vasp", None)
+    mcp_vasp = importlib.import_module("servers.vasp")
+    project_root = tmp_path / "calculation-project"
+    neb_root = _write_project(project_root)
+    context = _context(neb_root)
+    service = VaspNebProjectQualificationService(
+        project_root=project_root,
+        authority=_Authority(context, _path_evidence()),
+        analyzer=_Analyzer(),
+    )
+    runtime = SimpleNamespace(qualify_neb_project=service.qualify)
+    monkeypatch.setattr(
+        mcp_vasp,
+        "_neb_project_qualification_runtime_factory",
+        lambda resolved_root: (
+            runtime
+            if resolved_root == project_root.resolve()
+            else pytest.fail("MCP qualifier resolved the wrong project root")
+        ),
+    )
+
+    result = mcp_vasp.vasp_neb_qualify_project(
+        {
+            "project_root": str(project_root),
+            "task_ref": _TASK_REF.model_dump(mode="json"),
+        }
+    )
+
+    assert result["status"] == "internal_review_candidate"
+    assert result["scientific_success"] is False
+    spec = next(item for item in mcp_vasp.tools() if item.name == "vasp_neb_qualify_project")
+    assert spec.input_schema["required"] == ["project_root", "task_ref"]
+    assert spec.input_schema["properties"]["task_ref"]["required"] == [
+        "ref_id",
+        "ref_type",
+    ]
+
+
+def test_installed_acceptance_materializes_complete_neb_context(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    root = Path(__file__).resolve().parents[3]
+    monkeypatch.syspath_prepend(str(root / "tools" / "mcp"))
+    acceptance = importlib.import_module("structure_review_runtime_acceptance")
+    project_root = tmp_path / "calculation-project"
+    neb_root = project_root / "tasks" / "installed-automatic-lifecycle"
+
+    images = acceptance._write_acceptance_candidate(
+        neb_root,
+        "ordered_neb_qualification",
+    )
+    context = acceptance._build_neb_qualification_context(
+        task_id="TASK-0203",
+        task_ref=_TASK_REF,
+        task_context_ref=_ref(
+            "vasp-structure-review-context.installed-acceptance",
+            "vasp_structure_review_task_context",
+        ),
+        candidate_ref=_CANDIDATE_REF,
+        candidate_sha256="5" * 64,
+        project_root=project_root,
+        neb_root=neb_root,
+        evaluated_at=_NOW,
+    )
+    analysis = PymatgenNebAnalysisAdapter().analyze(
+        neb_root,
+        context.image_ids,
+    )
+
+    assert tuple(image.image_id for image in images) == ("00", "01", "02")
+    assert len(context.expected_files) == 11
+    assert context.neb_root == "tasks/installed-automatic-lifecycle"
+    assert analysis.energies_ev == pytest.approx((-255.97992669, -255.65472488, -255.98097765))
