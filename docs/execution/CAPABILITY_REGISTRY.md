@@ -2782,35 +2782,89 @@ Promotion is stricter than task completion.
 
 - capability_id: `capability.vasp.final_input_materialization`
 - completed_at: `2026-07-18`
-- maturity: `L3 authorized_local_materialization_validated` / `candidate`
+- status: `promoted_internal`
+- promotion_level: `internal`
+- maturity: `L3 authorized_local_materialization_validated` / `internal` under `PROM-T0032-001`; the exact materialized bytes were additionally consumed without drift by the L6 PROM-T0031 real Si-relax run.
 - owner: `chem_compute_vasp`
 - requires: explicit `VaspInputRenderingReceipt`, shared `FinalInputApprovalDecision`, passing structure/reference/method gates, passing POTCAR policy gate, ticket-backed `ComputeAuthorization`, and a fresh declared local workdir.
 - provides: `VaspFinalInputMaterializationRequest`, pure four-gate admission, atomic fresh-namespace materialization of `POSCAR`, `INCAR`, `KPOINTS`, and `POTCAR.manifest.json`, exact byte/hash readback, `VaspFinalInputMaterializationReceipt`, and a bounded core `MaterializedInputBundle` projection.
-- evidence_refs: `PROM-T0029`; `TEST-0717`; `TEST-0718`; `INIT-0316`; `IF-0157`; final `run.prom-t0029.vasp-local-materialization-20260718-v2`; final `auth.prom-t0029-vasp-local-materialization-20260718-v2`; preliminary superseded run `run.prom-t0029.vasp-local-materialization-20260718`; source commit `b9dc349` plus the verifier loading repair in the closeout commit.
+- evidence_refs: `PROM-T0029`; `TEST-0717`; `TEST-0718`; `INIT-0316`; `PROM-T0031`; `TEST-0720`; job `41546`; `PROM-T0032-001`; `TEST-0751`; `INIT-0348`; `IF-0157`; final `run.prom-t0029.vasp-local-materialization-20260718-v2`; final `auth.prom-t0029-vasp-local-materialization-20260718-v2`; preliminary superseded run `run.prom-t0029.vasp-local-materialization-20260718`; source commit `b9dc349` plus the verifier loading repair in the closeout commit.
 - dependency_gate_result: pass for the existing VASP deterministic renderer, core final-input approval, structure/reference validation, core authorization-ticket validator, `GateResult`, and `MaterializedInputBundle`; fail for scientific-default selection, persistent authority, durable artifact/provenance/evidence stores, runner transport execution, and production promotion.
 - closure_gate_result: the preview-only edge now has an authorized local byte-materialization edge with deterministic hashes and fail-closed refusal paths for missing decisions, unapproved reference state, POTCAR policy mismatch, expired/wrong-scope authorization, path escape, existing namespace, and runner bypass.
-- downstream_usability: `PROM-T0030` may consume the materialization receipt and exact file hashes under its own evidence/public-contract gate. The receipt is not durable artifact authority, scheduler proof, VASP result evidence, scientific acceptance, claim support, or production readiness.
-- mock_dry_run_debt: no real VASP executable or POTCAR content was used; product-level evidence packaging, durable persistence, authorized scheduler qualification, reference-state result binding, and capability promotion remain open.
-- rollback_plan: stop new materialization calls, preserve the authorization/execution record and isolated namespace for audit, remove the `capability.vasp.final_input_materialization` downstream binding, and return the capability to preview-only candidate scope; do not delete shared artifacts or restore direct engine/runner paths.
-- decision_rationale: reuse existing explicit renderer/approval/authorization contracts and a narrow VASP-owned atomic writer. No pymatgen/ASE/custodian dependency, legacy package, compatibility layer, installed Chem MCP runtime, or direct Runner/SSH/Slurm path was introduced.
-- approved_for_downstream_use: yes, only for `PROM-T0030` evidence assembly with fresh task-specific authorization and exact receipt/hash binding; no scientific or production promotion.
+- downstream_usability: internal qualification work may reuse `IF-0157` only with a fresh task-specific ticket, approved ResearchDecisionPackage/final-input decisions, exact contract/profile/hash bindings, a new immutable namespace, and independent engine/scientific gates. PROM-T0031 proves the exact two-atom Si `relax` / `vasp.si.relax.required-accuracy-qualification@2` bytes reached VASP 6.2.1 unchanged; it does not authorize any other system or task family, including NEB.
+- mock_dry_run_debt: materialization and one exact downstream real use are no longer dry-run-only. Persistent authorization/state authority, shared artifact stores, restart/recovery, calibration breadth, other systems and task families, NEB input/image semantics, scientific correctness, claims, and production operations remain open.
+- rollback_plan: remove `PROM-T0032-001`, return this capability and `IF-0157` to `authorized_local_materialization_validated` / `candidate`, block new downstream materialization dependencies, and preserve every PROM-T0029/PROM-T0031 authorization, namespace, input, job, artifact, manifest, audit, and failure; do not restore direct engine/runner paths.
+- decision_rationale: the ticket-first atomic materializer passed direct local evidence and its exact output hashes were exercised by the final authorized external-HPC Si run. This supports bounded internal stability of the materialization boundary, not general method or production validity.
+- approved_for_downstream_use: yes, under `PROM-T0032-001` only for separately gated internal qualification with the restrictions above. Scientific success, claim release, external publication, NEB use, shared production, and `promoted_production` are denied.
+- last_verified: `2026-07-27`; `TEST-0751`.
 
 ### capability.vasp.product_evidence_package
 
 - capability_id: `capability.vasp.product_evidence_package`
 - completed_at: `2026-07-19`
-- maturity: `L6 authorized_external_or_hpc_validated` / `candidate`; no capability promotion was requested or granted.
+- status: `promoted_internal`
+- promotion_level: `internal`
+- maturity: `L6 authorized_external_or_hpc_validated` / `internal` under `PROM-T0032-002`; no production or scientific-authority promotion.
 - owner: `chem_compute_vasp`; consumes unchanged core ports and ops adapters.
 - requires: exact `VaspFinalInputMaterializationReceipt`; shared runner submit/terminal/collection DTOs; ten durable artifact write/read bindings; parser result/ref/version/gate and evidence level; exact `ReferenceState`/`MethodProfileRef`; convergence and analysis gates; authorization receipt refs; citations.
 - provides: `chem_compute_vasp.product_evidence.v1`, derived VASP qualification gate and claim ceiling, `EvidencePackageAssemblyModel`, `ResultPackage`, complete shared `ProvenanceGraph`, and finalizable `EvidencePackageDocument` compatible with the existing artifact-backed provenance/evidence stores.
-- evidence_refs: `PROM-T0030`; `PROM-T0031`; `TEST-0719`; `TEST-0720`; `INIT-0317`; `INIT-0318`; `IF-0158`; readiness reports `docs/execution/readiness/PROM-T0030.md` and `docs/execution/readiness/PROM-T0031.md`; final authorization `auth.prom-t0031-vasp-qualification-20260719-v7`; Slurm job `41546`; manifest sha256 `60a75551cc9de00dc2bb86c20a21a022e702223c61e5ea525048b24ae7d30dbd`; audit sha256 `77131e8dab61cabc3a6ecd7b4e91f33ba2a8cb5af4a669c269c11573908850c7`.
+- evidence_refs: `PROM-T0030`; `PROM-T0031`; `PROM-T0032-002`; `TEST-0719`; `TEST-0720`; `TEST-0751`; `INIT-0317`; `INIT-0318`; `INIT-0348`; `IF-0158`; readiness reports `docs/execution/readiness/PROM-T0030.md`, `docs/execution/readiness/PROM-T0031.md`, and `docs/execution/readiness/PROM-T0032.md`; final authorization `auth.prom-t0031-vasp-qualification-20260719-v7`; Slurm job `41546`; manifest sha256 `60a75551cc9de00dc2bb86c20a21a022e702223c61e5ea525048b24ae7d30dbd`; audit sha256 `77131e8dab61cabc3a6ecd7b4e91f33ba2a8cb5af4a669c269c11573908850c7`.
 - dependency_gate_result: pass for the exact PROM-T0031 Si qualification chain through PROM-T0029 materialization, PROM-T0024 shared runner, current-source parser/acceptance, and existing local artifact/provenance/evidence adapters. It still fails for general scientific truth, claim authority, external release, production readiness, or use outside a separately reviewed promotion decision.
 - closure_gate_result: final v7 used two byte-identical preflights, exact source/materialized/remote input hashes, Slurm `COMPLETED`/`0:0`, actual six-column OUTCAR parsing, required-accuracy/convergence checks, ten durable artifact readbacks, reference/method/analysis bindings, and provenance/evidence integrity. The product gate reached blocker-free `PASS_internal_review_candidate`; scientific success, publication readiness, claim release, and capability promotion remained false.
-- downstream_usability: `PROM-T0032` may consume the exact v7 qualification, failure history, authorization, manifest, and audit for an independent promote-or-block review. No other consumer may yet treat the VASP chain as promoted, production-ready, generally calibrated, or claim-authoritative.
-- mock_dry_run_debt: the exact two-atom Si path no longer depends on synthetic scheduler/parser/store evidence. Remaining debt includes broader method calibration, additional system/task-family reproduction, shared persistent production stores and authorization authority, recovery/restart qualification, sustained multi-run operation, claim/release policy, and explicit capability promotion.
-- rollback_plan: remove the PROM-T0031 evidence binding and return this capability to `L4 contract/integration_validated` / `candidate`; reopen the real-qualification portion of `GAP-009`; block PROM-T0032 review; preserve all v1-v7 authorizations, jobs, remote namespaces, artifacts, manifests, audits, and failure evidence. Do not restore the six-column parser defect, legacy evidence schemas, engine-owned stores, direct runners, or caller-supplied ceilings.
+- downstream_usability: internal qualification and campaign-integration work may consume `IF-0158` as a dependable evidence-composition boundary only under a fresh ticket and exact task/run/input/profile/scheduler/collection/parser/reference/method/gate/artifact/provenance/evidence bindings. The promotion proves the exact two-atom Si `relax` chain mechanics; every new system, method, task family, NEB path, scientific conclusion, and release decision remains independently gated.
+- mock_dry_run_debt: the exact two-atom Si path no longer depends on synthetic scheduler/parser/store evidence and receives bounded internal promotion. Remaining debt includes broader method calibration, additional systems/task families, NEB barrier qualification, shared persistent production stores and authorization/state authority, recovery/restart, sustained monitoring and multi-run operation, claim/release policy, and production operations.
+- rollback_plan: remove `PROM-T0032-002`, return this capability and `IF-0158` to `authorized_real_validated` / `candidate`, reopen bounded `GAP-009`, and block new downstream evidence-package dependencies while preserving all v1-v7 authorizations, jobs, remote namespaces, artifacts, manifests, audits, and failure evidence. Do not restore the six-column parser defect, legacy evidence schemas, engine-owned stores, direct runners, or caller-supplied ceilings.
 - decision_rationale: reuse the current core runner, authorization, artifact, provenance, evidence, reference-state, and method contracts plus ops adapters. The only production-code repair accepts VASP's real six-column force rows. The `NSW=2` change is an explicit task-scoped method profile version with separate source/materialized hashes, not a silent global default. No dependency, compatibility layer, legacy package, or installed Chem MCP was used.
-- approved_for_downstream_use: yes, only as candidate evidence for `PROM-T0032`; no scientific success, claim release, external publication, automatic production use, or capability promotion.
+- approved_for_downstream_use: yes, under `PROM-T0032-002` only for separately authorized internal implementation and qualification that preserves all exact bindings and evidence ceilings. No scientific success, general VASP validity, NEB barrier validity, claim release, external publication, automatic execution, shared production, or `promoted_production`.
+- last_verified: `2026-07-27`; `TEST-0751`.
+
+### PROM-T0032 bounded VASP production-chain promotion review
+
+#### PROM-T0032-001 authorized final-input materialization
+
+- promotion_id: `PROM-T0032-001`
+- capability_id: `capability.vasp.final_input_materialization`
+- interface_id: `IF-0157`
+- from_status: `authorized_local_materialization_validated` / `candidate`
+- to_status: `promoted_internal` / `internal`
+- required_validation_level: authorized exact-hash materialization plus downstream consumption by one fresh real VASP qualification without input drift; general system or task-family use requires separate qualification.
+- actual_validation_level: PROM-T0029 final v2 proved ticket-first atomic four-file local materialization and readback; PROM-T0031 final v7 consumed the exact two-atom Si `relax` bytes in VASP 6.2.1 through job `41546` at L6.
+- evidence_refs: `PROM-T0029`; `TEST-0717`; `TEST-0718`; `INIT-0316`; `PROM-T0031`; `TEST-0720`; `INIT-0318`; job `41546`; input hashes in manifest sha256 `60a75551cc9de00dc2bb86c20a21a022e702223c61e5ea525048b24ae7d30dbd`; `TEST-0751`; `INIT-0348`.
+- test_commands: direct final v7 audit/manifest SHA-256 and ten-object readback audit; queue JSON/Markdown consistency; changed-ledger text checks; repository contracts; `git diff --check`.
+- fixtures: contract and refusal fixtures remain regression support only; promotion depends on the separately authorized local materialization and external-HPC consumption evidence.
+- contracts_verified: shared final-input approval and decision refs, POTCAR policy without content exposure, ticket-first refusal, fresh bounded namespace, exact POSCAR/INCAR/KPOINTS/POTCAR-manifest bytes, atomic write, readback, and no direct runner bypass.
+- mock_debt_remaining: one exact Si `relax` profile; no NEB or other task-family materialization evidence, shared persistent authority/store, restart/recovery, sustained operation, scientific truth, claims, or production operations.
+- dry_run_limitations: preview, admission, and fixture hashes cannot extend the approved system/task-family scope or replace a fresh ticket and exact byte readback.
+- rollback_plan: remove `PROM-T0032-001`, return this capability and `IF-0157` to candidate, block new downstream materialization dependencies, and preserve all PROM-T0029/PROM-T0031 authorizations, namespaces, inputs, jobs, artifacts, manifests, audits, and failures.
+- decision_rationale: the materializer's exact bytes passed both its own authorized local boundary and the final real VASP chain without drift. That is enough for bounded internal reuse of the mechanism, not general VASP or scientific correctness.
+- approved_for_downstream_use: yes, only under fresh task-specific authorization and exact decision/profile/hash/namespace bindings for separately reviewed internal qualification. NEB, general systems, scientific success, claim release, and production use remain denied.
+
+#### PROM-T0032-002 VASP product evidence package
+
+- promotion_id: `PROM-T0032-002`
+- capability_id: `capability.vasp.product_evidence_package`
+- interface_id: `IF-0158`
+- from_status: `authorized_real_validated` / `candidate`
+- to_status: `promoted_internal` / `internal`
+- required_validation_level: one fresh end-to-end scheduler-backed VASP qualification with exact inputs, runner/scheduler/collection evidence, real parsing and convergence, reference/method/analysis gates, durable artifact/provenance/evidence readback, and independent audit; scientific or production use requires broader evidence.
+- actual_validation_level: L6 final v7 job `41546` on `cn5/64cores`, 48 CPUs, `COMPLETED` / `0:0`, blocker-free `PASS_internal_review_candidate`, ten durable readbacks, provenance/evidence integrity, and matching manifest/audit sidecars.
+- evidence_refs: `PROM-T0030`; `TEST-0719`; `INIT-0317`; `PROM-T0031`; `TEST-0720`; `INIT-0318`; `auth.prom-t0031-vasp-qualification-20260719-v7`; job `41546`; manifest sha256 `60a75551cc9de00dc2bb86c20a21a022e702223c61e5ea525048b24ae7d30dbd`; audit sha256 `77131e8dab61cabc3a6ecd7b4e91f33ba2a8cb5af4a669c269c11573908850c7`; `TEST-0751`; `INIT-0348`.
+- test_commands: direct final v7 audit/manifest SHA-256 and ten-object readback audit; queue JSON/Markdown consistency; changed-ledger text checks; repository contracts; `git diff --check`.
+- fixtures: PROM-T0030 unit and temporary-store fixtures remain regression evidence only; promotion relies on the final authorized external-HPC run and direct retained-object audit.
+- contracts_verified: exact materialization, task/run/scheduler/collection, parser/version, reference state, method profile, convergence, analysis, ten artifact readbacks, authorization receipts, result package, provenance graph, evidence document, and internal-review ceiling bindings.
+- mock_debt_remaining: only one two-atom Si `relax` profile and one short run; local task-scoped artifact store; no general calibration, adsorption/surface/defect/NEB/band/DOS/phonon/AIMD evidence, shared authority/store, restart/recovery, sustained monitoring, claim policy, or production operations.
+- dry_run_limitations: synthetic package, parser fixture, replay, and preflight evidence cannot widen the exact real-run scope or establish scientific correctness.
+- rollback_plan: remove `PROM-T0032-002`, return this capability and `IF-0158` to `authorized_real_validated` / `candidate`, reopen bounded `GAP-009`, block new downstream evidence-package dependencies, and preserve every v1-v7 authorization, job, remote namespace, artifact, manifest, audit, and failure.
+- decision_rationale: one complete exact-hash real chain plus independent readback is sufficient to treat the evidence-composition mechanism as a bounded internal upstream. Its internal-review ceiling and narrow system/profile coverage prohibit general scientific or production promotion.
+- approved_for_downstream_use: yes, only for fresh separately authorized internal implementation and qualification that preserves every binding and reruns system/task-specific scientific gates. No automatic execution, scientific success, accepted claim, external release, or production readiness may be inferred.
+
+#### PROM-T0032 blocked promotion decisions
+
+- not_promoted: generic `capability.vasp.production_chain` or either promoted capability to `promoted_production`; reason: one two-atom Si `relax` run does not prove calibration breadth, multiple systems/task families, shared availability, sustained operation, recovery, or production controls.
+- not_promoted: adsorption, surface, defect, NEB, band, DOS, phonon, AIMD, SOC, hybrid, or any other VASP task family; reason: no corresponding real materialization, execution, parser, reference-state, convergence, analysis, evidence-package, and repeatability qualification exists.
+- not_promoted: `capability.vasp.neb_observation_parser`, `capability.vasp.scientific_gates`, NEB energy/barrier qualification, path scientific validity, or claim-ready evidence; reason: those current contracts remain fixture/local candidates and were not part of job `41546`.
+- not_promoted: shared persistent authorization, TaskCenter/campaign state, artifact/provenance/evidence authority, production isolation, restart/manual takeover, recovery dispatch, or sustained remote monitoring; reason: v7 used one authorization-scoped process and local task store.
+- not_promoted: scientific success, publication readiness, claim release, external report, or automatic capability advancement; reason: the authoritative v7 result is exactly `PASS_internal_review_candidate`, with all those flags false.
 
 ### TASK-0184 shared-production PostgreSQL/Redis promotion review
 

@@ -1,5 +1,14 @@
 # Task Log
 
+## PROM-T0032 bounded VASP production-chain promotion
+
+- Status: completed as two bounded internal promotions, `PROM-T0032-001` for authorized final-input materialization and `PROM-T0032-002` for VASP product-evidence composition. No production or scientific authority was granted.
+- Evidence review: final v7 job `41546` remained `COMPLETED` / `0:0` with `PASS_internal_review_candidate`; audit/manifest SHA-256 values matched retained sidecars, all ten durable objects matched content hashes and byte sizes, and provenance/evidence integrity remained true.
+- Approved downstream use: fresh-ticket, exact decision/profile/hash/namespace-bound internal qualification mechanics for the exercised two-atom Si `relax` / `vasp.si.relax.required-accuracy-qualification@2` scope through `IF-0157` and `IF-0158`.
+- Boundary: generic VASP, every other system/task family, NEB barrier/path science, shared persistent authority/stores, production isolation, restart/recovery, sustained monitoring, scientific success, claims, external release, automatic execution, and `promoted_production` remain blocked.
+- Side effects: none; this was a registry-only promotion review over preserved evidence. No VASP, SSH, SLURM, remote/store write, installed MCP change, claim action, or production deployment occurred.
+- Validation: `TEST-0751`; changed-ledger text checks, queue JSON/Markdown consistency, repository contracts, and `git diff --check`.
+
 ## TASK-0199 installed ordered VASP NEB structure review
 
 - Status: completed at the existing `L5 local_real_execution_validated` / `candidate` ceiling for installed local geometry review; this extends the installed runtime from single-structure automatic review to ordered NEB without granting dependable-upstream status or capability promotion.
