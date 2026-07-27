@@ -18,6 +18,12 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 from chem_compute_core.contracts import DomainRef
 from chem_compute_core.final_input_approval import FinalInputApprovalV2
+from chem_compute_core.production_isolation import (
+    ProductionIsolationBindingV1,
+    ProductionIsolationRequirementV1,
+    ProductionIsolationVerificationStatus,
+    ProductionIsolationVerificationV1,
+)
 
 SUBMISSION_GATE_CONTRACT_VERSION = "chem_compute_core.submission_gate.v2"
 SUBMISSION_GATE_V3_CONTRACT_VERSION = "chem_compute_core.submission_gate.v3"
@@ -50,6 +56,7 @@ class SubmissionGateBlockerCode(StrEnum):
     STAGING_AUTHORIZATION_MISMATCH = "staging_authorization_mismatch"
     STAGING_PROFILE_MISMATCH = "staging_profile_mismatch"
     STAGING_IDENTITY_COLLISION = "staging_identity_collision"
+    PRODUCTION_ISOLATION_UNVERIFIED = "production_isolation_unverified"
     READBACK_ORDER_INVALID = "readback_order_invalid"
     AUTHORITY_STALE = "authority_stale"
     RUNTIME_STALE = "runtime_stale"
@@ -280,7 +287,10 @@ class SubmissionGateV3Request(_FrozenModel):
     expected_local_manifest: SubmissionInputManifest
     local_readback: TrustedSubmissionReadback
     expected_staged_manifest: SubmissionInputManifest
+    expected_staged_ref: DomainRef
     staged_readback: TrustedSubmissionReadback
+    production_isolation_requirement: ProductionIsolationRequirementV1 | None = None
+    production_isolation_verification: ProductionIsolationVerificationV1 | None = None
     authority_fresh: bool
     runtime_fresh: bool
     profile_fresh: bool
@@ -312,6 +322,7 @@ class SubmissionGateV3(_FrozenModel):
     local_manifest_sha256: str = Field(pattern=_SHA256_PATTERN)
     staged_manifest_sha256: str = Field(pattern=_SHA256_PATTERN)
     staged_readback_receipt_ref: DomainRef
+    production_isolation_verification_ref: DomainRef | None = None
     can_submit: bool = False
     can_promote_to_success: bool = False
     can_release_claim: bool = False
@@ -353,6 +364,13 @@ class SubmissionGateV3(_FrozenModel):
         )
         if self.staged_readback_receipt_ref != expected_readback_ref:
             raise ValueError("submission gate v3 staged readback binding mismatch")
+        expected_verification_ref = (
+            None
+            if request.production_isolation_verification is None
+            else request.production_isolation_verification.ref()
+        )
+        if self.production_isolation_verification_ref != expected_verification_ref:
+            raise ValueError("submission gate v3 production-isolation binding mismatch")
         if status is SubmissionGateStatus.ADMITTED:
             if not self.can_submit or self.admitted_at != request.requested_at:
                 raise ValueError("admitted submission gate v3 decision is inconsistent")
@@ -467,6 +485,11 @@ def evaluate_submission_gate_v3(request: SubmissionGateV3Request) -> SubmissionG
             ref_id=checked.staged_readback.receipt_id,
             ref_type="trusted_submission_readback",
         ),
+        production_isolation_verification_ref=(
+            None
+            if checked.production_isolation_verification is None
+            else checked.production_isolation_verification.ref()
+        ),
         can_submit=status is SubmissionGateStatus.ADMITTED,
         can_promote_to_success=False,
         can_release_claim=False,
@@ -551,9 +574,11 @@ def _submission_gate_v3_blockers(
         or not staged_readback.immutable
         or not staged_readback.path_safety_verified
         or staged_readback.overwrite_allowed
-        or not staged_readback.production_isolation_verified
     ):
         blockers.append(SubmissionGateBlockerCode.STAGING_READBACK_UNTRUSTED)
+
+    if not _production_isolation_verified(request, staged_readback):
+        blockers.append(SubmissionGateBlockerCode.PRODUCTION_ISOLATION_UNVERIFIED)
 
     for readback in (local_readback, staged_readback):
         if (
@@ -592,10 +617,50 @@ def _submission_gate_v3_decision_sha256(
         "runner_profile_ref": request.runner_profile_ref,
         "staged_manifest_sha256": request.staged_readback.manifest.content_sha256,
         "staged_readback_receipt_id": request.staged_readback.receipt_id,
+        "production_isolation_verification_id": (
+            None
+            if request.production_isolation_verification is None
+            else request.production_isolation_verification.verification_id
+        ),
         "status": status.value,
         "task_key": request.task_key,
     }
     return _sha256_json(payload)
+
+
+def _production_isolation_verified(
+    request: SubmissionGateV3Request,
+    staged_readback: TrustedSubmissionReadback,
+) -> bool:
+    requirement = request.production_isolation_requirement
+    verification = request.production_isolation_verification
+    if requirement is None or verification is None:
+        return False
+    expected_binding = ProductionIsolationBindingV1(
+        campaign_id=request.campaign_id,
+        task_key=request.task_key,
+        manifest_sha256=request.expected_staged_manifest.content_sha256,
+        namespace=request.expected_staged_manifest.namespace,
+        staged_ref=request.expected_staged_ref,
+        staged_readback_receipt_id=staged_readback.receipt_id,
+        authorization_ref=request.authorization_ref,
+        runner_profile_ref=request.runner_profile_ref,
+        requirement=requirement,
+    )
+    claims = verification.request.attestation.claims
+    return (
+        verification.status is ProductionIsolationVerificationStatus.VERIFIED
+        and verification.can_admit_submission
+        and verification.verifier_ref == requirement.verifier_ref
+        and verification.request.expected_binding == expected_binding
+        and claims.binding == expected_binding
+        and verification.request.verified_at == request.requested_at
+        and claims.issued_at <= request.requested_at <= claims.expires_at
+        and staged_readback.isolation_authority_ref == requirement.authority_ref
+        and staged_readback.service_identity == requirement.service_identity
+        and staged_readback.caller_identity == requirement.caller_identity
+        and staged_readback.scheduler_identity == requirement.scheduler_identity
+    )
 
 
 def _json_payload(value: object) -> object:

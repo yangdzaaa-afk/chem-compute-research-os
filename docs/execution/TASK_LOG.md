@@ -1,5 +1,14 @@
 # Task Log
 
+## TASK-0204 authority-verified VASP production-isolation admission
+
+- Status: completed at the unchanged `L4 dry_run_integration_validated` / `candidate` ceiling; no dependable-upstream status or capability promotion was granted.
+- Contract closure: Core now owns immutable production-isolation requirements, exact staging/readback bindings, Ed25519 attestation claims, verification requests/results, canonical hashes, time windows, and a verifier port. The legacy `production_isolation_verified` boolean remains readable for compatibility but is ignored by `SubmissionGateV3` admission.
+- Runtime boundary: VASP resolves the trusted isolation requirement, accepts a staging attestation, invokes the injected verifier before gate evaluation, and passes the verified decision into the gate. Missing proof or verifier, verifier exception/malformed output/rejection, signature or validity failure, and any authority, enforcement, manifest, namespace, staged ref/readback, task, authorization, runner-profile, identity, or verification-time drift block before `runner.submit()`.
+- Trust implementation: Ops verifies Ed25519 signatures with configured public keys only and does not reuse or expose the existing structure-review private signing identity. Unknown authority/key/enforcement profiles and tampered payloads fail closed.
+- Validation: the integrated Core/VASP/Ops plus Saga/MCP/entrypoint selector passed `64` tests; the Ops package probe passed `259` with `5 skipped`; focused implementation probes and touched Ruff/format/diff checks passed. Two broader Core probes timed out at their 10-minute and 20-minute ceilings without failure output and are not counted as passing evidence. Final compile and repository-contract checks are recorded in `TEST-0756`.
+- Boundary: no installed MCP synchronization, signing credential creation, production service or immutable backend deployment, SSH, SLURM, remote write, scheduler submission, VASP/NEB execution, job-start verification, science, claim, external release, dependable-upstream use, or promotion occurred. A separately authorized `TASK-0205`-class L3 task remains required for those production actions.
+
 ## TASK-0203 installed task-ref NEB qualification
 
 - Status: completed installed-runtime parity at the existing `L5 local_real_execution_validated` / `candidate` ceiling; no dependable-upstream status or capability promotion was granted.

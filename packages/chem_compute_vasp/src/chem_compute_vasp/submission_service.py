@@ -19,6 +19,14 @@ from chem_compute_core.contracts import (
     RunnerSubmitResult,
 )
 from chem_compute_core.final_input_approval import FinalInputApprovalV2
+from chem_compute_core.production_isolation import (
+    ProductionIsolationAttestationV1,
+    ProductionIsolationBindingV1,
+    ProductionIsolationRequirementV1,
+    ProductionIsolationVerificationRequestV1,
+    ProductionIsolationVerificationV1,
+    ProductionIsolationVerifierPort,
+)
 from chem_compute_core.submission_gate import (
     SubmissionGateStatus,
     SubmissionGateV3,
@@ -42,7 +50,7 @@ from chem_compute_vasp.final_input_approval import (
 )
 from chem_compute_vasp.task_families import QualificationBoundaryError
 
-VASP_SUBMISSION_SERVICE_CONTRACT_VERSION = "chem_compute_vasp.submission_service.v1"
+VASP_SUBMISSION_SERVICE_CONTRACT_VERSION = "chem_compute_vasp.submission_service.v2"
 
 
 class _FrozenModel(BaseModel):
@@ -83,6 +91,7 @@ class VaspResolvedSubmission(_FrozenModel):
     authority_fresh: bool
     runtime_fresh: bool
     profile_fresh: bool
+    production_isolation_requirement: ProductionIsolationRequirementV1 | None = None
     execution_package: ExecutionPackage
     input_bundle: MaterializedInputBundle
 
@@ -113,6 +122,7 @@ class VaspStagingResult(_FrozenModel):
     staged_locator: Path
     staged_ref: DomainRef
     manifest: SubmissionInputManifest
+    production_isolation_attestation: ProductionIsolationAttestationV1 | None = None
 
     @model_validator(mode="after")
     def validate_staging_result(self) -> VaspStagingResult:
@@ -120,6 +130,15 @@ class VaspStagingResult(_FrozenModel):
             raise ValueError("VASP staged locator must be absolute")
         if self.staged_ref.ref_type != "immutable_vasp_staging":
             raise ValueError("VASP staged ref type mismatch")
+        attestation = self.production_isolation_attestation
+        if attestation is not None:
+            binding = attestation.claims.binding
+            if (
+                binding.manifest_sha256 != self.manifest.content_sha256
+                or binding.namespace != self.manifest.namespace
+                or binding.staged_ref != self.staged_ref
+            ):
+                raise ValueError("VASP staging attestation binding mismatch")
         return self
 
 
@@ -238,12 +257,14 @@ class VaspSubmissionService:
         staging: VaspSubmissionStagingPort,
         runner: RunnerPort,
         evidence_writer: VaspSubmissionEvidencePort,
+        production_isolation_verifier: ProductionIsolationVerifierPort | None = None,
         clock: Callable[[], datetime] | None = None,
     ) -> None:
         self._resolver = resolver
         self._staging = staging
         self._runner = runner
         self._evidence_writer = evidence_writer
+        self._production_isolation_verifier = production_isolation_verifier
         self._clock = clock or (lambda: datetime.now(UTC))
         self._terminal_results: dict[tuple[str, str], VaspSubmissionResult] = {}
 
@@ -346,11 +367,19 @@ class VaspSubmissionService:
             staged_manifest_sha256=expected_staged_manifest.content_sha256,
             payload=staged_readback,
         )
+        requested_at = _utc_timestamp(self._clock())
+        production_isolation_verification = self._verify_production_isolation(
+            checked_request=checked_request,
+            resolved=resolved,
+            staged=staged,
+            staged_readback=staged_readback,
+            verified_at=requested_at,
+        )
         gate = evaluate_submission_gate_v3(
             SubmissionGateV3Request(
                 campaign_id=resolved.campaign_id,
                 task_key=resolved.task_key,
-                requested_at=_utc_timestamp(self._clock()),
+                requested_at=requested_at,
                 authorization_ref=resolved.authorization.authorization_id,
                 runner_profile_ref=resolved.runner_profile_ref,
                 ticket_runner_profile_ref=resolved.ticket_runner_profile_ref,
@@ -370,7 +399,10 @@ class VaspSubmissionService:
                 expected_local_manifest=resolved.expected_local_manifest,
                 local_readback=local_readback,
                 expected_staged_manifest=expected_staged_manifest,
+                expected_staged_ref=staged.staged_ref,
                 staged_readback=staged_readback,
+                production_isolation_requirement=resolved.production_isolation_requirement,
+                production_isolation_verification=production_isolation_verification,
                 authority_fresh=resolved.authority_fresh,
                 runtime_fresh=resolved.runtime_fresh,
                 profile_fresh=resolved.profile_fresh,
@@ -598,6 +630,47 @@ class VaspSubmissionService:
             ),
         )
 
+    def _verify_production_isolation(
+        self,
+        *,
+        checked_request: VaspSubmissionLocatorRequest,
+        resolved: VaspResolvedSubmission,
+        staged: VaspStagingResult,
+        staged_readback: TrustedSubmissionReadback,
+        verified_at: datetime,
+    ) -> ProductionIsolationVerificationV1 | None:
+        requirement = resolved.production_isolation_requirement
+        attestation = staged.production_isolation_attestation
+        verifier = self._production_isolation_verifier
+        if requirement is None or attestation is None or verifier is None:
+            return None
+        request = ProductionIsolationVerificationRequestV1(
+            request_id=(
+                f"{checked_request.request_id}.production-isolation."
+                f"{staged.manifest.content_sha256[:16]}"
+            ),
+            expected_binding=ProductionIsolationBindingV1(
+                campaign_id=resolved.campaign_id,
+                task_key=resolved.task_key,
+                manifest_sha256=staged.manifest.content_sha256,
+                namespace=staged.manifest.namespace,
+                staged_ref=staged.staged_ref,
+                staged_readback_receipt_id=staged_readback.receipt_id,
+                authorization_ref=resolved.authorization.authorization_id,
+                runner_profile_ref=resolved.runner_profile_ref,
+                requirement=requirement,
+            ),
+            attestation=attestation,
+            verified_at=verified_at,
+        )
+        try:
+            raw_verification = verifier.verify(request)
+            return ProductionIsolationVerificationV1.model_validate(
+                raw_verification.model_dump(mode="python")
+            )
+        except Exception:
+            return None
+
     def _remember_terminal_result(
         self,
         submission_key: tuple[str, str],
@@ -704,6 +777,11 @@ def _coerce_staging_result(value: object) -> VaspStagingResult:
             staged_locator=value.staged_locator,
             staged_ref=value.staged_ref,
             manifest=value.manifest,
+            production_isolation_attestation=getattr(
+                value,
+                "production_isolation_attestation",
+                None,
+            ),
         )
     except (AttributeError, TypeError, ValueError) as exc:
         raise QualificationBoundaryError("invalid VASP staging result") from exc

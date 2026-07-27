@@ -58,6 +58,10 @@ from chem_compute_ops.postgresql_campaign_ledger import (
     campaign_ledger_postgresql_migrations,
 )
 from chem_compute_ops.postgresql_metadata_store import PostgresqlMetadataStoreAdapter
+from chem_compute_ops.production_isolation_verifier import (
+    Ed25519ProductionIsolationTrustProfile,
+    Ed25519ProductionIsolationVerifier,
+)
 from chem_compute_ops.projection_surface import (
     build_negative_result_surface_from_dry_run_payload,
     build_projection_gap_audit,
@@ -120,6 +124,8 @@ __all__ = [
     "DurableLifecycleReplayStreamAudit",
     "DurableRecoveryReconstructionModel",
     "DurableRecoveryReconstructionRequest",
+    "Ed25519ProductionIsolationTrustProfile",
+    "Ed25519ProductionIsolationVerifier",
     "Ed25519SigningIdentity",
     "EventReplayPlanModel",
     "EventReplayRequest",

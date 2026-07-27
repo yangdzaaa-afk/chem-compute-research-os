@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import base64
 from datetime import UTC, datetime, timedelta
 from functools import lru_cache
 
@@ -122,14 +123,91 @@ def _readback(
     )
 
 
+def _isolation_requirement() -> core.ProductionIsolationRequirementV1:
+    return core.ProductionIsolationRequirementV1(
+        verifier_ref=core.DomainRef(
+            ref_id="production-isolation-verifier.fixture",
+            ref_type="production_isolation_verifier",
+        ),
+        authority_ref=core.DomainRef(
+            ref_id="staging-isolation.fixture",
+            ref_type="staging_isolation_authority",
+        ),
+        enforcement_profile_ref=core.DomainRef(
+            ref_id="object-lock-compliance.fixture",
+            ref_type="production_isolation_enforcement_profile",
+        ),
+        service_identity="vasp-submit-service",
+        caller_identity="mcp-caller",
+        scheduler_identity="slurm-runner",
+    )
+
+
+def _isolation_verification(
+    *,
+    staged_manifest: core.SubmissionInputManifest,
+    staged_readback: core.TrustedSubmissionReadback,
+    binding_update: dict[str, object] | None = None,
+) -> core.ProductionIsolationVerificationV1:
+    requirement = _isolation_requirement()
+    binding = core.ProductionIsolationBindingV1(
+        campaign_id="campaign.fixture",
+        task_key="task.vasp.fixture",
+        manifest_sha256=staged_manifest.content_sha256,
+        namespace=staged_manifest.namespace,
+        staged_ref=core.DomainRef(
+            ref_id="immutable-vasp-staging.fixture",
+            ref_type="immutable_vasp_staging",
+        ),
+        staged_readback_receipt_id=staged_readback.receipt_id,
+        authorization_ref="authorization.fixture",
+        runner_profile_ref="runner.vasp.fixture",
+        requirement=requirement,
+    )
+    if binding_update:
+        binding = core.ProductionIsolationBindingV1.model_validate(
+            {**binding.model_dump(mode="python"), **binding_update}
+        )
+    claims = core.ProductionIsolationAttestationClaimsV1(
+        binding=binding,
+        authority_key_id="ed25519." + "b" * 64,
+        issued_at=NOW - timedelta(seconds=1),
+        expires_at=NOW + timedelta(minutes=5),
+    )
+    attestation = core.ProductionIsolationAttestationV1.issue(
+        claims=claims,
+        signature_b64=base64.b64encode(b"s" * 64).decode("ascii"),
+    )
+    verification_request = core.ProductionIsolationVerificationRequestV1(
+        request_id="production-isolation-verification.fixture",
+        expected_binding=binding,
+        attestation=attestation,
+        verified_at=NOW,
+    )
+    return core.ProductionIsolationVerificationV1.issue(
+        request=verification_request,
+        verifier_ref=requirement.verifier_ref,
+        status=core.ProductionIsolationVerificationStatus.VERIFIED,
+        blockers=(),
+    )
+
+
 def _request(
     *,
     local_readback: core.TrustedSubmissionReadback | None = None,
     staged_readback: core.TrustedSubmissionReadback | None = None,
+    production_isolation_verification: core.ProductionIsolationVerificationV1 | None | object = ...,
 ) -> core.SubmissionGateV3Request:
     approval = _approval_v2()
     local_manifest = _manifest("local/materialized.fixture")
     staged_manifest = _manifest("sealed/vasp.fixture")
+    checked_staged_readback = staged_readback or _readback(staged_manifest)
+    verification = production_isolation_verification
+    if verification is ...:
+        verification = _isolation_verification(
+            staged_manifest=staged_manifest,
+            staged_readback=checked_staged_readback,
+        )
     return core.SubmissionGateV3Request(
         campaign_id="campaign.fixture",
         task_key="task.vasp.fixture",
@@ -153,7 +231,13 @@ def _request(
         expected_local_manifest=local_manifest,
         local_readback=local_readback or _readback(local_manifest),
         expected_staged_manifest=staged_manifest,
-        staged_readback=staged_readback or _readback(staged_manifest),
+        expected_staged_ref=core.DomainRef(
+            ref_id="immutable-vasp-staging.fixture",
+            ref_type="immutable_vasp_staging",
+        ),
+        staged_readback=checked_staged_readback,
+        production_isolation_requirement=_isolation_requirement(),
+        production_isolation_verification=verification,
         authority_fresh=True,
         runtime_fresh=True,
         profile_fresh=True,
@@ -219,7 +303,7 @@ def test_submission_gate_v3_rejects_readback_recorded_after_admission_time() -> 
     assert decision.can_submit is False
 
 
-def test_submission_gate_v3_rejects_local_only_isolation_claim() -> None:
+def test_submission_gate_v3_ignores_legacy_isolation_boolean_after_verification() -> None:
     staged_manifest = _manifest("sealed/vasp.fixture")
     decision = core.evaluate_submission_gate_v3(
         _request(
@@ -230,6 +314,35 @@ def test_submission_gate_v3_rejects_local_only_isolation_claim() -> None:
         )
     )
 
+    assert decision.status is core.SubmissionGateStatus.ADMITTED
+    assert "staging_readback_untrusted" not in {blocker.value for blocker in decision.blockers}
+    assert decision.can_submit is True
+
+
+def test_submission_gate_v3_rejects_bare_production_isolation_boolean() -> None:
+    decision = core.evaluate_submission_gate_v3(_request(production_isolation_verification=None))
+
     assert decision.status is core.SubmissionGateStatus.BLOCKED
-    assert "staging_readback_untrusted" in {blocker.value for blocker in decision.blockers}
+    assert "production_isolation_unverified" in {blocker.value for blocker in decision.blockers}
+    assert decision.can_submit is False
+
+
+def test_submission_gate_v3_rejects_misbound_isolation_verification() -> None:
+    staged_manifest = _manifest("sealed/vasp.fixture")
+    staged_readback = _readback(staged_manifest)
+    verification = _isolation_verification(
+        staged_manifest=staged_manifest,
+        staged_readback=staged_readback,
+        binding_update={"authorization_ref": "authorization.other"},
+    )
+
+    decision = core.evaluate_submission_gate_v3(
+        _request(
+            staged_readback=staged_readback,
+            production_isolation_verification=verification,
+        )
+    )
+
+    assert decision.status is core.SubmissionGateStatus.BLOCKED
+    assert "production_isolation_unverified" in {blocker.value for blocker in decision.blockers}
     assert decision.can_submit is False

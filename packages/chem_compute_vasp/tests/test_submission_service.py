@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import base64
 import importlib
 import json
 from datetime import UTC, datetime, timedelta
@@ -209,6 +210,26 @@ def _readback(
     )
 
 
+def _isolation_requirement() -> core.ProductionIsolationRequirementV1:
+    return core.ProductionIsolationRequirementV1(
+        verifier_ref=core.DomainRef(
+            ref_id="production-isolation-verifier.fixture",
+            ref_type="production_isolation_verifier",
+        ),
+        authority_ref=core.DomainRef(
+            ref_id="staging-isolation.fixture",
+            ref_type="staging_isolation_authority",
+        ),
+        enforcement_profile_ref=core.DomainRef(
+            ref_id="object-lock-compliance.fixture",
+            ref_type="production_isolation_enforcement_profile",
+        ),
+        service_identity="vasp-submission-service",
+        caller_identity="mcp-caller",
+        scheduler_identity="slurm-runner",
+    )
+
+
 def _authorization() -> ComputeAuthorization:
     return ComputeAuthorization(
         authorization_id="authorization.fixture",
@@ -260,6 +281,7 @@ def _resolved(source: Path) -> VaspResolvedSubmission:
         authority_fresh=True,
         runtime_fresh=True,
         profile_fresh=True,
+        production_isolation_requirement=_isolation_requirement(),
         execution_package=ExecutionPackage(
             execution_package_id="execution-package.vasp.fixture",
             mission_ref=core.DomainRef(ref_id="mission.fixture", ref_type="mission"),
@@ -324,12 +346,18 @@ class _Staging:
         *,
         tamper_staged: bool = False,
         production_isolation_verified: bool = True,
+        include_attestation: bool = True,
     ) -> None:
         self.order = order
         self.tamper_staged = tamper_staged
         self.production_isolation_verified = production_isolation_verified
+        self.include_attestation = include_attestation
         self.expected_staged_manifest = _manifest("sealed/vasp.fixture")
         self.staged_locator = Path("C:/sealed/vasp.fixture")
+        self.staged_ref = core.DomainRef(
+            ref_id="immutable-vasp-staging.fixture",
+            ref_type="immutable_vasp_staging",
+        )
 
     def read_local(self, *, source_locator: Path, source_ref: core.DomainRef):
         self.order.append("local_readback")
@@ -343,11 +371,11 @@ class _Staging:
         self.order.append("stage")
         return VaspStagingResult(
             staged_locator=self.staged_locator,
-            staged_ref=core.DomainRef(
-                ref_id="immutable-vasp-staging.fixture",
-                ref_type="immutable_vasp_staging",
-            ),
+            staged_ref=self.staged_ref,
             manifest=self.expected_staged_manifest,
+            production_isolation_attestation=(
+                self._attestation() if self.include_attestation else None
+            ),
         )
 
     def readback(self, *, staged_locator: Path):
@@ -367,6 +395,33 @@ class _Staging:
             manifest,
             read_at=NOW + timedelta(seconds=1),
             production_isolation_verified=self.production_isolation_verified,
+        )
+
+    def _attestation(self) -> core.ProductionIsolationAttestationV1:
+        readback = _readback(
+            self.expected_staged_manifest,
+            read_at=NOW + timedelta(seconds=1),
+            production_isolation_verified=self.production_isolation_verified,
+        )
+        claims = core.ProductionIsolationAttestationClaimsV1(
+            binding=core.ProductionIsolationBindingV1(
+                campaign_id="campaign.fixture",
+                task_key="task.vasp.fixture",
+                manifest_sha256=self.expected_staged_manifest.content_sha256,
+                namespace=self.expected_staged_manifest.namespace,
+                staged_ref=self.staged_ref,
+                staged_readback_receipt_id=readback.receipt_id,
+                authorization_ref="authorization.fixture",
+                runner_profile_ref="runner.vasp.fixture",
+                requirement=_isolation_requirement(),
+            ),
+            authority_key_id="ed25519." + "b" * 64,
+            issued_at=NOW,
+            expires_at=NOW + timedelta(minutes=5),
+        )
+        return core.ProductionIsolationAttestationV1.issue(
+            claims=claims,
+            signature_b64=base64.b64encode(b"s" * 64).decode("ascii"),
         )
 
 
@@ -429,6 +484,49 @@ class _Runner:
         )
 
 
+class _IsolationVerifier:
+    def __init__(self, order: list[str], *, outcome: str = "verified") -> None:
+        self.order = order
+        self.outcome = outcome
+        self.calls: list[core.ProductionIsolationVerificationRequestV1] = []
+
+    def verify(
+        self,
+        request: core.ProductionIsolationVerificationRequestV1,
+    ) -> core.ProductionIsolationVerificationV1:
+        self.order.append("verify_isolation")
+        self.calls.append(request)
+        if self.outcome == "raise":
+            raise TimeoutError("production-isolation verifier unavailable")
+        if self.outcome == "malformed":
+            return object()
+        checked_request = request
+        if self.outcome == "misbound":
+            checked_request = request.model_copy(
+                update={
+                    "expected_binding": request.expected_binding.model_copy(
+                        update={"authorization_ref": "authorization.other"}
+                    )
+                }
+            )
+        status = (
+            core.ProductionIsolationVerificationStatus.REJECTED
+            if self.outcome == "rejected"
+            else core.ProductionIsolationVerificationStatus.VERIFIED
+        )
+        blockers = (
+            (core.ProductionIsolationVerificationBlockerCode.SIGNATURE_INVALID,)
+            if status is core.ProductionIsolationVerificationStatus.REJECTED
+            else ()
+        )
+        return core.ProductionIsolationVerificationV1.issue(
+            request=checked_request,
+            verifier_ref=_isolation_requirement().verifier_ref,
+            status=status,
+            blockers=blockers,
+        )
+
+
 class _EvidenceWriter:
     def __init__(
         self,
@@ -467,12 +565,17 @@ def _service(
     staging: _Staging,
     runner: _Runner,
     evidence_writer: _EvidenceWriter,
+    production_isolation_verifier: core.ProductionIsolationVerifierPort | None | object = ...,
 ) -> VaspSubmissionService:
+    verifier = production_isolation_verifier
+    if verifier is ...:
+        verifier = _IsolationVerifier(staging.order)
     return VaspSubmissionService(
         resolver=_Resolver(_resolved(source)),
         staging=staging,
         runner=runner,
         evidence_writer=evidence_writer,
+        production_isolation_verifier=verifier,
         clock=lambda: NOW + timedelta(seconds=2),
     )
 
@@ -506,6 +609,7 @@ def test_submission_service_owns_stage_gate_runner_and_evidence_order(
         "local_readback",
         "stage",
         "staged_readback",
+        "verify_isolation",
         "runner_submit",
         "evidence_record",
     ]
@@ -519,21 +623,12 @@ def test_submission_service_owns_stage_gate_runner_and_evidence_order(
     ]
 
 
-@pytest.mark.parametrize(
-    ("tamper_staged", "production_isolation_verified"),
-    [(True, True), (False, False)],
-)
-def test_submission_service_blocks_drift_before_runner_call(
-    tmp_path: Path,
-    tamper_staged: bool,
-    production_isolation_verified: bool,
-) -> None:
+def test_submission_service_blocks_drift_before_runner_call(tmp_path: Path) -> None:
     source = (tmp_path / "source").absolute()
     order: list[str] = []
     staging = _Staging(
         order,
-        tamper_staged=tamper_staged,
-        production_isolation_verified=production_isolation_verified,
+        tamper_staged=True,
     )
     runner = _Runner(order)
     writer = _EvidenceWriter(order)
@@ -548,6 +643,52 @@ def test_submission_service_blocks_drift_before_runner_call(
     assert result.status is VaspSubmissionStatus.BLOCKED
     assert result.gate is not None
     assert result.gate.status is core.SubmissionGateStatus.BLOCKED
+    assert result.saga.state is core.SubmissionSagaV3State.COMPENSATED
+    assert runner.calls == []
+    assert writer.calls == 0
+    assert "runner_submit" not in order
+
+
+@pytest.mark.parametrize(
+    ("include_attestation", "verifier_outcome", "inject_verifier"),
+    [
+        (False, "verified", True),
+        (True, "verified", False),
+        (True, "raise", True),
+        (True, "malformed", True),
+        (True, "rejected", True),
+        (True, "misbound", True),
+    ],
+)
+def test_submission_service_fails_closed_before_runner_without_trusted_isolation(
+    tmp_path: Path,
+    include_attestation: bool,
+    verifier_outcome: str,
+    inject_verifier: bool,
+) -> None:
+    source = (tmp_path / "source").absolute()
+    order: list[str] = []
+    staging = _Staging(
+        order,
+        include_attestation=include_attestation,
+        production_isolation_verified=True,
+    )
+    runner = _Runner(order)
+    writer = _EvidenceWriter(order)
+    verifier = _IsolationVerifier(order, outcome=verifier_outcome)
+
+    result = _service(
+        source,
+        staging=staging,
+        runner=runner,
+        evidence_writer=writer,
+        production_isolation_verifier=verifier if inject_verifier else None,
+    ).submit(_request(source))
+
+    assert result.status is VaspSubmissionStatus.BLOCKED
+    assert result.gate is not None
+    assert result.gate.status is core.SubmissionGateStatus.BLOCKED
+    assert "production_isolation_unverified" in {blocker.value for blocker in result.gate.blockers}
     assert result.saga.state is core.SubmissionSagaV3State.COMPENSATED
     assert runner.calls == []
     assert writer.calls == 0
