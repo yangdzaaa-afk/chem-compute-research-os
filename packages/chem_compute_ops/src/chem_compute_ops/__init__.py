@@ -80,6 +80,10 @@ from chem_compute_ops.repair_ops import (
     record_repair_attempt,
 )
 from chem_compute_ops.s3_artifact_store import S3ArtifactStoreAdapter
+from chem_compute_ops.sqlite_durable_state_store import (
+    DurableStateIntegrityError,
+    SqliteDurableStateStore,
+)
 from chem_compute_ops.ssh_slurm_runner import (
     SSH_SLURM_TRANSPORT_PROFILE_VERSION,
     OpenSshRemoteCommandExecutor,
@@ -124,6 +128,7 @@ __all__ = [
     "DurableLifecycleReplayStreamAudit",
     "DurableRecoveryReconstructionModel",
     "DurableRecoveryReconstructionRequest",
+    "DurableStateIntegrityError",
     "Ed25519ProductionIsolationTrustProfile",
     "Ed25519ProductionIsolationVerifier",
     "Ed25519SigningIdentity",
@@ -158,6 +163,7 @@ __all__ = [
     "S3ArtifactStoreAdapter",
     "SignedStructureReviewObject",
     "SignedStructureReviewStore",
+    "SqliteDurableStateStore",
     "SshSlurmRunner",
     "SshSlurmTransportProfile",
     "StructureReviewAuthorityPolicy",

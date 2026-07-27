@@ -79,6 +79,7 @@ def test_submission_saga_v3_preserves_submit_side_effect_after_evidence_failure(
         core.SubmissionSagaV3Step.STAGE_INPUTS,
         core.SubmissionSagaV3Step.STAGED_READBACK,
         core.SubmissionSagaV3Step.FINAL_ADMIT,
+        core.SubmissionSagaV3Step.SUBMIT_INTENT,
         core.SubmissionSagaV3Step.SUBMIT,
         core.SubmissionSagaV3Step.BIND_JOB,
     )
@@ -111,7 +112,7 @@ def test_submission_saga_v3_preserves_submit_side_effect_after_evidence_failure(
         projection,
         _advance_request(
             core.SubmissionSagaV3Step.COMPENSATE,
-            7,
+            8,
             failure_reason="provenance_store_unavailable",
         ),
     )
@@ -125,7 +126,7 @@ def test_submission_saga_v3_preserves_submit_side_effect_after_evidence_failure(
 
     replay_submit = core.advance_submission_saga_v3(
         failed.projection,
-        _advance_request(core.SubmissionSagaV3Step.SUBMIT, 8),
+        _advance_request(core.SubmissionSagaV3Step.SUBMIT, 9),
     )
     assert replay_submit.status == "failed"
     assert replay_submit.failure_class == "illegal_transition"
@@ -162,11 +163,22 @@ def test_submission_saga_v3_marks_unknown_submit_outcome_as_non_retryable() -> N
         assert result.projection is not None
         projection = result.projection
 
-    unknown = core.advance_submission_saga_v3(
+    intent = core.advance_submission_saga_v3(
         projection,
+        _advance_request(core.SubmissionSagaV3Step.SUBMIT_INTENT, 5),
+    )
+    assert intent.status == "committed"
+    assert intent.projection is not None
+    assert intent.projection.state is core.SubmissionSagaV3State.SUBMITTING
+    assert intent.projection.submission_attempted is True
+    assert intent.projection.submission_performed is False
+    assert intent.projection.resubmission_permitted is False
+
+    unknown = core.advance_submission_saga_v3(
+        intent.projection,
         _advance_request(
             core.SubmissionSagaV3Step.SUBMIT_RESULT_UNKNOWN,
-            5,
+            6,
             failure_reason="runner_submit_failed:TimeoutError",
         ),
     )
@@ -181,7 +193,7 @@ def test_submission_saga_v3_marks_unknown_submit_outcome_as_non_retryable() -> N
 
     replay_submit = core.advance_submission_saga_v3(
         unknown.projection,
-        _advance_request(core.SubmissionSagaV3Step.SUBMIT, 6, scheduler_job_id="job-retry"),
+        _advance_request(core.SubmissionSagaV3Step.SUBMIT, 7, scheduler_job_id="job-retry"),
     )
     assert replay_submit.status == "failed"
     assert replay_submit.failure_class == "illegal_transition"
@@ -193,10 +205,9 @@ def test_submission_saga_v3_rejects_gate_hash_rebinding_after_admission() -> Non
     result = core.advance_submission_saga_v3(
         projection,
         _advance_request(
-            core.SubmissionSagaV3Step.SUBMIT,
+            core.SubmissionSagaV3Step.SUBMIT_INTENT,
             5,
             gate_decision_sha256="f" * 64,
-            scheduler_job_id="job-193-fixture",
         ),
     )
 
@@ -210,6 +221,7 @@ def test_submission_saga_v3_rejects_scheduler_job_rebinding_after_bind() -> None
     projection, _gate = _admitted_projection()
     for index, step in enumerate(
         (
+            core.SubmissionSagaV3Step.SUBMIT_INTENT,
             core.SubmissionSagaV3Step.SUBMIT,
             core.SubmissionSagaV3Step.BIND_JOB,
         ),
@@ -220,7 +232,9 @@ def test_submission_saga_v3_rejects_scheduler_job_rebinding_after_bind() -> None
             _advance_request(
                 step,
                 index,
-                scheduler_job_id="job-193-fixture",
+                scheduler_job_id=(
+                    None if step is core.SubmissionSagaV3Step.SUBMIT_INTENT else "job-193-fixture"
+                ),
             ),
         )
         assert result.status == "committed"
@@ -231,7 +245,7 @@ def test_submission_saga_v3_rejects_scheduler_job_rebinding_after_bind() -> None
         projection,
         _advance_request(
             core.SubmissionSagaV3Step.RECORD_EVIDENCE,
-            7,
+            8,
             scheduler_job_id="job-193-rebound",
             evidence_ref="evidence.fixture",
         ),

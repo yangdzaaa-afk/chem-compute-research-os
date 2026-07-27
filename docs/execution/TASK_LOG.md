@@ -1,5 +1,15 @@
 # Task Log
 
+## TASK-0205 request-bound and restart-durable VASP submission control
+
+- Status: completed at the unchanged `L4 dry_run_integration_validated` / `candidate` ceiling; no dependable-upstream status or capability promotion was requested or granted.
+- Core closure: `RemoteExecutionBindingV1` binds one normalized remote POSIX namespace/workdir to the immutable staged ref/manifest/readback, authorization, runner/target, distinct service/scheduler identities and job-start verifier. Runner requests and handles retain that binding. Saga v3 persists `SUBMIT_INTENT` / `SUBMITTING` before the runner call, so a crash window reconstructs as non-retryable unknown instead of issuing a duplicate submit.
+- Ops closure: `SqliteDurableStateStore` owns atomic transaction-backed compare-and-set, idempotent replay, reconstruction readback, revision conflicts and stored-payload integrity checks. `SshSlurmRunner` no longer owns a constructor task directory; each request supplies its bounded workdir and every later lifecycle call uses the run record's same path.
+- VASP closure: submission service v3 persists checkpoint and terminal authority across service reconstruction, preserves scheduler job identity on ambiguous/malformed/misbound post-submit results, requires remote binding, durable state and job-start verification in the strict production composition, and rejects even an internally valid verifier result unless it equals the exact request just issued.
+- Reuse decision: reused Python `sqlite3` transactions and `PurePosixPath`, the existing Core runner/Saga and Ops SSH/SLURM/Ed25519/S3 Object Lock abstractions, and added no dependency, legacy import, workflow engine, database library, lock package or staging framework.
+- Validation: `TEST-0757` records job-start exact-request plus remote-binding immutability/control-character RED/GREEN, complete VASP `28 passed`, affected Core/Ops `45 passed`, touched Ruff/format, source compile, repository contracts and diff checks. Two earlier broad commands hit outer time ceilings without failure output and are explicitly excluded from passing evidence; fresh complete replacement selectors passed.
+- Boundary: this task performed no installed MCP synchronization/restart, credential or service deployment, SSH, SLURM, remote write, scheduler command, VASP/NEB execution, monitor closure, science, claim action, dependable-upstream use, external release or promotion. Local SQLite and fake providers do not prove independent identities, ACL/Object Lock enforcement, operational shared authority or real job-start rehash; those require a separately authorized L3 task.
+
 ## TASK-0204 authority-verified VASP production-isolation admission
 
 - Status: completed at the unchanged `L4 dry_run_integration_validated` / `candidate` ceiling; no dependable-upstream status or capability promotion was granted.
@@ -7,7 +17,7 @@
 - Runtime boundary: VASP resolves the trusted isolation requirement, accepts a staging attestation, invokes the injected verifier before gate evaluation, and passes the verified decision into the gate. Missing proof or verifier, verifier exception/malformed output/rejection, signature or validity failure, and any authority, enforcement, manifest, namespace, staged ref/readback, task, authorization, runner-profile, identity, or verification-time drift block before `runner.submit()`.
 - Trust implementation: Ops verifies Ed25519 signatures with configured public keys only and does not reuse or expose the existing structure-review private signing identity. Unknown authority/key/enforcement profiles and tampered payloads fail closed.
 - Validation: the integrated Core/VASP/Ops plus Saga/MCP/entrypoint selector passed `64` tests; the Ops package probe passed `259` with `5 skipped`; focused implementation probes and touched Ruff/format/diff checks passed. Two broader Core probes timed out at their 10-minute and 20-minute ceilings without failure output and are not counted as passing evidence. Final compile and repository-contract checks are recorded in `TEST-0756`.
-- Boundary: no installed MCP synchronization, signing credential creation, production service or immutable backend deployment, SSH, SLURM, remote write, scheduler submission, VASP/NEB execution, job-start verification, science, claim, external release, dependable-upstream use, or promotion occurred. A separately authorized `TASK-0205`-class L3 task remains required for those production actions.
+- Boundary: no installed MCP synchronization, signing credential creation, production service or immutable backend deployment, SSH, SLURM, remote write, scheduler submission, VASP/NEB execution, job-start verification, science, claim, external release, dependable-upstream use, or promotion occurred. `TASK-0205` closes only the source foundation; those production actions require a later separately registered and authorized L3 task.
 
 ## TASK-0203 installed task-ref NEB qualification
 

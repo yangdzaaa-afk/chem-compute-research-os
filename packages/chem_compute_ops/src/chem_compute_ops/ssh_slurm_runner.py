@@ -41,9 +41,7 @@ from chem_compute_core.contracts import (
 )
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-SSH_SLURM_TRANSPORT_PROFILE_VERSION = (
-    "chem_compute_ops.ssh_slurm_transport_profile.v1"
-)
+SSH_SLURM_TRANSPORT_PROFILE_VERSION = "chem_compute_ops.ssh_slurm_transport_profile.v1"
 _REQUIRED_LIFECYCLE_COMMANDS = frozenset(
     {"sbatch", "squeue", "sacct", "tail", "sha256sum", "scancel"}
 )
@@ -88,24 +86,17 @@ class SshSlurmTransportProfile(BaseModel):
             or remote_root == PurePosixPath("/")
             or ".." in remote_root.parts
         ):
-            raise ValueError(
-                "SSH/Slurm transport profile requires a bounded absolute remote root"
-            )
+            raise ValueError("SSH/Slurm transport profile requires a bounded absolute remote root")
         if any(character in self.ssh_executable for character in "\r\n\0"):
             raise ValueError("SSH/Slurm transport profile has an invalid SSH executable")
         executable_name = re.split(r"[\\/]", self.ssh_executable)[-1].lower()
         if executable_name not in {"ssh", "ssh.exe"}:
-            raise ValueError(
-                "SSH/Slurm transport profile requires the OpenSSH executable"
-            )
+            raise ValueError("SSH/Slurm transport profile requires the OpenSSH executable")
         if not self.plugin_id.strip() or not self.source_profile_ref.strip():
             raise ValueError("SSH/Slurm transport profile refs must be non-empty")
         if len(self.allowed_commands) != len(set(self.allowed_commands)):
             raise ValueError("SSH/Slurm transport profile commands must be unique")
-        if any(
-            _SAFE_COMMAND_NAME.fullmatch(command) is None
-            for command in self.allowed_commands
-        ):
+        if any(_SAFE_COMMAND_NAME.fullmatch(command) is None for command in self.allowed_commands):
             raise ValueError("SSH/Slurm transport profile command names are invalid")
         missing = sorted(_REQUIRED_LIFECYCLE_COMMANDS.difference(self.allowed_commands))
         if missing:
@@ -114,9 +105,7 @@ class SshSlurmTransportProfile(BaseModel):
                 + ", ".join(missing)
             )
         if self.connect_timeout_seconds > self.command_timeout_seconds:
-            raise ValueError(
-                "SSH connect timeout cannot exceed the command timeout ceiling"
-            )
+            raise ValueError("SSH connect timeout cannot exceed the command timeout ceiling")
         return self
 
 
@@ -165,9 +154,7 @@ class OpenSshRemoteCommandExecutor:
         ):
             raise ValueError("Remote command contains an invalid argument")
 
-        remote_command = (
-            f"cd -- {shlex.quote(str(checked_workdir))} && {shlex.join(command)}"
-        )
+        remote_command = f"cd -- {shlex.quote(str(checked_workdir))} && {shlex.join(command)}"
         local_command = [
             profile.ssh_executable,
             "-T",
@@ -218,6 +205,7 @@ class OpenSshRemoteCommandExecutor:
 class _RemoteRunRecord:
     handle: RunHandle
     state: RunnerQueueState
+    remote_workdir: PurePosixPath
 
 
 @dataclass(frozen=True)
@@ -233,15 +221,10 @@ class SshSlurmRunner(RunnerPort):
         self,
         *,
         transport_profile: SshSlurmTransportProfile,
-        remote_workdir: PurePosixPath,
         executor: RemoteCommandExecutor | None = None,
     ) -> None:
         profile = SshSlurmTransportProfile.model_validate(
             transport_profile.model_dump(mode="python")
-        )
-        checked_workdir = _validate_remote_workdir(
-            profile.remote_root,
-            str(remote_workdir),
         )
         bound_executor = executor or OpenSshRemoteCommandExecutor(profile)
         try:
@@ -249,17 +232,12 @@ class SshSlurmRunner(RunnerPort):
                 bound_executor.transport_profile.model_dump(mode="python")
             )
         except (AttributeError, TypeError, ValueError) as exc:
-            raise ValueError(
-                "SSH/Slurm executor must expose its transport profile"
-            ) from exc
+            raise ValueError("SSH/Slurm executor must expose its transport profile") from exc
         if executor_profile != profile:
-            raise ValueError(
-                "SSH/Slurm executor transport profile does not match the runner"
-            )
+            raise ValueError("SSH/Slurm executor transport profile does not match the runner")
         self.transport_profile = profile
         self.profile_id = profile.profile_id
         self.target = profile.ssh_target
-        self.remote_workdir = checked_workdir
         self.executor = bound_executor
         self.plugin_id = profile.plugin_id
         self.command_timeout_seconds = profile.command_timeout_seconds
@@ -276,7 +254,16 @@ class SshSlurmRunner(RunnerPort):
         return self._authorization_receipts.refs()
 
     def submit(self, request: RunnerSubmitRequest) -> RunnerSubmitResult:
-        run_id = _run_id(request.input_bundle.task_id, self.profile_id)
+        remote_workdir, binding_blockers = _request_remote_workdir(
+            request,
+            transport_profile=self.transport_profile,
+        )
+        binding_id = (
+            request.remote_execution_binding.binding_id
+            if request.remote_execution_binding is not None
+            else "unbound"
+        )
+        run_id = _run_id(request.input_bundle.task_id, self.profile_id, binding_id)
         command = list(request.input_bundle.command_preview)
         decision = self._authorization_decision(
             authorization=request.authorization,
@@ -284,10 +271,12 @@ class SshSlurmRunner(RunnerPort):
             authoritative_refs=[
                 request.execution_package.execution_package_id,
                 request.input_bundle.task_id,
+                binding_id,
             ],
             command=command,
             requested_profile_id=request.runner_profile_id,
             now=request.requested_at,
+            additional_blockers=binding_blockers,
         )
         if decision.failure is not None:
             return RunnerSubmitResult(
@@ -301,10 +290,12 @@ class SshSlurmRunner(RunnerPort):
                 failure=decision.failure,
                 authorization_receipt_ref=decision.receipt_ref,
             )
+        if remote_workdir is None:
+            raise ValueError("remote execution binding admitted without a workdir")
 
         result = self.executor.run(
             target=self.target,
-            workdir=str(self.remote_workdir),
+            workdir=str(remote_workdir),
             command=command,
             timeout_seconds=self.command_timeout_seconds,
         )
@@ -351,8 +342,13 @@ class SshSlurmRunner(RunnerPort):
             task_id=request.input_bundle.task_id,
             runner_profile_id=self.profile_id,
             external_id=job_id,
+            remote_execution_binding=request.remote_execution_binding,
         )
-        self._runs[run_id] = _RemoteRunRecord(handle=handle, state=RunnerQueueState.SUBMITTED)
+        self._runs[run_id] = _RemoteRunRecord(
+            handle=handle,
+            state=RunnerQueueState.SUBMITTED,
+            remote_workdir=remote_workdir,
+        )
         return RunnerSubmitResult(
             request_id=request.request_id,
             run_handle=handle,
@@ -392,7 +388,7 @@ class SshSlurmRunner(RunnerPort):
 
         result = self.executor.run(
             target=self.target,
-            workdir=str(self.remote_workdir),
+            workdir=str(record.remote_workdir),
             command=queue_command,
             timeout_seconds=self.command_timeout_seconds,
         )
@@ -449,7 +445,7 @@ class SshSlurmRunner(RunnerPort):
             decision = accounting_decision
             result = self.executor.run(
                 target=self.target,
-                workdir=str(self.remote_workdir),
+                workdir=str(record.remote_workdir),
                 command=sacct_command,
                 timeout_seconds=self.command_timeout_seconds,
             )
@@ -503,7 +499,7 @@ class SshSlurmRunner(RunnerPort):
     def stream_logs(self, request: RunnerLogStreamRequest) -> list[RunnerLogChunk]:
         record = self._require_record(request.run_handle)
         filename = _log_filename(record.handle, request.stream.value)
-        command = ["tail", "-c", str(request.max_bytes), str(self.remote_workdir / filename)]
+        command = ["tail", "-c", str(request.max_bytes), str(record.remote_workdir / filename)]
         decision = self._authorization_decision(
             authorization=request.authorization,
             action="run.logs",
@@ -520,7 +516,7 @@ class SshSlurmRunner(RunnerPort):
 
         result = self.executor.run(
             target=self.target,
-            workdir=str(self.remote_workdir),
+            workdir=str(record.remote_workdir),
             command=command,
             timeout_seconds=self.command_timeout_seconds,
         )
@@ -586,7 +582,7 @@ class SshSlurmRunner(RunnerPort):
 
         result = self.executor.run(
             target=self.target,
-            workdir=str(self.remote_workdir),
+            workdir=str(record.remote_workdir),
             command=command,
             timeout_seconds=self.command_timeout_seconds,
         )
@@ -614,7 +610,7 @@ class SshSlurmRunner(RunnerPort):
         artifacts = [
             ArtifactReceipt(
                 artifact_id=f"artifact.{record.handle.run_id}.{filename}",
-                uri=f"ssh://{self.target}{self.remote_workdir / filename}",
+                uri=f"ssh://{self.target}{record.remote_workdir / filename}",
                 sha256=checksums[filename],
                 byte_size=0,
                 media_type="application/octet-stream",
@@ -682,7 +678,7 @@ class SshSlurmRunner(RunnerPort):
 
         result = self.executor.run(
             target=self.target,
-            workdir=str(self.remote_workdir),
+            workdir=str(record.remote_workdir),
             command=command,
             timeout_seconds=self.command_timeout_seconds,
         )
@@ -729,6 +725,7 @@ class SshSlurmRunner(RunnerPort):
         command: list[str],
         requested_profile_id: str,
         now: datetime | None = None,
+        additional_blockers: list[str] | None = None,
     ) -> _AuthorizationDecision:
         gate = self._authorization_gate(
             authorization=authorization,
@@ -736,6 +733,7 @@ class SshSlurmRunner(RunnerPort):
             command=command,
             requested_profile_id=requested_profile_id,
             now=now,
+            additional_blockers=additional_blockers,
         )
         receipt = build_compute_authorization_evidence_receipt(
             authorization,
@@ -759,13 +757,14 @@ class SshSlurmRunner(RunnerPort):
         command: list[str],
         requested_profile_id: str,
         now: datetime | None,
+        additional_blockers: list[str] | None = None,
     ) -> GateResult:
         if authorization.authorization_ticket_ref is None:
             return _authorization_gate_result(
                 authorization,
                 blockers=["missing_authorization_ticket"],
             )
-        blockers: list[str] = []
+        blockers: list[str] = list(additional_blockers or ())
         if action not in authorization.allowed_actions:
             blockers.append("action_not_authorized")
         if authorization.target_environment != f"cluster:{self.target}":
@@ -806,7 +805,8 @@ class SshSlurmRunner(RunnerPort):
 
     def _require_record(self, handle: RunHandle) -> _RemoteRunRecord:
         record = self._runs.get(handle.run_id)
-        if record is None or record.handle.external_id != handle.external_id:
+        checked_handle = RunHandle.model_validate(handle.model_dump(mode="python"))
+        if record is None or record.handle != checked_handle:
             raise ValueError("SSH/Slurm runner does not recognize this run handle.")
         return record
 
@@ -825,21 +825,59 @@ def _validate_remote_workdir(
 ) -> PurePosixPath:
     root = PurePosixPath(remote_root)
     candidate = PurePosixPath(workdir)
-    if (
-        not candidate.is_absolute()
-        or ".." in candidate.parts
-        or candidate == root
-    ):
-        raise ValueError(
-            "SSH/Slurm remote workdir must be a child of the configured remote root"
-        )
+    if not candidate.is_absolute() or ".." in candidate.parts or candidate == root:
+        raise ValueError("SSH/Slurm remote workdir must be a child of the configured remote root")
     try:
         candidate.relative_to(root)
     except ValueError as exc:
-        raise ValueError(
-            "SSH/Slurm remote workdir is outside the configured remote root"
-        ) from exc
+        raise ValueError("SSH/Slurm remote workdir is outside the configured remote root") from exc
     return candidate
+
+
+def _request_remote_workdir(
+    request: RunnerSubmitRequest,
+    *,
+    transport_profile: SshSlurmTransportProfile,
+) -> tuple[PurePosixPath | None, list[str]]:
+    binding = request.remote_execution_binding
+    if binding is None:
+        return None, ["remote_execution_binding_required"]
+    blockers: list[str] = []
+    if binding.runner_profile_ref != transport_profile.profile_id:
+        blockers.append("remote_execution_runner_profile_mismatch")
+    if binding.transport_target != transport_profile.ssh_target:
+        blockers.append("remote_execution_target_mismatch")
+    if binding.authorization_ref != request.authorization.authorization_id:
+        blockers.append("remote_execution_authorization_mismatch")
+    try:
+        workdir = _validate_remote_workdir(
+            transport_profile.remote_root,
+            binding.remote_workdir,
+        )
+    except ValueError:
+        blockers.append("remote_execution_workdir_out_of_scope")
+        workdir = None
+    chdir_values = _sbatch_chdir_values(request.input_bundle.command_preview)
+    if workdir is not None and any(value != str(workdir) for value in chdir_values):
+        blockers.append("remote_execution_command_workdir_mismatch")
+    return workdir, blockers
+
+
+def _sbatch_chdir_values(command: list[str]) -> tuple[str, ...]:
+    values: list[str] = []
+    index = 0
+    while index < len(command):
+        argument = command[index]
+        if argument.startswith("--chdir="):
+            values.append(argument.removeprefix("--chdir="))
+        elif argument == "--chdir":
+            if index + 1 >= len(command):
+                values.append("")
+            else:
+                index += 1
+                values.append(command[index])
+        index += 1
+    return tuple(values)
 
 
 def _subprocess_output_text(value: str | bytes | None) -> str:
@@ -880,9 +918,7 @@ def _authorization_gate_result(
             if not blockers
             else "SSH/Slurm runner authorization failed."
         ),
-        evidence_refs=[
-            authorization.authorization_ticket_ref or authorization.authorization_id
-        ],
+        evidence_refs=[authorization.authorization_ticket_ref or authorization.authorization_id],
         blockers=blockers,
     )
 
@@ -932,8 +968,9 @@ def _failure(
     )
 
 
-def _run_id(task_id: str, profile_id: str) -> str:
-    return f"run.ssh-slurm.{_slug(task_id)}.{_slug(profile_id)}"
+def _run_id(task_id: str, profile_id: str, binding_id: str) -> str:
+    binding_suffix = binding_id.removeprefix("remote-execution.")[:16]
+    return f"run.ssh-slurm.{_slug(task_id)}.{_slug(profile_id)}.{_slug(binding_suffix)}"
 
 
 def _slug(value: str) -> str:

@@ -1,0 +1,216 @@
+from __future__ import annotations
+
+import json
+import sqlite3
+from datetime import datetime
+from pathlib import Path
+
+from chem_compute_core.durable_state import (
+    DurableStateKey,
+    DurableStateRecord,
+    DurableStateWriteReceipt,
+    DurableStateWriteRequest,
+    DurableStateWriteStatus,
+)
+from pydantic import ValidationError
+
+_CREATE_TABLE_SQL = """
+create table if not exists durable_state_records (
+    scope text not null,
+    entity_id text not null,
+    schema_ref text not null,
+    revision integer not null,
+    payload_json text not null,
+    payload_sha256 text not null,
+    recorded_at text not null,
+    primary key (scope, entity_id)
+)
+"""
+
+
+class DurableStateIntegrityError(ValueError):
+    pass
+
+
+class SqliteDurableStateStore:
+    def __init__(self, *, database_path: Path) -> None:
+        path = Path(database_path)
+        if not path.is_absolute():
+            raise ValueError("durable state database path must be absolute")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        self.database_path = path
+        try:
+            with self._connect() as connection:
+                connection.execute(_CREATE_TABLE_SQL)
+        except sqlite3.Error as exc:
+            raise DurableStateIntegrityError(
+                "durable state database initialization failed"
+            ) from exc
+
+    def read(self, key: DurableStateKey) -> DurableStateRecord | None:
+        checked_key = DurableStateKey.model_validate(key.model_dump(mode="python"))
+        try:
+            with self._connect() as connection:
+                row = connection.execute(
+                    """
+                    select scope, entity_id, schema_ref, revision,
+                           payload_json, payload_sha256, recorded_at
+                    from durable_state_records
+                    where scope = ? and entity_id = ?
+                    """,
+                    (checked_key.scope, checked_key.entity_id),
+                ).fetchone()
+        except sqlite3.Error as exc:
+            raise DurableStateIntegrityError("durable state read failed") from exc
+        if row is None:
+            return None
+        return _record_from_row(row, expected_key=checked_key)
+
+    def compare_and_set(
+        self,
+        request: DurableStateWriteRequest,
+    ) -> DurableStateWriteReceipt:
+        checked = DurableStateWriteRequest.model_validate(request.model_dump(mode="python"))
+        connection = self._connect()
+        try:
+            connection.execute("begin immediate")
+            row = connection.execute(
+                """
+                select scope, entity_id, schema_ref, revision,
+                       payload_json, payload_sha256, recorded_at
+                from durable_state_records
+                where scope = ? and entity_id = ?
+                """,
+                (checked.key.scope, checked.key.entity_id),
+            ).fetchone()
+            current = None if row is None else _record_from_row(row, expected_key=checked.key)
+            requested_sha256 = _payload_json_and_sha256(checked.payload)[1]
+            if (
+                current is not None
+                and current.schema_ref == checked.schema_ref
+                and current.payload_sha256 == requested_sha256
+            ):
+                connection.commit()
+                return DurableStateWriteReceipt(
+                    status=DurableStateWriteStatus.IDEMPOTENT_REPLAY,
+                    current_revision=current.revision,
+                    record=current,
+                )
+
+            current_revision = 0 if current is None else current.revision
+            if current_revision != checked.expected_revision:
+                connection.commit()
+                return DurableStateWriteReceipt(
+                    status=DurableStateWriteStatus.CONFLICT,
+                    current_revision=current_revision,
+                    record=current,
+                    blockers=("revision_conflict",),
+                )
+
+            record = DurableStateRecord.issue(
+                key=checked.key,
+                schema_ref=checked.schema_ref,
+                revision=current_revision + 1,
+                payload=checked.payload,
+                recorded_at=checked.recorded_at,
+            )
+            payload_json, _ = _payload_json_and_sha256(record.payload)
+            if current is None:
+                connection.execute(
+                    """
+                    insert into durable_state_records
+                    (scope, entity_id, schema_ref, revision,
+                     payload_json, payload_sha256, recorded_at)
+                    values (?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        record.key.scope,
+                        record.key.entity_id,
+                        record.schema_ref,
+                        record.revision,
+                        payload_json,
+                        record.payload_sha256,
+                        record.recorded_at.isoformat(),
+                    ),
+                )
+                status = DurableStateWriteStatus.CREATED
+            else:
+                cursor = connection.execute(
+                    """
+                    update durable_state_records
+                    set schema_ref = ?, revision = ?, payload_json = ?,
+                        payload_sha256 = ?, recorded_at = ?
+                    where scope = ? and entity_id = ? and revision = ?
+                    """,
+                    (
+                        record.schema_ref,
+                        record.revision,
+                        payload_json,
+                        record.payload_sha256,
+                        record.recorded_at.isoformat(),
+                        record.key.scope,
+                        record.key.entity_id,
+                        checked.expected_revision,
+                    ),
+                )
+                if cursor.rowcount != 1:
+                    raise DurableStateIntegrityError(
+                        "durable state compare-and-set lost its transaction lock"
+                    )
+                status = DurableStateWriteStatus.UPDATED
+            connection.commit()
+            return DurableStateWriteReceipt(
+                status=status,
+                current_revision=record.revision,
+                record=record,
+            )
+        except DurableStateIntegrityError:
+            connection.rollback()
+            raise
+        except (sqlite3.Error, ValidationError, TypeError, ValueError) as exc:
+            connection.rollback()
+            raise DurableStateIntegrityError("durable state write integrity failure") from exc
+        finally:
+            connection.close()
+
+    def _connect(self) -> sqlite3.Connection:
+        return sqlite3.connect(self.database_path, timeout=30.0)
+
+
+def _record_from_row(
+    row: tuple[object, ...],
+    *,
+    expected_key: DurableStateKey,
+) -> DurableStateRecord:
+    try:
+        key = DurableStateKey(scope=str(row[0]), entity_id=str(row[1]))
+        if key != expected_key:
+            raise ValueError("durable state row key mismatch")
+        payload = json.loads(str(row[4]))
+        if not isinstance(payload, dict):
+            raise ValueError("durable state payload must be an object")
+        return DurableStateRecord(
+            key=key,
+            schema_ref=str(row[2]),
+            revision=int(str(row[3])),
+            payload=payload,
+            payload_sha256=str(row[5]),
+            recorded_at=datetime.fromisoformat(str(row[6])),
+        )
+    except (json.JSONDecodeError, ValidationError, TypeError, ValueError) as exc:
+        raise DurableStateIntegrityError("durable state record integrity check failed") from exc
+
+
+def _payload_json_and_sha256(payload: dict[str, object]) -> tuple[str, str]:
+    from hashlib import sha256
+
+    payload_json = json.dumps(
+        payload,
+        sort_keys=True,
+        separators=(",", ":"),
+        ensure_ascii=True,
+    )
+    return payload_json, sha256(payload_json.encode("utf-8")).hexdigest()
+
+
+__all__ = ["DurableStateIntegrityError", "SqliteDurableStateStore"]

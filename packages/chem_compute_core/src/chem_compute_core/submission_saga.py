@@ -365,6 +365,7 @@ class SubmissionSagaV3Step(StrEnum):
     STAGE_INPUTS = "stage_inputs"
     STAGED_READBACK = "staged_readback"
     FINAL_ADMIT = "final_admit"
+    SUBMIT_INTENT = "submit_intent"
     SUBMIT = "submit"
     SUBMIT_RESULT_UNKNOWN = "submit_result_unknown"
     BIND_JOB = "bind_job"
@@ -379,6 +380,7 @@ class SubmissionSagaV3State(StrEnum):
     INPUTS_STAGED = "inputs_staged"
     STAGED_READBACK_VERIFIED = "staged_readback_verified"
     ADMITTED = "admitted"
+    SUBMITTING = "submitting"
     SUBMISSION_RESULT_UNKNOWN = "submission_result_unknown"
     SUBMITTED = "submitted"
     JOB_BOUND = "job_bound"
@@ -402,6 +404,9 @@ _TRANSITIONS_V3: dict[SubmissionSagaV3State, dict[SubmissionSagaV3Step, Submissi
         SubmissionSagaV3Step.FINAL_ADMIT: SubmissionSagaV3State.ADMITTED,
     },
     SubmissionSagaV3State.ADMITTED: {
+        SubmissionSagaV3Step.SUBMIT_INTENT: SubmissionSagaV3State.SUBMITTING,
+    },
+    SubmissionSagaV3State.SUBMITTING: {
         SubmissionSagaV3Step.SUBMIT: SubmissionSagaV3State.SUBMITTED,
         SubmissionSagaV3Step.SUBMIT_RESULT_UNKNOWN: (
             SubmissionSagaV3State.SUBMISSION_RESULT_UNKNOWN
@@ -506,6 +511,13 @@ class SubmissionSagaV3Projection(_FrozenModel):
             and self.failure_reason
         ):
             raise ValueError("unknown submission state must retain a non-retryable failure")
+        if self.state is SubmissionSagaV3State.SUBMITTING and (
+            not self.submission_attempted
+            or self.submission_performed
+            or self.resubmission_permitted
+            or self.scheduler_job_id is not None
+        ):
+            raise ValueError("submit intent must be non-retryable and cannot bind a scheduler job")
         if self.state is SubmissionSagaV3State.FAILED_AFTER_SUBMIT and not (
             self.submission_performed and self.scheduler_job_id
         ):
@@ -607,6 +619,10 @@ def advance_submission_saga_v3(
         return SubmissionSagaV3AdvanceResult(
             status="failed", failure_class="failure_reason_required"
         )
+    if request.step is SubmissionSagaV3Step.SUBMIT_INTENT and request.scheduler_job_id is not None:
+        return SubmissionSagaV3AdvanceResult(
+            status="failed", failure_class="scheduler_job_id_forbidden_at_submit_intent"
+        )
 
     if request.step is SubmissionSagaV3Step.FINAL_ADMIT:
         failure = _validate_v3_gate(request, gate_decision)
@@ -636,6 +652,7 @@ def advance_submission_saga_v3(
         return SubmissionSagaV3AdvanceResult(status="failed", failure_class="evidence_ref_required")
 
     submission_attempted = projection.submission_attempted or request.step in {
+        SubmissionSagaV3Step.SUBMIT_INTENT,
         SubmissionSagaV3Step.SUBMIT,
         SubmissionSagaV3Step.SUBMIT_RESULT_UNKNOWN,
     }

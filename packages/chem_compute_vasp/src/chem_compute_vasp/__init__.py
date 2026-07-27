@@ -165,6 +165,7 @@ from chem_compute_vasp.submission_service import (
     VaspSubmissionService,
     VaspSubmissionStagingPort,
     VaspSubmissionStatus,
+    build_production_vasp_submission_service,
 )
 from chem_compute_vasp.task_families import (
     ForbiddenSideEffectError,
@@ -318,6 +319,7 @@ __all__ = [
     "assemble_vasp_product_evidence",
     "audit_vasp_production_readiness",
     "build_camera_manifest",
+    "build_production_vasp_submission_service",
     "build_vasp_adsorption_energy_fixture_analysis",
     "build_vasp_execution_preview",
     "build_vasp_final_input_materialization_admission",

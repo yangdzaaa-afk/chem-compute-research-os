@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import base64
 import importlib
+import inspect
 import json
 from datetime import UTC, datetime, timedelta
 from functools import lru_cache
@@ -347,11 +348,13 @@ class _Staging:
         tamper_staged: bool = False,
         production_isolation_verified: bool = True,
         include_attestation: bool = True,
+        include_remote_binding: bool = True,
     ) -> None:
         self.order = order
         self.tamper_staged = tamper_staged
         self.production_isolation_verified = production_isolation_verified
         self.include_attestation = include_attestation
+        self.include_remote_binding = include_remote_binding
         self.expected_staged_manifest = _manifest("sealed/vasp.fixture")
         self.staged_locator = Path("C:/sealed/vasp.fixture")
         self.staged_ref = core.DomainRef(
@@ -375,6 +378,11 @@ class _Staging:
             manifest=self.expected_staged_manifest,
             production_isolation_attestation=(
                 self._attestation() if self.include_attestation else None
+            ),
+            remote_execution_binding=(
+                self._remote_execution_binding()
+                if self.include_attestation and self.include_remote_binding
+                else None
             ),
         )
 
@@ -424,6 +432,29 @@ class _Staging:
             signature_b64=base64.b64encode(b"s" * 64).decode("ascii"),
         )
 
+    def _remote_execution_binding(self) -> core.RemoteExecutionBindingV1:
+        staged_readback = _readback(
+            self.expected_staged_manifest,
+            read_at=NOW + timedelta(seconds=1),
+            production_isolation_verified=self.production_isolation_verified,
+        )
+        return core.RemoteExecutionBindingV1.issue(
+            runner_profile_ref="runner.vasp.fixture",
+            transport_target="cluster.fixture",
+            namespace=self.expected_staged_manifest.namespace,
+            remote_workdir="/remote/vasp/" + self.expected_staged_manifest.namespace,
+            staged_ref=self.staged_ref,
+            staged_manifest_sha256=self.expected_staged_manifest.content_sha256,
+            staged_readback_receipt_id=staged_readback.receipt_id,
+            authorization_ref="authorization.fixture",
+            service_identity="vasp-submission-service",
+            scheduler_identity="slurm-runner",
+            job_start_verifier_ref=core.DomainRef(
+                ref_id="job-start-verifier.fixture",
+                ref_type="job_start_manifest_verifier",
+            ),
+        )
+
 
 class _Runner:
     profile_id = "runner.vasp.fixture"
@@ -436,6 +467,8 @@ class _Runner:
     def submit(self, request: RunnerSubmitRequest) -> RunnerSubmitResult:
         self.order.append("runner_submit")
         self.calls.append(request)
+        if self.outcome == "interrupt":
+            raise KeyboardInterrupt("simulated process interruption after durable intent")
         if self.outcome == "raise":
             raise TimeoutError("scheduler response timed out")
         if self.outcome == "missing_handle":
@@ -446,12 +479,29 @@ class _Runner:
                     state=RunnerQueueState.OBSERVED,
                 ),
             )
+        if self.outcome == "misbound_handle":
+            handle = RunHandle(
+                run_id="run-193-misbound",
+                task_id=request.input_bundle.task_id,
+                runner_profile_id=self.profile_id,
+                external_id="job-193-misbound",
+                remote_execution_binding=None,
+            )
+            return RunnerSubmitResult(
+                request_id=request.request_id,
+                queue_status=RunnerQueueStatus(
+                    run_id=handle.run_id,
+                    state=RunnerQueueState.SUBMITTED,
+                ),
+                run_handle=handle,
+            )
         if self.outcome == "malformed_with_handle":
             handle = RunHandle(
                 run_id="run-193-malformed",
                 task_id=request.input_bundle.task_id,
                 runner_profile_id=self.profile_id,
                 external_id="job-193-malformed",
+                remote_execution_binding=request.remote_execution_binding,
             )
 
             class MalformedRunnerResult:
@@ -473,6 +523,7 @@ class _Runner:
             task_id=request.input_bundle.task_id,
             runner_profile_id=self.profile_id,
             external_id="job-193-fixture",
+            remote_execution_binding=request.remote_execution_binding,
         )
         return RunnerSubmitResult(
             request_id=request.request_id,
@@ -548,6 +599,96 @@ class _EvidenceWriter:
         return self.evidence_ref
 
 
+class _MemoryStateStore:
+    def __init__(self) -> None:
+        self.records: dict[tuple[str, str], core.DurableStateRecord] = {}
+
+    @staticmethod
+    def _key(key: core.DurableStateKey) -> tuple[str, str]:
+        return key.scope, key.entity_id
+
+    def read(self, key: core.DurableStateKey) -> core.DurableStateRecord | None:
+        return self.records.get(self._key(key))
+
+    def compare_and_set(
+        self,
+        request: core.DurableStateWriteRequest,
+    ) -> core.DurableStateWriteReceipt:
+        key = self._key(request.key)
+        current = self.records.get(key)
+        requested_hash = core.durable_state_payload_sha256(request.payload)
+        if (
+            current is not None
+            and current.schema_ref == request.schema_ref
+            and current.payload_sha256 == requested_hash
+        ):
+            return core.DurableStateWriteReceipt(
+                status=core.DurableStateWriteStatus.IDEMPOTENT_REPLAY,
+                current_revision=current.revision,
+                record=current,
+            )
+        current_revision = 0 if current is None else current.revision
+        if current_revision != request.expected_revision:
+            return core.DurableStateWriteReceipt(
+                status=core.DurableStateWriteStatus.CONFLICT,
+                current_revision=current_revision,
+                record=current,
+                blockers=("revision_conflict",),
+            )
+        record = core.DurableStateRecord.issue(
+            key=request.key,
+            schema_ref=request.schema_ref,
+            revision=current_revision + 1,
+            payload=request.payload,
+            recorded_at=request.recorded_at,
+        )
+        self.records[key] = record
+        return core.DurableStateWriteReceipt(
+            status=(
+                core.DurableStateWriteStatus.CREATED
+                if current is None
+                else core.DurableStateWriteStatus.UPDATED
+            ),
+            current_revision=record.revision,
+            record=record,
+        )
+
+
+class _JobStartVerifier:
+    def __init__(self, *, outcome: str = "verified") -> None:
+        self.verifier_ref = core.DomainRef(
+            ref_id="job-start-verifier.fixture",
+            ref_type="job_start_manifest_verifier",
+        )
+        self.outcome = outcome
+        self.calls: list[core.JobStartManifestVerificationRequestV1] = []
+
+    def verify(self, request):
+        self.calls.append(request)
+        rejected = self.outcome == "rejected"
+        issued_request = request
+        if self.outcome == "misbound_request":
+            issued_request = request.model_copy(
+                update={"request_id": f"{request.request_id}.other"}
+            )
+        return core.JobStartManifestVerificationV1.issue(
+            request=issued_request,
+            verifier_ref=self.verifier_ref,
+            observed_manifest_sha256=(
+                "f" * 64 if rejected else request.expected_binding.staged_manifest_sha256
+            ),
+            observed_at=NOW + timedelta(seconds=3),
+            status=(
+                core.JobStartManifestVerificationStatus.REJECTED
+                if rejected
+                else core.JobStartManifestVerificationStatus.VERIFIED
+            ),
+            blockers=(
+                (core.JobStartManifestVerificationBlockerCode.MANIFEST_DRIFT,) if rejected else ()
+            ),
+        )
+
+
 def _request(source: Path) -> VaspSubmissionLocatorRequest:
     return VaspSubmissionLocatorRequest(
         request_id="vasp-submission.fixture",
@@ -566,6 +707,8 @@ def _service(
     runner: _Runner,
     evidence_writer: _EvidenceWriter,
     production_isolation_verifier: core.ProductionIsolationVerifierPort | None | object = ...,
+    state_store: core.DurableStateStorePort | None = None,
+    job_start_verifier: core.JobStartManifestVerifierPort | None = None,
 ) -> VaspSubmissionService:
     verifier = production_isolation_verifier
     if verifier is ...:
@@ -576,6 +719,8 @@ def _service(
         runner=runner,
         evidence_writer=evidence_writer,
         production_isolation_verifier=verifier,
+        state_store=state_store or _MemoryStateStore(),
+        job_start_verifier=job_start_verifier or _JobStartVerifier(),
         clock=lambda: NOW + timedelta(seconds=2),
     )
 
@@ -621,6 +766,196 @@ def test_submission_service_owns_stage_gate_runner_and_evidence_order(
             ref_type="immutable_vasp_staging",
         )
     ]
+    assert runner.calls[0].remote_execution_binding == staging._remote_execution_binding()
+
+
+def test_submission_service_replays_terminal_result_after_service_reconstruction(
+    tmp_path: Path,
+) -> None:
+    source = (tmp_path / "source").absolute()
+    order: list[str] = []
+    staging = _Staging(order)
+    runner = _Runner(order)
+    writer = _EvidenceWriter(order)
+    state_store = _MemoryStateStore()
+
+    first = _service(
+        source,
+        staging=staging,
+        runner=runner,
+        evidence_writer=writer,
+        state_store=state_store,
+    ).submit(_request(source))
+    second = _service(
+        source,
+        staging=staging,
+        runner=runner,
+        evidence_writer=writer,
+        state_store=state_store,
+    ).submit(_request(source))
+
+    assert first.status is VaspSubmissionStatus.EVIDENCE_RECORDED
+    assert second == first
+    assert len(runner.calls) == 1
+    assert writer.calls == 1
+
+
+def test_submission_service_recovers_durable_intent_without_second_submit(
+    tmp_path: Path,
+) -> None:
+    source = (tmp_path / "source").absolute()
+    order: list[str] = []
+    staging = _Staging(order)
+    interrupted_runner = _Runner(order, outcome="interrupt")
+    writer = _EvidenceWriter(order)
+    state_store = _MemoryStateStore()
+
+    with pytest.raises(KeyboardInterrupt):
+        _service(
+            source,
+            staging=staging,
+            runner=interrupted_runner,
+            evidence_writer=writer,
+            state_store=state_store,
+        ).submit(_request(source))
+
+    recovery_runner = _Runner(order)
+    recovered = _service(
+        source,
+        staging=staging,
+        runner=recovery_runner,
+        evidence_writer=writer,
+        state_store=state_store,
+    ).submit(_request(source))
+
+    assert recovered.status is VaspSubmissionStatus.SUBMISSION_RESULT_UNKNOWN
+    assert recovered.failure_reason == "durable_submit_intent_recovered_without_result"
+    assert recovered.resubmission_permitted is False
+    assert len(interrupted_runner.calls) == 1
+    assert recovery_runner.calls == []
+    assert writer.calls == 0
+
+
+def test_submission_service_blocks_missing_remote_execution_binding_before_runner(
+    tmp_path: Path,
+) -> None:
+    source = (tmp_path / "source").absolute()
+    order: list[str] = []
+    staging = _Staging(order, include_remote_binding=False)
+    runner = _Runner(order)
+    writer = _EvidenceWriter(order)
+
+    result = _service(
+        source,
+        staging=staging,
+        runner=runner,
+        evidence_writer=writer,
+    ).submit(_request(source))
+
+    assert result.status is VaspSubmissionStatus.BLOCKED
+    assert "remote_execution_binding_required" in result.blockers
+    assert runner.calls == []
+    assert writer.calls == 0
+
+
+def test_submission_service_persists_job_start_verification_across_reconstruction(
+    tmp_path: Path,
+) -> None:
+    source = (tmp_path / "source").absolute()
+    order: list[str] = []
+    staging = _Staging(order)
+    runner = _Runner(order)
+    writer = _EvidenceWriter(order)
+    state_store = _MemoryStateStore()
+    job_start_verifier = _JobStartVerifier()
+    service = _service(
+        source,
+        staging=staging,
+        runner=runner,
+        evidence_writer=writer,
+        state_store=state_store,
+        job_start_verifier=job_start_verifier,
+    )
+    submitted = service.submit(_request(source))
+
+    verified = service.verify_job_start(_request(source))
+    replayed = _service(
+        source,
+        staging=staging,
+        runner=runner,
+        evidence_writer=writer,
+        state_store=state_store,
+        job_start_verifier=job_start_verifier,
+    ).verify_job_start(_request(source))
+
+    assert submitted.status is VaspSubmissionStatus.EVIDENCE_RECORDED
+    assert verified.status is VaspSubmissionStatus.JOB_START_VERIFIED
+    assert verified.saga.state is core.SubmissionSagaV3State.JOB_START_VERIFIED
+    assert verified.job_start_verification is not None
+    assert replayed == verified
+    assert len(job_start_verifier.calls) == 1
+    assert len(runner.calls) == 1
+
+
+def test_submission_service_blocks_job_start_manifest_drift_and_preserves_job(
+    tmp_path: Path,
+) -> None:
+    source = (tmp_path / "source").absolute()
+    order: list[str] = []
+    staging = _Staging(order)
+    runner = _Runner(order)
+    writer = _EvidenceWriter(order)
+    verifier = _JobStartVerifier(outcome="rejected")
+    service = _service(
+        source,
+        staging=staging,
+        runner=runner,
+        evidence_writer=writer,
+        job_start_verifier=verifier,
+    )
+    service.submit(_request(source))
+
+    result = service.verify_job_start(_request(source))
+
+    assert result.status is VaspSubmissionStatus.FAILED_AFTER_SUBMIT
+    assert result.scheduler_job_id == "job-193-fixture"
+    assert result.failure_reason == "job_start_manifest_verification_rejected"
+    assert result.job_start_verification is not None
+    assert result.job_start_verification.status is (
+        core.JobStartManifestVerificationStatus.REJECTED
+    )
+    assert result.resubmission_permitted is False
+    assert result.can_promote_to_success is False
+    assert result.can_release_claim is False
+
+
+def test_submission_service_rejects_job_start_result_for_another_request(
+    tmp_path: Path,
+) -> None:
+    source = (tmp_path / "source").absolute()
+    order: list[str] = []
+    staging = _Staging(order)
+    runner = _Runner(order)
+    writer = _EvidenceWriter(order)
+    verifier = _JobStartVerifier(outcome="misbound_request")
+    service = _service(
+        source,
+        staging=staging,
+        runner=runner,
+        evidence_writer=writer,
+        job_start_verifier=verifier,
+    )
+    service.submit(_request(source))
+
+    result = service.verify_job_start(_request(source))
+
+    assert result.status is VaspSubmissionStatus.FAILED_AFTER_SUBMIT
+    assert result.scheduler_job_id == "job-193-fixture"
+    assert result.failure_reason == ("job_start_verification_failed:QualificationBoundaryError")
+    assert result.job_start_verification is None
+    assert result.resubmission_permitted is False
+    assert len(verifier.calls) == 1
+    assert len(runner.calls) == 1
 
 
 def test_submission_service_blocks_drift_before_runner_call(tmp_path: Path) -> None:
@@ -641,8 +976,8 @@ def test_submission_service_blocks_drift_before_runner_call(tmp_path: Path) -> N
     ).submit(_request(source))
 
     assert result.status is VaspSubmissionStatus.BLOCKED
-    assert result.gate is not None
-    assert result.gate.status is core.SubmissionGateStatus.BLOCKED
+    assert result.gate is None
+    assert "remote_execution_readback_mismatch" in result.blockers
     assert result.saga.state is core.SubmissionSagaV3State.COMPENSATED
     assert runner.calls == []
     assert writer.calls == 0
@@ -686,9 +1021,15 @@ def test_submission_service_fails_closed_before_runner_without_trusted_isolation
     ).submit(_request(source))
 
     assert result.status is VaspSubmissionStatus.BLOCKED
-    assert result.gate is not None
-    assert result.gate.status is core.SubmissionGateStatus.BLOCKED
-    assert "production_isolation_unverified" in {blocker.value for blocker in result.gate.blockers}
+    if include_attestation:
+        assert result.gate is not None
+        assert result.gate.status is core.SubmissionGateStatus.BLOCKED
+        assert "production_isolation_unverified" in {
+            blocker.value for blocker in result.gate.blockers
+        }
+    else:
+        assert result.gate is None
+        assert "remote_execution_binding_required" in result.blockers
     assert result.saga.state is core.SubmissionSagaV3State.COMPENSATED
     assert runner.calls == []
     assert writer.calls == 0
@@ -834,6 +1175,31 @@ def test_submission_service_preserves_job_id_from_malformed_runner_result(
     assert writer.calls == 0
 
 
+def test_submission_service_preserves_job_and_blocks_misbound_runner_handle(
+    tmp_path: Path,
+) -> None:
+    source = (tmp_path / "source").absolute()
+    order: list[str] = []
+    staging = _Staging(order)
+    runner = _Runner(order, outcome="misbound_handle")
+    writer = _EvidenceWriter(order)
+
+    result = _service(
+        source,
+        staging=staging,
+        runner=runner,
+        evidence_writer=writer,
+    ).submit(_request(source))
+
+    assert result.status is VaspSubmissionStatus.FAILED_AFTER_SUBMIT
+    assert result.scheduler_job_id == "job-193-misbound"
+    assert result.failure_reason == "runner_submit_handle_binding_mismatch"
+    assert result.submission_performed is True
+    assert result.resubmission_permitted is False
+    assert len(runner.calls) == 1
+    assert writer.calls == 0
+
+
 def test_submission_request_and_resolved_contract_reject_caller_v1_and_actuals(
     tmp_path: Path,
 ) -> None:
@@ -867,3 +1233,15 @@ def test_vasp_package_exports_submission_v3_contracts() -> None:
         vasp.validate_vasp_submission_approval_v2
         is current_approval.validate_vasp_submission_approval_v2
     )
+
+
+def test_production_submission_composition_requires_durable_and_remote_authority() -> None:
+    parameters = inspect.signature(VaspSubmissionService.__init__).parameters
+
+    assert "state_store" in parameters
+    assert "job_start_verifier" in parameters
+    assert "remote_execution_binding" in VaspStagingResult.model_fields
+
+    import chem_compute_vasp as vasp
+
+    assert vasp.build_production_vasp_submission_service is not None

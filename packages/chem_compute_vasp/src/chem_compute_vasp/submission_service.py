@@ -14,11 +14,25 @@ from chem_compute_core.contracts import (
     ExecutionPackage,
     GateStatus,
     MaterializedInputBundle,
+    RemoteExecutionBindingV1,
     RunnerPort,
     RunnerSubmitRequest,
     RunnerSubmitResult,
 )
+from chem_compute_core.durable_state import (
+    DurableStateKey,
+    DurableStateRecord,
+    DurableStateStorePort,
+    DurableStateWriteRequest,
+    DurableStateWriteStatus,
+)
 from chem_compute_core.final_input_approval import FinalInputApprovalV2
+from chem_compute_core.job_start_verification import (
+    JobStartManifestVerificationRequestV1,
+    JobStartManifestVerificationStatus,
+    JobStartManifestVerificationV1,
+    JobStartManifestVerifierPort,
+)
 from chem_compute_core.production_isolation import (
     ProductionIsolationAttestationV1,
     ProductionIsolationBindingV1,
@@ -50,7 +64,8 @@ from chem_compute_vasp.final_input_approval import (
 )
 from chem_compute_vasp.task_families import QualificationBoundaryError
 
-VASP_SUBMISSION_SERVICE_CONTRACT_VERSION = "chem_compute_vasp.submission_service.v2"
+VASP_SUBMISSION_SERVICE_CONTRACT_VERSION = "chem_compute_vasp.submission_service.v3"
+VASP_SUBMISSION_CHECKPOINT_CONTRACT_VERSION = "chem_compute_vasp.submission_checkpoint.v1"
 
 
 class _FrozenModel(BaseModel):
@@ -123,6 +138,7 @@ class VaspStagingResult(_FrozenModel):
     staged_ref: DomainRef
     manifest: SubmissionInputManifest
     production_isolation_attestation: ProductionIsolationAttestationV1 | None = None
+    remote_execution_binding: RemoteExecutionBindingV1 | None = None
 
     @model_validator(mode="after")
     def validate_staging_result(self) -> VaspStagingResult:
@@ -139,6 +155,29 @@ class VaspStagingResult(_FrozenModel):
                 or binding.staged_ref != self.staged_ref
             ):
                 raise ValueError("VASP staging attestation binding mismatch")
+        remote_binding = self.remote_execution_binding
+        if remote_binding is not None:
+            if remote_binding.staged_manifest_sha256 != self.manifest.content_sha256:
+                raise ValueError("VASP remote execution manifest binding mismatch")
+            if (
+                remote_binding.namespace != self.manifest.namespace
+                or remote_binding.staged_ref != self.staged_ref
+            ):
+                raise ValueError("VASP remote execution staging binding mismatch")
+            if attestation is None:
+                raise ValueError("VASP remote execution binding requires an isolation attestation")
+            attestation_binding = attestation.claims.binding
+            if (
+                remote_binding.staged_readback_receipt_id
+                != attestation_binding.staged_readback_receipt_id
+                or remote_binding.authorization_ref != attestation_binding.authorization_ref
+                or remote_binding.runner_profile_ref != attestation_binding.runner_profile_ref
+                or remote_binding.service_identity
+                != attestation_binding.requirement.service_identity
+                or remote_binding.scheduler_identity
+                != attestation_binding.requirement.scheduler_identity
+            ):
+                raise ValueError("VASP remote execution authority binding mismatch")
         return self
 
 
@@ -146,6 +185,7 @@ class VaspSubmissionStatus(StrEnum):
     BLOCKED = "blocked"
     SUBMISSION_RESULT_UNKNOWN = "submission_result_unknown"
     EVIDENCE_RECORDED = "evidence_recorded"
+    JOB_START_VERIFIED = "job_start_verified"
     FAILED_AFTER_SUBMIT = "failed_after_submit"
 
 
@@ -169,6 +209,7 @@ class VaspSubmissionResult(_FrozenModel):
     evidence_ref: str | None = None
     scheduler_job_id: str | None = None
     failure_reason: str | None = None
+    job_start_verification: JobStartManifestVerificationV1 | None = None
     submission_attempted: bool = False
     submission_performed: bool = False
     resubmission_permitted: bool = True
@@ -209,12 +250,57 @@ class VaspSubmissionResult(_FrozenModel):
                 or not self.scheduler_job_id
             ):
                 raise ValueError("recorded VASP submission result is incomplete")
+        elif self.status is VaspSubmissionStatus.JOB_START_VERIFIED:
+            if (
+                self.saga.state is not SubmissionSagaV3State.JOB_START_VERIFIED
+                or self.runner_result is None
+                or not self.evidence_ref
+                or not self.scheduler_job_id
+                or self.job_start_verification is None
+                or self.job_start_verification.status
+                is not JobStartManifestVerificationStatus.VERIFIED
+            ):
+                raise ValueError("job-start-verified VASP result is incomplete")
         elif self.status is VaspSubmissionStatus.FAILED_AFTER_SUBMIT and (
             self.saga.state is not SubmissionSagaV3State.FAILED_AFTER_SUBMIT
             or not self.scheduler_job_id
             or not self.failure_reason
         ):
             raise ValueError("failed-after-submit VASP result is incomplete")
+        if self.job_start_verification is not None and (
+            self.scheduler_job_id != self.job_start_verification.scheduler_job_id
+        ):
+            raise ValueError("VASP job-start verification scheduler binding mismatch")
+        return self
+
+
+class VaspSubmissionCheckpoint(_FrozenModel):
+    contract_version: str = VASP_SUBMISSION_CHECKPOINT_CONTRACT_VERSION
+    request: VaspSubmissionLocatorRequest
+    saga: SubmissionSagaV3Projection
+    gate: SubmissionGateV3
+    terminal_result: VaspSubmissionResult | None = None
+
+    @model_validator(mode="after")
+    def validate_checkpoint(self) -> VaspSubmissionCheckpoint:
+        if self.contract_version != VASP_SUBMISSION_CHECKPOINT_CONTRACT_VERSION:
+            raise ValueError("VASP submission checkpoint contract version mismatch")
+        if self.gate.status is not SubmissionGateStatus.ADMITTED:
+            raise ValueError("VASP durable checkpoint requires an admitted gate")
+        if self.gate.request.campaign_id != self.saga.campaign_id:
+            raise ValueError("VASP durable checkpoint campaign mismatch")
+        if self.gate.request.task_key != self.saga.task_key:
+            raise ValueError("VASP durable checkpoint task mismatch")
+        if self.terminal_result is None:
+            if self.saga.state is not SubmissionSagaV3State.SUBMITTING:
+                raise ValueError("nonterminal VASP checkpoint must retain submit intent")
+        elif (
+            self.terminal_result.request != self.request
+            or self.terminal_result.saga != self.saga
+            or self.terminal_result.gate != self.gate
+            or self.terminal_result.resubmission_permitted
+        ):
+            raise ValueError("terminal VASP checkpoint binding mismatch")
         return self
 
 
@@ -258,6 +344,8 @@ class VaspSubmissionService:
         runner: RunnerPort,
         evidence_writer: VaspSubmissionEvidencePort,
         production_isolation_verifier: ProductionIsolationVerifierPort | None = None,
+        state_store: DurableStateStorePort | None = None,
+        job_start_verifier: JobStartManifestVerifierPort | None = None,
         clock: Callable[[], datetime] | None = None,
     ) -> None:
         self._resolver = resolver
@@ -265,8 +353,9 @@ class VaspSubmissionService:
         self._runner = runner
         self._evidence_writer = evidence_writer
         self._production_isolation_verifier = production_isolation_verifier
+        self._state_store = state_store
+        self._job_start_verifier = job_start_verifier
         self._clock = clock or (lambda: datetime.now(UTC))
-        self._terminal_results: dict[tuple[str, str], VaspSubmissionResult] = {}
 
     def submit(
         self,
@@ -279,13 +368,29 @@ class VaspSubmissionService:
             self._resolver.resolve(checked_request).model_dump(mode="python")
         )
         submission_key = (resolved.campaign_id, resolved.task_key)
-        previous_result = self._terminal_results.get(submission_key)
-        if previous_result is not None:
-            return previous_result
         saga = empty_submission_saga_v3(
             campaign_id=resolved.campaign_id,
             task_key=resolved.task_key,
         )
+        dependency_blockers: list[str] = []
+        if self._state_store is None:
+            dependency_blockers.append("durable_submission_state_required")
+        if self._job_start_verifier is None:
+            dependency_blockers.append("job_start_verifier_required")
+        if dependency_blockers:
+            return _submission_result(
+                request=checked_request,
+                status=VaspSubmissionStatus.BLOCKED,
+                saga=saga,
+                blockers=dependency_blockers,
+            )
+        previous_record = self._read_checkpoint_record(submission_key)
+        if previous_record is not None:
+            return self._replay_checkpoint(
+                checked_request=checked_request,
+                resolved=resolved,
+                record=previous_record,
+            )
         resolution_blockers = _resolution_blockers(checked_request, resolved)
         approval_gate = validate_vasp_submission_approval_v2(
             resolved.expected_local_manifest,
@@ -367,6 +472,26 @@ class VaspSubmissionService:
             staged_manifest_sha256=expected_staged_manifest.content_sha256,
             payload=staged_readback,
         )
+        remote_execution_blockers = _remote_execution_blockers(
+            staged=staged,
+            resolved=resolved,
+            staged_readback=staged_readback,
+            job_start_verifier=self._job_start_verifier,
+        )
+        if remote_execution_blockers:
+            saga = self._compensate(
+                saga,
+                resolved,
+                sequence=4,
+                staged_manifest_sha256=expected_staged_manifest.content_sha256,
+                failure_reason="remote_execution_blocked:" + ",".join(remote_execution_blockers),
+            )
+            return _submission_result(
+                request=checked_request,
+                status=VaspSubmissionStatus.BLOCKED,
+                saga=saga,
+                blockers=remote_execution_blockers,
+            )
         requested_at = _utc_timestamp(self._clock())
         production_isolation_verification = self._verify_production_isolation(
             checked_request=checked_request,
@@ -434,6 +559,35 @@ class VaspSubmissionService:
             payload=gate,
             gate=gate,
         )
+        saga = self._advance(
+            saga,
+            resolved,
+            step=SubmissionSagaV3Step.SUBMIT_INTENT,
+            sequence=5,
+            staged_manifest_sha256=expected_staged_manifest.content_sha256,
+            payload=staged.remote_execution_binding,
+        )
+        intent_checkpoint = VaspSubmissionCheckpoint(
+            request=checked_request,
+            saga=saga,
+            gate=gate,
+        )
+        intent_receipt = self._write_checkpoint(
+            submission_key,
+            checkpoint=intent_checkpoint,
+            expected_revision=0,
+        )
+        if intent_receipt.status is not DurableStateWriteStatus.CREATED:
+            current_record = self._read_checkpoint_record(submission_key)
+            if current_record is None:
+                raise QualificationBoundaryError(
+                    "VASP durable submit intent was not created and cannot be read"
+                )
+            return self._replay_checkpoint(
+                checked_request=checked_request,
+                resolved=resolved,
+                record=current_record,
+            )
         runner_request = _runner_request(
             checked_request,
             resolved,
@@ -448,7 +602,7 @@ class VaspSubmissionService:
                 saga,
                 resolved,
                 step=SubmissionSagaV3Step.SUBMIT_RESULT_UNKNOWN,
-                sequence=5,
+                sequence=6,
                 staged_manifest_sha256=expected_staged_manifest.content_sha256,
                 payload=failure_reason,
                 failure_reason=failure_reason,
@@ -476,7 +630,7 @@ class VaspSubmissionService:
                     saga,
                     resolved,
                     step=SubmissionSagaV3Step.SUBMIT_RESULT_UNKNOWN,
-                    sequence=5,
+                    sequence=6,
                     staged_manifest_sha256=expected_staged_manifest.content_sha256,
                     payload=failure_reason,
                     failure_reason=failure_reason,
@@ -497,7 +651,7 @@ class VaspSubmissionService:
                 saga,
                 resolved,
                 step=SubmissionSagaV3Step.SUBMIT,
-                sequence=5,
+                sequence=6,
                 staged_manifest_sha256=expected_staged_manifest.content_sha256,
                 payload=raw_payload,
                 scheduler_job_id=scheduler_job_id,
@@ -506,7 +660,7 @@ class VaspSubmissionService:
                 saga,
                 resolved,
                 step=SubmissionSagaV3Step.BIND_JOB,
-                sequence=6,
+                sequence=7,
                 staged_manifest_sha256=expected_staged_manifest.content_sha256,
                 payload=raw_payload,
                 scheduler_job_id=scheduler_job_id,
@@ -514,7 +668,7 @@ class VaspSubmissionService:
             saga = self._compensate(
                 saga,
                 resolved,
-                sequence=7,
+                sequence=8,
                 staged_manifest_sha256=expected_staged_manifest.content_sha256,
                 failure_reason=failure_reason,
             )
@@ -535,7 +689,7 @@ class VaspSubmissionService:
                 saga,
                 resolved,
                 step=SubmissionSagaV3Step.SUBMIT_RESULT_UNKNOWN,
-                sequence=5,
+                sequence=6,
                 staged_manifest_sha256=expected_staged_manifest.content_sha256,
                 payload=runner_result,
                 failure_reason=failure_reason,
@@ -553,11 +707,55 @@ class VaspSubmissionService:
                 ),
             )
         scheduler_job_id = runner_result.run_handle.external_id or runner_result.run_handle.run_id
+        if (
+            runner_result.run_handle.task_id != runner_request.input_bundle.task_id
+            or runner_result.run_handle.runner_profile_id != resolved.runner_profile_ref
+            or runner_result.run_handle.remote_execution_binding
+            != runner_request.remote_execution_binding
+        ):
+            failure_reason = "runner_submit_handle_binding_mismatch"
+            saga = self._advance(
+                saga,
+                resolved,
+                step=SubmissionSagaV3Step.SUBMIT,
+                sequence=6,
+                staged_manifest_sha256=expected_staged_manifest.content_sha256,
+                payload=runner_result,
+                scheduler_job_id=scheduler_job_id,
+            )
+            saga = self._advance(
+                saga,
+                resolved,
+                step=SubmissionSagaV3Step.BIND_JOB,
+                sequence=7,
+                staged_manifest_sha256=expected_staged_manifest.content_sha256,
+                payload=runner_result,
+                scheduler_job_id=scheduler_job_id,
+            )
+            saga = self._compensate(
+                saga,
+                resolved,
+                sequence=8,
+                staged_manifest_sha256=expected_staged_manifest.content_sha256,
+                failure_reason=failure_reason,
+            )
+            return self._remember_terminal_result(
+                submission_key,
+                _submission_result(
+                    request=checked_request,
+                    status=VaspSubmissionStatus.FAILED_AFTER_SUBMIT,
+                    saga=saga,
+                    gate=gate,
+                    runner_result=runner_result,
+                    scheduler_job_id=scheduler_job_id,
+                    failure_reason=failure_reason,
+                ),
+            )
         saga = self._advance(
             saga,
             resolved,
             step=SubmissionSagaV3Step.SUBMIT,
-            sequence=5,
+            sequence=6,
             staged_manifest_sha256=expected_staged_manifest.content_sha256,
             payload=runner_result,
             scheduler_job_id=scheduler_job_id,
@@ -566,7 +764,7 @@ class VaspSubmissionService:
             saga,
             resolved,
             step=SubmissionSagaV3Step.BIND_JOB,
-            sequence=6,
+            sequence=7,
             staged_manifest_sha256=expected_staged_manifest.content_sha256,
             payload=runner_result,
             scheduler_job_id=scheduler_job_id,
@@ -589,7 +787,7 @@ class VaspSubmissionService:
                 saga,
                 resolved,
                 step=SubmissionSagaV3Step.RECORD_EVIDENCE,
-                sequence=7,
+                sequence=8,
                 staged_manifest_sha256=expected_staged_manifest.content_sha256,
                 payload=evidence_ref,
                 scheduler_job_id=scheduler_job_id,
@@ -600,7 +798,7 @@ class VaspSubmissionService:
             saga = self._compensate(
                 saga,
                 resolved,
-                sequence=7,
+                sequence=8,
                 staged_manifest_sha256=expected_staged_manifest.content_sha256,
                 failure_reason=failure_reason,
             )
@@ -629,6 +827,144 @@ class VaspSubmissionService:
                 scheduler_job_id=scheduler_job_id,
             ),
         )
+
+    def verify_job_start(
+        self,
+        request: VaspSubmissionLocatorRequest,
+    ) -> VaspSubmissionResult:
+        checked_request = VaspSubmissionLocatorRequest.model_validate(
+            request.model_dump(mode="python")
+        )
+        resolved = VaspResolvedSubmission.model_validate(
+            self._resolver.resolve(checked_request).model_dump(mode="python")
+        )
+        submission_key = (resolved.campaign_id, resolved.task_key)
+        record = self._read_checkpoint_record(submission_key)
+        if record is None:
+            return _submission_result(
+                request=checked_request,
+                status=VaspSubmissionStatus.BLOCKED,
+                saga=empty_submission_saga_v3(
+                    campaign_id=resolved.campaign_id,
+                    task_key=resolved.task_key,
+                ),
+                blockers=["durable_submission_checkpoint_missing"],
+            )
+        checkpoint = _checkpoint_from_record(record)
+        terminal = checkpoint.terminal_result
+        if terminal is None:
+            return self._replay_checkpoint(
+                checked_request=checked_request,
+                resolved=resolved,
+                record=record,
+            )
+        if terminal.status is not VaspSubmissionStatus.EVIDENCE_RECORDED:
+            return terminal
+        verifier = self._job_start_verifier
+        runner_result = terminal.runner_result
+        run_handle = None if runner_result is None else runner_result.run_handle
+        binding = None if run_handle is None else run_handle.remote_execution_binding
+        if verifier is None or run_handle is None or binding is None:
+            failure_reason = "job_start_verification_dependency_missing"
+            saga = self._compensate(
+                terminal.saga,
+                resolved,
+                sequence=len(terminal.saga.applied_idempotency_keys) + 1,
+                staged_manifest_sha256=terminal.saga.staged_manifest_sha256 or "",
+                failure_reason=failure_reason,
+            )
+            return self._remember_terminal_result(
+                submission_key,
+                _submission_result(
+                    request=terminal.request,
+                    status=VaspSubmissionStatus.FAILED_AFTER_SUBMIT,
+                    saga=saga,
+                    gate=terminal.gate,
+                    runner_result=runner_result,
+                    evidence_ref=terminal.evidence_ref,
+                    scheduler_job_id=terminal.scheduler_job_id,
+                    failure_reason=failure_reason,
+                ),
+            )
+        verification_request = JobStartManifestVerificationRequestV1(
+            request_id=f"{checked_request.request_id}.job-start-verification",
+            run_handle=run_handle,
+            expected_binding=binding,
+            requested_at=_utc_timestamp(self._clock()),
+        )
+        try:
+            raw_verification = verifier.verify(verification_request)
+            verification = JobStartManifestVerificationV1.model_validate(
+                raw_verification.model_dump(mode="python")
+            )
+            if verification.request != verification_request:
+                raise QualificationBoundaryError(
+                    "job-start verifier returned a result for another request"
+                )
+        except Exception as exc:
+            failure_reason = f"job_start_verification_failed:{type(exc).__name__}"
+            saga = self._compensate(
+                terminal.saga,
+                resolved,
+                sequence=len(terminal.saga.applied_idempotency_keys) + 1,
+                staged_manifest_sha256=terminal.saga.staged_manifest_sha256 or "",
+                failure_reason=failure_reason,
+            )
+            return self._remember_terminal_result(
+                submission_key,
+                _submission_result(
+                    request=terminal.request,
+                    status=VaspSubmissionStatus.FAILED_AFTER_SUBMIT,
+                    saga=saga,
+                    gate=terminal.gate,
+                    runner_result=runner_result,
+                    evidence_ref=terminal.evidence_ref,
+                    scheduler_job_id=terminal.scheduler_job_id,
+                    failure_reason=failure_reason,
+                ),
+            )
+        if verification.status is JobStartManifestVerificationStatus.VERIFIED:
+            saga = self._advance(
+                terminal.saga,
+                resolved,
+                step=SubmissionSagaV3Step.JOB_START_VERIFY,
+                sequence=len(terminal.saga.applied_idempotency_keys) + 1,
+                staged_manifest_sha256=terminal.saga.staged_manifest_sha256 or "",
+                payload=verification,
+                scheduler_job_id=terminal.scheduler_job_id,
+                evidence_ref=terminal.evidence_ref,
+            )
+            updated = _submission_result(
+                request=terminal.request,
+                status=VaspSubmissionStatus.JOB_START_VERIFIED,
+                saga=saga,
+                gate=terminal.gate,
+                runner_result=runner_result,
+                evidence_ref=terminal.evidence_ref,
+                scheduler_job_id=terminal.scheduler_job_id,
+                job_start_verification=verification,
+            )
+        else:
+            failure_reason = "job_start_manifest_verification_rejected"
+            saga = self._compensate(
+                terminal.saga,
+                resolved,
+                sequence=len(terminal.saga.applied_idempotency_keys) + 1,
+                staged_manifest_sha256=terminal.saga.staged_manifest_sha256 or "",
+                failure_reason=failure_reason,
+            )
+            updated = _submission_result(
+                request=terminal.request,
+                status=VaspSubmissionStatus.FAILED_AFTER_SUBMIT,
+                saga=saga,
+                gate=terminal.gate,
+                runner_result=runner_result,
+                evidence_ref=terminal.evidence_ref,
+                scheduler_job_id=terminal.scheduler_job_id,
+                failure_reason=failure_reason,
+                job_start_verification=verification,
+            )
+        return self._remember_terminal_result(submission_key, updated)
 
     def _verify_production_isolation(
         self,
@@ -678,10 +1014,114 @@ class VaspSubmissionService:
     ) -> VaspSubmissionResult:
         if result.resubmission_permitted:
             raise QualificationBoundaryError(
-                "VASP terminal result cache cannot store a retryable result"
+                "VASP durable authority cannot store a retryable terminal result"
             )
-        self._terminal_results[submission_key] = result
-        return result
+        if result.gate is None:
+            raise QualificationBoundaryError("VASP terminal result requires its admitted gate")
+        current_record = self._read_checkpoint_record(submission_key)
+        if current_record is None:
+            raise QualificationBoundaryError("VASP submit intent is missing from durable state")
+        checkpoint = VaspSubmissionCheckpoint(
+            request=result.request,
+            saga=result.saga,
+            gate=result.gate,
+            terminal_result=result,
+        )
+        receipt = self._write_checkpoint(
+            submission_key,
+            checkpoint=checkpoint,
+            expected_revision=current_record.revision,
+        )
+        if receipt.status in {
+            DurableStateWriteStatus.UPDATED,
+            DurableStateWriteStatus.IDEMPOTENT_REPLAY,
+        }:
+            if receipt.record is None:
+                raise QualificationBoundaryError(
+                    "VASP durable terminal receipt omitted its state record"
+                )
+            return _checkpoint_from_record(receipt.record).terminal_result or result
+        authoritative_record = self._read_checkpoint_record(submission_key)
+        if authoritative_record is not None:
+            authoritative = _checkpoint_from_record(authoritative_record).terminal_result
+            if authoritative is not None:
+                return authoritative
+        raise QualificationBoundaryError("VASP durable terminal result write conflicted")
+
+    def _read_checkpoint_record(
+        self,
+        submission_key: tuple[str, str],
+    ) -> DurableStateRecord | None:
+        if self._state_store is None:
+            raise QualificationBoundaryError("VASP durable state store is unavailable")
+        try:
+            record = self._state_store.read(_submission_state_key(submission_key))
+        except Exception as exc:
+            raise QualificationBoundaryError("VASP durable state read failed") from exc
+        if record is not None:
+            _checkpoint_from_record(record)
+        return record
+
+    def _write_checkpoint(
+        self,
+        submission_key: tuple[str, str],
+        *,
+        checkpoint: VaspSubmissionCheckpoint,
+        expected_revision: int,
+    ):
+        if self._state_store is None:
+            raise QualificationBoundaryError("VASP durable state store is unavailable")
+        try:
+            return self._state_store.compare_and_set(
+                DurableStateWriteRequest(
+                    key=_submission_state_key(submission_key),
+                    schema_ref=VASP_SUBMISSION_CHECKPOINT_CONTRACT_VERSION,
+                    expected_revision=expected_revision,
+                    payload=checkpoint.model_dump(mode="json"),
+                    recorded_at=_utc_timestamp(self._clock()),
+                )
+            )
+        except Exception as exc:
+            raise QualificationBoundaryError("VASP durable state write failed") from exc
+
+    def _replay_checkpoint(
+        self,
+        *,
+        checked_request: VaspSubmissionLocatorRequest,
+        resolved: VaspResolvedSubmission,
+        record: DurableStateRecord,
+    ) -> VaspSubmissionResult:
+        checkpoint = _checkpoint_from_record(record)
+        if (
+            checkpoint.request.submission_locator != checked_request.submission_locator
+            or checkpoint.request.submission_ref != checked_request.submission_ref
+        ):
+            raise QualificationBoundaryError("VASP durable checkpoint request mismatch")
+        if checkpoint.terminal_result is not None:
+            return checkpoint.terminal_result
+        if checkpoint.saga.state is not SubmissionSagaV3State.SUBMITTING:
+            raise QualificationBoundaryError("VASP durable checkpoint state is not replayable")
+        failure_reason = "durable_submit_intent_recovered_without_result"
+        saga = self._advance(
+            checkpoint.saga,
+            resolved,
+            step=SubmissionSagaV3Step.SUBMIT_RESULT_UNKNOWN,
+            sequence=len(checkpoint.saga.applied_idempotency_keys) + 1,
+            staged_manifest_sha256=(checkpoint.saga.staged_manifest_sha256 or ""),
+            payload=failure_reason,
+            failure_reason=failure_reason,
+        )
+        return self._remember_terminal_result(
+            (resolved.campaign_id, resolved.task_key),
+            _submission_result(
+                request=checkpoint.request,
+                status=VaspSubmissionStatus.SUBMISSION_RESULT_UNKNOWN,
+                saga=saga,
+                blockers=["submission_result_unknown"],
+                gate=checkpoint.gate,
+                failure_reason=failure_reason,
+            ),
+        )
 
     def _advance(
         self,
@@ -767,6 +1207,50 @@ def _resolution_blockers(
     return blockers
 
 
+def _remote_execution_blockers(
+    *,
+    staged: VaspStagingResult,
+    resolved: VaspResolvedSubmission,
+    staged_readback: TrustedSubmissionReadback,
+    job_start_verifier: JobStartManifestVerifierPort | None,
+) -> list[str]:
+    binding = staged.remote_execution_binding
+    if binding is None:
+        return ["remote_execution_binding_required"]
+    blockers: list[str] = []
+    if binding.staged_manifest_sha256 != staged.manifest.content_sha256:
+        blockers.append("remote_execution_manifest_mismatch")
+    if binding.namespace != staged.manifest.namespace:
+        blockers.append("remote_execution_namespace_mismatch")
+    if binding.staged_ref != staged.staged_ref:
+        blockers.append("remote_execution_staged_ref_mismatch")
+    if binding.staged_readback_receipt_id != staged_readback.receipt_id:
+        blockers.append("remote_execution_readback_mismatch")
+    if binding.authorization_ref != resolved.authorization.authorization_id:
+        blockers.append("remote_execution_authorization_mismatch")
+    if binding.runner_profile_ref != resolved.runner_profile_ref:
+        blockers.append("remote_execution_runner_profile_mismatch")
+    verifier_ref = getattr(job_start_verifier, "verifier_ref", None)
+    if verifier_ref != binding.job_start_verifier_ref:
+        blockers.append("job_start_verifier_binding_mismatch")
+    return blockers
+
+
+def _submission_state_key(submission_key: tuple[str, str]) -> DurableStateKey:
+    campaign_id, task_key = submission_key
+    entity_id = sha256(f"{campaign_id}\0{task_key}".encode()).hexdigest()
+    return DurableStateKey(scope="vasp_submission", entity_id=entity_id)
+
+
+def _checkpoint_from_record(record: DurableStateRecord) -> VaspSubmissionCheckpoint:
+    if record.schema_ref != VASP_SUBMISSION_CHECKPOINT_CONTRACT_VERSION:
+        raise QualificationBoundaryError("VASP durable checkpoint schema mismatch")
+    try:
+        return VaspSubmissionCheckpoint.model_validate(record.payload)
+    except Exception as exc:
+        raise QualificationBoundaryError("VASP durable checkpoint integrity failure") from exc
+
+
 def _manifest_file_hashes(manifest: SubmissionInputManifest) -> dict[str, str]:
     return {binding.label: binding.sha256 for binding in manifest.files}
 
@@ -782,6 +1266,7 @@ def _coerce_staging_result(value: object) -> VaspStagingResult:
                 "production_isolation_attestation",
                 None,
             ),
+            remote_execution_binding=getattr(value, "remote_execution_binding", None),
         )
     except (AttributeError, TypeError, ValueError) as exc:
         raise QualificationBoundaryError("invalid VASP staging result") from exc
@@ -824,6 +1309,8 @@ def _runner_request(
 ) -> RunnerSubmitRequest:
     if admitted_at is None:
         raise QualificationBoundaryError("VASP runner request requires an admitted V3 gate")
+    if staged.remote_execution_binding is None:
+        raise QualificationBoundaryError("VASP runner request requires remote execution binding")
     execution_package = resolved.execution_package.model_copy(
         update={"materialized_input_refs": [staged.staged_ref]}
     )
@@ -834,6 +1321,7 @@ def _runner_request(
         input_bundle=input_bundle,
         authorization=resolved.authorization,
         runner_profile_id=resolved.runner_profile_ref,
+        remote_execution_binding=staged.remote_execution_binding,
         requested_at=admitted_at,
     )
 
@@ -849,6 +1337,7 @@ def _submission_result(
     evidence_ref: str | None = None,
     scheduler_job_id: str | None = None,
     failure_reason: str | None = None,
+    job_start_verification: JobStartManifestVerificationV1 | None = None,
 ) -> VaspSubmissionResult:
     return VaspSubmissionResult(
         request=request,
@@ -860,6 +1349,7 @@ def _submission_result(
         evidence_ref=evidence_ref,
         scheduler_job_id=scheduler_job_id,
         failure_reason=failure_reason,
+        job_start_verification=job_start_verification,
         submission_attempted=saga.submission_attempted,
         submission_performed=saga.submission_performed,
         resubmission_permitted=saga.resubmission_permitted,
@@ -888,6 +1378,33 @@ def _utc_timestamp(value: datetime) -> datetime:
     return value.astimezone(UTC)
 
 
+def build_production_vasp_submission_service(
+    *,
+    resolver: VaspSubmissionResolverPort,
+    staging: VaspSubmissionStagingPort,
+    runner: RunnerPort,
+    evidence_writer: VaspSubmissionEvidencePort,
+    production_isolation_verifier: ProductionIsolationVerifierPort,
+    state_store: DurableStateStorePort,
+    job_start_verifier: JobStartManifestVerifierPort,
+    clock: Callable[[], datetime] | None = None,
+) -> VaspSubmissionService:
+    if not isinstance(state_store, DurableStateStorePort):
+        raise TypeError("production VASP submission requires a durable state store")
+    if not isinstance(job_start_verifier, JobStartManifestVerifierPort):
+        raise TypeError("production VASP submission requires a job-start verifier")
+    return VaspSubmissionService(
+        resolver=resolver,
+        staging=staging,
+        runner=runner,
+        evidence_writer=evidence_writer,
+        production_isolation_verifier=production_isolation_verifier,
+        state_store=state_store,
+        job_start_verifier=job_start_verifier,
+        clock=clock,
+    )
+
+
 __all__ = [
     "VASP_SUBMISSION_SERVICE_CONTRACT_VERSION",
     "VaspResolvedSubmission",
@@ -900,4 +1417,5 @@ __all__ = [
     "VaspSubmissionService",
     "VaspSubmissionStagingPort",
     "VaspSubmissionStatus",
+    "build_production_vasp_submission_service",
 ]
