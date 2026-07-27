@@ -1,14 +1,123 @@
 from __future__ import annotations
 
+import base64
 import json
 from pathlib import Path
 
 from _mcp_test_helpers import (
+    ROOT,
     initialize_mcp,
     mcp_request,
     start_mcp_server,
     write_minimal_design_kb_db,
 )
+
+
+def test_mcp_rich_success_result_delivers_image_pixels_outside_structured_content(
+    monkeypatch,
+) -> None:
+    monkeypatch.syspath_prepend(str(ROOT / "tools" / "mcp"))
+    from tools.mcp.chem_mcp_server import mcp_success_call_result
+
+    result = mcp_success_call_result(
+        {
+            "status": "prepared_for_codex_review",
+            "review_packet_sha256": "a" * 64,
+            "__mcp_content__": [
+                {"type": "text", "text": "backend=ovito-tachyon view=TOP"},
+                {
+                    "type": "image",
+                    "data": base64.b64encode(b"\x89PNG\r\n\x1a\nfixture").decode("ascii"),
+                    "mimeType": "image/png",
+                    "_meta": {"backend_id": "ovito-tachyon", "view_id": "TOP"},
+                },
+            ],
+        }
+    )
+
+    assert result.isError is False
+    assert result.structuredContent == {
+        "status": "prepared_for_codex_review",
+        "review_packet_sha256": "a" * 64,
+    }
+    assert [item.type for item in result.content] == ["text", "text", "image"]
+    assert result.content[1].text == "backend=ovito-tachyon view=TOP"
+    assert result.content[2].mimeType == "image/png"
+    assert result.content[2].data
+    assert "__mcp_content__" not in result.content[0].text
+
+
+def test_mcp_router_promotes_nested_domain_tool_images(monkeypatch) -> None:
+    monkeypatch.syspath_prepend(str(ROOT / "tools" / "mcp"))
+    from tools.mcp.chem_mcp_server import mcp_success_call_result
+
+    result = mcp_success_call_result(
+        {
+            "contract_version": "chem.mcp.invocation.v1",
+            "status": "ok",
+            "result": {
+                "status": "prepared_for_codex_review",
+                "__mcp_content__": [
+                    {
+                        "type": "image",
+                        "data": base64.b64encode(b"\x89PNG\r\n\x1a\nrouter-fixture").decode(
+                            "ascii"
+                        ),
+                        "mimeType": "image/png",
+                    }
+                ],
+            },
+        }
+    )
+
+    assert [item.type for item in result.content] == ["text", "image"]
+    assert "__mcp_content__" not in result.structuredContent["result"]
+    assert "router-fixture" not in result.content[0].text
+
+
+def test_compute_mcp_preloads_structure_review_before_event_loop(monkeypatch) -> None:
+    monkeypatch.syspath_prepend(str(ROOT / "tools" / "mcp"))
+    from tools.mcp import chem_mcp_server
+
+    events: list[tuple[str, str]] = []
+    monkeypatch.setattr(
+        chem_mcp_server,
+        "_preload_configured_structure_review_runtime",
+        lambda server: events.append(("preload", server)),
+        raising=False,
+    )
+    monkeypatch.setattr(
+        chem_mcp_server.anyio,
+        "run",
+        lambda _entrypoint, server: events.append(("event_loop", server)),
+    )
+
+    assert chem_mcp_server.main(["--server", "compute"]) == 0
+    assert events == [("preload", "compute"), ("event_loop", "compute")]
+
+
+def test_compute_mcp_preloads_pymatgen_when_structure_review_is_configured(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    monkeypatch.syspath_prepend(str(ROOT / "tools" / "mcp"))
+    from tools.mcp import chem_mcp_server
+
+    installation_root = tmp_path / "independent-mcp"
+    config_path = installation_root / "config" / "structure-review-runtime.json"
+    config_path.parent.mkdir(parents=True)
+    config_path.write_text("{}\n", encoding="utf-8")
+    imported: list[str] = []
+    monkeypatch.setenv("CHEM_COMPUTE_INSTALL_ROOT", str(installation_root))
+    monkeypatch.setattr(
+        chem_mcp_server.importlib,
+        "import_module",
+        lambda module_name: imported.append(module_name),
+    )
+
+    chem_mcp_server._preload_configured_structure_review_runtime("compute")
+
+    assert imported == ["pymatgen.io.vasp"]
 
 
 def test_design_kb_mcp_lists_expected_tools() -> None:
@@ -331,6 +440,8 @@ def test_third_wave_mcp_servers_list_expected_tools() -> None:
             "vasp_acceptance_check",
             "vasp_task_family_check",
             "vasp_neb_check",
+            "vasp_neb_qualify_barrier",
+            "vasp_neb_qualify_project",
             "vasp_dos_band_check",
             "vasp_phonon_check",
             "vasp_aimd_check",
@@ -408,6 +519,9 @@ def test_fourth_wave_mcp_servers_list_expected_tools() -> None:
             "structure_build_vacancy_interstitial",
             "structure_batch_generate_candidates",
             "structure_scientific_preflight_by_task_family",
+            "structure_review_vasp",
+            "structure_review_prepare_vasp",
+            "structure_review_finalize_vasp",
             "structure_from_smiles",
             "structure_from_pubchem",
             "structure_conformer_search",

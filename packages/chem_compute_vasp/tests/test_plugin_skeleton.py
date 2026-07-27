@@ -1,5 +1,6 @@
 from datetime import UTC, datetime, timedelta
 
+import pytest
 from chem_compute_core.authorization import (
     AuthorizationTicketIssueRequest,
     SideEffectLevel,
@@ -22,6 +23,7 @@ from chem_compute_core.contracts import (
 )
 from chem_compute_core.plugin import PluginRegistry
 from chem_compute_ops.local_fake_runner import LocalFakeRunner
+from chem_compute_vasp.task_families import ForbiddenSideEffectError
 
 from chem_compute_vasp import VASP_DRY_RUN_METHOD_PROFILE, VaspEngine, create_vasp_engine
 
@@ -39,7 +41,7 @@ def test_vasp_engine_registers_and_advertises_no_compute_capabilities(tmp_path) 
     assert probe.plugin_id == "vasp.default"
     assert "method_profile:vasp.dry_run.skeleton.v1" in probe.capabilities
     assert "render_inputs:dry_run_no_write" in probe.capabilities
-    assert "submit:runner_port_only" in probe.capabilities
+    assert "submit:VaspSubmissionService_only" in probe.capabilities
     assert "parse:oszicar_fixture_replay" in probe.capabilities
 
 
@@ -127,7 +129,9 @@ def test_vasp_engine_rejects_non_vasp_and_unsupported_profiles() -> None:
     assert profile_gate.blockers == ["unsupported_method_profile"]
 
 
-def test_vasp_engine_delegates_execution_lifecycle_to_runner_port(tmp_path) -> None:
+def test_vasp_engine_rejects_direct_submit_and_keeps_observe_collect_ports(
+    tmp_path,
+) -> None:
     engine = VaspEngine()
     task = CalculationTask(
         task_id="task.vasp.runner-port",
@@ -187,7 +191,10 @@ def test_vasp_engine_delegates_execution_lifecycle_to_runner_port(tmp_path) -> N
     )
     runner = LocalFakeRunner()
 
-    submitted = engine.submit(request, runner)
+    with pytest.raises(ForbiddenSideEffectError, match="VaspSubmissionService"):
+        engine.submit(request, runner)
+
+    submitted = runner.submit(request)
     assert submitted.run_handle is not None
     assert submitted.queue_status.state == RunnerQueueState.SUBMITTED
 

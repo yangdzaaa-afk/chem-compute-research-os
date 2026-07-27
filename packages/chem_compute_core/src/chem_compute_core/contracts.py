@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+import json
 from datetime import UTC, datetime
 from enum import StrEnum
-from pathlib import Path
+from hashlib import sha256
+from pathlib import Path, PurePosixPath
 from typing import Any, Protocol, runtime_checkable
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 class EngineFamily(StrEnum):
@@ -344,13 +346,9 @@ class AuthoritativeReferenceGraph(BaseModel):
             source_key = _domain_ref_key(reference.source_ref)
             target_key = _domain_ref_key(reference.target_ref)
             if source_key not in known_refs:
-                raise ValueError(
-                    f"orphan reference source: {_format_domain_ref(source_key)}"
-                )
+                raise ValueError(f"orphan reference source: {_format_domain_ref(source_key)}")
             if target_key not in known_refs:
-                raise ValueError(
-                    f"orphan reference target: {_format_domain_ref(target_key)}"
-                )
+                raise ValueError(f"orphan reference target: {_format_domain_ref(target_key)}")
 
             allowed_targets = _LEGAL_AUTHORITATIVE_REFERENCE_TARGETS.get(
                 reference.source_ref.ref_type
@@ -445,10 +443,7 @@ class StructureUnitConversion(BaseModel):
 
     @model_validator(mode="after")
     def reject_silent_same_unit_conversion(self) -> StructureUnitConversion:
-        if (
-            self.input_unit == self.output_unit
-            and (self.scale_factor != 1.0 or self.offset != 0.0)
-        ):
+        if self.input_unit == self.output_unit and (self.scale_factor != 1.0 or self.offset != 0.0):
             raise ValueError("same-unit conversion must use scale_factor=1 and offset=0")
         return self
 
@@ -682,8 +677,7 @@ class ClaimReleasePolicy(BaseModel):
             return rank
 
         return any(
-            effective_rank(record) >= ELIGIBILITY_RANK[required]
-            for record in evidence_records
+            effective_rank(record) >= ELIGIBILITY_RANK[required] for record in evidence_records
         )
 
     def ref(self) -> DomainRef:
@@ -941,9 +935,7 @@ class ConsistencyCheck(BaseModel):
         if self.reference_state_ref.ref_type != "reference_state":
             raise ValueError("reference_state_ref must refer to a reference_state")
         if any(ref.ref_type != "unit_transformation" for ref in self.unit_conversion_refs):
-            raise ValueError(
-                "unit_conversion_refs must refer to unit_transformation records"
-            )
+            raise ValueError("unit_conversion_refs must refer to unit_transformation records")
         if not self.unit_conversion_refs:
             if self.input_unit and self.reference_unit and self.input_unit != self.reference_unit:
                 raise ValueError("incompatible units require unit_conversion_refs")
@@ -1049,11 +1041,116 @@ class ComputeAuthorization(BaseModel):
         return DomainRef(ref_id=self.authorization_id, ref_type="compute_authorization")
 
 
+REMOTE_EXECUTION_BINDING_CONTRACT_VERSION = "chem_compute_core.remote_execution_binding.v1"
+
+
+class RemoteExecutionBindingV1(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    contract_version: str = REMOTE_EXECUTION_BINDING_CONTRACT_VERSION
+    binding_id: str = Field(min_length=1)
+    runner_profile_ref: str = Field(min_length=1)
+    transport_target: str = Field(min_length=1)
+    namespace: str = Field(min_length=1)
+    remote_workdir: str = Field(min_length=1)
+    staged_ref: DomainRef
+    staged_manifest_sha256: str = Field(pattern="^[0-9a-f]{64}$")
+    staged_readback_receipt_id: str = Field(min_length=1)
+    authorization_ref: str = Field(min_length=1)
+    service_identity: str = Field(min_length=1)
+    scheduler_identity: str = Field(min_length=1)
+    job_start_verifier_ref: DomainRef
+
+    @classmethod
+    def issue(
+        cls,
+        *,
+        runner_profile_ref: str,
+        transport_target: str,
+        namespace: str,
+        remote_workdir: str,
+        staged_ref: DomainRef,
+        staged_manifest_sha256: str,
+        staged_readback_receipt_id: str,
+        authorization_ref: str,
+        service_identity: str,
+        scheduler_identity: str,
+        job_start_verifier_ref: DomainRef,
+    ) -> RemoteExecutionBindingV1:
+        payload = {
+            "authorization_ref": authorization_ref,
+            "contract_version": REMOTE_EXECUTION_BINDING_CONTRACT_VERSION,
+            "job_start_verifier_ref": job_start_verifier_ref.model_dump(mode="json"),
+            "namespace": namespace,
+            "remote_workdir": remote_workdir,
+            "runner_profile_ref": runner_profile_ref,
+            "scheduler_identity": scheduler_identity,
+            "service_identity": service_identity,
+            "staged_manifest_sha256": staged_manifest_sha256.lower(),
+            "staged_readback_receipt_id": staged_readback_receipt_id,
+            "staged_ref": staged_ref.model_dump(mode="json"),
+            "transport_target": transport_target,
+        }
+        return cls(
+            binding_id="remote-execution." + _canonical_payload_sha256(payload),
+            **payload,
+        )
+
+    @model_validator(mode="after")
+    def validate_binding(self) -> RemoteExecutionBindingV1:
+        if self.contract_version != REMOTE_EXECUTION_BINDING_CONTRACT_VERSION:
+            raise ValueError("remote execution binding contract version mismatch")
+        text_values = (
+            self.runner_profile_ref,
+            self.transport_target,
+            self.namespace,
+            self.remote_workdir,
+            self.staged_readback_receipt_id,
+            self.authorization_ref,
+            self.service_identity,
+            self.scheduler_identity,
+        )
+        if any(value != value.strip() for value in text_values):
+            raise ValueError("remote execution binding text must be normalized")
+        if any(character in value for value in text_values for character in "\r\n\0"):
+            raise ValueError("remote execution binding text contains control characters")
+        namespace = PurePosixPath(self.namespace)
+        remote_workdir = PurePosixPath(self.remote_workdir)
+        if (
+            "\\" in self.namespace
+            or namespace.is_absolute()
+            or namespace.as_posix() != self.namespace
+            or any(part in {"", ".", ".."} for part in namespace.parts)
+        ):
+            raise ValueError("remote execution namespace must be a safe relative POSIX path")
+        if (
+            "\\" in self.remote_workdir
+            or not remote_workdir.is_absolute()
+            or remote_workdir.as_posix() != self.remote_workdir
+            or any(part in {".", ".."} for part in remote_workdir.parts)
+        ):
+            raise ValueError("remote execution workdir must be an absolute normalized POSIX path")
+        if remote_workdir.parts[-len(namespace.parts) :] != namespace.parts:
+            raise ValueError("remote execution workdir must end with the bound namespace")
+        if self.staged_ref.ref_type != "immutable_vasp_staging":
+            raise ValueError("remote execution binding requires immutable VASP staging")
+        if self.job_start_verifier_ref.ref_type != "job_start_manifest_verifier":
+            raise ValueError("remote execution binding requires a job-start manifest verifier")
+        if self.service_identity == self.scheduler_identity:
+            raise ValueError("staging service and scheduler identities must be distinct")
+        payload = self.model_dump(mode="json", exclude={"binding_id"})
+        expected_id = "remote-execution." + _canonical_payload_sha256(payload)
+        if self.binding_id != expected_id:
+            raise ValueError("remote execution binding id mismatch")
+        return self
+
+
 class RunHandle(BaseModel):
     run_id: str
     task_id: str
     runner_profile_id: str
     external_id: str | None = None
+    remote_execution_binding: RemoteExecutionBindingV1 | None = None
 
 
 class RunObservation(BaseModel):
@@ -1174,13 +1271,33 @@ class RunnerSubmitRequest(BaseModel):
     input_bundle: MaterializedInputBundle
     authorization: ComputeAuthorization
     runner_profile_id: str = Field(min_length=1)
+    remote_execution_binding: RemoteExecutionBindingV1 | None = None
     requested_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
 
     @model_validator(mode="after")
     def validate_runner_profile(self) -> RunnerSubmitRequest:
         if self.runner_profile_id != self.execution_package.runner_profile_ref:
             raise ValueError("runner_profile_id must match execution_package.runner_profile_ref")
+        binding = self.remote_execution_binding
+        if binding is not None:
+            if binding.runner_profile_ref != self.runner_profile_id:
+                raise ValueError("remote execution binding runner profile mismatch")
+            if binding.authorization_ref != self.authorization.authorization_id:
+                raise ValueError("remote execution binding authorization mismatch")
+            if binding.staged_ref not in self.execution_package.materialized_input_refs:
+                raise ValueError("remote execution binding staged ref mismatch")
         return self
+
+
+def _canonical_payload_sha256(payload: object) -> str:
+    return sha256(
+        json.dumps(
+            payload,
+            sort_keys=True,
+            separators=(",", ":"),
+            ensure_ascii=True,
+        ).encode("utf-8")
+    ).hexdigest()
 
 
 class RunnerSubmitResult(BaseModel):
@@ -1407,9 +1524,7 @@ class SchemaVersionRegistration(BaseModel):
         if self.current_version not in self.supported_versions:
             raise ValueError("current_version must be listed in supported_versions")
         missing_compatibility = [
-            version
-            for version in self.supported_versions
-            if version not in self.compatibility
+            version for version in self.supported_versions if version not in self.compatibility
         ]
         if missing_compatibility:
             raise ValueError("supported_versions require compatibility metadata")

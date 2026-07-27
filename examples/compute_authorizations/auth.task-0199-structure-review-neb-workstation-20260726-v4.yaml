@@ -1,0 +1,56 @@
+schema_version: chem_compute_mcp.structure_review_deployment_authorization.v2
+authorization_id: auth.task-0199-structure-review-neb-workstation-20260726-v4
+task_id: TASK-0199
+status: authorized
+approval_decision_ref: approval.task-0199.user-installed-neb-sync-acceptance-20260726
+side_effect_level: P3
+preflight_sha256: e57e266ebc81cde8d46d915fc05235973077b1c3c17309c7ac78fadda5b69956
+plan_sha256: dd0a6ce0ccb4734cfc6da0240bad8efa6569a5482297e727d3ce0de27842ed4e
+source_commit: d4749a59bc1e4c112a0d947dc40ef361563e1520
+source_dirty_tree_sha256: c8e1f144c5630ca20e0856bc943f3fcc17f0ed33b4995f29c3d61caf43b744eb
+operator: yangz / Codex
+purpose: TASK-0199 synchronize ordered NEB structure review into the independent Codex-hosted Chem MCP and accept the three-image automatic lifecycle while preserving Codex config and project-local evidence
+code_version: d4749a59bc1e4c112a0d947dc40ef361563e1520
+runner_profile: local.structure-review.workstation.neb.v4
+allowed_paths:
+  - C:\Users\yangz\.codex\mcp\chem-compute-project-mcp
+  - C:\Users\yangz\.codex\mcp
+  - C:\Users\yangz\.codex\config.toml
+  - D:\SYSTEM\Desktop\chem_compute_codex_worktrees\structure-review-v1\work\task-0199-workstation-neb-v4\calculation-project
+allowed_actions:
+  - codex_mcp.restart
+  - codex_mcp.update
+  - local_runtime.write
+  - metadata_store.migrate
+  - object_store.write
+  - runtime_config.replace
+  - signing_identity.reuse
+allowed_commands:
+  - B:\Chem_Compute\.venv-main\Scripts\python.exe tools\mcp\structure_review_runtime_deployment.py install with the exact TASK-0199 v4 plan, deterministic preflight, and authorization
+  - powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools\mcp\install_local_codex_mcp.ps1 without -UpdateConfig
+  - powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools\mcp\restart_local_codex_mcp.ps1 for the exact independent installed runtime
+  - B:\Chem_Compute\.venv-main\Scripts\python.exe installed structure_review_runtime_acceptance.py with TASK-0199 ordered_neb and the explicit project root
+  - installed independent chem-compute MCP prepare and finalize calls for one bounded local acceptance input
+resource_limits:
+  cpu_cores: 4
+  memory_mb: 4096
+  storage_bytes: 536870912
+  model_api_requests: 0
+walltime_budget_minutes: 60
+expected_artifacts:
+  - updated independent four-package MCP source snapshot and immutable install manifest containing the ordered NEB contract, bounded NEB acceptance budget, and registered NEB path evidence type
+  - archived prior install manifest and prior signed runtime config without copying private identity material
+  - reused DPAPI CurrentUser protected Ed25519 signing identity with verified binding and ACL
+  - newly signed runtime configuration bound to the updated manifest, codex.host, and one-year raw/image retention
+  - project-local SQLite authority index, CAS artifacts, six image render receipts, two path render receipts, one path-evidence binding, signed non-authorizing receipt, and reconstructed lifecycle state under the explicit calculation project
+  - acceptance record proving three ordered initial/internal/final images and proving the real Codex config SHA-256 remained unchanged
+stop_conditions:
+  - stop on preflight, plan, source, existing-install, path, profile, authorization, manifest, signature, identity, ACL, or config-hash mismatch
+  - stop before using -UpdateConfig or writing any byte to C:\Users\yangz\.codex\config.toml
+  - stop if any calculation input, SQLite, CAS, render, receipt, signature, or task evidence would resolve outside project_root\.chem-compute\structure-review
+  - stop before any external model API call, SSH, SLURM, VASP, remote write, scheduler submit, or shared production-data mutation
+  - stop before any barrier qualification, scientific-success, dependable-upstream, claim-release, or capability-promotion assertion
+  - stop after the authorization-scoped update record or project namespace is created on failure and preserve its evidence
+target_environment: local
+created_at: '2026-07-26T22:08:33+08:00'
+expires_at: '2027-07-26T23:00:00+08:00'

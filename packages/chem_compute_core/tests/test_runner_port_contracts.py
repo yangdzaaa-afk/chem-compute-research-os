@@ -229,6 +229,111 @@ def test_runner_submit_request_rejects_profile_mismatch() -> None:
         RunnerSubmitRequest(**payload)
 
 
+def test_runner_submit_request_exact_binds_remote_execution_namespace() -> None:
+    binding_type = getattr(core, "RemoteExecutionBindingV1", None)
+    assert binding_type is not None
+    staged_ref = _ref("immutable-vasp-staging.fixture", "immutable_vasp_staging")
+    binding = binding_type.issue(
+        runner_profile_ref="yzw-cluster.slurm",
+        transport_target="yzw-cluster",
+        namespace="sealed/vasp.fixture",
+        remote_workdir="/home/gengzi/yzw/jobs/sealed/vasp.fixture",
+        staged_ref=staged_ref,
+        staged_manifest_sha256="a" * 64,
+        staged_readback_receipt_id="readback.vasp.fixture",
+        authorization_ref="ticket.remote.fixture",
+        service_identity="vasp-staging-service",
+        scheduler_identity="slurm-runner",
+        job_start_verifier_ref=_ref(
+            "vasp-job-start-verifier.fixture",
+            "job_start_manifest_verifier",
+        ),
+    )
+    authorization = _authorization().model_copy(
+        update={
+            "authorization_id": "ticket.remote.fixture",
+            "allowed_runner_profiles": ["yzw-cluster.slurm"],
+        }
+    )
+    execution_package = _execution_package().model_copy(
+        update={
+            "authorization_ticket_ref": authorization.ref(),
+            "materialized_input_refs": [staged_ref],
+            "runner_profile_ref": "yzw-cluster.slurm",
+        }
+    )
+
+    request = RunnerSubmitRequest(
+        request_id="runner-submit-request.remote.fixture",
+        execution_package=execution_package,
+        input_bundle=_submit_request().input_bundle,
+        authorization=authorization,
+        runner_profile_id="yzw-cluster.slurm",
+        remote_execution_binding=binding,
+    )
+
+    assert request.remote_execution_binding == binding
+    assert binding.remote_workdir == "/home/gengzi/yzw/jobs/sealed/vasp.fixture"
+    assert binding.namespace == "sealed/vasp.fixture"
+    assert binding.binding_id.startswith("remote-execution.")
+
+    with pytest.raises(ValidationError, match="frozen"):
+        binding.remote_workdir = "/home/gengzi/yzw/jobs/sealed/vasp.other"
+
+    with pytest.raises(ValidationError, match="authorization"):
+        RunnerSubmitRequest.model_validate(
+            request.model_dump(mode="python")
+            | {
+                "authorization": authorization.model_copy(
+                    update={"authorization_id": "ticket.remote.other"}
+                )
+            }
+        )
+
+
+@pytest.mark.parametrize(
+    ("field_name", "control_character"),
+    [
+        ("namespace", "\r"),
+        ("namespace", "\n"),
+        ("namespace", "\0"),
+        ("remote_workdir", "\r"),
+        ("remote_workdir", "\n"),
+        ("remote_workdir", "\0"),
+    ],
+)
+def test_remote_execution_binding_rejects_embedded_control_characters(
+    field_name: str,
+    control_character: str,
+) -> None:
+    values = {
+        "runner_profile_ref": "yzw-cluster.slurm",
+        "transport_target": "yzw-cluster",
+        "namespace": "sealed/vasp.fixture",
+        "remote_workdir": "/home/gengzi/yzw/jobs/sealed/vasp.fixture",
+        "staged_ref": _ref(
+            "immutable-vasp-staging.fixture",
+            "immutable_vasp_staging",
+        ),
+        "staged_manifest_sha256": "a" * 64,
+        "staged_readback_receipt_id": "readback.vasp.fixture",
+        "authorization_ref": "ticket.remote.fixture",
+        "service_identity": "vasp-staging-service",
+        "scheduler_identity": "slurm-runner",
+        "job_start_verifier_ref": _ref(
+            "vasp-job-start-verifier.fixture",
+            "job_start_manifest_verifier",
+        ),
+    }
+    values[field_name] = str(values[field_name]).replace(
+        "vasp.fixture",
+        f"vasp{control_character}fixture",
+    )
+
+    with pytest.raises(ValidationError, match="control characters"):
+        core.RemoteExecutionBindingV1.issue(**values)
+
+
 def test_runner_observation_and_collection_requests_require_authorization() -> None:
     with pytest.raises(ValidationError, match="authorization"):
         RunnerPollRequest(run_handle=_handle())

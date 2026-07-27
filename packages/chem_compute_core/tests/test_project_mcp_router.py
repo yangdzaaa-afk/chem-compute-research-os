@@ -399,6 +399,26 @@ def test_compute_router_propagates_domain_block_without_invocation_error(monkeyp
     assert payload["result"] == {"status": "BLOCK", "blockers": ["review_required"]}
 
 
+def test_compute_router_propagates_nested_gate_block(monkeypatch) -> None:
+    mcp_server = load_chem_mcp_server()
+    tool = mcp_server.ToolSpec(
+        name="demo_tool",
+        description="demo",
+        input_schema=mcp_server.object_schema(properties={}),
+        handler=lambda arguments: {"gate": {"status": "blocked", "blockers": ["evidence_drift"]}},
+    )
+    monkeypatch.setattr(mcp_server, "build_tools", lambda server: {tool.name: tool})
+
+    payload = mcp_server.chem_compute_call_tool(
+        {"server": "vasp", "tool": "demo_tool", "arguments": {}}
+    )
+
+    assert payload["status"] == "blocked"
+    assert payload["call_status"] == "ok"
+    assert payload["result_status"] == "blocked"
+    assert payload["result"]["gate"]["blockers"] == ["evidence_drift"]
+
+
 def test_compute_router_reports_canonical_tool_for_compatibility_alias(monkeypatch) -> None:
     mcp_server = load_chem_mcp_server()
     tool = mcp_server.ToolSpec(
@@ -1109,11 +1129,16 @@ def test_compute_router_real_run_preflight_and_submit_facades_preserve_boundarie
     assert preflight["preflight_is_submit_authorization"] is False
     assert preflight["mutating_side_effects_executed"] is False
 
+    submission_ref = {
+        "ref_id": "sha256:" + "a" * 64,
+        "ref_type": "vasp_submission_request",
+    }
     submit_plan = mcp_server.chem_compute_real_run_submit(
         {
             "engine": "vasp",
-            "workdir": str(vasp_workdir),
-            "task_family": "static",
+            "request_id": "submit-plan-router-193",
+            "submission_locator": str(vasp_workdir),
+            "submission_ref": submission_ref,
             "execute": False,
         }
     )
@@ -1124,43 +1149,21 @@ def test_compute_router_real_run_preflight_and_submit_facades_preserve_boundarie
     assert submit_plan["authorization_required"] is True
     assert submit_plan["side_effects_executed"] is False
 
-    submit_without_auth = mcp_server.chem_compute_real_run_submit(
+    submit_without_service = mcp_server.chem_compute_real_run_submit(
         {
             "engine": "vasp",
-            "workdir": str(vasp_workdir),
-            "campaign_root": str(vasp_workdir.parent),
-            "logical_task_id": "vasp_static",
-            "task_family": "static",
-            "authorized_nodes": ["cn7"],
-            "fixture_sinfo_stdout": "cn7|idle|52|0/0/52/52|\n",
+            "request_id": "submit-execute-router-193",
+            "submission_locator": str(vasp_workdir),
+            "submission_ref": submission_ref,
             "execute": True,
         }
     )
-    assert submit_without_auth["status"] == "BLOCK"
-    assert submit_without_auth["side_effects_executed"] is False
-    assert submit_without_auth["scheduler_submit_executed"] is False
-    assert "authorization_ticket_required" in submit_without_auth["blockers"]
-    assert submit_without_auth["can_promote_to_success"] is False
-
-    submit_missing_ticket_path = mcp_server.chem_compute_real_run_submit(
-        {
-            "engine": "vasp",
-            "workdir": str(vasp_workdir),
-            "campaign_root": str(vasp_workdir.parent),
-            "logical_task_id": "vasp_static",
-            "task_family": "static",
-            "authorized_nodes": ["cn7"],
-            "fixture_sinfo_stdout": "cn7|idle|52|0/0/52/52|\n",
-            "authorization_ticket_path": str(tmp_path / "missing-submit-auth.yaml"),
-            "execute": True,
-        }
-    )
-    assert submit_missing_ticket_path["status"] == "BLOCK"
-    assert "authorization_ticket_path_missing" in submit_missing_ticket_path["blockers"]
-    assert submit_missing_ticket_path["side_effects_executed"] is False
-    assert submit_missing_ticket_path["mutating_side_effects_executed"] is False
-    assert submit_missing_ticket_path["scheduler_submit_executed"] is False
-    assert submit_missing_ticket_path["can_promote_to_success"] is False
+    assert submit_without_service["status"] == "BLOCK"
+    assert submit_without_service["target_result_status"] == "BLOCK"
+    assert submit_without_service["result"]["blockers"] == ["engine_specific_submit_required"]
+    assert submit_without_service["side_effects_executed"] is False
+    assert submit_without_service["scheduler_submit_executed"] is False
+    assert submit_without_service["can_promote_to_success"] is False
 
     gaussian_plan = mcp_server.chem_compute_real_run_preflight(
         {
@@ -1211,6 +1214,66 @@ def test_compute_router_real_run_preflight_and_submit_facades_preserve_boundarie
     assert gaussian_submit_missing_ticket_path["can_promote_to_success"] is False
 
 
+def test_compute_router_vasp_submit_exposes_and_delegates_locator_ref_only(
+    monkeypatch,
+) -> None:
+    mcp_server = load_chem_mcp_server()
+    submit_spec = next(
+        spec
+        for spec in mcp_server.compute_router_tools()
+        if spec.name == "chem_compute_real_run_submit"
+    )
+    expected_fields = {"request_id", "submission_locator", "submission_ref"}
+    assert expected_fields.issubset(submit_spec.input_schema["properties"])
+
+    delegated: list[dict[str, object]] = []
+
+    def fake_submit(arguments):
+        delegated.append(arguments)
+        return router_stub_result(
+            mcp_server,
+            arguments,
+            {
+                "status": "evidence_recorded",
+                "submission_attempted": True,
+                "submission_performed": True,
+                "resubmission_permitted": False,
+                "can_promote_to_success": False,
+                "can_release_claim": False,
+            },
+        )
+
+    monkeypatch.setattr(mcp_server, "chem_compute_call_tool", fake_submit)
+    submission_ref = {
+        "ref_id": "sha256:" + "a" * 64,
+        "ref_type": "vasp_submission_request",
+    }
+    result = mcp_server.chem_compute_real_run_submit(
+        {
+            "engine": "vasp",
+            "request_id": "submit-request-router-193",
+            "submission_locator": "C:/sealed/vasp/request-193",
+            "submission_ref": submission_ref,
+            "workdir": "C:/legacy-mutable-inputs",
+            "authorization_ticket_path": "C:/legacy-ticket.yaml",
+            "execute": True,
+        }
+    )
+
+    assert len(delegated) == 1
+    assert delegated[0]["server"] == "vasp"
+    assert delegated[0]["tool"] == "submit_canonical_vasp_task"
+    assert delegated[0]["arguments"] == {
+        "request_id": "submit-request-router-193",
+        "submission_locator": "C:/sealed/vasp/request-193",
+        "submission_ref": submission_ref,
+    }
+    assert result["status"] == "submitted"
+    assert result["scheduler_submit_executed"] is True
+    assert result["side_effects_executed"] is True
+    assert result["can_promote_to_success"] is False
+
+
 def test_compute_router_real_run_preflight_and_submit_block_failed_target_results(
     monkeypatch,
     tmp_path: Path,
@@ -1234,7 +1297,7 @@ def test_compute_router_real_run_preflight_and_submit_block_failed_target_result
                 "walltime_budget: max_walltime=00:10:00",
                 "allowed_commands:",
                 "- vasp_submit",
-                f"- submit_canonical_vasp_task workdir={workdir_scope}*",
+                "- vasp_preflight_read",
                 "- remote_scheduler:sbatch",
                 "- sbatch",
                 "expected_artifacts:",
@@ -1266,7 +1329,7 @@ def test_compute_router_real_run_preflight_and_submit_block_failed_target_result
 
     monkeypatch.setattr(mcp_server, "chem_compute_call_tool", fail_preflight_and_submit)
 
-    common = {
+    preflight_arguments = {
         "engine": "vasp",
         "workdir": str(vasp_workdir),
         "campaign_root": str(vasp_workdir.parent),
@@ -1277,7 +1340,7 @@ def test_compute_router_real_run_preflight_and_submit_block_failed_target_result
         "authorization_ticket_path": str(ticket_path),
         "execute": True,
     }
-    preflight = mcp_server.chem_compute_real_run_preflight(common)
+    preflight = mcp_server.chem_compute_real_run_preflight(preflight_arguments)
     assert preflight["status"] == "BLOCK"
     assert preflight["target_result_status"] == "ERROR"
     assert preflight["side_effects_executed"] is False
@@ -1285,7 +1348,18 @@ def test_compute_router_real_run_preflight_and_submit_block_failed_target_result
     assert preflight["preflight_is_submit_authorization"] is False
     assert preflight["can_promote_to_success"] is False
 
-    submit = mcp_server.chem_compute_real_run_submit(common)
+    submit = mcp_server.chem_compute_real_run_submit(
+        {
+            "engine": "vasp",
+            "request_id": "failed-submit-router-193",
+            "submission_locator": str(vasp_workdir),
+            "submission_ref": {
+                "ref_id": "sha256:" + "b" * 64,
+                "ref_type": "vasp_submission_request",
+            },
+            "execute": True,
+        }
+    )
     assert submit["status"] == "BLOCK"
     assert "target_result_status" in submit, json.dumps(submit, sort_keys=True)
     assert submit["target_result_status"] == "ERROR"
@@ -1425,7 +1499,7 @@ def test_compute_router_real_run_gaussian_preflight_requires_authorized_remote_e
     assert with_ticket["can_promote_to_success"] is False
 
 
-def test_compute_router_real_run_submit_without_ticket_does_not_delegate(
+def test_compute_router_vasp_submit_delegates_to_service_without_outer_ticket(
     monkeypatch,
     tmp_path: Path,
 ) -> None:
@@ -1446,12 +1520,12 @@ def test_compute_router_real_run_submit_without_ticket_does_not_delegate(
     vasp_submit = mcp_server.chem_compute_real_run_submit(
         {
             "engine": "vasp",
-            "workdir": str(vasp_workdir),
-            "campaign_root": str(vasp_workdir.parent),
-            "logical_task_id": "vasp_static",
-            "task_family": "static",
-            "authorized_nodes": ["cn7"],
-            "fixture_sinfo_stdout": "cn7|idle|52|0/0/52/52|\n",
+            "request_id": "unconfigured-submit-router-193",
+            "submission_locator": str(vasp_workdir),
+            "submission_ref": {
+                "ref_id": "sha256:" + "c" * 64,
+                "ref_type": "vasp_submission_request",
+            },
             "execute": True,
         }
     )
@@ -1465,14 +1539,18 @@ def test_compute_router_real_run_submit_without_ticket_does_not_delegate(
         }
     )
 
-    for payload in [vasp_submit, gaussian_submit]:
-        assert payload["status"] == "BLOCK"
-        assert "authorization_ticket_required" in payload["blockers"]
-        assert payload["side_effects_executed"] is False
-        assert payload["mutating_side_effects_executed"] is False
-        assert payload["scheduler_submit_executed"] is False
-        assert payload["can_promote_to_success"] is False
-    assert delegated_tools == []
+    assert vasp_submit["status"] == "BLOCK"
+    assert vasp_submit["result"]["blockers"] == ["engine_specific_submit_required"]
+    assert vasp_submit["side_effects_executed"] is False
+    assert vasp_submit["scheduler_submit_executed"] is False
+
+    assert gaussian_submit["status"] == "BLOCK"
+    assert "authorization_ticket_required" in gaussian_submit["blockers"]
+    assert gaussian_submit["side_effects_executed"] is False
+    assert gaussian_submit["mutating_side_effects_executed"] is False
+    assert gaussian_submit["scheduler_submit_executed"] is False
+    assert gaussian_submit["can_promote_to_success"] is False
+    assert delegated_tools == ["submit_canonical_vasp_task"]
 
 
 def test_compute_router_vasp_status_delegates_once_to_atomic_snapshot(monkeypatch) -> None:

@@ -11,9 +11,9 @@ It is not a replacement for `AGENT_SYSTEM_COMPLETION_QUEUE.md`. The old `SYS-T##
 - Package unit: `PROM-P###`.
 - Packages: `14`.
 - Tasks: `52`.
-- First available task: `PROM-T0032` under its independent VASP capability-promotion gate.
-- Parallel available tasks: `PROM-T0032` (VASP), `PROM-T0033` (Gaussian), `PROM-T0037` (MD), and `PROM-T0041` (ML).
-- Active claim: none; `PROM-T0031` completed in `INIT-0318` with final VASP job `41546` and audit sha256 `77131e8dab61cabc3a6ecd7b4e91f33ba2a8cb5af4a669c269c11573908850c7`.
+- First available task: `PROM-T0033` under its independent Gaussian scientific-default gate.
+- Parallel available tasks: `PROM-T0033` (Gaussian), `PROM-T0037` (MD), and `PROM-T0041` (ML).
+- Active claim: none; `PROM-T0032` completed in `INIT-0348` with bounded internal promotions `PROM-T0032-001/002`, while general VASP, NEB, shared-production, scientific, claim, release, and production readiness remain blocked.
 - Source ledger: `docs/execution/PRODUCTION_GAP_LEDGER.md`.
 - Previous completion queue: `docs/execution/AGENT_SYSTEM_COMPLETION_QUEUE.md`.
 
@@ -37,7 +37,7 @@ It is not a replacement for `AGENT_SYSTEM_COMPLETION_QUEUE.md`. The old `SYS-T##
 | PROM-P005 | completed | GAP-007 | PROM-P002, PROM-P004 | core | PROM-T0017 to PROM-T0020 | Qualify structure conversion, topology, reference states, and units. |
 | PROM-P006 | completed | GAP-008 | PROM-P001, PROM-P002, PROM-P003 | core, ops | PROM-T0021 to PROM-T0024 | Bind SSH/SLURM runner transport through the shared port. |
 | PROM-P007 | completed | GAP-014 | PROM-P001, PROM-P002, PROM-P003 | core, ops, knowledge | PROM-T0025 to PROM-T0028 | Add production storage adapters and rollback paths. |
-| PROM-P008 | available | GAP-009 | PROM-P005, PROM-P006, PROM-P007 | vasp, core, ops | PROM-T0029 to PROM-T0032 | Qualify the VASP production scientific chain. |
+| PROM-P008 | completed | GAP-009 | PROM-P005, PROM-P006, PROM-P007 | vasp, core, ops | PROM-T0029 to PROM-T0032 | Bounded exact Si-relax chain internally promoted; general science and production remain denied. |
 | PROM-P009 | available | GAP-010 | PROM-P005, PROM-P006, PROM-P007 | gaussian, core, ops | PROM-T0033 to PROM-T0036 | Qualify the Gaussian production scientific chain. |
 | PROM-P010 | available | GAP-011 | PROM-P005, PROM-P006, PROM-P007 | md, core, ops | PROM-T0037 to PROM-T0040 | Qualify the MD production scientific chain. |
 | PROM-P011 | available | GAP-012 | PROM-P004, PROM-P007 | ml, core, ops | PROM-T0041 to PROM-T0044 | Qualify the ML model production chain. |
@@ -80,7 +80,7 @@ It is not a replacement for `AGENT_SYSTEM_COMPLETION_QUEUE.md`. The old `SYS-T##
 | PROM-T0029 Authorize and materialize final VASP inputs | completed | PROM-P008 | PROM-T0020, PROM-T0024, PROM-T0028 | scientific default | Completed in `b9dc349da953afa0bc051192eea887b027ee0e19`; final v2 uses two identical no-side-effect preflights and a valid ticket-backed local write with explicit decisions, POTCAR policy authorization, reference-state approval, bounded atomic write, and exact hash readback. The earlier v1 temporal mismatch remains preserved as preliminary evidence only. |
 | PROM-T0030 Build VASP product-level evidence package | completed | PROM-P008 | PROM-T0029 | public contract | Completed in `INIT-0317`; VASP v1 exact-binds materialized inputs, runner/scheduler/collection refs, ten durable artifact readbacks, parser/version, reference-state/method, convergence, analysis, authorization, provenance, and evidence documents. Complete authorized-real evidence reaches internal review only; missing/replay/failed/mismatched evidence remains science-blocked at engineering level. |
 | PROM-T0031 Run authorized VASP qualification on idle resources | completed | PROM-P008 | PROM-T0030 | real compute/remote mutation | Final v7 job `41546` completed on `cn5/64cores` with 48 CPUs in 8 seconds; exact inputs, real parser/convergence/analysis/product gates, ten durable artifact readbacks, provenance/evidence integrity, blocker-free internal-review qualification, and a passing structured audit are recorded. Scientific success, release, and promotion remain false. |
-| PROM-T0032 Promote or block VASP production chain | available | PROM-P008 | PROM-T0031 | capability promotion | VASP production readiness is promoted only with qualification evidence. |
+| PROM-T0032 Promote or block VASP production chain | completed | PROM-P008 | PROM-T0031 | capability promotion | Completed in `INIT-0348`: `IF-0157` and `IF-0158` are internal only for fresh-ticket, exact-binding Si-relax qualification mechanics; all broader VASP, NEB, persistent-production, science, claim, release, and production promotions are explicitly denied. |
 | PROM-T0033 Qualify Gaussian input, checkpoint, and recovery package | available | PROM-P009 | PROM-T0020, PROM-T0024, PROM-T0028 | scientific default | Gaussian input/recovery package requires decisions, checkpoint/resource refs, and approved routes. |
 | PROM-T0034 Build Gaussian thermochemistry evidence package | pending | PROM-P009 | PROM-T0033 | public contract | Thermochemistry and recovery claims cannot exceed parser/checkpoint/frequency evidence. |
 | PROM-T0035 Run authorized Gaussian qualification on idle resources | pending | PROM-P009 | PROM-T0034 | real compute/remote mutation | Registry records job id, artifacts, resource use, qualification result, and blocker/pass. |

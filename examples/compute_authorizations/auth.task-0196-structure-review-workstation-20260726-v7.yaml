@@ -1,0 +1,56 @@
+schema_version: chem_compute_mcp.structure_review_deployment_authorization.v2
+authorization_id: auth.task-0196-structure-review-workstation-20260726-v7
+task_id: TASK-0196
+status: authorized
+approval_decision_ref: approval.task-0196.user-items-1-5-project-local-evidence-20260725
+side_effect_level: P3
+preflight_sha256: 760ebb80d06522279aac2b9eefa1db265119737c271238163433bbd69560ebb9
+plan_sha256: 28b12d58bfd77ced5f52b5da661d06c3f4d10a235b377dadcac471bb49c6b270
+source_commit: c22a1fc5ad6d0e09d07819a0b3c0581c97230197
+source_dirty_tree_sha256: 53f0224da3e70b8877680688b5aec2dca7939d369c272aaa9f9bd17e76134d0d
+operator: yangz / Codex
+purpose: TASK-0196 synchronize the automatic lifecycle source into the independent Codex-hosted structure-review MCP while preserving the real Codex config and project-local evidence boundary
+code_version: c22a1fc5ad6d0e09d07819a0b3c0581c97230197
+runner_profile: local.structure-review.workstation.v7
+allowed_paths:
+  - C:\Users\yangz\.codex\mcp\chem-compute-project-mcp
+  - C:\Users\yangz\.codex\mcp
+  - C:\Users\yangz\.codex\config.toml
+  - D:\SYSTEM\Desktop\chem_compute_codex_worktrees\structure-review-v1\work\task-0196-workstation-update-v7\calculation-project
+allowed_actions:
+  - codex_mcp.restart
+  - codex_mcp.update
+  - local_runtime.write
+  - metadata_store.migrate
+  - object_store.write
+  - runtime_config.replace
+  - signing_identity.reuse
+allowed_commands:
+  - B:\Chem_Compute\.venv-main\Scripts\python.exe tools\mcp\structure_review_runtime_deployment.py install with the exact v7 plan, deterministic preflight, and authorization
+  - powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools\mcp\install_local_codex_mcp.ps1 without -UpdateConfig
+  - powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools\mcp\restart_local_codex_mcp.ps1 for the exact independent installed runtime
+  - B:\Chem_Compute\.venv-main\Scripts\python.exe installed structure_review_runtime_acceptance.py with the signed config and explicit project root
+  - installed independent chem-compute MCP prepare and finalize calls for one bounded local acceptance input
+resource_limits:
+  cpu_cores: 4
+  memory_mb: 4096
+  storage_bytes: 536870912
+  model_api_requests: 0
+walltime_budget_minutes: 45
+expected_artifacts:
+  - updated independent four-package MCP source snapshot and immutable install manifest
+  - archived prior install manifest and prior signed runtime config without copying private identity material
+  - reused DPAPI CurrentUser protected Ed25519 signing identity with verified binding and ACL
+  - newly signed runtime configuration bound to the updated manifest, codex.host, and one-year raw/image retention
+  - project-local SQLite authority index, CAS artifacts, rendered acceptance images, signed non-authorizing receipt, and reconstructed automatic lifecycle state under the explicit calculation project
+  - acceptance record proving the real Codex config SHA-256 remained unchanged
+stop_conditions:
+  - stop on preflight, plan, source, existing-install, path, profile, authorization, dependency, manifest, signature, identity, ACL, or config-hash mismatch
+  - stop before using -UpdateConfig or writing any byte to C:\Users\yangz\.codex\config.toml
+  - stop if any calculation input, SQLite, CAS, render, receipt, signature, or task evidence would resolve outside project_root\.chem-compute\structure-review
+  - stop before any external model API call, SSH, SLURM, VASP, remote write, scheduler submit, or shared production-data mutation
+  - stop before any scientific-success, dependable-upstream, claim-release, or capability-promotion assertion
+  - stop after the authorization-scoped update record or project namespace is created on failure and preserve its evidence
+target_environment: local
+created_at: '2026-07-26T13:41:21+08:00'
+expires_at: '2027-07-26T14:26:21+08:00'

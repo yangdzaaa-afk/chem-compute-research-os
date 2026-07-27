@@ -14,6 +14,10 @@ from chem_compute_ops.event_replay import (
     build_event_replay_plan,
     reduce_lifecycle_event_stream,
 )
+from chem_compute_ops.job_start_manifest_verifier import (
+    RemoteJobStartManifestVerifier,
+    StagedSubmissionManifestResolverPort,
+)
 from chem_compute_ops.local_artifact_store import LocalArtifactStoreAdapter
 from chem_compute_ops.local_fake_runner import LocalFakeRunner
 from chem_compute_ops.local_metadata_store import (
@@ -42,6 +46,13 @@ from chem_compute_ops.nats_event_replay import (
     DurableLifecycleReplayStatus,
     DurableLifecycleReplayStreamAudit,
 )
+from chem_compute_ops.openai_structure_reviewer import (
+    OpenAIStructureReviewer,
+    OpenAIStructureReviewerError,
+    ResolvedReviewImage,
+    build_openai_client,
+    build_openai_structure_reviewers,
+)
 from chem_compute_ops.postgresql_campaign_ledger import (
     CampaignLedgerAppendReceipt,
     CampaignLedgerReadError,
@@ -51,6 +62,28 @@ from chem_compute_ops.postgresql_campaign_ledger import (
     campaign_ledger_postgresql_migrations,
 )
 from chem_compute_ops.postgresql_metadata_store import PostgresqlMetadataStoreAdapter
+from chem_compute_ops.production_isolation_identity import (
+    PRODUCTION_ISOLATION_IDENTITY_VERSION,
+    Ed25519ProductionIsolationSigningIdentity,
+)
+from chem_compute_ops.production_isolation_verifier import (
+    Ed25519ProductionIsolationTrustProfile,
+    Ed25519ProductionIsolationVerifier,
+)
+from chem_compute_ops.production_submission_staging import (
+    PRODUCTION_SUBMISSION_STAGING_CONTEXT_VERSION,
+    PRODUCTION_SUBMISSION_STAGING_DESCRIPTOR_VERSION,
+    OpenSshScpUploader,
+    ProductionIsolationSigningIdentity,
+    ProductionSubmissionStagingContextV1,
+    ProductionSubmissionStagingDescriptorV1,
+    ProductionSubmissionStagingResultV1,
+    ProductionSubmissionStagingSession,
+    RemoteFileUploader,
+    RetainedSubmissionObjectBindingV1,
+    RetainedSubmissionObjectStorePort,
+    S3RetainedSubmissionObjectStore,
+)
 from chem_compute_ops.projection_surface import (
     build_negative_result_surface_from_dry_run_payload,
     build_projection_gap_audit,
@@ -69,6 +102,10 @@ from chem_compute_ops.repair_ops import (
     record_repair_attempt,
 )
 from chem_compute_ops.s3_artifact_store import S3ArtifactStoreAdapter
+from chem_compute_ops.sqlite_durable_state_store import (
+    DurableStateIntegrityError,
+    SqliteDurableStateStore,
+)
 from chem_compute_ops.ssh_slurm_runner import (
     SSH_SLURM_TRANSPORT_PROFILE_VERSION,
     OpenSshRemoteCommandExecutor,
@@ -76,6 +113,18 @@ from chem_compute_ops.ssh_slurm_runner import (
     RemoteCommandResult,
     SshSlurmRunner,
     SshSlurmTransportProfile,
+)
+from chem_compute_ops.structure_review_store import (
+    Ed25519SigningIdentity,
+    PersistentReviewerAuthorityResolver,
+    PersistentStructureReviewRequirementResolver,
+    ReviewerAuthorityPolicy,
+    SignedStructureReviewObject,
+    SignedStructureReviewStore,
+    StructureReviewAuthorityPolicy,
+    StructureReviewRetentionPolicy,
+    StructureReviewStoreError,
+    WindowsDpapiProtector,
 )
 from chem_compute_ops.task_center import (
     LocalExecutionReadinessPackageModel,
@@ -89,6 +138,9 @@ from chem_compute_ops.task_center import (
 
 __all__ = [
     "LIFECYCLE_EVENT_CONSUMER_CONTRACT_VERSION",
+    "PRODUCTION_ISOLATION_IDENTITY_VERSION",
+    "PRODUCTION_SUBMISSION_STAGING_CONTEXT_VERSION",
+    "PRODUCTION_SUBMISSION_STAGING_DESCRIPTOR_VERSION",
     "SSH_SLURM_TRANSPORT_PROFILE_VERSION",
     "ArtifactBackedEvidenceStore",
     "ArtifactBackedProvenanceStore",
@@ -101,6 +153,11 @@ __all__ = [
     "DurableLifecycleReplayStreamAudit",
     "DurableRecoveryReconstructionModel",
     "DurableRecoveryReconstructionRequest",
+    "DurableStateIntegrityError",
+    "Ed25519ProductionIsolationSigningIdentity",
+    "Ed25519ProductionIsolationTrustProfile",
+    "Ed25519ProductionIsolationVerifier",
+    "Ed25519SigningIdentity",
     "EventReplayPlanModel",
     "EventReplayRequest",
     "LifecycleConsumerDeliveryContext",
@@ -117,18 +174,43 @@ __all__ = [
     "NatsJetStreamEventBus",
     "NatsLifecycleConsumerProfile",
     "NatsLifecycleEventConsumer",
+    "OpenAIStructureReviewer",
+    "OpenAIStructureReviewerError",
     "OpenSshRemoteCommandExecutor",
+    "OpenSshScpUploader",
+    "PersistentReviewerAuthorityResolver",
+    "PersistentStructureReviewRequirementResolver",
     "PostgresqlCampaignLedgerAdapter",
     "PostgresqlMetadataStoreAdapter",
+    "ProductionIsolationSigningIdentity",
+    "ProductionSubmissionStagingContextV1",
+    "ProductionSubmissionStagingDescriptorV1",
+    "ProductionSubmissionStagingResultV1",
+    "ProductionSubmissionStagingSession",
     "QdrantVectorIndexAdapter",
     "RemoteCommandExecutor",
     "RemoteCommandResult",
+    "RemoteFileUploader",
+    "RemoteJobStartManifestVerifier",
+    "ResolvedReviewImage",
+    "RetainedSubmissionObjectBindingV1",
+    "RetainedSubmissionObjectStorePort",
+    "ReviewerAuthorityPolicy",
     "S3ArtifactStoreAdapter",
+    "S3RetainedSubmissionObjectStore",
+    "SignedStructureReviewObject",
+    "SignedStructureReviewStore",
+    "SqliteDurableStateStore",
     "SshSlurmRunner",
     "SshSlurmTransportProfile",
+    "StagedSubmissionManifestResolverPort",
+    "StructureReviewAuthorityPolicy",
+    "StructureReviewRetentionPolicy",
+    "StructureReviewStoreError",
     "TaskCenterAdmissionRecordModel",
     "TaskCenterAdmissionRequest",
     "TaskCenterAdmissionState",
+    "WindowsDpapiProtector",
     "__version__",
     "admit_repair_branch",
     "admit_task_graph_to_task_center",
@@ -139,6 +221,8 @@ __all__ = [
     "build_lifecycle_consumer_effect_receipt",
     "build_local_execution_readiness_package",
     "build_negative_result_surface_from_dry_run_payload",
+    "build_openai_client",
+    "build_openai_structure_reviewers",
     "build_projection_gap_audit",
     "build_projection_surface_from_dry_run_payload",
     "campaign_ledger_postgresql_migrations",

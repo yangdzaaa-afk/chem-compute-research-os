@@ -30,6 +30,7 @@ from chem_compute_core.contracts import (
 )
 
 from chem_compute_vasp.fixture_replay import OSZICAR_FIXTURE_REPLAY_PARSER_ID
+from chem_compute_vasp.task_families import ForbiddenSideEffectError
 
 VASP_DRY_RUN_METHOD_PROFILE_ID: Final = "vasp.dry_run.skeleton.v1"
 
@@ -80,7 +81,7 @@ class VaspEngine:
             capabilities=[
                 f"method_profile:{VASP_DRY_RUN_METHOD_PROFILE.profile_id}",
                 "render_inputs:dry_run_no_write",
-                "submit:runner_port_only",
+                "submit:VaspSubmissionService_only",
                 "parse:oszicar_fixture_replay",
             ],
         )
@@ -154,7 +155,9 @@ class VaspEngine:
         )
 
     def submit(self, request: RunnerSubmitRequest, runner: RunnerPort) -> RunnerSubmitResult:
-        return runner.submit(request)
+        raise ForbiddenSideEffectError(
+            "Direct VASP engine submission is disabled; use VaspSubmissionService."
+        )
 
     def observe(self, request: RunnerPollRequest, runner: RunnerPort) -> RunnerQueueStatus:
         return runner.poll(request)

@@ -58,7 +58,7 @@ def write_ticket(
     return path
 
 
-@pytest.mark.parametrize("engine", ["vasp", "gaussian"])
+@pytest.mark.parametrize("engine", ["gaussian"])
 def test_remote_stage_uses_outer_wildcard_ticket_without_low_level_put_authorization(
     monkeypatch: Any, tmp_path: Path, engine: str
 ) -> None:
@@ -154,7 +154,7 @@ def test_remote_stage_uses_outer_wildcard_ticket_without_low_level_put_authoriza
         assert "rm -f --" in remote_calls[-1]["remote_command"]
 
 
-@pytest.mark.parametrize("engine", ["vasp", "gaussian"])
+@pytest.mark.parametrize("engine", ["gaussian"])
 def test_remote_stage_transfer_preflight_failure_has_zero_remote_mutation(
     monkeypatch: Any, tmp_path: Path, engine: str
 ) -> None:
@@ -225,69 +225,6 @@ def test_remote_stage_transfer_preflight_failure_has_zero_remote_mutation(
 
     assert payload["status"] == "BLOCK"
     assert "remote_destination_resolution_failed" in payload["blockers"]
-    assert remote_calls == []
-    assert transfer_calls == []
-
-
-def test_remote_stage_resolved_destination_reuses_one_ticket_receipt_and_blocks_escape(
-    monkeypatch: Any, tmp_path: Path
-) -> None:
-    server = import_mcp_server()
-    bundle = tmp_path / "vasp-bundle"
-    bundle.mkdir()
-    for name in ["INCAR", "KPOINTS", "POSCAR", "POTCAR"]:
-        (bundle / name).write_text(f"{name}\n", encoding="utf-8")
-    remote_workdir = "/home/gengzi/yzw/security/stage-receipt"
-    ticket = write_ticket(
-        tmp_path / "stage-receipt.yaml",
-        command=f"stage_vasp_input_bundle remote_workdir={remote_workdir}*",
-        scope=remote_workdir,
-        expected_artifacts=["INCAR", "KPOINTS", "POSCAR", "POTCAR"],
-    )
-    authorization_calls: list[str] = []
-    original_validator = server.validate_remote_authorization
-
-    def recording_validator(arguments: dict[str, Any], *, action: str) -> dict[str, Any]:
-        authorization_calls.append(action)
-        return original_validator(arguments, action=action)
-
-    remote_calls: list[dict[str, Any]] = []
-    transfer_calls: list[dict[str, Any]] = []
-    monkeypatch.setattr(server, "validate_remote_authorization", recording_validator)
-    monkeypatch.setattr(
-        server,
-        "resolve_remote_transfer_destination",
-        lambda _target, _path, *, timeout_seconds: {
-            "status": "completed",
-            "path": "/home/gengzi/yzw/security/outside-stage-scope",
-        },
-    )
-    monkeypatch.setattr(
-        server,
-        "run_remote_process",
-        lambda **kwargs: remote_calls.append(kwargs) or {"status": "completed"},
-    )
-    monkeypatch.setattr(
-        server,
-        "run_process",
-        lambda **kwargs: transfer_calls.append(kwargs) or {"status": "completed"},
-    )
-
-    payload = server.remote_stage_vasp_input_bundle(
-        {
-            "backend": "remote",
-            "target": "default",
-            "local_bundle_dir": str(bundle),
-            "remote_workdir": remote_workdir,
-            "manifest_path": str(tmp_path / "stage-receipt-manifest.json"),
-            "authorization_ticket_path": str(ticket),
-            "timeout_seconds": 60,
-        }
-    )
-
-    assert payload["status"] == "BLOCK"
-    assert "authorization_remote_path_out_of_scope" in payload["blockers"]
-    assert authorization_calls == ["stage_vasp_input_bundle"]
     assert remote_calls == []
     assert transfer_calls == []
 
@@ -2354,3 +2291,201 @@ def test_generic_remote_snapshot_preflight_blocks_have_receipts(tmp_path: Path) 
     for payload in payloads:
         assert payload["transport_receipt"]["status"] == "blocked"
         assert payload["transport_receipt"]["observations"][0]["status"] == "failed"
+
+
+@pytest.mark.parametrize("scheduler_command", ["sbatch", "qsub"])
+def test_generic_scheduler_submit_is_reserved_for_engine_services(
+    monkeypatch: Any, scheduler_command: str
+) -> None:
+    server = import_mcp_server()
+    calls: list[dict[str, Any]] = []
+    monkeypatch.setattr(
+        server,
+        "run_remote_process",
+        lambda **kwargs: calls.append(kwargs) or {"status": "completed"},
+    )
+
+    payload = server.remote_scheduler(
+        {
+            "scheduler_command": scheduler_command,
+            "args": ["run.sbatch" if scheduler_command == "sbatch" else "run.pbs"],
+            "workdir": "/home/gengzi/yzw/security/submit",
+        }
+    )
+
+    assert payload["status"] == "BLOCK"
+    assert payload["blockers"] == ["engine_specific_submit_required"]
+    assert payload["submission_performed"] is False
+    assert calls == []
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "cd /home/gengzi/yzw/security/submit && sbatch run.sbatch",
+        "/usr/bin/sbatch /home/gengzi/yzw/security/submit/run.sbatch",
+        'bash -lc "sbatch /home/gengzi/yzw/security/submit/run.sbatch"',
+        "bash -lc 'qsub /home/gengzi/yzw/security/submit/run.pbs'",
+        "x=sbatch; $x /home/gengzi/yzw/security/submit/run.sbatch",
+        "qsub /home/gengzi/yzw/security/submit/run.pbs",
+    ],
+)
+def test_generic_remote_shell_cannot_submit_scheduler_jobs(monkeypatch: Any, command: str) -> None:
+    server = import_mcp_server()
+    calls: list[dict[str, Any]] = []
+    monkeypatch.setattr(
+        server,
+        "run_remote_process",
+        lambda **kwargs: calls.append(kwargs) or {"status": "completed"},
+    )
+
+    payload = server.remote_run_shell(
+        {
+            "command": command,
+            "workdir": "/home/gengzi/yzw/security/submit",
+        }
+    )
+
+    assert payload["status"] == "BLOCK"
+    assert payload["blockers"] == ["engine_specific_submit_required"]
+    assert payload["submission_performed"] is False
+    assert calls == []
+
+
+@pytest.mark.parametrize("executable", ["sbatch", "qsub"])
+def test_generic_module_runner_cannot_submit_scheduler_jobs(
+    monkeypatch: Any, executable: str
+) -> None:
+    server = import_mcp_server()
+    calls: list[dict[str, Any]] = []
+    monkeypatch.setattr(
+        server,
+        "run_remote_process",
+        lambda **kwargs: calls.append(kwargs) or {"status": "completed"},
+    )
+
+    payload = server.remote_run_with_modules(
+        {
+            "modules": ["VASP/6.2.1"],
+            "executable": executable,
+            "args": ["run.sbatch"],
+            "workdir": "/home/gengzi/yzw/security/submit",
+        }
+    )
+
+    assert payload["status"] == "BLOCK"
+    assert payload["blockers"] == ["engine_specific_submit_required"]
+    assert payload["submission_performed"] is False
+    assert calls == []
+
+
+def test_generic_module_runner_cannot_hide_scheduler_submit_in_shell_args(
+    monkeypatch: Any,
+) -> None:
+    server = import_mcp_server()
+    calls: list[dict[str, Any]] = []
+    monkeypatch.setattr(
+        server,
+        "run_remote_process",
+        lambda **kwargs: calls.append(kwargs) or {"status": "completed"},
+    )
+
+    payload = server.remote_run_with_modules(
+        {
+            "modules": ["VASP/6.2.1"],
+            "executable": "bash",
+            "args": ["-lc", "sbatch run.sbatch"],
+            "workdir": "/home/gengzi/yzw/security/submit",
+        }
+    )
+
+    assert payload["status"] == "BLOCK"
+    assert payload["blockers"] == ["engine_specific_submit_required"]
+    assert payload["submission_performed"] is False
+    assert calls == []
+
+
+def test_legacy_vasp_staging_is_disabled_before_local_write(tmp_path: Path) -> None:
+    server = import_mcp_server()
+    source = tmp_path / "source"
+    source.mkdir()
+    for name in ["INCAR", "KPOINTS", "POSCAR", "POTCAR"]:
+        (source / name).write_text(f"{name}\n", encoding="utf-8")
+    destination = tmp_path / "destination"
+    manifest = tmp_path / "manifest.json"
+
+    payload = server.remote_stage_vasp_input_bundle(
+        {
+            "backend": "local",
+            "local_bundle_dir": str(source),
+            "remote_workdir": str(destination),
+            "manifest_path": str(manifest),
+        }
+    )
+
+    assert payload["status"] == "BLOCK"
+    assert payload["blockers"] == ["immutable_vasp_staging_service_required"]
+    assert payload["submission_performed"] is False
+    assert destination.exists() is False
+    assert manifest.exists() is False
+
+
+def test_short_smoke_schema_and_handler_use_fixed_probe_allowlist(
+    monkeypatch: Any, tmp_path: Path
+) -> None:
+    server = import_mcp_server()
+    specs = mutation_tool_specs(server)
+    command_schema = specs["remote_submit_short_smoke_job"].input_schema["properties"]["command"]
+    assert command_schema["enum"] == ["hostname", "whoami"]
+
+    local_calls: list[dict[str, Any]] = []
+    remote_calls: list[dict[str, Any]] = []
+    monkeypatch.setattr(
+        server,
+        "run_process",
+        lambda **kwargs: local_calls.append(kwargs) or {"status": "completed"},
+    )
+    monkeypatch.setattr(
+        server,
+        "run_remote_process",
+        lambda **kwargs: remote_calls.append(kwargs) or {"status": "completed"},
+    )
+
+    local_block = server.remote_submit_short_smoke_job(
+        {
+            "backend": "local",
+            "workdir": str(tmp_path),
+            "command": "Write-Output arbitrary",
+        }
+    )
+    remote_block = server.remote_submit_short_smoke_job(
+        {
+            "backend": "remote",
+            "workdir": "/home/gengzi/yzw/security/smoke",
+            "command": "echo arbitrary",
+        }
+    )
+
+    assert local_block["blockers"] == ["short_smoke_probe_not_allowed"]
+    assert remote_block["blockers"] == ["short_smoke_probe_not_allowed"]
+    assert local_calls == []
+    assert remote_calls == []
+
+
+def test_local_short_smoke_runs_fixed_probe_without_powershell(
+    monkeypatch: Any, tmp_path: Path
+) -> None:
+    server = import_mcp_server()
+    calls: list[dict[str, Any]] = []
+    monkeypatch.setattr(
+        server,
+        "run_process",
+        lambda **kwargs: calls.append(kwargs) or {"status": "completed"},
+    )
+
+    payload = server.remote_submit_short_smoke_job(
+        {"backend": "local", "workdir": str(tmp_path), "command": "hostname"}
+    )
+
+    assert payload["status"] == "completed"
+    assert calls[0]["command"] == ["hostname"]

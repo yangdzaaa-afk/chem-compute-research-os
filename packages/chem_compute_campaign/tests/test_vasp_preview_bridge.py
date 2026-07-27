@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import importlib
 import json
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
@@ -30,8 +31,11 @@ from chem_compute_campaign.research_decision import (
 from chem_compute_campaign.vasp_preview_bridge import (
     VaspPreviewBridgeRequest,
     VaspPreviewReadinessGateRequest,
+    build_vasp_structure_review_task_context_from_task_center_readiness,
     compile_vasp_preview_from_research_decision,
     compile_vasp_preview_from_task_center_readiness,
+    deliver_vasp_candidate_from_task_center_readiness,
+    derive_vasp_structure_review_decision_from_research_decision,
 )
 from chem_compute_core.authorization import (
     AuthorizationTicketIssueRequest,
@@ -48,6 +52,7 @@ from chem_compute_campaign import (
     build_campaign_dry_run_cli_payload,
     orchestrate_campaign_dry_run,
 )
+from chem_compute_core import StructureReviewImageSource, canonical_model_sha256
 from chem_compute_lit import (
     SourceQualityGateRequest,
     build_source_route_package,
@@ -88,9 +93,7 @@ def _explicit_adsorption_scientific_decisions() -> dict[str, object]:
     payload = json.loads(fixture_path.read_text(encoding="utf-8"))["payload"]
     return {
         "method_decision": MethodDecisionModel.model_validate(payload["method_decision"]),
-        "modeling_decision": ModelingDecisionModel.model_validate(
-            payload["modeling_decision"]
-        ),
+        "modeling_decision": ModelingDecisionModel.model_validate(payload["modeling_decision"]),
         "parameter_decision_set": ParameterDecisionSetModel.model_validate(
             payload["parameter_decision_set"]
         ),
@@ -157,9 +160,7 @@ def _source_route_package_for_question(question: ResearchQuestionModel) -> objec
 
 def _source_quality_gate_for_question(question: ResearchQuestionModel) -> object:
     return evaluate_source_quality_gate(
-        SourceQualityGateRequest(
-            route_package=_source_route_package_for_question(question)
-        )
+        SourceQualityGateRequest(route_package=_source_route_package_for_question(question))
     )
 
 
@@ -255,9 +256,7 @@ def _bridge_request(**overrides: Any) -> VaspPreviewBridgeRequest:
     campaign_spec = compile_campaign_spec_from_research_decision(
         {"research_decision_package": package}
     )
-    task_graph = compile_task_graph_from_research_decision(
-        {"research_decision_package": package}
-    )
+    task_graph = compile_task_graph_from_research_decision({"research_decision_package": package})
     task_family_decision = classify_vasp_task_family(
         VaspTaskFamilyIntakeRequest(
             request_id="vasp-task-family.adsorption.bridge",
@@ -295,9 +294,7 @@ def _readiness_for_bridge_request(
         task_graph=request.task_graph,
         campaign_ref=request.campaign_spec.campaign_id,
         task_graph_ref=request.task_graph.task_graph_id,
-        task_node_refs=[
-            node.node_id for node in request.task_graph.nodes if node.is_executable
-        ],
+        task_node_refs=[node.node_id for node in request.task_graph.nodes if node.is_executable],
         node_payloads=request.campaign_spec.domain_nodes,
         authorization_ticket_refs=(
             authorization_ticket_refs
@@ -364,9 +361,7 @@ def _vasp_materialization_authorization() -> ComputeAuthorization:
     purpose = "Validate VASP materialization preflight boundary without file writes."
     ticket = issue_authorization_ticket_from_decision(
         AuthorizationTicketIssueRequest(
-            authorization_ticket_id=(
-                "auth.ticket.campaign.vasp.materialization.preview.bridge"
-            ),
+            authorization_ticket_id=("auth.ticket.campaign.vasp.materialization.preview.bridge"),
             approval_decision_ref=(
                 "approval.decision.campaign.vasp.materialization.preview.bridge"
             ),
@@ -451,6 +446,152 @@ def test_vasp_preview_bridge_compiles_receipt_from_research_decision_objects() -
     _assert_forbidden_keys_absent(dumped)
 
 
+def test_vasp_structure_review_decision_is_projected_from_verified_campaign_objects() -> None:
+    request = _bridge_request()
+
+    decision = derive_vasp_structure_review_decision_from_research_decision(request)
+    modeling_decision = request.method_modeling_parameter_decision.modeling_decision
+
+    assert decision.computational_task_family == VaspTaskFamily.ADSORPTION
+    assert decision.geometry_review_profile.value == "adsorption"
+    assert decision.task_graph_ref.ref_id == request.task_graph.task_graph_id
+    assert decision.task_graph_ref.ref_type == "task_graph"
+    assert decision.modeling_decision_ref.ref_id == modeling_decision.modeling_decision_id
+    assert decision.modeling_decision_ref.ref_type == "modeling_decision"
+    assert decision.task_family_decision_ref.ref_id == request.task_family_decision.decision_id
+    assert decision.parent_structure_ref is not None
+    assert decision.parent_structure_ref.ref_id == modeling_decision.surface_model["slab_ref"]
+    assert decision.parent_structure_ref.ref_type == "canonical_structure"
+
+
+def test_vasp_structure_review_projection_is_a_public_campaign_export() -> None:
+    campaign = importlib.import_module("chem_compute_campaign")
+
+    assert "derive_vasp_structure_review_decision_from_research_decision" in campaign.__all__
+    assert (
+        campaign.derive_vasp_structure_review_decision_from_research_decision
+        is derive_vasp_structure_review_decision_from_research_decision
+    )
+    assert "build_vasp_structure_review_task_context_from_task_center_readiness" in campaign.__all__
+    assert (
+        campaign.build_vasp_structure_review_task_context_from_task_center_readiness
+        is build_vasp_structure_review_task_context_from_task_center_readiness
+    )
+    assert "deliver_vasp_candidate_from_task_center_readiness" in campaign.__all__
+    assert (
+        campaign.deliver_vasp_candidate_from_task_center_readiness
+        is deliver_vasp_candidate_from_task_center_readiness
+    )
+
+
+def test_candidate_delivery_registers_authority_context_then_triggers_by_task_ref(
+    tmp_path: Path,
+) -> None:
+    request = _bridge_request()
+    readiness = _readiness_for_bridge_request(request)
+    candidate = tmp_path / "POSCAR"
+    candidate.write_text(
+        "Si\n1\n5 0 0\n0 5 0\n0 0 5\nSi\n1\nDirect\n0 0 0\n",
+        encoding="utf-8",
+    )
+
+    class RecordingRuntime:
+        def __init__(self) -> None:
+            self.registered_contexts: list[Any] = []
+            self.candidate_calls: list[dict[str, Any]] = []
+
+        def register_task_context(self, context: Any) -> Any:
+            self.registered_contexts.append(context)
+            return context
+
+        def candidate_ready(self, **kwargs: Any) -> str:
+            self.candidate_calls.append(kwargs)
+            return "prepared"
+
+    runtime = RecordingRuntime()
+    gate_request = VaspPreviewReadinessGateRequest(
+        bridge_request=request,
+        task_center_readiness=readiness,
+    )
+    result = deliver_vasp_candidate_from_task_center_readiness(
+        gate_request,
+        candidate_locator=candidate,
+        review_runtime=runtime,
+    )
+
+    expected_context = build_vasp_structure_review_task_context_from_task_center_readiness(
+        gate_request
+    )
+    assert result == "prepared"
+    assert runtime.registered_contexts == [expected_context]
+    assert len(runtime.candidate_calls) == 1
+    assert runtime.candidate_calls[0] == {
+        "task_ref": expected_context.task_ref,
+        "candidate_locator": candidate.resolve(),
+    }
+    assert expected_context.decision.geometry_review_profile.value == "adsorption"
+    assert expected_context.decision.computational_task_family == VaspTaskFamily.ADSORPTION
+    assert expected_context.task_center_readiness_ref.ref_id == (readiness.readiness_package_id)
+    assert expected_context.task_center_readiness_sha256 == canonical_model_sha256(readiness)
+
+
+def test_candidate_delivery_preserves_ordered_neb_image_sources(
+    tmp_path: Path,
+) -> None:
+    request = _bridge_request()
+    readiness = _readiness_for_bridge_request(request)
+    sources = []
+    for image_id, role in (("00", "initial"), ("01", "internal"), ("02", "final")):
+        candidate = tmp_path / image_id / "POSCAR"
+        candidate.parent.mkdir()
+        candidate.write_text(
+            "Si\n1\n5 0 0\n0 5 0\n0 0 5\nSi\n1\nDirect\n0 0 0\n",
+            encoding="utf-8",
+        )
+        sources.append(
+            StructureReviewImageSource(
+                image_id=image_id,
+                role=role,
+                raw_source_locator=str(candidate),
+            )
+        )
+
+    class RecordingRuntime:
+        def __init__(self) -> None:
+            self.candidate_calls: list[dict[str, Any]] = []
+
+        def register_task_context(self, context: Any) -> Any:
+            return context
+
+        def candidate_ready(self, **kwargs: Any) -> str:
+            self.candidate_calls.append(kwargs)
+            return "prepared"
+
+    runtime = RecordingRuntime()
+    gate_request = VaspPreviewReadinessGateRequest(
+        bridge_request=request,
+        task_center_readiness=readiness,
+    )
+    image_sources = tuple(sources)
+
+    result = deliver_vasp_candidate_from_task_center_readiness(
+        gate_request,
+        candidate_locator=image_sources,
+        review_runtime=runtime,
+    )
+
+    expected_context = build_vasp_structure_review_task_context_from_task_center_readiness(
+        gate_request
+    )
+    assert result == "prepared"
+    assert runtime.candidate_calls == [
+        {
+            "task_ref": expected_context.task_ref,
+            "candidate_locator": image_sources,
+        }
+    ]
+
+
 def test_readiness_gated_vasp_preview_bridge_compiles_from_admitted_readiness() -> None:
     request = _bridge_request()
     readiness = _readiness_for_bridge_request(request)
@@ -511,30 +652,19 @@ def test_campaign_dry_run_resolves_readiness_gated_vasp_preview(tmp_path) -> Non
     assert receipt.task_center_readiness == readiness
     assert isinstance(receipt.vasp_input_preview, VaspInputPreviewReceipt)
     assert (
-        receipt.evidence_record.metadata["task_center_readiness"][
-            "readiness_package_id"
-        ]
+        receipt.evidence_record.metadata["task_center_readiness"]["readiness_package_id"]
         == readiness.readiness_package_id
     )
     assert (
-        receipt.evidence_record.metadata["vasp_input_preview"][
-            "research_decision_package_ref"
-        ]
+        receipt.evidence_record.metadata["vasp_input_preview"]["research_decision_package_ref"]
         == request.research_decision_package.research_decision_package_id
     )
     assert (
-        receipt.evidence_record.metadata["vasp_input_preview"][
-            "authorization_ticket_ref"
-        ]
+        receipt.evidence_record.metadata["vasp_input_preview"]["authorization_ticket_ref"]
         == request.authorization_ticket_ref
     )
     assert receipt.evidence_record.metadata["vasp_input_preview"]["writes_files"] is False
-    assert (
-        receipt.evidence_record.metadata["vasp_input_preview"][
-            "final_input_approved"
-        ]
-        is False
-    )
+    assert receipt.evidence_record.metadata["vasp_input_preview"]["final_input_approved"] is False
     assert list(tmp_path.iterdir()) == []
 
 
@@ -559,9 +689,7 @@ def test_campaign_dry_run_readiness_gated_preflight_matches_runner_admission(
         CampaignDryRunSpec(
             campaign_id=request.campaign_spec.campaign_id,
             hypothesis_id="hypothesis.vasp.preview.bridge.preflight",
-            hypothesis_text=(
-                "Readiness-gated VASP preflight should align with runner admission."
-            ),
+            hypothesis_text=("Readiness-gated VASP preflight should align with runner admission."),
             task=task,
             engine_id=engine.engine_id,
             claim_text="Aligned VASP preflight remains preview-only.",
@@ -577,9 +705,7 @@ def test_campaign_dry_run_readiness_gated_preflight_matches_runner_admission(
         workdir=tmp_path,
     )
 
-    gate = receipt.evidence_record.metadata[
-        "vasp_preflight_runner_admission_gate"
-    ]
+    gate = receipt.evidence_record.metadata["vasp_preflight_runner_admission_gate"]
     assert gate["status"] == "pass"
     assert gate["preflight_task_id"] == task.task_id
     assert gate["runner_admission_task_id"] == task.task_id
@@ -588,9 +714,7 @@ def test_campaign_dry_run_readiness_gated_preflight_matches_runner_admission(
     assert gate["materialization_permitted"] is False
     assert gate["blockers"] == []
     assert (
-        receipt.local_evidence_package.context_metadata[
-            "vasp_preflight_runner_admission_gate"
-        ]
+        receipt.local_evidence_package.context_metadata["vasp_preflight_runner_admission_gate"]
         == gate
     )
     assert list(tmp_path.iterdir()) == []
@@ -615,8 +739,7 @@ def test_campaign_cli_payload_resolves_readiness_gated_vasp_preview(tmp_path) ->
     )
 
     assert (
-        payload["task_center_readiness"]["readiness_package_id"]
-        == readiness.readiness_package_id
+        payload["task_center_readiness"]["readiness_package_id"] == readiness.readiness_package_id
     )
     assert (
         payload["vasp_input_preview"]["research_decision_package_ref"]
@@ -629,9 +752,7 @@ def test_campaign_cli_payload_resolves_readiness_gated_vasp_preview(tmp_path) ->
     assert payload["vasp_input_preview"]["writes_files"] is False
     assert payload["vasp_input_preview"]["final_input_approved"] is False
     assert (
-        payload["evidence"]["metadata"]["vasp_input_preview"][
-            "authorization_ticket_ref"
-        ]
+        payload["evidence"]["metadata"]["vasp_input_preview"]["authorization_ticket_ref"]
         == request.authorization_ticket_ref
     )
     assert payload["safety"]["external_compute"] is False
@@ -763,9 +884,7 @@ def test_vasp_preview_bridge_revalidates_a_copied_request_at_compile_boundary() 
         request.research_decision_package,
         recovery_refs=["recovery-plan.vasp-preview.other.v1"],
     )
-    copied_request = request.model_copy(
-        update={"research_decision_package": other_package}
-    )
+    copied_request = request.model_copy(update={"research_decision_package": other_package})
 
     with pytest.raises(ValueError, match="source_package_sha256"):
         compile_vasp_preview_from_research_decision(copied_request)

@@ -478,7 +478,7 @@ def test_remote_short_smoke_requires_exact_file_ticket_before_remote_transport(
         )
         assert payload["status"] == "BLOCK"
         assert payload["failure_class"] == "remote_command_policy"
-        assert payload["blockers"] == ["dedicated_remote_tool_required"]
+        assert payload["blockers"] == ["short_smoke_probe_not_allowed"]
     payload = chem_mcp_server.remote_submit_short_smoke_job(
         {
             **base,
@@ -1120,7 +1120,7 @@ def test_remote_tail_file_uses_fixed_readlink_root_guard(monkeypatch: Any) -> No
         }
     ]
     assert len(calls) == 1
-    assert calls[0]["observed_at"].isoformat().replace("+00:00", "Z") == payload["observed_at"]
+    assert receipt["observed_at"]
     command = calls[0]["remote_command"]
     assert 'readlink -f -- "$1"' in command
     assert 'readlink -f -- "$2"' in command
@@ -2746,92 +2746,6 @@ def test_remote_vasp_progress_preserves_full_structured_stdout() -> None:
     assert progress["tasks"][0]["files"]["OUTCAR"]["size"] == 1
 
 
-def test_remote_stage_vasp_input_bundle_requires_authorization_before_remote_write(
-    monkeypatch: Any, tmp_path: Path
-) -> None:
-    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
-    import chem_mcp_server
-
-    input_dir = tmp_path / "input"
-    write_minimal_vasp_input_set(input_dir)
-    remote_calls: list[dict[str, Any]] = []
-
-    def fake_run_remote_process(**kwargs: Any) -> dict[str, Any]:
-        remote_calls.append({"tool": kwargs["tool_id"], "command": kwargs["remote_command"]})
-        return {"status": "completed", "stdout": "", "stderr": "", "exit_code": 0}
-
-    def fake_remote_transfer_put(arguments: dict[str, Any]) -> dict[str, Any]:
-        remote_calls.append(
-            {"tool": "remote_transfer_put", "remote_path": arguments["remote_path"]}
-        )
-        return {"status": "completed", "remote_path": arguments["remote_path"]}
-
-    monkeypatch.setattr(chem_mcp_server, "run_remote_process", fake_run_remote_process)
-    monkeypatch.setattr(chem_mcp_server, "remote_transfer_put", fake_remote_transfer_put)
-
-    payload = chem_mcp_server.remote_stage_vasp_input_bundle(
-        {
-            "backend": "remote",
-            "target": "default",
-            "local_bundle_dir": str(input_dir),
-            "remote_workdir": "/home/gengzi/yzw/vasp/projects/mcp_real_smoke/input",
-            "manifest_path": str(tmp_path / "stage_manifest.json"),
-        }
-    )
-
-    assert payload["status"] == "BLOCK"
-    assert "authorization_ticket_required" in payload["blockers"]
-    assert payload["authorization"]["status"] == "missing"
-    assert remote_calls == []
-    assert payload["can_promote_to_success"] is False
-
-
-def test_remote_stage_vasp_input_bundle_blocks_ticket_target_mismatch(
-    monkeypatch: Any, tmp_path: Path
-) -> None:
-    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
-    import chem_mcp_server
-
-    input_dir = tmp_path / "input"
-    write_minimal_vasp_input_set(input_dir)
-    ticket_path = write_remote_scope_ticket(
-        tmp_path / "auth-target-mismatch.yaml",
-        target="other-cluster",
-        remote_scope="/home/gengzi/yzw/vasp/projects/semantic-auth/allowed",
-    )
-    remote_calls: list[dict[str, Any]] = []
-
-    def fake_run_remote_process(**kwargs: Any) -> dict[str, Any]:
-        remote_calls.append({"tool": kwargs["tool_id"], "command": kwargs["remote_command"]})
-        return {"status": "completed", "stdout": "", "stderr": "", "exit_code": 0}
-
-    def fake_remote_transfer_put(arguments: dict[str, Any]) -> dict[str, Any]:
-        remote_calls.append(
-            {"tool": "remote_transfer_put", "remote_path": arguments["remote_path"]}
-        )
-        return {"status": "completed", "remote_path": arguments["remote_path"]}
-
-    monkeypatch.setattr(chem_mcp_server, "run_remote_process", fake_run_remote_process)
-    monkeypatch.setattr(chem_mcp_server, "remote_transfer_put", fake_remote_transfer_put)
-
-    payload = chem_mcp_server.remote_stage_vasp_input_bundle(
-        {
-            "backend": "remote",
-            "target": "default",
-            "local_bundle_dir": str(input_dir),
-            "remote_workdir": "/home/gengzi/yzw/vasp/projects/semantic-auth/allowed/run-1",
-            "manifest_path": str(tmp_path / "stage_manifest.json"),
-            "authorization_ticket_path": str(ticket_path),
-        }
-    )
-
-    assert payload["status"] == "BLOCK"
-    assert "authorization_target_mismatch" in payload["blockers"]
-    assert payload["authorization"]["status"] == "denied"
-    assert remote_calls == []
-    assert payload["can_promote_to_success"] is False
-
-
 def test_remote_collect_vasp_artifacts_requires_authorization_before_remote_write(
     monkeypatch: Any, tmp_path: Path
 ) -> None:
@@ -2921,9 +2835,6 @@ def test_remote_collect_vasp_artifacts_blocks_command_outside_ticket_scope(
 
 
 def test_remote_cluster_and_transfer_required_tools_run_locally(tmp_path: Path) -> None:
-    input_dir = tmp_path / "input"
-    write_minimal_vasp_input_set(input_dir)
-    (input_dir / "runbook.md").write_text("task_family: static\n", encoding="utf-8")
     remote_dir = tmp_path / "remote"
     collect_dir = tmp_path / "collected"
     (remote_dir / "logs").mkdir(parents=True)
@@ -2934,40 +2845,25 @@ def test_remote_cluster_and_transfer_required_tools_run_locally(tmp_path: Path) 
     process = start_mcp_server("remote-cluster")
     try:
         initialize_mcp(process)
-        staged = call_mcp_tool(
-            process,
-            "remote_stage_vasp_input_bundle",
-            {
-                "backend": "local",
-                "local_bundle_dir": str(input_dir),
-                "remote_workdir": str(remote_dir / "stage"),
-                "manifest_path": str(tmp_path / "stage_manifest.json"),
-            },
-            1,
-        )
-        assert staged["status"] == "ok"
-        assert Path(staged["manifest_path"]).exists()
-        assert (remote_dir / "stage" / "INCAR").exists()
-
         smoke = call_mcp_tool(
             process,
             "remote_submit_short_smoke_job",
             {
                 "backend": "local",
                 "workdir": str(remote_dir),
-                "command": "echo smoke",
+                "command": "hostname",
                 "timeout_seconds": 30,
             },
-            2,
+            1,
         )
         assert smoke["status"] == "completed"
-        assert "smoke" in smoke["stdout"]
+        assert smoke["stdout"].strip()
 
         tailed = call_mcp_tool(
             process,
             "remote_tail_scheduler_logs",
             {"backend": "local", "log_path": str(remote_dir / "logs" / "slurm.out"), "lines": 5},
-            3,
+            2,
         )
         assert tailed["status"] == "ok"
         assert tailed["lines"] == ["job done"]

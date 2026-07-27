@@ -134,7 +134,11 @@ def test_inline_authorization_tokens_are_rejected_across_mutating_mcp_domains() 
     gaussian_auth = gaussian_server.validate_gaussian_smoke_authorization(
         {"authorization_ticket": token}
     )
-    vasp_auth = vasp_server.validate_vasp_submit_authorization({"authorization_ticket": token})
+    vasp_auth = vasp_server.validate_vasp_mutation_authorization(
+        {"authorization_ticket": token},
+        action="prepare_vasp_restart",
+        expected_artifacts=["POSCAR", "INCAR"],
+    )
 
     for auth in [monolith_auth, remote_auth, gaussian_auth, vasp_auth]:
         assert auth["status"] == "missing"

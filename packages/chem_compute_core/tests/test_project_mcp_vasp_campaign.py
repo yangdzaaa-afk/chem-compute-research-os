@@ -1686,6 +1686,28 @@ def test_generate_potcar_default_local_profile_writes_ordered_entries(tmp_path: 
     (potcar_root / "H").mkdir(parents=True)
     (potcar_root / "Pt" / "POTCAR").write_text("VRHFIN =Pt: d9s1\n", encoding="utf-8")
     (potcar_root / "H" / "POTCAR").write_text("VRHFIN =H: s1\n", encoding="utf-8")
+    ticket_path = tmp_path / "potcar-write-authorization.yaml"
+    ticket_path.write_text(
+        "\n".join(
+            [
+                "authorization_id: auth.test-potcar-write",
+                "purpose: fixture-only local POTCAR materialization",
+                "operator: assistant",
+                "target: any",
+                "resource_budget: local fixture write only",
+                "walltime_budget: 00:01:00",
+                "allowed_commands:",
+                "- generate_potcar_default",
+                "expected_artifacts:",
+                "- POTCAR",
+                f"stop_condition: stop if path outside {workdir.as_posix()}",
+                "created_at: '2026-07-25T00:00:00Z'",
+                "expires_at: '2099-01-01T00:00:00Z'",
+                "",
+            ]
+        ),
+        encoding="utf-8",
+    )
     process = start_mcp_server("vasp")
     try:
         initialize_mcp(process)
@@ -1697,7 +1719,7 @@ def test_generate_potcar_default_local_profile_writes_ordered_entries(tmp_path: 
                 "backend": "local",
                 "potcar_root": str(potcar_root),
                 "write": True,
-                "authorization_ticket": "TEST-POTCAR-WRITE",
+                "authorization_ticket_path": str(ticket_path),
             },
         )
 
@@ -2349,11 +2371,13 @@ def test_vasp_remote_snapshot_command_has_fixed_readlink_root_guard(
     assert f"'{source}'" in command
 
 
-def test_vasp_submit_tool_describes_non_atomic_saga_boundary() -> None:
+def test_vasp_submit_tool_describes_unique_locator_ref_service_boundary() -> None:
     sys.path.insert(0, str(ROOT / "tools" / "mcp"))
     from servers import vasp
 
     tool = next(spec for spec in vasp.tools() if spec.name == "submit_canonical_vasp_task")
 
-    assert "not atomic" in tool.description
-    assert "TASK-0163" in tool.description
+    assert "locator/ref-bound" in tool.description
+    assert "submission service" in tool.description
+    assert "not atomic" not in tool.description
+    assert "TASK-0163" not in tool.description

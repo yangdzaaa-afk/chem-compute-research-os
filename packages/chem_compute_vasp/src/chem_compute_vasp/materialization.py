@@ -3,7 +3,9 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import stat
 import tempfile
+from collections.abc import Callable
 from datetime import UTC, datetime
 from hashlib import sha256
 from pathlib import Path
@@ -26,6 +28,11 @@ from chem_compute_core.contracts import (
     Severity,
 )
 from chem_compute_core.final_input_approval import FinalInputApprovalDecision
+from chem_compute_core.submission_gate import (
+    SubmissionHashBinding,
+    SubmissionInputManifest,
+    TrustedSubmissionReadback,
+)
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from chem_compute_vasp.final_input_approval import validate_vasp_final_input_approval
@@ -38,6 +45,7 @@ from chem_compute_vasp.task_families import QualificationBoundaryError
 VASP_FINAL_INPUT_MATERIALIZATION_CONTRACT_VERSION = (
     "chem_compute_vasp.final_input_materialization.v1"
 )
+IMMUTABLE_VASP_STAGING_CONTRACT_VERSION = "chem_compute_vasp.immutable_staging.v1"
 
 _MATERIALIZATION_ACTION = "vasp.input.materialize"
 _VASP_PLUGIN_ID = "vasp.default"
@@ -93,6 +101,242 @@ class VaspMaterializedInputFile(BaseModel):
         return self
 
 
+class ImmutableVaspStagingReceipt(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    contract_version: str = IMMUTABLE_VASP_STAGING_CONTRACT_VERSION
+    receipt_id: str
+    source_ref: DomainRef
+    staged_ref: DomainRef
+    staged_locator: Path
+    manifest: SubmissionInputManifest
+    readback: TrustedSubmissionReadback
+    overwrite_allowed: bool = False
+    reusable: bool = False
+    production_isolation_verified: bool = False
+
+    @model_validator(mode="after")
+    def validate_receipt(self) -> ImmutableVaspStagingReceipt:
+        if self.contract_version != IMMUTABLE_VASP_STAGING_CONTRACT_VERSION:
+            raise ValueError("immutable VASP staging contract version mismatch")
+        if not self.staged_locator.is_absolute():
+            raise ValueError("immutable VASP staging locator must be absolute")
+        if self.staged_ref.ref_type != "immutable_vasp_staging":
+            raise ValueError("immutable VASP staging ref type mismatch")
+        if self.staged_ref.ref_id != self.receipt_id:
+            raise ValueError("immutable VASP staging ref id mismatch")
+        if self.readback.manifest != self.manifest:
+            raise ValueError("immutable VASP staging readback manifest mismatch")
+        if self.manifest.namespace != self.staged_locator.name:
+            raise ValueError("immutable VASP staging namespace mismatch")
+        if self.overwrite_allowed or self.reusable or self.readback.overwrite_allowed:
+            raise ValueError("immutable VASP staging cannot permit overwrite or reuse")
+        if self.production_isolation_verified or self.readback.production_isolation_verified:
+            raise ValueError("local immutable VASP staging cannot claim production isolation")
+        return self
+
+
+class ImmutableVaspStagingService:
+    """Local content-addressed staging candidate with trusted readback."""
+
+    def __init__(
+        self,
+        *,
+        staging_root: Path,
+        expected_source_manifest: SubmissionInputManifest,
+        authorization_ref: str,
+        runner_profile_ref: str,
+        service_identity: str,
+        caller_identity: str,
+        scheduler_identity: str,
+        isolation_authority_ref: DomainRef,
+        clock: Callable[[], datetime] | None = None,
+    ) -> None:
+        self._staging_root = _absolute_without_resolving(staging_root)
+        self._expected_source_manifest = SubmissionInputManifest.model_validate(
+            expected_source_manifest.model_dump(mode="python")
+        )
+        _validate_submission_manifest_labels(self._expected_source_manifest)
+        self._authorization_ref = _required_text(
+            authorization_ref,
+            field="authorization_ref",
+        )
+        self._runner_profile_ref = _required_text(
+            runner_profile_ref,
+            field="runner_profile_ref",
+        )
+        self._service_identity = _required_text(
+            service_identity,
+            field="service_identity",
+        )
+        self._caller_identity = _required_text(
+            caller_identity,
+            field="caller_identity",
+        )
+        self._scheduler_identity = _required_text(
+            scheduler_identity,
+            field="scheduler_identity",
+        )
+        if (
+            len(
+                {
+                    self._service_identity,
+                    self._caller_identity,
+                    self._scheduler_identity,
+                }
+            )
+            != 3
+        ):
+            raise ValueError("immutable VASP staging identities must be distinct")
+        self._isolation_authority_ref = DomainRef.model_validate(
+            isolation_authority_ref.model_dump(mode="python")
+        )
+        if self._isolation_authority_ref.ref_type != "staging_isolation_authority":
+            raise ValueError("staging isolation authority ref type mismatch")
+        self._clock = clock or (lambda: datetime.now(UTC))
+        self._namespace = _immutable_staging_namespace(
+            self._expected_source_manifest,
+            authorization_ref=self._authorization_ref,
+            runner_profile_ref=self._runner_profile_ref,
+        )
+        self._expected_staged_manifest = SubmissionInputManifest.issue(
+            namespace=self._namespace,
+            files=self._expected_source_manifest.files,
+            structure_sha256=self._expected_source_manifest.structure_sha256,
+            script_sha256=self._expected_source_manifest.script_sha256,
+            restart_sha256=self._expected_source_manifest.restart_sha256,
+        )
+
+    @property
+    def expected_staged_manifest(self) -> SubmissionInputManifest:
+        return self._expected_staged_manifest
+
+    def read_local(
+        self,
+        *,
+        source_locator: Path,
+        source_ref: DomainRef,
+    ) -> TrustedSubmissionReadback:
+        DomainRef.model_validate(source_ref.model_dump(mode="python"))
+        source = _absolute_without_resolving(source_locator)
+        manifest = _read_submission_manifest(
+            source,
+            expected=self._expected_source_manifest,
+            mismatch_prefix="source",
+        )
+        return TrustedSubmissionReadback.issue(
+            manifest=manifest,
+            authorization_ref=self._authorization_ref,
+            runner_profile_ref=self._runner_profile_ref,
+            service_identity=self._service_identity,
+            caller_identity=self._caller_identity,
+            scheduler_identity=self._scheduler_identity,
+            isolation_authority_ref=self._isolation_authority_ref,
+            read_at=_utc_timestamp(self._clock()),
+            content_addressed=False,
+            immutable=False,
+            path_safety_verified=True,
+            overwrite_allowed=True,
+            production_isolation_verified=False,
+        )
+
+    def stage(
+        self,
+        *,
+        source_locator: Path,
+        source_ref: DomainRef,
+    ) -> ImmutableVaspStagingReceipt:
+        checked_source_ref = DomainRef.model_validate(source_ref.model_dump(mode="python"))
+        source = _absolute_without_resolving(source_locator)
+        _assert_safe_existing_directory(source)
+        source_manifest = _read_submission_manifest(
+            source,
+            expected=self._expected_source_manifest,
+            mismatch_prefix="source",
+        )
+        if source_manifest != self._expected_source_manifest:
+            raise QualificationBoundaryError("source_manifest_mismatch")
+
+        _prepare_safe_directory(self._staging_root)
+        target = self._staging_root / self._namespace
+        created = False
+        try:
+            target.mkdir(mode=0o700, exist_ok=False)
+            created = True
+            _assert_safe_existing_directory(target)
+            for binding in self._expected_source_manifest.files:
+                source_path = source / binding.label
+                data = _read_safe_file(
+                    source_path,
+                    expected_sha256=binding.sha256,
+                    mismatch_prefix="source",
+                )
+                destination = target / binding.label
+                with destination.open("xb") as handle:
+                    handle.write(data)
+                    handle.flush()
+                    os.fsync(handle.fileno())
+            readback = self.readback(staged_locator=target)
+        except FileExistsError as exc:
+            raise QualificationBoundaryError("staging_namespace_exists") from exc
+        except QualificationBoundaryError:
+            if created:
+                shutil.rmtree(target, ignore_errors=True)
+            raise
+        except OSError as exc:
+            if created:
+                shutil.rmtree(target, ignore_errors=True)
+            raise QualificationBoundaryError(
+                f"immutable VASP staging filesystem failure: {exc}"
+            ) from exc
+
+        receipt_digest = sha256(
+            (
+                f"{checked_source_ref.ref_type}:{checked_source_ref.ref_id}:"
+                f"{readback.content_sha256}"
+            ).encode()
+        ).hexdigest()
+        receipt_id = f"immutable-vasp-staging.{receipt_digest}"
+        return ImmutableVaspStagingReceipt(
+            receipt_id=receipt_id,
+            source_ref=checked_source_ref,
+            staged_ref=DomainRef(
+                ref_id=receipt_id,
+                ref_type="immutable_vasp_staging",
+            ),
+            staged_locator=target,
+            manifest=readback.manifest,
+            readback=readback,
+        )
+
+    def readback(self, *, staged_locator: Path) -> TrustedSubmissionReadback:
+        target = _absolute_without_resolving(staged_locator)
+        expected_target = self._staging_root / self._namespace
+        if target != expected_target:
+            raise QualificationBoundaryError("staging_locator_mismatch")
+        _assert_safe_existing_directory(target)
+        manifest = _read_submission_manifest(
+            target,
+            expected=self._expected_staged_manifest,
+            mismatch_prefix="staged",
+        )
+        return TrustedSubmissionReadback.issue(
+            manifest=manifest,
+            authorization_ref=self._authorization_ref,
+            runner_profile_ref=self._runner_profile_ref,
+            service_identity=self._service_identity,
+            caller_identity=self._caller_identity,
+            scheduler_identity=self._scheduler_identity,
+            isolation_authority_ref=self._isolation_authority_ref,
+            read_at=_utc_timestamp(self._clock()),
+            content_addressed=True,
+            immutable=True,
+            path_safety_verified=True,
+            overwrite_allowed=False,
+            production_isolation_verified=False,
+        )
+
+
 class VaspFinalInputMaterializationAdmission(BaseModel):
     """Pure gate result; constructing it never touches the filesystem."""
 
@@ -135,9 +379,9 @@ class VaspFinalInputMaterializationAdmission(BaseModel):
             raise QualificationBoundaryError(
                 "VASP materialization admission must expose the four required gates"
             )
-        expected_permitted = all(
-            gate.status == GateStatus.PASS for gate in self.gates
-        ) and not self.blockers
+        expected_permitted = (
+            all(gate.status == GateStatus.PASS for gate in self.gates) and not self.blockers
+        )
         if self.materialization_permitted != expected_permitted:
             raise QualificationBoundaryError(
                 "VASP materialization permission must mirror all gate results"
@@ -159,9 +403,7 @@ class VaspFinalInputMaterializationAdmission(BaseModel):
                 "VASP materialization admission cannot permit runner or remote mutation"
             )
         if self.side_effect_level != "P1":
-            raise QualificationBoundaryError(
-                "VASP materialization admission must remain at P1"
-            )
+            raise QualificationBoundaryError("VASP materialization admission must remain at P1")
         return self
 
 
@@ -223,9 +465,7 @@ class VaspFinalInputMaterializationReceipt(BaseModel):
         if self.authorization_ref.ref_type != "compute_authorization":
             raise ValueError("authorization_ref must be a compute_authorization ref")
         if self.authorization_receipt_ref.ref_type != "authorization_receipt":
-            raise ValueError(
-                "authorization_receipt_ref must be an authorization_receipt ref"
-            )
+            raise ValueError("authorization_receipt_ref must be an authorization_receipt ref")
         if {item.relative_path for item in self.files} != _FILE_SET:
             raise QualificationBoundaryError(
                 "VASP materialization receipt must contain exactly the four safe files"
@@ -278,7 +518,11 @@ class VaspFinalInputMaterializationReceipt(BaseModel):
             raise QualificationBoundaryError(
                 "materialization receipt cannot permit runner or remote mutation"
             )
-        if self.scientific_success or self.claim_release_performed or self.capability_promotion_performed:
+        if (
+            self.scientific_success
+            or self.claim_release_performed
+            or self.capability_promotion_performed
+        ):
             raise QualificationBoundaryError(
                 "materialization receipt cannot claim scientific or release outcomes"
             )
@@ -318,7 +562,11 @@ def build_vasp_final_input_materialization_admission(
                 *potcar_gate.blockers,
                 *authorization_gate.blockers,
                 *filesystem_gate.blockers,
-                *(["runner_dispatch_bypass_requested"] if checked_request.runner_dispatch_requested else []),
+                *(
+                    ["runner_dispatch_bypass_requested"]
+                    if checked_request.runner_dispatch_requested
+                    else []
+                ),
             ]
         )
     )
@@ -364,8 +612,7 @@ def materialize_vasp_final_inputs(
     )
     if not admission.materialization_permitted:
         raise QualificationBoundaryError(
-            "VASP final input materialization denied: "
-            + ", ".join(admission.blockers)
+            "VASP final input materialization denied: " + ", ".join(admission.blockers)
         )
 
     rendered = _checked_rendered_input(checked_request.rendered_input)
@@ -376,9 +623,7 @@ def materialize_vasp_final_inputs(
         staging = Path(tempfile.mkdtemp(prefix=_STAGING_PREFIX, dir=str(parent)))
         for relative_path in _FILE_ORDER:
             rendered_file = next(
-                item
-                for item in rendered.rendered_files
-                if item.relative_path == relative_path
+                item for item in rendered.rendered_files if item.relative_path == relative_path
             )
             destination = staging / relative_path
             destination.write_bytes(rendered_file.content.encode("utf-8"))
@@ -406,9 +651,7 @@ def materialize_vasp_final_inputs(
         if gate.gate_id == "vasp.input_materialization.authorization"
     )
     filesystem_gate = next(
-        gate
-        for gate in admission.gates
-        if gate.gate_id == "vasp.input_materialization.filesystem"
+        gate for gate in admission.gates if gate.gate_id == "vasp.input_materialization.filesystem"
     )
     authorized_at = _utc_timestamp(now)
     authorization_receipt = build_compute_authorization_evidence_receipt(
@@ -458,13 +701,9 @@ def _checked_rendered_input(
     rendered: VaspInputRenderingReceipt,
 ) -> VaspInputRenderingReceipt:
     try:
-        checked = VaspInputRenderingReceipt.model_validate(
-            rendered.model_dump(mode="python")
-        )
+        checked = VaspInputRenderingReceipt.model_validate(rendered.model_dump(mode="python"))
     except (AttributeError, TypeError, ValidationError, ValueError) as exc:
-        raise QualificationBoundaryError(
-            "invalid_vasp_rendered_input_candidate"
-        ) from exc
+        raise QualificationBoundaryError("invalid_vasp_rendered_input_candidate") from exc
     paths = [item.relative_path for item in checked.rendered_files]
     if len(paths) != len(set(paths)) or set(paths) != _FILE_SET:
         raise QualificationBoundaryError("rendered_input_file_set_invalid")
@@ -476,13 +715,9 @@ def _checked_rendered_input(
             or path.name != relative_path
             or relative_path in {".", ".."}
         ):
-            raise QualificationBoundaryError(
-                f"input_relative_path_escape:{relative_path}"
-            )
+            raise QualificationBoundaryError(f"input_relative_path_escape:{relative_path}")
     manifest_file = next(
-        item
-        for item in checked.rendered_files
-        if item.relative_path == "POTCAR.manifest.json"
+        item for item in checked.rendered_files if item.relative_path == "POTCAR.manifest.json"
     )
     try:
         manifest = json.loads(manifest_file.content)
@@ -560,9 +795,7 @@ def _authorization_gate(
         except ValueError:
             blockers.append("invalid_side_effect_level")
         else:
-            if _side_effect_level_rank(level) < _side_effect_level_rank(
-                _MINIMUM_SIDE_EFFECT_LEVEL
-            ):
+            if _side_effect_level_rank(level) < _side_effect_level_rank(_MINIMUM_SIDE_EFFECT_LEVEL):
                 blockers.append("authorization_side_effect_level_insufficient")
     if not authorization.stop_conditions:
         blockers.append("missing_stop_conditions")
@@ -667,6 +900,151 @@ def _filesystem_gate(
     )
 
 
+def _required_text(value: str, *, field: str) -> str:
+    checked = value.strip()
+    if not checked:
+        raise ValueError(f"{field} is required")
+    return checked
+
+
+def _immutable_staging_namespace(
+    manifest: SubmissionInputManifest,
+    *,
+    authorization_ref: str,
+    runner_profile_ref: str,
+) -> str:
+    payload = {
+        "authorization_ref": authorization_ref,
+        "manifest_sha256": manifest.content_sha256,
+        "runner_profile_ref": runner_profile_ref,
+    }
+    return sha256(
+        json.dumps(
+            payload,
+            sort_keys=True,
+            separators=(",", ":"),
+            ensure_ascii=True,
+        ).encode("utf-8")
+    ).hexdigest()
+
+
+def _validate_submission_manifest_labels(
+    manifest: SubmissionInputManifest,
+) -> None:
+    for binding in manifest.files:
+        path = Path(binding.label)
+        if (
+            path.is_absolute()
+            or len(path.parts) != 1
+            or path.name != binding.label
+            or binding.label in {".", ".."}
+        ):
+            raise ValueError(f"unsafe submission manifest label: {binding.label}")
+
+
+def _absolute_without_resolving(path: Path) -> Path:
+    return Path(os.path.abspath(os.fspath(path.expanduser())))
+
+
+def _prepare_safe_directory(path: Path) -> None:
+    _assert_path_chain_safe(path)
+    try:
+        path.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        raise QualificationBoundaryError(f"staging_root_creation_failed:{path}") from exc
+    _assert_safe_existing_directory(path)
+
+
+def _assert_safe_existing_directory(path: Path) -> None:
+    _assert_path_chain_safe(path)
+    if not path.exists() or not path.is_dir():
+        raise QualificationBoundaryError(f"staging_directory_unavailable:{path}")
+
+
+def _assert_path_chain_safe(path: Path) -> None:
+    absolute = _absolute_without_resolving(path)
+    current = Path(absolute.anchor)
+    parts = absolute.parts[1:] if absolute.anchor else absolute.parts
+    if current.exists() and _path_is_link_or_reparse(current):
+        raise QualificationBoundaryError(f"staging_path_link_or_reparse:{current}")
+    for part in parts:
+        current = current / part
+        if not current.exists() and not current.is_symlink():
+            break
+        if _path_is_link_or_reparse(current):
+            raise QualificationBoundaryError(f"staging_path_link_or_reparse:{current}")
+
+
+def _path_is_link_or_reparse(path: Path) -> bool:
+    try:
+        if path.is_symlink():
+            return True
+        metadata = path.lstat()
+    except FileNotFoundError:
+        return False
+    except OSError as exc:
+        raise QualificationBoundaryError(f"staging_path_inspection_failed:{path}") from exc
+    reparse_flag = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400)
+    attributes = getattr(metadata, "st_file_attributes", 0)
+    return bool(attributes & reparse_flag)
+
+
+def _read_safe_file(
+    path: Path,
+    *,
+    expected_sha256: str,
+    mismatch_prefix: str,
+) -> bytes:
+    _assert_path_chain_safe(path)
+    if not path.is_file():
+        raise QualificationBoundaryError(f"{mismatch_prefix}_file_unavailable:{path.name}")
+    try:
+        data = path.read_bytes()
+    except OSError as exc:
+        raise QualificationBoundaryError(f"{mismatch_prefix}_file_read_failed:{path.name}") from exc
+    if _path_is_link_or_reparse(path):
+        raise QualificationBoundaryError(f"staging_path_link_or_reparse:{path}")
+    if sha256(data).hexdigest() != expected_sha256:
+        raise QualificationBoundaryError(f"{mismatch_prefix}_file_hash_mismatch:{path.name}")
+    return data
+
+
+def _read_submission_manifest(
+    locator: Path,
+    *,
+    expected: SubmissionInputManifest,
+    mismatch_prefix: str,
+) -> SubmissionInputManifest:
+    _assert_safe_existing_directory(locator)
+    expected_labels = {binding.label for binding in expected.files}
+    try:
+        entries = list(locator.iterdir())
+    except OSError as exc:
+        raise QualificationBoundaryError(f"{mismatch_prefix}_directory_read_failed") from exc
+    if {entry.name for entry in entries} != expected_labels:
+        raise QualificationBoundaryError(f"{mismatch_prefix}_file_set_mismatch")
+    actual_bindings: list[SubmissionHashBinding] = []
+    for binding in expected.files:
+        data = _read_safe_file(
+            locator / binding.label,
+            expected_sha256=binding.sha256,
+            mismatch_prefix=mismatch_prefix,
+        )
+        actual_bindings.append(
+            SubmissionHashBinding(
+                label=binding.label,
+                sha256=sha256(data).hexdigest(),
+            )
+        )
+    return SubmissionInputManifest.issue(
+        namespace=expected.namespace,
+        files=tuple(actual_bindings),
+        structure_sha256=expected.structure_sha256,
+        script_sha256=expected.script_sha256,
+        restart_sha256=expected.restart_sha256,
+    )
+
+
 def _resolved_workdir(workdir: Path) -> Path:
     return workdir.expanduser().resolve(strict=False)
 
@@ -674,10 +1052,10 @@ def _resolved_workdir(workdir: Path) -> Path:
 def _path_contains_symlink(path: Path) -> bool:
     current = path
     while current != current.parent:
-        if current.is_symlink():
+        if _path_is_link_or_reparse(current):
             return True
         current = current.parent
-    return current.is_symlink()
+    return _path_is_link_or_reparse(current)
 
 
 def _readback_files(
@@ -694,9 +1072,7 @@ def _readback_files(
         digest = sha256(data).hexdigest()
         expected_digest = sha256(rendered_file.content.encode("utf-8")).hexdigest()
         if digest != expected_digest:
-            raise QualificationBoundaryError(
-                f"materialized_file_hash_mismatch:{relative_path}"
-            )
+            raise QualificationBoundaryError(f"materialized_file_hash_mismatch:{relative_path}")
         records.append(
             VaspMaterializedInputFile(
                 relative_path=relative_path,
@@ -760,7 +1136,10 @@ def _fsync_file(path: Path) -> None:
 
 
 __all__ = [
+    "IMMUTABLE_VASP_STAGING_CONTRACT_VERSION",
     "VASP_FINAL_INPUT_MATERIALIZATION_CONTRACT_VERSION",
+    "ImmutableVaspStagingReceipt",
+    "ImmutableVaspStagingService",
     "VaspFinalInputMaterializationAdmission",
     "VaspFinalInputMaterializationReceipt",
     "VaspFinalInputMaterializationRequest",

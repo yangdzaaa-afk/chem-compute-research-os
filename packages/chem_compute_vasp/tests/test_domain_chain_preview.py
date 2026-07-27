@@ -34,10 +34,7 @@ from chem_compute_vasp import (
 )
 
 FIXTURE_PATH = (
-    Path(__file__).resolve().parents[3]
-    / "fixtures"
-    / "vasp"
-    / "adsorption_minimal_request.json"
+    Path(__file__).resolve().parents[3] / "fixtures" / "vasp" / "adsorption_minimal_request.json"
 )
 OSZICAR_FIXTURE_PATH = Path(__file__).parent / "fixtures" / "oszicar_minimal_converged.txt"
 FINAL_INPUT_APPROVAL_FIXTURE_PATH = (
@@ -127,9 +124,7 @@ def _rendering_receipt() -> VaspInputRenderingReceipt:
             rendered_file("POSCAR", "structure_input", "poscar"),
             rendered_file("INCAR", "parameter_input", "incar"),
             rendered_file("KPOINTS", "kpoint_input", "kpoints"),
-            rendered_file(
-                "POTCAR.manifest.json", "pseudopotential_manifest", "potcar-manifest"
-            ),
+            rendered_file("POTCAR.manifest.json", "pseudopotential_manifest", "potcar-manifest"),
         ],
     )
 
@@ -154,9 +149,7 @@ def _final_input_approval(
         "ref_id": receipt.coordinate_set_ref,
         "ref_type": "coordinate_set",
     }
-    payload["research_decision_package_ref"]["ref_id"] = (
-        receipt.research_decision_package_ref
-    )
+    payload["research_decision_package_ref"]["ref_id"] = receipt.research_decision_package_ref
     payload["method_decision_ref"]["ref_id"] = receipt.method_decision_ref
     payload["modeling_decision_ref"]["ref_id"] = receipt.modeling_decision_ref
     payload["parameter_decision_set_refs"] = [
@@ -270,12 +263,8 @@ def test_vasp_structure_preview_plans_periodic_adsorption_roles_without_outputs(
     dumped = structure_preview.model_dump(mode="json")
 
     assert isinstance(structure_preview, vasp.VaspStructurePreview)
-    assert structure_preview.preview_id == (
-        "vasp-structure-preview.adsorption.fixture.preview"
-    )
-    assert structure_preview.canonical_structure_ref == (
-        "canonical-structure.pt111-co.fixture"
-    )
+    assert structure_preview.preview_id == ("vasp-structure-preview.adsorption.fixture.preview")
+    assert structure_preview.canonical_structure_ref == ("canonical-structure.pt111-co.fixture")
     assert structure_preview.task_family == "adsorption"
     assert structure_preview.planned_structure_roles == [
         "periodic_structure",
@@ -440,7 +429,7 @@ def test_vasp_runner_submit_preflight_blocks_incomplete_final_inputs(tmp_path) -
     assert package.remote_mutation_permitted is False
 
 
-def test_vasp_runner_submit_preflight_builds_core_request_without_dispatch(tmp_path) -> None:
+def test_vasp_runner_submit_preflight_defers_runner_request_to_service(tmp_path) -> None:
     request = _runner_submit_preflight_request(
         tmp_path,
         final_input_approval=_final_input_approval(_rendering_receipt()),
@@ -450,20 +439,17 @@ def test_vasp_runner_submit_preflight_builds_core_request_without_dispatch(tmp_p
     package = build_vasp_runner_submit_package(request)
 
     assert package.preflight_passed is True
-    assert package.runner_submit_request is not None
-    assert package.runner_submit_request.runner_profile_id == "runner.slurm.fixture"
-    assert package.runner_submit_request.execution_package.authorization_ticket_ref.ref_id == (
+    assert package.runner_submit_request is None
+    assert package.execution_package is not None
+    assert package.execution_package.authorization_ticket_ref.ref_id == (
         "authorization.vasp.runner-submit.fixture"
     )
-    assert package.runner_submit_request.input_bundle.task_id == "task.vasp.runner-submit.fixture"
     assert (
-        package.runner_submit_request.execution_package.materialized_input_refs[0].ref_id
+        package.execution_package.materialized_input_refs[0].ref_id
         == "materialized-input-bundle.task.vasp.runner-submit.fixture"
     )
-    assert package.runner_submit_request.execution_package.expected_artifact_roles == (
-        package.expected_artifact_roles
-    )
-    assert package.resource_envelope.stop_conditions == package.runner_submit_request.authorization.stop_conditions
+    assert package.execution_package.expected_artifact_roles == (package.expected_artifact_roles)
+    assert "pass_execution_package_to_VaspSubmissionService" in package.next_actions
     assert package.runner_dispatch_permitted is False
     assert package.remote_mutation_permitted is False
 

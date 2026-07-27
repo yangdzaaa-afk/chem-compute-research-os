@@ -104,17 +104,17 @@ class VaspRunnerSubmitPackage(BaseModel):
         if self.preflight_passed:
             if self.blockers:
                 raise ForbiddenSideEffectError("passing VASP preflight cannot retain blockers")
-            if self.execution_package is None or self.runner_submit_request is None:
-                raise ValueError("passing VASP preflight requires core runner package data")
+            if self.execution_package is None:
+                raise ValueError("passing VASP preflight requires an execution package")
+            if self.runner_submit_request is not None:
+                raise ForbiddenSideEffectError(
+                    "VASP preflight must defer RunnerSubmitRequest to VaspSubmissionService"
+                )
             if self.final_input_approval_ref is None:
                 raise ValueError("passing VASP preflight requires final input approval")
             if self.execution_package.expected_artifact_roles != self.expected_artifact_roles:
                 raise ValueError(
                     "execution_package expected_artifact_roles must match the VASP package"
-                )
-            if self.runner_submit_request.execution_package != self.execution_package:
-                raise ValueError(
-                    "runner_submit_request execution_package must match the VASP package"
                 )
         elif self.execution_package is not None or self.runner_submit_request is not None:
             raise ForbiddenSideEffectError(
@@ -140,7 +140,6 @@ def build_vasp_runner_submit_package(
     blockers = [blocker for gate in gates for blocker in gate.blockers]
     preflight_passed = all(gate.status == GateStatus.PASS for gate in gates)
     execution_package = None
-    runner_submit_request = None
     final_input_approval_ref = None
     if (
         final_input_approval_gate.status == GateStatus.PASS
@@ -149,13 +148,6 @@ def build_vasp_runner_submit_package(
         final_input_approval_ref = request.final_input_approval.ref()
     if preflight_passed:
         execution_package = _build_execution_package(request)
-        runner_submit_request = RunnerSubmitRequest(
-            request_id=f"{request.request_id}.runner-submit",
-            execution_package=execution_package,
-            input_bundle=request.materialized_input_bundle,
-            authorization=request.authorization,
-            runner_profile_id=request.resource_envelope.runner_profile_ref,
-        )
     return VaspRunnerSubmitPackage(
         preflight_id=f"vasp-runner-submit-preflight.{request.request_id}",
         request_id=request.request_id,
@@ -168,7 +160,7 @@ def build_vasp_runner_submit_package(
         next_actions=_preflight_next_actions(gates),
         preflight_passed=preflight_passed,
         execution_package=execution_package,
-        runner_submit_request=runner_submit_request,
+        runner_submit_request=None,
     )
 
 
@@ -231,7 +223,9 @@ def _authorization_gate(request: VaspRunnerSubmitPreflightRequest) -> GateResult
         blockers.append("authorization_node_budget_exceeded")
     if authorization.max_cpus < resource.cpu_count:
         blockers.append("authorization_cpu_budget_exceeded")
-    if any(condition not in authorization.stop_conditions for condition in resource.stop_conditions):
+    if any(
+        condition not in authorization.stop_conditions for condition in resource.stop_conditions
+    ):
         blockers.append("authorization_stop_conditions_incomplete")
     return _gate(
         gate_id="vasp.runner_submit.authorization_resource",
@@ -271,12 +265,12 @@ def _build_execution_package(
 def _preflight_next_actions(gates: list[GateResult]) -> list[str]:
     if all(gate.status == GateStatus.PASS for gate in gates):
         return [
-            "pass_runner_submit_request_to_shared_runner_port",
-            "do_not_dispatch_from_vasp_preflight",
+            "pass_execution_package_to_VaspSubmissionService",
+            "do_not_construct_RunnerSubmitRequest_outside_the_submission_service",
         ]
     return [
         "resolve_preflight_blockers",
-        "do_not_create_runner_submit_request_until_all_gates_pass",
+        "do_not_create_runner_submit_request_outside_VaspSubmissionService",
     ]
 
 
@@ -326,19 +320,13 @@ class VaspLocalPreflightPackage(BaseModel):
                 "VASP local preflight cannot grant authorization readiness"
             )
         if self.runner_dispatch_permitted:
-            raise ForbiddenSideEffectError(
-                "VASP local preflight cannot permit runner dispatch"
-            )
+            raise ForbiddenSideEffectError("VASP local preflight cannot permit runner dispatch")
         if self.filesystem_materialized:
             raise ForbiddenSideEffectError("VASP local preflight must not materialize")
         if self.final_input_approved:
-            raise ForbiddenSideEffectError(
-                "VASP local preflight cannot approve final inputs"
-            )
+            raise ForbiddenSideEffectError("VASP local preflight cannot approve final inputs")
         if self.rejected_remote_execution is not True:
-            raise ForbiddenSideEffectError(
-                "VASP local preflight must reject remote execution"
-            )
+            raise ForbiddenSideEffectError("VASP local preflight must reject remote execution")
         if self.qualification_ceiling != "fixture_validated_only":
             raise ForbiddenSideEffectError(
                 "VASP local preflight cannot exceed fixture_validated_only"
@@ -387,8 +375,7 @@ def evaluate_vasp_local_preflight(
         gates=gates,
         blockers=blockers,
         next_actions=next_actions,
-        preflight_passed=all(gate.status == GateStatus.PASS for gate in gates)
-        and not blockers,
+        preflight_passed=all(gate.status == GateStatus.PASS for gate in gates) and not blockers,
         ready_for_authorization=False,
         runner_dispatch_permitted=False,
         filesystem_materialized=False,

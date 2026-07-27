@@ -26,6 +26,7 @@ from chem_compute_core.contracts import (
     ExecutionPackage,
     GateStatus,
     MaterializedInputBundle,
+    RemoteExecutionBindingV1,
     RunnerArtifactCollectionRequest,
     RunnerCancelRequest,
     RunnerFailureKind,
@@ -167,7 +168,43 @@ def _raw_authorization(
     )
 
 
-def _request(tmp_path, authorization: ComputeAuthorization) -> RunnerSubmitRequest:
+def _remote_binding(
+    authorization: ComputeAuthorization,
+    *,
+    remote_workdir: str = "/home/gengzi/yzw/chem_compute_runner_tests",
+    transport_target: str = "yzw-cluster",
+) -> RemoteExecutionBindingV1:
+    remote_path = PurePosixPath(remote_workdir)
+    return RemoteExecutionBindingV1.issue(
+        runner_profile_ref="yzw-cluster.slurm",
+        transport_target=transport_target,
+        namespace=remote_path.name,
+        remote_workdir=remote_path.as_posix(),
+        staged_ref=_ref("immutable-staging.ssh-slurm-001", "immutable_vasp_staging"),
+        staged_manifest_sha256="a" * 64,
+        staged_readback_receipt_id="readback.ssh-slurm-001",
+        authorization_ref=authorization.authorization_id,
+        service_identity="vasp-staging-service",
+        scheduler_identity="slurm-runner",
+        job_start_verifier_ref=_ref(
+            "job-start-verifier.ssh-slurm-001",
+            "job_start_manifest_verifier",
+        ),
+    )
+
+
+def _request(
+    tmp_path,
+    authorization: ComputeAuthorization,
+    *,
+    remote_workdir: str = "/home/gengzi/yzw/chem_compute_runner_tests",
+    transport_target: str = "yzw-cluster",
+) -> RunnerSubmitRequest:
+    binding = _remote_binding(
+        authorization,
+        remote_workdir=remote_workdir,
+        transport_target=transport_target,
+    )
     return RunnerSubmitRequest(
         request_id="ssh-slurm-submit-001",
         execution_package=ExecutionPackage(
@@ -178,7 +215,7 @@ def _request(tmp_path, authorization: ComputeAuthorization) -> RunnerSubmitReque
             capability_ref=_ref("capability.runner-port", "capability"),
             engine_or_provider_ref=_ref("engine.vasp.default", "engine"),
             authorization_ticket_ref=_ref("ticket.ssh-slurm-001", "authorization_ticket"),
-            materialized_input_refs=[_ref("artifact.input-001", "artifact")],
+            materialized_input_refs=[binding.staged_ref],
             runner_profile_ref="yzw-cluster.slurm",
             command_or_submission_descriptor="sbatch remote submit.sh",
             expected_artifact_roles=[ArtifactRole.LOG],
@@ -190,26 +227,26 @@ def _request(tmp_path, authorization: ComputeAuthorization) -> RunnerSubmitReque
             workdir=tmp_path,
             command_preview=[
                 "sbatch",
-                "--chdir=/home/gengzi/yzw/chem_compute_runner_tests",
+                f"--chdir={remote_workdir}",
                 "submit.sh",
             ],
         ),
         authorization=authorization,
         runner_profile_id="yzw-cluster.slurm",
+        remote_execution_binding=binding,
     )
 
 
 def _runner(executor: RecordingRemoteExecutor) -> SshSlurmRunner:
     return SshSlurmRunner(
         transport_profile=executor.transport_profile,
-        remote_workdir=PurePosixPath(
-            "/home/gengzi/yzw/chem_compute_runner_tests"
-        ),
         executor=executor,
     )
 
 
-def _collection_request(run_handle, authorization: ComputeAuthorization) -> RunnerArtifactCollectionRequest:
+def _collection_request(
+    run_handle, authorization: ComputeAuthorization
+) -> RunnerArtifactCollectionRequest:
     return RunnerArtifactCollectionRequest(
         request_id="ssh-slurm-collect-001",
         run_handle=run_handle,
@@ -217,9 +254,7 @@ def _collection_request(run_handle, authorization: ComputeAuthorization) -> Runn
         collection_package=CollectionPackage(
             collection_package_id="collection.ssh-slurm-001",
             execution_attempt_ref=_ref(run_handle.run_id, "run"),
-            source_locations=[
-                "ssh://yzw-cluster/home/gengzi/yzw/chem_compute_runner_tests"
-            ],
+            source_locations=["ssh://yzw-cluster/home/gengzi/yzw/chem_compute_runner_tests"],
             artifact_role_plan={"slurm-123.out": ArtifactRole.LOG},
             sensitive_scan_required=True,
             max_transfer_bytes=4096,
@@ -241,9 +276,7 @@ def test_ssh_slurm_runner_blocks_unauthorized_submit_before_remote_execution(tmp
     assert submitted.failure is not None
     assert submitted.failure.kind == RunnerFailureKind.AUTHORIZATION_DENIED
     assert submitted.authorization_receipt_ref is not None
-    refused_receipt = runner.get_authorization_receipt(
-        submitted.authorization_receipt_ref
-    )
+    refused_receipt = runner.get_authorization_receipt(submitted.authorization_receipt_ref)
     assert refused_receipt.authorization_status == "refused"
     assert refused_receipt.receipt_kind.value == "wrong_scope"
     assert refused_receipt.denied_reason == "runner_profile_not_authorized"
@@ -262,9 +295,7 @@ def test_ssh_slurm_runner_blocks_expired_authorization_before_remote_execution(t
     assert submitted.failure is not None
     assert submitted.failure.kind == RunnerFailureKind.AUTHORIZATION_EXPIRED
     assert submitted.authorization_receipt_ref is not None
-    refused_receipt = runner.get_authorization_receipt(
-        submitted.authorization_receipt_ref
-    )
+    refused_receipt = runner.get_authorization_receipt(submitted.authorization_receipt_ref)
     assert refused_receipt.receipt_kind.value == "expired"
     assert refused_receipt.denied_reason == "compute_authorization_expired"
     assert executor.calls == []
@@ -286,7 +317,9 @@ def test_ssh_slurm_runner_classifies_naive_expiration_before_remote_execution(
     assert executor.calls == []
 
 
-def test_ssh_slurm_runner_blocks_non_ticketed_authorization_before_remote_execution(tmp_path) -> None:
+def test_ssh_slurm_runner_blocks_non_ticketed_authorization_before_remote_execution(
+    tmp_path,
+) -> None:
     executor = RecordingRemoteExecutor(responses=[])
     runner = _runner(executor)
     authorization = _raw_authorization()
@@ -298,6 +331,92 @@ def test_ssh_slurm_runner_blocks_non_ticketed_authorization_before_remote_execut
     assert submitted.failure is not None
     assert submitted.failure.kind == RunnerFailureKind.AUTHORIZATION_DENIED
     assert "ticket-backed" in submitted.failure.message
+    assert executor.calls == []
+
+
+def test_ssh_slurm_runner_uses_each_request_bound_remote_workdir(tmp_path) -> None:
+    executor = RecordingRemoteExecutor(
+        responses=[
+            RemoteCommandResult(return_code=0, stdout="Submitted batch job 123\n"),
+            RemoteCommandResult(return_code=0, stdout="Submitted batch job 124\n"),
+        ]
+    )
+    runner = _runner(executor)
+    authorization = _authorization()
+    second_workdir = "/home/gengzi/yzw/chem_compute_runner_tests_second"
+
+    first = runner.submit(_request(tmp_path, authorization))
+    second = runner.submit(_request(tmp_path, authorization, remote_workdir=second_workdir))
+
+    assert first.run_handle is not None
+    assert second.run_handle is not None
+    assert [call[1] for call in executor.calls] == [
+        "/home/gengzi/yzw/chem_compute_runner_tests",
+        second_workdir,
+    ]
+    assert first.run_handle.remote_execution_binding is not None
+    assert second.run_handle.remote_execution_binding is not None
+    assert first.run_handle.remote_execution_binding.remote_workdir != (
+        second.run_handle.remote_execution_binding.remote_workdir
+    )
+
+
+@pytest.mark.parametrize(
+    "request_update",
+    [
+        {"remote_execution_binding": None},
+        {"transport_target": "other-cluster"},
+        {"remote_workdir": "/home/gengzi/other-root/run"},
+    ],
+)
+def test_ssh_slurm_runner_blocks_unbound_or_misbound_remote_workdir_before_execution(
+    tmp_path,
+    request_update: dict[str, object],
+) -> None:
+    executor = RecordingRemoteExecutor(
+        responses=[RemoteCommandResult(return_code=0, stdout="Submitted batch job 123\n")]
+    )
+    runner = _runner(executor)
+    authorization = _authorization()
+    if "remote_execution_binding" in request_update:
+        request = _request(tmp_path, authorization).model_copy(update=request_update)
+    else:
+        request = _request(tmp_path, authorization, **request_update)
+
+    submitted = runner.submit(request)
+
+    assert submitted.run_handle is None
+    assert submitted.queue_status.state is RunnerQueueState.BLOCKED
+    assert submitted.failure is not None
+    assert submitted.failure.kind is RunnerFailureKind.AUTHORIZATION_DENIED
+    assert executor.calls == []
+
+
+def test_ssh_slurm_runner_blocks_command_chdir_drift_before_execution(tmp_path) -> None:
+    executor = RecordingRemoteExecutor(
+        responses=[RemoteCommandResult(return_code=0, stdout="Submitted batch job 123\n")]
+    )
+    runner = _runner(executor)
+    authorization = _authorization()
+    request = _request(tmp_path, authorization)
+    request = request.model_copy(
+        update={
+            "input_bundle": request.input_bundle.model_copy(
+                update={
+                    "command_preview": [
+                        "sbatch",
+                        "--chdir=/home/gengzi/yzw/other",
+                        "submit.sh",
+                    ]
+                }
+            )
+        }
+    )
+
+    submitted = runner.submit(request)
+
+    assert submitted.run_handle is None
+    assert submitted.queue_status.state is RunnerQueueState.BLOCKED
     assert executor.calls == []
 
 
@@ -321,9 +440,7 @@ def test_ssh_slurm_runner_delegates_submit_poll_logs_collect_and_cancel(tmp_path
     assert submitted.run_handle is not None
     assert submitted.run_handle.external_id == "123"
     assert submitted.authorization_receipt_ref is not None
-    approved_receipt = runner.get_authorization_receipt(
-        submitted.authorization_receipt_ref
-    )
+    approved_receipt = runner.get_authorization_receipt(submitted.authorization_receipt_ref)
     assert approved_receipt.authorization_status == "approved"
     assert approved_receipt.receipt_kind.value == "approval"
     assert approved_receipt.authorization_ticket_ref == "ticket.ssh-slurm-001"
@@ -367,9 +484,7 @@ def test_ssh_slurm_runner_delegates_submit_poll_logs_collect_and_cancel(tmp_path
         "sha256sum",
         "scancel",
     ]
-    assert {call[1] for call in executor.calls} == {
-        "/home/gengzi/yzw/chem_compute_runner_tests"
-    }
+    assert {call[1] for call in executor.calls} == {"/home/gengzi/yzw/chem_compute_runner_tests"}
 
 
 def test_ssh_slurm_runner_lifecycle_results_bind_event_artifact_and_evidence_refs(
@@ -451,8 +566,7 @@ def test_ssh_slurm_runner_lifecycle_results_bind_event_artifact_and_evidence_ref
     assert all(receipt.authorization_status == "approved" for receipt in receipts)
     assert all(receipt.gate_status == GateStatus.PASS for receipt in receipts)
     assert all(
-        receipt.evidence_refs == [authorization.authorization_ticket_ref]
-        for receipt in receipts
+        receipt.evidence_refs == [authorization.authorization_ticket_ref] for receipt in receipts
     )
 
     artifact = collection.artifact_bundle.artifacts[0]
@@ -521,18 +635,13 @@ def test_ssh_slurm_runner_lifecycle_results_bind_event_artifact_and_evidence_ref
     assert all(event.side_effects_replayable is False for event in events)
     assert events[-1].artifact_receipt_refs == [artifact.artifact_id]
 
-    event_refs = [
-        DomainRef(ref_id=event.event_id, ref_type="lifecycle_event")
-        for event in events
-    ]
+    event_refs = [DomainRef(ref_id=event.event_id, ref_type="lifecycle_event") for event in events]
     evidence = assemble_evidence_package(
         EvidencePackageAssemblyRequest(
             evidence_package_id="evidence.package.runner.integration.001",
             input_refs=[request.execution_package.ref(), *event_refs],
             output_artifact_refs=[artifact_ref],
-            gate_refs=[
-                DomainRef(ref_id=receipts[3].gate_id, ref_type="gate_result")
-            ],
+            gate_refs=[DomainRef(ref_id=receipts[3].gate_id, ref_type="gate_result")],
             gate_statuses=[receipts[3].gate_status],
             authorization_receipt_refs=receipt_refs,
             evidence_level=EvidenceLevel.FIXTURE,
@@ -577,9 +686,6 @@ def test_transport_profile_and_runner_reject_unbound_configuration() -> None:
     assert isinstance(profile.allowed_commands, tuple)
     default_runner = SshSlurmRunner(
         transport_profile=profile,
-        remote_workdir=PurePosixPath(
-            "/home/gengzi/yzw/chem_compute_runner_tests"
-        ),
     )
     assert isinstance(default_runner.executor, OpenSshRemoteCommandExecutor)
     with pytest.raises(ValueError, match="required lifecycle commands"):
@@ -590,15 +696,10 @@ def test_transport_profile_and_runner_reject_unbound_configuration() -> None:
         _transport_profile(ssh_executable="powershell.exe")
     with pytest.raises(ValueError, match="remote root"):
         _transport_profile(remote_root="/")
-    copied_invalid_profile = profile.model_copy(
-        update={"ssh_target": "-oProxyCommand=unsafe"}
-    )
+    copied_invalid_profile = profile.model_copy(update={"ssh_target": "-oProxyCommand=unsafe"})
     with pytest.raises(ValueError, match="safe SSH target"):
         SshSlurmRunner(
             transport_profile=copied_invalid_profile,
-            remote_workdir=PurePosixPath(
-                "/home/gengzi/yzw/chem_compute_runner_tests"
-            ),
         )
 
     mismatched_executor = RecordingRemoteExecutor(
@@ -608,9 +709,6 @@ def test_transport_profile_and_runner_reject_unbound_configuration() -> None:
     with pytest.raises(ValueError, match="executor transport profile"):
         SshSlurmRunner(
             transport_profile=profile,
-            remote_workdir=PurePosixPath(
-                "/home/gengzi/yzw/chem_compute_runner_tests"
-            ),
             executor=mismatched_executor,
         )
 
@@ -656,10 +754,7 @@ def test_openssh_executor_uses_bound_argument_list_and_blocks_scope_escape(
     ]
     assert command[10:12] == ["-o", "ConnectTimeout=15"]
     assert command[-2] == "yzw-cluster"
-    assert command[-1] == (
-        "cd -- '/home/gengzi/yzw/task with space' && "
-        "sbatch 'submit file.sh'"
-    )
+    assert command[-1] == ("cd -- '/home/gengzi/yzw/task with space' && sbatch 'submit file.sh'")
     assert kwargs["shell"] is False
     assert kwargs["timeout"] == 60
 
@@ -751,7 +846,9 @@ def test_submit_requires_sbatch_even_when_another_command_is_authorized(tmp_path
 
 
 def test_ssh_slurm_runner_classifies_submission_timeout(tmp_path) -> None:
-    executor = RecordingRemoteExecutor(responses=[RemoteCommandResult(return_code=1, timed_out=True)])
+    executor = RecordingRemoteExecutor(
+        responses=[RemoteCommandResult(return_code=1, timed_out=True)]
+    )
     runner = _runner(executor)
 
     submitted = runner.submit(_request(tmp_path, _authorization()))
@@ -776,7 +873,9 @@ def test_ssh_slurm_runner_uses_sacct_for_terminal_timeout_classification(tmp_pat
     submitted = runner.submit(_request(tmp_path, authorization))
     assert submitted.run_handle is not None
 
-    status = runner.poll(RunnerPollRequest(run_handle=submitted.run_handle, authorization=authorization))
+    status = runner.poll(
+        RunnerPollRequest(run_handle=submitted.run_handle, authorization=authorization)
+    )
 
     assert status.state == RunnerQueueState.FAILED
     assert status.failure is not None
@@ -878,9 +977,7 @@ def test_ssh_slurm_runner_failure_matrix_is_typed_and_receipted(
     assert queue_status.state == expected_state
     assert queue_status.failure == failure
     assert queue_status.authorization_receipt_ref is not None
-    receipt = runner.get_authorization_receipt(
-        queue_status.authorization_receipt_ref
-    )
+    receipt = runner.get_authorization_receipt(queue_status.authorization_receipt_ref)
     assert receipt.authorization_status == "approved"
     assert receipt.gate_status == GateStatus.PASS
     if operation == "collect":

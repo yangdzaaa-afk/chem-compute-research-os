@@ -89,8 +89,11 @@ from chem_compute_campaign.task_graph import (
 from chem_compute_campaign.vasp_preview_bridge import (
     VaspPreviewBridgeRequest,
     VaspPreviewReadinessGateRequest,
+    build_vasp_structure_review_task_context_from_task_center_readiness,
     compile_vasp_preview_from_research_decision,
     compile_vasp_preview_from_task_center_readiness,
+    deliver_vasp_candidate_from_task_center_readiness,
+    derive_vasp_structure_review_decision_from_research_decision,
 )
 
 __all__ = [
@@ -152,12 +155,15 @@ __all__ = [
     "build_mission_seed",
     "build_research_context_package",
     "build_research_question_from_mission",
+    "build_vasp_structure_review_task_context_from_task_center_readiness",
     "compile_campaign_spec_from_research_decision",
     "compile_research_decision_package",
     "compile_research_decision_task_graph",
     "compile_task_graph_from_research_decision",
     "compile_vasp_preview_from_research_decision",
     "compile_vasp_preview_from_task_center_readiness",
+    "deliver_vasp_candidate_from_task_center_readiness",
+    "derive_vasp_structure_review_decision_from_research_decision",
     "generate_candidate_workflows",
     "infer_source_needs_for_research_question",
     "orchestrate_campaign_dry_run",

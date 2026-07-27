@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import re
 from hashlib import sha256
-from typing import ClassVar
+from typing import ClassVar, Protocol
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
@@ -14,10 +14,26 @@ from chem_compute_core.contracts import (
     GateStatus,
     Severity,
 )
-
-FINAL_INPUT_APPROVAL_CONTRACT_VERSION = (
-    "chem_compute_core.final_input_approval.v1"
+from chem_compute_core.evidence_resolution import (
+    ArtifactDigestBinding,
+    EvidenceInvalidError,
+    EvidenceNotFoundError,
+    EvidenceUntrustedError,
 )
+from chem_compute_core.structure_review import (
+    ReviewerAuthorityResolutionReceipt,
+    StructureReviewConsumptionStatus,
+    StructureReviewReceipt,
+)
+from chem_compute_core.structure_review_consumption import (
+    StructureReviewConsumptionRequest,
+    StructureReviewConsumptionResult,
+    StructureReviewCurrentEvidenceResolver,
+    consume_structure_review_receipt,
+)
+
+FINAL_INPUT_APPROVAL_CONTRACT_VERSION = "chem_compute_core.final_input_approval.v1"
+FINAL_INPUT_APPROVAL_V2_CONTRACT_VERSION = "chem_compute_core.final_input_approval.v2"
 
 _APPROVABLE_ENGINE_FAMILIES = {
     EngineFamily.VASP,
@@ -114,9 +130,7 @@ class FinalInputApprovalDecision(BaseModel):
                 "final input approval cannot authorize side effects or scientific outcomes"
             )
         if self.qualification_ceiling != "engineering_validation":
-            raise ValueError(
-                "final input approval cannot exceed engineering_validation"
-            )
+            raise ValueError("final input approval cannot exceed engineering_validation")
         if self.side_effect_level != "P0":
             raise ValueError("final input approval must remain side-effect free")
         if self.evidence_refs != _approval_evidence_refs(checked_request):
@@ -124,9 +138,7 @@ class FinalInputApprovalDecision(BaseModel):
         return self
 
     def ref(self) -> DomainRef:
-        checked_decision = FinalInputApprovalDecision.model_validate(
-            self.model_dump(mode="python")
-        )
+        checked_decision = FinalInputApprovalDecision.model_validate(self.model_dump(mode="python"))
         if not checked_decision.approved:
             raise ValueError("Final input decision is not approved.")
         return DomainRef(
@@ -138,9 +150,7 @@ class FinalInputApprovalDecision(BaseModel):
 def evaluate_final_input_approval(
     request: FinalInputApprovalRequest,
 ) -> FinalInputApprovalDecision:
-    checked_request = FinalInputApprovalRequest.model_validate(
-        request.model_dump(mode="python")
-    )
+    checked_request = FinalInputApprovalRequest.model_validate(request.model_dump(mode="python"))
     blockers = _approval_blockers(checked_request)
     return FinalInputApprovalDecision(
         approval_id=_approval_id(checked_request),
@@ -149,6 +159,300 @@ def evaluate_final_input_approval(
         blockers=blockers,
         evidence_refs=_approval_evidence_refs(checked_request),
     )
+
+
+class FinalInputApprovalV2Request(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    request_id: str = Field(min_length=1)
+    base_approval: FinalInputApprovalDecision
+    structure_review_receipt: StructureReviewReceipt
+    structure_review_consumption_request: StructureReviewConsumptionRequest
+
+
+class FinalInputCandidateResolver(Protocol):
+    def resolve(
+        self,
+        ref: DomainRef,
+        expected_sha256: str,
+    ) -> tuple[ArtifactDigestBinding, ...]: ...
+
+
+class FinalInputApprovalV2(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    contract_version: str = FINAL_INPUT_APPROVAL_V2_CONTRACT_VERSION
+    approval_id: str
+    request: FinalInputApprovalV2Request
+    structure_review_consumption: StructureReviewConsumptionResult
+    approved: bool
+    blockers: tuple[str, ...] = ()
+    input_candidate_ref: DomainRef | None = None
+    expected_input_candidate_sha256: str | None = Field(default=None, pattern=_SHA256_PATTERN)
+    expected_input_bindings: tuple[ArtifactDigestBinding, ...]
+    review_subject_ref: DomainRef
+    review_subject_sha256: str = Field(pattern=_SHA256_PATTERN)
+    subject_manifest_sha256: str = Field(pattern=_SHA256_PATTERN)
+    task_family: str = Field(min_length=1)
+    review_policy_ref: DomainRef
+    structure_review_receipt_ref: DomainRef
+    structure_review_receipt_sha256: str = Field(pattern=_SHA256_PATTERN)
+    resolved_requirements_id: str = Field(min_length=1)
+    resolved_requirements_sha256: str = Field(pattern=_SHA256_PATTERN)
+    authority_resolution_receipt_ref: DomainRef
+    authority_resolution_receipt_sha256: str = Field(pattern=_SHA256_PATTERN)
+    reviewer_authority_receipt_refs: tuple[DomainRef, ...]
+    reviewer_authority_receipt_sha256s: tuple[str, ...]
+    evidence_refs: tuple[str, ...]
+    execution_authorized: bool = False
+    materialization_permitted: bool = False
+    runner_dispatch_permitted: bool = False
+    scientific_success: bool = False
+    claim_release_performed: bool = False
+    capability_promotion_performed: bool = False
+    qualification_ceiling: str = "engineering_validation"
+    side_effect_level: str = "P0"
+
+    _FORBIDDEN_TRUE_FIELDS: ClassVar[tuple[str, ...]] = (
+        "execution_authorized",
+        "materialization_permitted",
+        "runner_dispatch_permitted",
+        "scientific_success",
+        "claim_release_performed",
+        "capability_promotion_performed",
+    )
+
+    @model_validator(mode="after")
+    def enforce_decision_integrity(self) -> FinalInputApprovalV2:
+        checked_request = FinalInputApprovalV2Request.model_validate(
+            self.request.model_dump(mode="python")
+        )
+        checked_consumption = StructureReviewConsumptionResult.model_validate(
+            self.structure_review_consumption.model_dump(mode="python")
+        )
+        blockers, bindings = _final_input_approval_v2_result(
+            checked_request,
+            checked_consumption,
+            self.expected_input_bindings,
+        )
+        if self.contract_version != FINAL_INPUT_APPROVAL_V2_CONTRACT_VERSION:
+            raise ValueError("final input approval v2 contract version mismatch")
+        if self.approval_id != _final_input_approval_v2_id(
+            checked_request,
+            checked_consumption,
+            self.expected_input_bindings,
+        ):
+            raise ValueError("final input approval v2 id does not match request content")
+        if self.blockers != blockers:
+            raise ValueError("final input approval v2 blockers do not match request content")
+        if self.approved != (not blockers):
+            raise ValueError("final input approval v2 state does not match blockers")
+        for field_name, expected in bindings.items():
+            if getattr(self, field_name) != expected:
+                raise ValueError(f"final input approval v2 {field_name} binding mismatch")
+        if any(getattr(self, field_name) for field_name in self._FORBIDDEN_TRUE_FIELDS):
+            raise ValueError(
+                "final input approval v2 cannot authorize side effects or scientific outcomes"
+            )
+        if self.qualification_ceiling != "engineering_validation":
+            raise ValueError("final input approval v2 cannot exceed engineering_validation")
+        if self.side_effect_level != "P0":
+            raise ValueError("final input approval v2 must remain side-effect free")
+        return self
+
+    def ref(self) -> DomainRef:
+        checked = FinalInputApprovalV2.model_validate(self.model_dump(mode="python"))
+        if not checked.approved:
+            raise ValueError("Final input approval v2 is not approved.")
+        return DomainRef(ref_id=checked.approval_id, ref_type="final_input_approval_v2")
+
+
+def evaluate_final_input_approval_v2(
+    request: FinalInputApprovalV2Request,
+    *,
+    structure_review_resolver: StructureReviewCurrentEvidenceResolver,
+    input_candidate_resolver: FinalInputCandidateResolver,
+) -> FinalInputApprovalV2:
+    checked_request = FinalInputApprovalV2Request.model_validate(request.model_dump(mode="python"))
+    consumption = consume_structure_review_receipt(
+        checked_request.structure_review_receipt,
+        checked_request.structure_review_consumption_request,
+        structure_review_resolver,
+    )
+    candidate_bindings = _resolve_input_candidate_bindings(
+        checked_request,
+        input_candidate_resolver,
+    )
+    blockers, bindings = _final_input_approval_v2_result(
+        checked_request,
+        consumption,
+        candidate_bindings,
+    )
+    return FinalInputApprovalV2(
+        approval_id=_final_input_approval_v2_id(
+            checked_request,
+            consumption,
+            candidate_bindings,
+        ),
+        request=checked_request,
+        structure_review_consumption=consumption,
+        approved=not blockers,
+        blockers=blockers,
+        **bindings,
+    )
+
+
+def _final_input_approval_v2_result(
+    request: FinalInputApprovalV2Request,
+    consumption_result: StructureReviewConsumptionResult,
+    candidate_bindings: tuple[ArtifactDigestBinding, ...],
+) -> tuple[tuple[str, ...], dict[str, object]]:
+    base = FinalInputApprovalDecision.model_validate(
+        request.base_approval.model_dump(mode="python")
+    )
+    receipt = StructureReviewReceipt.model_validate(
+        request.structure_review_receipt.model_dump(mode="python")
+    )
+    consumption = StructureReviewConsumptionResult.model_validate(
+        consumption_result.model_dump(mode="python")
+    )
+    checked_candidate_bindings = tuple(
+        ArtifactDigestBinding.model_validate(item.model_dump(mode="python"))
+        for item in candidate_bindings
+    )
+    resolved = receipt.resolved_request
+    requirements = resolved.resolved_requirements
+    authority = resolved.authority_resolution_evidence.content
+    reviewer_authorities = tuple(
+        ReviewerAuthorityResolutionReceipt.model_validate(
+            evidence.content.model_dump(mode="python")
+        )
+        for evidence in receipt.reviewer_authority_evidence
+    )
+
+    blockers: list[str] = []
+    if not base.approved:
+        blockers.extend(("base_final_input_approval_not_approved", *base.blockers))
+    if base.request.engine_family != resolved.engine_family:
+        blockers.append("structure_review_engine_mismatch")
+    if base.request.input_candidate_ref != resolved.input_candidate_ref:
+        blockers.append("structure_review_candidate_mismatch")
+    if base.request.input_candidate_sha256 != resolved.input_candidate_sha256:
+        blockers.append("structure_review_candidate_content_mismatch")
+    expected_receipt_ref = DomainRef(
+        ref_id=receipt.receipt_id,
+        ref_type="structure_review_receipt",
+    )
+    if consumption.receipt_ref != expected_receipt_ref:
+        blockers.append("structure_review_consumption_receipt_mismatch")
+    if (
+        consumption.status != StructureReviewConsumptionStatus.ACCEPTED
+        or consumption.gate.status != GateStatus.PASS
+        or consumption.blockers
+    ):
+        blockers.extend(
+            (
+                "structure_review_not_accepted",
+                *consumption.blockers,
+            )
+        )
+
+    candidate_files = {item.logical_path: item.sha256 for item in checked_candidate_bindings}
+    if not checked_candidate_bindings:
+        blockers.append("input_candidate_bindings_missing_or_invalid")
+    elif len(candidate_files) != len(checked_candidate_bindings):
+        blockers.append("input_candidate_bindings_duplicate_path")
+    if any(
+        candidate_files.get(item.logical_path) != item.sha256
+        for item in resolved.raw_source_bindings
+    ):
+        blockers.append("input_candidate_review_source_binding_mismatch")
+
+    reviewer_refs = tuple(
+        DomainRef(
+            ref_id=authority_receipt.receipt_id,
+            ref_type="reviewer_authority_resolution_receipt",
+        )
+        for authority_receipt in reviewer_authorities
+    )
+    reviewer_hashes = tuple(
+        authority_receipt.content_sha256 for authority_receipt in reviewer_authorities
+    )
+    authority_ref = DomainRef(
+        ref_id=authority.receipt_id,
+        ref_type="structure_review_authority_resolution_receipt",
+    )
+    evidence_refs = (
+        base.approval_id,
+        receipt.receipt_id,
+        consumption.gate.gate_id,
+        requirements.requirements_id,
+        authority.receipt_id,
+        *(ref.ref_id for ref in reviewer_refs),
+    )
+    bindings: dict[str, object] = {
+        "input_candidate_ref": resolved.input_candidate_ref,
+        "expected_input_candidate_sha256": resolved.input_candidate_sha256,
+        "expected_input_bindings": checked_candidate_bindings,
+        "review_subject_ref": resolved.review_subject_ref,
+        "review_subject_sha256": resolved.review_subject_sha256,
+        "subject_manifest_sha256": resolved.subject_manifest_sha256,
+        "task_family": requirements.task_family,
+        "review_policy_ref": requirements.review_policy_ref,
+        "structure_review_receipt_ref": expected_receipt_ref,
+        "structure_review_receipt_sha256": receipt.content_sha256,
+        "resolved_requirements_id": requirements.requirements_id,
+        "resolved_requirements_sha256": requirements.content_sha256(),
+        "authority_resolution_receipt_ref": authority_ref,
+        "authority_resolution_receipt_sha256": authority.content_sha256,
+        "reviewer_authority_receipt_refs": reviewer_refs,
+        "reviewer_authority_receipt_sha256s": reviewer_hashes,
+        "evidence_refs": tuple(dict.fromkeys(evidence_refs)),
+    }
+    return tuple(dict.fromkeys(blockers)), bindings
+
+
+def _resolve_input_candidate_bindings(
+    request: FinalInputApprovalV2Request,
+    resolver: FinalInputCandidateResolver,
+) -> tuple[ArtifactDigestBinding, ...]:
+    candidate_ref = request.base_approval.request.input_candidate_ref
+    candidate_sha256 = request.base_approval.request.input_candidate_sha256
+    if candidate_ref is None or candidate_sha256 is None:
+        return ()
+    try:
+        resolved = resolver.resolve(candidate_ref, candidate_sha256)
+        return tuple(ArtifactDigestBinding.model_validate(item) for item in resolved)
+    except (
+        EvidenceInvalidError,
+        EvidenceNotFoundError,
+        EvidenceUntrustedError,
+        ValidationError,
+        AttributeError,
+        TypeError,
+        ValueError,
+    ):
+        return ()
+
+
+def _final_input_approval_v2_id(
+    request: FinalInputApprovalV2Request,
+    consumption: StructureReviewConsumptionResult,
+    candidate_bindings: tuple[ArtifactDigestBinding, ...],
+) -> str:
+    payload = json.dumps(
+        {
+            "request": request.model_dump(mode="json"),
+            "structure_review_consumption": consumption.model_dump(mode="json"),
+            "expected_input_bindings": [
+                item.model_dump(mode="json") for item in candidate_bindings
+            ],
+        },
+        ensure_ascii=True,
+        sort_keys=True,
+        separators=(",", ":"),
+    ).encode("utf-8")
+    return f"final-input-approval-v2.{sha256(payload).hexdigest()}"
 
 
 def final_input_candidate_sha256(
@@ -187,9 +491,7 @@ def validate_final_input_approval_for_candidate(
         checked_decision = FinalInputApprovalDecision.model_validate(
             decision.model_dump(mode="python")
         )
-        checked_candidate = DomainRef.model_validate(
-            input_candidate_ref.model_dump(mode="python")
-        )
+        checked_candidate = DomainRef.model_validate(input_candidate_ref.model_dump(mode="python"))
     except (AttributeError, TypeError, ValidationError, ValueError):
         return _consumer_gate(
             status=GateStatus.FAIL,
@@ -442,15 +744,12 @@ def _check_gate_bindings(
             blockers.append("method_profile_gate_ref_mismatch")
     if method_gate is not None and request.method_profile_engine_family is not None:
         expected_engine_ref = (
-            "method_profile_engine_family:"
-            f"{request.method_profile_engine_family.value}"
+            f"method_profile_engine_family:{request.method_profile_engine_family.value}"
         )
         if expected_engine_ref not in method_gate.evidence_refs:
             blockers.append("method_profile_gate_engine_mismatch")
     if method_gate is not None and request.method_profile_sha256 is not None:
-        expected_digest_ref = (
-            f"method_profile_sha256:{request.method_profile_sha256}"
-        )
+        expected_digest_ref = f"method_profile_sha256:{request.method_profile_sha256}"
         if expected_digest_ref not in method_gate.evidence_refs:
             blockers.append("method_profile_gate_digest_mismatch")
 
@@ -542,10 +841,7 @@ def _approval_evidence_refs(request: FinalInputApprovalRequest) -> list[str]:
     if request.input_candidate_sha256:
         refs.append(f"input_candidate_sha256:{request.input_candidate_sha256}")
     if request.method_profile_engine_family is not None:
-        refs.append(
-            "method_profile_engine_family:"
-            f"{request.method_profile_engine_family.value}"
-        )
+        refs.append(f"method_profile_engine_family:{request.method_profile_engine_family.value}")
     if request.method_profile_sha256:
         refs.append(f"method_profile_sha256:{request.method_profile_sha256}")
     return _unique(refs)
@@ -574,9 +870,7 @@ def _consumer_gate(
         message=message,
         evidence_refs=_unique(evidence_refs or []),
         blockers=unique_blockers,
-        recommendations=[
-            f"Resolve blocker: {blocker}" for blocker in unique_blockers
-        ],
+        recommendations=[f"Resolve blocker: {blocker}" for blocker in unique_blockers],
     )
 
 
@@ -586,9 +880,14 @@ def _unique(values: list[str]) -> list[str]:
 
 __all__ = [
     "FINAL_INPUT_APPROVAL_CONTRACT_VERSION",
+    "FINAL_INPUT_APPROVAL_V2_CONTRACT_VERSION",
     "FinalInputApprovalDecision",
     "FinalInputApprovalRequest",
+    "FinalInputApprovalV2",
+    "FinalInputApprovalV2Request",
+    "FinalInputCandidateResolver",
     "evaluate_final_input_approval",
+    "evaluate_final_input_approval_v2",
     "final_input_candidate_sha256",
     "validate_final_input_approval_for_candidate",
 ]
