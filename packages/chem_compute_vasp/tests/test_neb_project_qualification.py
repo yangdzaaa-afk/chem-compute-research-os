@@ -424,7 +424,11 @@ class _SignedStoreFixture:
         )
         self.qualification_context_ref: DomainRef | None = None
         self.path_content_sha256_override: str | None = None
-        self.path_ref = _ref(path_evidence.evidence_id, "vasp_neb_path_evidence")
+        self.path_ref = _ref(
+            "structure-review-evidence.vasp_neb_path_evidence."
+            f"{canonical_model_sha256(path_evidence)}",
+            "vasp_neb_path_evidence",
+        )
         self.receipt_ref = _ref("structure-review.neb.current", "structure_review_receipt")
         self.state_ref = _ref(
             "vasp-structure-review-state.neb.current",
@@ -543,8 +547,11 @@ def test_signed_store_authority_resolves_current_review_and_path_evidence(
     assert resolved_context == context
     assert resolved_path == path_evidence
     assert review_binding.receipt_ref == store.receipt_ref
-    assert review_binding.path_evidence_ref == store.path_ref
-    assert review_binding.path_evidence_sha256 == canonical_model_sha256(path_evidence)
+    assert review_binding.path_evidence_ref == _ref(
+        path_evidence.evidence_id,
+        "vasp_neb_path_evidence",
+    )
+    assert review_binding.path_evidence_sha256 == path_evidence.content_sha256
 
 
 @pytest.mark.parametrize(

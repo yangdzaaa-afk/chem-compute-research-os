@@ -516,8 +516,11 @@ class SignedStoreVaspNebQualificationAuthority:
             outcome=StructureReviewOutcome(receipt.outcome),
             issued_at=receipt.issued_at,
             valid_until=receipt.valid_until,
-            path_evidence_ref=path_binding.object_ref,
-            path_evidence_sha256=path_binding.content_sha256,
+            path_evidence_ref=DomainRef(
+                ref_id=path_evidence.evidence_id,
+                ref_type="vasp_neb_path_evidence",
+            ),
+            path_evidence_sha256=path_evidence.content_sha256,
             image_ids=path_binding.image_ids,
             sequence_semantic_sha256=path_binding.sequence_semantic_sha256,
         )
