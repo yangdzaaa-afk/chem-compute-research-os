@@ -503,7 +503,7 @@ class SignedStoreVaspNebQualificationAuthority:
         if not isinstance(path_evidence, VaspNebPathEvidence):
             raise VaspNebProjectQualificationError("neb_path_evidence_type_mismatch")
         if (
-            path_evidence.content_sha256 != path_binding.content_sha256
+            path_evidence_envelope.content_sha256 != path_binding.content_sha256
             or path_evidence.image_ids != path_binding.image_ids
             or path_evidence.sequence_semantic_sha256 != path_binding.sequence_semantic_sha256
         ):

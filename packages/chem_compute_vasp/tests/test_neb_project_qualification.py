@@ -423,6 +423,7 @@ class _SignedStoreFixture:
             "vasp_structure_review_task_context",
         )
         self.qualification_context_ref: DomainRef | None = None
+        self.path_content_sha256_override: str | None = None
         self.path_ref = _ref(path_evidence.evidence_id, "vasp_neb_path_evidence")
         self.receipt_ref = _ref("structure-review.neb.current", "structure_review_receipt")
         self.state_ref = _ref(
@@ -436,7 +437,7 @@ class _SignedStoreFixture:
             object_type="vasp_neb_path_evidence",
             schema_id="schema.vasp_neb_path_evidence",
             schema_version="1.0.0",
-            content_sha256=path_evidence.content_sha256,
+            content_sha256=canonical_model_sha256(path_evidence),
             image_ids=path_evidence.image_ids,
             sequence_semantic_sha256=path_evidence.sequence_semantic_sha256,
             fresh_until=_NOW + timedelta(days=1),
@@ -495,7 +496,15 @@ class _SignedStoreFixture:
 
     def resolve(self, ref: DomainRef, expected_type: str, _: str):
         assert ref.ref_type == expected_type
-        return SimpleNamespace(content=self.objects[(ref.ref_type, ref.ref_id)])
+        content = self.objects[(ref.ref_type, ref.ref_id)]
+        return SimpleNamespace(
+            content=content,
+            content_sha256=(
+                self.path_content_sha256_override or canonical_model_sha256(content)
+                if isinstance(content, VaspNebPathEvidence)
+                else "0" * 64
+            ),
+        )
 
     def resolve_task_context_ref(self, task_ref: DomainRef) -> DomainRef:
         assert task_ref == _TASK_REF
@@ -535,6 +544,7 @@ def test_signed_store_authority_resolves_current_review_and_path_evidence(
     assert resolved_path == path_evidence
     assert review_binding.receipt_ref == store.receipt_ref
     assert review_binding.path_evidence_ref == store.path_ref
+    assert review_binding.path_evidence_sha256 == canonical_model_sha256(path_evidence)
 
 
 @pytest.mark.parametrize(
@@ -566,10 +576,7 @@ def test_signed_store_authority_rejects_current_review_drift(
             update={"candidate_sha256": "8" * 64}
         )
     else:
-        stored_path = store.objects[(store.path_ref.ref_type, store.path_ref.ref_id)]
-        store.objects[(store.path_ref.ref_type, store.path_ref.ref_id)] = stored_path.model_copy(
-            update={"content_sha256": "9" * 64}
-        )
+        store.path_content_sha256_override = "9" * 64
 
     with pytest.raises(VaspNebProjectQualificationError) as exc_info:
         authority.resolve_current_neb_structure_review(
