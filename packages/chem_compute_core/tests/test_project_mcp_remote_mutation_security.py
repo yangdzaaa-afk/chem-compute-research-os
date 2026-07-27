@@ -149,6 +149,9 @@ def test_remote_stage_uses_outer_wildcard_ticket_without_low_level_put_authoriza
         f"remote-{'gaussian-' if engine == 'gaussian' else ''}stage-"
         + ("unpack" if engine == "gaussian" else "vasp-input-bundle"),
     ]
+    if engine == "gaussian":
+        assert "set -euo pipefail" in remote_calls[-1]["remote_command"]
+        assert "rm -f --" in remote_calls[-1]["remote_command"]
 
 
 @pytest.mark.parametrize("engine", ["vasp", "gaussian"])
@@ -605,6 +608,9 @@ def test_materialize_ticket_covers_every_derived_remote_path(
     assert '[ "$resolved_workdir" = "$expected_workdir" ]' in command
     assert 'cd -- "$resolved_workdir"' in command
     assert '[ "$(pwd -P)" = "$expected_workdir" ]' in command
+    assert 'cat > "$manifest_path"' in command
+    assert '"schema_version": "chem_compute_remote_task_layout.v1"' not in command
+    assert calls[0]["stdin_text"] == json.dumps(payload["manifest"], indent=2)
 
 
 def test_transfer_put_requires_exact_file_ticket_before_transport(
@@ -1516,6 +1522,7 @@ def test_remote_gaussian_scratch_check_is_read_only(monkeypatch: Any) -> None:
     assert len(calls) == 1
     command = calls[0]["remote_command"]
     assert "mkdir -p" not in command
+    assert "set -euo pipefail" in command
     assert 'test -d "$scratch"' in command
     assert 'test -w "$scratch"' in command
 

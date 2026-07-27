@@ -805,10 +805,9 @@ def structure_prepare_canonical_package(arguments: JsonDict) -> JsonDict:
     canonical_structure_path = Path(str(prepared["canonical_structure_path"])).resolve()
     structure = parse_poscar(canonical_structure_path)
     structure_hash = file_sha256_ref(canonical_structure_path)
-    source_artifact_ref = (
-        _optional_string(source_record.get("source_artifact_ref"))
-        or build_source_artifact_ref(source_record)
-    )
+    source_artifact_ref = _optional_string(
+        source_record.get("source_artifact_ref")
+    ) or build_source_artifact_ref(source_record)
     source_artifact = {
         "source_artifact_ref": source_artifact_ref,
         "snapshot_path": _optional_string(source_record.get("source_artifact_snapshot_path")),
@@ -820,19 +819,13 @@ def structure_prepare_canonical_package(arguments: JsonDict) -> JsonDict:
         "can_promote_to_claim_evidence": False,
     }
     canonical_object_id = f"canonical-structure:{structure_hash.removeprefix('sha256:')[:16]}"
-    conversion_receipt_id = (
-        f"conversion-receipt:{stable_json_hash({'input': source_artifact_ref, 'output': canonical_object_id})[:16]}"
-    )
-    lineage_ref = (
-        f"structure-lineage:{stable_json_hash({'parent': source_artifact_ref, 'output': canonical_object_id, 'family': family})[:16]}"
-    )
+    conversion_receipt_id = f"conversion-receipt:{stable_json_hash({'input': source_artifact_ref, 'output': canonical_object_id})[:16]}"
+    lineage_ref = f"structure-lineage:{stable_json_hash({'parent': source_artifact_ref, 'output': canonical_object_id, 'family': family})[:16]}"
     gate = structure_scientific_preflight_by_task_family(
         {"task_family": family, "structure_path": str(canonical_structure_path)}
     )
     gate_status = structure_handoff_gate_status(str(gate.get("status")))
-    gate_ref = (
-        f"structure-gate:{stable_json_hash({'family': family, 'status': gate_status, 'object': canonical_object_id})[:16]}"
-    )
+    gate_ref = f"structure-gate:{stable_json_hash({'family': family, 'status': gate_status, 'object': canonical_object_id})[:16]}"
     canonical_object = {
         "canonical_object_id": canonical_object_id,
         "source_artifact_ref": source_artifact_ref,
@@ -1420,7 +1413,10 @@ def build_source_artifact_snapshot(
     artifact_dir.mkdir(parents=True, exist_ok=True)
     suffix = source_artifact_suffix(content_format)
     safe_record = re.sub(r"[^A-Za-z0-9_.-]+", "_", str(source_record.get("record_id") or "record"))
-    snapshot_path = artifact_dir / f"{source_artifact_ref.removeprefix('source-artifact:')}_{safe_record}{suffix}"
+    snapshot_path = (
+        artifact_dir
+        / f"{source_artifact_ref.removeprefix('source-artifact:')}_{safe_record}{suffix}"
+    )
     write_text_lf(snapshot_path, raw_content)
     content_hash = file_sha256_ref(snapshot_path)
     artifact.update(
@@ -1468,9 +1464,7 @@ def source_structure_path(arguments: JsonDict, source_record: JsonDict) -> Path:
     snapshot_path = _optional_string(source_record.get("source_artifact_snapshot_path"))
     if snapshot_path:
         return Path(snapshot_path).resolve()
-    raise ValueError(
-        "structure_path or source_record.source_artifact_snapshot_path is required"
-    )
+    raise ValueError("structure_path or source_record.source_artifact_snapshot_path is required")
 
 
 def prepare_structure_for_canonical_package(
@@ -1516,10 +1510,7 @@ def normalize_source_structure_format(content_format: str | None, path: Path) ->
 
 def canonicalize_cif_source_artifact(cif_path: Path) -> JsonDict:
     output_path = cif_path.with_name(f"{cif_path.stem}.canonical.vasp")
-    if (
-        output_path.exists()
-        and output_path.stat().st_mtime_ns >= cif_path.stat().st_mtime_ns
-    ):
+    if output_path.exists() and output_path.stat().st_mtime_ns >= cif_path.stat().st_mtime_ns:
         return {
             "canonical_structure_path": str(output_path.resolve()),
             "source_content_format": "cif",
@@ -1534,9 +1525,7 @@ def canonicalize_cif_source_artifact(cif_path: Path) -> JsonDict:
         from pymatgen.core import Structure
         from pymatgen.io.vasp import Poscar
     except Exception as exc:  # pragma: no cover - depends on optional runtime.
-        raise ValueError(
-            "pymatgen is required to canonicalize CIF source artifacts"
-        ) from exc
+        raise ValueError("pymatgen is required to canonicalize CIF source artifacts") from exc
     try:
         pmg_structure = Structure.from_file(str(cif_path))
     except Exception as exc:
@@ -1604,9 +1593,7 @@ def build_structure_domain_readiness(
         },
         "canonicalization": {
             "status": (
-                "PASS"
-                if _optional_string(prepared.get("canonical_structure_path"))
-                else "BLOCK"
+                "PASS" if _optional_string(prepared.get("canonical_structure_path")) else "BLOCK"
             ),
             "canonical_structure_path": prepared.get("canonical_structure_path"),
             "source_content_format": prepared.get("source_content_format"),
@@ -1616,8 +1603,7 @@ def build_structure_domain_readiness(
         "conversion_receipt": {
             "status": (
                 "PASS"
-                if conversion_receipt_id
-                and _optional_string(prepared.get("conversion_rule"))
+                if conversion_receipt_id and _optional_string(prepared.get("conversion_rule"))
                 else "BLOCK"
             ),
             "conversion_receipt_id": conversion_receipt_id,
@@ -1798,7 +1784,9 @@ def structure_adsorption_preflight(arguments: JsonDict) -> JsonDict:
     warnings: list[str] = []
     atom_count = len(structure["cartesian"])
     bad_indices = [
-        index for index in adsorbate_indices + slab_indices if index < 0 or index >= atom_count
+        index
+        for index in adsorbate_indices + slab_indices + fixed_layer_indices
+        if index < 0 or index >= atom_count
     ]
     if bad_indices:
         problems.append("atom_index_out_of_range")
@@ -1817,6 +1805,13 @@ def structure_adsorption_preflight(arguments: JsonDict) -> JsonDict:
     if not slab_indices:
         slab_indices = [index for index in range(atom_count) if index not in adsorbate_set]
         warnings.append("slab_indices inferred as non-adsorbate atoms")
+    slab_set = set(slab_indices)
+    unassigned_indices = sorted(set(range(atom_count)) - adsorbate_set - slab_set)
+    if unassigned_indices:
+        problems.append("atom_group_partition_incomplete")
+    fixed_layer_set = set(fixed_layer_indices)
+    if fixed_layer_set and not fixed_layer_set.issubset(slab_set):
+        problems.append("fixed_layer_indices_outside_slab")
     height_summary = adsorption_height_summary(structure, adsorbate_indices, slab_indices)
     if (
         height_summary["min_height_above_slab"] is not None
@@ -1837,6 +1832,8 @@ def structure_adsorption_preflight(arguments: JsonDict) -> JsonDict:
         problems.append("selective_dynamics_missing")
     if fixed_layer_indices and selective_summary["unfixed_requested_indices"]:
         problems.append("fixed_layer_indices_not_fixed")
+    if fixed_layer_indices and not selective_summary["exact_fixed_mask"]:
+        problems.append("fixed_layer_mask_mismatch")
     potcar_summary = None
     if arguments.get("potcar_path"):
         potcar_path = Path(str(arguments["potcar_path"])).resolve()
@@ -1851,6 +1848,7 @@ def structure_adsorption_preflight(arguments: JsonDict) -> JsonDict:
         "counts": structure["counts"],
         "adsorbate_indices": adsorbate_indices,
         "slab_indices": slab_indices,
+        "unassigned_indices": unassigned_indices,
         "height_summary": height_summary,
         "nearest_adsorbate_slab_distance": nearest_distance,
         "min_lateral_image_distance": lateral_distance,
@@ -2622,10 +2620,20 @@ def selective_dynamics_summary(structure: JsonDict, fixed_layer_indices: list[in
     for index in fixed_layer_indices:
         if index < 0 or index >= len(flags) or any(flags[index]):
             unfixed.append(index)
+    actual_fixed = (
+        [index for index, atom_flags in enumerate(flags) if not any(atom_flags)]
+        if structure.get("selective_dynamics")
+        else []
+    )
+    expected_fixed = sorted(set(fixed_layer_indices))
+    unexpected_fixed = sorted(set(actual_fixed) - set(expected_fixed))
     return {
         "selective_dynamics": bool(structure.get("selective_dynamics")),
         "fixed_layer_indices": fixed_layer_indices,
+        "actual_fixed_indices": actual_fixed,
         "unfixed_requested_indices": unfixed,
+        "unexpected_fixed_indices": unexpected_fixed,
+        "exact_fixed_mask": actual_fixed == expected_fixed,
     }
 
 
@@ -2716,9 +2724,7 @@ def structure_builder_candidate_payload(
 ) -> JsonDict:
     output_hash = file_sha256_ref(output_path)
     parent_refs = [file_sha256_ref(path) for path in parent_paths if path.exists()]
-    normalized_parameters = {
-        key: value for key, value in parameters.items() if value is not None
-    }
+    normalized_parameters = {key: value for key, value in parameters.items() if value is not None}
     fingerprint = structure_candidate_fingerprint(
         output_structure=output_structure,
         output_hash=output_hash,
@@ -2802,7 +2808,9 @@ def structure_candidate_fingerprint(
 ) -> JsonDict:
     composition = {
         symbol: int(count)
-        for symbol, count in zip(output_structure["symbols"], output_structure["counts"], strict=True)
+        for symbol, count in zip(
+            output_structure["symbols"], output_structure["counts"], strict=True
+        )
     }
     dedupe_key = stable_json_hash(
         {

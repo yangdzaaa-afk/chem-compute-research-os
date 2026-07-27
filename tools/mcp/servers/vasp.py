@@ -131,6 +131,34 @@ def vasp_submit_chain_schema_properties() -> JsonDict:
         "manual_user_parameter_ref": {"type": "string"},
         "manual_reproduction_qualification_ceiling": {"type": "string"},
         "manual_reproduction_forbid_auto_upgrade": {"type": "boolean"},
+        "manual_reproduction_contract": {"type": "object"},
+        "parameter_reasons": {
+            "type": "object",
+            "additionalProperties": {"type": "string", "minLength": 1},
+        },
+        "adsorbate_indices": {
+            "type": "array",
+            "items": {"type": "integer", "minimum": 0},
+            "minItems": 1,
+            "uniqueItems": True,
+        },
+        "slab_indices": {
+            "type": "array",
+            "items": {"type": "integer", "minimum": 0},
+            "minItems": 1,
+            "uniqueItems": True,
+        },
+        "fixed_layer_indices": {
+            "type": "array",
+            "items": {"type": "integer", "minimum": 0},
+            "minItems": 1,
+            "uniqueItems": True,
+        },
+        "require_selective_dynamics": {"type": "boolean"},
+        "min_adsorbate_height": {"type": "number", "exclusiveMinimum": 0},
+        "min_adsorbate_slab_distance": {"type": "number", "exclusiveMinimum": 0},
+        "min_lateral_image_distance": {"type": "number", "exclusiveMinimum": 0},
+        "min_vacuum_thickness": {"type": "number", "exclusiveMinimum": 0},
         "input_bundle_ref": {"type": "string"},
         "input_bundle_manifest_ref": {"type": "string"},
         "input_bundle_gate_ref": {"type": "string"},
@@ -3005,6 +3033,8 @@ def build_structure_preflight_section(workdir: Path, arguments: JsonDict) -> Jso
         "min_adsorbate_slab_distance": arguments.get("min_adsorbate_slab_distance"),
         "min_lateral_image_distance": arguments.get("min_lateral_image_distance"),
         "min_vacuum_thickness": arguments.get("min_vacuum_thickness"),
+        "require_selective_dynamics": arguments.get("require_selective_dynamics"),
+        "fixed_layer_indices": arguments.get("fixed_layer_indices") or [],
     }
     potcar_path = workdir / "POTCAR"
     if potcar_path.exists():
@@ -5118,6 +5148,7 @@ def submit_canonical_vasp_task(arguments: JsonDict) -> JsonDict:
         arguments,
         logical_task_id=str(logical_task_id),
         family=family,
+        preflight=preflight,
         runtime=runtime,
         node=str(node_strategy["node"]),
         partition=str(node_strategy["partition"]),
@@ -5324,6 +5355,14 @@ def build_vasp_submit_preflight(
     if decision_source["status"] != "PASS":
         blockers.append("decision_source_missing")
         categories["scientific_blocker"] = True
+    parameter_reason_coverage = build_vasp_submit_parameter_reason_gate(
+        arguments,
+        family=family,
+        family_workdir=family_workdir,
+    )
+    if parameter_reason_coverage["gate_status"] != "PASS":
+        blockers.append("parameter_reason_coverage_failed")
+        categories["scientific_blocker"] = True
     submit_chain_consistency = build_vasp_submit_chain_consistency_gate(
         structure_package=structure_package,
         input_bundle=input_bundle,
@@ -5365,6 +5404,7 @@ def build_vasp_submit_preflight(
         "structure_package": structure_package,
         "input_bundle": input_bundle,
         "decision_source": decision_source,
+        "parameter_reason_coverage": parameter_reason_coverage,
         "submit_chain_consistency": submit_chain_consistency,
         "canonical_directory": {
             "status": canonical["status"],
@@ -5375,6 +5415,44 @@ def build_vasp_submit_preflight(
         },
         "can_promote_to_success": False,
     }
+
+
+def build_vasp_submit_parameter_reason_gate(
+    arguments: JsonDict, *, family: str, family_workdir: Path | None
+) -> JsonDict:
+    if family_workdir is None or not (family_workdir / "INCAR").is_file():
+        return {
+            "schema_version": "chem_compute_vasp_parameter_reason_coverage.v1",
+            "engine": "vasp",
+            "task_family": family,
+            "critical_parameter_names": [],
+            "covered_parameters": [],
+            "missing_parameters": [],
+            "decision_source_gate": {"status": "BLOCK", "mode": "missing"},
+            "gate_status": "BLOCK",
+            "blockers": ["parameter_reason_incar_snapshot_missing"],
+            "qualification_ceiling": "parameter_reason_audit_only",
+            "publication_ready": False,
+            "can_promote_to_success": False,
+        }
+    decision_refs = {
+        name: arguments.get(name)
+        for name in [
+            "research_decision_package_ref",
+            "method_decision_ref",
+            "modeling_decision_ref",
+            "parameter_decision_set_ref",
+        ]
+    }
+    return vasp_parameter_reason_coverage(
+        {
+            "task_family": family,
+            "incar": parse_incar(family_workdir / "INCAR"),
+            "parameter_reasons": arguments.get("parameter_reasons") or {},
+            "decision_refs": decision_refs,
+            "manual_reproduction_contract": arguments.get("manual_reproduction_contract"),
+        }
+    )
 
 
 def build_vasp_submit_chain_consistency_gate(
@@ -5409,6 +5487,8 @@ def build_vasp_chain_consistency_gate(
 ) -> JsonDict:
     structure_summary = summary_dict(structure_package_summary)
     input_summary = summary_dict(input_bundle_summary)
+    canonical_structure_hash = optional_string(structure_summary.get("canonical_structure_hash"))
+    poscar_content_hash = optional_string(input_summary.get("poscar_content_hash"))
     structure_summary_ref = optional_string(structure_summary.get("structure_package_ref"))
     input_summary_ref = optional_string(input_summary.get("input_bundle_ref"))
     blockers: list[str] = []
@@ -5433,6 +5513,12 @@ def build_vasp_chain_consistency_gate(
         blockers.append("structure_package_ref_mismatch")
     if input_bundle_ref and input_summary_ref and input_bundle_ref != input_summary_ref:
         blockers.append("input_bundle_ref_mismatch")
+    if (
+        canonical_structure_hash
+        and poscar_content_hash
+        and canonical_structure_hash != poscar_content_hash
+    ):
+        blockers.append("structure_input_poscar_hash_mismatch")
     structure_key = ref_chain_key(structure_package_ref)
     input_key = ref_chain_key(input_bundle_ref)
     method_key = ref_chain_key(method_profile_ref)
@@ -5442,6 +5528,8 @@ def build_vasp_chain_consistency_gate(
         "structure_package_summary_ref": structure_summary_ref,
         "input_bundle_ref": input_bundle_ref,
         "input_bundle_summary_ref": input_summary_ref,
+        "canonical_structure_hash": canonical_structure_hash,
+        "poscar_content_hash": poscar_content_hash,
         "method_profile_ref": method_profile_ref,
         "method_chain_required": require_method_chain,
         "chain_keys": {
@@ -5495,6 +5583,26 @@ def build_vasp_submit_structure_preflight_gate(
             "can_promote_to_success": False,
             "publication_ready": False,
         }
+    if family == "adsorption":
+        contract_problems = adsorption_submit_contract_problems(arguments)
+        if contract_problems:
+            return {
+                "status": "BLOCK",
+                "task_family": family,
+                "required_for_task_family": True,
+                "structure_path": str(family_workdir / "POSCAR"),
+                "structure_source": None,
+                "problems": contract_problems,
+                "warnings": [],
+                "preflight": None,
+                "evidence_ceiling": "developer_tool_structure_preflight_only",
+                "qualification_boundary": (
+                    "Adsorption safe-submit requires explicit atom groups, geometry "
+                    "thresholds, selective dynamics, and an exact fixed-atom mask"
+                ),
+                "can_promote_to_success": False,
+                "publication_ready": False,
+            }
     preflight = build_structure_preflight_section(
         family_workdir,
         {
@@ -5542,6 +5650,33 @@ def build_vasp_submit_structure_preflight_gate(
         "can_promote_to_success": False,
         "publication_ready": False,
     }
+
+
+def adsorption_submit_contract_problems(arguments: JsonDict) -> list[str]:
+    problems: list[str] = []
+    for field in ["adsorbate_indices", "slab_indices", "fixed_layer_indices"]:
+        value = arguments.get(field)
+        if not isinstance(value, list) or not value:
+            problems.append(f"{field}_required")
+    if arguments.get("require_selective_dynamics") is not True:
+        problems.append("selective_dynamics_requirement_missing")
+    for field in [
+        "min_adsorbate_height",
+        "min_adsorbate_slab_distance",
+        "min_lateral_image_distance",
+        "min_vacuum_thickness",
+    ]:
+        value = arguments.get(field)
+        if value is None:
+            problems.append(f"{field}_required")
+            continue
+        try:
+            positive = float(value) > 0
+        except (TypeError, ValueError):
+            positive = False
+        if not positive:
+            problems.append(f"{field}_invalid")
+    return problems
 
 
 def build_vasp_submit_input_bundle_gate(arguments: JsonDict) -> JsonDict:
@@ -5757,6 +5892,7 @@ def verify_vasp_potcar_safe_summary(
 
 def compact_vasp_input_bundle_summary(summary: JsonDict) -> JsonDict:
     file_manifest = summary_dict(summary.get("file_manifest"))
+    poscar_manifest = summary_dict(file_manifest.get("POSCAR"))
     return {
         "input_bundle_ref": optional_string(summary.get("input_bundle_ref")),
         "input_bundle_manifest_ref": optional_string(summary.get("input_bundle_manifest_ref")),
@@ -5772,6 +5908,7 @@ def compact_vasp_input_bundle_summary(summary: JsonDict) -> JsonDict:
             summary.get("materialization_authorization_preview"), dict
         ),
         "file_manifest_names": sorted(str(name) for name in file_manifest),
+        "poscar_content_hash": optional_string(poscar_manifest.get("content_hash")),
         "has_potcar_summary": isinstance(summary.get("potcar_summary"), dict),
     }
 
@@ -6027,6 +6164,7 @@ def summary_dict(value: object) -> JsonDict:
 
 
 def compact_vasp_structure_package_summary(summary: JsonDict) -> JsonDict:
+    canonical_object = summary_dict(summary.get("canonical_object"))
     return {
         "structure_package_ref": optional_string(summary.get("structure_package_ref")),
         "source_artifact_ref": optional_string(summary.get("source_artifact_ref")),
@@ -6036,6 +6174,7 @@ def compact_vasp_structure_package_summary(summary: JsonDict) -> JsonDict:
         "task_family_structure_gate_ref": optional_string(
             summary.get("task_family_structure_gate_ref")
         ),
+        "canonical_structure_hash": optional_string(canonical_object.get("structure_hash")),
         "has_source_artifact": isinstance(summary.get("source_artifact"), dict),
         "has_canonical_object": isinstance(summary.get("canonical_object"), dict),
         "has_conversion_receipt": isinstance(summary.get("conversion_receipt"), dict),
@@ -6443,6 +6582,7 @@ def build_vasp_submit_provenance(
     *,
     logical_task_id: str,
     family: str,
+    preflight: JsonDict,
     runtime: JsonDict,
     node: str,
     partition: str,
@@ -6450,21 +6590,12 @@ def build_vasp_submit_provenance(
     job_id: str | None,
 ) -> JsonDict:
     parent_workdir = optional_string(arguments.get("parent_workdir"))
-    decision_source = build_vasp_submit_decision_source_gate(arguments)
-    structure_preflight = build_vasp_submit_structure_preflight_gate(
-        arguments,
-        family=family,
-        family_workdir=Path(str(arguments["workdir"])).resolve()
-        if not is_remote_backend(arguments.get("backend"))
-        else None,
-    )
-    structure_package = build_vasp_submit_structure_package_gate(arguments, family=family)
-    input_bundle = build_vasp_submit_input_bundle_gate(arguments)
-    submit_chain_consistency = build_vasp_submit_chain_consistency_gate(
-        structure_package=structure_package,
-        input_bundle=input_bundle,
-        decision_source=decision_source,
-    )
+    decision_source = dict(preflight["decision_source"])
+    structure_preflight = dict(preflight["structure_preflight"])
+    structure_package = dict(preflight["structure_package"])
+    input_bundle = dict(preflight["input_bundle"])
+    parameter_reason_coverage = dict(preflight["parameter_reason_coverage"])
+    submit_chain_consistency = dict(preflight["submit_chain_consistency"])
     return {
         "stage_id": optional_string(arguments.get("stage_id")) or family,
         "logical_task_id": logical_task_id,
@@ -6474,6 +6605,7 @@ def build_vasp_submit_provenance(
         "structure_package": structure_package,
         "input_bundle": input_bundle,
         "decision_source": decision_source,
+        "parameter_reason_coverage": parameter_reason_coverage,
         "submit_chain_consistency": submit_chain_consistency,
         "node": node,
         "partition": partition,

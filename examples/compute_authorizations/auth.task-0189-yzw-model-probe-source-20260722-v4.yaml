@@ -1,0 +1,27 @@
+authorization_id: auth.task-0189-yzw-model-probe-source-20260722-v4
+purpose: TASK-0189 read-only discovery of exactly three operator-owned MLIP runtimes;
+  source_commit=bceb25f87fe3ba8784d8ef877dd930a6f79cb4db; runner_profile=yzw-cluster.readonly;
+  remote_path=/home/gengzi/yzw; audit_destination=D:/SYSTEM/Desktop/tmp/zyy/campaign_42x3
+operator: yangz / Codex
+target: yzw-cluster
+resource_budget: remote_path=/home/gengzi/yzw max_nodes=1 max_ntasks=1 max_storage_bytes=0
+  read_only=true source_commit=bceb25f87fe3ba8784d8ef877dd930a6f79cb4db runner_profile=yzw-cluster.readonly
+walltime_budget: max_walltime=00:02:00
+allowed_commands:
+- remote_run_shell command="python3 -c \"import base64;exec(compile(base64.b64decode('ZnJvbSBwYXRobGliIGltcG9ydCBQYXRoCgpwYXRoID0gUGF0aCgiL2hvbWUvZ2VuZ3ppL3l6dy9tbGlwX3J1bnRpbWUvc2NyaXB0cy9tbGlwX3Byb2JlLnB5IikKcHJpbnQocGF0aC5yZWFkX3RleHQoZW5jb2Rpbmc9InV0Zi04IikpCg=='),'<task0189-model-discovery>','exec'))\""
+  workdir="/home/gengzi/yzw" timeout_seconds=120 resources={} expected_artifacts=[]
+expected_artifacts:
+- local:campaign_42x3/discovery_preflight.json
+- local:campaign_42x3/discovery_raw.json
+stop_condition: Stop on target, source commit, remote_path, command, timeout, or authorization
+  mismatch; stop on credential-like output; no remote write, scheduler command, transfer,
+  model load, or compute allocation.
+created_at: '2026-07-22T01:53:27.361255Z'
+expires_at: '2026-07-22T07:53:27.361255Z'
+task_id: TASK-0189
+code_version: bceb25f87fe3ba8784d8ef877dd930a6f79cb4db
+runner_profile: yzw-cluster.readonly
+remote_root: /home/gengzi/yzw
+audit_destination: D:\SYSTEM\Desktop\tmp\zyy\campaign_42x3
+side_effect_ceiling: P3_remote_shell_readonly
+publication_ready: false

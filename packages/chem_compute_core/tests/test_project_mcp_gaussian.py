@@ -29,9 +29,9 @@ def gaussian_decision_refs(ref: str = "fixture") -> dict[str, str]:
     }
 
 
-def write_gaussian_submit_scope_ticket(workdir: Path) -> Path:
+def write_gaussian_submit_scope_ticket(workdir: Path, *, scope: str | None = None) -> Path:
     ticket_path = workdir / "authorization.submit.yaml"
-    scope = workdir.as_posix()
+    authorized_scope = scope or workdir.as_posix()
     ticket_path.write_text(
         "\n".join(
             [
@@ -43,7 +43,7 @@ def write_gaussian_submit_scope_ticket(workdir: Path) -> Path:
                 "walltime_budget: max_walltime=00:10:00",
                 "allowed_commands:",
                 "- submit_canonical_slurm",
-                f"stop_condition: stop if path outside {scope} or resources exceed max_nodes=1 max_ntasks=52",
+                f"stop_condition: stop if path outside {authorized_scope} or resources exceed max_nodes=1 max_ntasks=52",
                 "created_at: '2026-07-19T00:00:00Z'",
                 "expires_at: '2099-01-01T00:00:00Z'",
                 "",
@@ -52,6 +52,33 @@ def write_gaussian_submit_scope_ticket(workdir: Path) -> Path:
         encoding="utf-8",
     )
     return ticket_path
+
+
+def write_exact_remote_mutation_ticket(
+    path: Path, *, command: str, scope: str, expected_artifacts: list[str]
+) -> Path:
+    path.write_text(
+        "\n".join(
+            [
+                "authorization_id: auth.test-exact-remote-mutation",
+                "purpose: fixture-only exact remote mutation",
+                "operator: assistant",
+                "target: yzw-cluster",
+                "resource_budget: max_nodes=1 max_ntasks=8 max_walltime=00:10:00",
+                "walltime_budget: max_walltime=00:10:00",
+                "allowed_commands:",
+                f"- {json.dumps(command)}",
+                "expected_artifacts:",
+                *[f"- {json.dumps(artifact)}" for artifact in expected_artifacts],
+                f"stop_condition: stop if path outside {scope}",
+                "created_at: '2026-07-19T00:00:00Z'",
+                "expires_at: '2099-01-01T00:00:00Z'",
+                "",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    return path
 
 
 def import_gaussian_server():
@@ -1429,6 +1456,194 @@ def test_remote_canonical_gaussian_submit_accepts_layout_policy_workdir(
         process.kill()
 
 
+def test_canonical_gaussian_submit_uses_layout_role_directories(
+    tmp_path: Path,
+) -> None:
+    logical_task_id = "rec_p3_zn7_base_pbp_m1_001"
+    stage_id = "baseline"
+    run_id = "run-001"
+    workdir = tmp_path / logical_task_id / stage_id / "run_001"
+    for role in ["input", "submit", "logs", "output", "provenance", "scratch"]:
+        (workdir / role).mkdir(parents=True, exist_ok=True)
+    input_name = f"{logical_task_id}.gjf"
+    (workdir / "input" / input_name).write_text(
+        (
+            f"%chk={logical_task_id}.chk\n"
+            "%nprocshared=52\n"
+            "%mem=120GB\n"
+            "#p hf/sto-3g sp\n\n"
+            "h2\n\n"
+            "0 1\n"
+            "H 0 0 0\n"
+            "H 0 0 0.74\n\n"
+        ),
+        encoding="utf-8",
+    )
+    process = start_mcp_server("remote-cluster")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "remote_submit_canonical_gaussian_task",
+            {
+                "backend": "local",
+                "workdir": str(workdir),
+                "logical_task_id": logical_task_id,
+                "stage_id": stage_id,
+                "run_id": run_id,
+                "input_file": f"input/{input_name}",
+                "task_family": "sp",
+                "authorization_ticket_path": str(write_gaussian_submit_scope_ticket(workdir)),
+                "authorized_nodes": ["cn7"],
+                "resources": {
+                    "nodes": 1,
+                    "ntasks": 1,
+                    "cpus_per_task": 52,
+                    "nprocshared": 52,
+                    "mem": "120GB",
+                },
+                "fixture_sinfo_stdout": "cn7|idle|52|0/52/0/52|\n",
+                "fixture_sbatch_stdout": "Submitted batch job 40801\n",
+            },
+            1,
+        )
+
+        script = workdir / "submit" / "chem_compute_gaussian_submit.sbatch"
+        provenance = workdir / "provenance" / "chem_compute_gaussian_provenance.json"
+        script_text = script.read_text(encoding="utf-8")
+        assert payload["status"] == "submitted"
+        assert payload["submission"]["script_path"] == str(script)
+        assert payload["provenance_path"] == str(provenance)
+        assert not (workdir / "chem_compute_gaussian_submit.sbatch").exists()
+        assert not (workdir / "chem_compute_gaussian_provenance.json").exists()
+        assert "#SBATCH --output=logs/gaussian.%j.out" in script_text
+        assert "#SBATCH --error=logs/gaussian.%j.err" in script_text
+        assert f"'g16' < 'input/{input_name}' > 'logs/{logical_task_id}.log'" in script_text
+        assert "mv -f -- \"$checkpoint_path\" 'output/'" in script_text
+    finally:
+        process.kill()
+
+
+def test_canonical_gaussian_submit_render_only_has_zero_file_mutation(
+    tmp_path: Path,
+) -> None:
+    logical_task_id = "rec_p3_zn7_base_pbp_m1_001"
+    stage_id = "baseline"
+    run_id = "run-001"
+    workdir = tmp_path / logical_task_id / stage_id / "run_001"
+    for role in ["input", "submit", "logs", "output", "provenance", "scratch"]:
+        (workdir / role).mkdir(parents=True, exist_ok=True)
+    input_name = f"{logical_task_id}.gjf"
+    (workdir / "input" / input_name).write_text(
+        (
+            f"%chk={logical_task_id}.chk\n"
+            "%nprocshared=52\n"
+            "%mem=120GB\n"
+            "#p hf/sto-3g sp\n\n"
+            "h2\n\n"
+            "0 1\n"
+            "H 0 0 0\n"
+            "H 0 0 0.74\n\n"
+        ),
+        encoding="utf-8",
+    )
+    process = start_mcp_server("remote-cluster")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "remote_submit_canonical_gaussian_task",
+            {
+                "backend": "local",
+                "workdir": str(workdir),
+                "logical_task_id": logical_task_id,
+                "stage_id": stage_id,
+                "run_id": run_id,
+                "input_file": f"input/{input_name}",
+                "task_family": "sp",
+                "authorization_ticket_path": str(write_gaussian_submit_scope_ticket(workdir)),
+                "authorized_nodes": ["cn7"],
+                "resources": {
+                    "nodes": 1,
+                    "ntasks": 1,
+                    "cpus_per_task": 52,
+                    "nprocshared": 52,
+                    "mem": "120GB",
+                },
+                "fixture_sinfo_stdout": "cn7|idle|52|0/52/0/52|\n",
+                "render_only": True,
+            },
+            1,
+        )
+
+        script = workdir / "submit" / "chem_compute_gaussian_submit.sbatch"
+        provenance = workdir / "provenance" / "chem_compute_gaussian_provenance.json"
+        assert payload["status"] == "dry_run"
+        assert payload["remote_mutation_performed"] is False
+        assert payload["submission"]["script_path"] == str(script)
+        assert payload["provenance_path"] == str(provenance)
+        assert "#SBATCH --output=logs/gaussian.%j.out" in payload["submission"]["script_text"]
+        assert not script.exists()
+        assert not provenance.exists()
+    finally:
+        process.kill()
+
+
+def test_canonical_gaussian_submit_keeps_selected_node_partition_pair(
+    tmp_path: Path,
+) -> None:
+    workdir = tmp_path / "h2_sp"
+    workdir.mkdir()
+    (workdir / "h2.gjf").write_text(
+        (
+            "%chk=h2.chk\n"
+            "%nprocshared=52\n"
+            "%mem=120GB\n"
+            "#p hf/sto-3g sp\n\n"
+            "h2\n\n"
+            "0 1\n"
+            "H 0 0 0\n"
+            "H 0 0 0.74\n\n"
+        ),
+        encoding="utf-8",
+    )
+    process = start_mcp_server("remote-cluster")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "remote_submit_canonical_gaussian_task",
+            {
+                "backend": "local",
+                "workdir": str(workdir),
+                "input_file": "h2.gjf",
+                "logical_task_id": "h2_sp",
+                "task_family": "sp",
+                "authorization_ticket_path": str(write_gaussian_submit_scope_ticket(workdir)),
+                "authorized_nodes": ["cn2"],
+                "partition_candidates": ["52cores1", "52cores2"],
+                "resources": {
+                    "nodes": 1,
+                    "ntasks": 1,
+                    "cpus_per_task": 52,
+                    "nprocshared": 52,
+                    "mem": "120GB",
+                },
+                "fixture_sinfo_stdout": "cn2|alloc|52|52/0/0/52|52cores2\n",
+                "render_only": True,
+                "queue_allowed": True,
+            },
+            1,
+        )
+
+        assert payload["status"] == "dry_run"
+        assert payload["node"] == "cn2"
+        assert payload["partition"] == "52cores2"
+        assert "#SBATCH --partition=52cores2" in payload["submission"]["script_text"]
+    finally:
+        process.kill()
+
+
 def test_remote_canonical_gaussian_submit_auto_accepts_planned_layout_workdir(
     tmp_path: Path,
 ) -> None:
@@ -1580,7 +1795,9 @@ def test_remote_canonical_gaussian_submit_allows_authorized_pending_queue_with_s
                 "workdir": workdir,
                 "input_file": "h2.gjf",
                 "logical_task_id": "h2_sp",
-                "authorization_ticket_path": str(write_gaussian_submit_scope_ticket(workdir)),
+                "authorization_ticket_path": str(
+                    write_gaussian_submit_scope_ticket(tmp_path, scope=workdir)
+                ),
                 "authorized_nodes": ["cn10"],
                 "partition_candidates": ["104cores"],
                 "queue_allowed": True,
@@ -1627,7 +1844,9 @@ def test_remote_canonical_gaussian_submit_allows_authorized_pending_queue_with_s
     assert lineage["entries"][0]["replacement_job_id"] == "40870"
 
 
-def test_remote_canonical_gaussian_submit_accepts_equivalent_memory_aliases() -> None:
+def test_remote_canonical_gaussian_submit_accepts_equivalent_memory_aliases(
+    tmp_path: Path,
+) -> None:
     workdir = "/home/gengzi/yzw/gaussian/test/h2_alias"
     process = start_mcp_server("remote-cluster")
     try:
@@ -1641,7 +1860,9 @@ def test_remote_canonical_gaussian_submit_accepts_equivalent_memory_aliases() ->
                 "workdir": workdir,
                 "input_file": "h2.gjf",
                 "logical_task_id": "h2_alias",
-                "authorization_ticket_path": str(write_gaussian_submit_scope_ticket(workdir)),
+                "authorization_ticket_path": str(
+                    write_gaussian_submit_scope_ticket(tmp_path, scope=workdir)
+                ),
                 "authorized_nodes": ["cn7"],
                 "partition_candidates": ["52cores2"],
                 "resources": {
@@ -1677,7 +1898,9 @@ def test_remote_canonical_gaussian_submit_accepts_equivalent_memory_aliases() ->
     assert payload["runtime"]["memory"] == "120GB"
 
 
-def test_remote_canonical_gaussian_submit_suggests_site_module_on_load_failure() -> None:
+def test_remote_canonical_gaussian_submit_suggests_site_module_on_load_failure(
+    tmp_path: Path,
+) -> None:
     workdir = "/home/gengzi/yzw/gaussian/test/h2_module"
     process = start_mcp_server("remote-cluster")
     try:
@@ -1691,7 +1914,9 @@ def test_remote_canonical_gaussian_submit_suggests_site_module_on_load_failure()
                 "workdir": workdir,
                 "input_file": "h2.gjf",
                 "logical_task_id": "h2_module",
-                "authorization_ticket_path": str(write_gaussian_submit_scope_ticket(workdir)),
+                "authorization_ticket_path": str(
+                    write_gaussian_submit_scope_ticket(tmp_path, scope=workdir)
+                ),
                 "authorized_nodes": ["cn7"],
                 "partition_candidates": ["52cores2"],
                 "module": "g16",
@@ -1721,7 +1946,7 @@ def test_remote_canonical_gaussian_submit_suggests_site_module_on_load_failure()
     assert "Gaussian/16.A03" in payload["module_preflight"]["suggested_modules"]
 
 
-def test_remote_canonical_gaussian_submit_defaults_to_compact_payload() -> None:
+def test_remote_canonical_gaussian_submit_defaults_to_compact_payload(tmp_path: Path) -> None:
     workdir = "/home/gengzi/yzw/gaussian/test/h2_compact"
     process = start_mcp_server("remote-cluster")
     try:
@@ -1735,7 +1960,9 @@ def test_remote_canonical_gaussian_submit_defaults_to_compact_payload() -> None:
                 "workdir": workdir,
                 "input_file": "h2.gjf",
                 "logical_task_id": "h2_compact",
-                "authorization_ticket_path": str(write_gaussian_submit_scope_ticket(workdir)),
+                "authorization_ticket_path": str(
+                    write_gaussian_submit_scope_ticket(tmp_path, scope=workdir)
+                ),
                 "authorized_nodes": ["cn7"],
                 "partition_candidates": ["52cores2"],
                 "resources": {
@@ -1866,7 +2093,9 @@ def test_remote_canonical_gaussian_submit_reviews_post_submit_cpu_mismatch(
         process.kill()
 
 
-def test_remote_canonical_gaussian_submit_passes_post_submit_resource_verification() -> None:
+def test_remote_canonical_gaussian_submit_passes_post_submit_resource_verification(
+    tmp_path: Path,
+) -> None:
     workdir = "/home/gengzi/yzw/gaussian/test/h2_sp"
     process = start_mcp_server("remote-cluster")
     try:
@@ -1880,7 +2109,9 @@ def test_remote_canonical_gaussian_submit_passes_post_submit_resource_verificati
                 "workdir": workdir,
                 "input_file": "h2.gjf",
                 "logical_task_id": "h2_sp",
-                "authorization_ticket_path": str(write_gaussian_submit_scope_ticket(workdir)),
+                "authorization_ticket_path": str(
+                    write_gaussian_submit_scope_ticket(tmp_path, scope=workdir)
+                ),
                 "authorized_nodes": ["cn7"],
                 "resources": {
                     "nodes": 1,
@@ -1919,7 +2150,9 @@ def test_remote_canonical_gaussian_submit_passes_post_submit_resource_verificati
         process.kill()
 
 
-def test_remote_canonical_gaussian_submit_blocks_invalid_module_before_sbatch() -> None:
+def test_remote_canonical_gaussian_submit_blocks_invalid_module_before_sbatch(
+    tmp_path: Path,
+) -> None:
     workdir = "/home/gengzi/yzw/gaussian/test/h2_sp"
     process = start_mcp_server("remote-cluster")
     try:
@@ -1933,7 +2166,9 @@ def test_remote_canonical_gaussian_submit_blocks_invalid_module_before_sbatch() 
                 "workdir": workdir,
                 "input_file": "h2.gjf",
                 "logical_task_id": "h2_sp",
-                "authorization_ticket_path": str(write_gaussian_submit_scope_ticket(workdir)),
+                "authorization_ticket_path": str(
+                    write_gaussian_submit_scope_ticket(tmp_path, scope=workdir)
+                ),
                 "authorized_nodes": ["cn7"],
                 "resources": {
                     "cpus_per_task": 52,
@@ -2004,7 +2239,9 @@ def test_remote_canonical_gaussian_submit_expands_default_scratch_root(
         process.kill()
 
 
-def test_remote_canonical_gaussian_submit_accepts_pending_job_requested_node() -> None:
+def test_remote_canonical_gaussian_submit_accepts_pending_job_requested_node(
+    tmp_path: Path,
+) -> None:
     workdir = "/home/gengzi/yzw/gaussian/test/h2_sp"
     process = start_mcp_server("remote-cluster")
     try:
@@ -2018,7 +2255,9 @@ def test_remote_canonical_gaussian_submit_accepts_pending_job_requested_node() -
                 "workdir": workdir,
                 "input_file": "h2.gjf",
                 "logical_task_id": "h2_sp",
-                "authorization_ticket_path": str(write_gaussian_submit_scope_ticket(workdir)),
+                "authorization_ticket_path": str(
+                    write_gaussian_submit_scope_ticket(tmp_path, scope=workdir)
+                ),
                 "authorized_nodes": ["cn7"],
                 "resources": {
                     "nodes": 1,
@@ -2052,7 +2291,9 @@ def test_remote_canonical_gaussian_submit_accepts_pending_job_requested_node() -
         process.kill()
 
 
-def test_remote_canonical_gaussian_submit_accepts_pending_num_nodes_range() -> None:
+def test_remote_canonical_gaussian_submit_accepts_pending_num_nodes_range(
+    tmp_path: Path,
+) -> None:
     workdir = "/home/gengzi/yzw/gaussian/test/h2_sp"
     process = start_mcp_server("remote-cluster")
     try:
@@ -2066,7 +2307,9 @@ def test_remote_canonical_gaussian_submit_accepts_pending_num_nodes_range() -> N
                 "workdir": workdir,
                 "input_file": "h2.gjf",
                 "logical_task_id": "h2_sp",
-                "authorization_ticket_path": str(write_gaussian_submit_scope_ticket(workdir)),
+                "authorization_ticket_path": str(
+                    write_gaussian_submit_scope_ticket(tmp_path, scope=workdir)
+                ),
                 "authorized_nodes": ["cn7"],
                 "resources": {
                     "nodes": 1,
@@ -2237,33 +2480,37 @@ def test_remote_task_layout_policy_keeps_shared_shape_and_engine_differences(
         )
 
         local_root = tmp_path / "remote_root"
+        materialize_arguments = {
+            "backend": "local",
+            "engine": "vasp",
+            "remote_root": str(local_root),
+            "project_id": "project a",
+            "campaign_id": "campaign a",
+            "logical_task_id": "static h2",
+            "stage_id": "static",
+            "run_id": "run 001",
+        }
         blocked = call_mcp_tool(
             process,
             "remote_task_materialize_dirs",
-            {
-                "backend": "local",
-                "engine": "vasp",
-                "remote_root": str(local_root),
-                "logical_task_id": "static h2",
-            },
+            materialize_arguments,
             4,
         )
         assert blocked["status"] == "BLOCK"
         assert blocked["blockers"] == ["authorization_ticket_required"]
+        ticket = write_exact_remote_mutation_ticket(
+            tmp_path / "authorization.materialize.yaml",
+            command=blocked["command_candidate"],
+            scope=str(local_root),
+            expected_artifacts=["layout_policy.json"],
+        )
 
         materialized = call_mcp_tool(
             process,
             "remote_task_materialize_dirs",
             {
-                "backend": "local",
-                "engine": "vasp",
-                "remote_root": str(local_root),
-                "project_id": "project a",
-                "campaign_id": "campaign a",
-                "logical_task_id": "static h2",
-                "stage_id": "static",
-                "run_id": "run 001",
-                "authorization_ticket": "TEST-LAYOUT",
+                **materialize_arguments,
+                "authorization_ticket_path": str(ticket),
             },
             5,
         )

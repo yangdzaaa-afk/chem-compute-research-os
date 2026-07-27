@@ -1,5 +1,21 @@
 # Task Log
 
+## TASK-0190 fail-closed MCP engine submission and VASP admission
+
+- Status: completed in current source as an L2 developer-tool candidate; no capability promotion or real side effect.
+- Implementation: generic `remote_run_shell`, `remote_run_with_modules`, and `remote_scheduler` reject new `sbatch`/`qsub` jobs before authorization or transport, including quoted executable names. VASP safe-submit binds parameter-reason coverage, structure/POSCAR hash consistency, explicit adsorption atom groups, complete disjoint atom partitioning, positive geometry thresholds, required selective dynamics, and an exact fixed-atom mask into the pre-submit result and provenance.
+- Authorization repair: directory-materialization fixtures now use a file-backed ticket bound to the exact canonical mutation command; inline caller assertions remain rejected.
+- Validation: scheduler quote-bypass RED `2 failed`; incomplete adsorption partition RED `1 failed`; final focused selectors `36 passed`; affected five-file run before the corrected generated-structure fixture was `267 passed, 3 failed`, then that fixture and all new gates passed focused revalidation. The two residual broad-run failures are environment prerequisites: RDKit is absent from `B:\Chem_Compute\.venv-main`, and Packmol discovery points through stale/missing wrappers. Touched Ruff, format, compile, and repository contracts pass.
+- Deferred: installed MCP synchronization is intentionally deferred until the user's post-merge execution. No SSH, upload, remote file mutation, scheduler submission, VASP run, scientific result, claim release, or capability promotion occurred.
+
+## TASK-0189 Scheme C MLIP prescreen authorization audit
+
+- Status: remains `in_progress` with a hard authorization and entrypoint blocker; no new ticket was created and no execution was attempted.
+- Authorization: current-source validation of 11 TASK-0189/Scheme-C YAML tickets returns `BLOCK` with `authorization_expired` for all 11; authorized count is `0`.
+- Historical side effects: the v3 execution record retains one remote empty-directory creation. Payload transfer was `0` bytes, scheduler submissions were `0`, and there was no Slurm allocation.
+- Entry-point blocker: TASK-0190 correctly closes generic `sbatch`/`qsub`; current source still lacks an MLIP-specific, file-ticket-bound Slurm submit tool capable of proving model, input, constraint, parameter, provenance, and scheduler admission together.
+- Stop condition: do not reuse v7, self-sign a replacement ticket, upload the 42-structure payload, or submit the 126 jobs. Resume only after the dedicated MLIP safe-submit path exists and the operator issues a fresh internally consistent authorization.
+
 ## TASK-0188 adversarial authority and evidence-integrity remediation
 
 - Status: completed locally as an L2 fail-closed repair; no capability promotion or real side effect.

@@ -833,13 +833,13 @@ Promotion is stricter than task completion.
 - promotion_level: `candidate`
 - validation_level: `integration`
 - closure_level: `MCP_submit_gate_candidate`
-- provides: developer-tool VASP safe-submit and acceptance preflight that requires valid input files, dependency DAG checks, canonical directory checks, task-family checks, forced task-family structure preflight for structure-sensitive families, verified structure package summaries for structure-sensitive families, verified input-bundle/materialization/POTCAR safety summaries, either C2 decision refs or a bounded manual reproduction contract before scheduler submission, chain-consistency checks across structure/input/decision or result refs, and result-qualification refs before family acceptance can be treated as more than parser/postprocess engineering evidence
+- provides: developer-tool VASP safe-submit and acceptance preflight that requires valid input files, dependency DAG checks, canonical directory checks, task-family checks, forced task-family structure preflight for structure-sensitive families, verified structure package summaries for structure-sensitive families, verified input-bundle/materialization/POTCAR safety summaries, decision-backed parameter reasons for critical INCAR fields, structure/POSCAR hash equality, complete explicit adsorption slab/adsorbate partitions, positive geometry thresholds, selective dynamics, an exact fixed-atom mask, either C2 decision refs or a bounded manual reproduction contract before scheduler submission, chain-consistency checks across structure/input/decision or result refs, and result-qualification refs before family acceptance can be treated as more than parser/postprocess engineering evidence
 - requires: `chem-vasp` MCP runtime, VASP input-set fixture directories, authorization ticket input, node-selection fixture inputs, passing task-family structure preflight and structure package refs when task family requires them, input bundle/materialization preflight refs, and decision-source refs or manual reproduction contract refs
 - consumes: local or remote workdir, task family, authorization ticket, optional parent/dependency refs, structure package refs, input bundle/materialization preflight refs, ResearchDecisionPackage/MethodDecision/ModelingDecision/ParameterDecisionSet refs, or manual reproduction source/user parameter refs with qualification ceiling
 - downstream_consumers: operator-facing MCP submit/acceptance workflow, future final VASP input compiler, future TaskCenter/StateCenter object-resolution slices, and future authorized real-submit/result-qualification validation
-- contracts: `submit_canonical_vasp_task`, `remote_submit_canonical_vasp_task`, `vasp_compute_task_audit`, `build_structure_preflight_section`, `build_vasp_submit_preflight`, `build_vasp_submit_structure_preflight_gate`, `build_vasp_submit_structure_package_gate`, `build_vasp_submit_input_bundle_gate`, `build_vasp_submit_decision_source_gate`, `build_vasp_submit_chain_consistency_gate`, `build_vasp_chain_consistency_gate`, `vasp_acceptance_by_family`, `build_vasp_result_qualification_gate`
+- contracts: `submit_canonical_vasp_task`, `remote_submit_canonical_vasp_task`, `vasp_compute_task_audit`, `build_structure_preflight_section`, `build_vasp_submit_preflight`, `build_vasp_submit_parameter_reason_gate`, `build_vasp_submit_structure_preflight_gate`, `adsorption_submit_contract_problems`, `structure_adsorption_preflight`, `build_vasp_submit_structure_package_gate`, `build_vasp_submit_input_bundle_gate`, `build_vasp_submit_decision_source_gate`, `build_vasp_submit_chain_consistency_gate`, `build_vasp_chain_consistency_gate`, `vasp_acceptance_by_family`, `build_vasp_result_qualification_gate`
 - fixtures: local VASP fixture input directories and installed `chem-vasp-mcp.ps1` JSON-RPC smoke
-- evidence_refs: task rows `TASK-0103`, `TASK-0104`, `TASK-0105`, `TASK-0106`, `TASK-0107`, `TASK-0108`, `TASK-0111`, `TASK-0112`, `TEST-0510`, `TEST-0511`, `TEST-0512`, `TEST-0513`, `TEST-0514`, `TEST-0516`, `TEST-0517`, `TEST-0518`, `TEST-0524`, `TEST-0525`, `TEST-0526`, `TEST-0527`, `INIT-0147`, `INIT-0148`, `INIT-0149`, `INIT-0150`, `INIT-0151`, `INIT-0152`, `INIT-0155`, `INIT-0156`, `SYS-T0079`, `TEST-0681`, `INIT-0278`
+- evidence_refs: task rows `TASK-0103`, `TASK-0104`, `TASK-0105`, `TASK-0106`, `TASK-0107`, `TASK-0108`, `TASK-0111`, `TASK-0112`, `TASK-0190`, `TEST-0510`, `TEST-0511`, `TEST-0512`, `TEST-0513`, `TEST-0514`, `TEST-0516`, `TEST-0517`, `TEST-0518`, `TEST-0524`, `TEST-0525`, `TEST-0526`, `TEST-0527`, `TEST-0743`, `INIT-0147`, `INIT-0148`, `INIT-0149`, `INIT-0150`, `INIT-0151`, `INIT-0152`, `INIT-0155`, `INIT-0156`, `INIT-0278`, `INIT-0340`, `SYS-T0079`, `TEST-0681`
 - mock_dependencies:
   - local scheduler fixture stdout for no-real-compute submit tests
 - dry_run_dependencies:
@@ -848,6 +848,7 @@ Promotion is stricter than task completion.
   - persistent C2/TaskCenter/StateCenter/input-bundle/result-qualification ref resolution, final VASP input approval, POTCAR content authorization, reference-state computation, evidence packet construction, artifact/provenance/evidence persistence, product-level family qualification, accepted scientific validation, and capability promotion remain missing
   - authorized SSH/SLURM real submit is now proven only for one bounded manual Si relax smoke (`SYS-T0079`, job `41299`); it is not general runner promotion or scientific readiness evidence
 - known_limitations:
+  - TASK-0190 is validated against current source and local fixtures only; the installed MCP runtime must be synchronized and re-smoked after the user merges concurrent work
   - safe-submit preflight verifies local structure/input/POTCAR handoff summaries but still does not resolve C2 refs, structure package refs, input bundle/materialization preflight refs, authorization refs, or manual reproduction refs against persistent stores
   - forced task-family structure preflight blocks direct bypasses at audit and submit entry points, but it is still a developer-tool readiness gate and does not prove full surface termination, adsorption site identity, slab correctness, final input approval, real scheduling, or scientific success
   - chain-consistency checks compare bounded MCP refs and summaries only; they do not resolve refs against product stores, prove object identity, certify final inputs, or build accepted evidence packets
@@ -859,7 +860,7 @@ Promotion is stricter than task completion.
   - blocked from internal or production promotion until persistent object resolution, final-input compiler approval, POTCAR policy, authorization enforcement, artifact/provenance/evidence stores, real-submit validation, and result qualification exist
 - rollback_policy:
   - remove MCP safe-submit structure/input-bundle/decision-source gates, submit schema fields, focused tests, and registry rows
-- last_verified: `2026-07-12` (`SYS-T0079` authorized remote VASP smoke job `41299`; `vasp_acceptance_check=accepted`; product-level `vasp_acceptance_by_family=rejected` pending refs)
+- last_verified: `2026-07-27` (`TEST-0743` current-source fail-close validation; prior `SYS-T0079` authorized remote VASP smoke remains historical and is not re-qualified by this repair)
 
 ### capability.mcp.multi_engine_readiness_gates
 
@@ -993,20 +994,20 @@ Promotion is stricter than task completion.
 
 ### capability.mcp.side_effect_authorization
 
-- title: MCP VASP/Gaussian side-effect authorization gates
+- title: MCP engine-specific side-effect and scheduler authorization gates
 - owner_package: `tools/mcp`
 - capability_type: side_effect_authorization_mcp
 - status: `integration_validated`
 - promotion_level: `candidate`
 - validation_level: `integration`
 - closure_level: `MCP_side_effect_gate_candidate`
-- provides: developer-tool authorization gates that block selected VASP and Gaussian local/remote side-effect helpers before local writes, remote write commands, or scheduler rehome plans when no authorization ticket is supplied, plus file-backed ticket semantic checks for selected VASP remote stage/collect and submit paths.
+- provides: developer-tool authorization gates that block selected VASP and Gaussian local/remote side-effect helpers before local writes, remote write commands, or scheduler rehome plans when no authorization ticket is supplied, plus file-backed ticket semantic checks for selected VASP remote stage/collect and submit paths. Generic remote shell/module/scheduler entrypoints reject new `sbatch`/`qsub` jobs, including quoted executable names, before authorization or transport and route operators to engine-specific safe-submit tools.
 - requires: `chem-vasp` and `gaussian` MCP runtimes, existing VASP submit authorization helper, existing Gaussian remote authorization validator, file-backed authorization ticket YAML, and focused MCP authorization tests after source changes.
-- consumes: VASP restart/POTCAR write arguments, VASP remote stage/collect and submit arguments, Gaussian checkpoint file utility arguments, Gaussian pending-job rehome arguments, inline authorization tokens or authorization ticket files.
+- consumes: VASP restart/POTCAR write arguments, VASP remote stage/collect and submit arguments, Gaussian checkpoint file utility arguments, Gaussian pending-job rehome arguments, generic remote shell/module/scheduler command arguments, inline authorization tokens, or authorization ticket files.
 - downstream_consumers: future authorized real-submit slices, future remote mutation audit matrix, future unified side-effect wrapper, and future compute run registry integration.
-- contracts: `prepare_vasp_restart`, `generate_potcar_default`, `generate_remote_potcar_default`, `gaussian_formchk`, `gaussian_unfchk`, Gaussian cube-generation handlers through `_gaussian_file_utility`, `remote_rehome_own_pending_gaussian_job`, `validate_authorization_ticket_scope`, `validate_remote_authorization`, `validate_vasp_submit_authorization`
+- contracts: `prepare_vasp_restart`, `generate_potcar_default`, `generate_remote_potcar_default`, `gaussian_formchk`, `gaussian_unfchk`, Gaussian cube-generation handlers through `_gaussian_file_utility`, `remote_rehome_own_pending_gaussian_job`, `generic_scheduler_submit_block`, `remote_run_shell`, `remote_run_with_modules`, `remote_scheduler`, `validate_authorization_ticket_scope`, `validate_remote_authorization`, `validate_vasp_submit_authorization`
 - fixtures: focused MCP tests in `packages/chem_compute_core/tests/test_project_mcp_vasp_campaign.py`, `packages/chem_compute_core/tests/test_project_mcp_gaussian.py`, `packages/chem_compute_core/tests/test_project_mcp_remote.py`, and `packages/chem_compute_core/tests/test_project_mcp_vasp_inputs.py`; installed `chem_compute_call_tool` router smoke remains closeout-only, not per-edit validation.
-- evidence_refs: task rows `TASK-0113`, `TASK-0143`, `TEST-0528`, `TEST-0529`, `TEST-0530`, `TEST-0585`, `TEST-0586`, `INIT-0157`, `INIT-0187`
+- evidence_refs: task rows `TASK-0113`, `TASK-0143`, `TASK-0190`, `TEST-0528`, `TEST-0529`, `TEST-0530`, `TEST-0585`, `TEST-0586`, `TEST-0743`, `INIT-0157`, `INIT-0187`, `INIT-0340`
 - mock_dependencies:
   - monkeypatched remote execution in tests for remote write command paths
 - dry_run_dependencies:
@@ -1014,6 +1015,7 @@ Promotion is stricter than task completion.
 - real_dependencies:
   - complete MCP side-effect matrix, persistent authorization resolution, compute run registry logging, artifact/provenance/evidence persistence, authorized SSH/SLURM real-submit validation, and real compute remain missing
 - known_limitations:
+  - the generic scheduler fail-close path intentionally leaves TASK-0189 blocked because no MLIP-specific safe-submit entrypoint currently composes model, structure, parameter, provenance, authorization, and Slurm admission
   - this batch covers selected high-risk VASP/Gaussian helper paths only; other MCP servers and compatibility aliases still need the full side-effect matrix audit
   - inline VASP authorization remains a lightweight MCP compatibility gate and does not prove persistent approval, budget, run registry, or real infrastructure readiness
   - file-backed semantic checks parse bounded ticket text and cover selected VASP remote stage/collect and submit paths only; they are not a replacement for product authorization records, policy ownership, or complete side-effect matrix coverage
@@ -1024,7 +1026,7 @@ Promotion is stricter than task completion.
   - blocked from internal or production promotion until all write/submit/delete/cleanup tools are matrixed, authorization is resolved against product records, side effects are logged to the compute run registry, and real authorized smoke validation exists
 - rollback_policy:
   - remove side-effect authorization checks from VASP/Gaussian MCP helpers and remove `TASK-0113` tests/ledger rows
-- last_verified: `2026-07-09`
+- last_verified: `2026-07-27` (`TEST-0743`; current source only; installed synchronization deferred until post-merge)
 
 ### capability.mcp.real_run_planning_parameter_gates
 

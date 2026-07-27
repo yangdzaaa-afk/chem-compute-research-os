@@ -715,18 +715,23 @@ def classify_submission_wrapper_failure(job: JsonDict) -> None:
     if not command_workdir:
         return
     actual_workdir = str(job.get("WorkDir") or "")
+    expected_workdir = command_workdir
+    if normalize_remote_path(command_workdir) == (
+        normalize_remote_path(actual_workdir) + "/submit"
+    ):
+        expected_workdir = actual_workdir
     blockers: list[str] = []
-    if normalize_remote_path(actual_workdir) != normalize_remote_path(command_workdir):
+    if normalize_remote_path(actual_workdir) != normalize_remote_path(expected_workdir):
         blockers.append("slurm_workdir_mismatch")
     stdio_paths = [str(job.get(key) or "") for key in ["StdOut", "StdErr"]]
     stdio_paths = [path for path in stdio_paths if path]
-    if stdio_paths and any(not remote_path_under(path, command_workdir) for path in stdio_paths):
+    if stdio_paths and any(not remote_path_under(path, expected_workdir) for path in stdio_paths):
         blockers.append("slurm_stdio_outside_command_workdir")
     if not blockers:
         return
     job["failure_class"] = "submission_wrapper_failure"
     job["blockers"] = sorted({str(item) for item in [*job.get("blockers", []), *blockers]})
-    job["expected_workdir_from_command"] = command_workdir
+    job["expected_workdir_from_command"] = expected_workdir
     job["can_promote_to_success"] = False
 
 

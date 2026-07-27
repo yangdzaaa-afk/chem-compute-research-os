@@ -10,6 +10,7 @@ from _mcp_test_helpers import (
     mcp_request,
     parameter_decision_refs,
     start_mcp_server,
+    vasp_parameter_reasons_for,
     vasp_submit_input_bundle_refs,
     vasp_submit_structure_package_refs,
     write_adsorption_vasp_input_set,
@@ -107,6 +108,176 @@ def test_vasp_parameter_reason_coverage_accepts_decision_backed_reasons() -> Non
     assert payload["decision_source_gate"]["status"] == "PASS"
 
 
+def test_vasp_submit_schema_exposes_scientific_admission_fields() -> None:
+    vasp = import_vasp_server()
+
+    tool = next(spec for spec in vasp.tools() if spec.name == "submit_canonical_vasp_task")
+    properties = tool.input_schema["properties"]
+
+    assert {
+        "adsorbate_indices",
+        "slab_indices",
+        "fixed_layer_indices",
+        "require_selective_dynamics",
+        "min_adsorbate_height",
+        "min_adsorbate_slab_distance",
+        "min_lateral_image_distance",
+        "min_vacuum_thickness",
+        "parameter_reasons",
+    }.issubset(properties)
+    assert tool.input_schema["additionalProperties"] is False
+
+
+def test_vasp_submit_preflight_blocks_missing_parameter_reasons(tmp_path: Path) -> None:
+    vasp = import_vasp_server()
+    workdir = tmp_path / "campaign" / "si_relax"
+    write_completed_vasp_task(workdir, task_family="relax", logical_task_id="si_relax")
+    arguments = {
+        "backend": "local",
+        "workdir": str(workdir),
+        "campaign_root": str(workdir.parent),
+        "logical_task_id": "si_relax",
+        "task_family": "relax",
+        **parameter_decision_refs("si-relax"),
+        **vasp_submit_structure_package_refs("si-relax", task_family="relax", workdir=workdir),
+        **vasp_submit_input_bundle_refs("si-relax", workdir=workdir),
+    }
+
+    preflight = vasp.build_vasp_submit_preflight(
+        arguments,
+        backend="local",
+        workdir=str(workdir),
+        local_workdir=workdir,
+        family="relax",
+        logical_task_id="si_relax",
+    )
+
+    assert preflight["status"] == "BLOCK"
+    assert "parameter_reason_coverage_failed" in preflight["blockers"]
+    reason_gate = preflight["parameter_reason_coverage"]
+    assert reason_gate["gate_status"] == "BLOCK"
+    assert "critical_parameter_reasons_missing" in reason_gate["blockers"]
+    assert {"ENCUT", "EDIFF", "ISMEAR", "NSW", "SIGMA"}.issubset(reason_gate["missing_parameters"])
+
+
+def test_vasp_adsorption_submit_preflight_requires_explicit_constraint_contract(
+    tmp_path: Path,
+) -> None:
+    vasp = import_vasp_server()
+    workdir = tmp_path / "campaign" / "adsorption"
+    write_adsorption_vasp_input_set(workdir)
+
+    gate = vasp.build_vasp_submit_structure_preflight_gate(
+        {"adsorbate_indices": [2]},
+        family="adsorption",
+        family_workdir=workdir,
+    )
+
+    assert gate["status"] == "BLOCK"
+    assert {
+        "slab_indices_required",
+        "fixed_layer_indices_required",
+        "selective_dynamics_requirement_missing",
+        "min_adsorbate_height_required",
+        "min_adsorbate_slab_distance_required",
+        "min_lateral_image_distance_required",
+        "min_vacuum_thickness_required",
+    }.issubset(gate["problems"])
+
+
+def test_vasp_adsorption_submit_preflight_accepts_exact_explicit_constraint_contract(
+    tmp_path: Path,
+) -> None:
+    vasp = import_vasp_server()
+    workdir = tmp_path / "campaign" / "adsorption"
+    write_adsorption_vasp_input_set(workdir)
+    (workdir / "POSCAR").write_text(
+        "\n".join(
+            [
+                "adsorption submit constraint fixture",
+                "1.0",
+                "10 0 0",
+                "0 10 0",
+                "0 0 20",
+                "Pt H",
+                "2 1",
+                "Selective dynamics",
+                "Cartesian",
+                "0 0 0 F F F",
+                "2 0 0 T T T",
+                "1 1 2.4 T T T",
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+    gate = vasp.build_vasp_submit_structure_preflight_gate(
+        {
+            "adsorbate_indices": [2],
+            "slab_indices": [0, 1],
+            "fixed_layer_indices": [0],
+            "require_selective_dynamics": True,
+            "min_adsorbate_height": 1.0,
+            "min_adsorbate_slab_distance": 1.0,
+            "min_lateral_image_distance": 6.0,
+            "min_vacuum_thickness": 12.0,
+        },
+        family="adsorption",
+        family_workdir=workdir,
+    )
+
+    assert gate["status"] == "PASS"
+    selective = gate["preflight"]["selective_dynamics"]
+    assert selective["actual_fixed_indices"] == [0]
+    assert selective["exact_fixed_mask"] is True
+
+
+def test_vasp_adsorption_submit_preflight_blocks_incomplete_atom_partition(
+    tmp_path: Path,
+) -> None:
+    vasp = import_vasp_server()
+    workdir = tmp_path / "campaign" / "adsorption"
+    write_adsorption_vasp_input_set(workdir)
+    (workdir / "POSCAR").write_text(
+        "\n".join(
+            [
+                "adsorption incomplete atom partition fixture",
+                "1.0",
+                "10 0 0",
+                "0 10 0",
+                "0 0 20",
+                "Pt H",
+                "2 1",
+                "Selective dynamics",
+                "Cartesian",
+                "0 0 0 F F F",
+                "2 0 0 T T T",
+                "1 1 2.4 T T T",
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+    gate = vasp.build_vasp_submit_structure_preflight_gate(
+        {
+            "adsorbate_indices": [2],
+            "slab_indices": [0],
+            "fixed_layer_indices": [0],
+            "require_selective_dynamics": True,
+            "min_adsorbate_height": 1.0,
+            "min_adsorbate_slab_distance": 1.0,
+            "min_lateral_image_distance": 6.0,
+            "min_vacuum_thickness": 12.0,
+        },
+        family="adsorption",
+        family_workdir=workdir,
+    )
+
+    assert gate["status"] == "BLOCK"
+    assert "atom_group_partition_incomplete" in gate["problems"]
+    assert gate["preflight"]["unassigned_indices"] == [1]
+
+
 def test_vasp_parameter_reason_coverage_reports_invalid_manual_contract_shape() -> None:
     vasp = import_vasp_server()
 
@@ -170,6 +341,36 @@ def test_vasp_chain_consistency_accepts_independent_generated_refs() -> None:
     assert payload["cross_artifact_suffix_matching_required"] is False
 
 
+def test_vasp_submit_chain_blocks_structure_and_poscar_hash_mismatch() -> None:
+    vasp = import_vasp_server()
+
+    payload = vasp.build_vasp_submit_chain_consistency_gate(
+        structure_package={
+            "structure_package_ref": "structure-package:fixture",
+            "structure_package_summary": {
+                "structure_package_ref": "structure-package:fixture",
+                "canonical_structure_hash": "sha256:old-structure",
+            },
+        },
+        input_bundle={
+            "input_bundle_ref": "input-bundle:fixture",
+            "input_bundle_summary": {
+                "input_bundle_ref": "input-bundle:fixture",
+                "poscar_content_hash": "sha256:actual-poscar",
+            },
+        },
+        decision_source={
+            "mode": "research_decision_package",
+            "method_decision_ref": "method-decision:fixture",
+        },
+    )
+
+    assert payload["status"] == "BLOCK"
+    assert "structure_input_poscar_hash_mismatch" in payload["blockers"]
+    assert payload["canonical_structure_hash"] == "sha256:old-structure"
+    assert payload["poscar_content_hash"] == "sha256:actual-poscar"
+
+
 def test_vasp_remote_input_bundle_gate_does_not_treat_remote_workdir_as_local() -> None:
     vasp = import_vasp_server()
 
@@ -218,7 +419,17 @@ def test_relax_submit_allows_optional_structure_preflight_review_without_problem
             "manual_user_parameter_ref": "manual-parameter-set:relax-smoke",
             "manual_reproduction_qualification_ceiling": "operator_smoke_only",
             "manual_reproduction_forbid_auto_upgrade": True,
-            **vasp_submit_structure_package_refs("relax-smoke", task_family="relax"),
+            "manual_reproduction_contract": {
+                "source_ref": "manual-source:relax-smoke",
+                "operator": "fixture-operator",
+                "reason": "Reproduce the operator-provided relax settings.",
+                "qualification_ceiling": "operator_smoke_only",
+                "forbid_claim_evidence": True,
+            },
+            "parameter_reasons": vasp_parameter_reasons_for(workdir),
+            **vasp_submit_structure_package_refs(
+                "relax-smoke", task_family="relax", workdir=workdir
+            ),
             **vasp_submit_input_bundle_refs("relax-smoke", workdir=workdir),
             "authorized_nodes": ["cn5"],
             "fixture_sinfo_stdout": "cn5|idle|64|0/64/0/64|\n",
@@ -1261,7 +1472,10 @@ def test_submit_canonical_vasp_task_requires_authorization_ticket(tmp_path: Path
                 "method_decision_ref": "method-decision:ads-static",
                 "modeling_decision_ref": "modeling-decision:ads-static",
                 "parameter_decision_set_ref": "parameter-decision-set:ads-static",
-                **vasp_submit_structure_package_refs("ads-static", task_family="static"),
+                "parameter_reasons": vasp_parameter_reasons_for(static),
+                **vasp_submit_structure_package_refs(
+                    "ads-static", task_family="static", workdir=static
+                ),
                 **vasp_submit_input_bundle_refs("ads-static", workdir=static),
                 "authorized_nodes": ["cn7", "cn9"],
                 "fixture_sinfo_stdout": "cn7|idle|52|0/52/0/52|\ncn9|alloc|64|64/0/0/64|\n",
@@ -1296,7 +1510,8 @@ def test_submit_canonical_vasp_task_blocks_resources_outside_ticket_scope(
             "task_family": "relax",
             "authorization_ticket_path": str(ticket_path),
             **parameter_decision_refs("si-relax"),
-            **vasp_submit_structure_package_refs("si-relax", task_family="relax"),
+            "parameter_reasons": vasp_parameter_reasons_for(workdir),
+            **vasp_submit_structure_package_refs("si-relax", task_family="relax", workdir=workdir),
             **vasp_submit_input_bundle_refs("si-relax", workdir=workdir),
             "authorized_nodes": ["cn7"],
             "fixture_sinfo_stdout": "cn7|idle|52|0/52/0/52|\n",
@@ -1334,7 +1549,8 @@ def test_submit_canonical_vasp_task_accepts_ticket_scope_with_windows_space_path
             "task_family": "relax",
             "authorization_ticket_path": str(ticket_path),
             **parameter_decision_refs("si-relax"),
-            **vasp_submit_structure_package_refs("si-relax", task_family="relax"),
+            "parameter_reasons": vasp_parameter_reasons_for(workdir),
+            **vasp_submit_structure_package_refs("si-relax", task_family="relax", workdir=workdir),
             **vasp_submit_input_bundle_refs("si-relax", workdir=workdir),
             "authorized_nodes": ["cn7"],
             "fixture_sinfo_stdout": "cn7|idle|52|0/52/0/52|\n",
@@ -1411,7 +1627,9 @@ def test_submit_canonical_vasp_task_forces_structure_preflight_for_adsorption(
                 "method_decision_ref": "method-decision:adsorption",
                 "modeling_decision_ref": "modeling-decision:adsorption",
                 "parameter_decision_set_ref": "parameter-decision-set:adsorption",
-                **vasp_submit_structure_package_refs("adsorption", task_family="adsorption"),
+                **vasp_submit_structure_package_refs(
+                    "adsorption", task_family="adsorption", workdir=workdir
+                ),
                 **vasp_submit_input_bundle_refs("adsorption", workdir=workdir),
                 "authorized_nodes": ["cn7"],
                 "fixture_sinfo_stdout": "cn7|idle|52|0/52/0/52|\n",
@@ -1451,7 +1669,9 @@ def test_vasp_submit_preflight_forces_structure_preflight_for_adsorption(
         "method_decision_ref": "method-decision:adsorption",
         "modeling_decision_ref": "modeling-decision:adsorption",
         "parameter_decision_set_ref": "parameter-decision-set:adsorption",
-        **vasp_submit_structure_package_refs("adsorption", task_family="adsorption"),
+        **vasp_submit_structure_package_refs(
+            "adsorption", task_family="adsorption", workdir=workdir
+        ),
         **vasp_submit_input_bundle_refs("adsorption", workdir=workdir),
     }
 
@@ -1553,7 +1773,7 @@ def test_submit_canonical_vasp_task_blocks_missing_decision_source_gate(
                 "task_family": "static",
                 "parent_workdir": str(parent),
                 "authorization_ticket_path": str(write_vasp_submit_ticket_for(static)),
-                **vasp_submit_structure_package_refs("ads-static"),
+                **vasp_submit_structure_package_refs("ads-static", workdir=static),
                 "authorized_nodes": ["cn7"],
                 "fixture_sinfo_stdout": "cn7|idle|52|0/52/0/52|\n",
             },
@@ -1602,7 +1822,8 @@ def test_submit_canonical_vasp_task_accepts_complete_c2_decision_refs(
                 "method_decision_ref": "method-decision:ads-static",
                 "modeling_decision_ref": "modeling-decision:ads-static",
                 "parameter_decision_set_ref": "parameter-decision-set:ads-static",
-                **vasp_submit_structure_package_refs("ads-static"),
+                "parameter_reasons": vasp_parameter_reasons_for(static),
+                **vasp_submit_structure_package_refs("ads-static", workdir=static),
                 **vasp_submit_input_bundle_refs("ads-static", workdir=static),
                 "authorized_nodes": ["cn7"],
                 "fixture_sinfo_stdout": "cn7|idle|52|0/52/0/52|\n",
@@ -1655,7 +1876,7 @@ def test_submit_canonical_vasp_task_blocks_missing_input_bundle_gate(
                 "method_decision_ref": "method-decision:ads-static",
                 "modeling_decision_ref": "modeling-decision:ads-static",
                 "parameter_decision_set_ref": "parameter-decision-set:ads-static",
-                **vasp_submit_structure_package_refs("ads-static"),
+                **vasp_submit_structure_package_refs("ads-static", workdir=static),
                 "authorized_nodes": ["cn7"],
                 "fixture_sinfo_stdout": "cn7|idle|52|0/52/0/52|\n",
                 "fixture_sbatch_stdout": "Submitted batch job 40812\n",
@@ -1752,7 +1973,8 @@ def test_submit_canonical_vasp_task_accepts_compiled_input_bundle_handoff(
                 "method_decision_ref": "method-decision:ads-static",
                 "modeling_decision_ref": "modeling-decision:ads-static",
                 "parameter_decision_set_ref": "parameter-decision-set:ads-static",
-                **vasp_submit_structure_package_refs("test-ads-static"),
+                "parameter_reasons": vasp_parameter_reasons_for(static),
+                **vasp_submit_structure_package_refs("test-ads-static", workdir=static),
                 **handoff,
                 "authorized_nodes": ["cn7"],
                 "fixture_sinfo_stdout": "cn7|idle|52|0/52/0/52|\n",
@@ -1803,7 +2025,7 @@ def test_submit_canonical_vasp_task_blocks_unverified_input_bundle_refs(
                 "method_decision_ref": "method-decision:ads-static",
                 "modeling_decision_ref": "modeling-decision:ads-static",
                 "parameter_decision_set_ref": "parameter-decision-set:ads-static",
-                **vasp_submit_structure_package_refs("test-ads-static"),
+                **vasp_submit_structure_package_refs("test-ads-static", workdir=static),
                 **bundle_refs,
                 "authorized_nodes": ["cn7"],
                 "fixture_sinfo_stdout": "cn7|idle|52|0/52/0/52|\n",
@@ -1861,7 +2083,7 @@ def test_submit_canonical_vasp_task_blocks_potcar_content_in_input_bundle_summar
                 "method_decision_ref": "method-decision:ads-static",
                 "modeling_decision_ref": "modeling-decision:ads-static",
                 "parameter_decision_set_ref": "parameter-decision-set:ads-static",
-                **vasp_submit_structure_package_refs("test-ads-static"),
+                **vasp_submit_structure_package_refs("test-ads-static", workdir=static),
                 **bundle_refs,
                 "authorized_nodes": ["cn7"],
                 "fixture_sinfo_stdout": "cn7|idle|52|0/52/0/52|\n",
@@ -1909,7 +2131,15 @@ def test_submit_canonical_vasp_task_accepts_manual_reproduction_contract(
                 "manual_user_parameter_ref": "manual-parameter-set:vasp-static-42",
                 "manual_reproduction_qualification_ceiling": "manual_reproduction_only",
                 "manual_reproduction_forbid_auto_upgrade": True,
-                **vasp_submit_structure_package_refs("manual-static"),
+                "manual_reproduction_contract": {
+                    "source_ref": "manual-source:lab-notebook-42",
+                    "operator": "fixture-operator",
+                    "reason": "Reproduce the operator-provided static settings.",
+                    "qualification_ceiling": "manual_reproduction_only",
+                    "forbid_claim_evidence": True,
+                },
+                "parameter_reasons": vasp_parameter_reasons_for(static),
+                **vasp_submit_structure_package_refs("manual-static", workdir=static),
                 **vasp_submit_input_bundle_refs("manual-static", workdir=static),
                 "authorized_nodes": ["cn7"],
                 "fixture_sinfo_stdout": "cn7|idle|52|0/52/0/52|\n",
@@ -1961,7 +2191,8 @@ def test_submit_canonical_vasp_task_writes_chdir_submission_and_provenance(
                 "method_decision_ref": "method-decision:ads-static",
                 "modeling_decision_ref": "modeling-decision:ads-static",
                 "parameter_decision_set_ref": "parameter-decision-set:ads-static",
-                **vasp_submit_structure_package_refs("ads-static"),
+                "parameter_reasons": vasp_parameter_reasons_for(static),
+                **vasp_submit_structure_package_refs("ads-static", workdir=static),
                 **vasp_submit_input_bundle_refs("ads-static", workdir=static),
                 "authorized_nodes": ["cn7", "cn9"],
                 "fixture_sinfo_stdout": "cn7|idle|52|0/52/0/52|\ncn9|mixed|64|32/0/32/64|\n",
@@ -2034,7 +2265,7 @@ def test_submit_canonical_vasp_task_blocks_mismatched_submit_summary_refs(
         logical_task_id="ads_static",
         parent_workdir=parent,
     )
-    structure_refs = vasp_submit_structure_package_refs("ads-static")
+    structure_refs = vasp_submit_structure_package_refs("ads-static", workdir=static)
     structure_summary = dict(structure_refs["structure_package_summary"])
     structure_summary["structure_package_ref"] = "structure-package:other-structure"
     structure_refs["structure_package_summary"] = structure_summary
@@ -2247,7 +2478,10 @@ def test_submit_canonical_vasp_task_has_family_preflight_and_resource_policy(
                     "method_decision_ref": f"method-decision:{family}",
                     "modeling_decision_ref": f"modeling-decision:{family}",
                     "parameter_decision_set_ref": f"parameter-decision-set:{family}",
-                    **vasp_submit_structure_package_refs(family, task_family=family),
+                    "parameter_reasons": vasp_parameter_reasons_for(workdir),
+                    **vasp_submit_structure_package_refs(
+                        family, task_family=family, workdir=workdir
+                    ),
                     **vasp_submit_input_bundle_refs(family, workdir=workdir),
                     "authorized_nodes": ["cn7", "cn9"],
                     "fixture_sinfo_stdout": "cn7|idle|52|0/52/0/52|\ncn9|idle|64|0/64/0/64|\n",

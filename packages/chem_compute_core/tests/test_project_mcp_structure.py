@@ -550,6 +550,49 @@ def test_structure_adsorption_batch_preflight_checks_selective_dynamics_and_vacu
         process.kill()
 
 
+def test_structure_adsorption_preflight_rejects_unexpected_fixed_atoms(tmp_path: Path) -> None:
+    poscar = tmp_path / "POSCAR"
+    poscar.write_text(
+        "\n".join(
+            [
+                "adsorption exact fixed mask fixture",
+                "1.0",
+                "10 0 0",
+                "0 10 0",
+                "0 0 20",
+                "Pt H",
+                "2 1",
+                "Selective dynamics",
+                "Cartesian",
+                "0 0 0 F F F",
+                "2 0 0 F F F",
+                "1 1 2.5 T T T",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    structure = import_structure_server()
+
+    payload = structure.structure_adsorption_preflight(
+        {
+            "structure_path": str(poscar),
+            "adsorbate_indices": [2],
+            "slab_indices": [0, 1],
+            "fixed_layer_indices": [0],
+            "require_selective_dynamics": True,
+            "min_adsorbate_height": 1.0,
+            "min_adsorbate_slab_distance": 1.0,
+            "min_lateral_image_distance": 6.0,
+            "min_vacuum_thickness": 12.0,
+        }
+    )
+
+    assert payload["status"] == "invalid"
+    assert "fixed_layer_mask_mismatch" in payload["problems"]
+    assert payload["selective_dynamics"]["actual_fixed_indices"] == [0, 1]
+    assert payload["selective_dynamics"]["unexpected_fixed_indices"] == [1]
+
+
 def test_structure_remote_adsorption_batch_preflight_uses_snapshot_and_infers_indices(
     tmp_path: Path,
 ) -> None:
@@ -907,15 +950,22 @@ def test_structure_required_high_level_builders_run_on_fixtures(tmp_path: Path) 
         assert batch["status"] == "ok"
         assert len(batch["candidates"]) >= 3
 
+        candidate = sites["candidates"][0]
+        adsorbate_indices = candidate["adsorbate_indices"]
+        slab_indices = [
+            index
+            for index in range(candidate["fingerprint"]["atom_count"])
+            if index not in set(adsorbate_indices)
+        ]
         preflight = call_mcp_tool(
             process,
             "structure_scientific_preflight_by_task_family",
             {
                 "task_family": "adsorption",
-                "structure_path": sites["candidates"][0]["path"],
+                "structure_path": candidate["path"],
                 "potcar_path": str(potcar),
-                "adsorbate_indices": [2],
-                "slab_indices": [0, 1],
+                "adsorbate_indices": adsorbate_indices,
+                "slab_indices": slab_indices,
                 "min_adsorbate_height": 1.0,
             },
             8,

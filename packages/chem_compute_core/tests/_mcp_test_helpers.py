@@ -73,6 +73,12 @@ def start_mcp_server(server: str) -> subprocess.Popen[bytes]:
     env = os.environ.copy()
     env.setdefault("CHEM_COMPUTE_REPO_ROOT", str(ROOT))
     env.setdefault("OPENBLAS_NUM_THREADS", "1")
+    package_paths = sorted((ROOT / "packages").glob("*/src"))
+    existing_pythonpath = env.get("PYTHONPATH")
+    env["PYTHONPATH"] = os.pathsep.join(
+        [str(path) for path in package_paths]
+        + ([existing_pythonpath] if existing_pythonpath else [])
+    )
     return subprocess.Popen(
         [
             sys.executable,
@@ -131,9 +137,20 @@ def parameter_decision_refs(ref: str = "fixture") -> dict[str, str]:
     }
 
 
-def vasp_submit_input_bundle_refs(
-    ref: str, *, workdir: Path | None = None
-) -> dict[str, object]:
+def vasp_parameter_reasons_for(workdir: Path) -> dict[str, str]:
+    reasons: dict[str, str] = {}
+    for raw_line in (workdir / "INCAR").read_text(encoding="utf-8").splitlines():
+        line = raw_line.split("!", 1)[0].split("#", 1)[0]
+        for assignment in line.split(";"):
+            if "=" not in assignment:
+                continue
+            name = assignment.split("=", 1)[0].strip().upper()
+            if name:
+                reasons[name] = f"Fixture parameter decision reason for {name}."
+    return reasons
+
+
+def vasp_submit_input_bundle_refs(ref: str, *, workdir: Path | None = None) -> dict[str, object]:
     file_specs = {
         "INCAR": ("control", f"sha256:{ref}-incar", 24),
         "KPOINTS": ("kpoints", f"sha256:{ref}-kpoints", 26),
@@ -175,9 +192,7 @@ def vasp_submit_input_bundle_refs(
             "input_bundle_manifest_ref": f"input-bundle-manifest:{ref}",
             "input_bundle_gate_ref": f"input-bundle-gate:{ref}",
             "input_bundle_gate_status": "PASS",
-            "final_input_materialization_preflight_ref": (
-                f"vasp-final-input-preflight:{ref}"
-            ),
+            "final_input_materialization_preflight_ref": (f"vasp-final-input-preflight:{ref}"),
             "materialization_authorization_preview_ref": (
                 f"vasp-materialization-authorization-preview:{ref}"
             ),
@@ -189,9 +204,7 @@ def vasp_submit_input_bundle_refs(
                 "materialization_permitted": False,
             },
             "materialization_authorization_preview": {
-                "authorization_preview_ref": (
-                    f"vasp-materialization-authorization-preview:{ref}"
-                ),
+                "authorization_preview_ref": (f"vasp-materialization-authorization-preview:{ref}"),
                 "status": "PASS",
                 "materialization_permitted": False,
             },
@@ -214,8 +227,9 @@ def vasp_submit_input_bundle_refs(
 
 
 def vasp_submit_structure_package_refs(
-    ref: str, *, task_family: str = "static"
+    ref: str, *, task_family: str = "static", workdir: Path | None = None
 ) -> dict[str, object]:
+    structure_hash = file_sha256_ref(workdir / "POSCAR") if workdir is not None else f"sha256:{ref}"
     return {
         "structure_package_ref": f"structure-package:{ref}",
         "source_artifact_ref": f"source-artifact:{ref}",
@@ -234,19 +248,19 @@ def vasp_submit_structure_package_refs(
             "task_family_structure_gate_status": "PASS",
             "source_artifact": {
                 "source_artifact_ref": f"source-artifact:{ref}",
-                "content_hash": f"sha256:{ref}",
+                "content_hash": structure_hash,
             },
             "canonical_object": {
                 "canonical_object_id": f"canonical-structure:{ref}",
                 "source_artifact_ref": f"source-artifact:{ref}",
-                "structure_hash": f"sha256:{ref}",
+                "structure_hash": structure_hash,
             },
             "conversion_receipt": {
                 "conversion_receipt_id": f"conversion-receipt:{ref}",
                 "input_ref": f"source-artifact:{ref}",
                 "output_ref": f"canonical-structure:{ref}",
-                "input_content_hash": f"sha256:{ref}",
-                "output_content_hash": f"sha256:{ref}",
+                "input_content_hash": structure_hash,
+                "output_content_hash": structure_hash,
             },
             "lineage": {
                 "lineage_ref": f"structure-lineage:{ref}",
@@ -259,24 +273,23 @@ def vasp_submit_structure_package_refs(
                 "task_family": task_family,
             },
             "handoff_manifest": {
-                "source_artifact": {"content_hash": f"sha256:{ref}"},
-                "canonical_object": {"structure_hash": f"sha256:{ref}"},
+                "source_artifact": {"content_hash": structure_hash},
+                "canonical_object": {"structure_hash": structure_hash},
                 "conversion_receipt": {
-                    "input_content_hash": f"sha256:{ref}",
-                    "output_content_hash": f"sha256:{ref}",
+                    "input_content_hash": structure_hash,
+                    "output_content_hash": structure_hash,
                 },
             },
         },
     }
 
 
-def vasp_submit_preflight_refs(
-    ref: str, *, workdir: Path, task_family: str
-) -> dict[str, object]:
+def vasp_submit_preflight_refs(ref: str, *, workdir: Path, task_family: str) -> dict[str, object]:
     return {
-        **vasp_submit_structure_package_refs(ref, task_family=task_family),
+        **vasp_submit_structure_package_refs(ref, task_family=task_family, workdir=workdir),
         **vasp_submit_input_bundle_refs(ref, workdir=workdir),
         **parameter_decision_refs(ref),
+        "parameter_reasons": vasp_parameter_reasons_for(workdir),
     }
 
 

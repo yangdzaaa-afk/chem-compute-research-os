@@ -17,6 +17,7 @@ import tempfile
 import time
 from collections.abc import Iterable
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -5493,7 +5494,7 @@ def remote_cluster_tools() -> list[ToolSpec]:
         ),
         ToolSpec(
             name="remote_scheduler",
-            description="Run audited Slurm/PBS scheduler commands such as squeue, sbatch, sacct, qstat, or qdel.",
+            description="Run audited Slurm/PBS query or cancellation commands. New-job sbatch/qsub submission is blocked here and must use an engine-specific safe-submit tool.",
             input_schema=object_schema(
                 {
                     "target": {"type": "string"},
@@ -5852,6 +5853,8 @@ def remote_cluster_tools() -> list[ToolSpec]:
                     "scratch_root": {"type": "string"},
                     "queue_allowed": {"type": "boolean"},
                     "allow_pending": {"type": "boolean"},
+                    "dry_run": {"type": "boolean"},
+                    "render_only": {"type": "boolean"},
                     "supersedes_job_ids": {"type": "array", "items": {"type": "string"}},
                     "recovery_reason": {"type": "string"},
                     "local_or_remote_ledger_path": {"type": "string"},
@@ -6673,6 +6676,36 @@ def remote_run_command(arguments: JsonDict) -> JsonDict:
     )
 
 
+def generic_scheduler_submit_block(command_text: str, *, entrypoint: str) -> JsonDict | None:
+    match = re.search(
+        r"""(^|[;&|()\s/\\"'])(?P<command>sbatch|qsub)\b""",
+        command_text.lower(),
+    )
+    if not match:
+        return None
+    scheduler_command = str(match.group("command"))
+    return {
+        "status": "BLOCK",
+        "failure_class": "engine_specific_submit_required",
+        "scheduler_command": scheduler_command,
+        "entrypoint": entrypoint,
+        "blockers": ["engine_specific_submit_required"],
+        "recommended_tools": [
+            "submit_canonical_vasp_task",
+            "remote_submit_canonical_vasp_task",
+            "remote_submit_gaussian_slurm",
+        ],
+        "command_preview": command_text,
+        "message": (
+            "Generic remote command tools cannot submit new scheduler jobs. "
+            "Use the matching engine safe-submit tool."
+        ),
+        "remote_scheduler_mutation_executed": False,
+        "side_effect_level": "P0_readonly",
+        "can_promote_to_success": False,
+    }
+
+
 def remote_run_shell(arguments: JsonDict) -> JsonDict:
     command = str(arguments["command"])
     workdir = optional_string(arguments.get("workdir"))
@@ -6681,9 +6714,9 @@ def remote_run_shell(arguments: JsonDict) -> JsonDict:
     resources = dict(arguments.get("resources") or {})
     target = normalize_remote_target(optional_string(arguments.get("target")))
     side_effect_level = classify_remote_shell_side_effect(command)
-    unsafe_sbatch = unsafe_shell_sbatch_block(command, workdir)
-    if unsafe_sbatch:
-        return unsafe_sbatch
+    scheduler_submit_block = generic_scheduler_submit_block(command, entrypoint="remote_run_shell")
+    if scheduler_submit_block:
+        return scheduler_submit_block
     if not workdir:
         return remote_policy_block(
             failure_class="remote_path_policy",
@@ -6730,26 +6763,6 @@ def classify_remote_shell_side_effect(command: str) -> str:
     return "P3_remote_shell"
 
 
-def unsafe_shell_sbatch_block(command: str, workdir: str | None) -> JsonDict | None:
-    lowered = command.lower()
-    if not re.search(r"(^|[;&|()\s])sbatch\b", lowered):
-        return None
-    if re.search(r"(^|[\s])(?:--chdir(?:=|\s)|-D(?:=|\s))", command):
-        return None
-    if re.search(r"(^|[;&|]\s*)cd\s+[^;&|]+\s+&&\s*sbatch\b", command):
-        return None
-    blocker = "sbatch_chdir_required" if workdir else "sbatch_workdir_required"
-    return {
-        "status": "BLOCK",
-        "failure_class": "submission_wrapper_failure",
-        "blockers": [blocker],
-        "command_preview": command,
-        "workdir": workdir,
-        "message": "remote_run_shell requires sbatch submissions to set --chdir or run from the target workdir",
-        "can_promote_to_success": False,
-    }
-
-
 def remote_run_with_modules(arguments: JsonDict) -> JsonDict:
     modules = [str(module) for module in arguments.get("modules") or []]
     executable = str(arguments["executable"])
@@ -6759,6 +6772,11 @@ def remote_run_with_modules(arguments: JsonDict) -> JsonDict:
     expected_outputs = [str(path) for path in arguments.get("expected_outputs") or []]
     resources = dict(arguments.get("resources") or {})
     target = normalize_remote_target(optional_string(arguments.get("target")))
+    scheduler_submit_block = generic_scheduler_submit_block(
+        " ".join([executable, *args]), entrypoint="remote_run_with_modules"
+    )
+    if scheduler_submit_block:
+        return scheduler_submit_block
     side_effect_level = classify_tool_side_effect(executable)
     candidate = canonical_remote_mutation_command(
         "remote_run_with_modules",
@@ -7380,9 +7398,7 @@ def remote_task_materialize_dirs(arguments: JsonDict) -> JsonDict:
                 '  "$resolved_workdir"|"$resolved_workdir"/*) ;;',
                 "  *) materialize_block manifest_outside_workdir 73 ;;",
                 "esac",
-                "cat > \"$manifest_path\" <<'JSON'",
-                json.dumps(manifest, indent=2),
-                "JSON",
+                'cat > "$manifest_path"',
             ]
         )
         command = (
@@ -7406,6 +7422,7 @@ def remote_task_materialize_dirs(arguments: JsonDict) -> JsonDict:
             expected_outputs=[],
             tool_id="remote-task-layout-materialize",
             side_effect_level="P3_remote_file_write",
+            stdin_text=json.dumps(manifest, indent=2),
         )
     return {
         "status": "ok" if execution.get("status") == "completed" else "BLOCK",
@@ -7905,15 +7922,20 @@ def remote_submit_canonical_gaussian_task(arguments: JsonDict) -> JsonDict:
     backend = normalize_remote_submit_backend(arguments.get("backend"))
     target = normalize_remote_target(optional_string(arguments.get("target")))
     raw_workdir = str(arguments["workdir"])
+    uses_role_layout = bool(arguments.get("stage_id") or arguments.get("run_id"))
     logical_task_id = optional_string(arguments.get("logical_task_id")) or path_basename(
         raw_workdir
     )
     family = normalize_gaussian_task_family(optional_string(arguments.get("task_family")) or "sp")
-    script_name = (
-        optional_string(arguments.get("script_name")) or "chem_compute_gaussian_submit.sbatch"
+    script_name = optional_string(arguments.get("script_name")) or (
+        "submit/chem_compute_gaussian_submit.sbatch"
+        if uses_role_layout
+        else "chem_compute_gaussian_submit.sbatch"
     )
-    provenance_name = (
-        optional_string(arguments.get("provenance_name")) or "chem_compute_gaussian_provenance.json"
+    provenance_name = optional_string(arguments.get("provenance_name")) or (
+        "provenance/chem_compute_gaussian_provenance.json"
+        if uses_role_layout
+        else "chem_compute_gaussian_provenance.json"
     )
     authorization = validate_gaussian_authorization(arguments, action="submit_canonical_slurm")
     if backend != "local" and authorization.get("status") != "authorized":
@@ -8016,6 +8038,12 @@ def remote_submit_canonical_gaussian_task(arguments: JsonDict) -> JsonDict:
         if node_strategy.get("status") == "ok"
         else {}
     )
+    if uses_role_layout:
+        requested_resources = dict(arguments.get("resources") or {})
+        if not requested_resources.get("output"):
+            runtime["output"] = "logs/gaussian.%j.out"
+        if not requested_resources.get("error"):
+            runtime["error"] = "logs/gaussian.%j.err"
     link0_check = (
         gaussian_link0_resource_check(
             arguments,
@@ -8067,10 +8095,13 @@ def remote_submit_canonical_gaussian_task(arguments: JsonDict) -> JsonDict:
             side_effect_level="P5_remote_scheduler_write",
         )
     input_file = str(preflight["input_file"])
+    log_file = gaussian_log_name(input_file)
+    if uses_role_layout:
+        log_file = f"logs/{Path(log_file).name}"
     script_text = render_gaussian_slurm_script(
         workdir=preflight["resolved_workdir"],
         input_file=input_file,
-        log_file=gaussian_log_name(input_file),
+        log_file=log_file,
         job_name=logical_task_id,
         partition=str(node_strategy["partition"]),
         node=str(node_strategy["node"]),
@@ -8078,6 +8109,7 @@ def remote_submit_canonical_gaussian_task(arguments: JsonDict) -> JsonDict:
         module=module,
         executable=executable,
         scratch_root=optional_string(arguments.get("scratch_root")) or "$HOME/gaussian_scratch",
+        checkpoint_output_dir="output" if uses_role_layout else None,
     )
     submitted_at = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     provenance = build_gaussian_submit_provenance(
@@ -8091,10 +8123,73 @@ def remote_submit_canonical_gaussian_task(arguments: JsonDict) -> JsonDict:
         submitted_at=submitted_at,
         job_id=None,
     )
+    if bool(arguments.get("dry_run") or arguments.get("render_only")):
+        preview_workdir = (
+            str(Path(raw_workdir).resolve())
+            if backend == "local"
+            else str(preflight["resolved_workdir"])
+        )
+        preview_script_path = (
+            str(Path(preview_workdir) / script_name)
+            if backend == "local"
+            else f"{preview_workdir.rstrip('/')}/{script_name}"
+        )
+        preview_provenance_path = (
+            str(Path(preview_workdir) / provenance_name)
+            if backend == "local"
+            else f"{preview_workdir.rstrip('/')}/{provenance_name}"
+        )
+        response_payload = compact_gaussian_submit_payload(
+            arguments,
+            {
+                "backend": backend,
+                "target": target,
+                "workdir": preview_workdir,
+                "requested_workdir": raw_workdir,
+                "logical_task_id": logical_task_id,
+                "task_family": family,
+                "input_file": input_file,
+                "job_id": None,
+                "node": node_strategy["node"],
+                "partition": node_strategy["partition"],
+                "runtime": runtime,
+                "preflight": preflight,
+                "node_strategy": node_strategy,
+                "authorization": authorization,
+                "resource_contract": resource_contract,
+                "active_conflict": active_conflict,
+                "link0_check": link0_check,
+                "module_preflight": module_preflight,
+                "submission": {
+                    "script_path": preview_script_path,
+                    "command_preview": build_gaussian_sbatch_command(
+                        workdir=preview_workdir,
+                        script_path=preview_script_path,
+                        node=str(node_strategy["node"]),
+                        partition=str(node_strategy["partition"]),
+                        runtime=runtime,
+                        job_name=logical_task_id,
+                    ),
+                    "script_text": script_text,
+                },
+                "provenance": provenance,
+                "provenance_path": preview_provenance_path,
+                "remote_mutation_performed": False,
+                "blockers": [],
+            },
+        )
+        return gaussian_remote_boundary(
+            response_payload,
+            status="dry_run",
+            scheduler_completed=False,
+            side_effect_level="P0_readonly",
+        )
     if backend == "local":
         workdir = Path(raw_workdir).resolve()
         script_path = workdir / script_name
         provenance_path = workdir / provenance_name
+        script_path.parent.mkdir(parents=True, exist_ok=True)
+        provenance_path.parent.mkdir(parents=True, exist_ok=True)
         write_text_lf(script_path, script_text)
         stdout = str(
             arguments.get("fixture_sbatch_stdout") or "Submitted batch job LOCAL-G16-SMOKE"
@@ -8658,6 +8753,7 @@ def remote_gaussian_scratch_check(arguments: JsonDict) -> JsonDict:
     scratch_path = str(arguments.get("scratch_path") or "$GAUSS_SCRDIR")
     command = "\n".join(
         [
+            "set -euo pipefail",
             f"scratch={quote_linux(scratch_path)}",
             'scratch="${scratch/#\\$HOME/$HOME}"',
             'scratch="${scratch/#\\~/$HOME}"',
@@ -9111,12 +9207,25 @@ def select_gaussian_submit_node(
             state_score = 3
         queue_penalty = active_by_node.get(node, 0)
         cpu_shortfall = max(0, int(resource_policy["min_cpus"]) - cpus)
+        eligible_partitions = [
+            str(partition)
+            for partition in (row.get("eligible_partitions") or row.get("partitions") or [])
+            if str(partition).strip()
+        ]
+        fixture_partition = str(row.get("reason") or "").strip()
+        if (
+            not eligible_partitions
+            and fixture_partition
+            and fixture_partition.lower() not in {"none", "(null)"}
+        ):
+            eligible_partitions = [fixture_partition]
         candidates.append(
             {
                 "node": node,
                 "state": state,
                 "cpus": cpus,
                 "cpu_state": row.get("cpu_state"),
+                "eligible_partitions": eligible_partitions,
                 "active_jobs": queue_penalty,
                 "cpu_shortfall": cpu_shortfall,
                 "score": state_score * 10000 + queue_penalty * 1000 + cpu_shortfall * 500 - cpus,
@@ -9228,11 +9337,29 @@ def normalize_gaussian_task_family(value: str) -> str:
 
 def select_gaussian_partition(arguments: JsonDict, selected: JsonDict, policy: JsonDict) -> str:
     resources = dict(arguments.get("resources") or {})
+    eligible = [
+        str(partition) for partition in selected.get("eligible_partitions") or [] if str(partition)
+    ]
     if resources.get("partition"):
-        return str(resources["partition"])
+        requested = str(resources["partition"])
+        if eligible and requested not in eligible:
+            raise ValueError(
+                f"selected node {selected.get('node')} is not eligible for partition {requested}"
+            )
+        return requested
     candidates = [str(partition) for partition in arguments.get("partition_candidates") or []]
     if candidates:
+        if eligible:
+            for candidate in candidates:
+                if candidate in eligible:
+                    return candidate
+            raise ValueError(
+                f"selected node {selected.get('node')} has no requested eligible partition"
+            )
         return candidates[0]
+    for partition in policy["partition_preferences"]:
+        if partition in eligible:
+            return partition
     cpus = positive_int(selected.get("cpus"), default=0)
     for partition in policy["partition_preferences"]:
         if partition == "104cores" and cpus >= 104:
@@ -9449,6 +9576,7 @@ def render_gaussian_slurm_script(
     module: str,
     executable: str,
     scratch_root: str,
+    checkpoint_output_dir: str | None = None,
 ) -> str:
     memory_line = [f"#SBATCH --mem={runtime['memory']}"] if runtime.get("memory") else []
     mem_per_cpu_line = (
@@ -9473,6 +9601,35 @@ def render_gaussian_slurm_script(
             optional_lines.append(f"#SBATCH --{directive}={runtime[key]}")
     if runtime.get("nice") is not None:
         optional_lines.append(f"#SBATCH --nice={runtime['nice']}")
+    finalize_lines = (
+        [
+            f"mkdir -p {quote_linux(checkpoint_output_dir)}",
+            "finalize_gaussian() {",
+            "  status=$?",
+            (
+                "  checkpoint_name=$(sed -n "
+                "'/^[[:space:]]*%[cC][hH][kK][[:space:]]*=/{"
+                "s/^[^=]*=[[:space:]]*//;p;q;}' "
+                f"{quote_linux(input_file)})"
+            ),
+            '  case "$checkpoint_name" in',
+            '    ""|/*|*/*|*..*) ;;',
+            "    *)",
+            '      checkpoint_path="$checkpoint_name"',
+            (
+                '      if [ -f "$checkpoint_path" ]; then mv -f -- "$checkpoint_path" '
+                f"{quote_linux(checkpoint_output_dir.rstrip('/') + '/')}; fi"
+            ),
+            "      ;;",
+            "  esac",
+            '  rm -rf "$GAUSS_SCRDIR"',
+            '  exit "$status"',
+            "}",
+            "trap finalize_gaussian EXIT",
+        ]
+        if checkpoint_output_dir
+        else ["trap 'rm -rf \"$GAUSS_SCRDIR\"' EXIT"]
+    )
     return "\n".join(
         [
             "#!/usr/bin/env bash",
@@ -9496,7 +9653,7 @@ def render_gaussian_slurm_script(
             f"module load {quote_linux(module)}",
             f"export GAUSS_SCRDIR={gaussian_scratch_root_shell_expr(scratch_root)}/$USER/$SLURM_JOB_ID",
             'mkdir -p "$GAUSS_SCRDIR"',
-            "trap 'rm -rf \"$GAUSS_SCRDIR\"' EXIT",
+            *finalize_lines,
             f"{quote_linux(executable)} < {quote_linux(input_file)} > {quote_linux(log_file)}",
             "",
         ]
@@ -10527,6 +10684,24 @@ def remote_scheduler(arguments: JsonDict) -> JsonDict:
     }
     if scheduler_command not in allowed:
         raise ValueError(f"unsupported scheduler command: {scheduler_command}")
+    if scheduler_command in {"sbatch", "qsub"}:
+        return {
+            "status": "BLOCK",
+            "failure_class": "engine_specific_submit_required",
+            "scheduler_command": scheduler_command,
+            "blockers": ["engine_specific_submit_required"],
+            "recommended_tools": [
+                "submit_canonical_vasp_task",
+                "remote_submit_canonical_vasp_task",
+                "remote_submit_gaussian_slurm",
+            ],
+            "message": (
+                "Generic scheduler submission cannot prove engine input, structure, "
+                "parameter, and provenance gates. Use the matching engine safe-submit tool."
+            ),
+            "remote_scheduler_mutation_executed": False,
+            "side_effect_level": "P0_readonly",
+        }
     args = [str(arg) for arg in arguments.get("args") or []]
     sbatch_plan: JsonDict | None = None
     if scheduler_command == "sbatch":
@@ -10639,6 +10814,7 @@ def remote_tail_file(arguments: JsonDict) -> JsonDict:
         str(arguments.get("missing_policy") or TransportMissingPolicy.REQUIRED)
     )
     target = normalize_remote_target(optional_string(arguments.get("target")))
+    observed_at = datetime.now(UTC)
 
     def finalize(
         payload: JsonDict,
@@ -10650,6 +10826,7 @@ def remote_tail_file(arguments: JsonDict) -> JsonDict:
             payload.get("client_workdir") or payload.get("workdir") or PROJECT_ROOT
         )
         payload.pop("workdir", None)
+        payload["observed_at"] = observed_at.isoformat().replace("+00:00", "Z")
         return project_transport_receipt(
             payload,
             operation=TransportOperation.TAIL_READ,
@@ -10658,6 +10835,7 @@ def remote_tail_file(arguments: JsonDict) -> JsonDict:
             target=target,
             client_workdir=client_workdir,
             observations=(observation,),
+            observed_at=observed_at,
             limitations=limitations,
         )
 
@@ -10729,6 +10907,7 @@ def remote_tail_file(arguments: JsonDict) -> JsonDict:
         expected_outputs=[],
         tool_id="tail",
         side_effect_level="P3_remote_read",
+        observed_at=observed_at,
     )
     marker, cleaned_stderr = extract_remote_path_probe_marker(str(result.get("stderr") or ""))
     payload = {
@@ -12567,8 +12746,10 @@ def remote_stage_gaussian_bundle(arguments: JsonDict) -> JsonDict:
             + quote_linux(
                 "\n".join(
                     [
+                        "set -euo pipefail",
                         f"mkdir -p {quote_linux(resolved_remote_workdir)}",
                         f"tar -xzf {quote_linux(remote_archive)} -C {quote_linux(resolved_remote_workdir)}",
+                        f"rm -f -- {quote_linux(remote_archive)}",
                     ]
                 )
             ),
@@ -13267,6 +13448,7 @@ def run_remote_process(
     tool_id: str,
     side_effect_level: str,
     stdin_text: str | None = None,
+    observed_at: datetime | None = None,
 ) -> JsonDict:
     ssh_target = normalize_remote_target(target)
     result = run_process(
@@ -13288,6 +13470,7 @@ def run_remote_process(
         transport=TransportKind.SSH_COMMAND,
         target=ssh_target,
         client_workdir=client_workdir,
+        observed_at=observed_at,
     )
 
 

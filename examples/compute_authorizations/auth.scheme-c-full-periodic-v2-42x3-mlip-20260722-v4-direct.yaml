@@ -1,0 +1,57 @@
+authorization_id: auth.scheme-c-full-periodic-v2-42x3-mlip-20260722-v4-direct
+purpose: Operator explicitly directed direct assembled OpenSSH/scp/sbatch submission
+  after the MCP engine-specific submit acceptance gap. Continue only from the empty
+  campaign directory created by v3; stage payload SHA-256 9ff49bbcf0fd00275a74fe070847351d947a9a8dde58cc87f55785aeb5e93693,
+  run three exact model-environment probes and checkpoint preflight, then submit exactly
+  three 42-task MLIP arrays to 52cores1/master. audit_destination=D:/SYSTEM/Desktop/tmp/zyy/campaign_42x3_full_periodic_v2_20260722
+operator: yangz / Codex (cluster account gengzi)
+target: yzw-cluster
+resource_budget: max_nodes=1 max_ntasks=1 nodes=1 ntasks=1 cpus=32 cpus_per_task=4
+  max_walltime=02:00:00 scheduler_jobs=3 max_storage_writes=1MB partition=52cores1
+  nodelist=master array_concurrency=8 remote_root=/home/gengzi/yzw/mlip_runtime/runs/scheme-c-full-periodic-v2-42x3-mlip-20260722;
+  no VASP/DFT; no cancel/suspend/delete/overwrite
+walltime_budget: max_walltime=02:00:00 per array task; max_probe_walltime=00:10:00;
+  ticket TTL 8 hours
+allowed_commands:
+- C:\Windows\System32\OpenSSH\ssh.exe yzw-cluster test -d /home/gengzi/yzw/mlip_runtime/runs/scheme-c-full-periodic-v2-42x3-mlip-20260722
+- C:\Windows\System32\OpenSSH\ssh.exe yzw-cluster find /home/gengzi/yzw/mlip_runtime/runs/scheme-c-full-periodic-v2-42x3-mlip-20260722
+  -mindepth 1 -maxdepth 1 -print -quit
+- C:\Windows\System32\OpenSSH\ssh.exe yzw-cluster test ! -e /home/gengzi/yzw/mlip_runtime/runs/scheme-c-full-periodic-v2-42x3-mlip-20260722-payload-v2.tar.gz
+- C:\Windows\System32\OpenSSH\scp.exe D:\SYSTEM\Desktop\tmp\zyy\campaign_42x3_full_periodic_v2_20260722\scheme-c-full-periodic-v2-42x3-mlip-20260722-payload-v2.tar.gz
+  yzw-cluster:/home/gengzi/yzw/mlip_runtime/runs/scheme-c-full-periodic-v2-42x3-mlip-20260722-payload-v2.tar.gz
+- C:\Windows\System32\OpenSSH\ssh.exe yzw-cluster sha256sum /home/gengzi/yzw/mlip_runtime/runs/scheme-c-full-periodic-v2-42x3-mlip-20260722-payload-v2.tar.gz
+- C:\Windows\System32\OpenSSH\ssh.exe yzw-cluster tar -xzf /home/gengzi/yzw/mlip_runtime/runs/scheme-c-full-periodic-v2-42x3-mlip-20260722-payload-v2.tar.gz
+  -C /home/gengzi/yzw/mlip_runtime/runs/scheme-c-full-periodic-v2-42x3-mlip-20260722
+- C:\Windows\System32\OpenSSH\ssh.exe yzw-cluster /home/gengzi/yzw/mlip_runtime/envs/chgnet-0.4.2/bin/python
+  /home/gengzi/yzw/mlip_runtime/runs/scheme-c-full-periodic-v2-42x3-mlip-20260722/runtime_probe.py
+  --model chgnet --model-ref chgnet-r2scan
+- C:\Windows\System32\OpenSSH\ssh.exe yzw-cluster /home/gengzi/yzw/mlip_runtime/envs/sevennet-0.12.1/bin/python
+  /home/gengzi/yzw/mlip_runtime/runs/scheme-c-full-periodic-v2-42x3-mlip-20260722/runtime_probe.py
+  --model sevennet --model-ref 7net-omni-i12
+- C:\Windows\System32\OpenSSH\ssh.exe yzw-cluster /home/gengzi/yzw/mlip_runtime/envs/mattersim-1.2.3/bin/python
+  /home/gengzi/yzw/mlip_runtime/runs/scheme-c-full-periodic-v2-42x3-mlip-20260722/runtime_probe.py
+  --model mattersim --model-ref mattersim-v1.0.0-5M
+- C:\Windows\System32\OpenSSH\ssh.exe yzw-cluster python3 /home/gengzi/yzw/mlip_runtime/runs/scheme-c-full-periodic-v2-42x3-mlip-20260722/verify_campaign.py
+  --campaign-root /home/gengzi/yzw/mlip_runtime/runs/scheme-c-full-periodic-v2-42x3-mlip-20260722
+- C:\Windows\System32\OpenSSH\ssh.exe yzw-cluster sinfo -h -N -n master -o %N|%t|%c|%C|%P
+- C:\Windows\System32\OpenSSH\ssh.exe yzw-cluster sbatch --chdir=/home/gengzi/yzw/mlip_runtime/runs/scheme-c-full-periodic-v2-42x3-mlip-20260722
+  --parsable /home/gengzi/yzw/mlip_runtime/runs/scheme-c-full-periodic-v2-42x3-mlip-20260722/slurm/chgnet.sbatch
+- C:\Windows\System32\OpenSSH\ssh.exe yzw-cluster sbatch --chdir=/home/gengzi/yzw/mlip_runtime/runs/scheme-c-full-periodic-v2-42x3-mlip-20260722
+  --parsable /home/gengzi/yzw/mlip_runtime/runs/scheme-c-full-periodic-v2-42x3-mlip-20260722/slurm/sevennet.sbatch
+- C:\Windows\System32\OpenSSH\ssh.exe yzw-cluster sbatch --chdir=/home/gengzi/yzw/mlip_runtime/runs/scheme-c-full-periodic-v2-42x3-mlip-20260722
+  --parsable /home/gengzi/yzw/mlip_runtime/runs/scheme-c-full-periodic-v2-42x3-mlip-20260722/slurm/mattersim.sbatch
+- C:\Windows\System32\OpenSSH\ssh.exe yzw-cluster squeue -h -o %i|%P|%j|%u|%T|%M|%D|%R|%Z
+expected_artifacts:
+- D:\SYSTEM\Desktop\tmp\zyy\campaign_42x3_full_periodic_v2_20260722\scheme-c-full-periodic-v2-42x3-mlip-20260722-payload-v2.tar.gz
+- /home/gengzi/yzw/mlip_runtime/runs/scheme-c-full-periodic-v2-42x3-mlip-20260722-payload-v2.tar.gz
+- /home/gengzi/yzw/mlip_runtime/runs/scheme-c-full-periodic-v2-42x3-mlip-20260722/runtime_preflight_receipt.json
+- /home/gengzi/yzw/mlip_runtime/runs/scheme-c-full-periodic-v2-42x3-mlip-20260722/results/*/*/result.json
+- /home/gengzi/yzw/mlip_runtime/runs/scheme-c-full-periodic-v2-42x3-mlip-20260722/results/*/*/CONTCAR
+- local:direct_submission_receipt.json
+stop_condition: Stop before upload unless campaign directory exists and is empty and
+  archive is absent. Stop before sbatch unless archive hash matches, all three model
+  probes return ready with finite energy/forces and exact model_ref, runtime preflight
+  passes, and master remains a valid 52-core 52cores1 node. Never cancel, suspend,
+  delete, overwrite an existing campaign, or mutate unrelated jobs.
+created_at: '2026-07-22T13:14:35.496151Z'
+expires_at: '2026-07-22T21:14:35.496151Z'
