@@ -259,6 +259,38 @@ def test_submission_gate_v3_admits_only_trusted_post_stage_readback() -> None:
     assert decision.can_release_claim is False
 
 
+def test_submission_gate_v3_accepts_a_domain_approval_projection() -> None:
+    original = _request()
+    approval = core.SubmissionApprovalBindingV1(
+        approval_ref=core.DomainRef(
+            ref_id="vasp-neb-execution-input-approval." + "e" * 64,
+            ref_type="vasp_neb_execution_input_approval",
+        ),
+        approved=True,
+        expected_input_hashes=original.expected_input_hashes,
+        structure_sha256=original.expected_staged_manifest.structure_sha256,
+        evidence_refs=(
+            core.DomainRef(
+                ref_id="vasp-neb-input-evidence." + "f" * 64,
+                ref_type="vasp_neb_input_qualification_evidence",
+            ),
+        ),
+    )
+    request = core.SubmissionGateV3Request.model_validate(
+        {
+            **original.model_dump(mode="python", exclude={"final_input_approval"}),
+            "submission_approval": approval,
+        }
+    )
+
+    decision = core.evaluate_submission_gate_v3(request)
+
+    assert decision.status is core.SubmissionGateStatus.ADMITTED
+    assert decision.final_input_approval_ref == approval.approval_ref
+    assert request.final_input_approval is None
+    assert request.submission_approval == approval
+
+
 def test_submission_gate_v3_allows_mutable_local_source_before_isolated_staging() -> None:
     local_manifest = _manifest("local/materialized.fixture")
     decision = core.evaluate_submission_gate_v3(

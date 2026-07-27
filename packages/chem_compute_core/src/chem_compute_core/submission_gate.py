@@ -11,7 +11,7 @@ import json
 from datetime import datetime
 from enum import StrEnum
 from hashlib import sha256
-from pathlib import PureWindowsPath
+from pathlib import PurePosixPath, PureWindowsPath
 from typing import Self
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -27,6 +27,7 @@ from chem_compute_core.production_isolation import (
 
 SUBMISSION_GATE_CONTRACT_VERSION = "chem_compute_core.submission_gate.v2"
 SUBMISSION_GATE_V3_CONTRACT_VERSION = "chem_compute_core.submission_gate.v3"
+SUBMISSION_APPROVAL_BINDING_CONTRACT_VERSION = "chem_compute_core.submission_approval_binding.v1"
 _SHA256_PATTERN = "^[0-9a-f]{64}$"
 
 
@@ -71,10 +72,49 @@ class SubmissionHashBinding(_FrozenModel):
     label: str = Field(min_length=1)
     sha256: str = Field(pattern=_SHA256_PATTERN)
 
+    @field_validator("label")
+    @classmethod
+    def validate_label(cls, value: str) -> str:
+        path = PurePosixPath(value)
+        if (
+            not value.strip()
+            or "\\" in value
+            or any(character in value for character in "\r\n\0")
+            or path.is_absolute()
+            or PureWindowsPath(value).drive
+            or path.as_posix() != value
+            or any(part in {"", ".", ".."} for part in path.parts)
+        ):
+            raise ValueError("submission hash label must be a bounded relative POSIX path")
+        return value
+
     @field_validator("sha256")
     @classmethod
     def normalize_sha(cls, value: str) -> str:
         return value.lower()
+
+
+class SubmissionApprovalBindingV1(_FrozenModel):
+    contract_version: str = SUBMISSION_APPROVAL_BINDING_CONTRACT_VERSION
+    approval_ref: DomainRef
+    approved: bool
+    expected_input_hashes: tuple[SubmissionHashBinding, ...] = Field(min_length=1)
+    structure_sha256: str = Field(pattern=_SHA256_PATTERN)
+    evidence_refs: tuple[DomainRef, ...] = ()
+
+    @field_validator("structure_sha256")
+    @classmethod
+    def normalize_structure_sha(cls, value: str) -> str:
+        return value.lower()
+
+    @model_validator(mode="after")
+    def validate_binding(self) -> Self:
+        if self.contract_version != SUBMISSION_APPROVAL_BINDING_CONTRACT_VERSION:
+            raise ValueError("submission approval binding contract version mismatch")
+        labels = [item.label for item in self.expected_input_hashes]
+        if len(labels) != len(set(labels)):
+            raise ValueError("submission approval input labels must be unique")
+        return self
 
 
 class SubmissionInputManifest(_FrozenModel):
@@ -283,7 +323,8 @@ class SubmissionGateV3Request(_FrozenModel):
     expected_script_hash: str = Field(pattern=_SHA256_PATTERN)
     expected_input_hashes: tuple[SubmissionHashBinding, ...] = ()
     purpose: str = Field(min_length=1)
-    final_input_approval: FinalInputApprovalV2
+    final_input_approval: FinalInputApprovalV2 | None = None
+    submission_approval: SubmissionApprovalBindingV1 | None = None
     expected_local_manifest: SubmissionInputManifest
     local_readback: TrustedSubmissionReadback
     expected_staged_manifest: SubmissionInputManifest
@@ -305,6 +346,8 @@ class SubmissionGateV3Request(_FrozenModel):
         labels = [item.label for item in self.expected_input_hashes]
         if len(labels) != len(set(labels)):
             raise ValueError("expected input hash labels must be unique")
+        if (self.final_input_approval is None) == (self.submission_approval is None):
+            raise ValueError("submission gate v3 requires exactly one approval authority")
         return self
 
 
@@ -348,10 +391,7 @@ class SubmissionGateV3(_FrozenModel):
             raise ValueError("submission gate v3 authorization binding mismatch")
         if self.runner_profile_ref != request.runner_profile_ref:
             raise ValueError("submission gate v3 runner profile binding mismatch")
-        expected_approval_ref = DomainRef(
-            ref_id=request.final_input_approval.approval_id,
-            ref_type="final_input_approval_v2",
-        )
+        expected_approval_ref = _submission_approval_binding(request).approval_ref
         if self.final_input_approval_ref != expected_approval_ref:
             raise ValueError("submission gate v3 final approval binding mismatch")
         if self.local_manifest_sha256 != request.local_readback.manifest.content_sha256:
@@ -465,10 +505,7 @@ def evaluate_submission_gate_v3(request: SubmissionGateV3Request) -> SubmissionG
     request_sha = submission_gate_v3_request_sha256(checked)
     status = SubmissionGateStatus.ADMITTED if not blockers else SubmissionGateStatus.BLOCKED
     decision_sha = _submission_gate_v3_decision_sha256(checked, request_sha, blockers, status)
-    approval_ref = DomainRef(
-        ref_id=checked.final_input_approval.approval_id,
-        ref_type="final_input_approval_v2",
-    )
+    approval_ref = _submission_approval_binding(checked).approval_ref
     return SubmissionGateV3(
         request=checked,
         status=status,
@@ -500,9 +537,7 @@ def _submission_gate_v3_blockers(
     request: SubmissionGateV3Request,
 ) -> tuple[SubmissionGateBlockerCode, ...]:
     blockers: list[SubmissionGateBlockerCode] = []
-    approval = FinalInputApprovalV2.model_validate(
-        request.final_input_approval.model_dump(mode="python")
-    )
+    approval = _submission_approval_binding(request)
     local_readback = TrustedSubmissionReadback.model_validate(
         request.local_readback.model_dump(mode="python")
     )
@@ -545,13 +580,11 @@ def _submission_gate_v3_blockers(
     if local_readback.manifest.structure_sha256 != staged_readback.manifest.structure_sha256:
         blockers.append(SubmissionGateBlockerCode.STRUCTURE_HASH_MISMATCH)
 
-    approval_files = {item.logical_path: item.sha256 for item in approval.expected_input_bindings}
+    approval_files = {item.label: item.sha256 for item in approval.expected_input_hashes}
     if any(staged_files.get(label) != digest for label, digest in approval_files.items()):
         blockers.append(SubmissionGateBlockerCode.FINAL_INPUT_APPROVAL_CANDIDATE_MISMATCH)
-    expected_structure = approval_files.get("POSCAR")
-    if expected_structure is None:
-        blockers.append(SubmissionGateBlockerCode.MISSING_STRUCTURE_HASH)
-    elif staged_readback.manifest.structure_sha256 != expected_structure:
+    expected_structure = approval.structure_sha256
+    if staged_readback.manifest.structure_sha256 != expected_structure:
         blockers.append(SubmissionGateBlockerCode.STRUCTURE_HASH_MISMATCH)
 
     if request.expected_restart_hash is not None and (
@@ -611,7 +644,7 @@ def _submission_gate_v3_decision_sha256(
         "blockers": [blocker.value for blocker in blockers],
         "campaign_id": request.campaign_id,
         "contract_version": SUBMISSION_GATE_V3_CONTRACT_VERSION,
-        "final_input_approval_id": request.final_input_approval.approval_id,
+        "final_input_approval_id": _submission_approval_binding(request).approval_ref.ref_id,
         "local_manifest_sha256": request.local_readback.manifest.content_sha256,
         "request_sha256": request_sha256,
         "runner_profile_ref": request.runner_profile_ref,
@@ -626,6 +659,35 @@ def _submission_gate_v3_decision_sha256(
         "task_key": request.task_key,
     }
     return _sha256_json(payload)
+
+
+def _submission_approval_binding(
+    request: SubmissionGateV3Request,
+) -> SubmissionApprovalBindingV1:
+    if request.submission_approval is not None:
+        return SubmissionApprovalBindingV1.model_validate(
+            request.submission_approval.model_dump(mode="python")
+        )
+    if request.final_input_approval is None:
+        raise ValueError("submission approval authority is missing")
+    approval = FinalInputApprovalV2.model_validate(
+        request.final_input_approval.model_dump(mode="python")
+    )
+    hashes = tuple(
+        SubmissionHashBinding(label=item.logical_path, sha256=item.sha256)
+        for item in approval.expected_input_bindings
+    )
+    structure_sha = next(
+        (item.sha256 for item in hashes if item.label == "POSCAR"),
+        "0" * 64,
+    )
+    return SubmissionApprovalBindingV1(
+        approval_ref=approval.ref(),
+        approved=approval.approved,
+        expected_input_hashes=hashes,
+        structure_sha256=structure_sha,
+        evidence_refs=(approval.ref(),),
+    )
 
 
 def _production_isolation_verified(

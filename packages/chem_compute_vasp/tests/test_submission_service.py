@@ -13,6 +13,7 @@ from chem_compute_core.contracts import (
     ArtifactRole,
     ComputeAuthorization,
     ExecutionPackage,
+    GateResult,
     GateStatus,
     MaterializedInputBundle,
     MaterializedInputFile,
@@ -21,10 +22,20 @@ from chem_compute_core.contracts import (
     RunnerQueueStatus,
     RunnerSubmitRequest,
     RunnerSubmitResult,
+    Severity,
 )
+from chem_compute_core.structure_review import StructureReviewOutcome
 from chem_compute_vasp.final_input_approval import (
     validate_vasp_submission_approval_v2,
 )
+from chem_compute_vasp.neb_barrier_qualification import (
+    VaspNebInputQualificationEvidence,
+    VaspNebStructureReviewQualificationBinding,
+)
+from chem_compute_vasp.neb_execution_input_approval import (
+    VaspNebExecutionInputApprovalV1,
+)
+from chem_compute_vasp.scientific_gates import VaspMethodProfileBinding
 from chem_compute_vasp.submission_service import (
     VaspResolvedSubmission,
     VaspStagingResult,
@@ -327,6 +338,176 @@ def _resolved(source: Path) -> VaspResolvedSubmission:
     )
 
 
+def _neb_manifest(namespace: str) -> core.SubmissionInputManifest:
+    bindings = (
+        core.SubmissionHashBinding(label="INCAR", sha256="1" * 64),
+        core.SubmissionHashBinding(label="KPOINTS", sha256="2" * 64),
+        core.SubmissionHashBinding(label="POTCAR", sha256="3" * 64),
+        core.SubmissionHashBinding(label="POTCAR.manifest.json", sha256="4" * 64),
+        core.SubmissionHashBinding(
+            label="NEB_IMAGES.manifest.json",
+            sha256="5" * 64,
+        ),
+        core.SubmissionHashBinding(label="00/POSCAR", sha256="6" * 64),
+        core.SubmissionHashBinding(label="01/POSCAR", sha256="7" * 64),
+        core.SubmissionHashBinding(label="02/POSCAR", sha256="8" * 64),
+        core.SubmissionHashBinding(label="submit.sh", sha256="9" * 64),
+    )
+    return core.SubmissionInputManifest.issue(
+        namespace=namespace,
+        files=bindings,
+        structure_sha256="5" * 64,
+        script_sha256="9" * 64,
+    )
+
+
+def _neb_approval(manifest: core.SubmissionInputManifest) -> VaspNebExecutionInputApprovalV1:
+    method_profile = VaspMethodProfileBinding(
+        profile_id="vasp.test.neb",
+        profile_version="1",
+        profile_sha256="a" * 64,
+    )
+
+    def passing_gate(gate_id: str) -> GateResult:
+        return GateResult(
+            gate_id=gate_id,
+            status=GateStatus.PASS,
+            severity=Severity.INFO,
+            message="fixture gate",
+            evidence_refs=[f"evidence:{gate_id}"],
+        )
+
+    input_evidence = VaspNebInputQualificationEvidence.issue(
+        input_set_ref=core.DomainRef(
+            ref_id="materialized-input.fixture",
+            ref_type="materialized_input_bundle",
+        ),
+        input_set_sha256=manifest.content_sha256,
+        incar_sha256="1" * 64,
+        method_profile=method_profile,
+        image_ids=("00", "01", "02"),
+        neb_images=1,
+        isif=2,
+        ibrion=3,
+        iopt=3,
+        lclimb=True,
+        spring=-5.0,
+        potim=0.0,
+        lwave=False,
+        lcharg=False,
+        input_consistency_gate=passing_gate("vasp.neb.input"),
+        parameter_reason_gate=passing_gate("vasp.neb.parameter-reasons"),
+    )
+    review = VaspNebStructureReviewQualificationBinding.issue(
+        receipt_ref=core.DomainRef(
+            ref_id="structure-review.neb.fixture",
+            ref_type="structure_review_receipt",
+        ),
+        receipt_sha256="b" * 64,
+        outcome=StructureReviewOutcome.PASS,
+        issued_at=NOW - timedelta(minutes=5),
+        valid_until=NOW + timedelta(hours=1),
+        path_evidence_ref=core.DomainRef(
+            ref_id="neb-path.fixture",
+            ref_type="vasp_neb_path_evidence",
+        ),
+        path_evidence_sha256="c" * 64,
+        image_ids=("00", "01", "02"),
+        sequence_semantic_sha256="d" * 64,
+    )
+    return VaspNebExecutionInputApprovalV1.issue(
+        task_ref=core.DomainRef(
+            ref_id="task.vasp.fixture",
+            ref_type="calculation_task",
+        ),
+        expected_manifest=manifest,
+        input_evidence=input_evidence,
+        structure_review=review,
+        image_manifest_sha256="5" * 64,
+        potcar_policy_ref=core.DomainRef(
+            ref_id="potcar-policy.fixture",
+            ref_type="potcar_policy",
+        ),
+        potcar_sha256="3" * 64,
+        potcar_size_bytes=1024,
+        approved_at=NOW - timedelta(minutes=1),
+        valid_until=NOW + timedelta(minutes=30),
+    )
+
+
+def _resolved_neb(source: Path) -> VaspResolvedSubmission:
+    source_ref = core.DomainRef(
+        ref_id="materialized-input.fixture",
+        ref_type="materialized_input_bundle",
+    )
+    authorization = _authorization()
+    manifest = _neb_manifest("local/neb-materialized.fixture")
+    approval = _neb_approval(manifest)
+    return VaspResolvedSubmission(
+        request_locator=str(source),
+        request_ref=source_ref,
+        source_locator=source,
+        source_ref=source_ref,
+        campaign_id="campaign.fixture",
+        task_key="task.vasp.fixture",
+        purpose="Submit one complete NEB fixture through the V3 control chain.",
+        task_family="neb",
+        neb_input_approval=approval,
+        expected_local_manifest=manifest,
+        authorization=authorization,
+        runner_profile_ref="runner.vasp.fixture",
+        ticket_runner_profile_ref="runner.vasp.fixture",
+        fencing_token=7,
+        highest_fencing_token=7,
+        parent_ready=True,
+        active_duplicate=False,
+        requested_cpus=4,
+        budget_cpus=8,
+        authority_fresh=True,
+        runtime_fresh=True,
+        profile_fresh=True,
+        production_isolation_requirement=_isolation_requirement(),
+        execution_package=ExecutionPackage(
+            execution_package_id="execution-package.vasp.neb.fixture",
+            mission_ref=core.DomainRef(ref_id="mission.fixture", ref_type="mission"),
+            task_graph_ref=core.DomainRef(
+                ref_id="task-graph.fixture",
+                ref_type="task_graph",
+            ),
+            node_ref=approval.task_ref,
+            capability_ref=core.DomainRef(
+                ref_id="capability.vasp.submission_control_v3",
+                ref_type="capability",
+            ),
+            engine_or_provider_ref=core.DomainRef(
+                ref_id="vasp.default",
+                ref_type="engine_plugin",
+            ),
+            authorization_ticket_ref=authorization.ref(),
+            materialized_input_refs=[source_ref],
+            runner_profile_ref="runner.vasp.fixture",
+            command_or_submission_descriptor="sbatch submit.sh",
+            expected_artifact_roles=[ArtifactRole.LOG],
+            collect_policy="collect_vasp_neb_required_outputs",
+            failure_policy="route_vasp_neb_failures_to_recovery_policy",
+        ),
+        input_bundle=MaterializedInputBundle(
+            task_id="task.vasp.fixture",
+            workdir=source,
+            file_manifest=[
+                MaterializedInputFile(
+                    relative_path=binding.label,
+                    role="vasp_neb_input",
+                    description="Fixture NEB input bound by SubmissionInputManifest.",
+                    write_mode="already_materialized",
+                    would_write=False,
+                )
+                for binding in manifest.files
+            ],
+        ),
+    )
+
+
 class _Resolver:
     def __init__(self, resolved: VaspResolvedSubmission) -> None:
         self.resolved = resolved
@@ -349,13 +530,16 @@ class _Staging:
         production_isolation_verified: bool = True,
         include_attestation: bool = True,
         include_remote_binding: bool = True,
+        source_manifest: core.SubmissionInputManifest | None = None,
+        staged_manifest: core.SubmissionInputManifest | None = None,
     ) -> None:
         self.order = order
         self.tamper_staged = tamper_staged
         self.production_isolation_verified = production_isolation_verified
         self.include_attestation = include_attestation
         self.include_remote_binding = include_remote_binding
-        self.expected_staged_manifest = _manifest("sealed/vasp.fixture")
+        self.source_manifest = source_manifest or _manifest("local/materialized.fixture")
+        self.expected_staged_manifest = staged_manifest or _manifest("sealed/vasp.fixture")
         self.staged_locator = Path("C:/sealed/vasp.fixture")
         self.staged_ref = core.DomainRef(
             ref_id="immutable-vasp-staging.fixture",
@@ -365,7 +549,7 @@ class _Staging:
     def read_local(self, *, source_locator: Path, source_ref: core.DomainRef):
         self.order.append("local_readback")
         return _readback(
-            _manifest("local/materialized.fixture"),
+            self.source_manifest,
             read_at=NOW,
             production_isolation_verified=self.production_isolation_verified,
         )
@@ -709,12 +893,13 @@ def _service(
     production_isolation_verifier: core.ProductionIsolationVerifierPort | None | object = ...,
     state_store: core.DurableStateStorePort | None = None,
     job_start_verifier: core.JobStartManifestVerifierPort | None = None,
+    resolved: VaspResolvedSubmission | None = None,
 ) -> VaspSubmissionService:
     verifier = production_isolation_verifier
     if verifier is ...:
         verifier = _IsolationVerifier(staging.order)
     return VaspSubmissionService(
-        resolver=_Resolver(_resolved(source)),
+        resolver=_Resolver(resolved or _resolved(source)),
         staging=staging,
         runner=runner,
         evidence_writer=evidence_writer,
@@ -723,6 +908,44 @@ def _service(
         job_start_verifier=job_start_verifier or _JobStartVerifier(),
         clock=lambda: NOW + timedelta(seconds=2),
     )
+
+
+def test_submission_service_accepts_complete_neb_approval_without_single_poscar(
+    tmp_path: Path,
+) -> None:
+    source = tmp_path / "neb-source"
+    source.mkdir()
+    order: list[str] = []
+    staging = _Staging(
+        order,
+        source_manifest=_neb_manifest("local/neb-materialized.fixture"),
+        staged_manifest=_neb_manifest("sealed/neb.fixture"),
+    )
+    runner = _Runner(order)
+    service = _service(
+        source,
+        staging=staging,
+        runner=runner,
+        evidence_writer=_EvidenceWriter(order),
+        production_isolation_verifier=_IsolationVerifier(order),
+        state_store=_MemoryStateStore(),
+        job_start_verifier=_JobStartVerifier(),
+        resolved=_resolved_neb(source),
+    )
+
+    result = service.submit(_request(source))
+
+    assert result.status is VaspSubmissionStatus.EVIDENCE_RECORDED
+    assert result.gate is not None
+    assert result.gate.request.final_input_approval is None
+    assert result.gate.request.submission_approval is not None
+    assert result.gate.request.submission_approval.approval_ref == (
+        _resolved_neb(source).neb_input_approval.ref()
+    )
+    assert len(runner.calls) == 1
+    assert {item.relative_path for item in runner.calls[0].input_bundle.file_manifest} == {
+        item.label for item in staging.expected_staged_manifest.files
+    }
 
 
 def test_submission_service_owns_stage_gate_runner_and_evidence_order(

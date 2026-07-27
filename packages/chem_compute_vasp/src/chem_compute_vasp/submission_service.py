@@ -6,12 +6,13 @@ from datetime import UTC, datetime
 from enum import StrEnum
 from hashlib import sha256
 from pathlib import Path
-from typing import Protocol
+from typing import Literal, Protocol
 
 from chem_compute_core.contracts import (
     ComputeAuthorization,
     DomainRef,
     ExecutionPackage,
+    GateResult,
     GateStatus,
     MaterializedInputBundle,
     RemoteExecutionBindingV1,
@@ -42,6 +43,7 @@ from chem_compute_core.production_isolation import (
     ProductionIsolationVerifierPort,
 )
 from chem_compute_core.submission_gate import (
+    SubmissionApprovalBindingV1,
     SubmissionGateStatus,
     SubmissionGateV3,
     SubmissionGateV3Request,
@@ -61,6 +63,10 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from chem_compute_vasp.final_input_approval import (
     validate_vasp_submission_approval_v2,
+)
+from chem_compute_vasp.neb_execution_input_approval import (
+    VaspNebExecutionInputApprovalV1,
+    evaluate_vasp_neb_execution_input_approval,
 )
 from chem_compute_vasp.task_families import QualificationBoundaryError
 
@@ -92,7 +98,9 @@ class VaspResolvedSubmission(_FrozenModel):
     campaign_id: str = Field(min_length=1)
     task_key: str = Field(min_length=1)
     purpose: str = Field(min_length=1)
-    final_input_approval: FinalInputApprovalV2
+    task_family: Literal["generic", "neb"] = "generic"
+    final_input_approval: FinalInputApprovalV2 | None = None
+    neb_input_approval: VaspNebExecutionInputApprovalV1 | None = None
     expected_local_manifest: SubmissionInputManifest
     authorization: ComputeAuthorization
     runner_profile_ref: str = Field(min_length=1)
@@ -130,6 +138,23 @@ class VaspResolvedSubmission(_FrozenModel):
             raise ValueError("resolved VASP runner profile is not authorized")
         if "vasp.default" not in self.authorization.allowed_plugins:
             raise ValueError("resolved VASP engine plugin is not authorized")
+        bundle_paths = {item.relative_path for item in self.input_bundle.file_manifest}
+        manifest_paths = {item.label for item in self.expected_local_manifest.files}
+        if bundle_paths != manifest_paths:
+            raise ValueError("resolved VASP input bundle file set mismatch")
+        if self.task_family == "generic":
+            if self.final_input_approval is None or self.neb_input_approval is not None:
+                raise ValueError("generic VASP submission requires the generic approval only")
+        else:
+            approval = self.neb_input_approval
+            if self.final_input_approval is not None or approval is None:
+                raise ValueError("NEB VASP submission requires the NEB approval only")
+            if approval.expected_manifest != self.expected_local_manifest:
+                raise ValueError("resolved NEB VASP manifest approval mismatch")
+            if approval.input_evidence.input_set_ref != self.source_ref:
+                raise ValueError("resolved NEB VASP input-set ref mismatch")
+            if self.execution_package.node_ref != approval.task_ref:
+                raise ValueError("resolved NEB VASP task authority mismatch")
         return self
 
 
@@ -392,9 +417,9 @@ class VaspSubmissionService:
                 record=previous_record,
             )
         resolution_blockers = _resolution_blockers(checked_request, resolved)
-        approval_gate = validate_vasp_submission_approval_v2(
-            resolved.expected_local_manifest,
-            resolved.final_input_approval,
+        approval_gate = _validate_resolved_submission_approval(
+            resolved,
+            evaluated_at=_utc_timestamp(self._clock()),
         )
         if approval_gate.status is not GateStatus.PASS:
             resolution_blockers.extend(approval_gate.blockers)
@@ -521,6 +546,10 @@ class VaspSubmissionService:
                 ),
                 purpose=resolved.purpose,
                 final_input_approval=resolved.final_input_approval,
+                submission_approval=_submission_approval_projection(
+                    resolved,
+                    approval_gate=approval_gate,
+                ),
                 expected_local_manifest=resolved.expected_local_manifest,
                 local_readback=local_readback,
                 expected_staged_manifest=expected_staged_manifest,
@@ -1193,6 +1222,54 @@ class VaspSubmissionService:
                 f"VASP submission saga compensation failed: {result.failure_class}"
             )
         return result.projection
+
+
+def _validate_resolved_submission_approval(
+    resolved: VaspResolvedSubmission,
+    *,
+    evaluated_at: datetime,
+) -> GateResult:
+    if resolved.task_family == "neb":
+        return evaluate_vasp_neb_execution_input_approval(
+            resolved.expected_local_manifest,
+            resolved.neb_input_approval,
+            evaluated_at=evaluated_at,
+        )
+    return validate_vasp_submission_approval_v2(
+        resolved.expected_local_manifest,
+        resolved.final_input_approval,
+    )
+
+
+def _submission_approval_projection(
+    resolved: VaspResolvedSubmission,
+    *,
+    approval_gate: GateResult,
+) -> SubmissionApprovalBindingV1 | None:
+    approval = resolved.neb_input_approval
+    if resolved.task_family != "neb" or approval is None:
+        return None
+    evidence_refs = (
+        approval.ref(),
+        DomainRef(
+            ref_id=approval.input_evidence.evidence_id,
+            ref_type="vasp_neb_input_qualification_evidence",
+        ),
+        DomainRef(
+            ref_id=approval.structure_review.binding_id,
+            ref_type="vasp_neb_structure_review_binding",
+        ),
+        approval.potcar_policy_ref,
+    )
+    return SubmissionApprovalBindingV1(
+        approval_ref=approval.ref(),
+        approved=approval_gate.status is GateStatus.PASS and approval.can_submit,
+        expected_input_hashes=tuple(
+            item for item in resolved.expected_local_manifest.files if item.label != "submit.sh"
+        ),
+        structure_sha256=resolved.expected_local_manifest.structure_sha256,
+        evidence_refs=evidence_refs,
+    )
 
 
 def _resolution_blockers(

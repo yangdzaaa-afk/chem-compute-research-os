@@ -59,6 +59,11 @@ from chem_compute_vasp.neb_barrier_qualification import (
     VaspNebStructureReviewQualificationBinding,
     qualify_vasp_neb_barrier,
 )
+from chem_compute_vasp.neb_execution_input_approval import (
+    VASP_NEB_EXECUTION_INPUT_APPROVAL_VERSION,
+    VaspNebExecutionInputApprovalV1,
+    evaluate_vasp_neb_execution_input_approval,
+)
 from chem_compute_vasp.neb_observation import (
     NEB_OBSERVATION_CONTRACT_VERSION,
     VaspLocalMoment,
@@ -186,6 +191,7 @@ __all__ = [
     "VASP_FINAL_INPUT_MATERIALIZATION_CONTRACT_VERSION",
     "VASP_NEB_BACKEND_ANALYSIS_EVIDENCE_VERSION",
     "VASP_NEB_BARRIER_QUALIFICATION_CONTRACT_VERSION",
+    "VASP_NEB_EXECUTION_INPUT_APPROVAL_VERSION",
     "VASP_NEB_INPUT_QUALIFICATION_EVIDENCE_VERSION",
     "VASP_NEB_PARSER_FILE_LIMITS",
     "VASP_NEB_PROJECT_QUALIFICATION_CONTEXT_VERSION",
@@ -244,6 +250,7 @@ __all__ = [
     "VaspNebBarrierQualificationCeiling",
     "VaspNebBarrierQualificationProfile",
     "VaspNebBarrierQualificationRequest",
+    "VaspNebExecutionInputApprovalV1",
     "VaspNebExpectedProjectFile",
     "VaspNebFullArtifactAnalysis",
     "VaspNebImageInput",
@@ -341,6 +348,7 @@ __all__ = [
     "evaluate_topology_gate",
     "evaluate_vasp_input_materialization_readiness",
     "evaluate_vasp_local_preflight",
+    "evaluate_vasp_neb_execution_input_approval",
     "finalize_vasp_product_evidence_document",
     "inspect_rgba_panel",
     "load_backend_semantic",

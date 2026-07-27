@@ -481,8 +481,10 @@ from chem_compute_core.structure_validation import (
     validate_topology_consistency,
 )
 from chem_compute_core.submission_gate import (
+    SUBMISSION_APPROVAL_BINDING_CONTRACT_VERSION,
     SUBMISSION_GATE_CONTRACT_VERSION,
     SUBMISSION_GATE_V3_CONTRACT_VERSION,
+    SubmissionApprovalBindingV1,
     SubmissionGateBlockerCode,
     SubmissionGateDecision,
     SubmissionGateRequest,
@@ -588,6 +590,7 @@ __all__ = [
     "STRUCTURE_REVIEW_CONTRACT_VERSION",
     "STRUCTURE_REVIEW_REPLAY_SCHEMA_VERSION",
     "STRUCTURE_SCIENTIFIC_VALIDATION_CONTRACT_VERSION",
+    "SUBMISSION_APPROVAL_BINDING_CONTRACT_VERSION",
     "SUBMISSION_GATE_CONTRACT_VERSION",
     "SUBMISSION_GATE_V3_CONTRACT_VERSION",
     "SUBMISSION_SAGA_CONTRACT_VERSION",
@@ -879,6 +882,7 @@ __all__ = [
     "StructureReviewRunResult",
     "StructureSemantic",
     "StructureUnitConversion",
+    "SubmissionApprovalBindingV1",
     "SubmissionGateBlockerCode",
     "SubmissionGateDecision",
     "SubmissionGateRequest",
