@@ -62,6 +62,18 @@ else:
     )
 
 
+_NUMERIC_THREAD_ENV = {
+    "OPENBLAS_NUM_THREADS": "1",
+    "OMP_NUM_THREADS": "1",
+    "MKL_NUM_THREADS": "1",
+    "NUMEXPR_NUM_THREADS": "1",
+}
+
+
+def _single_thread_subprocess_env() -> dict[str, str]:
+    return {**os.environ, **_NUMERIC_THREAD_ENV}
+
+
 def render_pyvista_raw_vasp(
     request: RawVaspRenderRequest,
     *,
@@ -90,6 +102,7 @@ def render_pyvista_raw_vasp(
             text=True,
             timeout=timeout_seconds,
             check=False,
+            env=_single_thread_subprocess_env(),
         )
     except subprocess.TimeoutExpired as exc:
         raise RenderBackendFailure("subprocess_timeout:ase-pyvista") from exc
@@ -211,6 +224,7 @@ def _ase_worker(
             text=True,
             timeout=nested_timeout,
             check=False,
+            env=_single_thread_subprocess_env(),
         )
     except subprocess.TimeoutExpired as exc:
         raise RenderIntegrityError("pyvista_subprocess_timeout") from exc

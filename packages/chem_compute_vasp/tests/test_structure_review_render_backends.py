@@ -785,6 +785,52 @@ def test_nested_pyvista_worker_does_not_inherit_mcp_stdin(
         )
 
 
+def test_pyvista_workers_force_single_thread_numeric_libraries(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    module = importlib.import_module("chem_compute_vasp.render_pyvista")
+    captured_environments: list[dict[str, str] | None] = []
+    original_run = subprocess.run
+
+    def _failed_worker(*args: object, **kwargs: object) -> subprocess.CompletedProcess[str]:
+        command = args[0]
+        if not isinstance(command, (list, tuple)) or not any(
+            mode in command for mode in ("ase-worker", "pyvista-worker")
+        ):
+            return original_run(*args, **kwargs)
+        captured_environments.append(kwargs.get("env"))
+        return subprocess.CompletedProcess(command, 1, stdout="", stderr="sentinel failure")
+
+    monkeypatch.setenv("CHEM_COMPUTE_TEST_SENTINEL", "preserved")
+    monkeypatch.setattr(module.subprocess, "run", _failed_worker)
+    outer_request = _request(tmp_path, vasp.PYVISTA_RENDER_PROFILE, "pyvista-outer-budget")
+    with pytest.raises(vasp.RenderBackendFailure, match="sentinel failure"):
+        module.render_pyvista_raw_vasp(
+            outer_request,
+            main_python_executable=Path(sys.executable),
+            render_python_executable=RENDER_PYTHON,
+        )
+
+    nested_request = _request(tmp_path, vasp.PYVISTA_RENDER_PROFILE, "pyvista-nested-budget")
+    nested_request_file = module._prepare_request(nested_request)
+    with pytest.raises(vasp.RenderIntegrityError, match="sentinel failure"):
+        module._ase_worker(
+            nested_request_file,
+            RENDER_PYTHON,
+            nested_timeout=180,
+        )
+
+    assert len(captured_environments) == 2
+    for environment in captured_environments:
+        assert environment is not None
+        assert environment["CHEM_COMPUTE_TEST_SENTINEL"] == "preserved"
+        assert environment["OPENBLAS_NUM_THREADS"] == "1"
+        assert environment["OMP_NUM_THREADS"] == "1"
+        assert environment["MKL_NUM_THREADS"] == "1"
+        assert environment["NUMEXPR_NUM_THREADS"] == "1"
+
+
 def test_one_backend_failure_does_not_prevent_the_other_backend(tmp_path: Path) -> None:
     bad_ovito = _request(tmp_path, vasp.OVITO_RENDER_PROFILE, "bad-ovito")
     bad_ovito = replace(bad_ovito, raw_input_sha256="0" * 64)
