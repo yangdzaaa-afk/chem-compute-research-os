@@ -785,6 +785,32 @@ def test_nested_pyvista_worker_does_not_inherit_mcp_stdin(
         )
 
 
+def test_ovito_worker_forces_single_thread_numeric_libraries(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    module = importlib.import_module("chem_compute_vasp.render_ovito")
+    captured_environment: dict[str, str] | None = None
+
+    def _failed_worker(*args: object, **kwargs: object) -> subprocess.CompletedProcess[str]:
+        nonlocal captured_environment
+        captured_environment = kwargs.get("env")
+        return subprocess.CompletedProcess(args[0], 1, stdout="", stderr="sentinel failure")
+
+    monkeypatch.setenv("CHEM_COMPUTE_TEST_SENTINEL", "preserved")
+    monkeypatch.setattr(module.subprocess, "run", _failed_worker)
+    request = _request(tmp_path, vasp.OVITO_RENDER_PROFILE, "ovito-worker-budget")
+    with pytest.raises(vasp.RenderBackendFailure, match="sentinel failure"):
+        module.render_ovito_raw_vasp(request, python_executable=RENDER_PYTHON)
+
+    assert captured_environment is not None
+    assert captured_environment["CHEM_COMPUTE_TEST_SENTINEL"] == "preserved"
+    assert captured_environment["OPENBLAS_NUM_THREADS"] == "1"
+    assert captured_environment["OMP_NUM_THREADS"] == "1"
+    assert captured_environment["MKL_NUM_THREADS"] == "1"
+    assert captured_environment["NUMEXPR_NUM_THREADS"] == "1"
+
+
 def test_pyvista_workers_force_single_thread_numeric_libraries(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

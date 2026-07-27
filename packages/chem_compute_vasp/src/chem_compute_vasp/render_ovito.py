@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import os
 import subprocess
 import sys
 from collections.abc import Mapping, Sequence
@@ -68,6 +69,16 @@ OVITO_DEPTH_CONTROL_POLICY = "fixed_camera_with_validated_scene_depth"
 OVITO_DEPTH_CONTROL_LIMITATION = (
     "ovito_3.15.5_no_explicit_clipping_range_api;fixed_camera_and_manifest_depth_bounds_only"
 )
+_NUMERIC_THREAD_ENV = {
+    "OPENBLAS_NUM_THREADS": "1",
+    "OMP_NUM_THREADS": "1",
+    "MKL_NUM_THREADS": "1",
+    "NUMEXPR_NUM_THREADS": "1",
+}
+
+
+def _single_thread_subprocess_env() -> dict[str, str]:
+    return {**os.environ, **_NUMERIC_THREAD_ENV}
 
 
 def render_ovito_raw_vasp(
@@ -92,6 +103,7 @@ def render_ovito_raw_vasp(
             text=True,
             timeout=timeout_seconds,
             check=False,
+            env=_single_thread_subprocess_env(),
         )
     except subprocess.TimeoutExpired as exc:
         raise RenderBackendFailure("subprocess_timeout:ovito") from exc
