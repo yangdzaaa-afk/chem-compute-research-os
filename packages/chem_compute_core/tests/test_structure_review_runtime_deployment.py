@@ -1145,8 +1145,9 @@ def test_installed_mcp_block_reviews_reduce_to_non_authorizing_fail_receipt() ->
 
 
 def test_installed_mcp_neb_project_discovery_requires_task_ref_schema() -> None:
-    response = _installed_router_response(
+    response = _installed_mcp_response(
         {
+            "contract_version": "chem.mcp.discovery.v1",
             "status": "ok",
             "server": "vasp",
             "tool_count": 1,
@@ -1577,6 +1578,21 @@ def _installed_prepare_response() -> dict[str, object]:
     }
 
 
+def _installed_mcp_response(payload: dict[str, object]) -> dict[str, object]:
+    return {
+        "result": {
+            "content": [
+                {
+                    "type": "text",
+                    "text": json.dumps(payload, sort_keys=True),
+                }
+            ],
+            "structuredContent": payload,
+            "isError": False,
+        }
+    }
+
+
 def _installed_router_response(
     domain_result: dict[str, object],
     *,
@@ -1590,15 +1606,4 @@ def _installed_router_response(
         "result_status": result_status,
         "result": domain_result,
     }
-    return {
-        "result": {
-            "content": [
-                {
-                    "type": "text",
-                    "text": json.dumps(router_payload, sort_keys=True),
-                }
-            ],
-            "structuredContent": router_payload,
-            "isError": False,
-        }
-    }
+    return _installed_mcp_response(router_payload)

@@ -476,12 +476,12 @@ def _validate_installed_mcp_finalize_response(
 def _validate_installed_neb_project_discovery_response(
     response: Mapping[str, object],
 ) -> dict[str, object]:
-    router_payload, domain_result, _content = _installed_mcp_domain_result(
+    discovery_payload, _content = _installed_mcp_payload(
         response,
         operation="NEB project discovery",
     )
-    tools = domain_result.get("tools")
-    if domain_result.get("status") != "ok" or not isinstance(tools, list):
+    tools = discovery_payload.get("tools")
+    if discovery_payload.get("status") != "ok" or not isinstance(tools, list):
         raise StructureReviewDeploymentError("installed NEB project discovery failed")
     tool = next(
         (
@@ -501,9 +501,9 @@ def _validate_installed_neb_project_discovery_response(
         raise StructureReviewDeploymentError("installed NEB project tool schema mismatch")
     return {
         "status": "pass",
-        "router_status": router_payload.get("status"),
-        "server": domain_result.get("server"),
-        "tool_count": domain_result.get("tool_count"),
+        "router_status": discovery_payload.get("status"),
+        "server": discovery_payload.get("server"),
+        "tool_count": discovery_payload.get("tool_count"),
         "tool": "vasp_neb_qualify_project",
         "required_arguments": schema.get("required"),
     }
@@ -568,12 +568,11 @@ def _validate_installed_neb_project_qualification_response(
     }
 
 
-def _installed_mcp_domain_result(
+def _installed_mcp_payload(
     response: Mapping[str, object],
     *,
     operation: str,
-    allow_blockers: bool = False,
-) -> tuple[dict[str, object], dict[str, object], list[dict[str, object]]]:
+) -> tuple[dict[str, object], list[dict[str, object]]]:
     if "error" in response:
         raise StructureReviewDeploymentError(f"installed MCP {operation} returned a protocol error")
     result = response.get("result")
@@ -598,6 +597,16 @@ def _installed_mcp_domain_result(
         raise StructureReviewDeploymentError(
             f"installed MCP {operation} structured content mismatch"
         )
+    return router_payload, content
+
+
+def _installed_mcp_domain_result(
+    response: Mapping[str, object],
+    *,
+    operation: str,
+    allow_blockers: bool = False,
+) -> tuple[dict[str, object], dict[str, object], list[dict[str, object]]]:
+    router_payload, content = _installed_mcp_payload(response, operation=operation)
     domain_result = router_payload.get("result")
     if not isinstance(domain_result, dict):
         raise StructureReviewDeploymentError(f"installed MCP {operation} domain result is missing")
