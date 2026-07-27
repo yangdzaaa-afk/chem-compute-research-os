@@ -1,5 +1,15 @@
 # Task Log
 
+## TASK-0203 installed task-ref NEB qualification
+
+- Status: completed installed-runtime parity at the existing `L5 local_real_execution_validated` / `candidate` ceiling; no dependable-upstream status or capability promotion was granted.
+- Agent route: the installed VASP MCP now exposes `vasp_neb_qualify_project` with only `project_root + task_ref`. It composes the same Codex-host runtime, signed project-local SQLite/CAS authority, current ordered structure-review/path evidence, complete VASP files, and pymatgen backend used by current source; Codex configuration was not rewritten and no source-tree bridge is used.
+- Failure closure: v1-v5 are retained separately and led to bounded fixes for periodic OVITO wrapping (`23c8f93`), the 360-second timeout (`9c5dc2a`), persisted path-evidence hashing (`a1ed7f3`), persisted/domain identity separation (`ae287ff`), and direct official-MCP discovery parsing (`b581bd4`). None was relabeled or reused as successful evidence.
+- Final acceptance: v6 bound source `bf708cab`, authorization `auth.task-0203-neb-qualification-workstation-20260727-v6`, deterministic preflight `ef622f41...`, manifest `8061ddb3...`, signed config `389735b0...`, and receipt `3fb5c1e8...`. A fresh SDK process discovered 53 VASP tools; complete exact files produced historical result `f2212781...` at `internal_review_candidate`, and same-size `01/OSZICAR` drift produced `neb_file_hash_mismatch` with the latest generation-2 index intentionally `blocked`.
+- Audit: 357/357 manifest files, 169/169 current-source projections, 97 signed authority records, 388 indexed CAS files, and all 11 qualification file refs passed readback. The signing identity and Codex config remained byte-identical; all task evidence stayed under the explicit calculation project.
+- Validation: VASP package `250 passed, 1 skipped`; NEB project/barrier selector `30 passed, 1 skipped`; deployment protocol `37 passed`; touched Ruff, format, compile, PowerShell safety, repository contracts and diff checks passed. The sole broader failure was the pre-existing workstation `legacy_list_roots` expectation for missing `chemistry_programs`.
+- Boundary: the transparent discrete value `0.32520181000001 eV` is internal review evidence, not an interpolated saddle or scientific conclusion. No model API, VASP, SSH, SLURM, remote write, scheduler submit, execution authority, science, claim, external release, production isolation, dependable-upstream use, or promotion occurred.
+
 ## TASK-0202 authoritative project-local NEB qualification assembly
 
 - Status: completed at `L5 local_real_execution_validated` / `candidate` for automatic local project evidence assembly; no dependable-upstream status or capability promotion was granted.
