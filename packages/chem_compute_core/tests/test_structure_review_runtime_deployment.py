@@ -461,6 +461,7 @@ def test_installed_store_acceptance_requires_automatic_lifecycle_reconstruction(
         materialized.runtime_config_path
     )
     assert environment["CHEM_COMPUTE_STRUCTURE_REVIEW_IDENTITY"] == str(materialized.identity_path)
+    assert run_kwargs["timeout"] == 360
 
 
 def test_installed_store_acceptance_runs_task_scoped_ordered_neb_scenario(

@@ -1029,13 +1029,7 @@ def _run_installed_store_acceptance(
         text=True,
         capture_output=True,
         check=True,
-        timeout=(
-            900
-            if plan.acceptance_scenario == "ordered_neb_qualification"
-            else 360
-            if plan.acceptance_scenario == "ordered_neb"
-            else 180
-        ),
+        timeout=(900 if plan.acceptance_scenario == "ordered_neb_qualification" else 360),
     )
     try:
         payload = json.loads(completed.stdout)
