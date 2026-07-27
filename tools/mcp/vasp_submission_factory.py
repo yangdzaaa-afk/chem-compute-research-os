@@ -70,6 +70,8 @@ _SHA256_PATTERN = "^[0-9a-f]{64}$"
 _S3_SERVICE_POLICY_ACTIONS = (
     "s3:GetBucketLocation",
     "s3:GetObject",
+    "s3:GetObjectRetention",
+    "s3:GetObjectVersion",
     "s3:ListBucket",
     "s3:PutObject",
 )

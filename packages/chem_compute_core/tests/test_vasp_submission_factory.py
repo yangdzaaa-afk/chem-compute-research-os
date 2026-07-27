@@ -107,6 +107,17 @@ def test_protected_s3_service_credentials_round_trip_without_plaintext(
     raw = credential_path.read_bytes()
     assert b"protected-access-value" not in raw
     assert b"protected-secret-value" not in raw
+    record = factory.ProtectedS3ServiceCredentialRecord.model_validate_json(raw)
+    assert record.allowed_actions == (
+        "s3:GetBucketLocation",
+        "s3:GetObject",
+        "s3:GetObjectRetention",
+        "s3:GetObjectVersion",
+        "s3:ListBucket",
+        "s3:PutObject",
+    )
+    assert "s3:DeleteObject" not in record.allowed_actions
+    assert "s3:BypassGovernanceRetention" not in record.allowed_actions
 
     resolver = factory.load_protected_s3_service_credentials(
         credential_path,
