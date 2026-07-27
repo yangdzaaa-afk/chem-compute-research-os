@@ -54,6 +54,9 @@ from chem_compute_ops.ssh_slurm_runner import (
 PRODUCTION_SUBMISSION_STAGING_CONTEXT_VERSION = (
     "chem_compute_ops.production_submission_staging_context.v1"
 )
+PRODUCTION_SUBMISSION_STAGING_ATTEMPT_VERSION = (
+    "chem_compute_ops.production_submission_staging_attempt.v1"
+)
 PRODUCTION_SUBMISSION_STAGING_DESCRIPTOR_VERSION = (
     "chem_compute_ops.production_submission_staging_descriptor.v1"
 )
@@ -172,9 +175,80 @@ class ProductionSubmissionStagingResultV1(_FrozenModel):
     remote_execution_binding: RemoteExecutionBindingV1
 
 
+class _StagingAttemptPayloadV1(_FrozenModel):
+    contract_version: str = PRODUCTION_SUBMISSION_STAGING_ATTEMPT_VERSION
+    context_sha256: str = Field(pattern=_SHA256_PATTERN)
+    retain_until: datetime
+    retained_objects: tuple[RetainedSubmissionObjectBindingV1, ...] = ()
+    remote_workdir_created: bool = False
+    uploaded_hashes: tuple[SubmissionHashBinding, ...] = ()
+    signer_key_id: str = Field(pattern=_KEY_ID_PATTERN)
+    started_at: datetime
+    updated_at: datetime
+
+    @model_validator(mode="after")
+    def validate_payload(self) -> Self:
+        if self.contract_version != PRODUCTION_SUBMISSION_STAGING_ATTEMPT_VERSION:
+            raise ValueError("production staging attempt version mismatch")
+        for value, label in (
+            (self.retain_until, "production staging attempt retain_until"),
+            (self.started_at, "production staging attempt started_at"),
+            (self.updated_at, "production staging attempt updated_at"),
+        ):
+            _require_aware(value, label)
+        if self.retain_until <= self.started_at:
+            raise ValueError("production staging attempt retention window is invalid")
+        if self.updated_at < self.started_at:
+            raise ValueError("production staging attempt update time is invalid")
+        retained_labels = [item.label for item in self.retained_objects]
+        uploaded_labels = [item.label for item in self.uploaded_hashes]
+        if len(retained_labels) != len(set(retained_labels)):
+            raise ValueError("production staging attempt retained labels are duplicated")
+        if len(uploaded_labels) != len(set(uploaded_labels)):
+            raise ValueError("production staging attempt uploaded labels are duplicated")
+        if uploaded_labels and not self.remote_workdir_created:
+            raise ValueError("production staging attempt uploads require a remote workdir")
+        return self
+
+
+class ProductionSubmissionStagingAttemptV1(_FrozenModel):
+    payload_sha256: str = Field(pattern=_SHA256_PATTERN)
+    payload: _StagingAttemptPayloadV1
+    signature_b64: str = Field(min_length=1)
+
+    @classmethod
+    def issue(
+        cls,
+        *,
+        payload: _StagingAttemptPayloadV1,
+        signing_identity: ProductionIsolationSigningIdentity,
+    ) -> ProductionSubmissionStagingAttemptV1:
+        checked = _StagingAttemptPayloadV1.model_validate(payload.model_dump(mode="python"))
+        payload_bytes = _canonical_json_bytes(checked.model_dump(mode="json"))
+        return cls(
+            payload_sha256=sha256(payload_bytes).hexdigest(),
+            payload=checked,
+            signature_b64=signing_identity.sign(payload_bytes),
+        )
+
+    @field_validator("signature_b64")
+    @classmethod
+    def validate_signature_encoding(cls, value: str) -> str:
+        _decode_ed25519_signature(value, "production staging attempt")
+        return value
+
+    @model_validator(mode="after")
+    def validate_attempt(self) -> Self:
+        expected = sha256(_canonical_json_bytes(self.payload.model_dump(mode="json"))).hexdigest()
+        if self.payload_sha256 != expected:
+            raise ValueError("production staging attempt payload hash mismatch")
+        return self
+
+
 class _StagingDescriptorPayloadV1(_FrozenModel):
     contract_version: str = PRODUCTION_SUBMISSION_STAGING_DESCRIPTOR_VERSION
     context_sha256: str = Field(pattern=_SHA256_PATTERN)
+    attempt_sha256: str = Field(pattern=_SHA256_PATTERN)
     result: ProductionSubmissionStagingResultV1
     staged_readback: TrustedSubmissionReadback
     retained_objects: tuple[RetainedSubmissionObjectBindingV1, ...] = Field(min_length=1)
@@ -223,12 +297,7 @@ class ProductionSubmissionStagingDescriptorV1(_FrozenModel):
     @field_validator("signature_b64")
     @classmethod
     def validate_signature_encoding(cls, value: str) -> str:
-        try:
-            signature = base64.b64decode(value.encode("ascii"), validate=True)
-        except (UnicodeEncodeError, binascii.Error, ValueError) as exc:
-            raise ValueError("production staging descriptor signature is invalid") from exc
-        if len(signature) != 64:
-            raise ValueError("production staging descriptor signature must contain 64 bytes")
+        _decode_ed25519_signature(value, "production staging descriptor")
         return value
 
     @model_validator(mode="after")
@@ -518,22 +587,54 @@ class ProductionSubmissionStagingSession:
         source_bytes = self._read_source_bytes()
         now = _utc(self._clock())
         self._validate_authorization(source_bytes, now=now)
-        retain_until = now + timedelta(days=self._retention_days)
-        retained: list[RetainedSubmissionObjectBindingV1] = []
+        attempt = self._load_or_create_attempt(now=now)
+        retained = list(attempt.payload.retained_objects)
+        retained_by_label = {item.label: item for item in retained}
         for item in self.context.expected_staged_manifest.files:
-            binding = self._retained_store.retain(
-                label=item.label,
-                content=source_bytes[item.label],
-                expected_sha256=item.sha256,
-                retain_until=retain_until,
-            )
+            binding = retained_by_label.get(item.label)
+            if binding is None:
+                binding = self._retained_store.retain(
+                    label=item.label,
+                    content=source_bytes[item.label],
+                    expected_sha256=item.sha256,
+                    retain_until=attempt.payload.retain_until,
+                )
+            if (
+                binding.content_sha256 != item.sha256
+                or binding.retain_until != attempt.payload.retain_until
+            ):
+                raise ValueError("retained submission attempt binding mismatch")
             persisted = self._retained_store.read_exact(binding)
             if sha256(persisted).hexdigest() != item.sha256:
                 raise ValueError("retained submission object readback hash mismatch")
-            retained.append(binding)
+            if item.label not in retained_by_label:
+                retained.append(binding)
+                retained_by_label[item.label] = binding
+                attempt = self._advance_attempt(
+                    attempt,
+                    retained_objects=tuple(retained),
+                )
 
-        self._create_remote_workdir()
+        if not attempt.payload.remote_workdir_created:
+            self._create_remote_workdir()
+            attempt = self._advance_attempt(
+                attempt,
+                remote_workdir_created=True,
+            )
+
+        uploaded = list(attempt.payload.uploaded_hashes)
+        uploaded_by_label = {item.label: item for item in uploaded}
+        if uploaded:
+            recovered_hashes = self._read_remote_hashes(
+                [item.label for item in uploaded],
+                operation="remote staging recovery hash readback",
+            )
+            if recovered_hashes != {item.label: item.sha256 for item in uploaded}:
+                raise ValueError("remote staging recovery manifest hash mismatch")
+
         for item in self.context.expected_staged_manifest.files:
+            if item.label in uploaded_by_label:
+                continue
             self._require_authorized_command(
                 ["scp", item.sha256, self.context.remote_workdir, item.label]
             )
@@ -545,18 +646,28 @@ class ProductionSubmissionStagingSession:
                 timeout_seconds=self.transport_profile.command_timeout_seconds,
             )
             _require_remote_success(result, f"SCP upload {item.label}")
+            observed = self._read_remote_hashes(
+                [item.label],
+                operation=f"remote staging hash readback {item.label}",
+            )
+            if observed != {item.label: item.sha256}:
+                raise ValueError(f"remote staging file hash mismatch: {item.label}")
+            uploaded_binding = SubmissionHashBinding(
+                label=item.label,
+                sha256=item.sha256,
+            )
+            uploaded.append(uploaded_binding)
+            uploaded_by_label[item.label] = uploaded_binding
+            attempt = self._advance_attempt(
+                attempt,
+                uploaded_hashes=tuple(uploaded),
+            )
 
         labels = [item.label for item in self.context.expected_staged_manifest.files]
-        checksum_command = ["sha256sum", *labels]
-        self._require_authorized_command(checksum_command)
-        checksum_result = self._executor.run(
-            target=self.transport_profile.ssh_target,
-            workdir=self.context.remote_workdir,
-            command=checksum_command,
-            timeout_seconds=self.transport_profile.command_timeout_seconds,
+        remote_hashes = self._read_remote_hashes(
+            labels,
+            operation="remote staging hash readback",
         )
-        _require_remote_success(checksum_result, "remote staging hash readback")
-        remote_hashes = _parse_remote_hashes(checksum_result.stdout)
         expected_hashes = _manifest_hashes(self.context.expected_staged_manifest)
         if remote_hashes != expected_hashes:
             raise ValueError("remote staging manifest hash mismatch")
@@ -637,6 +748,7 @@ class ProductionSubmissionStagingSession:
         )
         payload = _StagingDescriptorPayloadV1(
             context_sha256=_model_sha256(self.context),
+            attempt_sha256=attempt.payload_sha256,
             result=result,
             staged_readback=staged_readback,
             retained_objects=tuple(retained),
@@ -821,9 +933,159 @@ class ProductionSubmissionStagingSession:
             )
             _require_remote_success(result, "remote staging subdirectory creation")
 
+    def _read_remote_hashes(
+        self,
+        labels: list[str],
+        *,
+        operation: str,
+    ) -> dict[str, str]:
+        command = ["sha256sum", *labels]
+        self._require_authorized_command(command)
+        result = self._executor.run(
+            target=self.transport_profile.ssh_target,
+            workdir=self.context.remote_workdir,
+            command=command,
+            timeout_seconds=self.transport_profile.command_timeout_seconds,
+        )
+        _require_remote_success(result, operation)
+        return _parse_remote_hashes(result.stdout)
+
+    def _load_or_create_attempt(
+        self,
+        *,
+        now: datetime,
+    ) -> ProductionSubmissionStagingAttemptV1:
+        path = self._attempt_path()
+        if path.exists():
+            return self._load_attempt(path)
+        payload = _StagingAttemptPayloadV1(
+            context_sha256=_model_sha256(self.context),
+            retain_until=now + timedelta(days=self._retention_days),
+            signer_key_id=self._signing_identity.key_id,
+            started_at=now,
+            updated_at=now,
+        )
+        attempt = ProductionSubmissionStagingAttemptV1.issue(
+            payload=payload,
+            signing_identity=self._signing_identity,
+        )
+        self._write_new_attempt(path, attempt)
+        return attempt
+
+    def _advance_attempt(
+        self,
+        attempt: ProductionSubmissionStagingAttemptV1,
+        **updates: object,
+    ) -> ProductionSubmissionStagingAttemptV1:
+        current = self._load_attempt(self._attempt_path())
+        if current.payload_sha256 != attempt.payload_sha256:
+            raise ValueError("production staging attempt changed concurrently")
+        values = attempt.payload.model_dump(mode="python")
+        values.update(updates)
+        values["updated_at"] = _utc(self._clock())
+        payload = _StagingAttemptPayloadV1.model_validate(values)
+        advanced = ProductionSubmissionStagingAttemptV1.issue(
+            payload=payload,
+            signing_identity=self._signing_identity,
+        )
+        self._replace_attempt(self._attempt_path(), advanced)
+        return advanced
+
+    def _validate_attempt_progress(
+        self,
+        attempt: ProductionSubmissionStagingAttemptV1,
+    ) -> None:
+        payload = attempt.payload
+        expected = list(self.context.expected_staged_manifest.files)
+        expected_labels = [item.label for item in expected]
+        retained_labels = [item.label for item in payload.retained_objects]
+        uploaded_labels = [item.label for item in payload.uploaded_hashes]
+        if retained_labels != expected_labels[: len(retained_labels)]:
+            raise ValueError("production staging retained progress is not an ordered prefix")
+        if uploaded_labels != expected_labels[: len(uploaded_labels)]:
+            raise ValueError("production staging upload progress is not an ordered prefix")
+        expected_hashes = {item.label: item.sha256 for item in expected}
+        if any(
+            item.content_sha256 != expected_hashes[item.label]
+            or item.retain_until != payload.retain_until
+            for item in payload.retained_objects
+        ):
+            raise ValueError("production staging retained progress binding mismatch")
+        if any(item.sha256 != expected_hashes[item.label] for item in payload.uploaded_hashes):
+            raise ValueError("production staging upload progress binding mismatch")
+        if payload.remote_workdir_created and retained_labels != expected_labels:
+            raise ValueError("production staging remote workdir predates retained inputs")
+        if uploaded_labels and retained_labels != expected_labels:
+            raise ValueError("production staging uploads predate retained inputs")
+
+    def _attempt_path(self) -> Path:
+        digest = _model_sha256(self.context)
+        return (self.descriptor_root / f"{digest}.attempt.json").resolve(strict=False)
+
     def _descriptor_path(self) -> Path:
         digest = _model_sha256(self.context)
         return (self.descriptor_root / f"{digest}.json").resolve(strict=False)
+
+    def _write_new_attempt(
+        self,
+        path: Path,
+        attempt: ProductionSubmissionStagingAttemptV1,
+    ) -> None:
+        _require_within(path, self.descriptor_root, "staging attempt")
+        self.descriptor_root.mkdir(parents=True, exist_ok=True)
+        data = _canonical_json_bytes(attempt.model_dump(mode="json")) + b"\n"
+        file_descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        try:
+            with os.fdopen(file_descriptor, "wb") as stream:
+                stream.write(data)
+                stream.flush()
+                os.fsync(stream.fileno())
+        except Exception:
+            path.unlink(missing_ok=True)
+            raise
+
+    def _replace_attempt(
+        self,
+        path: Path,
+        attempt: ProductionSubmissionStagingAttemptV1,
+    ) -> None:
+        checked_path = path.resolve(strict=True)
+        _require_within(checked_path, self.descriptor_root, "staging attempt")
+        if checked_path != self._attempt_path() or checked_path.is_symlink():
+            raise ValueError("production staging attempt locator mismatch")
+        data = _canonical_json_bytes(attempt.model_dump(mode="json")) + b"\n"
+        descriptor, temporary_name = tempfile.mkstemp(
+            prefix=f".{path.stem}.",
+            suffix=".tmp",
+            dir=self.descriptor_root,
+        )
+        temporary = Path(temporary_name)
+        try:
+            with os.fdopen(descriptor, "wb") as stream:
+                stream.write(data)
+                stream.flush()
+                os.fsync(stream.fileno())
+            os.replace(temporary, checked_path)
+        finally:
+            temporary.unlink(missing_ok=True)
+
+    def _load_attempt(self, path: Path) -> ProductionSubmissionStagingAttemptV1:
+        checked_path = path.resolve(strict=True)
+        _require_within(checked_path, self.descriptor_root, "staging attempt")
+        if checked_path != self._attempt_path() or checked_path.is_symlink():
+            raise ValueError("production staging attempt locator mismatch")
+        attempt = ProductionSubmissionStagingAttemptV1.model_validate_json(
+            checked_path.read_bytes()
+        )
+        payload_bytes = _canonical_json_bytes(attempt.payload.model_dump(mode="json"))
+        if (
+            attempt.payload.context_sha256 != _model_sha256(self.context)
+            or attempt.payload.signer_key_id != self._signing_identity.key_id
+            or not self._signing_identity.verify(payload_bytes, attempt.signature_b64)
+        ):
+            raise ValueError("production staging attempt signature or context mismatch")
+        self._validate_attempt_progress(attempt)
+        return attempt
 
     def _write_descriptor(
         self,
@@ -851,9 +1113,13 @@ class ProductionSubmissionStagingSession:
         descriptor = ProductionSubmissionStagingDescriptorV1.model_validate_json(
             checked_path.read_bytes()
         )
+        attempt = self._load_attempt(self._attempt_path())
         payload_bytes = _canonical_json_bytes(descriptor.payload.model_dump(mode="json"))
         if (
             descriptor.payload.context_sha256 != _model_sha256(self.context)
+            or descriptor.payload.attempt_sha256 != attempt.payload_sha256
+            or descriptor.payload.retained_objects != attempt.payload.retained_objects
+            or descriptor.payload.remote_hashes != attempt.payload.uploaded_hashes
             or descriptor.payload.signer_key_id != self._signing_identity.key_id
             or not self._signing_identity.verify(payload_bytes, descriptor.signature_b64)
         ):
@@ -915,6 +1181,16 @@ def _parse_remote_hashes(stdout: str) -> dict[str, str]:
     return hashes
 
 
+def _decode_ed25519_signature(value: str, label: str) -> bytes:
+    try:
+        signature = base64.b64decode(value.encode("ascii"), validate=True)
+    except (UnicodeEncodeError, binascii.Error, ValueError) as exc:
+        raise ValueError(f"{label} signature is invalid") from exc
+    if len(signature) != 64:
+        raise ValueError(f"{label} signature must contain 64 bytes")
+    return signature
+
+
 def _manifest_hashes(manifest: SubmissionInputManifest) -> dict[str, str]:
     return {item.label: item.sha256 for item in manifest.files}
 
@@ -966,10 +1242,12 @@ def _subprocess_text(value: str | bytes | None) -> str:
 
 
 __all__ = [
+    "PRODUCTION_SUBMISSION_STAGING_ATTEMPT_VERSION",
     "PRODUCTION_SUBMISSION_STAGING_CONTEXT_VERSION",
     "PRODUCTION_SUBMISSION_STAGING_DESCRIPTOR_VERSION",
     "OpenSshScpUploader",
     "ProductionIsolationSigningIdentity",
+    "ProductionSubmissionStagingAttemptV1",
     "ProductionSubmissionStagingContextV1",
     "ProductionSubmissionStagingDescriptorV1",
     "ProductionSubmissionStagingResultV1",

@@ -672,6 +672,91 @@ def test_signed_store_persists_neb_qualification_context_and_latest_result(
         )
 
 
+def test_signed_store_persists_unique_vasp_submission_and_evidence_binding(
+    tmp_path: Path,
+) -> None:
+    store, _ = _store(tmp_path)
+    source = (tmp_path / "calculation-project" / "inputs" / "neb").resolve()
+    source.mkdir(parents=True)
+    request_ref = DomainRef(
+        ref_id="materialized-input.neb.fixture",
+        ref_type="materialized_input_bundle",
+    )
+    resolved_ref = store.write(
+        content=_Evidence(value="resolved-neb-submission-v1"),
+        object_type="vasp_resolved_submission",
+        schema_id="schema.vasp_resolved_submission",
+        schema_version="1.0.0",
+        revision="1",
+    )
+
+    store.bind_vasp_submission(
+        request_locator=str(source),
+        request_ref=request_ref,
+        resolved_submission_ref=resolved_ref,
+    )
+
+    reconstructed, _ = _store(tmp_path, identity=store.identity)
+    assert (
+        reconstructed.resolve_vasp_submission_ref(
+            request_locator=str(source),
+            request_ref=request_ref,
+        )
+        == resolved_ref
+    )
+    assert (
+        reconstructed.read_vasp_submission_evidence_ref(
+            request_locator=str(source),
+            request_ref=request_ref,
+            resolved_submission_ref=resolved_ref,
+        )
+        is None
+    )
+
+    evidence_ref = store.write(
+        content=_Evidence(value="scheduler-job-193-evidence"),
+        object_type="vasp_submission_evidence",
+        schema_id="schema.vasp_submission_evidence",
+        schema_version="1.0.0",
+        revision="1",
+    )
+    store.record_vasp_submission_evidence_ref(
+        request_locator=str(source),
+        request_ref=request_ref,
+        resolved_submission_ref=resolved_ref,
+        evidence_ref=evidence_ref,
+    )
+    store.record_vasp_submission_evidence_ref(
+        request_locator=str(source),
+        request_ref=request_ref,
+        resolved_submission_ref=resolved_ref,
+        evidence_ref=evidence_ref,
+    )
+
+    assert (
+        reconstructed.read_vasp_submission_evidence_ref(
+            request_locator=str(source),
+            request_ref=request_ref,
+            resolved_submission_ref=resolved_ref,
+        )
+        == evidence_ref
+    )
+    conflicting_evidence_ref = store.write(
+        content=_Evidence(value="scheduler-job-194-evidence"),
+        object_type="vasp_submission_evidence",
+        schema_id="schema.vasp_submission_evidence",
+        schema_version="1.0.0",
+        revision="1",
+    )
+    with pytest.raises(EvidenceUntrustedError, match="evidence changed"):
+        store.record_vasp_submission_evidence_ref(
+            request_locator=str(source),
+            request_ref=request_ref,
+            resolved_submission_ref=resolved_ref,
+            evidence_ref=conflicting_evidence_ref,
+        )
+
+
 def test_signed_store_reads_complete_artifact_bytes_after_signature_verification(
     tmp_path: Path,
 ) -> None:
@@ -729,6 +814,8 @@ def _store(
     )
     model_types = {
         "test_evidence": _Evidence,
+        "vasp_resolved_submission": _Evidence,
+        "vasp_submission_evidence": _Evidence,
         "structure_review_authority_policy": StructureReviewAuthorityPolicy,
         "structure_review_authority_context": StructureReviewAuthorityContext,
         "reviewer_authority_policy": ReviewerAuthorityPolicy,

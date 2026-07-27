@@ -38,6 +38,7 @@ from chem_compute_vasp.neb_barrier_qualification import (
     VaspNebInputQualificationEvidence,
     VaspNebStructureReviewQualificationBinding,
 )
+from chem_compute_vasp.neb_execution_input_approval import VaspNebExecutionInputApprovalV1
 from chem_compute_vasp.neb_observation import VaspNebObservation
 from chem_compute_vasp.neb_project_qualification import (
     PymatgenNebAnalysisAdapter,
@@ -70,6 +71,10 @@ from chem_compute_vasp.structure_review_profiles import (
 from chem_compute_vasp.structure_review_service import (
     StructureReviewService,
     VaspStructureReviewPreparation,
+)
+from chem_compute_vasp.submission_service import (
+    VaspResolvedSubmission,
+    VaspSubmissionEvidence,
 )
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 from pydantic_core import to_jsonable_python
@@ -893,6 +898,9 @@ def build_structure_review_store(
         "reviewer_authority_snapshot": ReviewerAuthoritySnapshot,
         "reviewer_authority_resolution_receipt": ReviewerAuthorityResolutionReceipt,
         "vasp_neb_path_evidence": VaspNebPathEvidence,
+        "vasp_neb_execution_input_approval": VaspNebExecutionInputApprovalV1,
+        "vasp_resolved_submission": VaspResolvedSubmission,
+        "vasp_submission_evidence": VaspSubmissionEvidence,
         "vasp_structure_review_preparation": VaspStructureReviewPreparation,
         "vasp_structure_review_task_context": VaspStructureReviewTaskContext,
         "vasp_structure_review_lifecycle_state": VaspStructureReviewLifecycleState,

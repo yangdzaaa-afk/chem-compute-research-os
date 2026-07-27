@@ -37,6 +37,25 @@ class _RecordingSubmissionService:
         return _FakeSubmissionResult()
 
 
+class _BootstrapError(RuntimeError):
+    blocker = "vasp_submission_runtime_config_missing"
+
+
+class _RecordingSubmissionServiceFactory:
+    def __init__(self, service: _RecordingSubmissionService | None = None) -> None:
+        self.service = service
+        self.calls: list[VaspSubmissionLocatorRequest] = []
+
+    def __call__(
+        self,
+        request: VaspSubmissionLocatorRequest,
+    ) -> _RecordingSubmissionService:
+        self.calls.append(request)
+        if self.service is None:
+            raise _BootstrapError("runtime unavailable")
+        return self.service
+
+
 def test_vasp_submit_tool_schemas_are_locator_ref_only() -> None:
     vasp = import_vasp_server()
     specs = {spec.name: spec for spec in vasp.tools()}
@@ -52,16 +71,48 @@ def test_vasp_submit_tool_schemas_are_locator_ref_only() -> None:
         assert set(ref_schema["required"]) == {"ref_id", "ref_type"}
 
 
-def test_vasp_submit_tool_blocks_when_engine_service_is_not_injected() -> None:
+def test_vasp_submit_tool_fails_closed_when_default_factory_cannot_bootstrap() -> None:
     vasp = import_vasp_server()
     vasp.configure_vasp_submission_service(None)
+    factory = _RecordingSubmissionServiceFactory()
+    vasp.configure_vasp_submission_service_factory(factory)
 
-    payload = vasp.submit_canonical_vasp_task(_locator_arguments())
+    try:
+        payload = vasp.submit_canonical_vasp_task(_locator_arguments())
+    finally:
+        vasp.configure_vasp_submission_service_factory(None)
 
     assert payload["status"] == "BLOCK"
-    assert payload["blockers"] == ["engine_specific_submit_required"]
+    assert payload["blockers"] == ["vasp_submission_runtime_config_missing"]
     assert payload["submission_performed"] is False
     assert payload["side_effect_level"] == "P0_readonly"
+    assert len(factory.calls) == 1
+
+
+def test_vasp_submit_tool_builds_default_service_for_each_request() -> None:
+    vasp = import_vasp_server()
+    service = _RecordingSubmissionService()
+    factory = _RecordingSubmissionServiceFactory(service)
+    vasp.configure_vasp_submission_service(None)
+    vasp.configure_vasp_submission_service_factory(factory)
+
+    try:
+        first = vasp.submit_canonical_vasp_task(_locator_arguments())
+        second_arguments = _locator_arguments()
+        second_arguments["request_id"] = "submit-request-002"
+        second = vasp.submit_canonical_vasp_task(second_arguments)
+    finally:
+        vasp.configure_vasp_submission_service_factory(None)
+
+    assert [call.request_id for call in factory.calls] == [
+        "submit-request-001",
+        "submit-request-002",
+    ]
+    assert [call.request_id for call in service.calls] == [
+        "submit-request-001",
+        "submit-request-002",
+    ]
+    assert first["status"] == second["status"] == "blocked"
 
 
 def test_vasp_submit_tool_delegates_once_to_injected_engine_service() -> None:
@@ -124,3 +175,16 @@ def test_vasp_submission_service_configuration_accepts_only_service_or_none() ->
         raise AssertionError("service without submit() must be rejected")
     finally:
         vasp.configure_vasp_submission_service(None)
+
+
+def test_vasp_submission_service_factory_configuration_accepts_only_callable_or_none() -> None:
+    vasp = import_vasp_server()
+
+    try:
+        vasp.configure_vasp_submission_service_factory(object())
+    except TypeError as exc:
+        assert "factory" in str(exc)
+    else:
+        raise AssertionError("non-callable service factory must be rejected")
+    finally:
+        vasp.configure_vasp_submission_service_factory(None)

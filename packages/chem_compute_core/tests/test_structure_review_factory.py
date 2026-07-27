@@ -227,6 +227,9 @@ def test_official_factory_composes_neb_project_qualification_service(
 
     assert isinstance(service, VaspNebProjectQualificationService)
     assert {
+        "vasp_neb_execution_input_approval",
+        "vasp_resolved_submission",
+        "vasp_submission_evidence",
         "vasp_neb_qualification_task_context",
         "vasp_neb_input_qualification_evidence",
         "vasp_neb_observation",

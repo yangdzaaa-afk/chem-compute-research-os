@@ -30,9 +30,7 @@ from chem_compute_core import (
 )
 from chem_compute_ops import S3ArtifactStoreAdapter
 
-PROFILE_ID = os.getenv(
-    "CHEM_COMPUTE_TEST_S3_PROFILE_ID", "artifact.s3.prom-t0026.v1"
-)
+PROFILE_ID = os.getenv("CHEM_COMPUTE_TEST_S3_PROFILE_ID", "artifact.s3.prom-t0026.v1")
 AUTHORIZATION_ID = os.getenv(
     "CHEM_COMPUTE_TEST_S3_AUTHORIZATION_ID",
     "auth.prom-t0026-minio-v1-20260718",
@@ -138,7 +136,6 @@ def test_s3_artifact_store_writes_reads_refuses_delete_and_rolls_back_exact_vers
     assert read.retention_verified is True
     assert read.object_version_id == write.object_version_id
     assert read.manifest_version_id == write.manifest_version_id
-
     rollback_request = ObjectStoreRollbackRequest(
         profile=profile,
         namespace_policy=_namespace_policy(),
@@ -185,6 +182,48 @@ def test_s3_artifact_store_writes_reads_refuses_delete_and_rolls_back_exact_vers
     )
     assert "minio-access-value" not in serialized
     assert "minio-secret-value" not in serialized
+
+
+def test_s3_artifact_store_uses_explicit_secret_resolver_without_environment_fallback(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    profile = _profile()
+    ticket = _ticket()
+    client = _InMemoryS3Client()
+    factory_calls: list[tuple[str, str, str | None]] = []
+    resolved = {
+        profile.access_key_secret_ref.secret_id: "protected-access-value",
+        profile.secret_key_secret_ref.secret_id: "protected-secret-value",
+    }
+
+    monkeypatch.setenv("CHEM_COMPUTE_TEST_S3_ACCESS_KEY", "forbidden-env-access")
+    monkeypatch.setenv("CHEM_COMPUTE_TEST_S3_SECRET_KEY", "forbidden-env-secret")
+
+    def secret_resolver(ref: SecretRef) -> str | None:
+        return resolved.get(ref.secret_id)
+
+    def client_factory(
+        _profile_value: object,
+        access_key: str,
+        secret_key: str,
+        session_token: str | None,
+    ) -> _InMemoryS3Client:
+        factory_calls.append((access_key, secret_key, session_token))
+        return client
+
+    adapter = S3ArtifactStoreAdapter(
+        profile,
+        ticket=ticket,
+        operator="yangz / Codex",
+        purpose="TASK-0206 protected service credential resolution",
+        client_factory=client_factory,
+        secret_resolver=secret_resolver,
+    )
+
+    write = adapter.write(_write_request(profile, ticket))
+
+    assert write.status == ObjectStoreWriteStatus.STORED
+    assert factory_calls == [("protected-access-value", "protected-secret-value", None)]
 
 
 @pytest.mark.integration
@@ -305,21 +344,16 @@ def test_s3_artifact_store_real_minio_retention_and_rollback() -> None:
             "object_version_id": write.object_version_id,
             "manifest_version_id": write.manifest_version_id,
             "retention_mode": str(write.retention_mode),
-            "retain_until": (
-                write.retain_until.isoformat() if write.retain_until else None
-            ),
+            "retain_until": (write.retain_until.isoformat() if write.retain_until else None),
             "retention_verified": write.retention_verified,
             "read_integrity_verified": read.integrity_verified,
             "server_delete_without_bypass_error": retained_delete_error,
-            "adapter_refused_without_bypass": refused.status
-            == ObjectStoreRollbackStatus.DENIED,
+            "adapter_refused_without_bypass": refused.status == ObjectStoreRollbackStatus.DENIED,
             "adapter_refusal_blockers": list(refused.blockers),
             "exact_version_rollback_status": str(rolled_back.status),
             "rollback_performed": rolled_back.rollback_performed,
             "deleted_version_ids": list(rolled_back.deleted_version_ids),
-            "authorization_receipt_ids": [
-                receipt.receipt_id for receipt in receipts
-            ],
+            "authorization_receipt_ids": [receipt.receipt_id for receipt in receipts],
             "credential_values_recorded": False,
             "shared_infrastructure_touched": False,
         }

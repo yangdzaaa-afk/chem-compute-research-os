@@ -52,12 +52,15 @@ def test_vasp_mcp_submit_entrypoint_is_a_thin_service_adapter() -> None:
     call_names = {_call_name(node.func) for node in ast.walk(submit) if isinstance(node, ast.Call)}
 
     assert "VaspSubmissionLocatorRequest" in call_names
-    assert "_vasp_submission_service.submit" in call_names
+    assert "service.submit" in call_names
     assert call_names.isdisjoint(
         {
             "execute_remote_vasp_submission",
             "remote_scheduler",
             "run_remote_process",
+            "runner.submit",
+            "_runner.submit",
+            "self._runner.submit",
         }
     )
 

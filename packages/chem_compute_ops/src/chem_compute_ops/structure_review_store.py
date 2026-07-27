@@ -521,6 +521,7 @@ class SignedStructureReviewStore:
                 _metadata_records_migration(),
                 _structure_review_lifecycle_index_migration(),
                 _neb_qualification_index_migration(),
+                _vasp_submission_index_migration(),
             ),
         )
         if receipt.status != "applied":
@@ -784,6 +785,197 @@ class SignedStructureReviewStore:
                 ),
             )
             connection.commit()
+
+    def bind_vasp_submission(
+        self,
+        *,
+        request_locator: str,
+        request_ref: DomainRef,
+        resolved_submission_ref: DomainRef,
+    ) -> None:
+        locator = _canonical_submission_locator(request_locator)
+        if resolved_submission_ref.ref_type != "vasp_resolved_submission":
+            raise ValueError("VASP resolved submission ref type mismatch")
+        self.inspect(resolved_submission_ref)
+        database_path = _metadata_database_path(self.metadata_profile)
+        with sqlite3.connect(database_path) as connection:
+            connection.execute("begin immediate")
+            row = connection.execute(
+                """
+                select resolved_submission_ref_id, resolved_submission_ref_type
+                from structure_review_vasp_submission_index
+                where request_locator = ? and request_ref_id = ? and request_ref_type = ?
+                """,
+                (locator, request_ref.ref_id, request_ref.ref_type),
+            ).fetchone()
+            if row is None:
+                try:
+                    connection.execute(
+                        """
+                        insert into structure_review_vasp_submission_index
+                        (
+                            request_locator,
+                            request_ref_id,
+                            request_ref_type,
+                            resolved_submission_ref_id,
+                            resolved_submission_ref_type,
+                            evidence_ref_id,
+                            evidence_ref_type,
+                            generation,
+                            updated_at
+                        )
+                        values (?, ?, ?, ?, ?, null, null, 0, ?)
+                        """,
+                        (
+                            locator,
+                            request_ref.ref_id,
+                            request_ref.ref_type,
+                            resolved_submission_ref.ref_id,
+                            resolved_submission_ref.ref_type,
+                            _utc(self.clock()).isoformat(),
+                        ),
+                    )
+                except sqlite3.IntegrityError as exc:
+                    raise EvidenceUntrustedError(
+                        "VASP resolved submission is already bound"
+                    ) from exc
+                connection.commit()
+                return
+            current_ref = DomainRef(ref_id=row[0], ref_type=row[1])
+            if current_ref != resolved_submission_ref:
+                raise EvidenceUntrustedError("VASP resolved submission changed")
+            connection.commit()
+
+    def resolve_vasp_submission_ref(
+        self,
+        *,
+        request_locator: str,
+        request_ref: DomainRef,
+    ) -> DomainRef:
+        locator = _canonical_submission_locator(request_locator)
+        database_path = _metadata_database_path(self.metadata_profile)
+        with sqlite3.connect(database_path) as connection:
+            row = connection.execute(
+                """
+                select resolved_submission_ref_id, resolved_submission_ref_type
+                from structure_review_vasp_submission_index
+                where request_locator = ? and request_ref_id = ? and request_ref_type = ?
+                """,
+                (locator, request_ref.ref_id, request_ref.ref_type),
+            ).fetchone()
+        if row is None:
+            raise EvidenceNotFoundError("VASP resolved submission was not found")
+        resolved_ref = DomainRef(ref_id=row[0], ref_type=row[1])
+        self.inspect(resolved_ref)
+        return resolved_ref
+
+    def read_vasp_submission_evidence_ref(
+        self,
+        *,
+        request_locator: str,
+        request_ref: DomainRef,
+        resolved_submission_ref: DomainRef,
+    ) -> DomainRef | None:
+        locator = _canonical_submission_locator(request_locator)
+        row = self._vasp_submission_index_row(
+            locator=locator,
+            request_ref=request_ref,
+        )
+        current_resolved_ref = DomainRef(ref_id=row[0], ref_type=row[1])
+        if current_resolved_ref != resolved_submission_ref:
+            raise EvidenceUntrustedError("VASP resolved submission changed")
+        self.inspect(current_resolved_ref)
+        if row[2] is None:
+            return None
+        evidence_ref = DomainRef(ref_id=row[2], ref_type=row[3])
+        self.inspect(evidence_ref)
+        return evidence_ref
+
+    def record_vasp_submission_evidence_ref(
+        self,
+        *,
+        request_locator: str,
+        request_ref: DomainRef,
+        resolved_submission_ref: DomainRef,
+        evidence_ref: DomainRef,
+    ) -> None:
+        locator = _canonical_submission_locator(request_locator)
+        if evidence_ref.ref_type != "vasp_submission_evidence":
+            raise ValueError("VASP submission evidence ref type mismatch")
+        self.inspect(resolved_submission_ref)
+        self.inspect(evidence_ref)
+        database_path = _metadata_database_path(self.metadata_profile)
+        with sqlite3.connect(database_path) as connection:
+            connection.execute("begin immediate")
+            row = connection.execute(
+                """
+                select
+                    resolved_submission_ref_id,
+                    resolved_submission_ref_type,
+                    evidence_ref_id,
+                    evidence_ref_type
+                from structure_review_vasp_submission_index
+                where request_locator = ? and request_ref_id = ? and request_ref_type = ?
+                """,
+                (locator, request_ref.ref_id, request_ref.ref_type),
+            ).fetchone()
+            if row is None:
+                raise EvidenceNotFoundError("VASP resolved submission was not found")
+            current_resolved_ref = DomainRef(ref_id=row[0], ref_type=row[1])
+            if current_resolved_ref != resolved_submission_ref:
+                raise EvidenceUntrustedError("VASP resolved submission changed")
+            current_evidence_ref = (
+                DomainRef(ref_id=row[2], ref_type=row[3]) if row[2] is not None else None
+            )
+            if current_evidence_ref is not None:
+                if current_evidence_ref != evidence_ref:
+                    raise EvidenceUntrustedError("VASP submission evidence changed")
+                connection.commit()
+                return
+            connection.execute(
+                """
+                update structure_review_vasp_submission_index
+                set
+                    evidence_ref_id = ?,
+                    evidence_ref_type = ?,
+                    generation = generation + 1,
+                    updated_at = ?
+                where request_locator = ? and request_ref_id = ? and request_ref_type = ?
+                """,
+                (
+                    evidence_ref.ref_id,
+                    evidence_ref.ref_type,
+                    _utc(self.clock()).isoformat(),
+                    locator,
+                    request_ref.ref_id,
+                    request_ref.ref_type,
+                ),
+            )
+            connection.commit()
+
+    def _vasp_submission_index_row(
+        self,
+        *,
+        locator: str,
+        request_ref: DomainRef,
+    ) -> tuple[str, str, str | None, str | None]:
+        database_path = _metadata_database_path(self.metadata_profile)
+        with sqlite3.connect(database_path) as connection:
+            row = connection.execute(
+                """
+                select
+                    resolved_submission_ref_id,
+                    resolved_submission_ref_type,
+                    evidence_ref_id,
+                    evidence_ref_type
+                from structure_review_vasp_submission_index
+                where request_locator = ? and request_ref_id = ? and request_ref_type = ?
+                """,
+                (locator, request_ref.ref_id, request_ref.ref_type),
+            ).fetchone()
+        if row is None:
+            raise EvidenceNotFoundError("VASP resolved submission was not found")
+        return row
 
     def read_lifecycle_state_ref(
         self,
@@ -1629,11 +1821,54 @@ def _neb_qualification_index_migration() -> MetadataStoreMigration:
     )
 
 
+def _vasp_submission_index_migration() -> MetadataStoreMigration:
+    return MetadataStoreMigration(
+        migration_id="structure-review-metadata.0004.vasp-submission-index",
+        target_version=4,
+        apply_sql=(
+            """
+            create table structure_review_vasp_submission_index (
+                request_locator text not null,
+                request_ref_id text not null,
+                request_ref_type text not null,
+                resolved_submission_ref_id text not null,
+                resolved_submission_ref_type text not null,
+                evidence_ref_id text,
+                evidence_ref_type text,
+                generation integer not null,
+                updated_at text not null,
+                primary key (request_locator, request_ref_id, request_ref_type),
+                unique (resolved_submission_ref_id, resolved_submission_ref_type),
+                check (
+                    (evidence_ref_id is null and evidence_ref_type is null)
+                    or
+                    (evidence_ref_id is not null and evidence_ref_type is not null)
+                )
+            )
+            """,
+        ),
+        rollback_sql=("drop table structure_review_vasp_submission_index",),
+    )
+
+
 def _metadata_database_path(profile: MetadataStoreProfile) -> Path:
     prefix = "sqlite:///"
     if not profile.database_uri.startswith(prefix):
         raise ValueError("structure-review lifecycle index requires local SQLite")
     return Path(profile.database_uri.removeprefix(prefix))
+
+
+def _canonical_submission_locator(value: str) -> str:
+    path = Path(value)
+    if not path.is_absolute() or path.is_symlink():
+        raise ValueError("VASP submission locator must be an absolute real directory")
+    try:
+        resolved = path.resolve(strict=True)
+    except (OSError, RuntimeError) as exc:
+        raise ValueError("VASP submission locator is unavailable") from exc
+    if not resolved.is_dir():
+        raise ValueError("VASP submission locator must be a directory")
+    return str(resolved)
 
 
 def _record_id(ref: DomainRef) -> str:

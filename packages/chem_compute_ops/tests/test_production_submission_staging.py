@@ -58,6 +58,7 @@ class _RetainedStore:
         self.content: dict[str, bytes] = {}
         self.retain_calls: list[str] = []
         self.read_calls: list[str] = []
+        self.fail_once_label: str | None = None
 
     def retain(
         self,
@@ -69,6 +70,11 @@ class _RetainedStore:
     ) -> ops.RetainedSubmissionObjectBindingV1:
         assert sha256(content).hexdigest() == expected_sha256
         self.retain_calls.append(label)
+        if self.fail_once_label == label:
+            self.fail_once_label = None
+            raise ValueError("fixture retained write interrupted")
+        if label in self.bindings:
+            raise ValueError("fixture retained write requires the prior binding")
         binding = ops.RetainedSubmissionObjectBindingV1(
             label=label,
             object_key=f"inputs/{label}",
@@ -134,6 +140,7 @@ class _Uploader:
         self.transport_profile = profile
         self.remote_content = remote_content
         self.calls: list[tuple[str, str]] = []
+        self.fail_once_label: str | None = None
 
     def upload_bytes(
         self,
@@ -147,6 +154,12 @@ class _Uploader:
         assert target == self.transport_profile.ssh_target
         assert timeout_seconds == self.transport_profile.command_timeout_seconds
         self.calls.append((remote_workdir, relative_path))
+        if self.fail_once_label == relative_path:
+            self.fail_once_label = None
+            return ops.RemoteCommandResult(
+                return_code=1,
+                stderr="fixture upload interrupted",
+            )
         self.remote_content[relative_path] = content
         return ops.RemoteCommandResult(return_code=0)
 
@@ -383,6 +396,160 @@ def test_production_staging_rejects_source_hash_drift_before_side_effect(
     assert store.retain_calls == []
     assert executor.calls == []
     assert uploader.calls == []
+
+
+def test_production_staging_recovers_retained_objects_from_signed_attempt(
+    tmp_path: Path,
+) -> None:
+    session, context, store, executor, uploader, identity = _session(tmp_path)
+    store.fail_once_label = "POTCAR"
+
+    with pytest.raises(ValueError, match="retained write interrupted"):
+        session.stage(
+            source_locator=context.source_locator,
+            source_ref=context.source_ref,
+        )
+
+    descriptor_root = context.source_locator.parents[1] / ".chem-compute" / "submission-staging"
+    attempt_paths = tuple(descriptor_root.glob("*.attempt.json"))
+    assert len(attempt_paths) == 1
+    assert b"POTCAR-SECRET-FIXTURE" not in attempt_paths[0].read_bytes()
+
+    reconstructed = ops.ProductionSubmissionStagingSession(
+        project_root=context.source_locator.parents[1],
+        descriptor_root=descriptor_root,
+        context=context,
+        retained_store=store,
+        transport_profile=executor.transport_profile,
+        executor=executor,
+        uploader=uploader,
+        signing_identity=identity,
+        retention_days=365,
+        attestation_validity_seconds=300,
+        clock=lambda: NOW + timedelta(minutes=1),
+    )
+    staged = reconstructed.stage(
+        source_locator=context.source_locator,
+        source_ref=context.source_ref,
+    )
+
+    assert staged.manifest == context.expected_staged_manifest
+    assert store.retain_calls.count("00/POSCAR") == 1
+    assert store.read_calls.count("00/POSCAR") >= 2
+
+
+def test_production_staging_recovers_remote_uploads_from_signed_attempt(
+    tmp_path: Path,
+) -> None:
+    session, context, store, executor, uploader, identity = _session(tmp_path)
+    uploader.fail_once_label = "POTCAR"
+
+    with pytest.raises(ValueError, match="SCP upload POTCAR failed"):
+        session.stage(
+            source_locator=context.source_locator,
+            source_ref=context.source_ref,
+        )
+
+    reconstructed = ops.ProductionSubmissionStagingSession(
+        project_root=context.source_locator.parents[1],
+        descriptor_root=context.source_locator.parents[1] / ".chem-compute" / "submission-staging",
+        context=context,
+        retained_store=store,
+        transport_profile=executor.transport_profile,
+        executor=executor,
+        uploader=uploader,
+        signing_identity=identity,
+        retention_days=365,
+        attestation_validity_seconds=300,
+        clock=lambda: NOW + timedelta(minutes=1),
+    )
+    staged = reconstructed.stage(
+        source_locator=context.source_locator,
+        source_ref=context.source_ref,
+    )
+
+    assert staged.manifest == context.expected_staged_manifest
+    uploaded_labels = [label for _, label in uploader.calls]
+    assert uploaded_labels.count("00/POSCAR") == 1
+    assert uploaded_labels.count("POTCAR") == 2
+
+
+def test_production_staging_recovery_rejects_attempt_tampering(
+    tmp_path: Path,
+) -> None:
+    session, context, store, executor, uploader, identity = _session(tmp_path)
+    store.fail_once_label = "POTCAR"
+    with pytest.raises(ValueError, match="retained write interrupted"):
+        session.stage(
+            source_locator=context.source_locator,
+            source_ref=context.source_ref,
+        )
+    calls_before_retry = tuple(store.retain_calls)
+    descriptor_root = context.source_locator.parents[1] / ".chem-compute" / "submission-staging"
+    attempt_path = next(descriptor_root.glob("*.attempt.json"))
+    attempt_path.write_bytes(
+        attempt_path.read_bytes().replace(
+            b'"remote_workdir_created":false',
+            b'"remote_workdir_created":true',
+        )
+    )
+    reconstructed = ops.ProductionSubmissionStagingSession(
+        project_root=context.source_locator.parents[1],
+        descriptor_root=descriptor_root,
+        context=context,
+        retained_store=store,
+        transport_profile=executor.transport_profile,
+        executor=executor,
+        uploader=uploader,
+        signing_identity=identity,
+        retention_days=365,
+        attestation_validity_seconds=300,
+        clock=lambda: NOW + timedelta(minutes=1),
+    )
+
+    with pytest.raises(ValueError, match="attempt payload hash mismatch"):
+        reconstructed.stage(
+            source_locator=context.source_locator,
+            source_ref=context.source_ref,
+        )
+
+    assert tuple(store.retain_calls) == calls_before_retry
+    assert uploader.calls == []
+
+
+def test_production_staging_recovery_rejects_remote_hash_drift(
+    tmp_path: Path,
+) -> None:
+    session, context, store, executor, uploader, identity = _session(tmp_path)
+    uploader.fail_once_label = "POTCAR"
+    with pytest.raises(ValueError, match="SCP upload POTCAR failed"):
+        session.stage(
+            source_locator=context.source_locator,
+            source_ref=context.source_ref,
+        )
+    executor.remote_content["00/POSCAR"] = b"remote drift\n"
+    calls_before_retry = tuple(uploader.calls)
+    reconstructed = ops.ProductionSubmissionStagingSession(
+        project_root=context.source_locator.parents[1],
+        descriptor_root=context.source_locator.parents[1] / ".chem-compute" / "submission-staging",
+        context=context,
+        retained_store=store,
+        transport_profile=executor.transport_profile,
+        executor=executor,
+        uploader=uploader,
+        signing_identity=identity,
+        retention_days=365,
+        attestation_validity_seconds=300,
+        clock=lambda: NOW + timedelta(minutes=1),
+    )
+
+    with pytest.raises(ValueError, match="recovery manifest hash mismatch"):
+        reconstructed.stage(
+            source_locator=context.source_locator,
+            source_ref=context.source_ref,
+        )
+
+    assert tuple(uploader.calls) == calls_before_retry
 
 
 def test_remote_job_start_verifier_rehashes_exact_signed_manifest(

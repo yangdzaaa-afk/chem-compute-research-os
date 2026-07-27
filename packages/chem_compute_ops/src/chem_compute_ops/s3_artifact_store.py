@@ -17,7 +17,7 @@ from chem_compute_core.authorization import (
     AuthorizationTicketModel,
     evaluate_authorization_ticket_for_side_effect,
 )
-from chem_compute_core.contracts import DomainRef, GateResult, GateStatus, Severity
+from chem_compute_core.contracts import DomainRef, GateResult, GateStatus, SecretRef, Severity
 from pydantic import ValidationError
 
 from chem_compute_core import (
@@ -46,6 +46,7 @@ from chem_compute_ops.local_artifact_store import (
 )
 
 _ClientFactory = Callable[[ObjectStoreProfile, str, str, str | None], Any]
+_SecretResolver = Callable[[SecretRef], str | None]
 _NOT_FOUND_CODES = {"404", "NoSuchKey", "NoSuchVersion", "NotFound"}
 
 
@@ -64,6 +65,7 @@ class S3ArtifactStoreAdapter:
         operator: str,
         purpose: str,
         client_factory: _ClientFactory | None = None,
+        secret_resolver: _SecretResolver | None = None,
     ) -> None:
         if profile.backend != ObjectStoreBackend.S3:
             raise ValueError("S3 artifact-store adapter requires an S3 profile")
@@ -73,6 +75,7 @@ class S3ArtifactStoreAdapter:
         self.operator = operator
         self.purpose = purpose
         self._client_factory = client_factory or _build_boto3_s3_client
+        self._secret_resolver = secret_resolver or _environment_secret_resolver
         self._authorization_receipts = AuthorizationReceiptJournal()
 
     def get_authorization_receipt(
@@ -473,16 +476,20 @@ class S3ArtifactStoreAdapter:
         secret_ref = self.profile.secret_key_secret_ref
         if access_ref is None or secret_ref is None:
             raise _SecretResolutionError("S3 profile is missing credential refs")
-        access_key = os.getenv(access_ref.env_var)
-        secret_key = os.getenv(secret_ref.env_var)
+        access_key = self._secret_resolver(access_ref)
+        secret_key = self._secret_resolver(secret_ref)
         session_token = None
         if self.profile.session_token_secret_ref is not None:
-            session_token = os.getenv(self.profile.session_token_secret_ref.env_var)
+            session_token = self._secret_resolver(self.profile.session_token_secret_ref)
         if not access_key or not secret_key:
             raise _SecretResolutionError("S3 credential environment variables are missing")
         if self.profile.session_token_secret_ref is not None and not session_token:
             raise _SecretResolutionError("S3 session-token environment variable is missing")
         return self._client_factory(self.profile, access_key, secret_key, session_token)
+
+
+def _environment_secret_resolver(ref: SecretRef) -> str | None:
+    return os.getenv(ref.env_var)
 
 
 def _build_boto3_s3_client(

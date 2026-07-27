@@ -71,10 +71,12 @@ from chem_compute_ops.production_isolation_verifier import (
     Ed25519ProductionIsolationVerifier,
 )
 from chem_compute_ops.production_submission_staging import (
+    PRODUCTION_SUBMISSION_STAGING_ATTEMPT_VERSION,
     PRODUCTION_SUBMISSION_STAGING_CONTEXT_VERSION,
     PRODUCTION_SUBMISSION_STAGING_DESCRIPTOR_VERSION,
     OpenSshScpUploader,
     ProductionIsolationSigningIdentity,
+    ProductionSubmissionStagingAttemptV1,
     ProductionSubmissionStagingContextV1,
     ProductionSubmissionStagingDescriptorV1,
     ProductionSubmissionStagingResultV1,
@@ -139,6 +141,7 @@ from chem_compute_ops.task_center import (
 __all__ = [
     "LIFECYCLE_EVENT_CONSUMER_CONTRACT_VERSION",
     "PRODUCTION_ISOLATION_IDENTITY_VERSION",
+    "PRODUCTION_SUBMISSION_STAGING_ATTEMPT_VERSION",
     "PRODUCTION_SUBMISSION_STAGING_CONTEXT_VERSION",
     "PRODUCTION_SUBMISSION_STAGING_DESCRIPTOR_VERSION",
     "SSH_SLURM_TRANSPORT_PROFILE_VERSION",
@@ -183,6 +186,7 @@ __all__ = [
     "PostgresqlCampaignLedgerAdapter",
     "PostgresqlMetadataStoreAdapter",
     "ProductionIsolationSigningIdentity",
+    "ProductionSubmissionStagingAttemptV1",
     "ProductionSubmissionStagingContextV1",
     "ProductionSubmissionStagingDescriptorV1",
     "ProductionSubmissionStagingResultV1",
