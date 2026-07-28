@@ -116,6 +116,7 @@ def test_protected_s3_service_credentials_round_trip_without_plaintext(
         "s3:GetObjectVersion",
         "s3:ListBucket",
         "s3:PutObject",
+        "s3:PutObjectRetention",
     )
     assert "s3:DeleteObject" not in record.allowed_actions
     assert "s3:BypassGovernanceRetention" not in record.allowed_actions

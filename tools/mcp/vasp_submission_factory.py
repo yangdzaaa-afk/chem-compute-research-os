@@ -75,6 +75,7 @@ _S3_SERVICE_POLICY_ACTIONS = (
     "s3:GetObjectVersion",
     "s3:ListBucket",
     "s3:PutObject",
+    "s3:PutObjectRetention",
 )
 _DEFAULT_INSTALLATION_ROOT = Path(
     os.environ.get("CHEM_COMPUTE_INSTALL_ROOT") or Path(__file__).resolve().parents[2]
