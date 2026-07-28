@@ -69,6 +69,7 @@ _EVIDENCE_SCHEMA_VERSION = "1.0.0"
 _SHA256_PATTERN = "^[0-9a-f]{64}$"
 _S3_SERVICE_POLICY_ACTIONS = (
     "s3:GetBucketLocation",
+    "s3:GetBucketObjectLockConfiguration",
     "s3:GetObject",
     "s3:GetObjectRetention",
     "s3:GetObjectVersion",

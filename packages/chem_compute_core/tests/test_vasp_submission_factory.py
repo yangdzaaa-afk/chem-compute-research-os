@@ -110,6 +110,7 @@ def test_protected_s3_service_credentials_round_trip_without_plaintext(
     record = factory.ProtectedS3ServiceCredentialRecord.model_validate_json(raw)
     assert record.allowed_actions == (
         "s3:GetBucketLocation",
+        "s3:GetBucketObjectLockConfiguration",
         "s3:GetObject",
         "s3:GetObjectRetention",
         "s3:GetObjectVersion",
