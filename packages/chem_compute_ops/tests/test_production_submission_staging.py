@@ -318,6 +318,21 @@ def _session(tmp_path: Path):
     return session, context, store, executor, uploader, identity
 
 
+def test_production_staging_starts_remote_directory_creation_from_child_anchor(
+    tmp_path: Path,
+) -> None:
+    session, _, _, _, _, _ = _session(tmp_path)
+
+    commands = session._remote_workdir_commands()
+
+    assert commands == [
+        (
+            "/srv/chem-compute/neb",
+            ["mkdir", "--", "authorization.fixture"],
+        )
+    ]
+
+
 def test_production_staging_retains_uploads_hashes_and_signs_descriptor(
     tmp_path: Path,
 ) -> None:

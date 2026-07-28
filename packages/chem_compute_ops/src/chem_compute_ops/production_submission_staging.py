@@ -899,11 +899,15 @@ class ProductionSubmissionStagingSession:
         root = PurePosixPath(self.transport_profile.remote_root)
         workdir = PurePosixPath(self.context.remote_workdir)
         relative = workdir.relative_to(root)
+        if len(relative.parts) < 2:
+            raise ValueError("remote staging workdir requires an existing child anchor")
+        anchor = root / relative.parts[0]
+        parent_parts = relative.parts[1:-1]
         commands: list[tuple[str, list[str]]] = []
-        if len(relative.parts) > 1:
-            parent = PurePosixPath(*relative.parts[:-1])
-            commands.append((str(root), ["mkdir", "-p", "--", str(parent)]))
-        leaf_parent = root.joinpath(*relative.parts[:-1])
+        if parent_parts:
+            parent = PurePosixPath(*parent_parts)
+            commands.append((str(anchor), ["mkdir", "-p", "--", str(parent)]))
+        leaf_parent = anchor.joinpath(*parent_parts)
         commands.append((str(leaf_parent), ["mkdir", "--", relative.parts[-1]]))
         return commands
 
