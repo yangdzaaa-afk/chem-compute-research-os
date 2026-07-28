@@ -157,6 +157,7 @@ class OpenSshRemoteCommandExecutor:
         remote_command = f"cd -- {shlex.quote(str(checked_workdir))} && {shlex.join(command)}"
         local_command = [
             profile.ssh_executable,
+            "-n",
             "-T",
             "-o",
             "BatchMode=yes",
@@ -174,6 +175,7 @@ class OpenSshRemoteCommandExecutor:
         try:
             result = subprocess.run(
                 local_command,
+                stdin=subprocess.DEVNULL,
                 capture_output=True,
                 text=True,
                 encoding="utf-8",

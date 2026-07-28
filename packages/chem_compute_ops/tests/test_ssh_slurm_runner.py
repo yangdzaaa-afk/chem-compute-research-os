@@ -740,8 +740,9 @@ def test_openssh_executor_uses_bound_argument_list_and_blocks_scope_escape(
     assert result.return_code == 0
     assert result.stdout == "Submitted batch job 123\n"
     command, kwargs = calls[0]
-    assert command[:10] == [
+    assert command[:11] == [
         r"C:\Windows\System32\OpenSSH\ssh.exe",
+        "-n",
         "-T",
         "-o",
         "BatchMode=yes",
@@ -752,10 +753,11 @@ def test_openssh_executor_uses_bound_argument_list_and_blocks_scope_escape(
         "-o",
         "StrictHostKeyChecking=yes",
     ]
-    assert command[10:12] == ["-o", "ConnectTimeout=15"]
+    assert command[11:13] == ["-o", "ConnectTimeout=15"]
     assert command[-2] == "yzw-cluster"
     assert command[-1] == ("cd -- '/home/gengzi/yzw/task with space' && sbatch 'submit file.sh'")
     assert kwargs["shell"] is False
+    assert kwargs["stdin"] is subprocess.DEVNULL
     assert kwargs["timeout"] == 60
 
     with pytest.raises(ValueError, match="SSH target"):
