@@ -291,6 +291,45 @@ def test_runner_submit_request_exact_binds_remote_execution_namespace() -> None:
         )
 
 
+def test_remote_execution_binding_accepts_engine_neutral_immutable_staging() -> None:
+    binding = core.RemoteExecutionBindingV1.issue(
+        runner_profile_ref="yzw-cluster.slurm",
+        transport_target="yzw-cluster",
+        namespace="sealed/gaussian.fixture",
+        remote_workdir="/home/gengzi/yzw/jobs/sealed/gaussian.fixture",
+        staged_ref=_ref(
+            "immutable-gaussian-staging.fixture",
+            "immutable_execution_staging",
+        ),
+        staged_manifest_sha256="b" * 64,
+        staged_readback_receipt_id="readback.gaussian.fixture",
+        authorization_ref="ticket.gaussian.fixture",
+        service_identity="gaussian-staging-service",
+        scheduler_identity="slurm-runner",
+        job_start_verifier_ref=_ref(
+            "gaussian-job-start-verifier.fixture",
+            "job_start_manifest_verifier",
+        ),
+    )
+
+    assert binding.staged_ref.ref_type == "immutable_execution_staging"
+
+    with pytest.raises(ValidationError, match="immutable execution staging"):
+        core.RemoteExecutionBindingV1.issue(
+            runner_profile_ref=binding.runner_profile_ref,
+            transport_target=binding.transport_target,
+            namespace=binding.namespace,
+            remote_workdir=binding.remote_workdir,
+            staged_ref=_ref("artifact.gaussian.fixture", "artifact"),
+            staged_manifest_sha256=binding.staged_manifest_sha256,
+            staged_readback_receipt_id=binding.staged_readback_receipt_id,
+            authorization_ref=binding.authorization_ref,
+            service_identity=binding.service_identity,
+            scheduler_identity=binding.scheduler_identity,
+            job_start_verifier_ref=binding.job_start_verifier_ref,
+        )
+
+
 @pytest.mark.parametrize(
     ("field_name", "control_character"),
     [

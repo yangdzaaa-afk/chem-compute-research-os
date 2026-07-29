@@ -41,6 +41,17 @@ def load_gaussian_toolkit():
 toolkit = load_gaussian_toolkit()
 
 
+def load_gaussian_product():
+    if str(GAUSSIAN_SRC) not in sys.path:
+        sys.path.insert(0, str(GAUSSIAN_SRC))
+    import chem_compute_gaussian as gaussian_product
+
+    return gaussian_product
+
+
+gaussian_product = load_gaussian_product()
+
+
 RENDER_TOOLS = {
     "gaussian_render_input": "input",
     "gaussian_render_link1": "link1",
@@ -144,6 +155,15 @@ def tools() -> list[ToolSpec]:
             description="Return audited Gaussian, parser, checkpoint, and cube utility availability.",
             input_schema=object_schema({}),
             handler=gaussian_profile,
+        ),
+        ToolSpec(
+            name="gaussian_build_postprocess_node",
+            description=(
+                "Build a formal decision-bound Gaussian checkpoint postprocess node; "
+                "does not execute local or remote utilities."
+            ),
+            input_schema=_gaussian_postprocess_request_schema(),
+            handler=gaussian_build_postprocess_node,
         ),
         ToolSpec(
             name="gaussian_route_check",
@@ -481,7 +501,7 @@ def tools() -> list[ToolSpec]:
             ),
             ToolSpec(
                 name="gaussian_check_chk",
-                description="Check checkpoint file availability locally or remotely with Gaussian chkchk when available.",
+                description="Developer utility: inspect a checkpoint locally or run remote chkchk outside the formal product-node path.",
                 input_schema=checkpoint_schema(
                     {
                         "chk_path": {"type": "string"},
@@ -494,7 +514,7 @@ def tools() -> list[ToolSpec]:
             ),
             ToolSpec(
                 name="gaussian_formchk",
-                description="Run formchk locally or remotely to create an fchk file.",
+                description="Developer utility: run formchk locally or remotely outside the formal product-node path.",
                 input_schema=checkpoint_schema(
                     {"chk_path": {"type": "string"}, "fchk_path": {"type": "string"}},
                     ["chk_path", "fchk_path"],
@@ -518,7 +538,7 @@ def tools() -> list[ToolSpec]:
             ),
             ToolSpec(
                 name="gaussian_extract_geometry_from_chk",
-                description="Use newzmat/formchk path to extract geometry from checkpoint when available.",
+                description="Developer utility: run newzmat geometry extraction outside the formal product-node path.",
                 input_schema=checkpoint_schema({"chk_path": {"type": "string"}}, ["chk_path"]),
                 handler=gaussian_extract_geometry_from_chk,
             ),
@@ -545,7 +565,7 @@ def tools() -> list[ToolSpec]:
     specs.extend(
         ToolSpec(
             name=name,
-            description=f"Run cubegen for Gaussian {cube_kind} cube generation.",
+            description=f"Developer utility: run cubegen for Gaussian {cube_kind} outside the formal product-node path.",
             input_schema=checkpoint_schema(
                 {
                     "fchk_path": {"type": "string"},
@@ -560,6 +580,15 @@ def tools() -> list[ToolSpec]:
         for name, cube_kind in CUBE_TOOLS.items()
     )
     return specs
+
+
+def _gaussian_postprocess_request_schema() -> JsonDict:
+    request_schema = gaussian_product.GaussianPostprocessNodeRequest.model_json_schema()
+    definitions = request_schema.pop("$defs", {})
+    schema = object_schema({"request": request_schema}, required=["request"])
+    if definitions:
+        schema["$defs"] = definitions
+    return schema
 
 
 def render_schema(extra: JsonDict | None = None) -> JsonDict:
@@ -669,6 +698,40 @@ def gaussian_profile(_arguments: JsonDict) -> JsonDict:
         scientific_gate_status="not_evaluated",
         side_effect_level="P0_readonly",
     )
+
+
+def gaussian_build_postprocess_node(arguments: JsonDict) -> JsonDict:
+    try:
+        request = gaussian_product.GaussianPostprocessNodeRequest.model_validate(
+            arguments["request"]
+        )
+        plan = gaussian_product.build_gaussian_postprocess_node(request)
+    except (KeyError, TypeError, ValueError):
+        return {
+            "contract_version": "chem_compute_gaussian.checkpoint_postprocess.v1",
+            "status": "BLOCK",
+            "capability_ref": "capability.gaussian.checkpoint_postprocess",
+            "blockers": ["gaussian_postprocess_request_invalid"],
+            "formal_execution_path": "RunnerPort.submit",
+            "direct_utility_execution_performed": False,
+            "runner_dispatch_performed": False,
+            "scientific_success": False,
+            "claim_release_performed": False,
+            "capability_promotion_performed": False,
+        }
+    return {
+        "contract_version": plan.contract_version,
+        "status": "ok" if plan.ready_for_materialization else "BLOCK",
+        "capability_ref": plan.task_node.capability_ref,
+        "node_plan": plan.model_dump(mode="json"),
+        "blockers": plan.blockers,
+        "formal_execution_path": "RunnerPort.submit",
+        "direct_utility_execution_performed": False,
+        "runner_dispatch_performed": False,
+        "scientific_success": False,
+        "claim_release_performed": False,
+        "capability_promotion_performed": False,
+    }
 
 
 def gaussian_route_check(arguments: JsonDict) -> JsonDict:
@@ -2169,13 +2232,20 @@ def gaussian_check_chk(arguments: JsonDict) -> JsonDict:
             side_effect_level="P3_remote_read",
         )
         return toolkit.boundary_payload(
-            result,
+            {**result, **_developer_utility_boundary("chkchk")},
             status="ok" if result.get("status") == "completed" else "BLOCK",
             side_effect_level="P3_remote_read",
         )
     path = Path(chk_path).resolve()
     if not path.exists():
-        return _block("missing_input", {"path": str(path), "tool": "chkchk"})
+        return _block(
+            "missing_input",
+            {
+                "path": str(path),
+                "tool": "chkchk",
+                **_developer_utility_boundary("chkchk"),
+            },
+        )
     fchk_path = Path(str(arguments["fchk_path"])).resolve() if arguments.get("fchk_path") else None
     log_path = Path(str(arguments["log_path"])).resolve() if arguments.get("log_path") else None
     fchk = checkpoint_sidecar_summary(fchk_path)
@@ -2196,6 +2266,7 @@ def gaussian_check_chk(arguments: JsonDict) -> JsonDict:
                 "chk_available": True,
             },
             "final_geometry": final_geometry,
+            **_developer_utility_boundary("checkpoint_summary"),
         },
         status="ok",
         side_effect_level="P0_readonly",
@@ -2358,7 +2429,14 @@ def _gaussian_file_utility(
     backend = optional_string(arguments.get("backend")) or "local"
     missing = [path for path in inputs if not _input_exists(path, backend)]
     if missing:
-        return _block("missing_input", {"missing_inputs": missing, "tool": utility})
+        return _block(
+            "missing_input",
+            {
+                "missing_inputs": missing,
+                "tool": utility,
+                **_developer_utility_boundary(utility),
+            },
+        )
     if backend in {"remote", "ssh"}:
         side_effect_level = "P4_remote_file_write" if outputs else "P3_remote_read"
         if outputs:
@@ -2378,6 +2456,7 @@ def _gaussian_file_utility(
                         "authorization": authorization,
                         "blockers": authorization.get("blockers")
                         or ["authorization_ticket_required"],
+                        **_developer_utility_boundary(utility),
                     },
                     status="BLOCK",
                     scientific_gate_status="not_evaluated",
@@ -2402,14 +2481,17 @@ def _gaussian_file_utility(
             side_effect_level=side_effect_level,
         )
         return toolkit.boundary_payload(
-            result,
+            {**result, **_developer_utility_boundary(utility)},
             status="ok" if result.get("status") == "completed" else "BLOCK",
             scheduler_completed=None,
             side_effect_level=side_effect_level,
         )
     executable = local_command_path(utility)
     if executable == utility and not _command_found(utility):
-        return _block("missing_command", {"tool": utility})
+        return _block(
+            "missing_command",
+            {"tool": utility, **_developer_utility_boundary(utility)},
+        )
     result = run_process(
         command=[executable, *local_args],
         workdir=optional_string(arguments.get("workdir")),
@@ -2421,7 +2503,7 @@ def _gaussian_file_utility(
         qualification_boundary="Gaussian utility execution only",
     )
     return toolkit.boundary_payload(
-        result,
+        {**result, **_developer_utility_boundary(utility)},
         status="ok" if result.get("status") == "completed" else "BLOCK",
         side_effect_level="P2_local_file_write" if outputs else "P0_readonly",
     )
@@ -2437,6 +2519,16 @@ def _command_found(command: str) -> bool:
     from shutil import which
 
     return which(command) is not None
+
+
+def _developer_utility_boundary(utility: str) -> JsonDict:
+    return {
+        "execution_surface": "developer_utility_only",
+        "utility": utility,
+        "formal_capability_ref": "capability.gaussian.checkpoint_postprocess",
+        "formal_product_node_created": False,
+        "qualification_ceiling": "developer_tool_execution_only",
+    }
 
 
 def _block(reason: str, payload: JsonDict | None = None) -> JsonDict:

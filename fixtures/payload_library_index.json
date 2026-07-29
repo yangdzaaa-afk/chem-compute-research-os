@@ -57,6 +57,7 @@
       "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages\\chem_compute_ml\\tests\\test_dataset_freeze.py -q",
       "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages\\chem_compute_vasp\\tests\\test_task_family_intake.py -q",
       "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages\\chem_compute_gaussian\\tests\\test_route_preview.py -q",
+      "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages\\chem_compute_gaussian\\tests\\test_postprocess.py -q",
       "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages\\chem_compute_md\\tests\\test_backend_preview.py -q",
       "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages\\chem_compute_vasp\\tests\\test_input_preview_compile.py -q",
       "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages\\chem_compute_campaign\\tests\\test_research_decision.py -q"
@@ -421,6 +422,24 @@
       "side_effect_level": "P0",
       "qualification_ceiling": "dry_run",
       "expected_behavior": "Parses Gaussian route preview request without submitting jobs."
+    },
+    {
+      "entry_id": "fixture.gaussian.authorized_four_node_postprocess_requests",
+      "path": "fixtures/gaussian/postprocess/authorized_four_node_requests.json",
+      "media_type": "application/json",
+      "owner_package": "chem_compute_gaussian",
+      "payload_kind": "gaussian_checkpoint_postprocess_fixture_set",
+      "contract_refs": [
+        "chem_compute_gaussian.checkpoint_postprocess.v1",
+        "GaussianPostprocessNodeRequest"
+      ],
+      "validation_command": "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages\\chem_compute_gaussian\\tests\\test_postprocess.py -q",
+      "authoritative_refs": [
+        "capability.gaussian.checkpoint_postprocess"
+      ],
+      "side_effect_level": "P0",
+      "qualification_ceiling": "engineering_validation_only",
+      "expected_behavior": "Builds four exact-bound Gaussian checkpoint postprocess node plans without executing Gaussian or a runner."
     },
     {
       "entry_id": "fixture.md.diffusion_backend_preview_request",

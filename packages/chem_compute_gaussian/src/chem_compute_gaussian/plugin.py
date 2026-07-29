@@ -25,6 +25,11 @@ from chem_compute_core.contracts import (
     Severity,
 )
 
+from chem_compute_gaussian.postprocess import (
+    GaussianPostprocessRunnerPackage,
+    dispatch_gaussian_postprocess_node,
+)
+
 
 class GaussianEngine:
     engine_id = "gaussian.default"
@@ -46,6 +51,13 @@ class GaussianEngine:
 
     def submit(self, request: RunnerSubmitRequest, runner: RunnerPort) -> RunnerSubmitResult:
         return runner.submit(request)
+
+    def submit_postprocess(
+        self,
+        package: GaussianPostprocessRunnerPackage,
+        runner: RunnerPort,
+    ) -> RunnerSubmitResult:
+        return dispatch_gaussian_postprocess_node(package, runner)
 
     def observe(self, request: RunnerPollRequest, runner: RunnerPort) -> RunnerQueueStatus:
         return runner.poll(request)

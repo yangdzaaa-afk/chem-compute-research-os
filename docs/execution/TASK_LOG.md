@@ -1,5 +1,14 @@
 # Task Log
 
+## PROM-T0033 Gaussian checkpoint postprocess capability
+
+- Status: completed in `INIT-0357` at `L4 dry_run_integration_validated` / `candidate`; no dependable-upstream or capability promotion was granted.
+- Capability: added four formal `chkchk`, `formchk`, `newzmat`, and `cubegen` TaskNode types under `capability.gaussian.checkpoint_postprocess`, with content-addressed checkpoint/resource/command plans, deterministic `Gaussian/16.A03` Slurm scripts, exact artifact/output roles, and one shared `RunnerPort.submit` handoff.
+- Failure closure: Gaussian candidate-consumer validation rejects cross-engine approvals; plan/package reconstruction rejects arbitrary script rehash and forged identities; dispatch rebuilds the complete attempt with a non-caller-controlled UTC clock and refuses expired authorization or future readback; attempt IDs bind authorization, staging/readback and remote binding; checkpoint/source/artifact, resource digests and explicit output-storage budgets are exact-bound. Mission/task-graph types and cube/MO options fail closed. The formal MCP publishes a strict schema and never executes; old direct utilities are explicitly developer-only on every pass and block path.
+- Reuse decision: reused Core final-input, TaskNode, submission manifest/readback, authorization, remote binding and RunnerPort contracts; added only the engine-neutral `immutable_execution_staging` ref type while preserving VASP. Licensed remote Gaussian utilities remain external; no dependency, local Gaussian install, legacy import, or alternate workflow/SSH/scheduler stack was added.
+- Validation: `TEST-0760` records security RED/GREEN, independent specification and quality review closure, focused `62 passed`, Gaussian `70 passed`, payload-index closure, touched Ruff/format/compile, structured/text/contracts/diff checks, and the combined Gaussian+Core baseline `1046 passed, 2 skipped, 19 failed`; two task-local failures were closed and 17 unrelated workstation/history/optional-dependency/VASP/structure failures remain outside scope.
+- Boundary and next task: no installed MCP sync, utility execution, SSH/Slurm, remote/store write, collected artifact, thermochemistry/scientific success, claim, or promotion occurred. `PROM-T0034` is available for evidence-package implementation; `PROM-T0035/36` remain pending behind real-compute and promotion gates.
+
 ## TASK-0190 fail-closed MCP engine submission and VASP admission
 
 - Status: completed in current source as an L2 developer-tool candidate; no capability promotion or real side effect.

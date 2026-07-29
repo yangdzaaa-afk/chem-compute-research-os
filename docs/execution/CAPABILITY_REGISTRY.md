@@ -2868,6 +2868,25 @@ Promotion is stricter than task completion.
 - not_promoted: shared persistent authorization, TaskCenter/campaign state, artifact/provenance/evidence authority, production isolation, restart/manual takeover, recovery dispatch, or sustained remote monitoring; reason: v7 used one authorization-scoped process and local task store.
 - not_promoted: scientific success, publication readiness, claim release, external report, or automatic capability advancement; reason: the authoritative v7 result is exactly `PASS_internal_review_candidate`, with all those flags false.
 
+### capability.gaussian.checkpoint_postprocess
+
+- capability_id: `capability.gaussian.checkpoint_postprocess`
+- completed_at: `2026-07-30`
+- status: `integration_validated`
+- promotion_level: `candidate`
+- maturity: `L4 dry_run_integration_validated` / `candidate`; no dependable-upstream or production promotion.
+- owner: `chem_compute_gaussian`; consumes shared Core runner/submission contracts and exposes one thin developer-tool projection.
+- requires: Gaussian `FinalInputApprovalDecision` and candidate digest/type; typed mission/task-graph refs; checkpoint policy/source/artifact binding; content-addressed resource envelope with explicit positive output-storage budget; exact input artifact digest; ticket-backed `ComputeAuthorization`; immutable `SubmissionInputManifest` and `TrustedSubmissionReadback`; engine-neutral `RemoteExecutionBindingV1`; exact runner profile/target/namespace/command/action/resource/storage/stop-condition scope.
+- provides: `chem_compute_gaussian.checkpoint_postprocess.v1`; four `gaussian.postprocess.checkpoint_validate/formatted_checkpoint/geometry_extract/cube_generate` TaskNode types; deterministic content-addressed command manifests and `Gaussian/16.A03` Slurm scripts; attempt-level `ExecutionPackage` / `RunnerSubmitRequest` identities bound to the complete authorization/staging/readback/remote request; one dispatch path that rebuilds with a non-caller-controlled UTC time before `RunnerPort.submit`; strict no-execution MCP node projection.
+- evidence_refs: `PROM-T0033`; `TEST-0760`; `INIT-0357`; `IF-0177`; `docs/execution/readiness/PROM-T0033.md`; `fixtures/gaussian/postprocess/authorized_four_node_requests.json`.
+- dependency_gate_result: pass for candidate contract composition using previously promoted internal final-input, runner, and storage boundaries. The additive Core change accepts `immutable_execution_staging` while preserving `immutable_vasp_staging`. Fail for direct utility execution, local Gaussian installation, SSH/Slurm, remote mutation, installed-runtime synchronization, durable store use, parser/thermochemistry qualification, scientific success, claims, or promotion.
+- closure_gate_result: the prior developer-only MCP wrappers no longer represent the product path. Each formal node binds the exact Gaussian approval and route, typed graph refs, checkpoint/source/artifact lineage, resource digest and output-storage budget, output role, command manifest, authorization, trusted staged input/script hashes, readback receipt/time, service/scheduler identities, remote binding, and runner profile before creating a runner request. Dispatch discards caller-supplied request time, rebuilds the full attempt and ID from trusted current UTC, and refuses expired tickets or future readback. Cross-engine approval, arbitrary script rehash, forged plan/package identity, time-zone or attempt replay, path escape, digest/ref/storage drift, missing readback, command/profile/resource drift, ambiguous cube/MO options, and direct runner bypass fail closed.
+- downstream_usability: `PROM-T0034` may consume this candidate contract only to implement an evidence package over explicit node/run/checkpoint/parser/frequency/artifact refs. It may not infer utility availability, completed execution, valid output bytes, thermochemistry correctness, scientific qualification, claim eligibility, or production readiness.
+- mock_dry_run_debt: all execution/staging/readback providers are typed fixtures or fakes. No real `chkchk`, `formchk`, `newzmat`, or `cubegen`; no remote module probe, SSH/Slurm job, collection, parser replay over newly produced artifacts, durable evidence package, repeatability, scientific gate, claim, installed MCP, or operational production control was validated.
+- rollback_plan: remove `IF-0177`, the Gaussian postprocess module/exports/MCP projection and additive engine-neutral staging ref type; return `PROM-T0033` to available and `PROM-T0034` to pending; preserve all RED/GREEN and baseline evidence; never restore direct utility wrappers as product nodes or erase their developer-only label.
+- approved_for_downstream_use: no dependable-upstream approval. Candidate-only use is allowed for the separately gated `PROM-T0034` evidence-contract implementation with exact refs and unchanged evidence ceilings.
+- last_verified: `2026-07-30`; `TEST-0760`.
+
 ### TASK-0184 shared-production PostgreSQL/Redis promotion review
 
 #### TASK-0184-001 PostgreSQL campaign ledger authority

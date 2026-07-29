@@ -1042,6 +1042,9 @@ class ComputeAuthorization(BaseModel):
 
 
 REMOTE_EXECUTION_BINDING_CONTRACT_VERSION = "chem_compute_core.remote_execution_binding.v1"
+_IMMUTABLE_REMOTE_STAGING_REF_TYPES = frozenset(
+    {"immutable_execution_staging", "immutable_vasp_staging"}
+)
 
 
 class RemoteExecutionBindingV1(BaseModel):
@@ -1132,8 +1135,8 @@ class RemoteExecutionBindingV1(BaseModel):
             raise ValueError("remote execution workdir must be an absolute normalized POSIX path")
         if remote_workdir.parts[-len(namespace.parts) :] != namespace.parts:
             raise ValueError("remote execution workdir must end with the bound namespace")
-        if self.staged_ref.ref_type != "immutable_vasp_staging":
-            raise ValueError("remote execution binding requires immutable VASP staging")
+        if self.staged_ref.ref_type not in _IMMUTABLE_REMOTE_STAGING_REF_TYPES:
+            raise ValueError("remote execution binding requires immutable execution staging")
         if self.job_start_verifier_ref.ref_type != "job_start_manifest_verifier":
             raise ValueError("remote execution binding requires a job-start manifest verifier")
         if self.service_identity == self.scheduler_identity:
