@@ -670,9 +670,7 @@ def _submission_approval_binding(
         )
     if request.final_input_approval is None:
         raise ValueError("submission approval authority is missing")
-    approval = FinalInputApprovalV2.model_validate(
-        request.final_input_approval.model_dump(mode="python")
-    )
+    approval = request.final_input_approval
     hashes = tuple(
         SubmissionHashBinding(label=item.logical_path, sha256=item.sha256)
         for item in approval.expected_input_bindings

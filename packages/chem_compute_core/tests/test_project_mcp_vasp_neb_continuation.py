@@ -1,8 +1,11 @@
 from __future__ import annotations
 
+import json
 from pathlib import Path
+from types import SimpleNamespace
 
-from _mcp_test_helpers import call_mcp_tool, initialize_mcp, start_mcp_server
+from _mcp_test_helpers import call_mcp_tool, import_vasp_server, initialize_mcp, start_mcp_server
+from chem_compute_core.contracts import DomainRef
 
 
 def _write_poscar(path: Path) -> None:
@@ -23,6 +26,19 @@ def _continuation_root(tmp_path: Path) -> Path:
     )
     (source / "KPOINTS").write_text("Gamma\n0\nGamma\n1 1 1\n0 0 0\n", encoding="utf-8")
     (source / "POTCAR").write_bytes(b"POTCAR fixture")
+    (source / "POTCAR.manifest.json").write_text(
+        json.dumps(
+            {
+                "content_hashes": ["sha256:" + "a" * 64],
+                "element_order": ["Cu"],
+                "policy_ref": "potcar-policy.fixture",
+                "potential_refs": ["PBE/Cu"],
+            },
+            sort_keys=True,
+            separators=(",", ":"),
+        ),
+        encoding="utf-8",
+    )
     (source / "submit.vasp").write_text("#!/bin/sh\nvasp_std\n", encoding="utf-8")
     _write_poscar(source / "00" / "POSCAR")
     _write_poscar(source / "01" / "CONTCAR")
@@ -213,3 +229,124 @@ def test_stage_vasp_neb_continuation_rejects_ticket_outside_approved_root(
     assert payload["status"] == "BLOCK"
     assert payload["blockers"] == ["authorization_ticket_required"]
     assert not staging_root.exists()
+
+
+def test_issue_vasp_neb_continuation_submission_accepts_only_a_preparation_ref(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    server = import_vasp_server()
+    source = tmp_path / "project" / "staged"
+    source.mkdir(parents=True)
+    captured: dict[str, object] = {}
+
+    def issue(*, submission_locator: str, preparation_ref: DomainRef):
+        captured["submission_locator"] = submission_locator
+        captured["preparation_ref"] = preparation_ref
+        return SimpleNamespace(
+            submission_locator=submission_locator,
+            submission_ref=DomainRef(
+                ref_id="materialized-input.fixture",
+                ref_type="materialized_input_bundle",
+            ),
+            resolved_submission_ref=DomainRef(
+                ref_id="resolved-submission.fixture",
+                ref_type="vasp_resolved_submission",
+            ),
+        )
+
+    from tools.mcp import vasp_submission_factory
+
+    monkeypatch.setattr(
+        vasp_submission_factory,
+        "issue_vasp_neb_continuation_submission",
+        issue,
+    )
+
+    payload = server.issue_vasp_neb_continuation_submission(
+        {
+            "submission_locator": str(source),
+            "preparation_ref": {
+                "ref_id": "preparation.fixture",
+                "ref_type": "vasp_neb_continuation_submission_preparation",
+            },
+        }
+    )
+
+    assert payload["status"] == "authority_issued"
+    assert payload["submission_locator"] == str(source)
+    assert payload["submission_ref"]["ref_type"] == "materialized_input_bundle"
+    assert payload["can_submit"] is False
+    assert captured["preparation_ref"] == DomainRef(
+        ref_id="preparation.fixture",
+        ref_type="vasp_neb_continuation_submission_preparation",
+    )
+
+
+def test_prepare_vasp_neb_continuation_submission_accepts_only_signed_authority_refs(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    server = import_vasp_server()
+    source = tmp_path / "project" / "staged"
+    source.mkdir(parents=True)
+    captured: dict[str, object] = {}
+
+    def prepare(
+        *,
+        submission_locator: str,
+        approval_ref: DomainRef,
+        authorization_ticket_path: str,
+        ticket_root: str | None,
+    ):
+        captured.update(
+            {
+                "submission_locator": submission_locator,
+                "approval_ref": approval_ref,
+                "authorization_ticket_path": authorization_ticket_path,
+                "ticket_root": ticket_root,
+            }
+        )
+        return SimpleNamespace(
+            preparation_ref=DomainRef(
+                ref_id="preparation.fixture",
+                ref_type="vasp_neb_continuation_submission_preparation",
+            ),
+            submission_locator=submission_locator,
+            submission_ref=DomainRef(
+                ref_id="materialized-input.fixture",
+                ref_type="materialized_input_bundle",
+            ),
+        )
+
+    from tools.mcp import vasp_submission_factory
+
+    monkeypatch.setattr(
+        vasp_submission_factory,
+        "prepare_vasp_neb_continuation_submission",
+        prepare,
+    )
+
+    payload = server.prepare_vasp_neb_continuation_submission(
+        {
+            "submission_locator": str(source),
+            "approval_ref": {
+                "ref_id": "approval.fixture",
+                "ref_type": "vasp_neb_execution_input_approval",
+            },
+            "authorization_ticket_path": str(tmp_path / "approved" / "ticket.yaml"),
+            "ticket_root": str(tmp_path / "approved"),
+        }
+    )
+
+    assert payload["status"] == "prepared"
+    assert payload["preparation_ref"]["ref_type"] == (
+        "vasp_neb_continuation_submission_preparation"
+    )
+    assert payload["source_input_ref"]["ref_type"] == "materialized_input_bundle"
+    assert payload["can_submit"] is False
+    assert captured["approval_ref"] == DomainRef(
+        ref_id="approval.fixture",
+        ref_type="vasp_neb_execution_input_approval",
+    )
+    assert captured["authorization_ticket_path"] == str(tmp_path / "approved" / "ticket.yaml")

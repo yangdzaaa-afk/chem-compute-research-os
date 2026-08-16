@@ -140,6 +140,28 @@ def test_final_input_approval_v2_derives_review_bindings_from_typed_evidence() -
     assert decision.side_effect_level == "P0"
 
 
+def test_final_input_approval_v2_ref_reuses_the_validated_approval(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    replay, receipt = _review()
+    decision = _evaluate_v2(replay, receipt)
+
+    @classmethod
+    def reject_revalidation(cls, value, *args, **kwargs):
+        raise AssertionError("ref must not revalidate an already validated approval")
+
+    monkeypatch.setattr(
+        core.FinalInputApprovalV2,
+        "model_validate",
+        reject_revalidation,
+    )
+
+    assert decision.ref() == core.DomainRef(
+        ref_id=decision.approval_id,
+        ref_type="final_input_approval_v2",
+    )
+
+
 def test_final_input_approval_v2_recomputes_review_consumption_through_resolver() -> None:
     replay, receipt = _review()
 

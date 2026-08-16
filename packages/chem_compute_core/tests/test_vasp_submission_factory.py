@@ -177,6 +177,32 @@ def test_vasp_submission_runtime_config_rejects_non_digest_object_namespace(
         _settings(tmp_path, namespace_id="vasp-not-a-sha256")
 
 
+def test_request_object_namespace_is_derived_from_each_immutable_manifest(
+    tmp_path: Path,
+) -> None:
+    settings = _settings(tmp_path)
+    manifests = tuple(f"{index:064x}" for index in range(1, 29))
+    policies = tuple(
+        factory._request_object_store_namespace_policy(
+            settings,
+            SimpleNamespace(
+                expected_local_manifest=SimpleNamespace(content_sha256=manifest_sha256)
+            ),
+        )
+        for manifest_sha256 in manifests
+    )
+
+    assert {policy.namespace_id for policy in policies} == {
+        f"vasp-{manifest_sha256}" for manifest_sha256 in manifests
+    }
+    assert len({policy.namespace_id for policy in policies}) == 28
+    assert all(
+        policy.allowed_prefixes == settings.object_store_namespace_policy.allowed_prefixes
+        and policy.max_object_bytes == settings.object_store_namespace_policy.max_object_bytes
+        for policy in policies
+    )
+
+
 def test_build_vasp_submission_service_composes_project_local_runtime(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -199,7 +225,7 @@ def test_build_vasp_submission_service_composes_project_local_runtime(
         ref_id="resolved.task-0206.fixture",
         ref_type="vasp_resolved_submission",
     )
-    expected_local_manifest = object()
+    expected_local_manifest = SimpleNamespace(content_sha256="b" * 64)
     staged_manifest = object()
     authorization = object()
     resolved = SimpleNamespace(
@@ -208,6 +234,7 @@ def test_build_vasp_submission_service_composes_project_local_runtime(
         source_locator=source,
         source_ref=request.submission_ref,
         expected_local_manifest=expected_local_manifest,
+        remote_namespace="campaign-fixture/task-neb-fixture",
         authorization=authorization,
         runner_profile_ref=settings.transport_profile.profile_id,
         production_isolation_requirement=object(),
@@ -309,6 +336,8 @@ def test_build_vasp_submission_service_composes_project_local_runtime(
     assert service_kwargs["job_start_verifier"] is captured["RemoteJobStartManifestVerifier"][2]
     assert service_kwargs["evidence_writer"].store is store
     assert captured["S3ArtifactStoreAdapter"][1]["secret_resolver"] is secret_resolver
+    retained_store_kwargs = captured["S3RetainedSubmissionObjectStore"][1]
+    assert retained_store_kwargs["namespace_policy"].namespace_id == "vasp-" + "b" * 64
 
 
 def _settings(
@@ -451,7 +480,6 @@ def _settings(
         ),
         transport_profile=transport_profile,
         scp_executable=scp_executable,
-        remote_namespace="campaign-fixture/task-neb-fixture",
         object_store_profile=object_profile,
         object_store_credentials_path=object_store_credentials_path,
         object_store_credentials_file_sha256=sha256(

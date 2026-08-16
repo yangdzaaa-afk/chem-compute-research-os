@@ -4,6 +4,7 @@ import base64
 from datetime import UTC, datetime, timedelta
 from functools import lru_cache
 
+import chem_compute_core.submission_gate as submission_gate
 import pytest
 from test_final_input_approval_v2 import _approved_vasp_base, _review, _ReviewResolver
 
@@ -257,6 +258,26 @@ def test_submission_gate_v3_admits_only_trusted_post_stage_readback() -> None:
     assert "actual_staged_manifest_sha256" not in core.SubmissionGateV3Request.model_fields
     assert decision.can_promote_to_success is False
     assert decision.can_release_claim is False
+
+
+def test_submission_gate_v3_binding_reuses_the_validated_v2_approval(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    request = _request()
+
+    @classmethod
+    def reject_revalidation(cls, value, *args, **kwargs):
+        raise AssertionError("submission binding must not revalidate an approved v2 record")
+
+    monkeypatch.setattr(
+        core.FinalInputApprovalV2,
+        "model_validate",
+        reject_revalidation,
+    )
+
+    binding = submission_gate._submission_approval_binding(request)
+
+    assert binding.approval_ref == request.final_input_approval.ref()
 
 
 def test_submission_gate_v3_accepts_a_domain_approval_projection() -> None:

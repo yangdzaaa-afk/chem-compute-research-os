@@ -5,7 +5,7 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from enum import StrEnum
 from hashlib import sha256
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Literal, Protocol
 
 from chem_compute_core.contracts import (
@@ -105,6 +105,7 @@ class VaspResolvedSubmission(_FrozenModel):
     authorization: ComputeAuthorization
     runner_profile_ref: str = Field(min_length=1)
     ticket_runner_profile_ref: str = Field(min_length=1)
+    remote_namespace: str = Field(min_length=1)
     fencing_token: int | None = Field(default=None, ge=1)
     highest_fencing_token: int | None = Field(default=None, ge=1)
     parent_ready: bool
@@ -138,6 +139,14 @@ class VaspResolvedSubmission(_FrozenModel):
             raise ValueError("resolved VASP runner profile is not authorized")
         if "vasp.default" not in self.authorization.allowed_plugins:
             raise ValueError("resolved VASP engine plugin is not authorized")
+        namespace = PurePosixPath(self.remote_namespace)
+        if (
+            namespace.is_absolute()
+            or "\\" in self.remote_namespace
+            or namespace.as_posix() != self.remote_namespace
+            or any(part in {"", ".", ".."} for part in namespace.parts)
+        ):
+            raise ValueError("resolved VASP remote namespace is invalid")
         bundle_paths = {item.relative_path for item in self.input_bundle.file_manifest}
         manifest_paths = {item.label for item in self.expected_local_manifest.files}
         if bundle_paths != manifest_paths:

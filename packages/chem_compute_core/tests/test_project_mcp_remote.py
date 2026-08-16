@@ -2468,6 +2468,32 @@ def test_remote_vasp_monitor_snapshot_marks_parser_image_limit_partial() -> None
     assert protocol_source["error"]["failure_class"] == "remote_neb_image_limit_exceeded"
 
 
+def test_remote_vasp_monitor_snapshot_preserves_observed_sources_when_others_are_missing() -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    remote_cluster = importlib.import_module("servers.remote_cluster")
+
+    payload = remote_cluster.remote_vasp_monitor_snapshot(
+        {
+            "fixture_stdout": monitor_snapshot_frame(
+                source="queue",
+                payload="41544|52cores1|vasp-neb|gengzi|RUNNING|01:00|1|cn5|/remote/run",
+            )
+        }
+    )
+
+    assert payload["status"] == "partial"
+    assert payload["queue"]["jobs"][0]["job_id"] == "41544"
+    missing_sources = {
+        source["source_id"]: source["error"]["failure_class"]
+        for source in payload["sources"]
+        if source["status"] == "failed"
+    }
+    assert missing_sources == {
+        "nodes": "monitor_source_missing",
+        "partitions": "monitor_source_missing",
+    }
+
+
 @pytest.mark.parametrize(
     "arguments",
     [

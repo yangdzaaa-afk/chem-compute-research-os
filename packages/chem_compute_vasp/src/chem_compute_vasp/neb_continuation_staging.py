@@ -18,6 +18,8 @@ from uuid import uuid4
 
 from chem_compute_core.submission_gate import SubmissionHashBinding, SubmissionInputManifest
 
+from chem_compute_vasp.input_compile import VaspPotcarPolicyManifest
+
 
 class VaspNebContinuationStagingError(ValueError):
     """Raised when a continuation cannot be transformed without ambiguity."""
@@ -79,30 +81,15 @@ class VaspNebContinuationStagingService:
         staging_root = _resolve_or_prepare_staging_root(checked.staging_root)
         source_files, lineage = _collect_topology(source_root, checked.neb_images)
         root_files = _collect_root_inputs(source_root, checked.submit_script_name)
+        _validate_potcar_policy_manifest(root_files["POTCAR.manifest.json"])
         incar_settings = _parse_incar(root_files["INCAR"])
         _validate_neb_incar(incar_settings, checked.neb_images)
         _validate_geometry_compatibility(source_files, checked.neb_images)
 
-        bindings = tuple(
-            SubmissionHashBinding(label=label, sha256=_sha256_file(path))
-            for label, path in sorted({**root_files, **source_files}.items())
-        )
-        by_label = {binding.label: binding.sha256 for binding in bindings}
-        script_sha256 = by_label[checked.submit_script_name]
-        manifest = SubmissionInputManifest.issue(
-            namespace=f"vasp-neb-continuation/{checked.task_id}",
-            files=bindings,
-            structure_sha256=by_label["00/POSCAR"],
-            script_sha256=script_sha256,
-            # Internal CONTCAR lineage becomes NN/POSCAR input, not one root restart file.
-            restart_sha256=None,
-        )
-        staged_locator = staging_root / manifest.content_sha256
         lineage_manifest = {
             "schema_version": "chem_compute_vasp.neb_continuation_staging.v1",
             "task_id": checked.task_id,
             "neb_images": checked.neb_images,
-            "input_manifest": manifest.model_dump(mode="json"),
             "incar_settings": incar_settings,
             "images": [
                 {
@@ -118,6 +105,28 @@ class VaspNebContinuationStagingService:
                 "perform remote staging, submit a scheduler job, or qualify science."
             ),
         }
+        bindings = [
+            SubmissionHashBinding(label=label, sha256=_sha256_file(path))
+            for label, path in sorted({**root_files, **source_files}.items())
+        ]
+        bindings.append(
+            SubmissionHashBinding(
+                label="NEB_IMAGES.manifest.json",
+                sha256=sha256(_lineage_manifest_bytes(lineage_manifest)).hexdigest(),
+            )
+        )
+        bindings = tuple(sorted(bindings, key=lambda binding: binding.label))
+        by_label = {binding.label: binding.sha256 for binding in bindings}
+        script_sha256 = by_label["submit.sh"]
+        manifest = SubmissionInputManifest.issue(
+            namespace=f"vasp-neb-continuation/{checked.task_id}",
+            files=bindings,
+            structure_sha256=by_label["NEB_IMAGES.manifest.json"],
+            script_sha256=script_sha256,
+            # Internal CONTCAR lineage becomes NN/POSCAR input, not one root restart file.
+            restart_sha256=None,
+        )
+        staged_locator = staging_root / manifest.content_sha256
         return VaspNebContinuationStagingPlan(
             request=checked,
             staged_locator=staged_locator,
@@ -228,10 +237,21 @@ def _collect_topology(
 
 
 def _collect_root_inputs(source_root: Path, submit_script_name: str) -> dict[str, Path]:
-    return {
+    root_inputs = {
         name: _require_scoped_file(source_root, name)
-        for name in ("INCAR", "KPOINTS", "POTCAR", submit_script_name)
+        for name in ("INCAR", "KPOINTS", "POTCAR", "POTCAR.manifest.json")
     }
+    root_inputs["submit.sh"] = _require_scoped_file(source_root, submit_script_name)
+    return root_inputs
+
+
+def _validate_potcar_policy_manifest(path: Path) -> None:
+    try:
+        VaspPotcarPolicyManifest.model_validate_json(path.read_bytes())
+    except (TypeError, ValueError) as exc:
+        raise VaspNebContinuationStagingError(
+            "continuation_potcar_policy_manifest_invalid"
+        ) from exc
 
 
 def _require_scoped_file(root: Path, relative: str) -> Path:

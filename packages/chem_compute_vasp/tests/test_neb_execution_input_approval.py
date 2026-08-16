@@ -219,6 +219,7 @@ def test_resolved_vasp_neb_submission_uses_neb_approval_authority(
         authorization=authorization,
         runner_profile_ref="runner.vasp.neb.fixture",
         ticket_runner_profile_ref="runner.vasp.neb.fixture",
+        remote_namespace="campaign.neb.fixture/task.neb.fixture",
         fencing_token=7,
         highest_fencing_token=7,
         parent_ready=True,

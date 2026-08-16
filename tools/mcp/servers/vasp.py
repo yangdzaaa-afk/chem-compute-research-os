@@ -413,6 +413,71 @@ def tools() -> list[ToolSpec]:
             },
         ),
         ToolSpec(
+            name="prepare_vasp_neb_continuation_submission",
+            description=(
+                "Create one signed, project-local NEB continuation preparation from a "
+                "root-bound real-compute ticket and an existing signed input approval. "
+                "It never stages remotely or submits a job."
+            ),
+            input_schema=object_schema(
+                {
+                    "submission_locator": {"type": "string"},
+                    "approval_ref": {
+                        "type": "object",
+                        "properties": {
+                            "ref_id": {"type": "string"},
+                            "ref_type": {"type": "string"},
+                        },
+                        "required": ["ref_id", "ref_type"],
+                        "additionalProperties": False,
+                    },
+                    "authorization_ticket_path": {"type": "string"},
+                    "ticket_root": {"type": "string"},
+                },
+                required=[
+                    "submission_locator",
+                    "approval_ref",
+                    "authorization_ticket_path",
+                ],
+            ),
+            handler=prepare_vasp_neb_continuation_submission,
+            annotations={
+                "readOnlyHint": False,
+                "destructiveHint": False,
+                "idempotentHint": True,
+                "openWorldHint": False,
+            },
+        ),
+        ToolSpec(
+            name="issue_vasp_neb_continuation_submission",
+            description=(
+                "Issue one canonical VASP submission locator/ref from a signed, "
+                "project-local NEB continuation preparation. It never submits a job."
+            ),
+            input_schema=object_schema(
+                {
+                    "submission_locator": {"type": "string"},
+                    "preparation_ref": {
+                        "type": "object",
+                        "properties": {
+                            "ref_id": {"type": "string"},
+                            "ref_type": {"type": "string"},
+                        },
+                        "required": ["ref_id", "ref_type"],
+                        "additionalProperties": False,
+                    },
+                },
+                required=["submission_locator", "preparation_ref"],
+            ),
+            handler=issue_vasp_neb_continuation_submission,
+            annotations={
+                "readOnlyHint": False,
+                "destructiveHint": False,
+                "idempotentHint": True,
+                "openWorldHint": False,
+            },
+        ),
+        ToolSpec(
             name="vasp_neb_check",
             description="Emit bounded local or remote NEB per-image completeness observations without scientific qualification.",
             input_schema=object_schema(vasp_neb_parser_schema_properties()),
@@ -1989,6 +2054,88 @@ def stage_vasp_neb_continuation(arguments: JsonDict) -> JsonDict:
         "submission_performed": False,
         "can_submit": False,
         "side_effect_level": "P2_local_file_write" if write else "P0_readonly",
+        "publication_ready": False,
+        "can_promote_to_success": False,
+    }
+
+
+def issue_vasp_neb_continuation_submission(arguments: JsonDict) -> JsonDict:
+    from chem_compute_core import DomainRef
+
+    try:
+        preparation_ref = DomainRef.model_validate(arguments["preparation_ref"])
+        if preparation_ref.ref_type != "vasp_neb_continuation_submission_preparation":
+            raise ValueError("preparation_ref_type_invalid")
+        try:
+            from tools.mcp import vasp_submission_factory
+        except ImportError:
+            import vasp_submission_factory  # type: ignore[no-redef]
+
+        receipt = vasp_submission_factory.issue_vasp_neb_continuation_submission(
+            submission_locator=str(arguments["submission_locator"]),
+            preparation_ref=preparation_ref,
+        )
+    except Exception as exc:
+        return {
+            "status": "BLOCK",
+            "blockers": [getattr(exc, "blocker", str(exc))],
+            "submission_performed": False,
+            "can_submit": False,
+            "side_effect_level": "P0_readonly",
+            "publication_ready": False,
+            "can_promote_to_success": False,
+        }
+    return {
+        "status": "authority_issued",
+        "submission_locator": receipt.submission_locator,
+        "submission_ref": receipt.submission_ref.model_dump(mode="json"),
+        "resolved_submission_ref": receipt.resolved_submission_ref.model_dump(mode="json"),
+        "next_gate": "canonical_submission_preflight_required",
+        "submission_performed": False,
+        "can_submit": False,
+        "side_effect_level": "P3_project_authority_write",
+        "publication_ready": False,
+        "can_promote_to_success": False,
+    }
+
+
+def prepare_vasp_neb_continuation_submission(arguments: JsonDict) -> JsonDict:
+    from chem_compute_core import DomainRef
+
+    try:
+        approval_ref = DomainRef.model_validate(arguments["approval_ref"])
+        if approval_ref.ref_type != "vasp_neb_execution_input_approval":
+            raise ValueError("approval_ref_type_invalid")
+        try:
+            from tools.mcp import vasp_submission_factory
+        except ImportError:
+            import vasp_submission_factory  # type: ignore[no-redef]
+
+        receipt = vasp_submission_factory.prepare_vasp_neb_continuation_submission(
+            submission_locator=str(arguments["submission_locator"]),
+            approval_ref=approval_ref,
+            authorization_ticket_path=str(arguments["authorization_ticket_path"]),
+            ticket_root=(str(arguments["ticket_root"]) if arguments.get("ticket_root") else None),
+        )
+    except Exception as exc:
+        return {
+            "status": "BLOCK",
+            "blockers": [getattr(exc, "blocker", str(exc))],
+            "submission_performed": False,
+            "can_submit": False,
+            "side_effect_level": "P0_readonly",
+            "publication_ready": False,
+            "can_promote_to_success": False,
+        }
+    return {
+        "status": "prepared",
+        "preparation_ref": receipt.preparation_ref.model_dump(mode="json"),
+        "submission_locator": receipt.submission_locator,
+        "source_input_ref": receipt.submission_ref.model_dump(mode="json"),
+        "next_gate": "canonical_submission_reference_issuance_required",
+        "submission_performed": False,
+        "can_submit": False,
+        "side_effect_level": "P3_project_authority_write",
         "publication_ready": False,
         "can_promote_to_success": False,
     }

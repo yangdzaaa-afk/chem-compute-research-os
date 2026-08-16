@@ -9,13 +9,23 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import yaml
-from chem_mcp_shared import (
-    PROJECT_ROOT,
-    JsonDict,
-    ToolSpec,
-    object_schema,
-    optional_string,
-)
+
+try:
+    from ..chem_mcp_shared import (
+        PROJECT_ROOT,
+        JsonDict,
+        ToolSpec,
+        object_schema,
+        optional_string,
+    )
+except ImportError:  # Installed MCP imports servers as top-level modules.
+    from chem_mcp_shared import (  # type: ignore[no-redef]
+        PROJECT_ROOT,
+        JsonDict,
+        ToolSpec,
+        object_schema,
+        optional_string,
+    )
 
 DEFAULT_TICKET_ROOT = PROJECT_ROOT / "examples" / "compute_authorizations"
 COMPUTE_RUN_REGISTRY = PROJECT_ROOT / "docs" / "execution" / "COMPUTE_RUN_REGISTRY.md"

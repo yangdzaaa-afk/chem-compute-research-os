@@ -38,6 +38,9 @@ from chem_compute_vasp.neb_barrier_qualification import (
     VaspNebInputQualificationEvidence,
     VaspNebStructureReviewQualificationBinding,
 )
+from chem_compute_vasp.neb_continuation_submission import (
+    VaspNebContinuationSubmissionPreparation,
+)
 from chem_compute_vasp.neb_execution_input_approval import VaspNebExecutionInputApprovalV1
 from chem_compute_vasp.neb_observation import VaspNebObservation
 from chem_compute_vasp.neb_project_qualification import (
@@ -899,6 +902,7 @@ def build_structure_review_store(
         "reviewer_authority_resolution_receipt": ReviewerAuthorityResolutionReceipt,
         "vasp_neb_path_evidence": VaspNebPathEvidence,
         "vasp_neb_execution_input_approval": VaspNebExecutionInputApprovalV1,
+        "vasp_neb_continuation_submission_preparation": (VaspNebContinuationSubmissionPreparation),
         "vasp_resolved_submission": VaspResolvedSubmission,
         "vasp_submission_evidence": VaspSubmissionEvidence,
         "vasp_structure_review_preparation": VaspStructureReviewPreparation,

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import json
+from hashlib import sha256
 from pathlib import Path
 
 import pytest
@@ -28,6 +30,19 @@ def _continuation_root(tmp_path: Path) -> Path:
     )
     (source / "KPOINTS").write_text("Gamma\n0\nGamma\n1 1 1\n0 0 0\n", encoding="utf-8")
     (source / "POTCAR").write_bytes(b"POTCAR fixture bytes must not be returned")
+    (source / "POTCAR.manifest.json").write_text(
+        json.dumps(
+            {
+                "content_hashes": ["sha256:" + "a" * 64],
+                "element_order": ["Cu"],
+                "policy_ref": "potcar-policy.fixture",
+                "potential_refs": ["PBE/Cu"],
+            },
+            sort_keys=True,
+            separators=(",", ":"),
+        ),
+        encoding="utf-8",
+    )
     (source / "submit.vasp").write_text("#!/bin/sh\nvasp_std\n", encoding="utf-8")
     _write_poscar(source / "00" / "POSCAR")
     _write_poscar(source / "01" / "CONTCAR")
@@ -71,8 +86,21 @@ def test_neb_continuation_staging_rewrites_internal_contcars_without_exposing_po
         "INCAR",
         "KPOINTS",
         "POTCAR",
-        "submit.vasp",
+        "POTCAR.manifest.json",
+        "NEB_IMAGES.manifest.json",
+        "submit.sh",
     }
+    assert (
+        receipt.input_manifest.structure_sha256
+        == sha256((receipt.staged_locator / "NEB_IMAGES.manifest.json").read_bytes()).hexdigest()
+    )
+    assert (
+        receipt.input_manifest.script_sha256
+        == sha256((receipt.staged_locator / "submit.sh").read_bytes()).hexdigest()
+    )
+    assert (receipt.staged_locator / "submit.sh").read_bytes() == (
+        source / "submit.vasp"
+    ).read_bytes()
     lineage = (receipt.staged_locator / "NEB_IMAGES.manifest.json").read_text(encoding="utf-8")
     assert "01/CONTCAR" in lineage
     assert "POTCAR fixture bytes" not in lineage

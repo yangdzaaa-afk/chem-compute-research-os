@@ -261,10 +261,9 @@ class FinalInputApprovalV2(BaseModel):
         return self
 
     def ref(self) -> DomainRef:
-        checked = FinalInputApprovalV2.model_validate(self.model_dump(mode="python"))
-        if not checked.approved:
+        if not self.approved:
             raise ValueError("Final input approval v2 is not approved.")
-        return DomainRef(ref_id=checked.approval_id, ref_type="final_input_approval_v2")
+        return DomainRef(ref_id=self.approval_id, ref_type="final_input_approval_v2")
 
 
 def evaluate_final_input_approval_v2(

@@ -59,6 +59,14 @@ from chem_compute_vasp.neb_barrier_qualification import (
     VaspNebStructureReviewQualificationBinding,
     qualify_vasp_neb_barrier,
 )
+from chem_compute_vasp.neb_continuation_submission import (
+    VaspNebContinuationPreparationReceipt,
+    VaspNebContinuationSubmissionError,
+    VaspNebContinuationSubmissionIssuer,
+    VaspNebContinuationSubmissionPreparation,
+    VaspNebContinuationSubmissionPreparer,
+    VaspNebContinuationSubmissionReceipt,
+)
 from chem_compute_vasp.neb_execution_input_approval import (
     VASP_NEB_EXECUTION_INPUT_APPROVAL_VERSION,
     VaspNebExecutionInputApprovalV1,
@@ -250,6 +258,12 @@ __all__ = [
     "VaspNebBarrierQualificationCeiling",
     "VaspNebBarrierQualificationProfile",
     "VaspNebBarrierQualificationRequest",
+    "VaspNebContinuationPreparationReceipt",
+    "VaspNebContinuationSubmissionError",
+    "VaspNebContinuationSubmissionIssuer",
+    "VaspNebContinuationSubmissionPreparation",
+    "VaspNebContinuationSubmissionPreparer",
+    "VaspNebContinuationSubmissionReceipt",
     "VaspNebExecutionInputApprovalV1",
     "VaspNebExpectedProjectFile",
     "VaspNebFullArtifactAnalysis",
