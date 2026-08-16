@@ -1,5 +1,12 @@
 # Task Log
 
+## TASK-0207 CI-NEB continuation MCP staging
+
+- 状态：已完成本地 continuation 拓扑封存与独立安装副本的只读预览验证；签名提交绑定仍是未完成的独立安全边界。
+- 实现：VASP 侧把 `00/POSCAR`、内部 `01..N/CONTCAR` 和末端 `(N+1)/POSCAR` 规范为 `NN/POSCAR`，内容寻址根输入与图像谱系，拒绝 INCAR 图像数、元素/原子数、晶胞或选择性动力学漂移。MCP 默认只预览；本地写入除命令、路径、工件范围检查外，先验证票据路径位于配置批准根内且其 `ticket_root` / 策略绑定有效，避免根外伪造票据触发写入。
+- 安装与边界：按用户指示同步 `C:\Users\yangz\.codex\mcp\chem-compute-project-mcp`，安装器未改 `config.toml`。已安装进程可发现并只读预览新工具；没有 `submission_locator`、`submission_ref`、项目 authority、远端写入、SSH、SLURM、VASP、科学结论、claim 或能力提升。
+- 验证：`TEST-0762` 记录 7 项当前源码测试、Ruff/格式/编译、安装器配置哈希保护、关键文件 source/install SHA-256 一致及独立安装进程只读协议冒烟；根外伪造票据 RED 后为 GREEN。
+
 ## TASK-0206 MCP authorization ticket-root fast repair
 
 - Status: `MCP-CONS-003/R3` is current-source verified; installed MCP freshness remains pending and `TASK-0206` stays `in_progress` behind R1/R2 and deterministic preflight gates.

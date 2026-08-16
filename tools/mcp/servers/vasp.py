@@ -60,7 +60,11 @@ from pydantic import ValidationError
 
 from chem_compute_core import DomainRef
 from servers import vasp_remote_audit
-from servers.authorization import validate_authorization_ticket_scope
+from servers.authorization import (
+    AuthorizationTicketRootPolicyError,
+    resolve_bound_ticket,
+    validate_authorization_ticket_scope,
+)
 from servers.vasp_remote_audit import remote_path_name, safe_snapshot_dir_name
 from servers.vasp_text import (
     collect_outcar_error_markers,
@@ -374,6 +378,39 @@ def tools() -> list[ToolSpec]:
                 required=["initial_poscar", "final_poscar"],
             ),
             handler=vasp_neb_input_consistency_gate,
+        ),
+        ToolSpec(
+            name="stage_vasp_neb_continuation",
+            description=(
+                "Preview or locally stage a declared CI-NEB continuation as a content-addressed "
+                "NN/POSCAR input layout. It never issues submission authority or submits a job."
+            ),
+            input_schema=object_schema(
+                {
+                    "source_root": {"type": "string"},
+                    "staging_root": {"type": "string"},
+                    "task_id": {"type": "string"},
+                    "neb_images": {"type": "integer", "minimum": 1},
+                    "submit_script_name": {"type": "string"},
+                    "dry_run": {"type": "boolean"},
+                    "write": {"type": "boolean"},
+                    "authorization_ticket_path": {"type": "string"},
+                },
+                required=[
+                    "source_root",
+                    "staging_root",
+                    "task_id",
+                    "neb_images",
+                    "submit_script_name",
+                ],
+            ),
+            handler=stage_vasp_neb_continuation,
+            annotations={
+                "readOnlyHint": False,
+                "destructiveHint": False,
+                "idempotentHint": True,
+                "openWorldHint": False,
+            },
         ),
         ToolSpec(
             name="vasp_neb_check",
@@ -1856,6 +1893,102 @@ def vasp_neb_input_consistency_gate(arguments: JsonDict) -> JsonDict:
             "counts": final.get("counts"),
             "atom_count": final.get("atom_count"),
         },
+        "publication_ready": False,
+        "can_promote_to_success": False,
+    }
+
+
+def stage_vasp_neb_continuation(arguments: JsonDict) -> JsonDict:
+    from chem_compute_vasp.neb_continuation_staging import (
+        VaspNebContinuationStagingError,
+        VaspNebContinuationStagingRequest,
+        VaspNebContinuationStagingService,
+    )
+
+    request = VaspNebContinuationStagingRequest(
+        source_root=Path(str(arguments["source_root"])),
+        staging_root=Path(str(arguments["staging_root"])),
+        task_id=str(arguments["task_id"]),
+        neb_images=int(arguments["neb_images"]),
+        submit_script_name=str(arguments["submit_script_name"]),
+    )
+    service = VaspNebContinuationStagingService()
+    try:
+        plan = service.plan(request)
+    except (OSError, ValueError, VaspNebContinuationStagingError) as exc:
+        return {
+            "status": "BLOCK",
+            "blockers": [str(exc)],
+            "submission_performed": False,
+            "can_submit": False,
+            "side_effect_level": "P0_readonly",
+            "publication_ready": False,
+        }
+
+    dry_run = bool(arguments.get("dry_run", not arguments.get("write")))
+    write = bool(arguments.get("write")) and not dry_run
+    authorization_arguments = dict(arguments)
+    authorization_arguments["workdir"] = str(plan.staged_locator)
+    authorization = (
+        validate_vasp_continuation_staging_authorization(
+            authorization_arguments,
+            action="stage_vasp_neb_continuation",
+            expected_artifacts=["NEB_IMAGES.manifest.json"],
+        )
+        if write
+        else {"status": "not_required"}
+    )
+    if write and authorization.get("status") != "authorized":
+        return {
+            "status": "BLOCK",
+            "blockers": ["authorization_ticket_required"],
+            "staging_locator": str(plan.staged_locator),
+            "input_manifest": plan.input_manifest.model_dump(mode="json"),
+            "authorization": authorization,
+            "submission_performed": False,
+            "can_submit": False,
+            "side_effect_level": "P0_readonly",
+            "publication_ready": False,
+        }
+
+    try:
+        receipt = service.materialize(plan) if write else None
+    except (OSError, ValueError, VaspNebContinuationStagingError) as exc:
+        return {
+            "status": "BLOCK",
+            "blockers": [str(exc)],
+            "staging_locator": str(plan.staged_locator),
+            "input_manifest": plan.input_manifest.model_dump(mode="json"),
+            "authorization": authorization,
+            "submission_performed": False,
+            "can_submit": False,
+            "side_effect_level": "P2_local_file_write" if write else "P0_readonly",
+            "publication_ready": False,
+        }
+    return {
+        "status": "staged" if receipt is not None else "ready",
+        "dry_run": dry_run,
+        "write": write,
+        "staging_locator": str(plan.staged_locator),
+        "input_manifest": plan.input_manifest.model_dump(mode="json"),
+        "image_lineage": [
+            {
+                "image_id": item.image_id,
+                "source_relative_path": item.source_relative_path,
+                "target_relative_path": item.target_relative_path,
+                "sha256": item.sha256,
+            }
+            for item in plan.image_lineage
+        ],
+        "lineage_manifest_sha256": (
+            receipt.lineage_manifest_sha256 if receipt is not None else None
+        ),
+        "already_materialized": receipt.already_materialized if receipt is not None else False,
+        "authorization": authorization,
+        "next_gate": "signed_submission_authority_required",
+        "submission_performed": False,
+        "can_submit": False,
+        "side_effect_level": "P2_local_file_write" if write else "P0_readonly",
         "publication_ready": False,
         "can_promote_to_success": False,
     }
@@ -6162,6 +6295,41 @@ def validate_vasp_mutation_authorization(
             expected_artifacts=expected_artifacts,
         )
     return {"status": "missing"}
+
+
+def validate_vasp_continuation_staging_authorization(
+    arguments: JsonDict,
+    *,
+    action: str,
+    expected_artifacts: list[str],
+) -> JsonDict:
+    """Require the approved ticket-root binding before local staging can write."""
+
+    ticket_path = optional_string(arguments.get("authorization_ticket_path"))
+    if not ticket_path:
+        return {"status": "missing", "blockers": ["authorization_ticket_path_required"]}
+    ticket_arguments: JsonDict = {"ticket_path": ticket_path}
+    if ticket_root := optional_string(arguments.get("ticket_root")):
+        ticket_arguments["ticket_root"] = ticket_root
+    try:
+        resolved_ticket, root, policy_id, _ticket = resolve_bound_ticket(ticket_arguments)
+    except (AuthorizationTicketRootPolicyError, FileNotFoundError, OSError, ValueError) as exc:
+        return {
+            "status": "denied",
+            "mode": "ticket_root_bound_file",
+            "blockers": [str(exc)],
+        }
+
+    scoped_arguments = dict(arguments)
+    scoped_arguments["authorization_ticket_path"] = str(resolved_ticket)
+    authorization = validate_vasp_mutation_authorization(
+        scoped_arguments,
+        action=action,
+        expected_artifacts=expected_artifacts,
+    )
+    authorization["ticket_root"] = str(root)
+    authorization["ticket_root_policy_id"] = policy_id
+    return authorization
 
 
 def select_vasp_submit_node(
