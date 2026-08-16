@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+import hashlib
 import json
+import os
 import re
+import stat
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -16,6 +19,12 @@ from chem_mcp_shared import (
 
 DEFAULT_TICKET_ROOT = PROJECT_ROOT / "examples" / "compute_authorizations"
 COMPUTE_RUN_REGISTRY = PROJECT_ROOT / "docs" / "execution" / "COMPUTE_RUN_REGISTRY.md"
+AUTHORIZATION_TICKET_ROOT_ENV = "CHEM_COMPUTE_AUTHORIZATION_TICKET_ROOT"
+TICKET_ROOT_POLICY_VERSION = "authorization-ticket-root.v1"
+
+
+class AuthorizationTicketRootPolicyError(ValueError):
+    pass
 
 
 def tools() -> list[ToolSpec]:
@@ -88,6 +97,7 @@ def tools() -> list[ToolSpec]:
             input_schema=object_schema(
                 {
                     "ticket_path": {"type": "string"},
+                    "ticket_root": {"type": "string"},
                     "run_id": {"type": "string"},
                     "command": {"type": "string"},
                     "status": {"type": "string"},
@@ -110,10 +120,23 @@ def tools() -> list[ToolSpec]:
 
 
 def authorization_profile(_arguments: JsonDict) -> JsonDict:
+    try:
+        ticket_root, ticket_root_policy_id = configured_approved_ticket_root()
+    except AuthorizationTicketRootPolicyError:
+        return {
+            "status": "blocked",
+            "ticket_root": None,
+            "ticket_root_exists": False,
+            "ticket_root_policy_id": None,
+            "blockers": ["authorization_ticket_root_not_configured"],
+            "compute_run_registry": str(COMPUTE_RUN_REGISTRY),
+            "compute_run_registry_exists": COMPUTE_RUN_REGISTRY.exists(),
+        }
     return {
         "status": "ok",
-        "ticket_root": str(DEFAULT_TICKET_ROOT),
-        "ticket_root_exists": DEFAULT_TICKET_ROOT.exists(),
+        "ticket_root": str(ticket_root),
+        "ticket_root_exists": ticket_root.exists(),
+        "ticket_root_policy_id": ticket_root_policy_id,
         "compute_run_registry": str(COMPUTE_RUN_REGISTRY),
         "compute_run_registry_exists": COMPUTE_RUN_REGISTRY.exists(),
         "required_fields": [
@@ -132,8 +155,9 @@ def authorization_profile(_arguments: JsonDict) -> JsonDict:
 
 
 def authorization_create_ticket(arguments: JsonDict) -> JsonDict:
-    root = Path(str(arguments.get("ticket_root") or DEFAULT_TICKET_ROOT)).resolve()
+    root, ticket_root_policy_id = resolve_requested_ticket_root(arguments.get("ticket_root"))
     root.mkdir(parents=True, exist_ok=True)
+    assert_confined_ticket_path(root, approved_root=root, require_directory=True)
     ticket_id = optional_string(arguments.get("ticket_id")) or "auth." + datetime.now(UTC).strftime(
         "%Y%m%d%H%M%S"
     )
@@ -149,17 +173,27 @@ def authorization_create_ticket(arguments: JsonDict) -> JsonDict:
         "allowed_commands": [str(command) for command in arguments["allowed_commands"]],
         "expected_artifacts": [str(item) for item in arguments.get("expected_artifacts") or []],
         "stop_condition": str(arguments["stop_condition"]),
+        "ticket_root": str(root),
+        "ticket_root_policy_id": ticket_root_policy_id,
         "created_at": created_at.isoformat().replace("+00:00", "Z"),
         "expires_at": expires_at.isoformat().replace("+00:00", "Z"),
     }
-    path = root / f"{safe_filename(ticket_id)}.yaml"
+    path = assert_confined_ticket_path(
+        root / f"{safe_filename(ticket_id)}.yaml", approved_root=root
+    )
     path.write_text(yaml.safe_dump(ticket, allow_unicode=True, sort_keys=False), encoding="utf-8")
-    return {"status": "ok", "ticket_id": ticket_id, "ticket_path": str(path), "ticket": ticket}
+    return {
+        "status": "ok",
+        "ticket_id": ticket_id,
+        "ticket_path": str(path),
+        "ticket_root": str(root),
+        "ticket_root_policy_id": ticket_root_policy_id,
+        "ticket": ticket,
+    }
 
 
 def authorization_check_ticket(arguments: JsonDict) -> JsonDict:
-    path = resolve_ticket(arguments)
-    ticket = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    path, root, ticket_root_policy_id, ticket = resolve_bound_ticket(arguments)
     now = datetime.now(UTC)
     expires_at = parse_timestamp(str(ticket.get("expires_at", "")))
     command = str(arguments.get("command") or "")
@@ -172,6 +206,8 @@ def authorization_check_ticket(arguments: JsonDict) -> JsonDict:
     return {
         "status": status,
         "ticket_path": str(path),
+        "ticket_root": str(root),
+        "ticket_root_policy_id": ticket_root_policy_id,
         "authorization_id": ticket.get("authorization_id"),
         "command": command,
         "command_allowed": allowed,
@@ -294,9 +330,7 @@ def authorization_side_effect_preview(arguments: JsonDict) -> JsonDict:
 
 
 def authorization_record_execution(arguments: JsonDict) -> JsonDict:
-    ticket_path = Path(str(arguments["ticket_path"])).resolve()
-    if not ticket_path.exists():
-        raise FileNotFoundError(str(ticket_path))
+    ticket_path, root, ticket_root_policy_id, _ticket = resolve_bound_ticket(arguments)
     record = {
         "run_id": str(arguments["run_id"]),
         "ticket_path": str(ticket_path),
@@ -311,26 +345,158 @@ def authorization_record_execution(arguments: JsonDict) -> JsonDict:
         "outcome_summary": optional_string(arguments.get("outcome_summary")),
         "resource_usage_summary": optional_string(arguments.get("resource_usage_summary")),
         "qualification_status": optional_string(arguments.get("qualification_status")),
+        "ticket_root": str(root),
+        "ticket_root_policy_id": ticket_root_policy_id,
         "recorded_at": datetime.now(UTC).isoformat().replace("+00:00", "Z"),
     }
-    record_path = ticket_path.with_suffix(".execution.jsonl")
+    record_path = assert_confined_ticket_path(
+        ticket_path.with_suffix(".execution.jsonl"),
+        approved_root=root,
+    )
     with record_path.open("a", encoding="utf-8") as handle:
         handle.write(json.dumps(record, ensure_ascii=False) + "\n")
     if bool(arguments.get("append_registry")):
         append_compute_registry(record)
-    return {"status": "ok", "record_path": str(record_path), "record": record}
+    return {
+        "status": "ok",
+        "record_path": str(record_path),
+        "ticket_root": str(root),
+        "ticket_root_policy_id": ticket_root_policy_id,
+        "record": record,
+    }
 
 
 def resolve_ticket(arguments: JsonDict) -> Path:
+    path, _root, _ticket_root_policy_id, _ticket = resolve_bound_ticket(arguments)
+    return path
+
+
+def resolve_ticket_with_policy(arguments: JsonDict) -> tuple[Path, Path, str]:
+    path, root, ticket_root_policy_id, _ticket = resolve_bound_ticket(arguments)
+    return path, root, ticket_root_policy_id
+
+
+def resolve_bound_ticket(arguments: JsonDict) -> tuple[Path, Path, str, JsonDict]:
+    approved_root, ticket_root_policy_id = configured_approved_ticket_root()
     if path := optional_string(arguments.get("ticket_path")):
-        candidate = Path(path).resolve()
+        candidate = assert_confined_ticket_path(Path(path), approved_root=approved_root)
     else:
-        root = Path(str(arguments.get("ticket_root") or DEFAULT_TICKET_ROOT)).resolve()
+        root, _policy_id = resolve_requested_ticket_root(arguments.get("ticket_root"))
         ticket_id = str(arguments["ticket_id"])
-        candidate = root / f"{safe_filename(ticket_id)}.yaml"
+        candidate = assert_confined_ticket_path(
+            root / f"{safe_filename(ticket_id)}.yaml",
+            approved_root=root,
+        )
     if not candidate.exists():
         raise FileNotFoundError(str(candidate))
-    return candidate
+    if not candidate.is_file():
+        raise AuthorizationTicketRootPolicyError("authorization_ticket_path_not_file")
+    ticket = yaml.safe_load(candidate.read_text(encoding="utf-8")) or {}
+    if not isinstance(ticket, dict):
+        raise AuthorizationTicketRootPolicyError("authorization_ticket_invalid")
+    root = validate_ticket_root_binding(
+        ticket,
+        ticket_path=candidate,
+        approved_root=approved_root,
+        requested_root=arguments.get("ticket_root"),
+        ticket_root_policy_id=ticket_root_policy_id,
+    )
+    return candidate, root, ticket_root_policy_id, ticket
+
+
+def validate_ticket_root_binding(
+    ticket: JsonDict,
+    *,
+    ticket_path: Path,
+    approved_root: Path,
+    requested_root: object,
+    ticket_root_policy_id: str,
+) -> Path:
+    stored_root_value = optional_string(ticket.get("ticket_root"))
+    stored_policy_id = optional_string(ticket.get("ticket_root_policy_id"))
+    if not stored_root_value or not stored_policy_id:
+        raise AuthorizationTicketRootPolicyError("authorization_ticket_root_binding_missing")
+    if stored_policy_id != ticket_root_policy_id:
+        raise AuthorizationTicketRootPolicyError("authorization_ticket_root_policy_mismatch")
+    stored_root = assert_confined_ticket_path(
+        Path(stored_root_value),
+        approved_root=approved_root,
+        require_directory=True,
+    )
+    if not ticket_path.is_relative_to(stored_root):
+        raise AuthorizationTicketRootPolicyError("authorization_ticket_root_binding_mismatch")
+    if optional_string(requested_root):
+        resolved_requested_root, requested_policy_id = resolve_requested_ticket_root(requested_root)
+        if resolved_requested_root != stored_root or requested_policy_id != ticket_root_policy_id:
+            raise AuthorizationTicketRootPolicyError("authorization_ticket_root_binding_mismatch")
+    return stored_root
+
+
+def configured_approved_ticket_root() -> tuple[Path, str]:
+    configured_root = optional_string(os.environ.get(AUTHORIZATION_TICKET_ROOT_ENV))
+    if not configured_root and optional_string(os.environ.get("CHEM_COMPUTE_INSTALL_ROOT")):
+        raise AuthorizationTicketRootPolicyError("authorization_ticket_root_not_configured")
+    root = Path(configured_root) if configured_root else DEFAULT_TICKET_ROOT
+    if not root.is_absolute() or ".." in root.parts:
+        raise AuthorizationTicketRootPolicyError("authorization_ticket_root_invalid")
+    resolved = root.resolve()
+    if not resolved.exists() or not resolved.is_dir():
+        raise AuthorizationTicketRootPolicyError("authorization_ticket_root_missing")
+    if path_is_reparse_point(resolved):
+        raise AuthorizationTicketRootPolicyError("authorization_ticket_root_reparse_forbidden")
+    policy_digest = hashlib.sha256(os.path.normcase(str(resolved)).encode("utf-8")).hexdigest()[:16]
+    return resolved, f"{TICKET_ROOT_POLICY_VERSION}:{policy_digest}"
+
+
+def resolve_requested_ticket_root(value: object) -> tuple[Path, str]:
+    approved_root, ticket_root_policy_id = configured_approved_ticket_root()
+    requested_root = Path(str(value)) if optional_string(value) else approved_root
+    resolved = assert_confined_ticket_path(
+        requested_root,
+        approved_root=approved_root,
+        require_directory=True,
+    )
+    return resolved, ticket_root_policy_id
+
+
+def assert_confined_ticket_path(
+    path: Path,
+    *,
+    approved_root: Path,
+    require_directory: bool = False,
+) -> Path:
+    if not path.is_absolute() or ".." in path.parts:
+        raise AuthorizationTicketRootPolicyError("authorization_ticket_path_invalid")
+    lexical_path = Path(os.path.abspath(path))
+    if not lexical_path.is_relative_to(approved_root):
+        raise AuthorizationTicketRootPolicyError("authorization_ticket_path_out_of_scope")
+    assert_no_reparse_path(approved_root, lexical_path)
+    resolved = lexical_path.resolve()
+    if not resolved.is_relative_to(approved_root):
+        raise AuthorizationTicketRootPolicyError("authorization_ticket_path_out_of_scope")
+    if require_directory and resolved.exists() and not resolved.is_dir():
+        raise AuthorizationTicketRootPolicyError("authorization_ticket_root_not_directory")
+    return resolved
+
+
+def assert_no_reparse_path(approved_root: Path, path: Path) -> None:
+    current = approved_root
+    if path_is_reparse_point(current):
+        raise AuthorizationTicketRootPolicyError("authorization_ticket_root_reparse_forbidden")
+    for part in path.relative_to(approved_root).parts:
+        current /= part
+        if path_is_reparse_point(current):
+            raise AuthorizationTicketRootPolicyError("authorization_ticket_path_reparse_forbidden")
+
+
+def path_is_reparse_point(path: Path) -> bool:
+    if path.is_symlink():
+        return True
+    try:
+        attributes = getattr(path.lstat(), "st_file_attributes", 0)
+    except FileNotFoundError:
+        return False
+    return bool(attributes & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0))
 
 
 def command_allowed(command: str, allowed_commands: list[str]) -> bool:

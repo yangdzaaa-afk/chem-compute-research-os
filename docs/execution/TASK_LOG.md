@@ -1,5 +1,12 @@
 # Task Log
 
+## TASK-0206 MCP authorization ticket-root fast repair
+
+- Status: `MCP-CONS-003/R3` is current-source verified; installed MCP freshness remains pending and `TASK-0206` stays `in_progress` behind R1/R2 and deterministic preflight gates.
+- Implementation: the authorization MCP now resolves one configured approved root, confines requested subroots and ticket paths before access, rejects `..`, sibling escape, symlink/reparse traversal, missing installed-root configuration, and forged or missing `ticket_root` / `ticket_root_policy_id` bindings. Create, check, and execution-record responses expose the policy ID; path-only record calls remain supported by validating the binding stored in the ticket.
+- Boundary: local temporary test directories only; no Codex config change, installed MCP sync, authorization issuance for real work, registry append, SSH, SLURM, remote write, VASP, scientific result, claim, or capability promotion.
+- Validation: `TEST-0761` records authorization MCP `13 passed, 1 skipped, 1 deselected`, touched Ruff check/format, compile, and diff checks. The skipped Windows directory-symlink case is an environment privilege limit; explicit symlink/reparse rejection remains implemented and installed-runtime acceptance is still required.
+
 ## PROM-T0033 Gaussian checkpoint postprocess capability
 
 - Status: completed in `INIT-0357` at `L4 dry_run_integration_validated` / `candidate`; no dependable-upstream or capability promotion was granted.

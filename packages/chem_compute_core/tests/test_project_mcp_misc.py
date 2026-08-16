@@ -3,6 +3,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
+import yaml
 from _mcp_test_helpers import (
     initialize_mcp,
     mcp_request,
@@ -10,52 +12,333 @@ from _mcp_test_helpers import (
 )
 
 
+def call_tool(
+    process: object,
+    *,
+    request_id: int,
+    name: str,
+    arguments: dict[str, object],
+) -> dict[str, object]:
+    response = mcp_request(
+        process,
+        {
+            "jsonrpc": "2.0",
+            "id": request_id,
+            "method": "tools/call",
+            "params": {"name": name, "arguments": arguments},
+        },
+    )
+    return json.loads(response["result"]["content"][0]["text"])
+
+
+def ticket_arguments(ticket_root: Path, *, ticket_id: str) -> dict[str, object]:
+    return {
+        "ticket_id": ticket_id,
+        "ticket_root": str(ticket_root),
+        "purpose": "pytest smoke",
+        "operator": "pytest",
+        "target": "local",
+        "resource_budget": "no external compute",
+        "walltime_budget": "PT5M",
+        "allowed_commands": ["hostname", "whoami", "squeue -h"],
+        "expected_artifacts": [],
+        "stop_condition": "stop after smoke",
+        "ttl_seconds": 600,
+    }
+
+
 def test_authorization_mcp_can_create_and_check_ticket(tmp_path: Path) -> None:
-    process = start_mcp_server("authorization")
+    approved_root = tmp_path / "approved"
+    approved_root.mkdir()
+    ticket_root = approved_root / "project" / "workfiles"
+    process = start_mcp_server(
+        "authorization",
+        env_overrides={"CHEM_COMPUTE_AUTHORIZATION_TICKET_ROOT": str(approved_root)},
+    )
     try:
         initialize_mcp(process)
-        response = mcp_request(
+        payload = call_tool(
             process,
-            {
-                "jsonrpc": "2.0",
-                "id": 1,
-                "method": "tools/call",
-                "params": {
-                    "name": "authorization_create_ticket",
-                    "arguments": {
-                        "ticket_id": "TEST-AUTH-0001",
-                        "ticket_root": str(tmp_path),
-                        "purpose": "pytest smoke",
-                        "operator": "pytest",
-                        "target": "local",
-                        "resource_budget": "no external compute",
-                        "walltime_budget": "PT5M",
-                        "allowed_commands": ["hostname", "whoami", "squeue -h"],
-                        "expected_artifacts": [],
-                        "stop_condition": "stop after smoke",
-                        "ttl_seconds": 600,
-                    },
-                },
-            },
+            request_id=1,
+            name="authorization_create_ticket",
+            arguments=ticket_arguments(ticket_root, ticket_id="TEST-AUTH-0001"),
         )
-        payload = json.loads(response["result"]["content"][0]["text"])
         assert payload["status"] == "ok"
+        assert str(payload["ticket_root_policy_id"]).startswith("authorization-ticket-root.v1:")
+        ticket_root_policy_id = payload["ticket_root_policy_id"]
         ticket_path = payload["ticket_path"]
 
-        response = mcp_request(
+        payload = call_tool(
             process,
-            {
-                "jsonrpc": "2.0",
-                "id": 2,
-                "method": "tools/call",
-                "params": {
-                    "name": "authorization_check_ticket",
-                    "arguments": {"ticket_path": ticket_path, "command": "hostname"},
-                },
+            request_id=2,
+            name="authorization_check_ticket",
+            arguments={
+                "ticket_path": ticket_path,
+                "ticket_root": str(ticket_root),
+                "command": "hostname",
             },
         )
-        payload = json.loads(response["result"]["content"][0]["text"])
         assert payload["status"] == "authorized"
+        assert payload["ticket_root_policy_id"] == ticket_root_policy_id
+
+        payload = call_tool(
+            process,
+            request_id=3,
+            name="authorization_record_execution",
+            arguments={
+                "ticket_path": ticket_path,
+                "run_id": "pytest-run-1",
+                "command": "hostname",
+                "status": "completed",
+            },
+        )
+        assert payload["status"] == "ok"
+        assert payload["ticket_root_policy_id"] == ticket_root_policy_id
+        assert payload["record"]["ticket_root_policy_id"] == ticket_root_policy_id
+        assert Path(str(payload["record_path"])).is_relative_to(approved_root)
+    finally:
+        process.kill()
+
+
+@pytest.mark.parametrize(
+    "tamper_kind",
+    ["ticket_root", "ticket_root_policy_id", "missing_binding"],
+)
+@pytest.mark.parametrize(
+    "tool_name",
+    ["authorization_check_ticket", "authorization_record_execution"],
+)
+def test_authorization_mcp_rejects_tampered_ticket_root_binding(
+    tmp_path: Path,
+    tamper_kind: str,
+    tool_name: str,
+) -> None:
+    approved_root = tmp_path / "approved"
+    approved_root.mkdir()
+    ticket_root = approved_root / "project" / "workfiles"
+    mismatched_root = approved_root / "other" / "workfiles"
+    mismatched_root.mkdir(parents=True)
+    process = start_mcp_server(
+        "authorization",
+        env_overrides={"CHEM_COMPUTE_AUTHORIZATION_TICKET_ROOT": str(approved_root)},
+    )
+    try:
+        initialize_mcp(process)
+        created = call_tool(
+            process,
+            request_id=1,
+            name="authorization_create_ticket",
+            arguments=ticket_arguments(ticket_root, ticket_id="TEST-AUTH-TAMPERED"),
+        )
+        assert created["status"] == "ok"
+        ticket_path = Path(str(created["ticket_path"]))
+        ticket = yaml.safe_load(ticket_path.read_text(encoding="utf-8"))
+        if tamper_kind == "ticket_root":
+            ticket["ticket_root"] = str(mismatched_root)
+        elif tamper_kind == "ticket_root_policy_id":
+            ticket["ticket_root_policy_id"] = "authorization-ticket-root.v1:forged"
+        else:
+            ticket.pop("ticket_root")
+            ticket.pop("ticket_root_policy_id")
+        ticket_path.write_text(
+            yaml.safe_dump(ticket, allow_unicode=True, sort_keys=False),
+            encoding="utf-8",
+        )
+        arguments: dict[str, object] = {
+            "ticket_path": str(ticket_path),
+            "command": "hostname",
+        }
+        if tool_name == "authorization_record_execution":
+            arguments.update(run_id="tampered-run", status="completed")
+
+        payload = call_tool(
+            process,
+            request_id=2,
+            name=tool_name,
+            arguments=arguments,
+        )
+        assert payload["status"] == "error"
+        assert payload["error"]["details"]["exception_type"] == (
+            "AuthorizationTicketRootPolicyError"
+        )
+        assert not ticket_path.with_suffix(".execution.jsonl").exists()
+    finally:
+        process.kill()
+
+
+def test_authorization_mcp_rejects_unconfigured_installed_default_root(tmp_path: Path) -> None:
+    runtime_root = tmp_path / "codex-runtime"
+    process = start_mcp_server(
+        "authorization",
+        env_overrides={
+            "CHEM_COMPUTE_AUTHORIZATION_TICKET_ROOT": "",
+            "CHEM_COMPUTE_INSTALL_ROOT": str(runtime_root),
+        },
+    )
+    try:
+        initialize_mcp(process)
+        payload = call_tool(
+            process,
+            request_id=1,
+            name="authorization_create_ticket",
+            arguments={
+                key: value
+                for key, value in ticket_arguments(
+                    runtime_root, ticket_id="TEST-AUTH-DEFAULT"
+                ).items()
+                if key != "ticket_root"
+            },
+        )
+        assert payload["status"] == "error"
+        assert payload["error"]["details"]["exception_type"] == (
+            "AuthorizationTicketRootPolicyError"
+        )
+        assert not runtime_root.exists()
+    finally:
+        process.kill()
+
+
+@pytest.mark.parametrize("escape_kind", ["sibling", "parent"])
+def test_authorization_mcp_rejects_ticket_root_escape_before_write(
+    tmp_path: Path,
+    escape_kind: str,
+) -> None:
+    approved_root = tmp_path / "approved"
+    approved_root.mkdir()
+    requested_root = (
+        tmp_path / "sibling"
+        if escape_kind == "sibling"
+        else approved_root / "project" / ".." / "escaped"
+    )
+    process = start_mcp_server(
+        "authorization",
+        env_overrides={"CHEM_COMPUTE_AUTHORIZATION_TICKET_ROOT": str(approved_root)},
+    )
+    try:
+        initialize_mcp(process)
+        payload = call_tool(
+            process,
+            request_id=1,
+            name="authorization_create_ticket",
+            arguments=ticket_arguments(requested_root, ticket_id=f"TEST-AUTH-{escape_kind}"),
+        )
+        assert payload["status"] == "error"
+        assert payload["error"]["details"]["exception_type"] == (
+            "AuthorizationTicketRootPolicyError"
+        )
+        assert not requested_root.exists()
+    finally:
+        process.kill()
+
+
+def test_authorization_mcp_rejects_symlinked_ticket_root(tmp_path: Path) -> None:
+    approved_root = tmp_path / "approved"
+    approved_root.mkdir()
+    outside_root = tmp_path / "outside"
+    outside_root.mkdir()
+    linked_root = approved_root / "linked"
+    try:
+        linked_root.symlink_to(outside_root, target_is_directory=True)
+    except OSError as exc:
+        pytest.skip(f"directory symlinks unavailable: {exc}")
+
+    process = start_mcp_server(
+        "authorization",
+        env_overrides={"CHEM_COMPUTE_AUTHORIZATION_TICKET_ROOT": str(approved_root)},
+    )
+    try:
+        initialize_mcp(process)
+        payload = call_tool(
+            process,
+            request_id=1,
+            name="authorization_create_ticket",
+            arguments=ticket_arguments(linked_root, ticket_id="TEST-AUTH-SYMLINK"),
+        )
+        assert payload["status"] == "error"
+        assert payload["error"]["details"]["exception_type"] == (
+            "AuthorizationTicketRootPolicyError"
+        )
+        assert not (outside_root / "TEST-AUTH-SYMLINK.yaml").exists()
+    finally:
+        process.kill()
+
+
+@pytest.mark.parametrize(
+    "tool_name", ["authorization_check_ticket", "authorization_record_execution"]
+)
+def test_authorization_mcp_rejects_forged_ticket_path_before_access(
+    tmp_path: Path,
+    tool_name: str,
+) -> None:
+    approved_root = tmp_path / "approved"
+    approved_root.mkdir()
+    outside_root = tmp_path / "outside"
+    outside_root.mkdir()
+    ticket_path = outside_root / "forged.yaml"
+    ticket_path.write_text(
+        "authorization_id: forged\nallowed_commands:\n  - hostname\n",
+        encoding="utf-8",
+    )
+    arguments: dict[str, object] = {
+        "ticket_path": str(ticket_path),
+        "ticket_root": str(approved_root),
+        "command": "hostname",
+    }
+    if tool_name == "authorization_record_execution":
+        arguments.update(run_id="forged-run", status="completed")
+
+    process = start_mcp_server(
+        "authorization",
+        env_overrides={"CHEM_COMPUTE_AUTHORIZATION_TICKET_ROOT": str(approved_root)},
+    )
+    try:
+        initialize_mcp(process)
+        payload = call_tool(
+            process,
+            request_id=1,
+            name=tool_name,
+            arguments=arguments,
+        )
+        assert payload["status"] == "error"
+        assert payload["error"]["details"]["exception_type"] == (
+            "AuthorizationTicketRootPolicyError"
+        )
+        assert not ticket_path.with_suffix(".execution.jsonl").exists()
+    finally:
+        process.kill()
+
+
+def test_authorization_mcp_rejects_ticket_path_outside_requested_subroot(tmp_path: Path) -> None:
+    approved_root = tmp_path / "approved"
+    first_root = approved_root / "first"
+    second_root = approved_root / "second"
+    first_root.mkdir(parents=True)
+    second_root.mkdir()
+    ticket_path = first_root / "ticket.yaml"
+    ticket_path.write_text(
+        "authorization_id: ticket\nallowed_commands:\n  - hostname\n",
+        encoding="utf-8",
+    )
+    process = start_mcp_server(
+        "authorization",
+        env_overrides={"CHEM_COMPUTE_AUTHORIZATION_TICKET_ROOT": str(approved_root)},
+    )
+    try:
+        initialize_mcp(process)
+        payload = call_tool(
+            process,
+            request_id=1,
+            name="authorization_check_ticket",
+            arguments={
+                "ticket_path": str(ticket_path),
+                "ticket_root": str(second_root),
+                "command": "hostname",
+            },
+        )
+        assert payload["status"] == "error"
+        assert payload["error"]["details"]["exception_type"] == (
+            "AuthorizationTicketRootPolicyError"
+        )
     finally:
         process.kill()
 
