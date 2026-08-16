@@ -4,11 +4,13 @@
 
 本文件是以下三条 MCP 缺陷的项目内合并关闭记录。原始证据仍保持不可变，本文件只去重归并问题、修复设计和验收事实。
 
+上位依据为 `D:\\SYSTEM\\Desktop\\tmp\\zzh\\3-agcu-mcp-observation-ledger-20260802.md` 和 `D:\\SYSTEM\\Desktop\\tmp\\zzh\\3-agcu-mcp-unblock-requirements-20260802.md`。原始证据位于 `D:\\SYSTEM\\Desktop\\tmp\\zrt\\gaussian_automation_workfiles\\evidence`，包括下表列出的三个 JSON 记录。
+
 | 合并项 | 原始记录 | 唯一问题 | 状态 |
 | --- | --- | --- | --- |
-| NEB 续算提交链 | `mcp_neb_continuation_submission_gap_20260811.v1.json` | 缺少内容寻址的 NEB 续算 staging 及受控的 `submission_locator` / `submission_ref` 生成链。 | 源码修复完成；本地安装验收待执行。 |
-| 授权票据落点 | `authorization_ticket_artifact_scope_gap_20260814T013826Z.json` | 票据可默认写入安装副本，可能越过批准的 workfiles 根目录。 | 源码修复完成；本地安装验收待执行。 |
-| 批量监控快照 | `mcp_monitor_snapshot_gap_20260808.v1.json` | 一个监控来源缺失会使整批只读快照失败，并丢弃已取得的观测。 | 源码修复完成；本地安装验收待执行。 |
+| NEB 续算提交链 | `mcp_neb_continuation_submission_gap_20260811.v1.json` | 缺少内容寻址的 NEB 续算 staging 及受控的 `submission_locator` / `submission_ref` 生成链。 | 已关闭：源码与安装副本均验收通过。 |
+| 授权票据落点 | `authorization_ticket_artifact_scope_gap_20260814T013826Z.json` | 票据可默认写入安装副本，可能越过批准的 workfiles 根目录。 | 已关闭：源码与安装副本均验收通过。 |
+| 批量监控快照 | `mcp_monitor_snapshot_gap_20260808.v1.json` | 一个监控来源缺失会使整批只读快照失败，并丢弃已取得的观测。 | 已关闭：源码与安装副本均验收通过。 |
 
 这三项分别属于输入与提交可追溯性、授权产物边界和只读观测降级。它们不重复，也不能互相替代。
 
@@ -41,8 +43,8 @@
 - [x] 以当前仓库源码核对 NEB staging、签名批准、提交准备和签发的调用链。
 - [x] 核对票据根目录策略和监控 frame 覆盖逻辑。
 - [x] 完成 NEB 核心回归、票据路径回归、监控降级回归、最终输入与提交门禁回归，以及提交服务的耐久与失败保留回归。
-- [ ] 完成不改动 Codex 配置的本地安装副本双次确定性预检、同步和新进程只读工具发现。
-- [ ] 更新本节和下方验收记录的安装副本哈希与结果。
+- [x] 完成不改动 Codex 配置的本地安装副本双次确定性预检、同步和新进程只读工具发现。
+- [x] 更新本节和下方验收记录的安装副本哈希与结果。
 
 ## 验收记录
 
@@ -57,8 +59,12 @@
 
 ### 安装副本验收
 
-- 状态：待执行。
-- 计划边界：仅同步 `C:\\Users\\yangz\\.codex\\mcp\\chem-compute-project-mcp` 安装副本；不传递 `-UpdateConfig`，不改动 `C:\\Users\\yangz\\.codex\\config.toml`；不启动 SSH、SLURM、VASP、对象存储或远程写入。
+- 状态：通过，已关闭。
+- 授权：`examples/compute_authorizations/auth.mcp-local-install-20260816-v1.yaml`；执行记录：`auth.mcp-local-install-20260816-v1.execution.jsonl`。
+- 双次预检：报告字节一致，`preflight_sha256=50532fd49c09e91b33e0c872df09b61018474b92e9f953a423273ab0a88119b3`；绑定源码提交 `e1923eb8128886b4071f79bb6cf260d5451c0fb0`。
+- 同步结果：安装清单 `C:\\Users\\yangz\\.codex\\mcp\\chem-compute-project-mcp\\install-manifest.json`，SHA-256 为 `71c4b8a648417443a26cabb4c6f67d938b3e4f254bfa2cd5c50c7e47606f1b24`，包含 372 个文件。
+- 新进程只读发现：VASP server 暴露 56 个工具，`stage_vasp_neb_continuation`、`prepare_vasp_neb_continuation_submission`、`issue_vasp_neb_continuation_submission` 均存在；无远程副作用。
+- 配置保护：未传递 `-UpdateConfig`；`C:\\Users\\yangz\\.codex\\config.toml` 前后 SHA-256 均为 `7aed2619fb944f168e67a1f2541be2dee97f5e84763db9377e5cb7be5a852184`。
 
 ### 保留边界
 
