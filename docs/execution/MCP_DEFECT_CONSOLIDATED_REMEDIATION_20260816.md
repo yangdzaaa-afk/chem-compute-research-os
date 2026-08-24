@@ -9,7 +9,7 @@
 | 合并项 | 原始记录 | 唯一问题 | 状态 |
 | --- | --- | --- | --- |
 | NEB 续算提交链 | `mcp_neb_continuation_submission_gap_20260811.v1.json` | 缺少内容寻址的 NEB 续算 staging 及受控的 `submission_locator` / `submission_ref` 生成链。 | 已关闭：源码与安装副本均验收通过。 |
-| 授权票据落点 | `authorization_ticket_artifact_scope_gap_20260814T013826Z.json` | 票据可默认写入安装副本，可能越过批准的 workfiles 根目录。 | 已关闭：源码与安装副本均验收通过。 |
+| 授权票据落点 | `authorization_ticket_artifact_scope_gap_20260814T013826Z.json`、`mcp_authorization_ticket_root_gap_20260824T0117Z.v1.json` | 票据可默认写入安装副本，或因运行时未注入批准根策略而完全无法创建；两者都必须由同一个批准根目录策略约束。 | 已关闭：源码、安装副本、Codex MCP 运行时配置均验收通过。 |
 | 批量监控快照 | `mcp_monitor_snapshot_gap_20260808.v1.json` | 一个监控来源缺失会使整批只读快照失败，并丢弃已取得的观测。 | 已关闭：源码与安装副本均验收通过。 |
 
 这三项分别属于输入与提交可追溯性、授权产物边界和只读观测降级。它们不重复，也不能互相替代。
@@ -69,3 +69,30 @@
 ### 保留边界
 
 本记录关闭的是上述 MCP 软件缺陷，不是原始 Cu/Fe CI-NEB 计算的科学结论或生产提交批准。原始证据中超过 `EDIFFG=-0.03` 的 image 力仍需在新的、未过期的计算授权下，经过输入资格、结构复核、规范提交预检、调度器与 image 级监控、采集、解析和资格判定后单独处置。`publication_ready=false`，`scientifically_successful=false`，且没有能力晋级、主张发布或结果放行。
+
+## 2026-08-24 授权根策略运行时修复
+
+### 设计
+
+- 行动：将 `CHEM_COMPUTE_AUTHORIZATION_TICKET_ROOT` 作为安装器的受管配置输入；安装时校验目标为已存在的真实目录且不是 reparse point，并将同一值注入 Codex 的 `chem-compute` 环境块及独立 wrapper。未提供该值时，授权服务继续保持安装副本默认根拒绝的 fail-closed 行为。
+- 完成标准：重启后的 MCP 进程能够读取批准根目录，`authorization_profile` 返回有效 `ticket_root_policy_id`，新票据只能写入该根目录，并可完成票据检查和副作用预览。
+- 风险边界：本修复只改变本地授权票据根策略的运行时注入，不批准任何计算输入，不调用远端队列、节点、日志、staging、提交或对象存储工具。
+
+### 执行清单
+
+- [x] 核对目标目录存在、为真实目录且无 reparse point。
+- [x] 更新 `tools/mcp/install_local_codex_mcp.ps1`，同步 wrapper 与 Codex MCP 环境配置。
+- [x] 同步 `C:\Users\yangz\.codex\mcp\chem-compute-project-mcp`，并持久化用户环境变量。
+- [x] 重启旧的本地 `chem_mcp_server.py --server compute` 进程，使新配置生效。
+- [x] 通过重启后的 Chem Compute MCP 路由完成四步本地验收。
+
+### 验收记录
+
+- 目标根目录：`D:\SYSTEM\Desktop\tmp\zrt\gaussian_automation_workfiles\authorizations`；属性为真实目录，`ReparsePoint=false`。
+- `authorization_profile`：`status=ok`，`ticket_root_exists=true`，`ticket_root_policy_id=authorization-ticket-root.v1:5738f63d20fe7ffa`。
+- `authorization_create_ticket`：通过 MCP 路由创建 `mcp-auth-root-20260824-router-v1.yaml`，路径位于批准根目录内。
+- `authorization_check_ticket`：`status=authorized`，`command_allowed=true`，`target_allowed=true`，`expired=false`。
+- `authorization_side_effect_preview`：`status=ok`，`side_effect_level=P2_local_or_unknown`。
+- Codex 配置更新前 SHA-256：`b8718929fc24303e9682f086087a76d108cce3386392b289de3dc0cb9b5de966`；更新后 SHA-256：`a80291a35b8c758dbf6c096b365de8caa0b95fda9f388c457527dd4127ef99d2`。变更仅为受管 `chem-compute` 环境块中的授权根变量。
+- 安装副本清单：`C:\Users\yangz\.codex\mcp\chem-compute-project-mcp\install-manifest.json`，SHA-256 为 `c2711bf03571d2f93c12a0ae414ee1085e01f2d8ecf7753231467b4cea4913d5`；安装器同步成功。源码授权回归为 `13 passed, 1 skipped`，跳过项仅为 Windows 目录符号链接能力限制。
+- 远端动作：未调用 SSH、SLURM、队列、节点、日志、staging、提交或对象存储；原始缺陷记录中的 fail-closed 边界保持有效。

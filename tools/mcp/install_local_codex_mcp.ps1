@@ -3,6 +3,7 @@ param(
     [string]$RepoRoot = "",
     [string]$ConfigPath = (Join-Path -Path $env:USERPROFILE -ChildPath ".codex\config.toml"),
     [string]$ProtocolPython = "",
+    [string]$AuthorizationTicketRoot = $env:CHEM_COMPUTE_AUTHORIZATION_TICKET_ROOT,
     [string]$ExpectedConfigSha256 = "",
     [ValidateSet("full", "router", "hybrid")]
     [string]$ConfigProfile = "router",
@@ -148,9 +149,11 @@ function Get-InstalledPackageSourceRoots {
 function New-ChemMcpWrapperContent {
     param(
         [string]$ServerArgument,
-        [string]$ProtocolPythonExe
+        [string]$ProtocolPythonExe,
+        [string]$ConfiguredAuthorizationTicketRoot = ""
     )
     $configuredProtocolPython = $ProtocolPythonExe.Replace("'", "''")
+    $configuredAuthorizationTicketRoot = $ConfiguredAuthorizationTicketRoot.Replace("'", "''")
     return @"
 `$ErrorActionPreference = "Stop"
 
@@ -175,6 +178,9 @@ if (`$InstalledPackageRoots.Count -eq 0) {
 }
 `$env:CHEM_COMPUTE_INSTALL_ROOT = `$RuntimeRoot
 `$env:PYTHONPATH = (@(`$InstalledPackageRoots) + `$RuntimeRoot) -join [System.IO.Path]::PathSeparator
+if ('$configuredAuthorizationTicketRoot') {
+    `$env:CHEM_COMPUTE_AUTHORIZATION_TICKET_ROOT = '$configuredAuthorizationTicketRoot'
+}
 
 `$ConfiguredProtocolPython = '$configuredProtocolPython'
 `$PythonCandidates = @()
@@ -381,9 +387,21 @@ if ($ProtocolPython) {
     $WrapperProtocolPythonExe = [System.IO.Path]::GetFullPath($env:CHEM_COMPUTE_PROTOCOL_PYTHON)
 }
 
+$ConfiguredAuthorizationTicketRoot = ""
+if ($AuthorizationTicketRoot) {
+    $ConfiguredAuthorizationTicketRoot = [System.IO.Path]::GetFullPath($AuthorizationTicketRoot)
+    if (-not (Test-Path -LiteralPath $ConfiguredAuthorizationTicketRoot -PathType Container)) {
+        throw "Authorization ticket root must be an existing directory: $ConfiguredAuthorizationTicketRoot"
+    }
+    $authorizationRootItem = Get-Item -LiteralPath $ConfiguredAuthorizationTicketRoot -Force
+    if ($authorizationRootItem.Attributes -band [System.IO.FileAttributes]::ReparsePoint) {
+        throw "Authorization ticket root must not be a reparse point: $ConfiguredAuthorizationTicketRoot"
+    }
+}
+
 foreach ($server in $AllServers) {
     $serverArgument = Get-ChemMcpServerArgument -ServerName $server.Name -ExplicitArgument $server.Argument
-    $wrapperContent = New-ChemMcpWrapperContent -ServerArgument $serverArgument -ProtocolPythonExe $WrapperProtocolPythonExe
+    $wrapperContent = New-ChemMcpWrapperContent -ServerArgument $serverArgument -ProtocolPythonExe $WrapperProtocolPythonExe -ConfiguredAuthorizationTicketRoot $ConfiguredAuthorizationTicketRoot
     Write-Utf8Document -Path (Join-Path -Path $CodexMcpRoot -ChildPath $server.Script) -Text $wrapperContent
     Write-Utf8Document -Path (Join-Path -Path $RuntimeWrappers -ChildPath $server.Script) -Text $wrapperContent
 }
@@ -425,6 +443,11 @@ if ($UpdateConfig) {
         $escapedPython = $ProtocolPythonExe.Replace("'", "''")
         $escapedServer = $serverScriptPath.Replace("'", "''")
         $escapedPythonPath = $configPythonPath.Replace("'", "''")
+        $authorizationTicketRootLine = ""
+        if ($ConfiguredAuthorizationTicketRoot) {
+            $escapedAuthorizationTicketRoot = $ConfiguredAuthorizationTicketRoot.Replace("'", "''")
+            $authorizationTicketRootLine = "CHEM_COMPUTE_AUTHORIZATION_TICKET_ROOT = '$escapedAuthorizationTicketRoot'`n"
+        }
         $block = @"
 
 [mcp_servers.$name]
@@ -437,6 +460,7 @@ tool_timeout_sec = 300
 [mcp_servers.$name.env]
 CHEM_COMPUTE_INSTALL_ROOT = '$RuntimeRoot'
 PYTHONPATH = '$escapedPythonPath'
+$authorizationTicketRootLine
 "@
         $configText += $block
     }
