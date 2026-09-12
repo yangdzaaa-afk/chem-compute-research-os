@@ -1904,7 +1904,7 @@
       "package_id": "PROM-P010",
       "package_title": "MD production scientific qualification",
       "sequence_in_package": 1,
-      "status": "available",
+      "status": "completed",
       "depends_on_tasks": [
         "PROM-T0020",
         "PROM-T0024",
@@ -1940,10 +1940,10 @@
       ],
       "hard_gate": "scientific_default_or_method_profile",
       "claim": {
-        "claimed_by": "",
-        "claimed_at": "",
-        "completed_at": "",
-        "commit": ""
+        "claimed_by": "assistant",
+        "claimed_at": "2026-09-12T14:30:00Z",
+        "completed_at": "2026-09-12T16:45:00Z",
+        "commit": "bff97af"
       }
     },
     {
