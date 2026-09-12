@@ -8,6 +8,16 @@ from chem_compute_ml.active_learning import (
     MlModelRegistryCandidate,
     build_ml_active_learning_bridge,
 )
+from chem_compute_ml.model_registry import (
+    DatasetReferenceRecord,
+    FeatureSchemaRecord,
+    MetricReferenceRecord,
+    ModelArtifactRecord,
+    ModelRegistryPackage,
+    StorageReferenceRecord,
+    TrainingConfigRecord,
+    create_model_registry_package,
+)
 from chem_compute_ml.analyze import (
     analyze_ml_benchmark_preview,
     analyze_ml_training_evaluation_package,
@@ -53,9 +63,12 @@ from chem_compute_ml.training_preview import (
 
 __all__ = [
     "DatasetFreezeRequest",
+    "DatasetReferenceRecord",
     "DatasetSnapshot",
     "FeatureRecipeSpec",
+    "FeatureSchemaRecord",
     "LeakageCheckRecord",
+    "MetricReferenceRecord",
     "MlActiveLearningBridge",
     "MlActiveLearningBridgeRequest",
     "MlActiveLearningSelectionCriterion",
@@ -75,10 +88,14 @@ __all__ = [
     "MlTrainingEvaluationPreviewRequest",
     "MlTrainingResourceProfile",
     "MlTrainingStopCondition",
+    "ModelArtifactRecord",
+    "ModelRegistryPackage",
     "ReproducibilityMetadata",
     "SourceHashRecord",
     "SplitReference",
     "SplitStrategySpec",
+    "StorageReferenceRecord",
+    "TrainingConfigRecord",
     "__version__",
     "analyze_ml_benchmark_preview",
     "analyze_ml_training_evaluation_package",
@@ -86,6 +103,7 @@ __all__ = [
     "build_ml_active_learning_bridge",
     "classify_ml_failure",
     "compile_ml_training_evaluation_preview",
+    "create_model_registry_package",
     "freeze_dataset_snapshot",
     "prepare_ml_input_object_preview",
     "validate_ml_final_input_approval",
