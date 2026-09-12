@@ -196,6 +196,31 @@ For each non-trivial task or capability milestone batch, Codex must:
 4. Treat historical task status and phase labels as execution history only; neither is proof that a capability is promoted or usable as a dependency.
 5. Update the capability registry and promotion record whenever a task changes capability maturity or downstream usability.
 
+## Validation strategy
+
+Validation must be proportional to change impact:
+
+**Development phase (before commit):**
+- Affected tests only
+- Directly relevant static checks (Ruff, format, compile for touched files)
+- `tools/verify_repo_contracts.py` only when package boundaries or cross-package contracts may be affected
+
+**Batch/package closeout:**
+- Affected package test suite
+- Full static checks for the package
+- Cross-package integration tests only if public interfaces changed
+
+**Never during development:**
+- `uv run pre-commit run --all-files` for small changes (use `--files` for task files only)
+- Full `uv run pytest` unless the task row requires it or public/package boundaries changed
+- Installed runtime sync for source-backed MCP or runner tests
+- Design KB refresh for code-only changes
+- Adjacent engine test suites
+
+For narrow pytest validation, Codex should run `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py ...` instead of hand-building `PYTHONPATH` or reporting the command as a user follow-up. The focused runner is the default local pytest entry point because it uses the managed B-drive Python, reuses `work\pytest-target`, adds package `src` paths, and prints the exact command/environment for evidence. Fall back to manual `PYTHONPATH` construction only if this runner itself is broken, and record that failure.
+
+Small-source or fixture-only slices must obey a hard speed guard. If the change is not real compute, not a public contract change, not a scientific-default change, not a security boundary expansion, and not a capability-promotion closeout, Codex must finish by the shortest credible path: focused failing test or direct reproducer, minimal implementation, one focused GREEN selector, directly relevant lint/compile check, concise ledger update only when required, then commit. Do not run installed runtime sync, installed wrapper smoke, full repository validation, broad pytest, broad design checks, or repeated validation-after-ledger cycles unless the task row explicitly requires it or the next step is a real side effect. If such a slice reaches about 20 minutes without being ready to commit, stop and report the blocker or the exact remaining command before continuing.
+
 ## High-speed capability-slice workflow
 
 Implementation work must prioritize real capability slices over receipt-field or documentation-only increments. A valid implementation task should move at least one observable system capability forward: parser, renderer, validator, provider, runner, campaign, knowledge, CLI, fixture replay, or authorized compute flow.
@@ -205,6 +230,25 @@ Do not open standalone tasks for JSON field exposure, receipt prettification, me
 Default to capability milestone batches when 3-6 strongly related queue items or checkpoints advance the same closure path and share the same dominant risk class, reading pack, acceptance path, and closeout validation. The default intake unit is a batch window, not a single task: run `python tools/agent_task_queue.py next --write` and pull the next 3-6 ready or unimplemented queue items from `docs/execution/AGENT_TASK_QUEUE.md` / `docs/execution/AGENT_TASK_QUEUE.json`, with `docs/execution/AGENT_FULL_IMPLEMENTATION_TASKS.md` / `docs/execution/AGENT_FULL_IMPLEMENTATION_TASKS.json` as the complete design-derived backlog. A batch may share one task row, one readiness report, one ledger update set, one broad validation pass, and one commit. Single-item execution is allowed only when fewer than 3 eligible items exist, the next item hits a hard boundary, or batching would mix unrelated dominant risks; report that reason before proceeding. Batch mode is forbidden when a checkpoint independently changes public contracts, scientific defaults, authorization or security behavior, real compute, remote mutation, database/object-store writes, capability promotion, or another irreversible boundary; split those checkpoints into separately gated tasks.
 
 When the target design is already written, use design-backed fill-in mode. Treat the design as the source of truth, do not relitigate it through repeated readiness paperwork, and select the largest safe implementation batch that fills missing code under that design. Start with a short research pass over the design route, current Chem Compute abstractions, relevant official/OSS behavior, and legacy references only when they can reduce implementation risk. The output of that pass is an implementation map, selected batch window, and test plan, not new process documents. Use subagents for read-only investigation when the surface is broad. Split only at hard boundaries: public contract changes, scientific defaults, authorization/security, real compute or remote mutation, dependency adoption, capability promotion, or unrelated dominant risks.
+
+## Documentation update strategy
+
+Documentation updates must be proportional to actual impact:
+
+| Task type | Commit message | TASK_LOG | PR_LEDGER | CAPABILITY_REGISTRY | TEST_EVIDENCE |
+|-----------|----------------|----------|-----------|---------------------|---------------|
+| L0/L1 no side effects | Required, complete | No | No | No | No |
+| L2 candidate, no side effects | Required, complete | Concise entry | No | Only if capability status or usable boundary changes | No |
+| L2 with side effects | Required, complete | Concise entry | One row summary | Only if capability status or usable boundary changes | Only for new validation facts |
+| L3 real compute | Required, complete | Full entry | One row summary | When capability maturity changes | Real execution evidence |
+
+**Key principles:**
+
+- `TASK_LOG` is the task narrative source; keep entries concise with selected reuse path, validation, internal checkpoints, and remaining risk.
+- `PR_LEDGER` is one row per task or batch; do not duplicate `TASK_LOG` content.
+- `CAPABILITY_REGISTRY` updates only when capability status (e.g., candidate → integration_validated) or downstream usability boundary actually changes, not for every code edit.
+- `TEST_EVIDENCE` records actual commands and results only; do not add entries when running existing tests without new validation facts.
+- For pure model definitions, source-backed MCP tests, fixtures, or focused repairs: commit message is sufficient.
 
 Closeout records must be consolidated by default. `L0_trivial`, fast-lane `L1_repair`, small-source, fixture-only, prompt-only, and operator-directed process-rule changes must not create or update `TASK_REGISTRY.md`, `TASK_LOG.md`, `PR_LEDGER.md`, `TEST_EVIDENCE.md`, capability registries, risk ledgers, reuse ledgers, or design-tree files unless they perform real side effects, change public contracts, change authorization/security behavior, change scientific defaults, change capability maturity, are part of a PR/stage closeout, or the user explicitly asks for those records. Put validation evidence for those small changes in the commit message and final report. For `L2_capability_slice`, `L3_real_compute_or_infra`, and milestone batches, write one closeout record set at the task or batch boundary instead of checkpoint-by-checkpoint ledger churn.
 
