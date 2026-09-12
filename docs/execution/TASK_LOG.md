@@ -1,5 +1,26 @@
 # Task Log
 
+## TASK-0206 request-bound VASP runtime profile/catalog and monitor partial repair
+
+- 状态：当前源码修复和安装副本刷新已完成，`TASK-0206` 仍为 `in_progress`；独立不可变后端、远端 staging、提交和真实 NEB 继续停在后续门。
+- 实现：VASP submission factory 现在使用请求级签名 runtime profile，精确绑定项目、request、locator/ref、resolved ref、campaign/task、source/staged manifest、remote/object namespace、authorization、runner/ticket profile、runtime/config/install commit 与有效期。签名 catalog 采用连续序号、前记录哈希链、重复绑定拒绝、进程锁、追加失败回滚和新文件清理；catalog 存在时无效文件或目录均 fail-closed，不再回退旧 index。Windows extended-length path 比较统一到 canonical identity，避免长临时路径被误拒绝。
+- 监控修复：当所有监控来源均为结构化 `monitor_source_missing` 时，保留每个失败来源和错误对象并投影为 `partial`，不再把可解释的缺源情况降级为无上下文 `failed`。测试启动器使用临时审计 fixture，避免外置设计树缺失造成环境偶发失败。
+- 监控边界修复：当远端批处理本身失败但已经返回至少一个有效来源帧时，将传输回执和快照投影为 `partial`，并保留 `monitor_transport` 结构化失败来源；完全没有有效帧时仍保持 `failed`。新增回归与完整 remote-cluster 选择器分别通过 `1 passed` 和 `84 passed`。
+- 预检修复：`runtime_sync_preflight.py` 现在按安装器实际边界纳入每个包的 `src` 与 `pyproject.toml`，不再遗漏包源码，也不把包测试或 `AGENTS.md` 误纳入安装快照；`TEST-0765` 的 RED/GREEN 复现确认快照覆盖 `341` 个文件。
+- 安装器修复：受管 runtime 中的 `examples` 是保留的项目授权/证据根，不由源码复制；现在写 manifest 时将其列为 persistent root，保留旧证据但不把残留示例伪装成 managed source。`TEST-0766` 的隔离安装器回归为 `11 passed`。
+- 分发配置修复：项目路由模板和安装器生成的托管配置不再写入 `enabled = false`，让广泛分发的 Chem MCP 默认按客户端规则启用；只有显式 `-UpdateConfig` 才会改写用户配置，本次未修改用户的 Codex 配置或安装副本。
+- 安装同步：在授权 `auth.task-0206-local-runtime-sync-20260828-v1` 与 package-aware 预检绑定后，重新同步 `.codex\mcp`；`TEST-0767` 读回 341/341 源文件哈希匹配、371 个 managed 文件、30+30 wrapper，配置哈希前后不变，并由新进程发现 VASP 56 / remote-cluster 42 个工具。安装同步只完成本机 parity，独立不可变后端、远端与真实 NEB 仍未执行。
+- 安装行为复核：`TEST-0769` 在全新安装进程中确认 monitor envelope 的业务结果为 `partial`，3 个缺源均为结构化 `monitor_source_missing`，且 `remote_run_shell` 暴露两种授权票据字段；未执行远程命令或写票据。
+- 安装刷新：在新授权 `auth.task-0206-local-runtime-sync-20260828-v2` 与 `runtime-sync-preflight-17.json` / `-18.json` 绑定后，重新同步 `.codex\mcp`；`TEST-0771` 读回 341/341 源文件哈希匹配、371 个 managed 文件、30+30 wrapper，配置哈希前后不变，并由全新进程复核 VASP 56 / remote-cluster 42 和 repaired monitor `partial` 行为。
+- 最终安装刷新：台账更新后重新生成 `runtime-sync-preflight-19.json` / `-20.json`，在新授权 `auth.task-0206-local-runtime-sync-20260828-v3` 下再次同步；`TEST-0772` 确认最终项目状态与 `.codex\mcp` 保持 341/341 哈希一致，配置未变化，fresh discovery 仍为 VASP 56 / remote-cluster 42，monitor 仍为结构化 `partial`。
+- 最终安装读回：在该记录之后的最终台账状态下生成 `runtime-sync-preflight-21.json` / `-22.json`，并以 `auth.task-0206-local-runtime-sync-20260828-v4` 完成最后一次同步；`TEST-0773` 再次确认 341/341 parity、配置哈希不变、VASP 56 / remote-cluster 42 和 monitor `partial`。
+- 最终授权读回：台账再次更新后生成 `runtime-sync-preflight-23.json` / `-24.json`，并以 `auth.task-0206-local-runtime-sync-20260828-v5` 完成最终同步；`TEST-0774` 再次确认 341/341 parity、配置哈希不变、VASP 56 / remote-cluster 42 和 monitor `partial`，后续仅保留只读验证。
+- 最终验证：`TEST-0768` 重新覆盖 factory/remote、continuation、monitor、authorization 与 installer 选择器，以及 Ruff、格式、编译、PowerShell 安全、仓库合同和 diff 检查；除 Windows 目录 symlink 权限跳过外全部通过。
+- 边界：本轮修改项目仓库并按 v2 本地安装授权同步 `.codex\mcp`；没有改 Codex 配置，没有创建生产签名身份或项目 authority，没有 SSH、SLURM、远端写入、VASP/NEB、科学结论、claim 或能力提升。
+- 验证：`TEST-0763` 记录运行时 factory/remote MCP `112 passed`、continuation staging/MCP `9 passed`、监控专项 `23 passed`、授权选择器 `13 passed, 1 skipped, 1 deselected`；首轮暴露的 catalog 长路径误判和审计根环境依赖均已修复。
+- 预检门：`TEST-0764` 已在最终代码/安装器快照下生成第 7、8 份 runtime-sync 报告；两份均为 `pass`，原始字节 `22853`、SHA-256 `0cbb227ea3770554e7d7c9f78ec092170d01e603f3980294aabc6fd392a70164`、源提交 `5eda246cee079aab4f278b2f29eb17a02c4f26f8`、脏树哈希 `eb49871be65276eb5e88fe0ba34232ee8af3ed3efb916c7ebcaa57e94c4b2276` 和计划哈希均一致。报告只允许本地源快照和 wrapper 同步，配置、远端、调度器、对象存储和 VASP 标志全部为 `False`。
+- 下一门：另行创建并核对精确安装同步授权包，绑定最终源提交、安装/profile/config 哈希、项目根、独立对象锁后端、生产隔离签名身份、远端 namespace、命令/资源、停止条件和证据落点；在该授权包及独立后端/身份读回前，不执行 `.codex` 安装同步、SSH、SLURM、远端 staging、真实 NEB、监控收集或资格审计。
+
 ## TASK-0207 CI-NEB continuation MCP staging
 
 - 状态：已完成本地 continuation 拓扑封存与独立安装副本的只读预览验证；签名提交绑定仍是未完成的独立安全边界。

@@ -55,6 +55,7 @@ MONITOR_MAX_IMAGES_PER_WORKDIR = 32
 MONITOR_TAIL_MAX_BYTES = 64 * 1024
 MONITOR_PARSER_TEXT_MAX_BYTES = 256 * 1024
 MONITOR_FILE_SENTINEL = "__CHEM_MONITOR_FILE_END__"
+MONITOR_PARSER_SCOPE_FAILURE_CLASS = "monitor_parser_files_require_one_workdir"
 MONITOR_ROOT_PARSER_FILES = (
     ("INCAR", 64 * 1024),
     ("runbook.md", 64 * 1024),
@@ -264,8 +265,10 @@ def remote_vasp_monitor_snapshot(arguments: JsonDict) -> JsonDict:
     job_ids = _validated_unique_strings(arguments, "job_ids")
     workdirs = _validated_unique_strings(arguments, "workdirs")
     include_parser_files = bool(arguments.get("include_parser_files", False))
+    parser_scope_failure: str | None = None
     if include_parser_files and len(workdirs) != MONITOR_MAX_PARSER_WORKDIRS:
-        raise ValueError("parser files require exactly one workdir")
+        parser_scope_failure = MONITOR_PARSER_SCOPE_FAILURE_CLASS
+        include_parser_files = False
     observed_at = datetime.now(UTC)
     if arguments.get("fixture_stdout") is None:
         blockers = {
@@ -327,9 +330,39 @@ def remote_vasp_monitor_snapshot(arguments: JsonDict) -> JsonDict:
                 "payload": "",
             }
         )
+    if parser_scope_failure is not None:
+        frames.append(
+            {
+                "source": "parser_guard",
+                "key": "scope",
+                "source_id": "parser_guard:scope",
+                "status": "failed",
+                "raw_started_at": None,
+                "raw_completed_at": None,
+                "failure_class": parser_scope_failure,
+                "payload": "",
+            }
+        )
     frames = _ensure_frame_coverage(frames, job_ids=job_ids, workdirs=workdirs)
     is_fixture = execution.get("status") == "fixture"
-    sources = tuple(_source_observation(frame) for frame in frames)
+    receipt_status = _transport_status(execution.get("status"))
+    if receipt_status == TransportReceiptStatus.FAILED and any(
+        frame.get("status") == "observed" for frame in frames
+    ):
+        failure_class = str(execution.get("failure_class") or "").strip()
+        frames.append(
+            {
+                "source": "protocol",
+                "key": "transport",
+                "source_id": "monitor_transport",
+                "status": "failed",
+                "raw_started_at": None,
+                "raw_completed_at": None,
+                "failure_class": failure_class or "remote_monitor_transport_failed",
+                "payload": "",
+            }
+        )
+        receipt_status = TransportReceiptStatus.PARTIAL
     topology: dict[str, list[str]] = {}
     queue_jobs: list[JsonDict] = []
     raw_nodes: list[JsonDict] = []
@@ -342,11 +375,69 @@ def remote_vasp_monitor_snapshot(arguments: JsonDict) -> JsonDict:
             raw_nodes.extend(cluster.parse_sinfo_rows(frame["payload"]))
         elif frame["source"] == "partitions":
             topology.update(cluster.parse_partition_topology(frame["payload"]))
-    nodes = _node_observations(cluster, raw_nodes, topology)
-    jobs = _job_observations(cluster, frames, job_ids)
-    progress = _progress_observations(cluster, frames, transport_capped=not is_fixture)
-    logs = _log_observations(frames, transport_capped=not is_fixture)
-    images = _image_observations(frames)
+    try:
+        nodes = _node_observations(cluster, raw_nodes, topology)
+    except (TypeError, ValueError):
+        _mark_observed_frames_failed(
+            frames,
+            source="nodes",
+            failure_class="monitor_nodes_projection_failed",
+        )
+        nodes = ()
+    try:
+        jobs = _job_observations(cluster, frames, job_ids)
+    except (TypeError, ValueError):
+        _mark_observed_frames_failed(
+            frames,
+            source_ids={f"scontrol:{job_id}" for job_id in job_ids}
+            | {f"sacct:{job_id}" for job_id in job_ids},
+            failure_class="monitor_jobs_projection_failed",
+        )
+        jobs = MonitorJobObservations(
+            requested_job_ids=tuple(job_ids),
+            lookup_by_job={job_id: None for job_id in job_ids},
+            errors_by_job={
+                job_id: TransportObservationError(
+                    failure_class="monitor_jobs_projection_failed",
+                    message="job detail projection failed",
+                    retryable=False,
+                )
+                for job_id in job_ids
+            },
+            accounting_by_job={job_id: None for job_id in job_ids},
+        )
+    try:
+        progress = _progress_observations(cluster, frames, transport_capped=not is_fixture)
+    except (TypeError, ValueError):
+        _mark_observed_frames_failed(
+            frames,
+            source="progress",
+            failure_class="monitor_progress_projection_failed",
+        )
+        progress = ()
+    try:
+        logs = _log_observations(frames, transport_capped=not is_fixture)
+    except (TypeError, ValueError):
+        _mark_observed_frames_failed(
+            frames,
+            source_ids={
+                str(frame["source_id"])
+                for frame in frames
+                if frame.get("source") in {"log", "parser_file", "image_file"}
+            },
+            failure_class="monitor_logs_projection_failed",
+        )
+        logs = ()
+    try:
+        images = _image_observations(frames)
+    except (TypeError, ValueError):
+        _mark_observed_frames_failed(
+            frames,
+            source="images",
+            failure_class="monitor_images_projection_failed",
+        )
+        images = ()
+    sources = tuple(_source_observation(frame) for frame in frames)
     all_logs = tuple([*logs, *(log for image in images for log in image.logs)])
     warnings, fatals = _classify_markers(all_logs, progress)
     parser_path_observations = tuple(
@@ -362,7 +453,6 @@ def remote_vasp_monitor_snapshot(arguments: JsonDict) -> JsonDict:
         + [image.workdir_observation for image in images]
         + [*parser_path_observations]
     )
-    receipt_status = _transport_status(execution.get("status"))
     transport = project_transport_receipt(
         execution,
         operation=TransportOperation.SNAPSHOT,
@@ -757,6 +847,27 @@ def _ensure_frame_coverage(
             }
         )
     return frames
+
+
+def _mark_observed_frames_failed(
+    frames: list[JsonDict],
+    *,
+    failure_class: str,
+    source: str | None = None,
+    source_ids: set[str] | None = None,
+) -> None:
+    """Turn projection errors into source-local failures without losing other frames."""
+
+    for frame in frames:
+        if frame.get("status") != "observed":
+            continue
+        if source is not None and frame.get("source") != source:
+            continue
+        if source_ids is not None and str(frame.get("source_id")) not in source_ids:
+            continue
+        frame["status"] = "failed"
+        frame["failure_class"] = failure_class
+        frame["payload"] = ""
 
 
 def _source_observation(frame: JsonDict) -> MonitorSourceObservation:
@@ -1193,7 +1304,20 @@ def _snapshot_status(
         return MonitorSnapshotStatus.FAILED
     if receipt == TransportReceiptStatus.PARTIAL:
         return MonitorSnapshotStatus.PARTIAL
+    if any(
+        source.error is not None
+        and source.error.failure_class == MONITOR_PARSER_SCOPE_FAILURE_CLASS
+        for source in sources
+    ):
+        return MonitorSnapshotStatus.PARTIAL
     if sources and not any(source.status == MonitorSourceStatus.OBSERVED for source in sources):
+        if sources and all(
+            source.status == MonitorSourceStatus.FAILED
+            and source.error is not None
+            and source.error.failure_class == "monitor_source_missing"
+            for source in sources
+        ):
+            return MonitorSnapshotStatus.PARTIAL
         return MonitorSnapshotStatus.FAILED
     if any(
         source.status == MonitorSourceStatus.FAILED

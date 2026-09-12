@@ -18,3 +18,10 @@ artifacts/
 *.log
 .DS_Store
 .code-review-graph/
+
+# 排除真实计算授权文件 - 这些不应该在开发目录中
+# Real compute authorization files should not be in dev workspace
+examples/compute_authorizations/auth.*.yaml
+examples/compute_authorizations/auth.*.jsonl
+examples/compute_authorizations/TEST-AUTH-*.yaml
+examples/compute_authorizations/TEST-AUTH-*.jsonl

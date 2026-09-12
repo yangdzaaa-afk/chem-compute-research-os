@@ -34,7 +34,7 @@
 | 根因 | 现有规范提交入口只接受 `submission_locator` 和 `submission_ref`，但没有公开 MCP 服务把 continuation 的多图像输入拓扑封存为不可变输入包、写入项目级签名解析记录并返回这两个值。 |
 | 重复来源 | 当前 NEB gap；历史 `MCP-DEFECT-001/002`；3-AgCu 的 MCP-3AGCU-007。它们都是“输入通过审核到 locator/ref-only submit 之间没有受控桥梁”的不同场景。 |
 | 不应合并的相邻项 | 过期或跨项目 runtime、以及异构 manifest 的隔离，属于 MCP-CONS-002；不能用一个普通 continuation staging 调用掩盖它们。 |
-| 当前源码事实 | `VaspNebContinuationStagingService` 现已把端点 `POSCAR` 与内部 `CONTCAR` 封存为根文件加 `NN/POSCAR` 的内容寻址布局，并由 MCP 的 `stage_vasp_neb_continuation` 以预览或授权本地写入方式暴露。`VaspNebExecutionInputApprovalV1` 已定义 NEB 输入批准契约；`SignedStructureReviewStore.bind_vasp_submission` 已提供不可变 request-to-resolution 绑定，但仍没有受控 authority issuer 把已批准 continuation 绑定成可提交 request/ref。 |
+| 当前源码事实 | `VaspNebContinuationStagingService` 现已把端点 `POSCAR` 与内部 `CONTCAR` 封存为根文件加 `NN/POSCAR` 的内容寻址布局，并由 MCP 的 `stage_vasp_neb_continuation` 以预览或授权本地写入方式暴露。`VaspNebExecutionInputApprovalV1` 已定义 NEB 输入批准契约；受控的 `prepare_vasp_neb_continuation_submission` 与 `issue_vasp_neb_continuation_submission` 已将批准 continuation 写入项目签名 authority，并通过 `SignedStructureReviewStore.bind_vasp_submission` 产生不可变 request/ref。安装运行时、独立不可变后端和真实提交闭环仍未验收。 |
 
 #### 设计
 
@@ -59,7 +59,7 @@
 | 优先级 | P0，MCP-CONS-001 完成后仍会阻塞跨项目或异构 manifest 的安全提交 |
 | 根因 | 已安装 runtime 曾绑定旧 NEB namespace 并过期；单个可变全局 profile 又不能安全承载多个不同 manifest。 |
 | 重复来源 | 历史 `MCP-DEFECT-009/048`；3-AgCu 的 MCP-3AGCU-006/008。它们都是“提交运行时不是请求级不可变权威”的表现。 |
-| 当前源码事实 | `build_vasp_submission_service` 能解析项目级签名 authority，但 runtime settings 仍提供单一 `remote_namespace` 参与 staged manifest 绑定。现有 TASK-0206 已把安装 runtime、独立隔离后端和真实 NEB 验收作为独立 L3 门。 |
+| 当前源码事实 | `build_vasp_submission_service` 能解析项目级签名 authority，并从固定项目路径读取请求级签名 runtime profile index；安装 runtime 只提供签名基础配置，具体 `remote_namespace`、manifest、request/ref、campaign/task、授权和 runner 绑定来自选中的不可变 profile。现有 TASK-0206 已把安装 runtime、独立隔离后端和真实 NEB 验收作为独立 L3 门。 |
 
 #### 设计
 
@@ -88,7 +88,7 @@
 | 优先级 | P2，不阻止规范提交，但影响一次性观察证据的完整性 |
 | 根因 | 历史 `remote_vasp_monitor_snapshot` 在个别来源缺失或解析异常时整体失败，导致操作方只能拼接分项只读结果。 |
 | 重复来源 | `mcp_monitor_snapshot_gap_20260808.v1.json`；历史 `MCP-DEFECT-028/035`；3-AgCu MCP-3AGCU-002。 |
-| 当前源码结论 | 当前 `remote_vasp_monitor_snapshot` 已按来源保留失败信息，并对可用来源返回 `partial`。本次聚焦测试 `test_remote_vasp_monitor_snapshot_keeps_partial_sources_and_sacct_fallback` 已通过。该结果只证明当前源码的 fixture 行为，不证明已安装 MCP 或实时远端已经刷新。 |
+| 当前源码结论 | 当前 `remote_vasp_monitor_snapshot` 已按来源保留失败信息，并对可用来源返回 `partial`；即使远端批处理本身失败，只要已有来源帧可读，也会把传输投影为 `partial` 并保留 `monitor_transport` 失败来源。`test_remote_vasp_monitor_snapshot_keeps_partial_sources_and_sacct_fallback` 与 `test_remote_vasp_monitor_snapshot_keeps_observed_frames_when_batch_fails` 已通过。`TEST-0771`、`TEST-0772`、`TEST-0773` 与最终 `TEST-0774` 已在新授权下刷新安装副本并复核同一 `partial` 语义；这仍不等于实时远端验收。 |
 
 #### 设计
 
@@ -109,10 +109,10 @@
 
 | 项目 | Action | Completion standard | Verification method | Status |
 |---|---|---|---|---|
-| R1 | 实现并暴露受限的 NEB continuation staging | 对指定 00/05/01..04 场景生成内容寻址分层 manifest 与完整变换谱系；本地写入要求配置批准根内且绑定的票据，且不执行远端写入或提交 | 当前源码 RED/GREEN：正确 fixture、IMAGES 漂移、元素漂移、根外伪造票据阻断和根内绑定票据写入均通过。独立安装副本已完成无配置改动同步与只读 discovery/preview。签名 authority、审核有效期、重复绑定与可提交 request/ref 仍待后续受控绑定层 | Source and installed read-only staging passed; submission binding pending |
-| R2 | 实现项目/请求级签名 runtime profile 解析 | 28 份异构 manifest 可并存且不通过全局 profile 切换；跨项目/跨 namespace/ref 替换均被拒绝 | profile-selection、manifest isolation、stale runtime、duplicate request/job 和 resolver/readback mismatch 测试 | Pending |
-| R3 | 强制票据工件根策略 | 票据创建、检查和执行记录只能落在批准 workfiles 根；无副作用地拒绝越界 | 允许批准子目录；拒绝默认 Codex 根、兄弟目录、`..`、reparse/symlink 和伪造 ticket path 的测试 | Source passed; installed runtime pending |
-| R4 | 验证已安装监控运行时的 partial 语义 | 安装运行时与当前源码一致；单源失败保留可用来源和结构化错误 | current-source 与安装 wrapper 的无副作用 discovery/call；必要时在授权只读观察中复核 | Source test passed; installed runtime pending |
+| R1 | 实现并暴露受限的 NEB continuation staging | 对指定 00/05/01..04 场景生成内容寻址分层 manifest 与完整变换谱系；本地写入要求配置批准根内且绑定的票据，且不执行远端写入或提交 | 当前源码 RED/GREEN：正确 fixture、IMAGES 漂移、元素漂移、根外伪造票据阻断和根内绑定票据写入均通过；prepare/issue authority bridge 已有源码测试。独立安装副本已完成当前源快照的只读 discovery/preview；签名 profile、独立不可变后端、远端 staging 与真实提交仍待后续门控 | Source staging and authority bridge passed; installed read-only preview verified; production acceptance pending |
+| R2 | 实现项目/请求级签名 runtime profile 解析 | 28 份异构 manifest 可并存且不通过全局 profile 切换；跨项目/跨 namespace/ref/campaign/task/ticket-runner 替换、未来生效或重复绑定均被拒绝 | current-source profile-selection、manifest isolation、stale/future runtime、duplicate request/ref/job/namespace 和 selector signature/readback mismatch 测试 | Source implementation and focused tests passed; installed runtime parity/discovery verified; independent immutable-backend acceptance pending |
+| R3 | 强制票据工件根策略 | 票据创建、检查和执行记录只能落在批准 workfiles 根；无副作用地拒绝越界 | 允许批准子目录；拒绝默认 Codex 根、兄弟目录、`..`、reparse/symlink 和伪造 ticket path 的测试 | Source passed; installed schema/discovery verified; full ticket workflow acceptance pending |
+| R4 | 验证已安装监控运行时的 partial 语义 | 安装运行时与当前源码一致；单源失败保留可用来源和结构化错误 | current-source 与安装 wrapper 的无副作用 discovery/call；必要时在授权只读观察中复核 | Source and installed runtime verified; real remote observation remains pending |
 | R5 | TASK-0206 的安装与真实 NEB 接受 | 只有 R1-R3 和确定性 preflight/授权均满足后，规范提交链可接受一次新 continuation | 两次字节一致 preflight、精确授权、安装 readback、唯一 submit、job-start manifest 验证、逐图像监控、收集、解析和资格审计 | Blocked by R1-R3 and TASK-0206 gates |
 
 R1、R2 和 R3 分别改变 VASP 公共 MCP 契约、提交 authority 与授权安全边界，必须拆为独立门控任务；不得以同一批次的“都能提交”为由合并验收。R4 在当前源码行为不变时是运行时刷新/验证工作，不应新造监控逻辑。
@@ -121,24 +121,24 @@ R1、R2 和 R3 分别改变 VASP 公共 MCP 契约、提交 authority 与授权�
 
 - [x] 为 R1 建立 no-write continuation fixture，固定端点、内部 CONTCAR、根输入谱系与预期变换 manifest。
 - [x] 实现 VASP-owned continuation staging，复用 `SubmissionInputManifest`；内部图像只执行 `CONTCAR -> NN/POSCAR` 的精确字节复制与谱系哈希，不改变 INCAR 科学参数。
-- [x] 以公开 `stage_vasp_neb_continuation` 做 current-source MCP call 测试；预览不建目录，无票据或批准根外伪造票据的本地写入均在建目录前阻断，根内绑定票据仅可完成本地封存。独立安装副本已完成无配置改动的 discovery/preview；尚未也不得返回可提交 locator/ref；禁止调用 retired staging、generic SSH/SCP/`sbatch`。
-- [ ] 为 R2 编写项目、request、manifest、namespace、ticket、runner profile 与有效期的精确绑定测试；不得修改活跃全局 profile。
-- [x] 为 R3 使用注入的批准根完成正反向路径测试，确认创建目录前即阻断越界；当前源码已通过，安装副本仍待同步验收。
-- [ ] 完成 R1-R3 后，运行各自受影响包的聚焦测试、Ruff、compile 和 repository contract check；在公共契约变更的任务关闭时更新所需登记台账。
-- [ ] 在任何安装、密钥、对象存储、SSH、远端 staging、SLURM 或 VASP 行为前，依 TASK-0206 生成并两次验证字节一致的无副作用 preflight，再创建精确授权。
-- [ ] R4 仅在已安装 runtime 与当前源码存在漂移时修复部署；否则记录无副作用验证，不改业务逻辑。
+- [x] 以公开 `stage_vasp_neb_continuation` 做 current-source MCP call 测试；预览不建目录，无票据或批准根外伪造票据的本地写入均在建目录前阻断，根内绑定票据仅可完成本地封存。独立安装副本已完成当前源快照的无配置改动 discovery/preview；尚未也不得返回可提交 locator/ref；禁止调用 retired staging、generic SSH/SCP/`sbatch`。
+- [x] 为 R2 编写项目、request、manifest、namespace、ticket、runner profile、campaign/task 与有效期的精确绑定测试；不得修改活跃全局 profile。
+- [x] 为 R3 使用注入的批准根完成正反向路径测试，确认创建目录前即阻断越界；当前源码和安装副本的 schema/discovery 已复核，完整票据工作流仍待后续验收。
+- [x] 完成 R1-R3 后，运行各自受影响包的聚焦测试、Ruff、compile 和 repository contract check；公共契约相关证据已写入任务、测试和变更台账，生产 authority 仍单独门控。
+- [x] 在本地安装副本同步前依 TASK-0206 生成并两次验证字节一致的无副作用 preflight，再创建精确本地授权；对象存储、SSH、远端 staging、SLURM 和 VASP 仍需各自独立授权。
+- [x] R4 已在源码变更后按 `auth.task-0206-local-runtime-sync-20260828-v5` 完成最终无配置改动的安装刷新与只读 discovery；未新增监控逻辑。
 
 ## 验收记录
 
 | 验收项 | 所需结果 | 当前状态 |
 |---|---|---|
 | continuation 输入完整性 | 多图像 continuation 在不更改科学默认值的前提下得到可读回的内容寻址分层输入包 | Source-level verified; installed read-only preview verified; runtime authority not verified |
-| 规范提交引用 | 只有通过 staging/readback/approval 的请求取得不可变 `submission_locator` / `submission_ref` | Not met; source staging intentionally returns no submit-capable ref |
-| 项目与异构 manifest 隔离 | 旧 runtime、跨项目 ref、跨 namespace、28 份 manifest 的串用均在 transport 前阻断 | Not met |
+| 规范提交引用 | 只有通过 staging/readback/approval 的请求取得不可变 `submission_locator` / `submission_ref` | Source-level verified through the signed prepare/issue bridge; installed runtime and production-authority acceptance pending |
+| 项目与异构 manifest 隔离 | 旧 runtime、跨项目 ref、跨 namespace、28 份 manifest 的串用均在 transport 前阻断 | Source-level verified for 28-profile index, exact cross-binding, duplicate/ref/namespace rejection, selector signature and time gates; installed runtime and immutable backend not verified |
 | 票据工件隔离 | 票据和执行记录不能写到批准 workfiles 根之外 | Source-level verified; continuation staging also rejects an out-of-root ticket before local write; installed runtime full ticket workflow not verified |
-| 聚合监控部分结果 | 当前源码单源失败仍保留其余来源及失败原因 | Source-level verified; installed runtime not verified |
+| 聚合监控部分结果 | 当前源码单源失败仍保留其余来源及失败原因 | Source and installed runtime verified; live remote observation remains pending |
 | 真实 CI-NEB continuation | 授权、安装、预检、提交、逐图像监控、收集、解析和资格审计均独立记录 | Blocked; no real side effect authorized by this document |
 
 ## 本文件的边界
 
-本设计不授权新票据、创建签名身份、写对象存储、SSH、远端 staging、Slurm 提交、VASP 计算、删除远端数据或发布科学结论。本轮在用户明确指示下仅同步了独立安装副本，并保持 Codex 配置不变；这不构成提交 authority 或真实计算授权。任何后续实现必须遵循 TASK-0206、`docs/14_REAL_COMPUTE_AUTHORIZATION.md` 和对应的任务级授权记录。
+本设计不授权新票据、创建生产签名身份、写对象存储、SSH、远端 staging、Slurm 提交、VASP 计算、删除远端数据或发布科学结论。本轮按用户要求先修改项目仓库，再在本地授权下同步独立安装副本；Codex 配置保持不变，这不构成提交 authority 或真实计算授权。任何后续实现必须遵循 TASK-0206、`docs/14_REAL_COMPUTE_AUTHORIZATION.md` 和对应的任务级授权记录。

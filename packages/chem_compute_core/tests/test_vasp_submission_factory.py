@@ -2,13 +2,15 @@ from __future__ import annotations
 
 import json
 import sys
+import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from chem_compute_core.contracts import SecretRef, SecretScope
+from chem_compute_core.contracts import ComputeAuthorization, SecretRef, SecretScope
 from chem_compute_ops.structure_review_store import Ed25519SigningIdentity
 from pydantic import ValidationError
 from tools.mcp import vasp_submission_factory as factory
@@ -226,8 +228,18 @@ def test_build_vasp_submission_service_composes_project_local_runtime(
         ref_type="vasp_resolved_submission",
     )
     expected_local_manifest = SimpleNamespace(content_sha256="b" * 64)
-    staged_manifest = object()
-    authorization = object()
+    staged_manifest = SimpleNamespace(content_sha256="c" * 64)
+    authorization = ComputeAuthorization(
+        authorization_id="authorization.task-0206.fixture",
+        operator="fixture",
+        purpose="fixture",
+        allowed_plugins=["vasp.default"],
+        allowed_runner_profiles=[settings.transport_profile.profile_id],
+        max_walltime_minutes=60,
+        expires_at=_NOW + timedelta(days=1),
+        max_cpus=4,
+        target_environment="fixture",
+    )
     resolved = SimpleNamespace(
         campaign_id="campaign.task-0206.fixture",
         task_key="task.neb.fixture",
@@ -237,6 +249,7 @@ def test_build_vasp_submission_service_composes_project_local_runtime(
         remote_namespace="campaign-fixture/task-neb-fixture",
         authorization=authorization,
         runner_profile_ref=settings.transport_profile.profile_id,
+        ticket_runner_profile_ref=settings.transport_profile.profile_id,
         production_isolation_requirement=object(),
     )
     authority = SimpleNamespace(
@@ -291,6 +304,16 @@ def test_build_vasp_submission_service_composes_project_local_runtime(
         "_staged_manifest",
         lambda local_manifest, namespace: staged_manifest,
     )
+    monkeypatch.setattr(
+        factory,
+        "load_signed_runtime_profile_index",
+        lambda path, identity: object(),
+    )
+    monkeypatch.setattr(
+        factory,
+        "select_vasp_submission_runtime_profile",
+        lambda index, **kwargs: object(),
+    )
     monkeypatch.setattr(factory, "_validate_submission_bindings", lambda **kwargs: None)
     for name in (
         "OpenSshRemoteCommandExecutor",
@@ -338,6 +361,1154 @@ def test_build_vasp_submission_service_composes_project_local_runtime(
     assert captured["S3ArtifactStoreAdapter"][1]["secret_resolver"] is secret_resolver
     retained_store_kwargs = captured["S3RetainedSubmissionObjectStore"][1]
     assert retained_store_kwargs["namespace_policy"].namespace_id == "vasp-" + "b" * 64
+
+    catalog_path = project_root / factory.RUNTIME_PROFILE_CATALOG_FILENAME
+    real_catalog_loader = factory.load_signed_runtime_profile_catalog
+    catalog_path.parent.mkdir(parents=True, exist_ok=True)
+    catalog_path.write_bytes(b"catalog fixture\n")
+    catalog_source = object()
+    selected_sources: list[object] = []
+    monkeypatch.setattr(
+        factory,
+        "load_signed_runtime_profile_catalog",
+        lambda path, identity: catalog_source,
+    )
+    monkeypatch.setattr(
+        factory,
+        "select_vasp_submission_runtime_profile",
+        lambda source, **kwargs: selected_sources.append(source),
+    )
+    captured.clear()
+    assert factory.build_vasp_submission_service(request) is service
+    assert selected_sources == [catalog_source]
+    catalog_path.unlink()
+
+    # A present-but-invalid catalog must block instead of falling back to the legacy index.
+    catalog_path.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setattr(factory, "load_signed_runtime_profile_catalog", real_catalog_loader)
+    captured.clear()
+    with pytest.raises(
+        factory.VaspSubmissionBootstrapError,
+        match="vasp_submission_runtime_profile_catalog_invalid",
+    ):
+        factory.build_vasp_submission_service(request)
+    assert captured == {}
+    catalog_path.rmdir()
+
+    captured.clear()
+
+    def missing_profile_index(path: Path, identity: object) -> object:
+        raise factory.VaspSubmissionBootstrapError("vasp_submission_runtime_profile_index_missing")
+
+    monkeypatch.setattr(factory, "load_signed_runtime_profile_index", missing_profile_index)
+    with pytest.raises(
+        factory.VaspSubmissionBootstrapError,
+        match="vasp_submission_runtime_profile_index_missing",
+    ):
+        factory.build_vasp_submission_service(request)
+    assert captured == {}
+
+    captured.clear()
+
+    def invalid_profile_selection(index: object, **kwargs: object) -> object:
+        raise factory.VaspSubmissionBootstrapError(
+            "vasp_submission_runtime_profile_campaign_mismatch"
+        )
+
+    monkeypatch.setattr(
+        factory,
+        "load_signed_runtime_profile_index",
+        lambda path, identity: object(),
+    )
+    monkeypatch.setattr(
+        factory,
+        "select_vasp_submission_runtime_profile",
+        invalid_profile_selection,
+    )
+    with pytest.raises(
+        factory.VaspSubmissionBootstrapError,
+        match="vasp_submission_runtime_profile_campaign_mismatch",
+    ):
+        factory.build_vasp_submission_service(request)
+    assert captured == {}
+
+
+def test_signed_runtime_profile_index_keeps_heterogeneous_requests_isolated(
+    tmp_path: Path,
+) -> None:
+    signing_identity = Ed25519SigningIdentity.create(
+        tmp_path / "review-identity.json",
+        protector=_Protector(),
+        clock=lambda: _NOW,
+    )
+    project_root = (tmp_path / "calculation-project").resolve()
+    source_roots = []
+    profiles = []
+    for index in range(28):
+        source = project_root / f"request-{index:02d}"
+        source.mkdir(parents=True)
+        source_roots.append(source)
+        profiles.append(
+            factory.VaspSubmissionRuntimeProfile.issue(
+                project_root=project_root,
+                request_id=f"request.task-0206.{index:02d}",
+                request_locator=source,
+                submission_ref=DomainRef(
+                    ref_id=f"submission.task-0206.{index:02d}",
+                    ref_type="vasp_submission_request",
+                ),
+                resolved_submission_ref=DomainRef(
+                    ref_id=f"resolved.task-0206.{index:02d}",
+                    ref_type="vasp_resolved_submission",
+                ),
+                campaign_id=f"campaign.task-0206.{index:02d}",
+                task_key=f"task.neb.{index:02d}",
+                source_manifest_sha256=f"{index + 1:064x}",
+                staged_manifest_sha256=f"{index + 101:064x}",
+                remote_namespace=f"campaign-0206/task-{index:02d}",
+                object_namespace=f"vasp-{index + 1:064x}",
+                authorization_ref=DomainRef(
+                    ref_id=f"authorization.task-0206.{index:02d}",
+                    ref_type="compute_authorization",
+                ),
+                authorization_sha256=f"{index + 201:064x}",
+                authorization_expires_at=_NOW + timedelta(days=1),
+                runner_profile_ref=f"runner.vasp.task-0206.{index:02d}",
+                ticket_runner_profile_ref=f"runner.vasp.task-0206.{index:02d}",
+                production_isolation_authority_ref=DomainRef(
+                    ref_id=f"isolation-authority.task-0206.{index:02d}",
+                    ref_type="staging_isolation_authority",
+                ),
+                production_isolation_verifier_ref=DomainRef(
+                    ref_id=f"isolation-verifier.task-0206.{index:02d}",
+                    ref_type="production_isolation_verifier",
+                ),
+                production_isolation_enforcement_profile_ref=DomainRef(
+                    ref_id=f"enforcement.task-0206.{index:02d}",
+                    ref_type="production_isolation_enforcement_profile",
+                ),
+                runtime_config_id="vasp-submission-runtime.fixture",
+                runtime_fingerprint_sha256="d" * 64,
+                source_commit="a" * 40,
+                install_manifest_sha256="e" * 64,
+                issued_at=_NOW,
+                valid_until=_NOW + timedelta(hours=4),
+            )
+        )
+
+    index = factory.issue_signed_runtime_profile_index(
+        project_root=project_root,
+        profiles=tuple(profiles),
+        identity=signing_identity,
+    )
+    index_path = project_root / factory.RUNTIME_PROFILE_INDEX_FILENAME
+    factory.write_signed_runtime_profile_index(index_path, index)
+
+    loaded = factory.load_signed_runtime_profile_index(index_path, signing_identity)
+
+    assert len(loaded.profiles) == 28
+    selected = factory.select_vasp_submission_runtime_profile(
+        loaded,
+        request=factory.VaspSubmissionLocatorRequest(
+            request_id="request.task-0206.17",
+            submission_locator=str(source_roots[17]),
+            submission_ref=profiles[17].submission_ref,
+        ),
+        project_root=project_root,
+        resolved_submission_ref=profiles[17].resolved_submission_ref,
+        source_manifest_sha256=profiles[17].source_manifest_sha256,
+        staged_manifest_sha256=profiles[17].staged_manifest_sha256,
+        remote_namespace=profiles[17].remote_namespace,
+        object_namespace=profiles[17].object_namespace,
+        authorization_ref=profiles[17].authorization_ref,
+        authorization_sha256=profiles[17].authorization_sha256,
+        runner_profile_ref=profiles[17].runner_profile_ref,
+        ticket_runner_profile_ref=profiles[17].ticket_runner_profile_ref,
+        campaign_id=profiles[17].campaign_id,
+        task_key=profiles[17].task_key,
+        authorization_expires_at=profiles[17].authorization_expires_at,
+        production_isolation_authority_ref=profiles[17].production_isolation_authority_ref,
+        production_isolation_verifier_ref=profiles[17].production_isolation_verifier_ref,
+        production_isolation_enforcement_profile_ref=(
+            profiles[17].production_isolation_enforcement_profile_ref
+        ),
+        runtime_config_id=profiles[17].runtime_config_id,
+        runtime_fingerprint_sha256=profiles[17].runtime_fingerprint_sha256,
+        source_commit=profiles[17].source_commit,
+        install_manifest_sha256=profiles[17].install_manifest_sha256,
+        identity=signing_identity,
+        now=_NOW + timedelta(minutes=1),
+    )
+
+    assert selected == profiles[17]
+
+    with pytest.raises(
+        factory.VaspSubmissionBootstrapError,
+        match="vasp_submission_runtime_profile_index_immutable",
+    ):
+        factory.write_signed_runtime_profile_index(index_path, index)
+
+    payload = json.loads(index_path.read_text(encoding="utf-8"))
+    signature = payload["signature_b64"]
+    payload["signature_b64"] = ("A" if signature[0] != "A" else "B") + signature[1:]
+    index_path.write_text(
+        json.dumps(payload, ensure_ascii=True, separators=(",", ":"), sort_keys=True) + "\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(
+        factory.VaspSubmissionBootstrapError,
+        match="vasp_submission_runtime_profile_index_signature_invalid",
+    ):
+        factory.load_signed_runtime_profile_index(index_path, signing_identity)
+
+    index_path.unlink()
+    clean_index = factory.issue_signed_runtime_profile_index(
+        project_root=project_root,
+        profiles=(profiles[0],),
+        identity=signing_identity,
+    )
+    factory.write_signed_runtime_profile_index(index_path, clean_index)
+    nested_payload = json.loads(index_path.read_text(encoding="utf-8"))
+    nested_payload["profiles"][0]["campaign_id"] = "tampered-campaign"
+    index_path.write_text(
+        json.dumps(nested_payload, ensure_ascii=True, separators=(",", ":"), sort_keys=True) + "\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(
+        factory.VaspSubmissionBootstrapError,
+        match="vasp_submission_runtime_profile_index_invalid",
+    ):
+        factory.load_signed_runtime_profile_index(index_path, signing_identity)
+
+    index_path.unlink()
+    clean_index = factory.issue_signed_runtime_profile_index(
+        project_root=project_root,
+        profiles=(profiles[0],),
+        identity=signing_identity,
+    )
+    factory.write_signed_runtime_profile_index(index_path, clean_index)
+    identity_payload = json.loads(index_path.read_text(encoding="utf-8"))
+    identity_payload["key_id"] = "ed25519." + "f" * 64
+    index_path.write_text(
+        json.dumps(identity_payload, ensure_ascii=True, separators=(",", ":"), sort_keys=True)
+        + "\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(
+        factory.VaspSubmissionBootstrapError,
+        match="vasp_submission_runtime_profile_index_identity_mismatch",
+    ):
+        factory.load_signed_runtime_profile_index(index_path, signing_identity)
+
+
+def test_signed_runtime_profile_catalog_appends_without_replacing_prior_records(
+    tmp_path: Path,
+) -> None:
+    signing_identity, project_root, _source, profile = _runtime_profile_fixture(tmp_path)
+    catalog_path = project_root / factory.RUNTIME_PROFILE_CATALOG_FILENAME
+
+    first = factory.append_signed_runtime_profile(
+        catalog_path,
+        profile=profile,
+        identity=signing_identity,
+    )
+    first_line = catalog_path.read_bytes().splitlines(keepends=True)[0]
+
+    second_source = project_root / "request-2"
+    second_source.mkdir()
+    second = factory.VaspSubmissionRuntimeProfile.issue(
+        **{
+            **profile.model_dump(mode="json"),
+            "request_id": "request.task-0206.second",
+            "request_locator": second_source,
+            "submission_ref": DomainRef(
+                ref_id="submission.second",
+                ref_type="materialized_input_bundle",
+            ),
+            "resolved_submission_ref": DomainRef(
+                ref_id="resolved.second",
+                ref_type="vasp_resolved_submission",
+            ),
+            "campaign_id": "campaign.second",
+            "task_key": "task.second",
+            "source_manifest_sha256": "6" * 64,
+            "staged_manifest_sha256": "7" * 64,
+            "remote_namespace": "campaign/second",
+            "object_namespace": "vasp-" + "6" * 64,
+        }
+    )
+    second_record = factory.append_signed_runtime_profile(
+        catalog_path,
+        profile=second,
+        identity=signing_identity,
+    )
+
+    loaded = factory.load_signed_runtime_profile_catalog(catalog_path, signing_identity)
+    assert loaded.project_root == project_root
+    assert loaded.profiles == (profile, second)
+    assert first.sequence == 1
+    assert second_record.sequence == 2
+    assert second_record.previous_record_sha256 == first.record_sha256
+    assert catalog_path.read_bytes().splitlines(keepends=True)[0] == first_line
+
+    selected = factory.select_vasp_submission_runtime_profile(
+        loaded,
+        request=VaspSubmissionLocatorRequest(
+            request_id=second.request_id,
+            submission_locator=str(second_source),
+            submission_ref=second.submission_ref,
+        ),
+        identity=signing_identity,
+        **_selector_bindings(second, project_root=project_root, now=_NOW + timedelta(minutes=1)),
+    )
+    assert selected == second
+
+    # Retrying the exact profile is idempotent and does not append a duplicate.
+    assert (
+        factory.append_signed_runtime_profile(
+            catalog_path,
+            profile=profile,
+            identity=signing_identity,
+        )
+        == first
+    )
+    assert len(catalog_path.read_bytes().splitlines()) == 2
+
+    conflicting = factory.VaspSubmissionRuntimeProfile.issue(
+        **{
+            **profile.model_dump(mode="json"),
+            "valid_until": profile.valid_until + timedelta(minutes=1),
+        }
+    )
+    with pytest.raises(
+        factory.VaspSubmissionBootstrapError,
+        match="vasp_submission_runtime_profile_catalog_duplicate",
+    ):
+        factory.append_signed_runtime_profile(
+            catalog_path,
+            profile=conflicting,
+            identity=signing_identity,
+        )
+
+
+def test_signed_runtime_profile_catalog_cleans_new_file_after_fsync_failure(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    signing_identity, project_root, _source, profile = _runtime_profile_fixture(tmp_path)
+    catalog_path = project_root / factory.RUNTIME_PROFILE_CATALOG_FILENAME
+
+    def fail_fsync(_descriptor: int) -> None:
+        raise OSError("fixture catalog fsync failure")
+
+    monkeypatch.setattr(factory.os, "fsync", fail_fsync)
+    with pytest.raises(OSError, match="fixture catalog fsync failure"):
+        factory.append_signed_runtime_profile(
+            catalog_path,
+            profile=profile,
+            identity=signing_identity,
+        )
+    assert not catalog_path.exists()
+
+
+def test_signed_runtime_profile_catalog_rejects_reparse_path_before_write(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    signing_identity, project_root, _source, profile = _runtime_profile_fixture(tmp_path)
+    catalog_path = project_root / factory.RUNTIME_PROFILE_CATALOG_FILENAME
+    catalog_path.parent.mkdir(parents=True, exist_ok=True)
+    original_lstat = factory.os.lstat
+
+    def fake_lstat(path: Path) -> object:
+        metadata = original_lstat(path)
+        if Path(path) == catalog_path.parent:
+            return SimpleNamespace(st_mode=metadata.st_mode, st_file_attributes=0x0400)
+        return metadata
+
+    monkeypatch.setattr(factory.os, "lstat", fake_lstat)
+    with pytest.raises(
+        factory.VaspSubmissionBootstrapError,
+        match="vasp_submission_runtime_profile_catalog_path_invalid",
+    ):
+        factory.append_signed_runtime_profile(
+            catalog_path,
+            profile=profile,
+            identity=signing_identity,
+        )
+    assert not catalog_path.exists()
+
+
+def test_signed_runtime_profile_catalog_restores_bytes_after_append_failure(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    signing_identity, project_root, _source, profile = _runtime_profile_fixture(tmp_path)
+    catalog_path = project_root / factory.RUNTIME_PROFILE_CATALOG_FILENAME
+    first = factory.append_signed_runtime_profile(
+        catalog_path,
+        profile=profile,
+        identity=signing_identity,
+    )
+    original = catalog_path.read_bytes()
+    second_source = project_root / "request-2"
+    second_source.mkdir()
+    second = factory.VaspSubmissionRuntimeProfile.issue(
+        **{
+            **profile.model_dump(mode="json"),
+            "request_id": "request.task-0206.second",
+            "request_locator": second_source,
+            "submission_ref": {
+                "ref_id": "submission.second",
+                "ref_type": "materialized_input_bundle",
+            },
+            "resolved_submission_ref": {
+                "ref_id": "resolved.second",
+                "ref_type": "vasp_resolved_submission",
+            },
+            "campaign_id": "campaign.second",
+            "task_key": "task.second",
+            "source_manifest_sha256": "6" * 64,
+            "staged_manifest_sha256": "7" * 64,
+            "remote_namespace": "campaign/second",
+            "object_namespace": "vasp-" + "6" * 64,
+        }
+    )
+
+    def fail_fsync(_descriptor: int) -> None:
+        raise OSError("fixture catalog fsync failure")
+
+    monkeypatch.setattr(factory.os, "fsync", fail_fsync)
+    with pytest.raises(OSError, match="fixture catalog fsync failure"):
+        factory.append_signed_runtime_profile(
+            catalog_path,
+            profile=second,
+            identity=signing_identity,
+        )
+    assert catalog_path.read_bytes() == original
+    loaded = factory.load_signed_runtime_profile_catalog(catalog_path, signing_identity)
+    assert loaded.records == (first,)
+
+
+def test_signed_runtime_profile_catalog_serializes_concurrent_appends(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    signing_identity, project_root, _source, profile = _runtime_profile_fixture(tmp_path)
+    catalog_path = project_root / factory.RUNTIME_PROFILE_CATALOG_FILENAME
+    profiles = []
+    for index in range(2):
+        source = project_root / f"request-{index}"
+        source.mkdir()
+        profiles.append(
+            factory.VaspSubmissionRuntimeProfile.issue(
+                **{
+                    **profile.model_dump(mode="json"),
+                    "request_id": f"request.task-0206.concurrent-{index}",
+                    "request_locator": source,
+                    "submission_ref": {
+                        "ref_id": f"submission.concurrent.{index}",
+                        "ref_type": "materialized_input_bundle",
+                    },
+                    "resolved_submission_ref": {
+                        "ref_id": f"resolved.concurrent.{index}",
+                        "ref_type": "vasp_resolved_submission",
+                    },
+                    "campaign_id": f"campaign.concurrent.{index}",
+                    "task_key": f"task.concurrent.{index}",
+                    "source_manifest_sha256": f"{index + 6:064x}",
+                    "staged_manifest_sha256": f"{index + 7:064x}",
+                    "remote_namespace": f"campaign/concurrent/{index}",
+                    "object_namespace": f"vasp-{index + 6:064x}",
+                }
+            )
+        )
+
+    original_issue = factory.issue_signed_runtime_profile_record
+
+    def slow_issue(**kwargs: object) -> factory.SignedVaspSubmissionRuntimeProfileRecord:
+        time.sleep(0.05)
+        return original_issue(**kwargs)
+
+    monkeypatch.setattr(factory, "issue_signed_runtime_profile_record", slow_issue)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        futures = [
+            pool.submit(
+                factory.append_signed_runtime_profile,
+                catalog_path,
+                profile=item,
+                identity=signing_identity,
+            )
+            for item in profiles
+        ]
+        records = [future.result() for future in futures]
+
+    loaded = factory.load_signed_runtime_profile_catalog(catalog_path, signing_identity)
+    assert [record.sequence for record in loaded.records] == [1, 2]
+    assert {record.profile.request_id for record in records} == {
+        profile.request_id for profile in profiles
+    }
+
+
+def test_signed_runtime_profile_catalog_rejects_signature_and_chain_drift(
+    tmp_path: Path,
+) -> None:
+    signing_identity, project_root, _source, profile = _runtime_profile_fixture(tmp_path)
+    catalog_path = project_root / factory.RUNTIME_PROFILE_CATALOG_FILENAME
+    factory.append_signed_runtime_profile(
+        catalog_path,
+        profile=profile,
+        identity=signing_identity,
+    )
+    payload = json.loads(catalog_path.read_text(encoding="utf-8"))
+    signature = payload["signature_b64"]
+    payload["signature_b64"] = ("A" if signature[0] != "A" else "B") + signature[1:]
+    catalog_path.write_bytes(
+        (
+            json.dumps(payload, ensure_ascii=True, separators=(",", ":"), sort_keys=True) + "\n"
+        ).encode("utf-8")
+    )
+    with pytest.raises(
+        factory.VaspSubmissionBootstrapError,
+        match="vasp_submission_runtime_profile_catalog_signature_invalid",
+    ):
+        factory.load_signed_runtime_profile_catalog(catalog_path, signing_identity)
+
+    catalog_path.unlink()
+    record = factory.issue_signed_runtime_profile_record(
+        profile=profile,
+        identity=signing_identity,
+        sequence=2,
+        previous_record_sha256="1" * 64,
+    )
+    catalog_path.write_bytes(
+        json.dumps(
+            record.model_dump(mode="json"), ensure_ascii=True, separators=(",", ":"), sort_keys=True
+        ).encode("utf-8")
+        + b"\n"
+    )
+    with pytest.raises(
+        factory.VaspSubmissionBootstrapError,
+        match="vasp_submission_runtime_profile_catalog_invalid",
+    ):
+        factory.load_signed_runtime_profile_catalog(catalog_path, signing_identity)
+
+
+def test_issue_vasp_submission_runtime_profile_binds_project_authority_and_catalog(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    settings = _settings(tmp_path)
+    project_root = (tmp_path / "calculation-project").resolve()
+    source = project_root / "continuation"
+    source.mkdir(parents=True)
+    request = VaspSubmissionLocatorRequest(
+        request_id="request.continuation.fixture",
+        submission_locator=str(source),
+        submission_ref=DomainRef(
+            ref_id="materialized.continuation.fixture",
+            ref_type="materialized_input_bundle",
+        ),
+    )
+    authorization = ComputeAuthorization(
+        authorization_id="authorization.continuation.fixture",
+        operator="fixture",
+        purpose="fixture",
+        allowed_plugins=["vasp.default"],
+        allowed_runner_profiles=[settings.transport_profile.profile_id],
+        max_walltime_minutes=60,
+        expires_at=_NOW + timedelta(days=1),
+        max_cpus=4,
+        target_environment="fixture",
+    )
+    resolved = SimpleNamespace(
+        campaign_id="campaign.continuation.fixture",
+        task_key="task.continuation.fixture",
+        source_locator=source,
+        source_ref=request.submission_ref,
+        expected_local_manifest=SimpleNamespace(content_sha256="b" * 64),
+        remote_namespace="campaign/continuation-fixture",
+        authorization=authorization,
+        runner_profile_ref=settings.transport_profile.profile_id,
+        ticket_runner_profile_ref=settings.transport_profile.profile_id,
+        production_isolation_requirement=object(),
+    )
+    authority = SimpleNamespace(
+        project_root=project_root,
+        resolved_ref=DomainRef(
+            ref_id="resolved.continuation.fixture",
+            ref_type="vasp_resolved_submission",
+        ),
+        resolved=resolved,
+    )
+    review_identity = Ed25519SigningIdentity.create(
+        tmp_path / "review-identity.json",
+        protector=_Protector(),
+        clock=lambda: _NOW,
+    )
+    monkeypatch.setattr(
+        factory,
+        "_load_structure_review_runtime",
+        lambda: (SimpleNamespace(), review_identity),
+    )
+    monkeypatch.setattr(
+        factory,
+        "load_signed_runtime_config",
+        lambda *_args: SimpleNamespace(settings=settings),
+    )
+    monkeypatch.setattr(
+        factory,
+        "_validate_installed_runtime",
+        lambda *_args, **_kwargs: None,
+    )
+    monkeypatch.setattr(
+        factory,
+        "_resolve_project_submission_authority",
+        lambda *_args, **_kwargs: authority,
+    )
+    monkeypatch.setattr(
+        factory,
+        "_load_production_identity",
+        lambda _settings: object(),
+    )
+    monkeypatch.setattr(
+        factory,
+        "_staged_manifest",
+        lambda _manifest, namespace: SimpleNamespace(content_sha256="c" * 64),
+    )
+    monkeypatch.setattr(factory, "_validate_submission_bindings", lambda **_kwargs: None)
+
+    record = factory.issue_vasp_submission_runtime_profile(request, now=_NOW)
+
+    assert record.profile.submission_ref == request.submission_ref
+    assert record.profile.resolved_submission_ref == authority.resolved_ref
+    assert factory.issue_vasp_submission_runtime_profile(request, now=_NOW) == record
+    loaded = factory.load_signed_runtime_profile_catalog(
+        project_root / factory.RUNTIME_PROFILE_CATALOG_FILENAME,
+        review_identity,
+    )
+    assert loaded.profiles == (record.profile,)
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "blocker"),
+    [
+        ("project_root", "other-project", "project"),
+        ("source_manifest_sha256", "f" * 64, "manifest"),
+        ("object_namespace", "vasp-" + "2" * 64, "object_namespace"),
+        (
+            "resolved_submission_ref",
+            DomainRef(ref_id="other", ref_type="vasp_resolved_submission"),
+            "ref",
+        ),
+        ("remote_namespace", "other/namespace", "namespace"),
+        (
+            "authorization_ref",
+            DomainRef(ref_id="other", ref_type="compute_authorization"),
+            "authorization",
+        ),
+        ("runner_profile_ref", "other-runner", "runner"),
+        ("ticket_runner_profile_ref", "other-ticket-runner", "ticket_runner"),
+        ("campaign_id", "other-campaign", "campaign"),
+        ("task_key", "other-task", "task"),
+        (
+            "authorization_expires_at",
+            _NOW + timedelta(days=2),
+            "authorization_expiry",
+        ),
+    ],
+)
+def test_runtime_profile_selector_rejects_cross_binding(
+    tmp_path: Path,
+    field: str,
+    value: object,
+    blocker: str,
+) -> None:
+    signing_identity = Ed25519SigningIdentity.create(
+        tmp_path / "review-identity.json",
+        protector=_Protector(),
+        clock=lambda: _NOW,
+    )
+    project_root = (tmp_path / "calculation-project").resolve()
+    source = project_root / "request"
+    source.mkdir(parents=True)
+    profile = factory.VaspSubmissionRuntimeProfile.issue(
+        project_root=project_root,
+        request_id="request.task-0206.fixture",
+        request_locator=source,
+        submission_ref=DomainRef(ref_id="submission.fixture", ref_type="vasp_submission_request"),
+        resolved_submission_ref=DomainRef(
+            ref_id="resolved.fixture",
+            ref_type="vasp_resolved_submission",
+        ),
+        campaign_id="campaign.fixture",
+        task_key="task.fixture",
+        source_manifest_sha256="1" * 64,
+        staged_manifest_sha256="2" * 64,
+        remote_namespace="campaign/task",
+        object_namespace="vasp-" + "1" * 64,
+        authorization_ref=DomainRef(
+            ref_id="authorization.fixture", ref_type="compute_authorization"
+        ),
+        authorization_sha256="3" * 64,
+        authorization_expires_at=_NOW + timedelta(days=1),
+        runner_profile_ref="runner.fixture",
+        ticket_runner_profile_ref="runner.fixture",
+        production_isolation_authority_ref=DomainRef(
+            ref_id="isolation-authority.fixture",
+            ref_type="staging_isolation_authority",
+        ),
+        production_isolation_verifier_ref=DomainRef(
+            ref_id="isolation-verifier.fixture",
+            ref_type="production_isolation_verifier",
+        ),
+        production_isolation_enforcement_profile_ref=DomainRef(
+            ref_id="enforcement.fixture",
+            ref_type="production_isolation_enforcement_profile",
+        ),
+        runtime_config_id="vasp-submission-runtime.fixture",
+        runtime_fingerprint_sha256="4" * 64,
+        source_commit="a" * 40,
+        install_manifest_sha256="5" * 64,
+        issued_at=_NOW,
+        valid_until=_NOW + timedelta(hours=4),
+    )
+    index = factory.issue_signed_runtime_profile_index(
+        project_root=project_root,
+        profiles=(profile,),
+        identity=signing_identity,
+    )
+    request = factory.VaspSubmissionLocatorRequest(
+        request_id=profile.request_id,
+        submission_locator=str(source),
+        submission_ref=profile.submission_ref,
+    )
+    bindings = {
+        "project_root": project_root,
+        "resolved_submission_ref": profile.resolved_submission_ref,
+        "source_manifest_sha256": profile.source_manifest_sha256,
+        "staged_manifest_sha256": profile.staged_manifest_sha256,
+        "remote_namespace": profile.remote_namespace,
+        "object_namespace": profile.object_namespace,
+        "authorization_ref": profile.authorization_ref,
+        "authorization_sha256": profile.authorization_sha256,
+        "runner_profile_ref": profile.runner_profile_ref,
+        "ticket_runner_profile_ref": profile.ticket_runner_profile_ref,
+        "campaign_id": profile.campaign_id,
+        "task_key": profile.task_key,
+        "authorization_expires_at": profile.authorization_expires_at,
+        "production_isolation_authority_ref": profile.production_isolation_authority_ref,
+        "production_isolation_verifier_ref": profile.production_isolation_verifier_ref,
+        "production_isolation_enforcement_profile_ref": profile.production_isolation_enforcement_profile_ref,
+        "runtime_config_id": profile.runtime_config_id,
+        "runtime_fingerprint_sha256": profile.runtime_fingerprint_sha256,
+        "source_commit": profile.source_commit,
+        "install_manifest_sha256": profile.install_manifest_sha256,
+        "now": _NOW + timedelta(minutes=1),
+    }
+    bindings[field] = value if field != "project_root" else tmp_path / value
+
+    with pytest.raises(factory.VaspSubmissionBootstrapError, match=blocker):
+        factory.select_vasp_submission_runtime_profile(
+            index,
+            request=request,
+            identity=signing_identity,
+            **bindings,
+        )
+
+
+def test_runtime_profile_selector_rejects_duplicate_request_and_expiry(
+    tmp_path: Path,
+) -> None:
+    signing_identity = Ed25519SigningIdentity.create(
+        tmp_path / "review-identity.json",
+        protector=_Protector(),
+        clock=lambda: _NOW,
+    )
+    project_root = (tmp_path / "calculation-project").resolve()
+    source = project_root / "request"
+    source.mkdir(parents=True)
+    base = dict(
+        project_root=project_root,
+        request_id="request.task-0206.fixture",
+        request_locator=source,
+        submission_ref=DomainRef(ref_id="submission.fixture", ref_type="vasp_submission_request"),
+        resolved_submission_ref=DomainRef(
+            ref_id="resolved.fixture",
+            ref_type="vasp_resolved_submission",
+        ),
+        campaign_id="campaign.fixture",
+        task_key="task.fixture",
+        source_manifest_sha256="1" * 64,
+        staged_manifest_sha256="2" * 64,
+        remote_namespace="campaign/task",
+        object_namespace="vasp-" + "1" * 64,
+        authorization_ref=DomainRef(
+            ref_id="authorization.fixture", ref_type="compute_authorization"
+        ),
+        authorization_sha256="3" * 64,
+        authorization_expires_at=_NOW + timedelta(days=1),
+        runner_profile_ref="runner.fixture",
+        ticket_runner_profile_ref="runner.fixture",
+        production_isolation_authority_ref=DomainRef(
+            ref_id="isolation-authority.fixture",
+            ref_type="staging_isolation_authority",
+        ),
+        production_isolation_verifier_ref=DomainRef(
+            ref_id="isolation-verifier.fixture",
+            ref_type="production_isolation_verifier",
+        ),
+        production_isolation_enforcement_profile_ref=DomainRef(
+            ref_id="enforcement.fixture",
+            ref_type="production_isolation_enforcement_profile",
+        ),
+        runtime_config_id="vasp-submission-runtime.fixture",
+        runtime_fingerprint_sha256="4" * 64,
+        source_commit="a" * 40,
+        install_manifest_sha256="5" * 64,
+        issued_at=_NOW,
+        valid_until=_NOW + timedelta(hours=4),
+    )
+    duplicate = factory.VaspSubmissionRuntimeProfile.issue(
+        **{
+            **base,
+            "resolved_submission_ref": DomainRef(
+                ref_id="resolved.other", ref_type="vasp_resolved_submission"
+            ),
+        }
+    )
+    with pytest.raises(ValueError, match="request IDs must be unique"):
+        factory.issue_signed_runtime_profile_index(
+            project_root=project_root,
+            profiles=(factory.VaspSubmissionRuntimeProfile.issue(**base), duplicate),
+            identity=signing_identity,
+        )
+
+    base_profile = factory.VaspSubmissionRuntimeProfile.issue(**base)
+    unique_variant = {
+        **base,
+        "request_id": "request.task-0206.variant",
+        "submission_ref": DomainRef(
+            ref_id="submission.variant",
+            ref_type="vasp_submission_request",
+        ),
+        "resolved_submission_ref": DomainRef(
+            ref_id="resolved.variant",
+            ref_type="vasp_resolved_submission",
+        ),
+        "campaign_id": "campaign.variant",
+        "task_key": "task.variant",
+        "source_manifest_sha256": "6" * 64,
+        "staged_manifest_sha256": "7" * 64,
+        "remote_namespace": "campaign/variant",
+        "object_namespace": "vasp-" + "6" * 64,
+    }
+    duplicate_binding_cases = (
+        (
+            {**unique_variant, "submission_ref": base_profile.submission_ref},
+            "submission refs must be unique",
+        ),
+        (
+            {**unique_variant, "resolved_submission_ref": base_profile.resolved_submission_ref},
+            "resolved submission refs must be unique",
+        ),
+        (
+            {
+                **unique_variant,
+                "campaign_id": base_profile.campaign_id,
+                "task_key": base_profile.task_key,
+            },
+            "campaign/task bindings must be unique",
+        ),
+        (
+            {**unique_variant, "remote_namespace": base_profile.remote_namespace},
+            "remote namespaces must be unique",
+        ),
+    )
+    for values, blocker in duplicate_binding_cases:
+        with pytest.raises(ValueError, match=blocker):
+            factory.issue_signed_runtime_profile_index(
+                project_root=project_root,
+                profiles=(base_profile, factory.VaspSubmissionRuntimeProfile.issue(**values)),
+                identity=signing_identity,
+            )
+
+    expired = factory.VaspSubmissionRuntimeProfile.issue(
+        **{**base, "valid_until": _NOW + timedelta(minutes=1)}
+    )
+    expired_index = factory.issue_signed_runtime_profile_index(
+        project_root=project_root,
+        profiles=(expired,),
+        identity=signing_identity,
+    )
+    request = factory.VaspSubmissionLocatorRequest(
+        request_id=expired.request_id,
+        submission_locator=str(source),
+        submission_ref=expired.submission_ref,
+    )
+    bindings = {
+        "project_root": project_root,
+        "resolved_submission_ref": expired.resolved_submission_ref,
+        "source_manifest_sha256": expired.source_manifest_sha256,
+        "staged_manifest_sha256": expired.staged_manifest_sha256,
+        "remote_namespace": expired.remote_namespace,
+        "object_namespace": expired.object_namespace,
+        "authorization_ref": expired.authorization_ref,
+        "authorization_sha256": expired.authorization_sha256,
+        "runner_profile_ref": expired.runner_profile_ref,
+        "ticket_runner_profile_ref": expired.ticket_runner_profile_ref,
+        "campaign_id": expired.campaign_id,
+        "task_key": expired.task_key,
+        "authorization_expires_at": expired.authorization_expires_at,
+        "production_isolation_authority_ref": expired.production_isolation_authority_ref,
+        "production_isolation_verifier_ref": expired.production_isolation_verifier_ref,
+        "production_isolation_enforcement_profile_ref": expired.production_isolation_enforcement_profile_ref,
+        "runtime_config_id": expired.runtime_config_id,
+        "runtime_fingerprint_sha256": expired.runtime_fingerprint_sha256,
+        "source_commit": expired.source_commit,
+        "install_manifest_sha256": expired.install_manifest_sha256,
+        "now": _NOW + timedelta(minutes=2),
+    }
+    with pytest.raises(factory.VaspSubmissionBootstrapError, match="expired"):
+        factory.select_vasp_submission_runtime_profile(
+            expired_index,
+            request=request,
+            identity=signing_identity,
+            **bindings,
+        )
+
+    future = factory.VaspSubmissionRuntimeProfile.issue(
+        **{
+            **base,
+            "request_id": "request.task-0206.future",
+            "submission_ref": DomainRef(
+                ref_id="submission.future",
+                ref_type="vasp_submission_request",
+            ),
+            "resolved_submission_ref": DomainRef(
+                ref_id="resolved.future",
+                ref_type="vasp_resolved_submission",
+            ),
+            "source_manifest_sha256": "6" * 64,
+            "staged_manifest_sha256": "7" * 64,
+            "object_namespace": "vasp-" + "6" * 64,
+            "issued_at": _NOW + timedelta(hours=1),
+            "valid_until": _NOW + timedelta(hours=5),
+        }
+    )
+    future_index = factory.issue_signed_runtime_profile_index(
+        project_root=project_root,
+        profiles=(future,),
+        identity=signing_identity,
+    )
+    future_request = factory.VaspSubmissionLocatorRequest(
+        request_id=future.request_id,
+        submission_locator=str(source),
+        submission_ref=future.submission_ref,
+    )
+    future_bindings = {
+        **bindings,
+        "resolved_submission_ref": future.resolved_submission_ref,
+        "source_manifest_sha256": future.source_manifest_sha256,
+        "staged_manifest_sha256": future.staged_manifest_sha256,
+        "object_namespace": future.object_namespace,
+        "authorization_ref": future.authorization_ref,
+        "authorization_sha256": future.authorization_sha256,
+        "runner_profile_ref": future.runner_profile_ref,
+        "ticket_runner_profile_ref": future.ticket_runner_profile_ref,
+        "campaign_id": future.campaign_id,
+        "task_key": future.task_key,
+        "authorization_expires_at": future.authorization_expires_at,
+        "production_isolation_authority_ref": future.production_isolation_authority_ref,
+        "production_isolation_verifier_ref": future.production_isolation_verifier_ref,
+        "production_isolation_enforcement_profile_ref": future.production_isolation_enforcement_profile_ref,
+        "runtime_config_id": future.runtime_config_id,
+        "runtime_fingerprint_sha256": future.runtime_fingerprint_sha256,
+        "source_commit": future.source_commit,
+        "install_manifest_sha256": future.install_manifest_sha256,
+        "now": _NOW,
+    }
+    with pytest.raises(factory.VaspSubmissionBootstrapError, match="not_yet_valid"):
+        factory.select_vasp_submission_runtime_profile(
+            future_index,
+            request=future_request,
+            identity=signing_identity,
+            **future_bindings,
+        )
+
+
+def test_runtime_profile_selector_rechecks_index_signature_and_profile_hash(
+    tmp_path: Path,
+) -> None:
+    signing_identity, project_root, source, profile = _runtime_profile_fixture(tmp_path)
+    index = factory.issue_signed_runtime_profile_index(
+        project_root=project_root,
+        profiles=(profile,),
+        identity=signing_identity,
+    )
+    request = factory.VaspSubmissionLocatorRequest(
+        request_id=profile.request_id,
+        submission_locator=str(source),
+        submission_ref=profile.submission_ref,
+    )
+    bindings = _selector_bindings(
+        profile, project_root=project_root, now=_NOW + timedelta(minutes=1)
+    )
+
+    signature = index.signature_b64
+    forged = index.model_copy(
+        update={"signature_b64": ("A" if signature[0] != "A" else "B") + signature[1:]}
+    )
+    with pytest.raises(
+        factory.VaspSubmissionBootstrapError,
+        match="vasp_submission_runtime_profile_index_signature_invalid",
+    ):
+        factory.select_vasp_submission_runtime_profile(
+            forged,
+            request=request,
+            identity=signing_identity,
+            **bindings,
+        )
+
+    tampered = profile.model_copy(update={"campaign_id": "tampered-campaign"})
+    with pytest.raises(ValidationError, match="profile hash mismatch"):
+        factory.issue_signed_runtime_profile_index(
+            project_root=project_root,
+            profiles=(tampered,),
+            identity=signing_identity,
+        )
+
+
+def test_runtime_profile_index_uses_fixed_project_path_and_cleans_failed_write(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    signing_identity, project_root, _source, profile = _runtime_profile_fixture(tmp_path)
+    index = factory.issue_signed_runtime_profile_index(
+        project_root=project_root,
+        profiles=(profile,),
+        identity=signing_identity,
+    )
+    fixed_path = project_root / factory.RUNTIME_PROFILE_INDEX_FILENAME
+    wrong_path = project_root / "other" / factory.RUNTIME_PROFILE_INDEX_FILENAME
+    with pytest.raises(
+        factory.VaspSubmissionBootstrapError,
+        match="vasp_submission_runtime_profile_index_path_invalid",
+    ):
+        factory.write_signed_runtime_profile_index(wrong_path, index)
+    assert not wrong_path.parent.exists()
+
+    noncanonical_path = fixed_path.parent / ".." / "vasp-submission" / fixed_path.name
+    with pytest.raises(
+        factory.VaspSubmissionBootstrapError,
+        match="vasp_submission_runtime_profile_index_path_invalid",
+    ):
+        factory.write_signed_runtime_profile_index(noncanonical_path, index)
+
+    def fail_fsync(_descriptor: int) -> None:
+        raise OSError("fixture fsync failure")
+
+    monkeypatch.setattr(factory.os, "fsync", fail_fsync)
+    with pytest.raises(OSError, match="fixture fsync failure"):
+        factory.write_signed_runtime_profile_index(fixed_path, index)
+    assert not fixed_path.exists()
+
+
+def _runtime_profile_fixture(
+    tmp_path: Path,
+) -> tuple[
+    Ed25519SigningIdentity,
+    Path,
+    Path,
+    factory.VaspSubmissionRuntimeProfile,
+]:
+    signing_identity = Ed25519SigningIdentity.create(
+        tmp_path / "review-identity.json",
+        protector=_Protector(),
+        clock=lambda: _NOW,
+    )
+    project_root = (tmp_path / "calculation-project").resolve()
+    source = project_root / "request"
+    source.mkdir(parents=True)
+    profile = factory.VaspSubmissionRuntimeProfile.issue(
+        project_root=project_root,
+        request_id="request.task-0206.fixture",
+        request_locator=source,
+        submission_ref=DomainRef(
+            ref_id="submission.fixture",
+            ref_type="vasp_submission_request",
+        ),
+        resolved_submission_ref=DomainRef(
+            ref_id="resolved.fixture",
+            ref_type="vasp_resolved_submission",
+        ),
+        campaign_id="campaign.fixture",
+        task_key="task.fixture",
+        source_manifest_sha256="1" * 64,
+        staged_manifest_sha256="2" * 64,
+        remote_namespace="campaign/task",
+        object_namespace="vasp-" + "1" * 64,
+        authorization_ref=DomainRef(
+            ref_id="authorization.fixture",
+            ref_type="compute_authorization",
+        ),
+        authorization_sha256="3" * 64,
+        authorization_expires_at=_NOW + timedelta(days=1),
+        runner_profile_ref="runner.fixture",
+        ticket_runner_profile_ref="runner.fixture",
+        production_isolation_authority_ref=DomainRef(
+            ref_id="isolation-authority.fixture",
+            ref_type="staging_isolation_authority",
+        ),
+        production_isolation_verifier_ref=DomainRef(
+            ref_id="isolation-verifier.fixture",
+            ref_type="production_isolation_verifier",
+        ),
+        production_isolation_enforcement_profile_ref=DomainRef(
+            ref_id="enforcement.fixture",
+            ref_type="production_isolation_enforcement_profile",
+        ),
+        runtime_config_id="vasp-submission-runtime.fixture",
+        runtime_fingerprint_sha256="4" * 64,
+        source_commit="a" * 40,
+        install_manifest_sha256="5" * 64,
+        issued_at=_NOW,
+        valid_until=_NOW + timedelta(hours=4),
+    )
+    return signing_identity, project_root, source, profile
+
+
+def _selector_bindings(
+    profile: factory.VaspSubmissionRuntimeProfile,
+    *,
+    project_root: Path,
+    now: datetime,
+) -> dict[str, object]:
+    return {
+        "project_root": project_root,
+        "resolved_submission_ref": profile.resolved_submission_ref,
+        "source_manifest_sha256": profile.source_manifest_sha256,
+        "staged_manifest_sha256": profile.staged_manifest_sha256,
+        "remote_namespace": profile.remote_namespace,
+        "object_namespace": profile.object_namespace,
+        "authorization_ref": profile.authorization_ref,
+        "authorization_sha256": profile.authorization_sha256,
+        "runner_profile_ref": profile.runner_profile_ref,
+        "ticket_runner_profile_ref": profile.ticket_runner_profile_ref,
+        "campaign_id": profile.campaign_id,
+        "task_key": profile.task_key,
+        "authorization_expires_at": profile.authorization_expires_at,
+        "production_isolation_authority_ref": profile.production_isolation_authority_ref,
+        "production_isolation_verifier_ref": profile.production_isolation_verifier_ref,
+        "production_isolation_enforcement_profile_ref": (
+            profile.production_isolation_enforcement_profile_ref
+        ),
+        "runtime_config_id": profile.runtime_config_id,
+        "runtime_fingerprint_sha256": profile.runtime_fingerprint_sha256,
+        "source_commit": profile.source_commit,
+        "install_manifest_sha256": profile.install_manifest_sha256,
+        "now": now,
+    }
 
 
 def _settings(

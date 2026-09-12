@@ -76,6 +76,7 @@ def test_local_codex_mcp_installer_router_profile_preserves_all_wrappers(
     assert "chem_mcp_server.py" in config_text
     assert "startup_timeout_sec = 120" in config_text
     assert "tool_timeout_sec = 300" in config_text
+    assert "enabled = false" not in config_text
     assert "[mcp_servers.chem-gaussian]" not in config_text
     assert "[mcp_servers.chem-vasp]" not in config_text
     assert "[mcp_servers.chem-remote-cluster]" not in config_text
@@ -149,6 +150,7 @@ def test_local_codex_mcp_installer_defaults_to_router_profile(
     assert "chem_mcp_server.py" in config_text
     assert "startup_timeout_sec = 120" in config_text
     assert "tool_timeout_sec = 300" in config_text
+    assert "enabled = false" not in config_text
 
 
 def test_local_codex_mcp_installer_embeds_protocol_python_in_wrappers(
@@ -433,10 +435,13 @@ def test_local_codex_mcp_installer_migrates_legacy_bridge_without_deleting_ident
     runtime_root = codex_mcp_root / "chem-compute-project-mcp"
     identity_marker = runtime_root / "identity" / "identity.json"
     config_marker = runtime_root / "config" / "runtime.json"
+    examples_marker = runtime_root / "examples" / "compute_authorizations" / "existing.yaml"
     identity_marker.parent.mkdir(parents=True)
     config_marker.parent.mkdir(parents=True)
+    examples_marker.parent.mkdir(parents=True)
     identity_marker.write_text("identity-marker\n", encoding="utf-8")
     config_marker.write_text("config-marker\n", encoding="utf-8")
+    examples_marker.write_text("example-marker\n", encoding="utf-8")
     for legacy_file in (
         "chem_mcp_server.py",
         "chem_mcp_shared.py",
@@ -478,6 +483,7 @@ def test_local_codex_mcp_installer_migrates_legacy_bridge_without_deleting_ident
     assert result.returncode == 0, result.stderr
     assert identity_marker.read_text(encoding="utf-8") == "identity-marker\n"
     assert config_marker.read_text(encoding="utf-8") == "config-marker\n"
+    assert examples_marker.read_text(encoding="utf-8") == "example-marker\n"
     for legacy_path in (
         "chem_mcp_server.py",
         "chem_mcp_shared.py",
@@ -492,6 +498,7 @@ def test_local_codex_mcp_installer_migrates_legacy_bridge_without_deleting_ident
     manifest_paths = {item["relative_path"] for item in manifest["files"]}
     assert not any(path.startswith("identity/") for path in manifest_paths)
     assert not any(path.startswith("config/") for path in manifest_paths)
+    assert not any(path.startswith("examples/") for path in manifest_paths)
     assert not any(path.startswith("installation-records/") for path in manifest_paths)
 
 

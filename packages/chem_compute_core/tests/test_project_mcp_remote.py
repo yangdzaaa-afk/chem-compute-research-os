@@ -110,8 +110,18 @@ def test_remote_node_status_marks_fixture_idle_all_cpus_free_as_full_node_eligib
         process.kill()
 
 
-def test_remote_cluster_mcp_returns_audited_profile_without_ssh() -> None:
-    process = start_mcp_server("remote-cluster")
+def test_remote_cluster_mcp_returns_audited_profile_without_ssh(tmp_path: Path) -> None:
+    design_root = tmp_path / "design"
+    audit_root = design_root / "07_附录" / "08_本机_远端_Codex工具能力审计_2026-06-22"
+    audit_root.mkdir(parents=True)
+    (audit_root / "cluster-yzw-audit.txt").write_text(
+        "sbatch\nVASPKIT/1.4.0\n",
+        encoding="utf-8",
+    )
+    process = start_mcp_server(
+        "remote-cluster",
+        env_overrides={"CHEM_COMPUTE_DESIGN_ROOT": str(design_root)},
+    )
     try:
         initialize_mcp(process)
         response = mcp_request(
@@ -1789,6 +1799,74 @@ def test_remote_vasp_monitor_snapshot_uses_raw_bytes_for_frame_offsets(
     assert all(source["source_id"] != "monitor_frame_decoder" for source in payload["sources"])
 
 
+def test_remote_vasp_monitor_snapshot_keeps_observed_frames_when_batch_fails(
+    monkeypatch: Any,
+) -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    remote_cluster = importlib.import_module("servers.remote_cluster")
+    workdir = "/home/gengzi/yzw/vasp/projects/partial-batch"
+    raw_stdout = monitor_snapshot_frame(
+        source="queue",
+        payload=(f"41544|52cores|vasp-neb|gengzi|RUNNING|01:00|1|cn5|{workdir}"),
+    ).encode("utf-8")
+
+    def failed_snapshot_process(**_kwargs: Any) -> dict[str, Any]:
+        return {
+            "status": "failed",
+            "stdout": raw_stdout.decode("utf-8"),
+            "_stdout_bytes": raw_stdout,
+            "stderr": "sacct unavailable",
+            "client_workdir": str(ROOT),
+            "stdout_truncated": False,
+            "stderr_truncated": False,
+        }
+
+    monkeypatch.setattr(remote_cluster, "run_remote_snapshot_process", failed_snapshot_process)
+
+    payload = remote_cluster.remote_vasp_monitor_snapshot(
+        {"job_ids": ["41544"], "workdirs": [workdir]}
+    )
+
+    assert payload["status"] == "partial"
+    assert payload["transport_receipt"]["status"] == "partial"
+    assert payload["queue"]["jobs"][0]["job_id"] == "41544"
+    queue_source = next(source for source in payload["sources"] if source["source_id"] == "queue")
+    assert queue_source["status"] == "observed"
+    transport_source = next(
+        source for source in payload["sources"] if source["source_id"] == "monitor_transport"
+    )
+    assert transport_source["status"] == "failed"
+    assert transport_source["error"]["failure_class"] == "remote_monitor_transport_failed"
+    assert any(
+        source["status"] == "failed"
+        and source["error"]["failure_class"] == "monitor_source_missing"
+        for source in payload["sources"]
+    )
+
+
+def test_remote_vasp_monitor_snapshot_projects_malformed_nodes_as_partial() -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    remote_cluster = importlib.import_module("servers.remote_cluster")
+    queue = monitor_snapshot_frame(
+        source="queue",
+        payload="41544|52cores|vasp-neb|gengzi|RUNNING|01:00|1|cn5|/remote/run",
+    )
+    malformed_nodes = monitor_snapshot_frame(
+        source="nodes",
+        payload="cn5|idle|52|malformed-cpu-state|",
+    )
+
+    payload = remote_cluster.remote_vasp_monitor_snapshot(
+        {"fixture_stdout": queue + malformed_nodes}
+    )
+
+    assert payload["status"] == "partial"
+    assert payload["queue"]["jobs"][0]["job_id"] == "41544"
+    nodes = next(source for source in payload["sources"] if source["source_id"] == "nodes")
+    assert nodes["status"] == "failed"
+    assert nodes["error"]["failure_class"] == "monitor_nodes_projection_failed"
+
+
 def test_remote_vasp_monitor_frame_decoder_rejects_truncated_payload() -> None:
     sys.path.insert(0, str(ROOT / "tools" / "mcp"))
     remote_cluster = importlib.import_module("servers.remote_cluster")
@@ -2412,34 +2490,45 @@ def test_remote_cluster_publishes_strict_vasp_monitor_snapshot_contract() -> Non
         process.kill()
 
 
-def test_remote_vasp_monitor_snapshot_limits_parser_files_to_one_workdir_before_transport(
-    monkeypatch: Any,
-) -> None:
-    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
-    remote_cluster = importlib.import_module("servers.remote_cluster")
-    calls: list[str] = []
-    monkeypatch.setattr(
-        remote_cluster,
-        "run_remote_snapshot_process",
-        lambda **_kwargs: calls.append("called") or {},
+def test_remote_vasp_monitor_snapshot_returns_partial_for_multi_workdir_parser_request() -> None:
+    process = start_mcp_server("remote-cluster")
+    workdirs = [
+        "/home/gengzi/yzw/vasp/projects/a",
+        "/home/gengzi/yzw/vasp/projects/b",
+    ]
+    job_ids = ["42332", "42333"]
+    queue = monitor_snapshot_frame(
+        source="queue",
+        payload="\n".join(
+            f"{job_id}|52cores1|vasp-neb|gengzi|RUNNING|01:00|1|cn5|{workdir}"
+            for job_id, workdir in zip(job_ids, workdirs, strict=True)
+        ),
     )
 
-    for workdirs in (
-        [],
-        [
-            "/home/gengzi/yzw/vasp/projects/a",
-            "/home/gengzi/yzw/vasp/projects/b",
-        ],
-    ):
-        with pytest.raises(ValueError, match=r"parser files.*one workdir"):
-            remote_cluster.remote_vasp_monitor_snapshot(
-                {
-                    "workdirs": workdirs,
-                    "include_parser_files": True,
-                }
-            )
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "remote_vasp_monitor_snapshot",
+            {
+                "job_ids": job_ids,
+                "workdirs": workdirs,
+                "include_parser_files": True,
+                "fixture_stdout": queue,
+            },
+            2,
+        )
+    finally:
+        process.kill()
 
-    assert calls == []
+    assert payload["status"] == "partial"
+    assert payload["transport_receipt"]["status"] == "completed"
+    assert [job["job_id"] for job in payload["queue"]["jobs"]] == job_ids
+    parser_guard = next(
+        source for source in payload["sources"] if source["source_id"] == "parser_guard:scope"
+    )
+    assert parser_guard["status"] == "failed"
+    assert parser_guard["error"]["failure_class"] == ("monitor_parser_files_require_one_workdir")
 
 
 def test_remote_vasp_monitor_snapshot_marks_parser_image_limit_partial() -> None:
@@ -2492,6 +2581,22 @@ def test_remote_vasp_monitor_snapshot_preserves_observed_sources_when_others_are
         "nodes": "monitor_source_missing",
         "partitions": "monitor_source_missing",
     }
+
+
+def test_remote_vasp_monitor_snapshot_empty_fixture_is_partial_with_missing_sources() -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    remote_cluster = importlib.import_module("servers.remote_cluster")
+
+    payload = remote_cluster.remote_vasp_monitor_snapshot({"fixture_stdout": ""})
+
+    assert payload["status"] == "partial"
+    assert payload["queue"]["jobs"] == []
+    assert payload["sources"]
+    assert all(source["status"] == "failed" for source in payload["sources"])
+    assert all(
+        source["error"]["failure_class"] == "monitor_source_missing"
+        for source in payload["sources"]
+    )
 
 
 @pytest.mark.parametrize(

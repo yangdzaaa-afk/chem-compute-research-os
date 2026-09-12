@@ -1,7 +1,7 @@
 [mcp_servers.chem-compute]
 type = "stdio"
 command = 'B:\Chem_Compute\.venv-main\Scripts\python.exe'
-args = ['C:\Users\yangz\.codex\mcp\chem-compute-project-mcp\chem_mcp_server.py', '--server', 'compute']
+args = ['C:\Users\yangz\.codex\mcp\chem-compute-project-mcp\tools\mcp\chem_mcp_server.py', '--server', 'compute']
 startup_timeout_sec = 120
 
 [mcp_servers.chem-compute.env]

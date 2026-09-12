@@ -293,6 +293,7 @@ function Write-InstallManifest {
     $manifestPath = Join-Path -Path $Root -ChildPath "install-manifest.json"
     $persistentRoots = @{
         "config" = $true
+        "examples" = $true
         "identity" = $true
         "installation-records" = $true
     }
