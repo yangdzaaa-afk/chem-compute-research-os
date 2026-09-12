@@ -1,9 +1,0 @@
-authorization_id: auth.task-0187-product-runner-marker-20260721-v1
-task_id: TASK-0187
-status: authorized
-purpose: Product SshSlurmRunner non-science marker on idle yzw-cluster.
-operator: yangz / Codex
-created_at: '2026-07-21T15:25:00+08:00'
-expires_at: '2026-07-21T19:25:00+08:00'
-scientific_success_allowed: false
-claim_release_allowed: false

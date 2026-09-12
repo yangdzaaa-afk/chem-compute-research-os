@@ -1,0 +1,1552 @@
+[
+    {
+        "filename":  "gaussian_radical_pair_recovery_0003_20260630.execution.jsonl",
+        "size_bytes":  913,
+        "sha256":  "68608FC991092303F0AE0049456E7B7E474A69EDE3B7EBA44F23B7FDCE588B33"
+    },
+    {
+        "filename":  "mcp_gaussian_repair_validation_20260702.execution.jsonl",
+        "size_bytes":  18762,
+        "sha256":  "7EB77927975BDC2FF7C8335455A94084A75EA1BCF65AF508B1CE2A317B9B7A5A"
+    },
+    {
+        "filename":  "mcp_vasp_audit_validation_20260702.execution.jsonl",
+        "size_bytes":  1513,
+        "sha256":  "0299C219D84F3B8330C4BB84BA219259137253A0A826FB51629FD4961B46F8D6"
+    },
+    {
+        "filename":  "auth.mcp-gaussian-h2-sp-20260709.yaml",
+        "size_bytes":  2293,
+        "sha256":  "66B591327EFEB45E3793381DC1DAC8EA9B1E5B62C5BDD4992A932B1ADED3B4AF"
+    },
+    {
+        "filename":  "auth.mcp-gaussian-h2-sp-20260709.execution.jsonl",
+        "size_bytes":  2417,
+        "sha256":  "4EEDC499888D2156DEC07A84ADF103714A8D2C1688C4BD49F9F485CBF7EC7B79"
+    },
+    {
+        "filename":  "auth.mcp-vasp-si-static-smoke-20260709.yaml",
+        "size_bytes":  2025,
+        "sha256":  "CEBACF63B02E865E5AA5DA4355C9C3D30980F0BDDB18399EE8D78A3E32AEFBD1"
+    },
+    {
+        "filename":  "auth.mcp-vasp-si-relax-smoke-20260709.yaml",
+        "size_bytes":  1843,
+        "sha256":  "0B1ABE2A0168FF07220FAF76A52A07EFEAF7E89CC695C0BCE303E7ECB401858D"
+    },
+    {
+        "filename":  "auth.mcp-vasp-si-relax-smoke-20260709.execution.jsonl",
+        "size_bytes":  2763,
+        "sha256":  "D8158261AB4DD793E7F63A2504D7A4D2F44B73B03D03F00C9CAF80DED51D5DD8"
+    },
+    {
+        "filename":  "auth.mcp-scheduler-workdir-wrapper-smoke-20260709.yaml",
+        "size_bytes":  1152,
+        "sha256":  "4038577E5AC1350D65A1F77289A6B7FBC40A8B64D022001658FC559E7F3CBD3A"
+    },
+    {
+        "filename":  "auth.mcp-scheduler-workdir-wrapper-smoke-20260709.execution.jsonl",
+        "size_bytes":  3502,
+        "sha256":  "99027E87613614048E4B041EFC8A1DA72D04ED791C6F55CC66BBCA2B82395E29"
+    },
+    {
+        "filename":  "auth.mcp-scheduler-workdir-wrapper-smoke-cancel-20260709.yaml",
+        "size_bytes":  811,
+        "sha256":  "C989BD926FBFB8BA1FC9AF1F59254EF673314E074239CFFFF300E202F8B06891"
+    },
+    {
+        "filename":  "auth.mcp-scheduler-workdir-wrapper-smoke-cancel-20260709.execution.jsonl",
+        "size_bytes":  1258,
+        "sha256":  "9D3549A8FA23C1020AF19BB7805E9DB6C567943D45347EE4AB162209BD42CE0D"
+    },
+    {
+        "filename":  "auth.sys-t0037-slurm-runner-smoke-20260711-r2.yaml",
+        "size_bytes":  1389,
+        "sha256":  "D381A012A6A91361874BF765CAA623DAF7F91C3C37781C27193A3D17381597BD"
+    },
+    {
+        "filename":  "auth.sys-t0037-slurm-runner-smoke-20260711-r2.execution.jsonl",
+        "size_bytes":  1643,
+        "sha256":  "2D06D5B821CC178A615855845E8CCDD5795A099A206759310A7D9898008BD95D"
+    },
+    {
+        "filename":  "auth.sys-t0063-local-metadata-store-20260712.yaml",
+        "size_bytes":  2094,
+        "sha256":  "BD4CBAD280E26521441E71D43EB5AA42C2FC0799850ACABAA4D0F515BA2F0D85"
+    },
+    {
+        "filename":  "auth.sys-t0063-local-metadata-store-20260712.execution.jsonl",
+        "size_bytes":  3487,
+        "sha256":  "66773F817677CF18CDFB5E09AAE8FC2A293FDE912B3B84BAB8B9D7129BFE505A"
+    },
+    {
+        "filename":  "auth.sys-t0064-local-object-store-20260712.yaml",
+        "size_bytes":  2359,
+        "sha256":  "DBEA15F691F54F05B871BDB9964E09F0851A55E21231566D30C86D4B689F32D7"
+    },
+    {
+        "filename":  "auth.sys-t0064-local-object-store-20260712.execution.jsonl",
+        "size_bytes":  3266,
+        "sha256":  "322FA7B78382060554C070359FA31442E10609AFF8587D04FB0533F19AE73952"
+    },
+    {
+        "filename":  "auth.sys-t0065-local-vector-index-20260712.yaml",
+        "size_bytes":  2543,
+        "sha256":  "332D6C0E7E14F436CFFCC98867D5D8FF8A2A469B53CF396BBD45D04E3A376F52"
+    },
+    {
+        "filename":  "auth.sys-t0065-local-vector-index-20260712.execution.jsonl",
+        "size_bytes":  2539,
+        "sha256":  "2044DC3DD82E65F00F1F59B97A746634B54E2AF7BB8C8A6E01AC41CF886394E0"
+    },
+    {
+        "filename":  "auth.sys-t0078-vasp-validation-20260712.yaml",
+        "size_bytes":  4139,
+        "sha256":  "5F448AEC7864E1E63C6BBA184B29068E04C62734CC1DF9E09676C2EEE3AA459E"
+    },
+    {
+        "filename":  "auth.sys-t0078-gaussian-validation-20260712.yaml",
+        "size_bytes":  4710,
+        "sha256":  "744E7724A2531C69BB3980BF56790D8514B646AA1587AFA7D9D1F9D705745E72"
+    },
+    {
+        "filename":  "auth.sys-t0078-md-validation-20260712.yaml",
+        "size_bytes":  3855,
+        "sha256":  "AEB1F0709399B8B960B885804A5837E0ADDFEA439ADDC1C824D6F95E0D75C7DB"
+    },
+    {
+        "filename":  "auth.sys-t0078-ml-validation-20260712.yaml",
+        "size_bytes":  3741,
+        "sha256":  "1BCAF7655D4229AD9609A4BCBD97719D7534F54B9374D018D0974ED102B61EE4"
+    },
+    {
+        "filename":  "auth.sys-t0078-vasp-validation-20260712.execution.jsonl",
+        "size_bytes":  3414,
+        "sha256":  "FC719418A78071500B4796CEE402800332D8BFF8F78961F7C50EB71A3BF632E7"
+    },
+    {
+        "filename":  "auth.sys-t0078-gaussian-validation-20260712.execution.jsonl",
+        "size_bytes":  2993,
+        "sha256":  "9563CDDBC4055933D5F04B27B409F11FD241ACFFC46EAE595D6C842E1BBBD15A"
+    },
+    {
+        "filename":  "auth.sys-t0078-md-validation-20260712.execution.jsonl",
+        "size_bytes":  13021,
+        "sha256":  "3241CD60CC08B627B32A377BA97D5988341AC89D12FB446DC9CD7F6EF9A26B6F"
+    },
+    {
+        "filename":  "auth.sys-t0078-ml-validation-20260712.execution.jsonl",
+        "size_bytes":  2051,
+        "sha256":  "EEF02E378DC00215A44BEC708C9EA422A7A113AB72F6D235F5A20B6A314CF8F0"
+    },
+    {
+        "filename":  "auth.prom-t0005-local-artifact-store-20260713.yaml",
+        "size_bytes":  4266,
+        "sha256":  "1F63D925B1524297DD79FADE27231E3B226F263692F3529175C9069304E3E529"
+    },
+    {
+        "filename":  "auth.prom-t0006-local-provenance-store-20260715.yaml",
+        "size_bytes":  4682,
+        "sha256":  "74C919F1698354BEE86FEF97F670465084A87306F2E620063740F0B1F2414E33"
+    },
+    {
+        "filename":  "auth.prom-t0007-local-evidence-store-20260715.yaml",
+        "size_bytes":  5330,
+        "sha256":  "0130F98A5FB6FC709AD069B2F59258C79AFA8A1F2E8AFAF583A12A0F026A16EC"
+    },
+    {
+        "filename":  "auth.prom-t0008-recorded-smoke-backfill-20260715.yaml",
+        "size_bytes":  35048,
+        "sha256":  "A66A3E98DC0668421137FE017B62CDE410F89ABC3BB66CD27A1FF8F5DDEEA5C8"
+    },
+    {
+        "filename":  "auth.prom-t0009-local-jetstream-20260715.yaml",
+        "size_bytes":  3747,
+        "sha256":  "759492D05A96F5219C73058749CA2A939F715EF592F9157D9FEC897781D9E8A8"
+    },
+    {
+        "filename":  "auth.prom-t0009-local-jetstream-20260715.execution.jsonl",
+        "size_bytes":  3091,
+        "sha256":  "9E4815B69BAD8B5B6BACC55502813BF7142EF87A75B0B35606BB611EC7F3FA07"
+    },
+    {
+        "filename":  "auth.prom-t0009-local-jetstream-v3-20260716.yaml",
+        "size_bytes":  3590,
+        "sha256":  "8E5C812F621C60953A8698D940F4EAE1F2411A164A39B77E96D4B847A0A122B9"
+    },
+    {
+        "filename":  "auth.prom-t0009-local-jetstream-v3-20260716.execution.jsonl",
+        "size_bytes":  3408,
+        "sha256":  "3EC92E28D20648D16DABA6E10C48C6C0F6F9571657A5EACD90F2627C184E05DF"
+    },
+    {
+        "filename":  "auth.prom-t0009-local-jetstream-v4-20260716.yaml",
+        "size_bytes":  4159,
+        "sha256":  "A84F0C1A23D35EE1B09BFD95B6BE49686591BDAF8477A093663FA76F68AAF249"
+    },
+    {
+        "filename":  "auth.prom-t0009-local-jetstream-v4-20260716.execution.jsonl",
+        "size_bytes":  1957,
+        "sha256":  "4784CE2624EC7635239E346EFE3B548AFE485CBFA391695FA14DF820919215BB"
+    },
+    {
+        "filename":  "auth.prom-t0009-local-jetstream-v5-20260716.yaml",
+        "size_bytes":  4563,
+        "sha256":  "0F93462876DF8C7EE89769581A18F8D10B34989BF76CC0F98846764E09A53282"
+    },
+    {
+        "filename":  "auth.prom-t0009-local-jetstream-v5-20260716.execution.jsonl",
+        "size_bytes":  2032,
+        "sha256":  "0C21C15B78761445AF7CBE0BA1D2DB6B8299ED760555886E966C14713F4D366A"
+    },
+    {
+        "filename":  "auth.prom-t0009-local-jetstream-v6-20260716.yaml",
+        "size_bytes":  4567,
+        "sha256":  "F237CC12019B14F126C2B2E14C7BED36910F2EE2C36A65775401293000AAC19F"
+    },
+    {
+        "filename":  "auth.prom-t0009-local-jetstream-v6-20260716.execution.jsonl",
+        "size_bytes":  2524,
+        "sha256":  "136BA6381AB1347C920F4DD6C7549AB540FA8D81EC097729FF1FAD2F6EC15F25"
+    },
+    {
+        "filename":  "auth.prom-t0009-local-jetstream-v7-20260716.yaml",
+        "size_bytes":  4577,
+        "sha256":  "C12CE2C575102A48ADB82D7FB0F19F3FF66A099808441E50305C6D94FE0258E1"
+    },
+    {
+        "filename":  "auth.prom-t0009-local-jetstream-v7-20260716.execution.jsonl",
+        "size_bytes":  4682,
+        "sha256":  "E1FA8CECE33D00E7F4B97580BB057B000028C0E9ED649E5253754030AAFCADBE"
+    },
+    {
+        "filename":  "auth.prom-t0009-local-jetstream-v8-20260716.yaml",
+        "size_bytes":  4827,
+        "sha256":  "CDAFAC1270E8DD1892C16455B0B9C60CCF742DB7F0F25B9D68A6F441BB6A9A96"
+    },
+    {
+        "filename":  "auth.prom-t0009-local-jetstream-v8-20260716.execution.jsonl",
+        "size_bytes":  4575,
+        "sha256":  "4779087B302823E3E24AC11FF53B3475480E4FDA5CCB159FE9ED6B8C76BB1FD6"
+    },
+    {
+        "filename":  "auth.prom-t0009-local-jetstream-v9-20260716.yaml",
+        "size_bytes":  4246,
+        "sha256":  "D14C83B1E6E8ED513670F1241840F0687ECCDBFFBDD1EB3A4C99AD2F152C6987"
+    },
+    {
+        "filename":  "auth.prom-t0009-local-jetstream-v9-20260716.execution.jsonl",
+        "size_bytes":  6930,
+        "sha256":  "820B3BEE7E52DFDA0D9D9CBDC610EB110E01F4C6B6BEB72E0E1B7B4E4EE3F358"
+    },
+    {
+        "filename":  "auth.prom-t0010-local-replay-20260716.yaml",
+        "size_bytes":  4014,
+        "sha256":  "53999CBFC58F067D72903A92F0C261CE77E0DB9F9EB3D913D8D9DE5085DD5683"
+    },
+    {
+        "filename":  "auth.prom-t0010-local-replay-20260716.execution.jsonl",
+        "size_bytes":  3274,
+        "sha256":  "6E67105E1F5119A0358E82735F3DC470CC7785C679924E33C909DB18AF8C815C"
+    },
+    {
+        "filename":  "auth.prom-t0010-local-replay-v2-20260716.yaml",
+        "size_bytes":  4052,
+        "sha256":  "54876D8AFDE93BA7D55C608793FA597DF24689B8017A60055DDC0507FAE88EDB"
+    },
+    {
+        "filename":  "auth.prom-t0010-local-replay-v2-20260716.execution.jsonl",
+        "size_bytes":  6151,
+        "sha256":  "A8DA3958DAD0442123D02834F50D9927B4F642924DA4C7B4A9DA8EBDBB3FE84B"
+    },
+    {
+        "filename":  "auth.prom-t0010-local-replay-v3-20260716.yaml",
+        "size_bytes":  4450,
+        "sha256":  "E9388486A1E01303EB4FF4217BB09A1CC2C088A91EF2B4763F586A49CBDF8C12"
+    },
+    {
+        "filename":  "auth.prom-t0010-local-replay-v3-20260716.execution.jsonl",
+        "size_bytes":  2457,
+        "sha256":  "90D69242673DC34ADF118BB42F3AA0319445617F9E03A3E432096ED564EEDCD6"
+    },
+    {
+        "filename":  "auth.prom-t0010-local-replay-v4-20260716.yaml",
+        "size_bytes":  4404,
+        "sha256":  "8EA399112681870DF28655D91F7B0F5F0FB8DF3265191BFFA6C508413F85A6D8"
+    },
+    {
+        "filename":  "auth.prom-t0010-local-replay-v4-20260716.execution.jsonl",
+        "size_bytes":  2903,
+        "sha256":  "9F91662B9A1B8F15EB22B67DC7BF65243FD2447D487926BCD88A4F6C6C769FF4"
+    },
+    {
+        "filename":  "auth.prom-t0010-local-replay-v5-20260716.yaml",
+        "size_bytes":  4216,
+        "sha256":  "58856AF940FDCB48D0396CEDD1EF153B2BAC350A6C561548900C1878859C7BFD"
+    },
+    {
+        "filename":  "auth.prom-t0010-local-replay-v5-20260716.execution.jsonl",
+        "size_bytes":  3254,
+        "sha256":  "7854C42CD0484B48712A7DBBAFD70556294B20991EB9195A6E108ED442AE9ED7"
+    },
+    {
+        "filename":  "auth.prom-t0010-local-replay-v6-20260716.yaml",
+        "size_bytes":  4405,
+        "sha256":  "8CD547A113CD092D1B0F098B73E50B6DCA0B8D44E61FF3C4749D6313D496C93F"
+    },
+    {
+        "filename":  "auth.prom-t0010-local-replay-v6-20260716.execution.jsonl",
+        "size_bytes":  4360,
+        "sha256":  "7321F3DDC11FBDDE8C55DF3F366EE4062E0D177FE7C28C572B6984BD9568D6CA"
+    },
+    {
+        "filename":  "auth.prom-t0012-local-consumer-v1-20260716.yaml",
+        "size_bytes":  5393,
+        "sha256":  "033144D7B7C50E46196EE318C6561C4A7671316B5162A292CBA2BE0E705CEF18"
+    },
+    {
+        "filename":  "auth.prom-t0012-local-consumer-v1-20260716.execution.jsonl",
+        "size_bytes":  2071,
+        "sha256":  "9050C5ADE0F4EA37845290E9FA40D210CCF90E7C5E95FE48318E189E4C646A74"
+    },
+    {
+        "filename":  "auth.prom-t0012-local-consumer-v2-20260716.yaml",
+        "size_bytes":  5858,
+        "sha256":  "EA77002E85E89315236E3FCDD852683997120D8716ABD3D88604D76FFECB1D35"
+    },
+    {
+        "filename":  "auth.prom-t0012-local-consumer-v2-20260716.execution.jsonl",
+        "size_bytes":  1644,
+        "sha256":  "503B0AAE35EF724DC4E3F2E45D2395B842884A84B4140F4018DEB4F8EB026F8A"
+    },
+    {
+        "filename":  "auth.prom-t0012-local-consumer-v3-20260716.yaml",
+        "size_bytes":  5892,
+        "sha256":  "E67FEB27EC22E35B773730D3F1B34C7B35E71F77A6AFA630C14A2F0B83BD8C95"
+    },
+    {
+        "filename":  "auth.prom-t0012-local-consumer-v3-20260716.execution.jsonl",
+        "size_bytes":  3508,
+        "sha256":  "0CDEF1157FC8B747D34A23B07A8EEE9AD4CDAA1D0BE25C9E4487CE486A18365E"
+    },
+    {
+        "filename":  "auth.prom-t0019-gaussian-h2-thermo-20260717.yaml",
+        "size_bytes":  5293,
+        "sha256":  "3290D2372423351C2877017511164D57F588A09886B99C949FE8BA05F9CA4BB6"
+    },
+    {
+        "filename":  "auth.prom-t0019-gaussian-h2-thermo-20260717.execution.jsonl",
+        "size_bytes":  2385,
+        "sha256":  "62AA251E7E5AE8748A838CA5EA8C521FB6D0565A1F5B720D5679F91F25ECB78E"
+    },
+    {
+        "filename":  "auth.prom-t0019-gaussian-h2-thermo-20260717-v2.yaml",
+        "size_bytes":  5756,
+        "sha256":  "11613CE6F377FA21035D1BDAFDD3AE7F1498993DCC9A401617BF2296D043BEC3"
+    },
+    {
+        "filename":  "auth.prom-t0019-gaussian-h2-thermo-20260717-v2.execution.jsonl",
+        "size_bytes":  1953,
+        "sha256":  "40377FEC9EFBE72BF772D3A67CF964A8D8BA7E5FBA23BA2461882247F370B82C"
+    },
+    {
+        "filename":  "auth.prom-t0019-gaussian-h2-thermo-20260717-v3.yaml",
+        "size_bytes":  5958,
+        "sha256":  "59CB46FEF68A6202FC860FF0AA6C58010AECF50B5EA0E73F75C3FD59CF1A60C3"
+    },
+    {
+        "filename":  "auth.prom-t0019-gaussian-h2-thermo-20260717-v3.execution.jsonl",
+        "size_bytes":  1953,
+        "sha256":  "60F16948584F14AC5338EE8A2A7D0F89BA6FFDED4042ED7295C0BBB574BEBFF6"
+    },
+    {
+        "filename":  "auth.prom-t0023-runner-lifecycle-20260717-v1.yaml",
+        "size_bytes":  5504,
+        "sha256":  "154543DE27B131D67E8590CFF1C46D95943C387D22B5893BEF23852316EE2685"
+    },
+    {
+        "filename":  "auth.prom-t0023-runner-lifecycle-20260717-v1.execution.jsonl",
+        "size_bytes":  30330,
+        "sha256":  "4B184FF1FFF381DF4F88D966E2426813EFE9DD8C96E004738BB6CA56BCAF072E"
+    },
+    {
+        "filename":  "auth.prom-t0025-postgresql-v1-20260717.yaml",
+        "size_bytes":  6789,
+        "sha256":  "6F1A06AAC83DB94A0468B68B450EA01961ADA0F74CA859E8A43CE031974482D4"
+    },
+    {
+        "filename":  "auth.prom-t0025-postgresql-v1-20260717.execution.jsonl",
+        "size_bytes":  2350,
+        "sha256":  "F63BA03E97062FC31D3B2D03254D73383FFE850EBACA7F0CD7611F487E7B0714"
+    },
+    {
+        "filename":  "auth.prom-t0025-postgresql-v2-20260717.yaml",
+        "size_bytes":  7193,
+        "sha256":  "9345ECD87B8E4E6F5ADFA3FEDA6B520733E228F015EC22D9EB2B7F3DAC711C1C"
+    },
+    {
+        "filename":  "auth.prom-t0025-postgresql-v2-20260717.execution.jsonl",
+        "size_bytes":  3000,
+        "sha256":  "78E8FE40583632135FDA0213147822649E2F4227E5BD3AD02B7BE6B8895DD657"
+    },
+    {
+        "filename":  "auth.prom-t0025-postgresql-v3-20260717.yaml",
+        "size_bytes":  7233,
+        "sha256":  "8060AAE0540D3F6996AEDB1179CF28826F53938649189FCD9CE0AB6D0C995E56"
+    },
+    {
+        "filename":  "auth.prom-t0025-postgresql-v3-20260717.execution.jsonl",
+        "size_bytes":  4681,
+        "sha256":  "7D9DDF862E33E0D6A6803E3F28E2E0B3CE6D688DF18774BD31EAB4C7DC9DD3B9"
+    },
+    {
+        "filename":  "auth.prom-t0026-minio-v1-20260718.yaml",
+        "size_bytes":  6710,
+        "sha256":  "A5BC9E2D23C79B2A1AFB5209D28F1EF7423775FC06E5A463DEA0A2BA94F42D32"
+    },
+    {
+        "filename":  "auth.prom-t0026-minio-v1-20260718.execution.jsonl",
+        "size_bytes":  2727,
+        "sha256":  "E718622C3DCDC98B5AAFE9E78EC829953D8E9FF06023D9B2A42D148E49F873FF"
+    },
+    {
+        "filename":  "auth.prom-t0026-minio-v2-20260718.yaml",
+        "size_bytes":  7227,
+        "sha256":  "6004D091EA1719C352B46DEA9A050AABC909CB331981526FB3AEE899295136DA"
+    },
+    {
+        "filename":  "auth.prom-t0026-minio-v2-20260718.execution.jsonl",
+        "size_bytes":  3975,
+        "sha256":  "B4CF968E86413335ABB2DA15E73C05826BFF094337C7BCD4C8FF09570EA2E470"
+    },
+    {
+        "filename":  "auth.prom-t0027-qdrant-v1-20260718.yaml",
+        "size_bytes":  6819,
+        "sha256":  "962C631E61671D85CBE675368E03DACC571207C4E5341545B849096C298C1C3E"
+    },
+    {
+        "filename":  "auth.prom-t0027-qdrant-v1-20260718.execution.jsonl",
+        "size_bytes":  3719,
+        "sha256":  "810E3BCCEB8DE9217E4897AA48FBB2A86F09C8E32ADE188E737A6BDED81B2B0B"
+    },
+    {
+        "filename":  "auth.prom-t0027-qdrant-v2-20260718.yaml",
+        "size_bytes":  7249,
+        "sha256":  "10C9C5CDE18C7120A51ED3E9CF47143DEF05182D21A6A09F847CA2F08D983DBF"
+    },
+    {
+        "filename":  "auth.prom-t0027-qdrant-v2-20260718.execution.jsonl",
+        "size_bytes":  2428,
+        "sha256":  "C47AB8B1E135F021F91F2DECEF8D5F6303621A3F26F40A40D74DB2D8E160931C"
+    },
+    {
+        "filename":  "auth.prom-t0027-qdrant-v3-20260718.yaml",
+        "size_bytes":  6222,
+        "sha256":  "473446D1A14CD06867AE961708171A0CA7C9D87733B7103CA36886875C28C28D"
+    },
+    {
+        "filename":  "auth.prom-t0027-qdrant-v3-20260718.execution.jsonl",
+        "size_bytes":  5850,
+        "sha256":  "4B92917C900A0680706C3B2157A351B98D295DB611CA41BB0457F39FFF039117"
+    },
+    {
+        "filename":  "auth.prom-t0029-vasp-local-materialization-20260718.yaml",
+        "size_bytes":  1527,
+        "sha256":  "DEC3A32F27F5E40B6428B9FB343AD0129669F1C8E05E06B46349EBB280EFD156"
+    },
+    {
+        "filename":  "auth.prom-t0029-vasp-local-materialization-20260718.execution.jsonl",
+        "size_bytes":  2319,
+        "sha256":  "C7AAA38E089EB97D6B0DA78E6FC3165F7EA48CA5EA64FDC0763C1115FFB5A127"
+    },
+    {
+        "filename":  "auth.prom-t0029-vasp-local-materialization-20260718-v2.yaml",
+        "size_bytes":  1539,
+        "sha256":  "40400609CB3A7E65609A56FDC9E6249BE169EC08EF71ADFC772D331F2CA72095"
+    },
+    {
+        "filename":  "auth.prom-t0029-vasp-local-materialization-20260718-v2.execution.jsonl",
+        "size_bytes":  4421,
+        "sha256":  "040432E85DB86D9DA6AEF201C65018398CDB521A0368421EC5E951CDD9ABDA3D"
+    },
+    {
+        "filename":  "auth.prom-t0031-vasp-qualification-20260718-v1.yaml",
+        "size_bytes":  8984,
+        "sha256":  "914EAD0844135F65A7C7C5379F3E159FCFDADDEDC2022D09B93E674472600E76"
+    },
+    {
+        "filename":  "auth.prom-t0031-vasp-qualification-20260718-v1.execution.jsonl",
+        "size_bytes":  2378,
+        "sha256":  "34FC53934E89DEF99DB5A0C030A989BE68E956EF1D8426959CFDAFA9E2148A8E"
+    },
+    {
+        "filename":  "auth.prom-t0031-vasp-qualification-20260718-v2.yaml",
+        "size_bytes":  10122,
+        "sha256":  "8A876B2EEF24DA1C598A17D3175F4B5876BF5BC102D8B687C2017B883D1838CF"
+    },
+    {
+        "filename":  "auth.prom-t0031-vasp-qualification-20260718-v2.execution.jsonl",
+        "size_bytes":  5252,
+        "sha256":  "F6F3488898C44426B3395E83BB18E9496B379BFA64B217571A8AA73384FA409C"
+    },
+    {
+        "filename":  "auth.prom-t0031-vasp-qualification-20260718-v3.yaml",
+        "size_bytes":  9472,
+        "sha256":  "87212E394BB30999C68194DE40CF59F3C78E16F945E47FDA3A118496BD61CCE1"
+    },
+    {
+        "filename":  "auth.prom-t0031-vasp-qualification-20260718-v3.execution.jsonl",
+        "size_bytes":  52037,
+        "sha256":  "ADC9AD04E932CCAE84FC70F921A1DF7B3ACD14D47DFCB355F51AC1228E793F85"
+    },
+    {
+        "filename":  "auth.prom-t0031-v3-pending-cancel-41529-20260718.yaml",
+        "size_bytes":  1306,
+        "sha256":  "58555C59D6327422C8CF9AE694903E2CB9D43FF3EEF60F00B534BE1F9D8D2FF8"
+    },
+    {
+        "filename":  "auth.prom-t0031-v3-pending-cancel-41529-20260718.execution.jsonl",
+        "size_bytes":  849,
+        "sha256":  "866B0C72AED3AD1911E4118F98432C278CF0B0E5C597804CCB890A862C82AC8B"
+    },
+    {
+        "filename":  "auth.prom-t0031-vasp-qualification-20260718-v4.yaml",
+        "size_bytes":  9672,
+        "sha256":  "1ECD66C670251BAB9C0C5A4807A6083A773A394D8D60857C066C4939EF3AA7AB"
+    },
+    {
+        "filename":  "auth.prom-t0031-vasp-qualification-20260718-v4.execution.jsonl",
+        "size_bytes":  49348,
+        "sha256":  "B014B0C81C9AC198F37D3DB9A69887DBAAB6D16D93275D01694EFC86E8401A7D"
+    },
+    {
+        "filename":  "auth.prom-t0031-vasp-qualification-20260719-v5.yaml",
+        "size_bytes":  11418,
+        "sha256":  "ADF106950F97071E6D465871C2553E289D16F7972A87E74A5EB5687D2F3D843E"
+    },
+    {
+        "filename":  "auth.prom-t0031-vasp-qualification-20260719-v5.execution.jsonl",
+        "size_bytes":  30236,
+        "sha256":  "5F564007344AE935F8C97457817FA550C5E3B891D0E729067DBA40D6602B092E"
+    },
+    {
+        "filename":  "auth.prom-t0031-vasp-qualification-20260719-v6.yaml",
+        "size_bytes":  12056,
+        "sha256":  "016B546B58B2CD8A9CCBAF5BE805EC53CAC8D714D27AD4EEF393426BB6011B99"
+    },
+    {
+        "filename":  "auth.prom-t0031-vasp-qualification-20260719-v6.execution.jsonl",
+        "size_bytes":  30458,
+        "sha256":  "07728AC8705B45D5CA74460990BBA2712EF914A06B2C224B65ABD18017141333"
+    },
+    {
+        "filename":  "auth.prom-t0031-vasp-qualification-20260719-v7.yaml",
+        "size_bytes":  12383,
+        "sha256":  "9C47169A7B04D113704A74514CB27ADA314450EB73B3F65D0589DA0EB224AB40"
+    },
+    {
+        "filename":  "auth.prom-t0031-vasp-qualification-20260719-v7.execution.jsonl",
+        "size_bytes":  31038,
+        "sha256":  "E7875A59EE739B4B25BF2A6BDE69A539D84950765266418D17A787DA97D07AC0"
+    },
+    {
+        "filename":  "auth.task-0173-postgresql-campaign-ledger-20260721-v1.yaml",
+        "size_bytes":  4864,
+        "sha256":  "DB23BB58F2E5CE2B9A4A10B5FD4E5C6F5C3E20F37CCDEFC6454084474C90CAF4"
+    },
+    {
+        "filename":  "auth.task-0173-postgresql-campaign-ledger-20260721-v1.execution.jsonl",
+        "size_bytes":  1304,
+        "sha256":  "9FFBCC23C6A562E97AB51B7807915526968B771354F82C62F11D631D4457A37F"
+    },
+    {
+        "filename":  "auth.task-0173-postgresql-campaign-ledger-20260721-v2.yaml",
+        "size_bytes":  5057,
+        "sha256":  "46BB1EF4F6BB0F6CC82EC279C02E9E7C225661F0951BB0299F519C009CAA1930"
+    },
+    {
+        "filename":  "auth.task-0173-postgresql-campaign-ledger-20260721-v2.execution.jsonl",
+        "size_bytes":  1466,
+        "sha256":  "5D493EDC04857AF683F7B061E922F9DA2EDD9927017B3BBA89773E7502EB3BED"
+    },
+    {
+        "filename":  "auth.task-0173-postgresql-campaign-ledger-20260721-v3.yaml",
+        "size_bytes":  5131,
+        "sha256":  "843395617D2AF65C957FF21DF2304450D94AEA53E7DA340D80304361095EB259"
+    },
+    {
+        "filename":  "auth.task-0173-postgresql-campaign-ledger-20260721-v3.execution.jsonl",
+        "size_bytes":  1589,
+        "sha256":  "60BDB3B2F945B8AB30077EEFBB6CFE202928D7EBB4764A40372F1122FDB8AC78"
+    },
+    {
+        "filename":  "auth.task-0175-redis-fenced-lease-20260721-v1.yaml",
+        "size_bytes":  2754,
+        "sha256":  "01E90DBC033A02F45908CBF983C8FF34EA261CF8BEB37E3780CA605EFACFFF01"
+    },
+    {
+        "filename":  "auth.task-0175-redis-fenced-lease-20260721-v1.execution.jsonl",
+        "size_bytes":  855,
+        "sha256":  "C13DFF5215ED4B44F01F174D53C91F4D611704042811CCAD0A143F1F8F2488AC"
+    },
+    {
+        "filename":  "auth.task-0181-yzw-cluster-readonly-20260721-v1.yaml",
+        "size_bytes":  1212,
+        "sha256":  "9B738818707A962D2F3C178180AB792B67054E4EB3119AC34193925E2B96AEE9"
+    },
+    {
+        "filename":  "auth.task-0181-yzw-cluster-readonly-20260721-v1.execution.jsonl",
+        "size_bytes":  351,
+        "sha256":  "57CAE9C60DAA1AB2DC27EF5C0352522F619D6F0FCB99DE2F137430DE55D54E85"
+    },
+    {
+        "filename":  "auth.task-0183-vasp-minimal-si-20260721-v1.yaml",
+        "size_bytes":  2188,
+        "sha256":  "C2E2EADDBF63D31550F2C2D83D7DD58C1B47B2D5F1146CF3531891321AE03EC0"
+    },
+    {
+        "filename":  "auth.task-0183-vasp-minimal-si-20260721-v1.execution.jsonl",
+        "size_bytes":  1530,
+        "sha256":  "41DD696D8F99794ED90C0E863AAA26BE465E6FA872706478EB81A608685A9D3E"
+    },
+    {
+        "filename":  "auth.task-0187-product-runner-marker-20260721-v1.yaml",
+        "size_bytes":  345,
+        "sha256":  "B49F7EEDEAA10197BED0B38073C6F3572C7B816CDE9A8ABF4EB2A92B4E7E5640"
+    },
+    {
+        "filename":  "auth.task-0187-product-runner-marker-20260721-v1.execution.jsonl",
+        "size_bytes":  581,
+        "sha256":  "9A5026908F6E91DDBF5B64C8C89E0B02413BE0F44E44A1FC1C75BC4F8A4A3FAF"
+    },
+    {
+        "filename":  "auth.task-0189-yzw-model-discovery-20260722-v1.yaml",
+        "size_bytes":  6271,
+        "sha256":  "C5E3AA0358462D89AE2909C08ED6E7F73BFEC77D2C29E2C32BF973B9D7176E77"
+    },
+    {
+        "filename":  "auth.task-0189-yzw-model-discovery-20260722-v1.execution.jsonl",
+        "size_bytes":  5794,
+        "sha256":  "00DEAA297DFF31F3C0D863EB16BA5CD21B49781BFBF5F6AB20D36E4455310543"
+    },
+    {
+        "filename":  "auth.task-0189-yzw-model-discovery-20260722-v2.yaml",
+        "size_bytes":  6223,
+        "sha256":  "D575522A64C71A0D9332A7563343D0FA85394109AD7B6E493362F197136D41D8"
+    },
+    {
+        "filename":  "auth.task-0189-yzw-model-discovery-20260722-v3.yaml",
+        "size_bytes":  5931,
+        "sha256":  "663096ECA5C27EC3962F711A3C1F8A7FB845F51A90D94A2FC7CAE0DBD1C87379"
+    },
+    {
+        "filename":  "auth.task-0189-yzw-model-probe-source-20260722-v4.yaml",
+        "size_bytes":  1718,
+        "sha256":  "C7C224FBC3D3AB0174DA63907162E4C30BA808735583C4ED7DB1C650FB10C455"
+    },
+    {
+        "filename":  "auth.task-0189-yzw-batch-source-20260722-v5.yaml",
+        "size_bytes":  1960,
+        "sha256":  "B2DB16322FD18716776C9E432DD24956C074426475C752512F8042D6D14E4D52"
+    },
+    {
+        "filename":  "auth.task-0189-yzw-exact-model-probe-20260722-v6.yaml",
+        "size_bytes":  5198,
+        "sha256":  "79EE30FA551E126B6550E4EFA94384354543AB1A342067B56ABA4733F8FCFC49"
+    },
+    {
+        "filename":  "auth.task-0189-yzw-exact-model-probe-20260722-v7.yaml",
+        "size_bytes":  5362,
+        "sha256":  "A955D13D238FF9AD585CB61CED6ECDF5CECE3D8F6D80253662A01CEB03B35F38"
+    },
+    {
+        "filename":  "auth.scheme-c-full-periodic-v2-42x3-mlip-20260722-v1.yaml",
+        "size_bytes":  3805,
+        "sha256":  "0963E70934CC077BE116689DD8B73650D045F30CDC39EE5679BA0FCC997ADEEE"
+    },
+    {
+        "filename":  "auth.scheme-c-full-periodic-v2-42x3-mlip-20260722-v1.execution.jsonl",
+        "size_bytes":  887,
+        "sha256":  "2EAC801C1D5F58EEF89D638F3DDC8DAC119CD8A58A3C03CFD625596264079CBC"
+    },
+    {
+        "filename":  "auth.scheme-c-full-periodic-v2-42x3-mlip-20260722-v2.yaml",
+        "size_bytes":  5305,
+        "sha256":  "E132DCFDDBFAE546EBF20F423266075717B06312FD18AA231469F7A82DF02099"
+    },
+    {
+        "filename":  "auth.scheme-c-full-periodic-v2-42x3-mlip-20260722-v3.yaml",
+        "size_bytes":  5897,
+        "sha256":  "40E1C72353D051FD80AB17228068C03A7EC51EE4A1FB65C56E38796BA4C977C1"
+    },
+    {
+        "filename":  "auth.scheme-c-full-periodic-v2-42x3-mlip-20260722-v3.execution.jsonl",
+        "size_bytes":  1595,
+        "sha256":  "B360083370FA4CF64684E2C37894889F74ECFB032F539A0AAA5E4380640A3451"
+    },
+    {
+        "filename":  "auth.scheme-c-full-periodic-v2-42x3-mlip-20260722-v4-direct.yaml",
+        "size_bytes":  5424,
+        "sha256":  "6988EAC98F0E2B706B4DCAA6E66456829BE368E58FC7B91520D3D471A62539CF"
+    },
+    {
+        "filename":  "auth.task-0196-codex-visual-review-20260726-v1.execution.jsonl",
+        "size_bytes":  1379,
+        "sha256":  "9F2AF25A0DFC4542DA3F837933FA6FAF8EA46CDF106DC11371F302B0B97FC762"
+    },
+    {
+        "filename":  "auth.task-0196-codex-visual-review-20260726-v1.yaml",
+        "size_bytes":  3502,
+        "sha256":  "7F984119C8EA2D8D1568CAE32BF0B47DE3556606BDA096978611181F39E01E3E"
+    },
+    {
+        "filename":  "auth.task-0196-codex-visual-review-20260726-v2.execution.jsonl",
+        "size_bytes":  2162,
+        "sha256":  "12988F56B8652E282DD312B3C5390D17B284B3EC4A5C2C60466028D381181876"
+    },
+    {
+        "filename":  "auth.task-0196-codex-visual-review-20260726-v2.yaml",
+        "size_bytes":  3495,
+        "sha256":  "744B862DB03F8E1F5A73F5E82C1865AB4B1027F62C21B0C4F1683B132252FA7B"
+    },
+    {
+        "filename":  "auth.task-0196-structure-review-staging-20260726-v10.execution.jsonl",
+        "size_bytes":  1417,
+        "sha256":  "448ED1B86B6D2D2761FC7476A9DD0C8EACAB5965E73ADD627AD4296E22DCD516"
+    },
+    {
+        "filename":  "auth.task-0196-structure-review-staging-20260726-v10.yaml",
+        "size_bytes":  3212,
+        "sha256":  "AB84D49F7504306FF4D229D8DDBB6209DF4B9D844EB214053471778AA69F3DAF"
+    },
+    {
+        "filename":  "auth.task-0196-structure-review-staging-20260726-v11.execution.jsonl",
+        "size_bytes":  1504,
+        "sha256":  "310C934D1E23662EC78C10CA03FB994C8EAB6E12CC8B2CEF2A6446EDF8A8DA35"
+    },
+    {
+        "filename":  "auth.task-0196-structure-review-staging-20260726-v11.yaml",
+        "size_bytes":  3250,
+        "sha256":  "A0E6118A6DBC3B1D21BD8C71BA90D630317DCB535F6AB1D1D25FA0091977EB98"
+    },
+    {
+        "filename":  "auth.task-0196-structure-review-staging-20260726-v12.execution.jsonl",
+        "size_bytes":  1582,
+        "sha256":  "E0DF4F9466159A2F2BB64BAC49624618220EA5814EB477B0F687F32E228DCF93"
+    },
+    {
+        "filename":  "auth.task-0196-structure-review-staging-20260726-v12.yaml",
+        "size_bytes":  3250,
+        "sha256":  "E84592AAECE8FABECBB09F68C8E945D84CDA9CACFB875EA4133A91F40D58A2ED"
+    },
+    {
+        "filename":  "auth.task-0196-structure-review-staging-20260726-v13.execution.jsonl",
+        "size_bytes":  1591,
+        "sha256":  "168715F752F8CEEFA28887C443FBE2413AABF3A1F2F8381FFC1449742F477CB6"
+    },
+    {
+        "filename":  "auth.task-0196-structure-review-staging-20260726-v13.yaml",
+        "size_bytes":  3259,
+        "sha256":  "341FAC5A2FDA3A14077ECFD4A0BD201CFF5D3AF13D40A87D9A31322A14244E34"
+    },
+    {
+        "filename":  "auth.task-0196-structure-review-staging-20260726-v4.yaml",
+        "size_bytes":  3194,
+        "sha256":  "FC1F409343D05E9DCAC8D1AADBCFDA0D5C783A69B8E7838BF392BC4875FDA078"
+    },
+    {
+        "filename":  "auth.task-0196-structure-review-staging-20260726-v5.yaml",
+        "size_bytes":  3197,
+        "sha256":  "473520FB8A3D8157C3FB908387D28FF97EC2F34840AB15063B71979E2B5AB835"
+    },
+    {
+        "filename":  "auth.task-0196-structure-review-staging-20260726-v6.yaml",
+        "size_bytes":  3197,
+        "sha256":  "50A6724659C500A26391C2249D28B2218855A33864772D2836A3099E2C5B7C68"
+    },
+    {
+        "filename":  "auth.task-0196-structure-review-staging-20260726-v7.yaml",
+        "size_bytes":  3197,
+        "sha256":  "FC0F03FC38E0F176DB3092CF254028010E97E86BC017C0DE242F5FC0BEDDA18D"
+    },
+    {
+        "filename":  "auth.task-0196-structure-review-staging-20260726-v8.yaml",
+        "size_bytes":  3205,
+        "sha256":  "0605205570D0604DCBB37C4FA694EE355A7B5302908F37C5603B61C133E18C62"
+    },
+    {
+        "filename":  "auth.task-0196-structure-review-staging-20260726-v9.yaml",
+        "size_bytes":  3205,
+        "sha256":  "FAC051900832DA9820CEE85C8082284070916DA22F5FA8839ABC3230698EA04F"
+    },
+    {
+        "filename":  "auth.task-0196-structure-review-workstation-20260725-v1.yaml",
+        "size_bytes":  3193,
+        "sha256":  "E3A3A128FB700EA7F86C3A1966BDF058DD48ABD3DF7B34DDA4E6F0C4035374A8"
+    },
+    {
+        "filename":  "auth.task-0196-structure-review-workstation-20260725-v2-recovery.yaml",
+        "size_bytes":  1582,
+        "sha256":  "9874B6891A716EA14F93772D864160D6EFAFEE5CC5266571C1C3AF9EC49611B4"
+    },
+    {
+        "filename":  "auth.task-0196-structure-review-workstation-20260726-v4.execution.jsonl",
+        "size_bytes":  3030,
+        "sha256":  "D96215569AF6DA309085A52583444AC45DBE670D8D90B31A93D45384D031740A"
+    },
+    {
+        "filename":  "auth.task-0196-structure-review-workstation-20260726-v4.yaml",
+        "size_bytes":  3762,
+        "sha256":  "24898786C56D6ED329D4AA4D875ED930B5D094F03037D029B9940C93B9D12775"
+    },
+    {
+        "filename":  "auth.task-0196-structure-review-workstation-20260726-v5.execution.jsonl",
+        "size_bytes":  3300,
+        "sha256":  "C2B70B590617637BE0C54B45074F66D1394086CD76FAAE334AE0421750FF2169"
+    },
+    {
+        "filename":  "auth.task-0196-structure-review-workstation-20260726-v5.yaml",
+        "size_bytes":  3772,
+        "sha256":  "620ECF31FF932F49B34B79D8F80EC47D8635011DED2ECE7655A3A023E48B0481"
+    },
+    {
+        "filename":  "auth.task-0196-structure-review-workstation-20260726-v6.execution.jsonl",
+        "size_bytes":  3408,
+        "sha256":  "72D4ADB68B3550778442AD7037E183DC57A466D580EFC71E6FE699143F8ABB05"
+    },
+    {
+        "filename":  "auth.task-0196-structure-review-workstation-20260726-v6.yaml",
+        "size_bytes":  3783,
+        "sha256":  "75CCE46CA3EF62F8420B9519308E2228CDF06DCB74E272C7D37A6EF9DACEF7E3"
+    },
+    {
+        "filename":  "auth.task-0196-structure-review-workstation-20260726-v7.execution.jsonl",
+        "size_bytes":  4058,
+        "sha256":  "AABEE34A722DA2E436D8CA5797C799DF298E3474547852EE9277E899DA037690"
+    },
+    {
+        "filename":  "auth.task-0196-structure-review-workstation-20260726-v7.yaml",
+        "size_bytes":  3829,
+        "sha256":  "FACC9ECDE097499130D55D53034F9A8CF6A4F079375B8B9C50195D90C64AEDC8"
+    },
+    {
+        "filename":  "auth.task-0196-structure-review-workstation-20260726-v8.execution.jsonl",
+        "size_bytes":  3841,
+        "sha256":  "A45FAD270833DC0E2F30BC2A2F880E116EEFA254104C9F3A9723188700B06AE2"
+    },
+    {
+        "filename":  "auth.task-0196-structure-review-workstation-20260726-v8.yaml",
+        "size_bytes":  3873,
+        "sha256":  "11A439A73154F8F506D58ED869E7F8EED78B75B3FD74DEA940A2D474C4A00A04"
+    },
+    {
+        "filename":  "auth.task-0199-structure-review-neb-workstation-20260726-v1.yaml",
+        "size_bytes":  4164,
+        "sha256":  "FD7BF14A88AAD6F09A1DD1471DFC978A2F0A48C681AB20DC05DE80EEFFF3E115"
+    },
+    {
+        "filename":  "auth.task-0199-structure-review-neb-workstation-20260726-v2.yaml",
+        "size_bytes":  4183,
+        "sha256":  "D32E8DDA5B9D019C3472A5BBA241CDE42F4A6F922628BC443D0546D71B6FA61D"
+    },
+    {
+        "filename":  "auth.task-0199-structure-review-neb-workstation-20260726-v3.yaml",
+        "size_bytes":  4043,
+        "sha256":  "96459EFF1A5860902960400C19C9EEE9C47FA676D212A90C067BC6187AB0E48C"
+    },
+    {
+        "filename":  "auth.task-0199-structure-review-neb-workstation-20260726-v4.yaml",
+        "size_bytes":  4079,
+        "sha256":  "0D7D1D3978E81FB79F3F5726E2001EC91ED3553AC22751DFEA18A7485D4E70F8"
+    },
+    {
+        "filename":  "auth.task-0199-structure-review-neb-workstation-20260726-v5.yaml",
+        "size_bytes":  4204,
+        "sha256":  "0046322780F43CA05E4B87DA15F574B990390538F5A8B9437F4A3F5C83B85DE7"
+    },
+    {
+        "filename":  "auth.task-0199-structure-review-neb-workstation-20260726-v6.yaml",
+        "size_bytes":  4222,
+        "sha256":  "99AB285616DE777AF19F33DBBA279913571D6DD0C519363D3408038DD88F4B60"
+    },
+    {
+        "filename":  "auth.task-0201-neb-barrier-mcp-workstation-20260727-v1.yaml",
+        "size_bytes":  3711,
+        "sha256":  "EB100250D174675F35154E9D9CD4AFDDAA5599799CBCCB952BA86D6F5DA979C9"
+    },
+    {
+        "filename":  "auth.task-0203-neb-qualification-workstation-20260727-v1.yaml",
+        "size_bytes":  4622,
+        "sha256":  "5CF84AA8833117828E1601A4DF0D8205174F2A07F345ACED4EE86A4100C07485"
+    },
+    {
+        "filename":  "auth.task-0203-neb-qualification-workstation-20260727-v2.yaml",
+        "size_bytes":  4584,
+        "sha256":  "A67595CA4505E9B0CFF036A321FEB069FC28E5E6A3B20915476833AB00C0A81D"
+    },
+    {
+        "filename":  "auth.task-0203-neb-qualification-workstation-20260727-v3.yaml",
+        "size_bytes":  4702,
+        "sha256":  "80FB7C10630B2CD63BC847C54B54AB9D4D57A8F1E2A56B65D7B1CCC73B18930E"
+    },
+    {
+        "filename":  "auth.task-0203-neb-qualification-workstation-20260727-v4.yaml",
+        "size_bytes":  4814,
+        "sha256":  "BCAD97785A7C65080278B48B881EBEFDCA31B15FE28FA6CE2ACF42B561E67134"
+    },
+    {
+        "filename":  "auth.task-0203-neb-qualification-workstation-20260727-v5.yaml",
+        "size_bytes":  4819,
+        "sha256":  "FA148F57DD6F2CF5C765C46F4F9FFED4B50F0EE50E46D8BED37373E18373A15F"
+    },
+    {
+        "filename":  "auth.task-0203-neb-qualification-workstation-20260727-v6.yaml",
+        "size_bytes":  4949,
+        "sha256":  "A3C53FB34F3A6C202AEB8F4085AE1A0C8E6426EB5827B0298BB7DDFACE17D26C"
+    },
+    {
+        "filename":  "task-0196-codex-visual-review-outputs-v1.json",
+        "size_bytes":  2793,
+        "sha256":  "8D2ABDC2180A9731279E3E4BD0279165611F5E796672958B21D2938C390ED0E0"
+    },
+    {
+        "filename":  "task-0196-structure-review-deployment-plan-v10-staging.json",
+        "size_bytes":  2053,
+        "sha256":  "C6C21757F960F5168C4C4FB6C0980E65E1220E0B62A500321F4A37A280166C14"
+    },
+    {
+        "filename":  "task-0196-structure-review-deployment-plan-v11-staging.json",
+        "size_bytes":  2053,
+        "sha256":  "E166F576E0CE0595C0AEE03EF9C9C1F1F35917B05F250E762D75C0DF449AC7A4"
+    },
+    {
+        "filename":  "task-0196-structure-review-deployment-plan-v12-staging.json",
+        "size_bytes":  2053,
+        "sha256":  "D7B3BE2ED7318D6509053F4D04677EB14D11F076992F68E3D64D24960CA4DB61"
+    },
+    {
+        "filename":  "task-0196-structure-review-deployment-plan-v13-staging.json",
+        "size_bytes":  2062,
+        "sha256":  "C645240B0E40DA286EE37159BF9F26A6B2DDD995AF054892F4388E0C35EDF67E"
+    },
+    {
+        "filename":  "task-0196-structure-review-deployment-plan-v2.json",
+        "size_bytes":  1762,
+        "sha256":  "323E7F0C68E2D8F427ABFCEA48DD770B06EBF939F89074816A20CA68A8D80694"
+    },
+    {
+        "filename":  "task-0196-structure-review-deployment-plan-v3.json",
+        "size_bytes":  1782,
+        "sha256":  "E5791C17703A9E534439E80577F377A95DF9D67B9BAC098C6E25D35E06F356EF"
+    },
+    {
+        "filename":  "task-0196-structure-review-deployment-plan-v4-staging.json",
+        "size_bytes":  2042,
+        "sha256":  "E08D3FB6BFEF50DA0EA3772CFBED7AE14AC845CC685725A0AB9A8C0D601EAF19"
+    },
+    {
+        "filename":  "task-0196-structure-review-deployment-plan-v4-workstation.json",
+        "size_bytes":  2208,
+        "sha256":  "1AEE568AE14D63AA7EDDA560D4A0B0E5137F69950B54FC1113212A38D319A0C7"
+    },
+    {
+        "filename":  "task-0196-structure-review-deployment-plan-v5-staging.json",
+        "size_bytes":  2045,
+        "sha256":  "92261A26B7291D4D133F8B945E99B0157B8FDF196DECF503F316455E89CA05A1"
+    },
+    {
+        "filename":  "task-0196-structure-review-deployment-plan-v5-workstation.json",
+        "size_bytes":  2218,
+        "sha256":  "8887151F20D5DB6EC706BA6B5C3B2593B53A5DD659D8CCD92FE6080A9F814B22"
+    },
+    {
+        "filename":  "task-0196-structure-review-deployment-plan-v6-staging.json",
+        "size_bytes":  2045,
+        "sha256":  "1F0155DE0EA0644881680E16F4246975967AEA80E13F366AFED81888FD332865"
+    },
+    {
+        "filename":  "task-0196-structure-review-deployment-plan-v6-workstation.json",
+        "size_bytes":  2229,
+        "sha256":  "801FFDEFA6A0D5A91C4F4454A05A86AA038D1DFDC22DEACF2E7E12F0E32B3936"
+    },
+    {
+        "filename":  "task-0196-structure-review-deployment-plan-v7-staging.json",
+        "size_bytes":  2045,
+        "sha256":  "ED0AC51E91660C020666AEA961EAF02BF7A40B8F29E61637A21A743B8571048A"
+    },
+    {
+        "filename":  "task-0196-structure-review-deployment-plan-v7-workstation.json",
+        "size_bytes":  2259,
+        "sha256":  "0097312BD46505DD1FEF9D75FC359C05267A5EBA0386974C28DA786BC3BF842C"
+    },
+    {
+        "filename":  "task-0196-structure-review-deployment-plan-v8-staging.json",
+        "size_bytes":  2047,
+        "sha256":  "2A31E7F7B0F273006B897E8C84DE087A06DE8D8C6670F704C3BAA1F5692639F7"
+    },
+    {
+        "filename":  "task-0196-structure-review-deployment-plan-v8-workstation.json",
+        "size_bytes":  2303,
+        "sha256":  "FB9C7C033DAC0FE6B14CA212F534EECB3CEB6EE0ECF0EC3DA7D399BF3AAE7945"
+    },
+    {
+        "filename":  "task-0196-structure-review-deployment-plan-v9-staging.json",
+        "size_bytes":  2047,
+        "sha256":  "DB7620B5A4802A35E00918DA3099E89C5BF9F38FA78DEC10E4CFFB16714265E3"
+    },
+    {
+        "filename":  "task-0196-structure-review-deployment-plan.json",
+        "size_bytes":  1543,
+        "sha256":  "6F48CF0E2CB65DC9203E49F2D6CBE03D39C1726C6533CF4463149D2043491C63"
+    },
+    {
+        "filename":  "task-0199-structure-review-neb-deployment-plan-v1-workstation.json",
+        "size_bytes":  2325,
+        "sha256":  "5F67E8B946F81CF673047A16489486CFD717C8D6F65BCD4D62CA5EBCCEBC6CD7"
+    },
+    {
+        "filename":  "task-0199-structure-review-neb-deployment-plan-v2-workstation.json",
+        "size_bytes":  2325,
+        "sha256":  "D7F46C6EEFFCCE177A63EABC553251479B7C8B709C050D583168E4A279F1144B"
+    },
+    {
+        "filename":  "task-0199-structure-review-neb-deployment-plan-v3-workstation.json",
+        "size_bytes":  2311,
+        "sha256":  "5129B640724D291C12626B4A3190DC19E71832488779BC3959A9BCEDB2B1907F"
+    },
+    {
+        "filename":  "task-0199-structure-review-neb-deployment-plan-v4-workstation.json",
+        "size_bytes":  2311,
+        "sha256":  "EB5289B9040C27192B17252CA6CE80B442A69FC679FECE60E926B7DFA98AE21E"
+    },
+    {
+        "filename":  "task-0199-structure-review-neb-deployment-plan-v5-workstation.json",
+        "size_bytes":  2338,
+        "sha256":  "003FBD798F06473EC2B1F4ABF01DC222B71C78FB6DAE0F0B0CFC3F825B3F8094"
+    },
+    {
+        "filename":  "task-0199-structure-review-neb-deployment-plan-v6-workstation.json",
+        "size_bytes":  2343,
+        "sha256":  "AEA9B1719DF8C5B101723758AF2E615424F8B2C9EF1F9CC7B0E5C7C6B9609E24"
+    },
+    {
+        "filename":  "task-0203-neb-qualification-deployment-plan-v1-workstation.json",
+        "size_bytes":  2579,
+        "sha256":  "6167D56E6D90EA98A3E82CA64A0067B34A5190FF028E42C6A6537F9D478F548B"
+    },
+    {
+        "filename":  "task-0203-neb-qualification-deployment-plan-v2-workstation.json",
+        "size_bytes":  2403,
+        "sha256":  "5DA19D0D80C9726FFB1D0758642DD8E24F61C2571FE98D7A7175C91FCCFA4041"
+    },
+    {
+        "filename":  "task-0203-neb-qualification-deployment-plan-v3-workstation.json",
+        "size_bytes":  2425,
+        "sha256":  "B2FA687FC959F84A1E1373880B6BE0817FE6C0A12FC3A48535434429CB357976"
+    },
+    {
+        "filename":  "task-0203-neb-qualification-deployment-plan-v4-workstation.json",
+        "size_bytes":  2469,
+        "sha256":  "90A622DCB8F7E41D817294A32C057991DBC4476BD299BBFA8DE6D17AB6E396D2"
+    },
+    {
+        "filename":  "task-0203-neb-qualification-deployment-plan-v5-workstation.json",
+        "size_bytes":  2428,
+        "sha256":  "B93E60565583A8F0F0F627130570A7CF38FF89F5B336E46C5FA9D40D77353DF9"
+    },
+    {
+        "filename":  "task-0203-neb-qualification-deployment-plan-v6-workstation.json",
+        "size_bytes":  2481,
+        "sha256":  "5F4F1424F8B0B83E184CAFAEDED8C2982F0A970FF16F6BE6B79E4514181A08EF"
+    },
+    {
+        "filename":  "auth.task-0206-vasp-production-install-20260728-v1.yaml",
+        "size_bytes":  3992,
+        "sha256":  "2B5B35FDFF703ECCA4A161EE03E255D2965188BAFD67F994E54D2FEDA9D4C843"
+    },
+    {
+        "filename":  "auth.task-0206-vasp-production-install-20260728-v2.yaml",
+        "size_bytes":  3848,
+        "sha256":  "EEBF9AEA67376DA2EAA7F63CC6DF689E7386C9EA9F4D570AD72BB67649970FDB"
+    },
+    {
+        "filename":  "auth.task-0206-neb-production-20260728-v1.yaml",
+        "size_bytes":  5829,
+        "sha256":  "D8328D26A7FA8E91BBA27081BE15033381BFFEB0F64D343BA3DEA8987885F4B9"
+    },
+    {
+        "filename":  "auth.task-0206-neb-production-20260728-v1.execution.jsonl",
+        "size_bytes":  783,
+        "sha256":  "BB844D65006B295E505DC9EEF5C2D628A055A85491C0CDCAE8C052E350061D96"
+    },
+    {
+        "filename":  "auth.task-0206-neb-production-20260728-v2.yaml",
+        "size_bytes":  6128,
+        "sha256":  "915D0E619EA77C9FDB9D69AE8B4683D95221EDA71BF198D169FABCFB5BF85305"
+    },
+    {
+        "filename":  "auth.task-0206-neb-production-20260728-v2.execution.jsonl",
+        "size_bytes":  1154,
+        "sha256":  "D0185C2F1F890447E53BF56B82B4F580317E77D0733AC34C553A6D088715CF20"
+    },
+    {
+        "filename":  "auth.task-0206-neb-production-20260728-v3.yaml",
+        "size_bytes":  6200,
+        "sha256":  "0A91F7186ACF900CF7ECCBB4251B5AD5791DC62F808B82FCCFC5F271B459EC68"
+    },
+    {
+        "filename":  "auth.task-0206-neb-production-20260728-v3.execution.jsonl",
+        "size_bytes":  1321,
+        "sha256":  "04D9E9D78C6E5288446B695320BA2EF77528E357616DD110F96C58022598A7CD"
+    },
+    {
+        "filename":  "auth.task-0206-neb-production-20260728-v4.yaml",
+        "size_bytes":  6294,
+        "sha256":  "FD35611708557BB643794582CF909C5DF1F2AF6D1C56CB46F09E763C625BFE4C"
+    },
+    {
+        "filename":  "auth.task-0206-neb-production-20260728-v4.execution.jsonl",
+        "size_bytes":  2282,
+        "sha256":  "1EA033856AA5B47BB354A0620967415ED9CF2BB4BA98B8F6A0BE2893653044DD"
+    },
+    {
+        "filename":  "auth.task-0206-neb-production-20260728-v5.yaml",
+        "size_bytes":  6520,
+        "sha256":  "BFC5E123F63F4CE626F768F3F0CDD49B5EA487164E3835C25FD4C0A29622658E"
+    },
+    {
+        "filename":  "auth.task-0206-neb-production-20260728-v5.execution.jsonl",
+        "size_bytes":  4606,
+        "sha256":  "0A49B932C88F6E6458DD67054C1C78BD5F32E4A5CF337FBD69C728969E6B3B83"
+    },
+    {
+        "filename":  "auth.task-0206-neb-production-20260728-v6.yaml",
+        "size_bytes":  6612,
+        "sha256":  "E0763606819A43C890E8921EDC65DA82017538DF86CA307884ECD5DD2BC0C323"
+    },
+    {
+        "filename":  "auth.task-0206-neb-production-20260728-v6.execution.jsonl",
+        "size_bytes":  1889,
+        "sha256":  "0998F17EAFB60D5AB35BDC324CB269AE4BBDFE88A5AC34F1DA1662D4F2D3DAD2"
+    },
+    {
+        "filename":  "auth.task-0206-neb-production-20260728-v7.yaml",
+        "size_bytes":  6612,
+        "sha256":  "33EAE4530278D06D9C745F6A9798E4849C4F5AE27E29DB76789E5724CA434BE6"
+    },
+    {
+        "filename":  "auth.task-0206-neb-production-20260728-v7.execution.jsonl",
+        "size_bytes":  1786,
+        "sha256":  "E550EBAAD2ED8232C897A7C8A1F3D524F2F2458F1E81C9321BD911C376E0BB60"
+    },
+    {
+        "filename":  "auth.task-0206-neb-production-20260728-v8.yaml",
+        "size_bytes":  6612,
+        "sha256":  "21B1DD3E111071072DF34D68D8BE66602E367533105F7849488DD44FF73B72FA"
+    },
+    {
+        "filename":  "auth.task-0206-neb-production-20260728-v8.execution.jsonl",
+        "size_bytes":  1861,
+        "sha256":  "E6D358E28FC9431AC382DC844FE63B32F7F25DA3F02D2974243E574E323284DB"
+    },
+    {
+        "filename":  "auth.task-0206-vasp-production-install-20260728-v3.yaml",
+        "size_bytes":  3850,
+        "sha256":  "E1D1ABE0ABD032639D38A9D9B335C800BFFA5EE65010441C1D8D6B07AC8FF603"
+    },
+    {
+        "filename":  "auth.task-0206-vasp-production-install-20260728-v4.yaml",
+        "size_bytes":  3912,
+        "sha256":  "44C0F5F7849B30DFBF4C661E6AC63622A14F6F62F335C3984D41BE8977E3ACF3"
+    },
+    {
+        "filename":  "auth.task-0206-neb-production-20260728-v9.yaml",
+        "size_bytes":  6629,
+        "sha256":  "608AC913D5B04A5550DD9FB5B8DB667171BB080FD513D1864DD91690B64A79B2"
+    },
+    {
+        "filename":  "auth.task-0206-neb-production-20260728-v9.execution.jsonl",
+        "size_bytes":  3950,
+        "sha256":  "0B33F3FA52EA499AE441C43E4C75B3137F5137BDFFE9603CD5F38BC467F68060"
+    },
+    {
+        "filename":  "auth.task-0206-neb-production-20260728-v10.yaml",
+        "size_bytes":  6549,
+        "sha256":  "B98FCAF49EB3854882C545ADC363BB18117D5E33041980AC0712A19B631FF802"
+    },
+    {
+        "filename":  "auth.task-0206-neb-production-20260728-v10.execution.jsonl",
+        "size_bytes":  1976,
+        "sha256":  "2762469E6946DA64B64907194F96F2B24952D517259A8E781DC5675F0CABA035"
+    },
+    {
+        "filename":  "auth.task-0206-vasp-production-install-20260728-v5.yaml",
+        "size_bytes":  3878,
+        "sha256":  "EF1966938BFA26B5A9FD8D79E0B9C1205973850C2CCC46BECA730F9FCFA4740F"
+    },
+    {
+        "filename":  "auth.task-0206-neb-production-20260728-v11.yaml",
+        "size_bytes":  6581,
+        "sha256":  "649AB0C932917E49F8C00093041DE65927AF1AF2D366557E383C9F2EB7EE62AE"
+    },
+    {
+        "filename":  "auth.task-0206-neb-production-20260728-v11.execution.jsonl",
+        "size_bytes":  4570,
+        "sha256":  "FB5176714C470645CEAA32920FCED4248A00832A777D6887EED7F93C58CB228B"
+    },
+    {
+        "filename":  "auth.task-0206-vasp-production-install-20260728-v6.yaml",
+        "size_bytes":  3886,
+        "sha256":  "59646B34BE77D5EC9F4BF6BAC7856B4DF74D800422408BCC254DBFCFE9223832"
+    },
+    {
+        "filename":  "auth.task-0206-neb-production-20260728-v12.yaml",
+        "size_bytes":  6535,
+        "sha256":  "ABF87A2C0E811752D33AD445874DC5AE66333F379D20A1D8D74C2E73695D5C63"
+    },
+    {
+        "filename":  "auth.task-0206-neb-production-20260728-v12.execution.jsonl",
+        "size_bytes":  2057,
+        "sha256":  "73A01B5EED11413693EE010B3B74DC6B42407FD021B88851305DB464E5897F70"
+    },
+    {
+        "filename":  "auth.task-0206-neb-production-20260728-v13.yaml",
+        "size_bytes":  6615,
+        "sha256":  "0D6C1FAC2CCAEFF141050CA29B3260A52490059E29F5E99CAC2BB45E649E0923"
+    },
+    {
+        "filename":  "auth.task-0206-neb-production-20260728-v13.execution.jsonl",
+        "size_bytes":  2210,
+        "sha256":  "35281F003EC53FA56642738F69C9E193994CE497A93DAC71BB8B75A81E1530A9"
+    },
+    {
+        "filename":  "auth.task-0206-neb-production-20260728-v14.yaml",
+        "size_bytes":  7390,
+        "sha256":  "1958BE3B156DDE5EBF491AC5F40E057BD82A7DF499689F0012441FF84713343A"
+    },
+    {
+        "filename":  "auth.task-0206-neb-production-20260728-v14.execution.jsonl",
+        "size_bytes":  2251,
+        "sha256":  "6E33E519D0B48D44336AA2668B37D1CF1E9D122B2B9BDDBE77178A2B4A8134FE"
+    },
+    {
+        "filename":  "auth.task-0206-neb-production-20260728-v15.yaml",
+        "size_bytes":  7574,
+        "sha256":  "68DFBF1DA30CDABA6835E251B88D1D61281FF66EB3BF9DC3DE384E0ACCD7903B"
+    },
+    {
+        "filename":  "auth.task-0206-neb-production-20260728-v15.execution.jsonl",
+        "size_bytes":  3769,
+        "sha256":  "906CBEC577AF903399F98EC615FB4C294573FE337DD864554D805A2C51B38089"
+    },
+    {
+        "filename":  "auth.task-0206-neb-production-20260728-v16.yaml",
+        "size_bytes":  7808,
+        "sha256":  "FD8E4332146AFCB5209B2BCE57DD5533B8DDF1FC352D45A6A7C5F85C7AA42444"
+    },
+    {
+        "filename":  "auth.task-0206-neb-production-20260728-v16.execution.jsonl",
+        "size_bytes":  3812,
+        "sha256":  "9156D5C50DDD32E10A9A8EED16A8428ACA7246CFFFD70744FF6EBA7662BF9547"
+    },
+    {
+        "filename":  "auth.task-0206-vasp-production-install-20260728-v7.yaml",
+        "size_bytes":  3842,
+        "sha256":  "6C90B9D55443A2C2888255C4C85ADEFF19DAF63E89298BCA6E51C2FB4B8A137D"
+    },
+    {
+        "filename":  "auth.task-0206-neb-production-20260728-v17.yaml",
+        "size_bytes":  7901,
+        "sha256":  "672284B7E9BDA9884915A087D998BFFA46427A1EBE4A8081372E2A92BFE2E757"
+    },
+    {
+        "filename":  "auth.task-0206-neb-production-20260728-v17.execution.jsonl",
+        "size_bytes":  2269,
+        "sha256":  "A22D9D74B33BE8CFA166B33D8F2D16626AE2C5615D59E27A5A2BB5B8DE0A9E83"
+    },
+    {
+        "filename":  "auth.task-0206-neb-production-20260728-v18.yaml",
+        "size_bytes":  8485,
+        "sha256":  "237EBC00331EDF649AFE8D1C7602B47689B428221834D69DACA0E47B127C436B"
+    },
+    {
+        "filename":  "auth.task-0206-neb-production-20260728-v18.execution.jsonl",
+        "size_bytes":  2225,
+        "sha256":  "2C4F5665C20259A9E27BFD90F6C6E5D409E17BA1F9BFA02E09F0DB2DD951EFD9"
+    },
+    {
+        "filename":  "auth.task-0206-minio-native-install-20260728-v1.yaml",
+        "size_bytes":  2867,
+        "sha256":  "A8254F94B239BA62780F56924ADBDBDA7526DEB0C896D8BB8B65CBE693CB9692"
+    },
+    {
+        "filename":  "auth.task-0206-minio-native-install-20260728-v2.yaml",
+        "size_bytes":  3098,
+        "sha256":  "9FDB2DFB671326ACA0976B2B1075A0E4A95395AE469D426EB1D6CF35528B8A0B"
+    },
+    {
+        "filename":  "auth.task-0206-neb-production-20260728-v19.yaml",
+        "size_bytes":  8335,
+        "sha256":  "39B5BDBB831E3E38AACF5AB4FD7DA15F6D3EDECB90CD54F776FE91F84789F16B"
+    },
+    {
+        "filename":  "auth.task-0206-neb-production-20260728-v19.execution.jsonl",
+        "size_bytes":  2445,
+        "sha256":  "DF0E869CCA690A68466956B6580ED43DAA793369855E0D58A3BA31B13FCA34AF"
+    },
+    {
+        "filename":  "auth.task-0206-neb-production-20260728-v20.yaml",
+        "size_bytes":  8375,
+        "sha256":  "B24B291F379B36E0E58B495B72A3CECC0537CDD844B3868DE836509759953282"
+    },
+    {
+        "filename":  "auth.task-0206-neb-production-20260728-v20.execution.jsonl",
+        "size_bytes":  2163,
+        "sha256":  "7E1D2BDB3ADD4C4DF3373D6E097CB9B3DBBAF938F987F124BE133ED7998D824F"
+    },
+    {
+        "filename":  "auth.task-0206-neb-production-20260728-v21.yaml",
+        "size_bytes":  8650,
+        "sha256":  "51E94759B285E06A6030FDC36A97EF23CCCE0C244E802C435B0165D0198026A1"
+    },
+    {
+        "filename":  "auth.task-0206-neb-production-20260728-v21.execution.jsonl",
+        "size_bytes":  4964,
+        "sha256":  "A62A825FDFFC323C68076B0353649315AE3ABE27A0964574E24B3FB8DBB92A31"
+    },
+    {
+        "filename":  "auth.task-0206-neb-production-20260728-v22.yaml",
+        "size_bytes":  9985,
+        "sha256":  "940924C9ED9369DBDD708849651621EE50AE0489588DAF86C9B2F4461B74188D"
+    },
+    {
+        "filename":  "auth.task-0206-neb-production-20260728-v22.execution.jsonl",
+        "size_bytes":  866,
+        "sha256":  "8614A00583B6FF07418E40C9F26DAB37DDAAD515CD5475405C863A1BEBD1BDE2"
+    },
+    {
+        "filename":  "auth.task-0206-neb-production-20260728-v22-r1.yaml",
+        "size_bytes":  10321,
+        "sha256":  "28CCE62F3176FCAFC79A77653DB275145F14AF9EF4FE6F6240345E9DE2F0C419"
+    },
+    {
+        "filename":  "auth.task-0206-neb-production-20260728-v22-r1.execution.jsonl",
+        "size_bytes":  1075,
+        "sha256":  "7E398AB76F8BE1CD78A28FE3AC855C2872AC5D3C60FEB0388CC121212624A5BF"
+    },
+    {
+        "filename":  "auth.task-0206-neb-production-20260728-v23.yaml",
+        "size_bytes":  10939,
+        "sha256":  "3485E23A93BCBE9A4C1F77F5237643F0500E076DE52F72604FB8F3522DBE6368"
+    },
+    {
+        "filename":  "auth.task-0206-neb-production-20260728-v23.execution.jsonl",
+        "size_bytes":  1066,
+        "sha256":  "BCD121299F6467B5D69D05DF769D975775C686FD76FAF27EEF1A9566E47AC863"
+    },
+    {
+        "filename":  "auth.task-0206-neb-production-20260728-v24.yaml",
+        "size_bytes":  10952,
+        "sha256":  "7758CAEBF858644D4BC93D4D3ECC5E9FCDDDBBDD0187A900FC477490788DFA00"
+    },
+    {
+        "filename":  "auth.task-0206-neb-production-20260728-v24.execution.jsonl",
+        "size_bytes":  1066,
+        "sha256":  "C62B27A3D5449B239DA17B35E0B0AF9A10359428AEA03EA49574558D06989FAD"
+    },
+    {
+        "filename":  "auth.task-0206-neb-production-20260728-v25.yaml",
+        "size_bytes":  10965,
+        "sha256":  "F5AEC7D6930D0BC34B2749579EE7AD7ACF0E551FFB5CFD4E402794025EDA0CC1"
+    },
+    {
+        "filename":  "auth.task-0206-neb-production-20260728-v25-r1.yaml",
+        "size_bytes":  11021,
+        "sha256":  "E91577916DDE9D4975BD14D21D29D7F2544ABB95837E77297F24DB06FBF5820A"
+    },
+    {
+        "filename":  "auth.task-0206-neb-production-20260728-v25-r2.yaml",
+        "size_bytes":  11039,
+        "sha256":  "F1AFAEF1EE01026C46FD7201312F86A1DA9954ED7CC95B2662925E48B0B44FCD"
+    },
+    {
+        "filename":  "auth.task-0206-neb-production-20260728-v25-r2.execution.jsonl",
+        "size_bytes":  1869,
+        "sha256":  "EAA667FDAA9D21C784BFA5B4780EB255951FD464020A4B371DC0E6499AD7F2CD"
+    },
+    {
+        "filename":  "auth.task-0206-neb-production-20260728-v26.yaml",
+        "size_bytes":  11141,
+        "sha256":  "141F981C9C9041D22E6B6B19BF0A1BABAE39685AD039CD1F7F37B130C055916D"
+    },
+    {
+        "filename":  "auth.task-0206-neb-production-20260728-v26.execution.jsonl",
+        "size_bytes":  1346,
+        "sha256":  "AD2CAC38D72916C79D94C5371D65FA873C6A86D7955C5277E12DC6ED8D919713"
+    },
+    {
+        "filename":  "auth.task-0206-neb-production-20260728-v27.yaml",
+        "size_bytes":  11201,
+        "sha256":  "6CF641AB86D243B89456CAD4AA64042E2CAB7A343103F95E921DC42E92E9EB29"
+    },
+    {
+        "filename":  "auth.task-0206-neb-production-20260728-v27.execution.jsonl",
+        "size_bytes":  1547,
+        "sha256":  "305D5D46E6D33E6F8A0EC5A4EC953BB3F5BC35FDA9FE90ED35C8985EEACDB152"
+    },
+    {
+        "filename":  "auth.task-0206-neb-production-20260728-v28.yaml",
+        "size_bytes":  11272,
+        "sha256":  "0BA0FED49F192B603E386145AD592BF90DF2029752C7E1F898B829DE2014328F"
+    },
+    {
+        "filename":  "auth.task-0206-neb-production-20260728-v28.execution.jsonl",
+        "size_bytes":  1706,
+        "sha256":  "C72C5AD0240A3FF08FF3EB4C9F98E0A7B3F88B8F6524D461D0720A3D928416C2"
+    },
+    {
+        "filename":  "auth.task-0206-neb-production-20260728-v29.yaml",
+        "size_bytes":  11338,
+        "sha256":  "1A55A6C6439F005A34FAB13B133A9F63B8528946E5994CD9887A6D01FAF148CC"
+    },
+    {
+        "filename":  "auth.task-0206-neb-production-20260728-v29.execution.jsonl",
+        "size_bytes":  1818,
+        "sha256":  "DDB3F63F2BD8E41F7DB54C5A9BF4029CF7BAB055E6C558E360E6BD581B66E28E"
+    },
+    {
+        "filename":  "auth.task-0206-neb-production-20260728-v30.yaml",
+        "size_bytes":  11418,
+        "sha256":  "610F15D94F50EE2F8C91071F11CF0356A49C72182DE18D4B47DF7B2E3806C76D"
+    },
+    {
+        "filename":  "auth.task-0206-neb-production-20260728-v30.execution.jsonl",
+        "size_bytes":  1748,
+        "sha256":  "65629E5204783513B1F7AA59CE9EC307FA46A03185BBF6D73D6070E0A0B745AB"
+    },
+    {
+        "filename":  "auth.task-0206-neb-production-20260728-v31.yaml",
+        "size_bytes":  11483,
+        "sha256":  "5C46ECCB7477C8DC5CB0595A513D2D679C1E6F8B26D656EAFDEAAA3C3911B590"
+    },
+    {
+        "filename":  "auth.task-0206-neb-production-20260728-v31.execution.jsonl",
+        "size_bytes":  2076,
+        "sha256":  "9DCF327F05A1808E5790B90D5D3B31C8270B88B2456DA4FE0AEB34C10759CAC2"
+    },
+    {
+        "filename":  "auth.task-0206-neb-production-20260728-v32.yaml",
+        "size_bytes":  11585,
+        "sha256":  "87B23BF3FE903324C92FE0DCF4509ACDCCC9A98C78C7A0254D5115F389145DBB"
+    },
+    {
+        "filename":  "auth.task-0206-neb-production-20260728-v32.execution.jsonl",
+        "size_bytes":  2933,
+        "sha256":  "41776E7229BF06975F212D00ADB28CBA3E857F3AAEC3F2EFA72094CE2E48978A"
+    },
+    {
+        "filename":  "auth.task-0206-vasp-production-install-20260728-v8.yaml",
+        "size_bytes":  3954,
+        "sha256":  "9C4DEE1F27D6E28080116B09420C3F77451C71C650210CDD342222B83EFBBC00"
+    },
+    {
+        "filename":  "auth.task-0206-neb-production-20260728-v33.yaml",
+        "size_bytes":  11706,
+        "sha256":  "B3EBDBB2B73702743391D694B269C3BF4CCC64D5E579ACAA2325A5345BFEED6A"
+    },
+    {
+        "filename":  "auth.task-0206-neb-production-20260728-v33.execution.jsonl",
+        "size_bytes":  4544,
+        "sha256":  "50B29C0D6066B96EB0C21CCE94F5FEB89119E7D9E3B4971AF913056F43BFF6C3"
+    },
+    {
+        "filename":  "auth.task-0206-vasp-production-install-20260728-v9.yaml",
+        "size_bytes":  3866,
+        "sha256":  "29531C770FCBF0162DAD2A86551676EA7C7BC329969978E87EBCEA5CD49F8DF1"
+    },
+    {
+        "filename":  "auth.task-0206-neb-production-20260728-v34.yaml",
+        "size_bytes":  12026,
+        "sha256":  "6DD0AFAEF66CEF779DC74014A8978139F02A947B768F1735C1B782C4FF39B29A"
+    },
+    {
+        "filename":  "auth.task-0206-neb-production-20260728-v34.execution.jsonl",
+        "size_bytes":  5520,
+        "sha256":  "D21C21A3610F84EF9202A21C0035ED3BEF3759C27AE65F2C5163FD31CDF3C384"
+    },
+    {
+        "filename":  "auth.task-0206-neb-production-20260729-v35.yaml",
+        "size_bytes":  12336,
+        "sha256":  "63508AC2A38D7BFFA52D800CB2E7A5F4485981D72A8909D9BBE101D5452144E0"
+    },
+    {
+        "filename":  "auth.task-0206-neb-production-20260729-v35.execution.jsonl",
+        "size_bytes":  866,
+        "sha256":  "7B99B80E378D23441B657AB1D0DFC7AA00FE51569AB31EA08725AFB7AA80920D"
+    },
+    {
+        "filename":  "auth.task-0206-v34-expired-local-runtime-release-20260729-v1.yaml",
+        "size_bytes":  4108,
+        "sha256":  "42B3CE689DDA2E23E36406EC87FB2BB3219D60C0F2815E7858846A56A659363A"
+    },
+    {
+        "filename":  "auth.task-0206-v34-expired-local-runtime-release-20260729-v1.execution.jsonl",
+        "size_bytes":  489,
+        "sha256":  "32CC2A8B48317F9F68ADCCBEDCB03FA87D7A9996653725648D7DCF1C8FAEFEA6"
+    },
+    {
+        "filename":  "auth.3-agcu-formal-free-energy-20260801-v1.yaml",
+        "size_bytes":  2986,
+        "sha256":  "EF961E22DF482A841BD3D642B8CB0F8F4F73C5C13F8E28DF0E2AACED6F9BF8C0"
+    },
+    {
+        "filename":  "auth.3-agcu-imaginary-recovery-freq-20260803-v1.yaml",
+        "size_bytes":  3285,
+        "sha256":  "AD7F4BA9AB69FD15D041D18DE0B4F12503303497D8D3950F9A5BB320BAA19E06"
+    },
+    {
+        "filename":  "auth.3-agcu-imaginary-recovery-freq-20260803-v1.execution.jsonl",
+        "size_bytes":  2153,
+        "sha256":  "5B74A9789B7B24C45AE9F946C5D5B1890E06AAD477F3D596853E9B9DFE8CB90D"
+    },
+    {
+        "filename":  "auth.mcp-local-install-20260816-v1.yaml",
+        "size_bytes":  2290,
+        "sha256":  "002C0A7DC6A0339B90696D7E0A69A4A426C4CEE436243F794CE29DE1E9593B6F"
+    },
+    {
+        "filename":  "auth.mcp-local-install-20260816-v1.execution.jsonl",
+        "size_bytes":  1399,
+        "sha256":  "C981D8C3E605993F1E866D640FDFD684D17E604F77036F15395EB94B3487C8AE"
+    },
+    {
+        "filename":  "auth.task-0206-local-runtime-sync-20260828-v1.yaml",
+        "size_bytes":  3224,
+        "sha256":  "42F3D761B06CEC5BB689652D6AC26CAF54E8064BE63968D7BACC7680AF46B21C"
+    },
+    {
+        "filename":  "auth.task-0206-local-runtime-sync-20260828-v2.yaml",
+        "size_bytes":  3428,
+        "sha256":  "95C0208E900B9FEA2796D2F39D4F93EF5EA023AF2BB7D267F1DD4DBE20117767"
+    },
+    {
+        "filename":  "auth.task-0206-local-runtime-sync-20260828-v3.yaml",
+        "size_bytes":  3428,
+        "sha256":  "27C5754117DAF7DA21996EFEC15E5A49A65E57F43CEC80DF7E444E383B6206D5"
+    },
+    {
+        "filename":  "auth.task-0206-local-runtime-sync-20260828-v4.yaml",
+        "size_bytes":  3428,
+        "sha256":  "5DA9F4D3101AFCC1C669069AF396435E680B4FA8D8F8F7A73D8EBC6CFDA428D2"
+    },
+    {
+        "filename":  "auth.task-0206-local-runtime-sync-20260828-v5.yaml",
+        "size_bytes":  3428,
+        "sha256":  "9967E4FE89974224C2A1557B8B5B5A3A0CC040242135FEB61FB56E26E44CB97A"
+    },
+    {
+        "filename":  "auth.task-0206-local-runtime-sync-20260828-v6.yaml",
+        "size_bytes":  3428,
+        "sha256":  "EE7BF4AC99D65C3E8C467B548E1F605ABA037EB12955BA48A1C06EDFCAB0BA6A"
+    }
+]
