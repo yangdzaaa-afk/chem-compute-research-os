@@ -71,9 +71,7 @@ def test_gaussian_product_evidence_builds_internal_review_ceiling_from_complete_
     assert package.contract_version == GAUSSIAN_PRODUCT_EVIDENCE_CONTRACT_VERSION
     assert package.claim_eligibility_ceiling == ClaimEligibility.INTERNAL_REVIEW
     assert package.blockers == ()
-    # TODO(PROM-T0034): Restore provenance_graph assertion after implementing
-    # full provenance graph construction following VASP pattern
-    # assert package.provenance_graph is not None
+    assert package.provenance_graph is not None
     assert package.result_package is not None
     assert package.result_package.result_state == "internal_scientific_review_candidate"
 
@@ -131,7 +129,7 @@ def _context(tmp_path: Path) -> _FixtureContext:
         expires_at=datetime.now(UTC) + timedelta(hours=1),
     )
     artifact_store = LocalArtifactStoreAdapter(profile)
-    
+
     # Create artifact evidence for all required kinds
     stored_artifacts = tuple(
         _store_artifact(
@@ -149,16 +147,16 @@ def _context(tmp_path: Path) -> _FixtureContext:
             GaussianEvidenceArtifactKind.RUNNER_STDERR,
         ]
     )
-    
+
     artifact_evidence = tuple(_to_durable_evidence(stored) for stored in stored_artifacts)
-    
+
     run_handle = RunHandle(
         run_id=_RUN_ID,
         task_id=_TASK_ID,
         runner_profile_id="runner.ssh-slurm.fixture",
         external_id="42000",
     )
-    
+
     authorization_ref = stored_artifacts[0].write_receipt.authorization_receipt_ref
     submit_result = RunnerSubmitResult(
         request_id="submit.prom-t0034.fixture",
@@ -171,20 +169,21 @@ def _context(tmp_path: Path) -> _FixtureContext:
         run_handle=run_handle,
         authorization_receipt_ref=authorization_ref,
     )
-    
+
     terminal_status = RunnerQueueStatus(
         run_id=_RUN_ID,
         state=RunnerQueueState.COMPLETED,
         scheduler_state="COMPLETED",
         authorization_receipt_ref=authorization_ref,
     )
-    
+
     raw_artifacts = [
         artifact.write_receipt.artifact_receipt
         for artifact in artifact_evidence
-        if artifact.kind in [GaussianEvidenceArtifactKind.LOG_FILE, GaussianEvidenceArtifactKind.CHECKPOINT_FILE]
+        if artifact.kind
+        in [GaussianEvidenceArtifactKind.LOG_FILE, GaussianEvidenceArtifactKind.CHECKPOINT_FILE]
     ]
-    
+
     collection_result = RunnerArtifactCollectionResult(
         request_id="collect.prom-t0034.fixture",
         artifact_bundle=ArtifactBundle(
@@ -194,14 +193,14 @@ def _context(tmp_path: Path) -> _FixtureContext:
         queue_status=terminal_status,
         authorization_receipt_ref=authorization_ref,
     )
-    
+
     parsed_result = ParsedResult(
         task_id=_TASK_ID,
         parser_id="gaussian.parser.v1",
         data={"normal_termination": True, "frequency_count": 30},
         artifact_refs=[],
     )
-    
+
     parser_gate = GateResult(
         gate_id="gaussian.parser.quality",
         status=GateStatus.PASS,
@@ -209,7 +208,7 @@ def _context(tmp_path: Path) -> _FixtureContext:
         message="Gaussian parser quality check passed",
         evidence_refs=[_PARSER_REF.ref_id],
     )
-    
+
     thermochemistry_gate = GateResult(
         gate_id="gaussian.thermochemistry.readiness",
         status=GateStatus.PASS,
@@ -217,7 +216,7 @@ def _context(tmp_path: Path) -> _FixtureContext:
         message="Thermochemistry data available",
         evidence_refs=[_PARSER_REF.ref_id],
     )
-    
+
     frequency_gate = GateResult(
         gate_id="gaussian.frequency.analysis",
         status=GateStatus.PASS,
@@ -225,7 +224,7 @@ def _context(tmp_path: Path) -> _FixtureContext:
         message="Frequency analysis passed",
         evidence_refs=[_PARSER_REF.ref_id],
     )
-    
+
     reference_state = ReferenceState(
         reference_state_id="reference.state.gaussian.product-evidence.fixture",
         rule_kernel_ref=DomainRef(
@@ -257,7 +256,7 @@ def _context(tmp_path: Path) -> _FixtureContext:
             ref_type="consistency_policy",
         ),
     )
-    
+
     request = GaussianProductEvidenceRequest(
         contract_version=GAUSSIAN_PRODUCT_EVIDENCE_CONTRACT_VERSION,
         evidence_package_id=_PACKAGE_ID,
@@ -287,7 +286,7 @@ def _context(tmp_path: Path) -> _FixtureContext:
         ),
         limitations=("fixture_only", "sto3g_basis"),
     )
-    
+
     return _FixtureContext(
         request=request,
         artifact_store=artifact_store,
@@ -313,11 +312,25 @@ def _store_artifact(
 ) -> _StoredArtifact:
     from chem_compute_core.contracts import ArtifactRole
     from chem_compute_core.object_store import ObjectStoreReadRequest, ObjectStoreWriteRequest
-    
+
     content = f"PROM-T0034 fixture {kind.value}\n".encode()
-    prefix = "inputs" if kind == GaussianEvidenceArtifactKind.INPUT_FILE else "logs" if kind in [GaussianEvidenceArtifactKind.RUNNER_STDOUT, GaussianEvidenceArtifactKind.RUNNER_STDERR] else "outputs"
-    role = ArtifactRole.INPUT if kind == GaussianEvidenceArtifactKind.INPUT_FILE else ArtifactRole.LOG if kind in [GaussianEvidenceArtifactKind.RUNNER_STDOUT, GaussianEvidenceArtifactKind.RUNNER_STDERR] else ArtifactRole.RAW_OUTPUT
-    
+    prefix = (
+        "inputs"
+        if kind == GaussianEvidenceArtifactKind.INPUT_FILE
+        else "logs"
+        if kind
+        in [GaussianEvidenceArtifactKind.RUNNER_STDOUT, GaussianEvidenceArtifactKind.RUNNER_STDERR]
+        else "outputs"
+    )
+    role = (
+        ArtifactRole.INPUT
+        if kind == GaussianEvidenceArtifactKind.INPUT_FILE
+        else ArtifactRole.LOG
+        if kind
+        in [GaussianEvidenceArtifactKind.RUNNER_STDOUT, GaussianEvidenceArtifactKind.RUNNER_STDERR]
+        else ArtifactRole.RAW_OUTPUT
+    )
+
     write_result = artifact_store.write(
         ObjectStoreWriteRequest(
             profile=profile,
@@ -334,10 +347,10 @@ def _store_artifact(
             idempotency_key=f"prom-t0034:{kind.value}",
         )
     )
-    
+
     assert write_result.status == ObjectStoreWriteStatus.STORED
     assert write_result.manifest_sha256 is not None
-    
+
     # Verify readback
     read_result = artifact_store.read(
         ObjectStoreReadRequest(
@@ -348,7 +361,7 @@ def _store_artifact(
             expected_manifest_sha256=write_result.manifest_sha256,
         )
     )
-    
+
     return _StoredArtifact(
         kind=kind,
         write_receipt=write_result,

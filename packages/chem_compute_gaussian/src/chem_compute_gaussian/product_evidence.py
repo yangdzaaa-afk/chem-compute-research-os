@@ -20,7 +20,7 @@ Contract version: gaussian.product_evidence.v1
 
 from __future__ import annotations
 
-from enum import Enum
+from enum import StrEnum
 
 from chem_compute_core.artifact_provenance import (
     EvidencePackageAssemblyModel,
@@ -57,6 +57,11 @@ from chem_compute_core.provenance_store import (
 )
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+
+class QualificationBoundaryError(ValueError):
+    """Raised when an intake result would exceed its local preview boundary."""
+
+
 __all__ = [
     "GAUSSIAN_PRODUCT_EVIDENCE_CONTRACT_VERSION",
     "GaussianDurableArtifactEvidence",
@@ -78,7 +83,7 @@ _AUTHORIZED_REAL_LEVELS = frozenset(
 _AUTHORIZATION_RECEIPT_PREFIX = "chem_compute_core.authorization_ticket.v"
 
 
-class GaussianEvidenceArtifactKind(str, Enum):
+class GaussianEvidenceArtifactKind(StrEnum):
     """Artifact kinds tracked in Gaussian product evidence."""
 
     INPUT_FILE = "input_file"
@@ -148,6 +153,13 @@ class GaussianDurableArtifactEvidence(BaseModel):
             )
             raise ValueError(msg)
         return self
+
+    def artifact_ref(self) -> DomainRef:
+        """Return a DomainRef for this artifact suitable for provenance graph construction."""
+        artifact = self.write_receipt.artifact_receipt
+        if artifact is None:  # pragma: no cover - guarded by model validation
+            raise QualificationBoundaryError("durable artifact receipt is missing")
+        return DomainRef(ref_id=artifact.artifact_id, ref_type="artifact")
 
 
 class GaussianProductEvidenceRequest(BaseModel):
@@ -299,7 +311,10 @@ def assemble_gaussian_product_evidence(
     if not request.terminal_status.is_terminal:
         blockers.append("run_must_be_terminal")
 
-    if request.terminal_status.state != RunnerQueueState.COMPLETED or request.terminal_status.failure is not None:
+    if (
+        request.terminal_status.state != RunnerQueueState.COMPLETED
+        or request.terminal_status.failure is not None
+    ):
         blockers.append("runner_not_completed")
 
     # Validate artifact chain
@@ -309,7 +324,9 @@ def assemble_gaussian_product_evidence(
         for kind in sorted(missing_artifacts, key=lambda k: k.value):
             blockers.append(f"missing_artifact_{kind.value}")
 
-    unverified = [art for art in request.artifact_evidence if not art.read_receipt.integrity_verified]
+    unverified = [
+        art for art in request.artifact_evidence if not art.read_receipt.integrity_verified
+    ]
     if unverified:
         for art in unverified:
             blockers.append(f"artifact_readback_not_verified_{art.kind.value}")
@@ -348,7 +365,9 @@ def assemble_gaussian_product_evidence(
 
     # Validate evidence level
     if request.evidence_level not in _AUTHORIZED_REAL_LEVELS:
-        blockers.append(f"evidence_level_must_be_authorized_real_got_{request.evidence_level.value}")
+        blockers.append(
+            f"evidence_level_must_be_authorized_real_got_{request.evidence_level.value}"
+        )
 
     # Derive claim eligibility ceiling
     if blockers:
@@ -393,9 +412,7 @@ def assemble_gaussian_product_evidence(
         )
         gate_statuses.append(request.thermochemistry_gate.status)
     if request.frequency_gate:
-        gate_refs.append(
-            DomainRef(ref_id=request.frequency_gate.gate_id, ref_type="gate_result")
-        )
+        gate_refs.append(DomainRef(ref_id=request.frequency_gate.gate_id, ref_type="gate_result"))
         gate_statuses.append(request.frequency_gate.status)
 
     # Build evidence assembly
@@ -436,16 +453,36 @@ def assemble_gaussian_product_evidence(
     if assembly:
         result_package = ResultPackage(
             result_package_id=f"result.package.{request.evidence_package_id}",
-            result_state="internal_scientific_review_candidate" if not blockers else "science_blocked",
+            result_state="internal_scientific_review_candidate"
+            if not blockers
+            else "science_blocked",
             evidence_refs=[assembly.evidence_package.ref()],
             limitations=list(request.limitations),
         )
 
     # Build provenance graph if assembly exists
-    # TODO(PROM-T0034): Implement full provenance graph construction following
-    # the pattern in VASP product_evidence.py. Current ProvenanceGraphNode
-    # structure uses ref+role, not node_id+artifact_refs.
     provenance_graph = None
+    if assembly and result_package and not blockers:
+        # Collect artifact refs by role using artifact_ref() method
+        input_refs = tuple(
+            art.artifact_ref() for art in request.artifact_evidence if art.kind in _INPUT_KINDS
+        )
+        output_refs = tuple(
+            art.artifact_ref() for art in request.artifact_evidence if art.kind in _RAW_OUTPUT_KINDS
+        )
+        log_refs = tuple(
+            art.artifact_ref() for art in request.artifact_evidence if art.kind in _LOG_KINDS
+        )
+
+        provenance_graph = _build_provenance_graph(
+            request=request,
+            result_package=result_package,
+            input_refs=input_refs,
+            output_refs=output_refs,
+            log_refs=log_refs,
+            gate_refs=gate_refs,
+            authorization_refs=(request.submit_result.authorization_receipt_ref,),
+        )
 
     return GaussianProductEvidencePackage(
         contract_version=GAUSSIAN_PRODUCT_EVIDENCE_CONTRACT_VERSION,
@@ -471,113 +508,62 @@ def _collect_gates(request: GaussianProductEvidenceRequest) -> list[GateResult]:
 
 
 def _build_provenance_graph(
+    *,
     request: GaussianProductEvidenceRequest,
     result_package: ResultPackage,
-) -> ProvenanceGraph:
-    """Build a provenance graph linking all evidence sources."""
-    nodes: list[ProvenanceGraphNode] = []
-    edges: list[ProvenanceGraphEdge] = []
+    input_refs: tuple[DomainRef, ...],
+    output_refs: tuple[DomainRef, ...],
+    log_refs: tuple[DomainRef, ...],
+    gate_refs: list[DomainRef],
+    authorization_refs: tuple[DomainRef, ...],
+) -> ProvenanceGraph | None:
+    """Build a provenance graph linking all evidence sources to the result package."""
+    if not all((input_refs, output_refs, log_refs, gate_refs, authorization_refs)):
+        return None
 
-    # Input node
-    input_arts = [art for art in request.artifact_evidence if art.kind in _INPUT_KINDS]
-    if input_arts:
-        input_node = ProvenanceGraphNode(
-            node_id=f"input_{request.task_id}",
-            role=ProvenanceNodeRole.INPUT,
-            artifact_refs=[
-                DomainRef(
-                    domain="artifact",
-                    ref_type="stored",
-                    ref_id=art.read_receipt.artifact_receipt.artifact_id,
-                )
-                for art in input_arts
-            ],
-        )
-        nodes.append(input_node)
+    root_ref = result_package.ref()
 
-    # Checkpoint node
-    if request.checkpoint_receipt_ref:
-        checkpoint_node = ProvenanceGraphNode(
-            node_id=f"checkpoint_{request.task_id}",
-            role=ProvenanceNodeRole.INTERMEDIATE,
-            artifact_refs=[request.checkpoint_receipt_ref],
-        )
-        nodes.append(checkpoint_node)
-
-    # Execution node
-    exec_artifacts = [art for art in request.artifact_evidence if art.kind in _RAW_OUTPUT_KINDS | _LOG_KINDS]
-    exec_node = ProvenanceGraphNode(
-        node_id=f"execution_{request.task_id}",
-        role=ProvenanceNodeRole.COMPUTATION,
-        artifact_refs=[
+    # Build role-ref pairs for all nodes
+    role_refs: tuple[tuple[ProvenanceNodeRole, DomainRef], ...] = (
+        *((ProvenanceNodeRole.INPUT, ref) for ref in input_refs),
+        *((ProvenanceNodeRole.OUTPUT, ref) for ref in output_refs),
+        *((ProvenanceNodeRole.LOG, ref) for ref in log_refs),
+        *((ProvenanceNodeRole.VALIDATION, ref) for ref in gate_refs),
+        *((ProvenanceNodeRole.AUTHORIZATION_RECEIPT, ref) for ref in authorization_refs),
+        (
+            ProvenanceNodeRole.PRODUCING_NODE,
+            DomainRef(ref_id=request.run_handle.run_id, ref_type="run"),
+        ),
+        (
+            ProvenanceNodeRole.EVIDENCE,
             DomainRef(
-                domain="artifact",
-                ref_type="stored",
-                ref_id=art.read_receipt.artifact_receipt.artifact_id,
-            )
-            for art in exec_artifacts
-        ],
+                ref_id=request.evidence_package_id,
+                ref_type="evidence_package",
+            ),
+        ),
     )
-    nodes.append(exec_node)
-
-    # Parser node
-    if request.parsed_result_ref:
-        parser_node = ProvenanceGraphNode(
-            node_id=f"parser_{request.task_id}",
-            role=ProvenanceNodeRole.PARSER,
-            artifact_refs=[request.parsed_result_ref],
-        )
-        nodes.append(parser_node)
-
-        # Link execution -> parser
-        edges.append(
-            ProvenanceGraphEdge(
-                source_node_id=exec_node.node_id,
-                target_node_id=parser_node.node_id,
-                relation=ProvenanceRelation.GENERATES,
-            )
-        )
-
-    # Analysis node
-    if request.analysis_result_ref:
-        analysis_node = ProvenanceGraphNode(
-            node_id=f"analysis_{request.task_id}",
-            role=ProvenanceNodeRole.ANALYSIS,
-            artifact_refs=[request.analysis_result_ref],
-        )
-        nodes.append(analysis_node)
-
-        if request.parsed_result_ref:
-            edges.append(
-                ProvenanceGraphEdge(
-                    source_node_id=f"parser_{request.task_id}",
-                    target_node_id=analysis_node.node_id,
-                    relation=ProvenanceRelation.DERIVES_FROM,
-                )
-            )
-
-    # Result package node
-    result_node = ProvenanceGraphNode(
-        node_id=f"result_{request.task_id}",
-        role=ProvenanceNodeRole.RESULT,
-        artifact_refs=[DomainRef(domain="gaussian", ref_type="result_package", ref_id=result_package.package_id)],
-    )
-    nodes.append(result_node)
-
-    # Link analysis -> result
-    if request.analysis_result_ref:
-        edges.append(
-            ProvenanceGraphEdge(
-                source_node_id=f"analysis_{request.task_id}",
-                target_node_id=result_node.node_id,
-                relation=ProvenanceRelation.CONTRIBUTES_TO,
-            )
-        )
+    # Note: checkpoint_receipt_ref is not included in provenance graph as it doesn't
+    # fit any standard ProvenanceNodeRole. It remains part of the evidence package
+    # metadata but is not represented as a separate node.
 
     return ProvenanceGraph(
-        graph_id=f"gaussian_product_{request.task_id}",
-        result_package_id=result_package.package_id,
-        nodes=tuple(nodes),
-        edges=tuple(edges),
+        graph_id=f"provenance.graph.{request.evidence_package_id}",
+        result_package_id=result_package.result_package_id,
+        result_state=result_package.result_state,
+        limitations=list(request.limitations),
+        nodes=[
+            ProvenanceGraphNode(
+                ref=root_ref,
+                role=ProvenanceNodeRole.RESULT_PACKAGE,
+            ),
+            *(ProvenanceGraphNode(ref=ref, role=role) for role, ref in role_refs),
+        ],
+        edges=[
+            ProvenanceGraphEdge(
+                source_ref=ref,
+                target_ref=root_ref,
+                relation=ProvenanceRelation(role.value),
+            )
+            for role, ref in role_refs
+        ],
     )
-
