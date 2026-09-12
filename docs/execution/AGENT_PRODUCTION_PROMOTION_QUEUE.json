@@ -21,8 +21,7 @@
   ],
   "available_task_ids": [
     "PROM-T0034",
-    "PROM-T0037",
-    "PROM-T0041"
+    "PROM-T0037"
   ],
   "blocked_task_ids": [],
   "packages": [
@@ -2077,7 +2076,7 @@
       "package_id": "PROM-P011",
       "package_title": "ML production model qualification",
       "sequence_in_package": 1,
-      "status": "available",
+      "status": "completed",
       "depends_on_tasks": [
         "PROM-T0016",
         "PROM-T0028"
@@ -2108,10 +2107,10 @@
       ],
       "hard_gate": "dependency_adoption",
       "claim": {
-        "claimed_by": "",
-        "claimed_at": "",
-        "completed_at": "",
-        "commit": ""
+        "claimed_by": "codex",
+        "claimed_at": "2026-09-12T16:40:00+08:00",
+        "completed_at": "2026-09-12T17:05:00+08:00",
+        "commit": "33ed856"
       }
     },
     {
