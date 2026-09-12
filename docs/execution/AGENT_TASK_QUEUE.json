@@ -1,7 +1,7 @@
 {
-  "generated_at": "2026-07-12T16:36:23+00:00",
+  "generated_at": "2026-09-12T03:40:38+00:00",
   "source_path": "D:\\SYSTEM\\Desktop\\ChemCompute_终态设计文档树\\08_实施规格\\IMPLEMENTATION_QUEUE.yaml",
-  "task_count": 18,
+  "task_count": 21,
   "next_batch": {
     "selected": [
       {
@@ -1213,6 +1213,195 @@
       "codex_prompt": "08_实施规格/09_CODEX_SLICE_PROMPTS/PROMPT-SLICE-VASP-002.md",
       "acceptance_matrix_ref": "capability.vasp.input_preview_compile",
       "local_result_boundary": "fixture/dry-run/parser-replay/local-preview only; no final success, no accepted claim, no capability promotion"
+    },
+    {
+      "order": 19,
+      "batch_group": 7,
+      "task_id": "TASK-013-core-004",
+      "slice_id": "SLICE-CORE-004",
+      "capability_id": "capability.core.structure_review_contract",
+      "owner_package": "chem_compute_core",
+      "status": "in_progress",
+      "status_bucket": "todo",
+      "dependency_ids": [
+        "capability.core.authoritative_state_models",
+        "capability.core.artifact_provenance_receipt",
+        "capability.research.decision_package_to_taskgraph"
+      ],
+      "dependency_ready": false,
+      "missing_dependencies": [
+        "capability.core.authoritative_state_models",
+        "capability.core.artifact_provenance_receipt",
+        "capability.research.decision_package_to_taskgraph"
+      ],
+      "target_files": [
+        "packages/chem_compute_core/src/chem_compute_core/structure_review.py",
+        "packages/chem_compute_core/src/chem_compute_core/evidence_resolution.py",
+        "packages/chem_compute_core/src/chem_compute_core/__init__.py"
+      ],
+      "tests": [
+        "packages/chem_compute_core/tests/test_structure_review.py",
+        "packages/chem_compute_core/tests/test_structure_review_evidence_resolution.py"
+      ],
+      "fixtures": [
+        "fixtures/core/structure_review/complete_pass.json",
+        "fixtures/core/structure_review/high_finding_fail.json",
+        "fixtures/core/structure_review/missing_backend_blocked.json",
+        "fixtures/core/structure_review/stale_receipt.json"
+      ],
+      "required_command": "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages/chem_compute_core/tests/test_structure_review.py packages/chem_compute_core/tests/test_structure_review_evidence_resolution.py -q",
+      "required_classes": [],
+      "required_functions": [],
+      "expected_outputs": [],
+      "stop_conditions": [
+        "user approval missing",
+        "typed authority resolver or evidence read receipt contract unresolved",
+        "implementation trusts caller-selected task family, profile, issuer, or actual hash",
+        "reducer permits missing evidence, majority vote, or High/Critical waiver",
+        "Core imports VASP or MCP implementation"
+      ],
+      "forbidden_side_effects": [],
+      "legacy_anchor_ids": [],
+      "oss_reference_ids": [],
+      "slice_card": "08_实施规格/04_SLICE_CARDS/SLICE-CORE-004-structure-review-contract.md",
+      "codex_prompt": "",
+      "acceptance_matrix_ref": "capability.core.structure_review_contract",
+      "local_result_boundary": "fixture-validated shared contract only; no renderer, materialization, submit, scientific success, claim release, or promotion"
+    },
+    {
+      "order": 20,
+      "batch_group": 8,
+      "task_id": "TASK-014-vasp-003",
+      "slice_id": "SLICE-VASP-003",
+      "capability_id": "capability.vasp.periodic_structure_dual_render_review",
+      "owner_package": "chem_compute_vasp",
+      "status": "blocked",
+      "status_bucket": "unknown",
+      "dependency_ids": [
+        "capability.core.structure_review_contract",
+        "capability.vasp.task_family_intake",
+        "capability.vasp.input_preview_compile"
+      ],
+      "dependency_ready": false,
+      "missing_dependencies": [
+        "capability.core.structure_review_contract",
+        "capability.vasp.task_family_intake"
+      ],
+      "target_files": [
+        "packages/chem_compute_vasp/src/chem_compute_vasp/structure_review.py",
+        "packages/chem_compute_vasp/src/chem_compute_vasp/structure_review_profiles.py",
+        "packages/chem_compute_vasp/src/chem_compute_vasp/render_ovito.py",
+        "packages/chem_compute_vasp/src/chem_compute_vasp/render_pyvista.py",
+        "packages/chem_compute_vasp/src/chem_compute_vasp/structure_review_rules.py",
+        "tools/mcp/servers/structure.py"
+      ],
+      "tests": [
+        "packages/chem_compute_vasp/tests/test_structure_review_service.py",
+        "packages/chem_compute_vasp/tests/test_structure_review_render_backends.py",
+        "packages/chem_compute_vasp/tests/test_structure_review_rules.py",
+        "packages/chem_compute_core/tests/test_project_mcp_structure_review.py"
+      ],
+      "fixtures": [
+        "fixtures/vasp/structure_review/bulk_periodic",
+        "fixtures/vasp/structure_review/slab_adsorption",
+        "fixtures/vasp/structure_review/defect_parent_mapping",
+        "fixtures/vasp/structure_review/neb_identity_path",
+        "fixtures/vasp/structure_review/adversarial_renderer"
+      ],
+      "required_command": "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages/chem_compute_vasp/tests/test_structure_review_service.py packages/chem_compute_vasp/tests/test_structure_review_render_backends.py packages/chem_compute_vasp/tests/test_structure_review_rules.py packages/chem_compute_core/tests/test_project_mcp_structure_review.py -q",
+      "required_classes": [],
+      "required_functions": [],
+      "expected_outputs": [],
+      "stop_conditions": [
+        "user approval missing",
+        "any required dependency version, license, or headless runtime contract unresolved",
+        "render chains share parsed lattice, coordinates, species, or scene object",
+        "pymatgen feeds either renderer",
+        "missing backend, view, or reviewer can pass",
+        "POTCAR bytes enter review storage",
+        "implementation attempts real VASP, SSH, SLURM, or remote write"
+      ],
+      "forbidden_side_effects": [],
+      "legacy_anchor_ids": [],
+      "oss_reference_ids": [
+        "oss.ovito",
+        "oss.ase",
+        "oss.pyvista",
+        "oss.vtk",
+        "oss.pymatgen",
+        "oss.pillow"
+      ],
+      "slice_card": "08_实施规格/04_SLICE_CARDS/SLICE-VASP-003-periodic-structure-dual-render-review.md",
+      "codex_prompt": "",
+      "acceptance_matrix_ref": "capability.vasp.periodic_structure_dual_render_review",
+      "local_result_boundary": "local controlled render artifacts and engineering review only; no adsorption stability, defect charge-state, NEB barrier, VASP success, scientific success, claim release, or promotion"
+    },
+    {
+      "order": 21,
+      "batch_group": 9,
+      "task_id": "TASK-015-vasp-004",
+      "slice_id": "SLICE-VASP-004",
+      "capability_id": "capability.vasp.submission_control_v3",
+      "owner_package": "chem_compute_vasp",
+      "status": "blocked",
+      "status_bucket": "unknown",
+      "dependency_ids": [
+        "capability.core.structure_review_contract",
+        "capability.vasp.periodic_structure_dual_render_review",
+        "capability.vasp.input_preview_compile",
+        "capability.core.authorization_ticket"
+      ],
+      "dependency_ready": false,
+      "missing_dependencies": [
+        "capability.core.structure_review_contract",
+        "capability.vasp.periodic_structure_dual_render_review",
+        "capability.core.authorization_ticket"
+      ],
+      "target_files": [
+        "packages/chem_compute_core/src/chem_compute_core/final_input_approval.py",
+        "packages/chem_compute_core/src/chem_compute_core/submission_gate.py",
+        "packages/chem_compute_core/src/chem_compute_core/submission_saga.py",
+        "packages/chem_compute_vasp/src/chem_compute_vasp/final_input_approval.py",
+        "packages/chem_compute_vasp/src/chem_compute_vasp/materialization.py",
+        "packages/chem_compute_vasp/src/chem_compute_vasp/preflight.py",
+        "packages/chem_compute_vasp/src/chem_compute_vasp/submission_service.py",
+        "tools/mcp/servers/vasp.py",
+        "tools/mcp/servers/remote_cluster.py",
+        "tools/mcp/chem_mcp_server.py"
+      ],
+      "tests": [
+        "packages/chem_compute_core/tests/test_final_input_approval_v2.py",
+        "packages/chem_compute_core/tests/test_submission_gate_v3.py",
+        "packages/chem_compute_core/tests/test_submission_saga_v3.py",
+        "packages/chem_compute_vasp/tests/test_submission_service.py",
+        "packages/chem_compute_vasp/tests/test_immutable_staging.py",
+        "packages/chem_compute_core/tests/test_vasp_submit_entrypoint_audit.py"
+      ],
+      "fixtures": [
+        "fixtures/core/structure_review/final_input_approval_v2.json",
+        "fixtures/core/structure_review/submission_gate_v3.json",
+        "fixtures/vasp/submission/staged_bundle_manifest.json",
+        "fixtures/vasp/submission/toctou_mutation_cases.json"
+      ],
+      "required_command": "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages/chem_compute_core/tests/test_final_input_approval_v2.py packages/chem_compute_core/tests/test_submission_gate_v3.py packages/chem_compute_core/tests/test_submission_saga_v3.py packages/chem_compute_vasp/tests/test_submission_service.py packages/chem_compute_vasp/tests/test_immutable_staging.py packages/chem_compute_core/tests/test_vasp_submit_entrypoint_audit.py -q",
+      "required_classes": [],
+      "required_functions": [],
+      "expected_outputs": [],
+      "stop_conditions": [
+        "user approval missing",
+        "independent service identity or equivalent immutable staging isolation cannot be proven",
+        "any VASP scheduler submit bypass remains",
+        "gate runs before final staged readback",
+        "caller can supply actual hash, issuer, task family, or profile authority",
+        "implementation requires real SSH, SLURM, remote write, or submit before a new authorization task"
+      ],
+      "forbidden_side_effects": [],
+      "legacy_anchor_ids": [],
+      "oss_reference_ids": [],
+      "slice_card": "08_实施规格/04_SLICE_CARDS/SLICE-VASP-004-submission-control-v3.md",
+      "codex_prompt": "",
+      "acceptance_matrix_ref": "capability.vasp.submission_control_v3",
+      "local_result_boundary": "local control-flow implementation and tests only; authorized integration validation is a separate future task and scheduler success is not scientific success"
     }
   ]
 }

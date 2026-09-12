@@ -1,11 +1,11 @@
 {
-  "generated_at": "2026-07-12T16:36:24+00:00",
-  "batch_count": 95,
-  "available_batch_count": 86,
-  "blocked_batch_count": 9,
-  "source_document_task_count": 223,
-  "source_section_task_count": 4398,
-  "source_precision_task_count": 18,
+  "generated_at": "2026-09-12T03:40:38+00:00",
+  "batch_count": 100,
+  "available_batch_count": 88,
+  "blocked_batch_count": 12,
+  "source_document_task_count": 228,
+  "source_section_task_count": 4464,
+  "source_precision_task_count": 21,
   "next_available_batch_id": "EXEC-PRECISION-001",
   "batches": [
     {
@@ -213,6 +213,124 @@
       "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-PRECISION-005 --write"
     },
     {
+      "batch_id": "EXEC-PRECISION-007",
+      "batch_kind": "precision_implementation",
+      "status": "blocked_by_dependency",
+      "owner": "chem_compute_core",
+      "priority": "P0",
+      "layer": "08_实施规格",
+      "action": "implement_precision_queue_items",
+      "source_precision_tasks": [
+        "TASK-013-core-004"
+      ],
+      "source_document_tasks": [],
+      "source_section_tasks": [],
+      "source_paths": [
+        "08_实施规格/04_SLICE_CARDS/SLICE-CORE-004-structure-review-contract.md"
+      ],
+      "target_files": [
+        "packages/chem_compute_core/src/chem_compute_core/structure_review.py",
+        "packages/chem_compute_core/src/chem_compute_core/evidence_resolution.py",
+        "packages/chem_compute_core/src/chem_compute_core/__init__.py"
+      ],
+      "validation_commands": [
+        "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages/chem_compute_core/tests/test_structure_review.py packages/chem_compute_core/tests/test_structure_review_evidence_resolution.py -q"
+      ],
+      "acceptance": "all precision queue tests pass and generated task tables refresh cleanly",
+      "stop_conditions": [
+        "user approval missing",
+        "typed authority resolver or evidence read receipt contract unresolved",
+        "implementation trusts caller-selected task family, profile, issuer, or actual hash",
+        "reducer permits missing evidence, majority vote, or High/Critical waiver",
+        "Core imports VASP or MCP implementation"
+      ],
+      "claim_status": "blocked",
+      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-PRECISION-007 --write"
+    },
+    {
+      "batch_id": "EXEC-PRECISION-008",
+      "batch_kind": "precision_implementation",
+      "status": "blocked_by_dependency",
+      "owner": "chem_compute_vasp",
+      "priority": "P0",
+      "layer": "08_实施规格",
+      "action": "implement_precision_queue_items",
+      "source_precision_tasks": [
+        "TASK-014-vasp-003"
+      ],
+      "source_document_tasks": [],
+      "source_section_tasks": [],
+      "source_paths": [
+        "08_实施规格/04_SLICE_CARDS/SLICE-VASP-003-periodic-structure-dual-render-review.md"
+      ],
+      "target_files": [
+        "packages/chem_compute_vasp/src/chem_compute_vasp/structure_review.py",
+        "packages/chem_compute_vasp/src/chem_compute_vasp/structure_review_profiles.py",
+        "packages/chem_compute_vasp/src/chem_compute_vasp/render_ovito.py",
+        "packages/chem_compute_vasp/src/chem_compute_vasp/render_pyvista.py",
+        "packages/chem_compute_vasp/src/chem_compute_vasp/structure_review_rules.py",
+        "tools/mcp/servers/structure.py"
+      ],
+      "validation_commands": [
+        "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages/chem_compute_vasp/tests/test_structure_review_service.py packages/chem_compute_vasp/tests/test_structure_review_render_backends.py packages/chem_compute_vasp/tests/test_structure_review_rules.py packages/chem_compute_core/tests/test_project_mcp_structure_review.py -q"
+      ],
+      "acceptance": "all precision queue tests pass and generated task tables refresh cleanly",
+      "stop_conditions": [
+        "user approval missing",
+        "any required dependency version, license, or headless runtime contract unresolved",
+        "render chains share parsed lattice, coordinates, species, or scene object",
+        "pymatgen feeds either renderer",
+        "missing backend, view, or reviewer can pass",
+        "POTCAR bytes enter review storage",
+        "implementation attempts real VASP, SSH, SLURM, or remote write"
+      ],
+      "claim_status": "blocked",
+      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-PRECISION-008 --write"
+    },
+    {
+      "batch_id": "EXEC-PRECISION-009",
+      "batch_kind": "precision_implementation",
+      "status": "blocked_by_dependency",
+      "owner": "chem_compute_vasp",
+      "priority": "P0",
+      "layer": "08_实施规格",
+      "action": "implement_precision_queue_items",
+      "source_precision_tasks": [
+        "TASK-015-vasp-004"
+      ],
+      "source_document_tasks": [],
+      "source_section_tasks": [],
+      "source_paths": [
+        "08_实施规格/04_SLICE_CARDS/SLICE-VASP-004-submission-control-v3.md"
+      ],
+      "target_files": [
+        "packages/chem_compute_core/src/chem_compute_core/final_input_approval.py",
+        "packages/chem_compute_core/src/chem_compute_core/submission_gate.py",
+        "packages/chem_compute_core/src/chem_compute_core/submission_saga.py",
+        "packages/chem_compute_vasp/src/chem_compute_vasp/final_input_approval.py",
+        "packages/chem_compute_vasp/src/chem_compute_vasp/materialization.py",
+        "packages/chem_compute_vasp/src/chem_compute_vasp/preflight.py",
+        "packages/chem_compute_vasp/src/chem_compute_vasp/submission_service.py",
+        "tools/mcp/servers/vasp.py",
+        "tools/mcp/servers/remote_cluster.py",
+        "tools/mcp/chem_mcp_server.py"
+      ],
+      "validation_commands": [
+        "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages/chem_compute_core/tests/test_final_input_approval_v2.py packages/chem_compute_core/tests/test_submission_gate_v3.py packages/chem_compute_core/tests/test_submission_saga_v3.py packages/chem_compute_vasp/tests/test_submission_service.py packages/chem_compute_vasp/tests/test_immutable_staging.py packages/chem_compute_core/tests/test_vasp_submit_entrypoint_audit.py -q"
+      ],
+      "acceptance": "all precision queue tests pass and generated task tables refresh cleanly",
+      "stop_conditions": [
+        "user approval missing",
+        "independent service identity or equivalent immutable staging isolation cannot be proven",
+        "any VASP scheduler submit bypass remains",
+        "gate runs before final staged readback",
+        "caller can supply actual hash, issuer, task family, or profile authority",
+        "implementation requires real SSH, SLURM, remote write, or submit before a new authorization task"
+      ],
+      "claim_status": "blocked",
+      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-PRECISION-009 --write"
+    },
+    {
       "batch_id": "EXEC-DESIGN-0001",
       "batch_kind": "promoted_design_backlog",
       "status": "available",
@@ -337,7 +455,6 @@
         "DESIGN-DOC-0053"
       ],
       "source_section_tasks": [
-        "DESIGN-SEC-01337",
         "DESIGN-SEC-01338",
         "DESIGN-SEC-01339",
         "DESIGN-SEC-01340",
@@ -350,7 +467,8 @@
         "DESIGN-SEC-01347",
         "DESIGN-SEC-01348",
         "DESIGN-SEC-01349",
-        "DESIGN-SEC-01350"
+        "DESIGN-SEC-01350",
+        "DESIGN-SEC-01351"
       ],
       "source_paths": [
         "04_共性子程序/11_任务驱动调研检索完整任务链.md"
@@ -386,7 +504,6 @@
         "DESIGN-DOC-0112"
       ],
       "source_section_tasks": [
-        "DESIGN-SEC-02808",
         "DESIGN-SEC-02809",
         "DESIGN-SEC-02810",
         "DESIGN-SEC-02811",
@@ -410,7 +527,8 @@
         "DESIGN-SEC-02829",
         "DESIGN-SEC-02830",
         "DESIGN-SEC-02831",
-        "DESIGN-SEC-02832"
+        "DESIGN-SEC-02832",
+        "DESIGN-SEC-02833"
       ],
       "source_paths": [
         "06_治理与参考/19_知识库向量索引后端_SiliconFlow_Qwen3VL_2026-06-22.md"
@@ -445,7 +563,6 @@
         "DESIGN-DOC-0111"
       ],
       "source_section_tasks": [
-        "DESIGN-SEC-02783",
         "DESIGN-SEC-02784",
         "DESIGN-SEC-02785",
         "DESIGN-SEC-02786",
@@ -469,7 +586,8 @@
         "DESIGN-SEC-02804",
         "DESIGN-SEC-02805",
         "DESIGN-SEC-02806",
-        "DESIGN-SEC-02807"
+        "DESIGN-SEC-02807",
+        "DESIGN-SEC-02808"
       ],
       "source_paths": [
         "06_治理与参考/18_本机远端工具能力底图_2026-06-22.md"
@@ -506,10 +624,9 @@
       ],
       "source_document_tasks": [
         "DESIGN-DOC-0190",
-        "DESIGN-DOC-0206"
+        "DESIGN-DOC-0209"
       ],
       "source_section_tasks": [
-        "DESIGN-SEC-03911",
         "DESIGN-SEC-03912",
         "DESIGN-SEC-03913",
         "DESIGN-SEC-03914",
@@ -536,14 +653,15 @@
         "DESIGN-SEC-03935",
         "DESIGN-SEC-03936",
         "DESIGN-SEC-03937",
-        "DESIGN-SEC-04249",
-        "DESIGN-SEC-04250",
-        "DESIGN-SEC-04251",
-        "DESIGN-SEC-04252",
-        "DESIGN-SEC-04253",
-        "DESIGN-SEC-04254",
-        "DESIGN-SEC-04255",
-        "DESIGN-SEC-04256"
+        "DESIGN-SEC-03938",
+        "DESIGN-SEC-04278",
+        "DESIGN-SEC-04279",
+        "DESIGN-SEC-04280",
+        "DESIGN-SEC-04281",
+        "DESIGN-SEC-04282",
+        "DESIGN-SEC-04283",
+        "DESIGN-SEC-04284",
+        "DESIGN-SEC-04285"
       ],
       "source_paths": [
         "08_实施规格/04_SLICE_CARDS/SLICE-CAMPAIGN-001-mission-service.md",
@@ -581,18 +699,18 @@
       "source_precision_tasks": [
         "TASK-001-core-001",
         "TASK-002-core-002",
-        "TASK-003-core-003"
+        "TASK-003-core-003",
+        "TASK-013-core-004"
       ],
       "source_document_tasks": [
         "DESIGN-DOC-0191",
         "DESIGN-DOC-0192",
         "DESIGN-DOC-0193",
-        "DESIGN-DOC-0207",
-        "DESIGN-DOC-0208",
-        "DESIGN-DOC-0209"
+        "DESIGN-DOC-0194",
+        "DESIGN-DOC-0210",
+        "DESIGN-DOC-0211"
       ],
       "source_section_tasks": [
-        "DESIGN-SEC-03938",
         "DESIGN-SEC-03939",
         "DESIGN-SEC-03940",
         "DESIGN-SEC-03941",
@@ -675,38 +793,40 @@
         "DESIGN-SEC-04018",
         "DESIGN-SEC-04019",
         "DESIGN-SEC-04020",
-        "DESIGN-SEC-04257",
-        "DESIGN-SEC-04258",
-        "DESIGN-SEC-04259",
-        "DESIGN-SEC-04260",
-        "DESIGN-SEC-04261",
-        "DESIGN-SEC-04262",
-        "DESIGN-SEC-04263",
-        "DESIGN-SEC-04264",
-        "DESIGN-SEC-04265",
-        "DESIGN-SEC-04266",
-        "DESIGN-SEC-04267",
-        "DESIGN-SEC-04268",
-        "DESIGN-SEC-04269",
-        "DESIGN-SEC-04270",
-        "DESIGN-SEC-04271",
-        "DESIGN-SEC-04272",
-        "DESIGN-SEC-04273",
-        "DESIGN-SEC-04274",
-        "DESIGN-SEC-04275",
-        "DESIGN-SEC-04276",
-        "DESIGN-SEC-04277",
-        "DESIGN-SEC-04278",
-        "DESIGN-SEC-04279",
-        "DESIGN-SEC-04280"
+        "DESIGN-SEC-04021",
+        "DESIGN-SEC-04022",
+        "DESIGN-SEC-04023",
+        "DESIGN-SEC-04024",
+        "DESIGN-SEC-04025",
+        "DESIGN-SEC-04026",
+        "DESIGN-SEC-04027",
+        "DESIGN-SEC-04028",
+        "DESIGN-SEC-04029",
+        "DESIGN-SEC-04030",
+        "DESIGN-SEC-04286",
+        "DESIGN-SEC-04287",
+        "DESIGN-SEC-04288",
+        "DESIGN-SEC-04289",
+        "DESIGN-SEC-04290",
+        "DESIGN-SEC-04291",
+        "DESIGN-SEC-04292",
+        "DESIGN-SEC-04293",
+        "DESIGN-SEC-04294",
+        "DESIGN-SEC-04295",
+        "DESIGN-SEC-04296",
+        "DESIGN-SEC-04297",
+        "DESIGN-SEC-04298",
+        "DESIGN-SEC-04299",
+        "DESIGN-SEC-04300",
+        "DESIGN-SEC-04301"
       ],
       "source_paths": [
         "08_实施规格/04_SLICE_CARDS/SLICE-CORE-001-authoritative-state-models.md",
         "08_实施规格/04_SLICE_CARDS/SLICE-CORE-002-authorization-ticket.md",
         "08_实施规格/04_SLICE_CARDS/SLICE-CORE-003-artifact-provenance-receipt.md",
+        "08_实施规格/04_SLICE_CARDS/SLICE-CORE-004-structure-review-contract.md",
         "08_实施规格/09_CODEX_SLICE_PROMPTS/PROMPT-SLICE-CORE-001.md",
-        "08_实施规格/09_CODEX_SLICE_PROMPTS/PROMPT-SLICE-CORE-002.md",
-        "08_实施规格/09_CODEX_SLICE_PROMPTS/PROMPT-SLICE-CORE-003.md"
+        "08_实施规格/09_CODEX_SLICE_PROMPTS/PROMPT-SLICE-CORE-002.md"
       ],
       "target_files": [
         "packages/chem_compute_core/src/chem_compute_core/models_state.py",
@@ -715,12 +835,16 @@
         "packages/chem_compute_core/src/chem_compute_core/",
         "packages/chem_compute_core/src/chem_compute_core/authorization.py",
         "packages/chem_compute_core/src/chem_compute_core/artifact_provenance.py",
-        "packages/chem_compute_core/src/chem_compute_core/provenance_events.py"
+        "packages/chem_compute_core/src/chem_compute_core/provenance_events.py",
+        "packages/chem_compute_core/src/chem_compute_core/structure_review.py",
+        "packages/chem_compute_core/src/chem_compute_core/evidence_resolution.py",
+        "packages/chem_compute_core/src/chem_compute_core/__init__.py"
       ],
       "validation_commands": [
         "uv run pytest packages/chem_compute_core/tests/test_authoritative_state_models.py -q",
         "uv run pytest packages/chem_compute_core/tests/test_authorization_ticket.py -q",
-        "uv run pytest packages/chem_compute_core/tests/test_artifact_provenance_receipt.py -q"
+        "uv run pytest packages/chem_compute_core/tests/test_artifact_provenance_receipt.py -q",
+        "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages/chem_compute_core/tests/test_structure_review.py packages/chem_compute_core/tests/test_structure_review_evidence_resolution.py -q"
       ],
       "acceptance": "source documents are implemented, verified, or promoted into precision queue items with focused validation",
       "stop_conditions": [
@@ -736,6 +860,56 @@
       "batch_id": "EXEC-DESIGN-0008",
       "batch_kind": "promoted_design_backlog",
       "status": "available",
+      "owner": "chem_compute_core",
+      "priority": "P0",
+      "layer": "08_实施规格",
+      "action": "implement_or_verify_design_contract_in_owner_package",
+      "source_precision_tasks": [
+        "TASK-001-core-001",
+        "TASK-003-core-003"
+      ],
+      "source_document_tasks": [
+        "DESIGN-DOC-0212"
+      ],
+      "source_section_tasks": [
+        "DESIGN-SEC-04302",
+        "DESIGN-SEC-04303",
+        "DESIGN-SEC-04304",
+        "DESIGN-SEC-04305",
+        "DESIGN-SEC-04306",
+        "DESIGN-SEC-04307",
+        "DESIGN-SEC-04308",
+        "DESIGN-SEC-04309"
+      ],
+      "source_paths": [
+        "08_实施规格/09_CODEX_SLICE_PROMPTS/PROMPT-SLICE-CORE-003.md"
+      ],
+      "target_files": [
+        "packages/chem_compute_core/src/chem_compute_core/models_state.py",
+        "packages/chem_compute_campaign/src/chem_compute_campaign/models.py",
+        "packages/chem_compute_campaign/src/chem_compute_campaign/task_graph.py",
+        "packages/chem_compute_core/src/chem_compute_core/artifact_provenance.py",
+        "packages/chem_compute_core/src/chem_compute_core/provenance_events.py",
+        "packages/chem_compute_core/src/chem_compute_core/"
+      ],
+      "validation_commands": [
+        "uv run pytest packages/chem_compute_core/tests/test_authoritative_state_models.py -q",
+        "uv run pytest packages/chem_compute_core/tests/test_artifact_provenance_receipt.py -q"
+      ],
+      "acceptance": "source documents are implemented, verified, or promoted into precision queue items with focused validation",
+      "stop_conditions": [
+        "public_contract_change_without_registry_update",
+        "scientific_default_change_without_method_profile",
+        "authorization_or_real_compute_without_compute_record",
+        "legacy_or_oss_reuse_without_decision_record"
+      ],
+      "claim_status": "available",
+      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0008 --write"
+    },
+    {
+      "batch_id": "EXEC-DESIGN-0009",
+      "batch_kind": "promoted_design_backlog",
+      "status": "available",
       "owner": "chem_compute_gaussian",
       "priority": "P0",
       "layer": "08_实施规格",
@@ -745,20 +919,10 @@
         "TASK-004-campaign-001"
       ],
       "source_document_tasks": [
-        "DESIGN-DOC-0194",
-        "DESIGN-DOC-0210"
+        "DESIGN-DOC-0195",
+        "DESIGN-DOC-0213"
       ],
       "source_section_tasks": [
-        "DESIGN-SEC-04021",
-        "DESIGN-SEC-04022",
-        "DESIGN-SEC-04023",
-        "DESIGN-SEC-04024",
-        "DESIGN-SEC-04025",
-        "DESIGN-SEC-04026",
-        "DESIGN-SEC-04027",
-        "DESIGN-SEC-04028",
-        "DESIGN-SEC-04029",
-        "DESIGN-SEC-04030",
         "DESIGN-SEC-04031",
         "DESIGN-SEC-04032",
         "DESIGN-SEC-04033",
@@ -776,14 +940,24 @@
         "DESIGN-SEC-04045",
         "DESIGN-SEC-04046",
         "DESIGN-SEC-04047",
-        "DESIGN-SEC-04281",
-        "DESIGN-SEC-04282",
-        "DESIGN-SEC-04283",
-        "DESIGN-SEC-04284",
-        "DESIGN-SEC-04285",
-        "DESIGN-SEC-04286",
-        "DESIGN-SEC-04287",
-        "DESIGN-SEC-04288"
+        "DESIGN-SEC-04048",
+        "DESIGN-SEC-04049",
+        "DESIGN-SEC-04050",
+        "DESIGN-SEC-04051",
+        "DESIGN-SEC-04052",
+        "DESIGN-SEC-04053",
+        "DESIGN-SEC-04054",
+        "DESIGN-SEC-04055",
+        "DESIGN-SEC-04056",
+        "DESIGN-SEC-04057",
+        "DESIGN-SEC-04310",
+        "DESIGN-SEC-04311",
+        "DESIGN-SEC-04312",
+        "DESIGN-SEC-04313",
+        "DESIGN-SEC-04314",
+        "DESIGN-SEC-04315",
+        "DESIGN-SEC-04316",
+        "DESIGN-SEC-04317"
       ],
       "source_paths": [
         "08_实施规格/04_SLICE_CARDS/SLICE-GAUSSIAN-001-route-preview.md",
@@ -808,10 +982,10 @@
         "legacy_or_oss_reuse_without_decision_record"
       ],
       "claim_status": "available",
-      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0008 --write"
+      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0009 --write"
     },
     {
-      "batch_id": "EXEC-DESIGN-0009",
+      "batch_id": "EXEC-DESIGN-0010",
       "batch_kind": "promoted_design_backlog",
       "status": "available",
       "owner": "chem_compute_knowledge",
@@ -823,20 +997,10 @@
         "TASK-003-core-003"
       ],
       "source_document_tasks": [
-        "DESIGN-DOC-0195",
-        "DESIGN-DOC-0211"
+        "DESIGN-DOC-0196",
+        "DESIGN-DOC-0214"
       ],
       "source_section_tasks": [
-        "DESIGN-SEC-04048",
-        "DESIGN-SEC-04049",
-        "DESIGN-SEC-04050",
-        "DESIGN-SEC-04051",
-        "DESIGN-SEC-04052",
-        "DESIGN-SEC-04053",
-        "DESIGN-SEC-04054",
-        "DESIGN-SEC-04055",
-        "DESIGN-SEC-04056",
-        "DESIGN-SEC-04057",
         "DESIGN-SEC-04058",
         "DESIGN-SEC-04059",
         "DESIGN-SEC-04060",
@@ -854,14 +1018,24 @@
         "DESIGN-SEC-04072",
         "DESIGN-SEC-04073",
         "DESIGN-SEC-04074",
-        "DESIGN-SEC-04289",
-        "DESIGN-SEC-04290",
-        "DESIGN-SEC-04291",
-        "DESIGN-SEC-04292",
-        "DESIGN-SEC-04293",
-        "DESIGN-SEC-04294",
-        "DESIGN-SEC-04295",
-        "DESIGN-SEC-04296"
+        "DESIGN-SEC-04075",
+        "DESIGN-SEC-04076",
+        "DESIGN-SEC-04077",
+        "DESIGN-SEC-04078",
+        "DESIGN-SEC-04079",
+        "DESIGN-SEC-04080",
+        "DESIGN-SEC-04081",
+        "DESIGN-SEC-04082",
+        "DESIGN-SEC-04083",
+        "DESIGN-SEC-04084",
+        "DESIGN-SEC-04318",
+        "DESIGN-SEC-04319",
+        "DESIGN-SEC-04320",
+        "DESIGN-SEC-04321",
+        "DESIGN-SEC-04322",
+        "DESIGN-SEC-04323",
+        "DESIGN-SEC-04324",
+        "DESIGN-SEC-04325"
       ],
       "source_paths": [
         "08_实施规格/04_SLICE_CARDS/SLICE-KNOW-001-evidence-and-claim-basics.md",
@@ -886,10 +1060,10 @@
         "legacy_or_oss_reuse_without_decision_record"
       ],
       "claim_status": "available",
-      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0009 --write"
+      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0010 --write"
     },
     {
-      "batch_id": "EXEC-DESIGN-0010",
+      "batch_id": "EXEC-DESIGN-0011",
       "batch_kind": "promoted_design_backlog",
       "status": "available",
       "owner": "chem_compute_lit",
@@ -901,20 +1075,10 @@
         "TASK-001-core-001"
       ],
       "source_document_tasks": [
-        "DESIGN-DOC-0196",
-        "DESIGN-DOC-0212"
+        "DESIGN-DOC-0197",
+        "DESIGN-DOC-0215"
       ],
       "source_section_tasks": [
-        "DESIGN-SEC-04075",
-        "DESIGN-SEC-04076",
-        "DESIGN-SEC-04077",
-        "DESIGN-SEC-04078",
-        "DESIGN-SEC-04079",
-        "DESIGN-SEC-04080",
-        "DESIGN-SEC-04081",
-        "DESIGN-SEC-04082",
-        "DESIGN-SEC-04083",
-        "DESIGN-SEC-04084",
         "DESIGN-SEC-04085",
         "DESIGN-SEC-04086",
         "DESIGN-SEC-04087",
@@ -932,14 +1096,24 @@
         "DESIGN-SEC-04099",
         "DESIGN-SEC-04100",
         "DESIGN-SEC-04101",
-        "DESIGN-SEC-04297",
-        "DESIGN-SEC-04298",
-        "DESIGN-SEC-04299",
-        "DESIGN-SEC-04300",
-        "DESIGN-SEC-04301",
-        "DESIGN-SEC-04302",
-        "DESIGN-SEC-04303",
-        "DESIGN-SEC-04304"
+        "DESIGN-SEC-04102",
+        "DESIGN-SEC-04103",
+        "DESIGN-SEC-04104",
+        "DESIGN-SEC-04105",
+        "DESIGN-SEC-04106",
+        "DESIGN-SEC-04107",
+        "DESIGN-SEC-04108",
+        "DESIGN-SEC-04109",
+        "DESIGN-SEC-04110",
+        "DESIGN-SEC-04111",
+        "DESIGN-SEC-04326",
+        "DESIGN-SEC-04327",
+        "DESIGN-SEC-04328",
+        "DESIGN-SEC-04329",
+        "DESIGN-SEC-04330",
+        "DESIGN-SEC-04331",
+        "DESIGN-SEC-04332",
+        "DESIGN-SEC-04333"
       ],
       "source_paths": [
         "08_实施规格/04_SLICE_CARDS/SLICE-LIT-001-source-route-and-quality-gate.md",
@@ -965,10 +1139,10 @@
         "legacy_or_oss_reuse_without_decision_record"
       ],
       "claim_status": "available",
-      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0010 --write"
+      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0011 --write"
     },
     {
-      "batch_id": "EXEC-DESIGN-0011",
+      "batch_id": "EXEC-DESIGN-0012",
       "batch_kind": "promoted_design_backlog",
       "status": "available",
       "owner": "chem_compute_md",
@@ -980,20 +1154,10 @@
         "TASK-004-campaign-001"
       ],
       "source_document_tasks": [
-        "DESIGN-DOC-0197",
-        "DESIGN-DOC-0213"
+        "DESIGN-DOC-0198",
+        "DESIGN-DOC-0216"
       ],
       "source_section_tasks": [
-        "DESIGN-SEC-04102",
-        "DESIGN-SEC-04103",
-        "DESIGN-SEC-04104",
-        "DESIGN-SEC-04105",
-        "DESIGN-SEC-04106",
-        "DESIGN-SEC-04107",
-        "DESIGN-SEC-04108",
-        "DESIGN-SEC-04109",
-        "DESIGN-SEC-04110",
-        "DESIGN-SEC-04111",
         "DESIGN-SEC-04112",
         "DESIGN-SEC-04113",
         "DESIGN-SEC-04114",
@@ -1011,14 +1175,24 @@
         "DESIGN-SEC-04126",
         "DESIGN-SEC-04127",
         "DESIGN-SEC-04128",
-        "DESIGN-SEC-04305",
-        "DESIGN-SEC-04306",
-        "DESIGN-SEC-04307",
-        "DESIGN-SEC-04308",
-        "DESIGN-SEC-04309",
-        "DESIGN-SEC-04310",
-        "DESIGN-SEC-04311",
-        "DESIGN-SEC-04312"
+        "DESIGN-SEC-04129",
+        "DESIGN-SEC-04130",
+        "DESIGN-SEC-04131",
+        "DESIGN-SEC-04132",
+        "DESIGN-SEC-04133",
+        "DESIGN-SEC-04134",
+        "DESIGN-SEC-04135",
+        "DESIGN-SEC-04136",
+        "DESIGN-SEC-04137",
+        "DESIGN-SEC-04138",
+        "DESIGN-SEC-04334",
+        "DESIGN-SEC-04335",
+        "DESIGN-SEC-04336",
+        "DESIGN-SEC-04337",
+        "DESIGN-SEC-04338",
+        "DESIGN-SEC-04339",
+        "DESIGN-SEC-04340",
+        "DESIGN-SEC-04341"
       ],
       "source_paths": [
         "08_实施规格/04_SLICE_CARDS/SLICE-MD-001-backend-preview.md",
@@ -1044,10 +1218,10 @@
         "legacy_or_oss_reuse_without_decision_record"
       ],
       "claim_status": "available",
-      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0011 --write"
+      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0012 --write"
     },
     {
-      "batch_id": "EXEC-DESIGN-0012",
+      "batch_id": "EXEC-DESIGN-0013",
       "batch_kind": "promoted_design_backlog",
       "status": "available",
       "owner": "chem_compute_ml",
@@ -1059,20 +1233,10 @@
         "TASK-005-lit-001"
       ],
       "source_document_tasks": [
-        "DESIGN-DOC-0198",
-        "DESIGN-DOC-0214"
+        "DESIGN-DOC-0199",
+        "DESIGN-DOC-0217"
       ],
       "source_section_tasks": [
-        "DESIGN-SEC-04129",
-        "DESIGN-SEC-04130",
-        "DESIGN-SEC-04131",
-        "DESIGN-SEC-04132",
-        "DESIGN-SEC-04133",
-        "DESIGN-SEC-04134",
-        "DESIGN-SEC-04135",
-        "DESIGN-SEC-04136",
-        "DESIGN-SEC-04137",
-        "DESIGN-SEC-04138",
         "DESIGN-SEC-04139",
         "DESIGN-SEC-04140",
         "DESIGN-SEC-04141",
@@ -1090,14 +1254,24 @@
         "DESIGN-SEC-04153",
         "DESIGN-SEC-04154",
         "DESIGN-SEC-04155",
-        "DESIGN-SEC-04313",
-        "DESIGN-SEC-04314",
-        "DESIGN-SEC-04315",
-        "DESIGN-SEC-04316",
-        "DESIGN-SEC-04317",
-        "DESIGN-SEC-04318",
-        "DESIGN-SEC-04319",
-        "DESIGN-SEC-04320"
+        "DESIGN-SEC-04156",
+        "DESIGN-SEC-04157",
+        "DESIGN-SEC-04158",
+        "DESIGN-SEC-04159",
+        "DESIGN-SEC-04160",
+        "DESIGN-SEC-04161",
+        "DESIGN-SEC-04162",
+        "DESIGN-SEC-04163",
+        "DESIGN-SEC-04164",
+        "DESIGN-SEC-04165",
+        "DESIGN-SEC-04342",
+        "DESIGN-SEC-04343",
+        "DESIGN-SEC-04344",
+        "DESIGN-SEC-04345",
+        "DESIGN-SEC-04346",
+        "DESIGN-SEC-04347",
+        "DESIGN-SEC-04348",
+        "DESIGN-SEC-04349"
       ],
       "source_paths": [
         "08_实施规格/04_SLICE_CARDS/SLICE-ML-001-dataset-freeze.md",
@@ -1121,10 +1295,10 @@
         "legacy_or_oss_reuse_without_decision_record"
       ],
       "claim_status": "available",
-      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0012 --write"
+      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0013 --write"
     },
     {
-      "batch_id": "EXEC-DESIGN-0013",
+      "batch_id": "EXEC-DESIGN-0014",
       "batch_kind": "promoted_design_backlog",
       "status": "available",
       "owner": "chem_compute_ops",
@@ -1137,20 +1311,10 @@
         "TASK-002-core-002"
       ],
       "source_document_tasks": [
-        "DESIGN-DOC-0199",
-        "DESIGN-DOC-0215"
+        "DESIGN-DOC-0200",
+        "DESIGN-DOC-0218"
       ],
       "source_section_tasks": [
-        "DESIGN-SEC-04156",
-        "DESIGN-SEC-04157",
-        "DESIGN-SEC-04158",
-        "DESIGN-SEC-04159",
-        "DESIGN-SEC-04160",
-        "DESIGN-SEC-04161",
-        "DESIGN-SEC-04162",
-        "DESIGN-SEC-04163",
-        "DESIGN-SEC-04164",
-        "DESIGN-SEC-04165",
         "DESIGN-SEC-04166",
         "DESIGN-SEC-04167",
         "DESIGN-SEC-04168",
@@ -1168,14 +1332,24 @@
         "DESIGN-SEC-04180",
         "DESIGN-SEC-04181",
         "DESIGN-SEC-04182",
-        "DESIGN-SEC-04321",
-        "DESIGN-SEC-04322",
-        "DESIGN-SEC-04323",
-        "DESIGN-SEC-04324",
-        "DESIGN-SEC-04325",
-        "DESIGN-SEC-04326",
-        "DESIGN-SEC-04327",
-        "DESIGN-SEC-04328"
+        "DESIGN-SEC-04183",
+        "DESIGN-SEC-04184",
+        "DESIGN-SEC-04185",
+        "DESIGN-SEC-04186",
+        "DESIGN-SEC-04187",
+        "DESIGN-SEC-04188",
+        "DESIGN-SEC-04189",
+        "DESIGN-SEC-04190",
+        "DESIGN-SEC-04191",
+        "DESIGN-SEC-04192",
+        "DESIGN-SEC-04350",
+        "DESIGN-SEC-04351",
+        "DESIGN-SEC-04352",
+        "DESIGN-SEC-04353",
+        "DESIGN-SEC-04354",
+        "DESIGN-SEC-04355",
+        "DESIGN-SEC-04356",
+        "DESIGN-SEC-04357"
       ],
       "source_paths": [
         "08_实施规格/04_SLICE_CARDS/SLICE-OPS-001-repair-admission-and-reentry.md",
@@ -1203,10 +1377,10 @@
         "legacy_or_oss_reuse_without_decision_record"
       ],
       "claim_status": "available",
-      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0013 --write"
+      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0014 --write"
     },
     {
-      "batch_id": "EXEC-DESIGN-0014",
+      "batch_id": "EXEC-DESIGN-0015",
       "batch_kind": "promoted_design_backlog",
       "status": "available",
       "owner": "chem_compute_vasp",
@@ -1216,26 +1390,21 @@
       "source_precision_tasks": [
         "TASK-008-vasp-001",
         "TASK-012-vasp-002",
+        "TASK-014-vasp-003",
+        "TASK-013-core-004",
+        "TASK-015-vasp-004",
         "TASK-004-campaign-001",
         "TASK-002-core-002"
       ],
       "source_document_tasks": [
-        "DESIGN-DOC-0200",
         "DESIGN-DOC-0201",
-        "DESIGN-DOC-0216",
-        "DESIGN-DOC-0217"
+        "DESIGN-DOC-0202",
+        "DESIGN-DOC-0203",
+        "DESIGN-DOC-0204",
+        "DESIGN-DOC-0219",
+        "DESIGN-DOC-0220"
       ],
       "source_section_tasks": [
-        "DESIGN-SEC-04183",
-        "DESIGN-SEC-04184",
-        "DESIGN-SEC-04185",
-        "DESIGN-SEC-04186",
-        "DESIGN-SEC-04187",
-        "DESIGN-SEC-04188",
-        "DESIGN-SEC-04189",
-        "DESIGN-SEC-04190",
-        "DESIGN-SEC-04191",
-        "DESIGN-SEC-04192",
         "DESIGN-SEC-04193",
         "DESIGN-SEC-04194",
         "DESIGN-SEC-04195",
@@ -1280,26 +1449,57 @@
         "DESIGN-SEC-04234",
         "DESIGN-SEC-04235",
         "DESIGN-SEC-04236",
-        "DESIGN-SEC-04329",
-        "DESIGN-SEC-04330",
-        "DESIGN-SEC-04331",
-        "DESIGN-SEC-04332",
-        "DESIGN-SEC-04333",
-        "DESIGN-SEC-04334",
-        "DESIGN-SEC-04335",
-        "DESIGN-SEC-04336",
-        "DESIGN-SEC-04337",
-        "DESIGN-SEC-04338",
-        "DESIGN-SEC-04339",
-        "DESIGN-SEC-04340",
-        "DESIGN-SEC-04341",
-        "DESIGN-SEC-04342",
-        "DESIGN-SEC-04343",
-        "DESIGN-SEC-04344"
+        "DESIGN-SEC-04237",
+        "DESIGN-SEC-04238",
+        "DESIGN-SEC-04239",
+        "DESIGN-SEC-04240",
+        "DESIGN-SEC-04241",
+        "DESIGN-SEC-04242",
+        "DESIGN-SEC-04243",
+        "DESIGN-SEC-04244",
+        "DESIGN-SEC-04245",
+        "DESIGN-SEC-04246",
+        "DESIGN-SEC-04247",
+        "DESIGN-SEC-04248",
+        "DESIGN-SEC-04249",
+        "DESIGN-SEC-04250",
+        "DESIGN-SEC-04251",
+        "DESIGN-SEC-04252",
+        "DESIGN-SEC-04253",
+        "DESIGN-SEC-04254",
+        "DESIGN-SEC-04255",
+        "DESIGN-SEC-04256",
+        "DESIGN-SEC-04257",
+        "DESIGN-SEC-04258",
+        "DESIGN-SEC-04259",
+        "DESIGN-SEC-04260",
+        "DESIGN-SEC-04261",
+        "DESIGN-SEC-04262",
+        "DESIGN-SEC-04263",
+        "DESIGN-SEC-04264",
+        "DESIGN-SEC-04265",
+        "DESIGN-SEC-04358",
+        "DESIGN-SEC-04359",
+        "DESIGN-SEC-04360",
+        "DESIGN-SEC-04361",
+        "DESIGN-SEC-04362",
+        "DESIGN-SEC-04363",
+        "DESIGN-SEC-04364",
+        "DESIGN-SEC-04365",
+        "DESIGN-SEC-04366",
+        "DESIGN-SEC-04367",
+        "DESIGN-SEC-04368",
+        "DESIGN-SEC-04369",
+        "DESIGN-SEC-04370",
+        "DESIGN-SEC-04371",
+        "DESIGN-SEC-04372",
+        "DESIGN-SEC-04373"
       ],
       "source_paths": [
         "08_实施规格/04_SLICE_CARDS/SLICE-VASP-001-task-family-intake.md",
         "08_实施规格/04_SLICE_CARDS/SLICE-VASP-002-input-preview-compile.md",
+        "08_实施规格/04_SLICE_CARDS/SLICE-VASP-003-periodic-structure-dual-render-review.md",
+        "08_实施规格/04_SLICE_CARDS/SLICE-VASP-004-submission-control-v3.md",
         "08_实施规格/09_CODEX_SLICE_PROMPTS/PROMPT-SLICE-VASP-001.md",
         "08_实施规格/09_CODEX_SLICE_PROMPTS/PROMPT-SLICE-VASP-002.md"
       ],
@@ -1307,6 +1507,25 @@
         "packages/chem_compute_vasp/src/chem_compute_vasp/task_families.py",
         "packages/chem_compute_vasp/src/chem_compute_vasp/",
         "packages/chem_compute_vasp/src/chem_compute_vasp/input_compile.py",
+        "packages/chem_compute_vasp/src/chem_compute_vasp/structure_review.py",
+        "packages/chem_compute_vasp/src/chem_compute_vasp/structure_review_profiles.py",
+        "packages/chem_compute_vasp/src/chem_compute_vasp/render_ovito.py",
+        "packages/chem_compute_vasp/src/chem_compute_vasp/render_pyvista.py",
+        "packages/chem_compute_vasp/src/chem_compute_vasp/structure_review_rules.py",
+        "tools/mcp/servers/structure.py",
+        "packages/chem_compute_core/src/chem_compute_core/structure_review.py",
+        "packages/chem_compute_core/src/chem_compute_core/evidence_resolution.py",
+        "packages/chem_compute_core/src/chem_compute_core/__init__.py",
+        "packages/chem_compute_core/src/chem_compute_core/final_input_approval.py",
+        "packages/chem_compute_core/src/chem_compute_core/submission_gate.py",
+        "packages/chem_compute_core/src/chem_compute_core/submission_saga.py",
+        "packages/chem_compute_vasp/src/chem_compute_vasp/final_input_approval.py",
+        "packages/chem_compute_vasp/src/chem_compute_vasp/materialization.py",
+        "packages/chem_compute_vasp/src/chem_compute_vasp/preflight.py",
+        "packages/chem_compute_vasp/src/chem_compute_vasp/submission_service.py",
+        "tools/mcp/servers/vasp.py",
+        "tools/mcp/servers/remote_cluster.py",
+        "tools/mcp/chem_mcp_server.py",
         "packages/chem_compute_campaign/src/chem_compute_campaign/mission_service.py",
         "packages/chem_compute_campaign/src/chem_compute_campaign/models.py",
         "packages/chem_compute_campaign/src/chem_compute_campaign/task_graph.py",
@@ -1315,6 +1534,9 @@
       "validation_commands": [
         "uv run pytest packages/chem_compute_vasp/tests/test_task_family_intake.py -q",
         "uv run pytest packages/chem_compute_vasp/tests/test_input_preview_compile.py -q",
+        "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages/chem_compute_vasp/tests/test_structure_review_service.py packages/chem_compute_vasp/tests/test_structure_review_render_backends.py packages/chem_compute_vasp/tests/test_structure_review_rules.py packages/chem_compute_core/tests/test_project_mcp_structure_review.py -q",
+        "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages/chem_compute_core/tests/test_structure_review.py packages/chem_compute_core/tests/test_structure_review_evidence_resolution.py -q",
+        "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages/chem_compute_core/tests/test_final_input_approval_v2.py packages/chem_compute_core/tests/test_submission_gate_v3.py packages/chem_compute_core/tests/test_submission_saga_v3.py packages/chem_compute_vasp/tests/test_submission_service.py packages/chem_compute_vasp/tests/test_immutable_staging.py packages/chem_compute_core/tests/test_vasp_submit_entrypoint_audit.py -q",
         "uv run pytest packages/chem_compute_campaign/tests/test_mission_service.py -q",
         "uv run pytest packages/chem_compute_core/tests/test_authorization_ticket.py -q"
       ],
@@ -1326,10 +1548,106 @@
         "legacy_or_oss_reuse_without_decision_record"
       ],
       "claim_status": "available",
-      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0014 --write"
+      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0015 --write"
     },
     {
-      "batch_id": "EXEC-DESIGN-0015",
+      "batch_id": "EXEC-DESIGN-0016",
+      "batch_kind": "promoted_design_backlog",
+      "status": "available",
+      "owner": "chem_compute_vasp",
+      "priority": "P0",
+      "layer": "08_实施规格",
+      "action": "implement_or_verify_design_contract_in_owner_package",
+      "source_precision_tasks": [
+        "TASK-013-core-004",
+        "TASK-014-vasp-003",
+        "TASK-015-vasp-004"
+      ],
+      "source_document_tasks": [
+        "DESIGN-DOC-0222",
+        "DESIGN-DOC-0223"
+      ],
+      "source_section_tasks": [
+        "DESIGN-SEC-04380",
+        "DESIGN-SEC-04381",
+        "DESIGN-SEC-04382",
+        "DESIGN-SEC-04383",
+        "DESIGN-SEC-04384",
+        "DESIGN-SEC-04385",
+        "DESIGN-SEC-04386",
+        "DESIGN-SEC-04387",
+        "DESIGN-SEC-04388",
+        "DESIGN-SEC-04389",
+        "DESIGN-SEC-04390",
+        "DESIGN-SEC-04391",
+        "DESIGN-SEC-04392",
+        "DESIGN-SEC-04393",
+        "DESIGN-SEC-04394",
+        "DESIGN-SEC-04395",
+        "DESIGN-SEC-04396",
+        "DESIGN-SEC-04397",
+        "DESIGN-SEC-04398",
+        "DESIGN-SEC-04399",
+        "DESIGN-SEC-04400",
+        "DESIGN-SEC-04401",
+        "DESIGN-SEC-04402",
+        "DESIGN-SEC-04403",
+        "DESIGN-SEC-04404",
+        "DESIGN-SEC-04405",
+        "DESIGN-SEC-04406",
+        "DESIGN-SEC-04407",
+        "DESIGN-SEC-04408",
+        "DESIGN-SEC-04409",
+        "DESIGN-SEC-04410",
+        "DESIGN-SEC-04411",
+        "DESIGN-SEC-04412",
+        "DESIGN-SEC-04413",
+        "DESIGN-SEC-04414",
+        "DESIGN-SEC-04415"
+      ],
+      "source_paths": [
+        "08_实施规格/10_VASP周期结构强制双渲染审核设计.md",
+        "08_实施规格/11_VASP周期结构强制双渲染审核V1详细实施计划.md"
+      ],
+      "target_files": [
+        "packages/chem_compute_vasp/src/chem_compute_vasp/",
+        "packages/chem_compute_core/src/chem_compute_core/structure_review.py",
+        "packages/chem_compute_core/src/chem_compute_core/evidence_resolution.py",
+        "packages/chem_compute_core/src/chem_compute_core/__init__.py",
+        "packages/chem_compute_vasp/src/chem_compute_vasp/structure_review.py",
+        "packages/chem_compute_vasp/src/chem_compute_vasp/structure_review_profiles.py",
+        "packages/chem_compute_vasp/src/chem_compute_vasp/render_ovito.py",
+        "packages/chem_compute_vasp/src/chem_compute_vasp/render_pyvista.py",
+        "packages/chem_compute_vasp/src/chem_compute_vasp/structure_review_rules.py",
+        "tools/mcp/servers/structure.py",
+        "packages/chem_compute_core/src/chem_compute_core/final_input_approval.py",
+        "packages/chem_compute_core/src/chem_compute_core/submission_gate.py",
+        "packages/chem_compute_core/src/chem_compute_core/submission_saga.py",
+        "packages/chem_compute_vasp/src/chem_compute_vasp/final_input_approval.py",
+        "packages/chem_compute_vasp/src/chem_compute_vasp/materialization.py",
+        "packages/chem_compute_vasp/src/chem_compute_vasp/preflight.py",
+        "packages/chem_compute_vasp/src/chem_compute_vasp/submission_service.py",
+        "tools/mcp/servers/vasp.py",
+        "tools/mcp/servers/remote_cluster.py",
+        "tools/mcp/chem_mcp_server.py"
+      ],
+      "validation_commands": [
+        "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages/chem_compute_core/tests/test_structure_review.py packages/chem_compute_core/tests/test_structure_review_evidence_resolution.py -q",
+        "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages/chem_compute_vasp/tests/test_structure_review_service.py packages/chem_compute_vasp/tests/test_structure_review_render_backends.py packages/chem_compute_vasp/tests/test_structure_review_rules.py packages/chem_compute_core/tests/test_project_mcp_structure_review.py -q",
+        "B:\\Chem_Compute\\.venv-main\\Scripts\\python.exe tools\\run_focused_tests.py packages/chem_compute_core/tests/test_final_input_approval_v2.py packages/chem_compute_core/tests/test_submission_gate_v3.py packages/chem_compute_core/tests/test_submission_saga_v3.py packages/chem_compute_vasp/tests/test_submission_service.py packages/chem_compute_vasp/tests/test_immutable_staging.py packages/chem_compute_core/tests/test_vasp_submit_entrypoint_audit.py -q"
+      ],
+      "acceptance": "source documents are implemented, verified, or promoted into precision queue items with focused validation",
+      "stop_conditions": [
+        "public_contract_change_without_registry_update",
+        "scientific_default_change_without_method_profile",
+        "authorization_or_real_compute_without_compute_record",
+        "legacy_or_oss_reuse_without_decision_record"
+      ],
+      "claim_status": "available",
+      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0016 --write"
+    },
+    {
+      "batch_id": "EXEC-DESIGN-0017",
       "batch_kind": "promoted_design_backlog",
       "status": "available",
       "owner": "cross_package",
@@ -1351,150 +1669,11 @@
         "TASK-012-vasp-002"
       ],
       "source_document_tasks": [
-        "DESIGN-DOC-0202"
+        "DESIGN-DOC-0205"
       ],
       "source_section_tasks": [],
       "source_paths": [
         "08_实施规格/05_LEGACY_CODE_ANCHOR_MAP.yaml"
-      ],
-      "target_files": [
-        "packages/chem_compute_core/src/chem_compute_core/models_state.py",
-        "packages/chem_compute_campaign/src/chem_compute_campaign/models.py",
-        "packages/chem_compute_campaign/src/chem_compute_campaign/task_graph.py",
-        "packages/chem_compute_core/src/chem_compute_core/authorization.py",
-        "packages/chem_compute_core/src/chem_compute_core/artifact_provenance.py",
-        "packages/chem_compute_core/src/chem_compute_core/provenance_events.py",
-        "packages/chem_compute_campaign/src/chem_compute_campaign/mission_service.py",
-        "packages/chem_compute_lit/src/chem_compute_lit/source_route.py",
-        "packages/chem_compute_lit/src/chem_compute_lit/source_quality.py",
-        "packages/chem_compute_ops/src/chem_compute_ops/repair_ops.py",
-        "packages/chem_compute_core/src/chem_compute_core/repair_contracts.py",
-        "packages/chem_compute_knowledge/src/chem_compute_knowledge/evidence_service.py",
-        "packages/chem_compute_knowledge/src/chem_compute_knowledge/claim_service.py",
-        "packages/chem_compute_ml/src/chem_compute_ml/dataset_ops.py",
-        "packages/chem_compute_vasp/src/chem_compute_vasp/task_families.py",
-        "packages/chem_compute_gaussian/src/chem_compute_gaussian/route_compile.py",
-        "packages/chem_compute_md/src/chem_compute_md/backend_select.py",
-        "packages/chem_compute_md/src/chem_compute_md/protocol_compile.py",
-        "packages/chem_compute_vasp/src/chem_compute_vasp/input_compile.py",
-        "docs/execution/",
-        "packages/"
-      ],
-      "validation_commands": [
-        "uv run pytest packages/chem_compute_core/tests/test_authoritative_state_models.py -q",
-        "uv run pytest packages/chem_compute_core/tests/test_authorization_ticket.py -q",
-        "uv run pytest packages/chem_compute_core/tests/test_artifact_provenance_receipt.py -q",
-        "uv run pytest packages/chem_compute_campaign/tests/test_mission_service.py -q",
-        "uv run pytest packages/chem_compute_lit/tests/test_source_route.py -q",
-        "uv run pytest packages/chem_compute_ops/tests/test_repair_admission.py -q",
-        "uv run pytest packages/chem_compute_knowledge/tests/test_evidence_and_claim_basics.py -q",
-        "uv run pytest packages/chem_compute_ml/tests/test_dataset_freeze.py -q",
-        "uv run pytest packages/chem_compute_vasp/tests/test_task_family_intake.py -q",
-        "uv run pytest packages/chem_compute_gaussian/tests/test_route_preview.py -q",
-        "uv run pytest packages/chem_compute_md/tests/test_backend_preview.py -q",
-        "uv run pytest packages/chem_compute_vasp/tests/test_input_preview_compile.py -q"
-      ],
-      "acceptance": "source documents are implemented, verified, or promoted into precision queue items with focused validation",
-      "stop_conditions": [
-        "public_contract_change_without_registry_update",
-        "scientific_default_change_without_method_profile",
-        "authorization_or_real_compute_without_compute_record",
-        "legacy_or_oss_reuse_without_decision_record"
-      ],
-      "claim_status": "available",
-      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0015 --write"
-    },
-    {
-      "batch_id": "EXEC-DESIGN-0016",
-      "batch_kind": "promoted_design_backlog",
-      "status": "available",
-      "owner": "cross_package",
-      "priority": "P0",
-      "layer": "08_实施规格",
-      "action": "record_or_verify_official_oss_reuse_decisions",
-      "source_precision_tasks": [],
-      "source_document_tasks": [
-        "DESIGN-DOC-0203"
-      ],
-      "source_section_tasks": [],
-      "source_paths": [
-        "08_实施规格/06_OSS_REFERENCE_MANIFEST.yaml"
-      ],
-      "target_files": [
-        "docs/execution/",
-        "packages/"
-      ],
-      "validation_commands": [
-        "python tools/agent_task_queue.py build --write",
-        "python tools/verify_repo_contracts.py"
-      ],
-      "acceptance": "source documents are implemented, verified, or promoted into precision queue items with focused validation",
-      "stop_conditions": [
-        "public_contract_change_without_registry_update",
-        "scientific_default_change_without_method_profile",
-        "authorization_or_real_compute_without_compute_record",
-        "legacy_or_oss_reuse_without_decision_record"
-      ],
-      "claim_status": "available",
-      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0016 --write"
-    },
-    {
-      "batch_id": "EXEC-DESIGN-0017",
-      "batch_kind": "promoted_design_backlog",
-      "status": "available",
-      "owner": "cross_package",
-      "priority": "P0",
-      "layer": "08_实施规格",
-      "action": "route_design_constraints_to_owned_capability_tasks",
-      "source_precision_tasks": [
-        "TASK-001-core-001",
-        "TASK-002-core-002",
-        "TASK-003-core-003",
-        "TASK-004-campaign-001",
-        "TASK-005-lit-001",
-        "TASK-006-ops-001",
-        "TASK-007-know-001",
-        "TASK-011-ml-001",
-        "TASK-008-vasp-001",
-        "TASK-009-gaussian-001",
-        "TASK-010-md-001",
-        "TASK-012-vasp-002"
-      ],
-      "source_document_tasks": [
-        "DESIGN-DOC-0185",
-        "DESIGN-DOC-0187",
-        "DESIGN-DOC-0189",
-        "DESIGN-DOC-0204",
-        "DESIGN-DOC-0205",
-        "DESIGN-DOC-0218"
-      ],
-      "source_section_tasks": [
-        "DESIGN-SEC-04237",
-        "DESIGN-SEC-04238",
-        "DESIGN-SEC-04239",
-        "DESIGN-SEC-04240",
-        "DESIGN-SEC-04241",
-        "DESIGN-SEC-04242",
-        "DESIGN-SEC-04243",
-        "DESIGN-SEC-04244",
-        "DESIGN-SEC-04245",
-        "DESIGN-SEC-04246",
-        "DESIGN-SEC-04247",
-        "DESIGN-SEC-04248",
-        "DESIGN-SEC-04345",
-        "DESIGN-SEC-04346",
-        "DESIGN-SEC-04347",
-        "DESIGN-SEC-04348",
-        "DESIGN-SEC-04349",
-        "DESIGN-SEC-04350"
-      ],
-      "source_paths": [
-        "08_实施规格/00_SPEC_INDEX.yaml",
-        "08_实施规格/02B_MODEL_FIELD_SPEC.yaml",
-        "08_实施规格/03_CAPABILITY_REGISTRY_INITIAL.yaml",
-        "08_实施规格/07_ACCEPTANCE_TEST_MATRIX.yaml",
-        "08_实施规格/08_CODEX_IMPLEMENTATION_PROMPT_TEMPLATE.md",
-        "08_实施规格/09_ENHANCEMENT_RANKING.md"
       ],
       "target_files": [
         "packages/chem_compute_core/src/chem_compute_core/models_state.py",
@@ -1550,77 +1729,22 @@
       "owner": "cross_package",
       "priority": "P0",
       "layer": "08_实施规格",
-      "action": "route_design_constraints_to_owned_capability_tasks",
-      "source_precision_tasks": [
-        "TASK-001-core-001",
-        "TASK-002-core-002",
-        "TASK-003-core-003",
-        "TASK-004-campaign-001",
-        "TASK-005-lit-001",
-        "TASK-006-ops-001",
-        "TASK-007-know-001",
-        "TASK-011-ml-001",
-        "TASK-008-vasp-001",
-        "TASK-009-gaussian-001",
-        "TASK-010-md-001",
-        "TASK-012-vasp-002"
-      ],
+      "action": "record_or_verify_official_oss_reuse_decisions",
+      "source_precision_tasks": [],
       "source_document_tasks": [
-        "DESIGN-DOC-0219",
-        "DESIGN-DOC-0221"
+        "DESIGN-DOC-0206"
       ],
-      "source_section_tasks": [
-        "DESIGN-SEC-04363",
-        "DESIGN-SEC-04364",
-        "DESIGN-SEC-04365",
-        "DESIGN-SEC-04366",
-        "DESIGN-SEC-04367",
-        "DESIGN-SEC-04368",
-        "DESIGN-SEC-04369",
-        "DESIGN-SEC-04370",
-        "DESIGN-SEC-04371",
-        "DESIGN-SEC-04372"
-      ],
+      "source_section_tasks": [],
       "source_paths": [
-        "08_实施规格/IMPLEMENTATION_QUEUE.yaml",
-        "08_实施规格/VERSION_DRIFT_MAINTENANCE.md"
+        "08_实施规格/06_OSS_REFERENCE_MANIFEST.yaml"
       ],
       "target_files": [
-        "packages/chem_compute_core/src/chem_compute_core/models_state.py",
-        "packages/chem_compute_campaign/src/chem_compute_campaign/models.py",
-        "packages/chem_compute_campaign/src/chem_compute_campaign/task_graph.py",
-        "packages/chem_compute_core/src/chem_compute_core/authorization.py",
-        "packages/chem_compute_core/src/chem_compute_core/artifact_provenance.py",
-        "packages/chem_compute_core/src/chem_compute_core/provenance_events.py",
-        "packages/chem_compute_campaign/src/chem_compute_campaign/mission_service.py",
-        "packages/chem_compute_lit/src/chem_compute_lit/source_route.py",
-        "packages/chem_compute_lit/src/chem_compute_lit/source_quality.py",
-        "packages/chem_compute_ops/src/chem_compute_ops/repair_ops.py",
-        "packages/chem_compute_core/src/chem_compute_core/repair_contracts.py",
-        "packages/chem_compute_knowledge/src/chem_compute_knowledge/evidence_service.py",
-        "packages/chem_compute_knowledge/src/chem_compute_knowledge/claim_service.py",
-        "packages/chem_compute_ml/src/chem_compute_ml/dataset_ops.py",
-        "packages/chem_compute_vasp/src/chem_compute_vasp/task_families.py",
-        "packages/chem_compute_gaussian/src/chem_compute_gaussian/route_compile.py",
-        "packages/chem_compute_md/src/chem_compute_md/backend_select.py",
-        "packages/chem_compute_md/src/chem_compute_md/protocol_compile.py",
-        "packages/chem_compute_vasp/src/chem_compute_vasp/input_compile.py",
         "docs/execution/",
         "packages/"
       ],
       "validation_commands": [
-        "uv run pytest packages/chem_compute_core/tests/test_authoritative_state_models.py -q",
-        "uv run pytest packages/chem_compute_core/tests/test_authorization_ticket.py -q",
-        "uv run pytest packages/chem_compute_core/tests/test_artifact_provenance_receipt.py -q",
-        "uv run pytest packages/chem_compute_campaign/tests/test_mission_service.py -q",
-        "uv run pytest packages/chem_compute_lit/tests/test_source_route.py -q",
-        "uv run pytest packages/chem_compute_ops/tests/test_repair_admission.py -q",
-        "uv run pytest packages/chem_compute_knowledge/tests/test_evidence_and_claim_basics.py -q",
-        "uv run pytest packages/chem_compute_ml/tests/test_dataset_freeze.py -q",
-        "uv run pytest packages/chem_compute_vasp/tests/test_task_family_intake.py -q",
-        "uv run pytest packages/chem_compute_gaussian/tests/test_route_preview.py -q",
-        "uv run pytest packages/chem_compute_md/tests/test_backend_preview.py -q",
-        "uv run pytest packages/chem_compute_vasp/tests/test_input_preview_compile.py -q"
+        "python tools/agent_task_queue.py build --write",
+        "python tools/verify_repo_contracts.py"
       ],
       "acceptance": "source documents are implemented, verified, or promoted into precision queue items with focused validation",
       "stop_conditions": [
@@ -1638,7 +1762,7 @@
       "status": "available",
       "owner": "cross_package",
       "priority": "P0",
-      "layer": "root",
+      "layer": "08_实施规格",
       "action": "route_design_constraints_to_owned_capability_tasks",
       "source_precision_tasks": [
         "TASK-001-core-001",
@@ -1655,11 +1779,40 @@
         "TASK-012-vasp-002"
       ],
       "source_document_tasks": [
-        "DESIGN-DOC-0222"
+        "DESIGN-DOC-0185",
+        "DESIGN-DOC-0187",
+        "DESIGN-DOC-0189",
+        "DESIGN-DOC-0207",
+        "DESIGN-DOC-0208",
+        "DESIGN-DOC-0221"
       ],
-      "source_section_tasks": [],
+      "source_section_tasks": [
+        "DESIGN-SEC-04266",
+        "DESIGN-SEC-04267",
+        "DESIGN-SEC-04268",
+        "DESIGN-SEC-04269",
+        "DESIGN-SEC-04270",
+        "DESIGN-SEC-04271",
+        "DESIGN-SEC-04272",
+        "DESIGN-SEC-04273",
+        "DESIGN-SEC-04274",
+        "DESIGN-SEC-04275",
+        "DESIGN-SEC-04276",
+        "DESIGN-SEC-04277",
+        "DESIGN-SEC-04374",
+        "DESIGN-SEC-04375",
+        "DESIGN-SEC-04376",
+        "DESIGN-SEC-04377",
+        "DESIGN-SEC-04378",
+        "DESIGN-SEC-04379"
+      ],
       "source_paths": [
-        "DOC_INDEX.yaml"
+        "08_实施规格/00_SPEC_INDEX.yaml",
+        "08_实施规格/02B_MODEL_FIELD_SPEC.yaml",
+        "08_实施规格/03_CAPABILITY_REGISTRY_INITIAL.yaml",
+        "08_实施规格/07_ACCEPTANCE_TEST_MATRIX.yaml",
+        "08_实施规格/08_CODEX_IMPLEMENTATION_PROMPT_TEMPLATE.md",
+        "08_实施规格/09_ENHANCEMENT_RANKING.md"
       ],
       "target_files": [
         "packages/chem_compute_core/src/chem_compute_core/models_state.py",
@@ -1710,6 +1863,171 @@
     },
     {
       "batch_id": "EXEC-DESIGN-0020",
+      "batch_kind": "promoted_design_backlog",
+      "status": "available",
+      "owner": "cross_package",
+      "priority": "P0",
+      "layer": "08_实施规格",
+      "action": "route_design_constraints_to_owned_capability_tasks",
+      "source_precision_tasks": [
+        "TASK-001-core-001",
+        "TASK-002-core-002",
+        "TASK-003-core-003",
+        "TASK-004-campaign-001",
+        "TASK-005-lit-001",
+        "TASK-006-ops-001",
+        "TASK-007-know-001",
+        "TASK-011-ml-001",
+        "TASK-008-vasp-001",
+        "TASK-009-gaussian-001",
+        "TASK-010-md-001",
+        "TASK-012-vasp-002"
+      ],
+      "source_document_tasks": [
+        "DESIGN-DOC-0224",
+        "DESIGN-DOC-0226"
+      ],
+      "source_section_tasks": [
+        "DESIGN-SEC-04429",
+        "DESIGN-SEC-04430",
+        "DESIGN-SEC-04431",
+        "DESIGN-SEC-04432",
+        "DESIGN-SEC-04433",
+        "DESIGN-SEC-04434",
+        "DESIGN-SEC-04435",
+        "DESIGN-SEC-04436",
+        "DESIGN-SEC-04437",
+        "DESIGN-SEC-04438"
+      ],
+      "source_paths": [
+        "08_实施规格/IMPLEMENTATION_QUEUE.yaml",
+        "08_实施规格/VERSION_DRIFT_MAINTENANCE.md"
+      ],
+      "target_files": [
+        "packages/chem_compute_core/src/chem_compute_core/models_state.py",
+        "packages/chem_compute_campaign/src/chem_compute_campaign/models.py",
+        "packages/chem_compute_campaign/src/chem_compute_campaign/task_graph.py",
+        "packages/chem_compute_core/src/chem_compute_core/authorization.py",
+        "packages/chem_compute_core/src/chem_compute_core/artifact_provenance.py",
+        "packages/chem_compute_core/src/chem_compute_core/provenance_events.py",
+        "packages/chem_compute_campaign/src/chem_compute_campaign/mission_service.py",
+        "packages/chem_compute_lit/src/chem_compute_lit/source_route.py",
+        "packages/chem_compute_lit/src/chem_compute_lit/source_quality.py",
+        "packages/chem_compute_ops/src/chem_compute_ops/repair_ops.py",
+        "packages/chem_compute_core/src/chem_compute_core/repair_contracts.py",
+        "packages/chem_compute_knowledge/src/chem_compute_knowledge/evidence_service.py",
+        "packages/chem_compute_knowledge/src/chem_compute_knowledge/claim_service.py",
+        "packages/chem_compute_ml/src/chem_compute_ml/dataset_ops.py",
+        "packages/chem_compute_vasp/src/chem_compute_vasp/task_families.py",
+        "packages/chem_compute_gaussian/src/chem_compute_gaussian/route_compile.py",
+        "packages/chem_compute_md/src/chem_compute_md/backend_select.py",
+        "packages/chem_compute_md/src/chem_compute_md/protocol_compile.py",
+        "packages/chem_compute_vasp/src/chem_compute_vasp/input_compile.py",
+        "docs/execution/",
+        "packages/"
+      ],
+      "validation_commands": [
+        "uv run pytest packages/chem_compute_core/tests/test_authoritative_state_models.py -q",
+        "uv run pytest packages/chem_compute_core/tests/test_authorization_ticket.py -q",
+        "uv run pytest packages/chem_compute_core/tests/test_artifact_provenance_receipt.py -q",
+        "uv run pytest packages/chem_compute_campaign/tests/test_mission_service.py -q",
+        "uv run pytest packages/chem_compute_lit/tests/test_source_route.py -q",
+        "uv run pytest packages/chem_compute_ops/tests/test_repair_admission.py -q",
+        "uv run pytest packages/chem_compute_knowledge/tests/test_evidence_and_claim_basics.py -q",
+        "uv run pytest packages/chem_compute_ml/tests/test_dataset_freeze.py -q",
+        "uv run pytest packages/chem_compute_vasp/tests/test_task_family_intake.py -q",
+        "uv run pytest packages/chem_compute_gaussian/tests/test_route_preview.py -q",
+        "uv run pytest packages/chem_compute_md/tests/test_backend_preview.py -q",
+        "uv run pytest packages/chem_compute_vasp/tests/test_input_preview_compile.py -q"
+      ],
+      "acceptance": "source documents are implemented, verified, or promoted into precision queue items with focused validation",
+      "stop_conditions": [
+        "public_contract_change_without_registry_update",
+        "scientific_default_change_without_method_profile",
+        "authorization_or_real_compute_without_compute_record",
+        "legacy_or_oss_reuse_without_decision_record"
+      ],
+      "claim_status": "available",
+      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0020 --write"
+    },
+    {
+      "batch_id": "EXEC-DESIGN-0021",
+      "batch_kind": "promoted_design_backlog",
+      "status": "available",
+      "owner": "cross_package",
+      "priority": "P0",
+      "layer": "root",
+      "action": "route_design_constraints_to_owned_capability_tasks",
+      "source_precision_tasks": [
+        "TASK-001-core-001",
+        "TASK-002-core-002",
+        "TASK-003-core-003",
+        "TASK-004-campaign-001",
+        "TASK-005-lit-001",
+        "TASK-006-ops-001",
+        "TASK-007-know-001",
+        "TASK-011-ml-001",
+        "TASK-008-vasp-001",
+        "TASK-009-gaussian-001",
+        "TASK-010-md-001",
+        "TASK-012-vasp-002"
+      ],
+      "source_document_tasks": [
+        "DESIGN-DOC-0227"
+      ],
+      "source_section_tasks": [],
+      "source_paths": [
+        "DOC_INDEX.yaml"
+      ],
+      "target_files": [
+        "packages/chem_compute_core/src/chem_compute_core/models_state.py",
+        "packages/chem_compute_campaign/src/chem_compute_campaign/models.py",
+        "packages/chem_compute_campaign/src/chem_compute_campaign/task_graph.py",
+        "packages/chem_compute_core/src/chem_compute_core/authorization.py",
+        "packages/chem_compute_core/src/chem_compute_core/artifact_provenance.py",
+        "packages/chem_compute_core/src/chem_compute_core/provenance_events.py",
+        "packages/chem_compute_campaign/src/chem_compute_campaign/mission_service.py",
+        "packages/chem_compute_lit/src/chem_compute_lit/source_route.py",
+        "packages/chem_compute_lit/src/chem_compute_lit/source_quality.py",
+        "packages/chem_compute_ops/src/chem_compute_ops/repair_ops.py",
+        "packages/chem_compute_core/src/chem_compute_core/repair_contracts.py",
+        "packages/chem_compute_knowledge/src/chem_compute_knowledge/evidence_service.py",
+        "packages/chem_compute_knowledge/src/chem_compute_knowledge/claim_service.py",
+        "packages/chem_compute_ml/src/chem_compute_ml/dataset_ops.py",
+        "packages/chem_compute_vasp/src/chem_compute_vasp/task_families.py",
+        "packages/chem_compute_gaussian/src/chem_compute_gaussian/route_compile.py",
+        "packages/chem_compute_md/src/chem_compute_md/backend_select.py",
+        "packages/chem_compute_md/src/chem_compute_md/protocol_compile.py",
+        "packages/chem_compute_vasp/src/chem_compute_vasp/input_compile.py",
+        "docs/execution/",
+        "packages/"
+      ],
+      "validation_commands": [
+        "uv run pytest packages/chem_compute_core/tests/test_authoritative_state_models.py -q",
+        "uv run pytest packages/chem_compute_core/tests/test_authorization_ticket.py -q",
+        "uv run pytest packages/chem_compute_core/tests/test_artifact_provenance_receipt.py -q",
+        "uv run pytest packages/chem_compute_campaign/tests/test_mission_service.py -q",
+        "uv run pytest packages/chem_compute_lit/tests/test_source_route.py -q",
+        "uv run pytest packages/chem_compute_ops/tests/test_repair_admission.py -q",
+        "uv run pytest packages/chem_compute_knowledge/tests/test_evidence_and_claim_basics.py -q",
+        "uv run pytest packages/chem_compute_ml/tests/test_dataset_freeze.py -q",
+        "uv run pytest packages/chem_compute_vasp/tests/test_task_family_intake.py -q",
+        "uv run pytest packages/chem_compute_gaussian/tests/test_route_preview.py -q",
+        "uv run pytest packages/chem_compute_md/tests/test_backend_preview.py -q",
+        "uv run pytest packages/chem_compute_vasp/tests/test_input_preview_compile.py -q"
+      ],
+      "acceptance": "source documents are implemented, verified, or promoted into precision queue items with focused validation",
+      "stop_conditions": [
+        "public_contract_change_without_registry_update",
+        "scientific_default_change_without_method_profile",
+        "authorization_or_real_compute_without_compute_record",
+        "legacy_or_oss_reuse_without_decision_record"
+      ],
+      "claim_status": "available",
+      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0021 --write"
+    },
+    {
+      "batch_id": "EXEC-DESIGN-0022",
       "batch_kind": "promoted_design_backlog",
       "status": "available",
       "owner": "cross_package",
@@ -1773,10 +2091,10 @@
         "legacy_or_oss_reuse_without_decision_record"
       ],
       "claim_status": "available",
-      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0020 --write"
+      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0022 --write"
     },
     {
-      "batch_id": "EXEC-DESIGN-0021",
+      "batch_id": "EXEC-DESIGN-0023",
       "batch_kind": "promoted_design_backlog",
       "status": "available",
       "owner": "cross_package",
@@ -2015,10 +2333,10 @@
         "legacy_or_oss_reuse_without_decision_record"
       ],
       "claim_status": "available",
-      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0021 --write"
+      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0023 --write"
     },
     {
-      "batch_id": "EXEC-DESIGN-0022",
+      "batch_id": "EXEC-DESIGN-0024",
       "batch_kind": "promoted_design_backlog",
       "status": "available",
       "owner": "cross_package",
@@ -2106,10 +2424,10 @@
         "legacy_or_oss_reuse_without_decision_record"
       ],
       "claim_status": "available",
-      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0022 --write"
+      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0024 --write"
     },
     {
-      "batch_id": "EXEC-DESIGN-0023",
+      "batch_id": "EXEC-DESIGN-0025",
       "batch_kind": "promoted_design_backlog",
       "status": "available",
       "owner": "cross_package_core",
@@ -2254,10 +2572,10 @@
         "legacy_or_oss_reuse_without_decision_record"
       ],
       "claim_status": "available",
-      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0023 --write"
+      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0025 --write"
     },
     {
-      "batch_id": "EXEC-DESIGN-0024",
+      "batch_id": "EXEC-DESIGN-0026",
       "batch_kind": "promoted_design_backlog",
       "status": "available",
       "owner": "cross_package_core",
@@ -2346,10 +2664,10 @@
         "legacy_or_oss_reuse_without_decision_record"
       ],
       "claim_status": "available",
-      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0024 --write"
+      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0026 --write"
     },
     {
-      "batch_id": "EXEC-DESIGN-0025",
+      "batch_id": "EXEC-DESIGN-0027",
       "batch_kind": "promoted_design_backlog",
       "status": "available",
       "owner": "cross_package_orchestration",
@@ -2489,10 +2807,10 @@
         "legacy_or_oss_reuse_without_decision_record"
       ],
       "claim_status": "available",
-      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0025 --write"
+      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0027 --write"
     },
     {
-      "batch_id": "EXEC-DESIGN-0026",
+      "batch_id": "EXEC-DESIGN-0028",
       "batch_kind": "promoted_design_backlog",
       "status": "available",
       "owner": "cross_package_orchestration",
@@ -2609,10 +2927,10 @@
         "legacy_or_oss_reuse_without_decision_record"
       ],
       "claim_status": "available",
-      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0026 --write"
+      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0028 --write"
     },
     {
-      "batch_id": "EXEC-DESIGN-0027",
+      "batch_id": "EXEC-DESIGN-0029",
       "batch_kind": "promoted_design_backlog",
       "status": "available",
       "owner": "cross_package_orchestration",
@@ -2702,10 +3020,10 @@
         "legacy_or_oss_reuse_without_decision_record"
       ],
       "claim_status": "available",
-      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0027 --write"
+      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0029 --write"
     },
     {
-      "batch_id": "EXEC-DESIGN-0028",
+      "batch_id": "EXEC-DESIGN-0030",
       "batch_kind": "promoted_design_backlog",
       "status": "available",
       "owner": "cross_package_execution_data",
@@ -2762,10 +3080,10 @@
         "legacy_or_oss_reuse_without_decision_record"
       ],
       "claim_status": "available",
-      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0028 --write"
+      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0030 --write"
     },
     {
-      "batch_id": "EXEC-DESIGN-0029",
+      "batch_id": "EXEC-DESIGN-0031",
       "batch_kind": "promoted_design_backlog",
       "status": "available",
       "owner": "cross_package_execution_data",
@@ -2932,10 +3250,10 @@
         "legacy_or_oss_reuse_without_decision_record"
       ],
       "claim_status": "available",
-      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0029 --write"
+      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0031 --write"
     },
     {
-      "batch_id": "EXEC-DESIGN-0030",
+      "batch_id": "EXEC-DESIGN-0032",
       "batch_kind": "promoted_design_backlog",
       "status": "available",
       "owner": "cross_package_execution_data",
@@ -3137,10 +3455,10 @@
         "legacy_or_oss_reuse_without_decision_record"
       ],
       "claim_status": "available",
-      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0030 --write"
+      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0032 --write"
     },
     {
-      "batch_id": "EXEC-DESIGN-0031",
+      "batch_id": "EXEC-DESIGN-0033",
       "batch_kind": "promoted_design_backlog",
       "status": "available",
       "owner": "cross_package_execution_data",
@@ -3193,10 +3511,10 @@
         "legacy_or_oss_reuse_without_decision_record"
       ],
       "claim_status": "available",
-      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0031 --write"
+      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0033 --write"
     },
     {
-      "batch_id": "EXEC-DESIGN-0032",
+      "batch_id": "EXEC-DESIGN-0034",
       "batch_kind": "promoted_design_backlog",
       "status": "available",
       "owner": "cross_package_execution_data",
@@ -3306,10 +3624,10 @@
         "legacy_or_oss_reuse_without_decision_record"
       ],
       "claim_status": "available",
-      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0032 --write"
+      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0034 --write"
     },
     {
-      "batch_id": "EXEC-DESIGN-0033",
+      "batch_id": "EXEC-DESIGN-0035",
       "batch_kind": "promoted_design_backlog",
       "status": "available",
       "owner": "cross_package_common",
@@ -3403,7 +3721,6 @@
         "DESIGN-SEC-01158",
         "DESIGN-SEC-01159",
         "DESIGN-SEC-01160",
-        "DESIGN-SEC-01313",
         "DESIGN-SEC-01314",
         "DESIGN-SEC-01315",
         "DESIGN-SEC-01316",
@@ -3426,7 +3743,8 @@
         "DESIGN-SEC-01333",
         "DESIGN-SEC-01334",
         "DESIGN-SEC-01335",
-        "DESIGN-SEC-01336"
+        "DESIGN-SEC-01336",
+        "DESIGN-SEC-01337"
       ],
       "source_paths": [
         "04_共性子程序/01_文献_外部源_知识子程序.md",
@@ -3447,10 +3765,10 @@
         "legacy_or_oss_reuse_without_decision_record"
       ],
       "claim_status": "available",
-      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0033 --write"
+      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0035 --write"
     },
     {
-      "batch_id": "EXEC-DESIGN-0034",
+      "batch_id": "EXEC-DESIGN-0036",
       "batch_kind": "promoted_design_backlog",
       "status": "available",
       "owner": "cross_package_common",
@@ -3463,7 +3781,6 @@
         "DESIGN-DOC-0051"
       ],
       "source_section_tasks": [
-        "DESIGN-SEC-01261",
         "DESIGN-SEC-01262",
         "DESIGN-SEC-01263",
         "DESIGN-SEC-01264",
@@ -3514,7 +3831,8 @@
         "DESIGN-SEC-01309",
         "DESIGN-SEC-01310",
         "DESIGN-SEC-01311",
-        "DESIGN-SEC-01312"
+        "DESIGN-SEC-01312",
+        "DESIGN-SEC-01313"
       ],
       "source_paths": [
         "04_共性子程序/08_文献_外部源_知识完整任务链.md",
@@ -3533,10 +3851,10 @@
         "legacy_or_oss_reuse_without_decision_record"
       ],
       "claim_status": "available",
-      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0034 --write"
+      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0036 --write"
     },
     {
-      "batch_id": "EXEC-DESIGN-0035",
+      "batch_id": "EXEC-DESIGN-0037",
       "batch_kind": "promoted_design_backlog",
       "status": "available",
       "owner": "cross_package_common",
@@ -3624,7 +3942,8 @@
         "DESIGN-SEC-01257",
         "DESIGN-SEC-01258",
         "DESIGN-SEC-01259",
-        "DESIGN-SEC-01260"
+        "DESIGN-SEC-01260",
+        "DESIGN-SEC-01261"
       ],
       "source_paths": [
         "04_共性子程序/05_来源包_知识包_资格边界字段规范.md",
@@ -3644,10 +3963,10 @@
         "legacy_or_oss_reuse_without_decision_record"
       ],
       "claim_status": "available",
-      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0035 --write"
+      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0037 --write"
     },
     {
-      "batch_id": "EXEC-DESIGN-0036",
+      "batch_id": "EXEC-DESIGN-0038",
       "batch_kind": "promoted_design_backlog",
       "status": "available",
       "owner": "cross_package_common",
@@ -3701,10 +4020,10 @@
         "legacy_or_oss_reuse_without_decision_record"
       ],
       "claim_status": "available",
-      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0036 --write"
+      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0038 --write"
     },
     {
-      "batch_id": "EXEC-DESIGN-0037",
+      "batch_id": "EXEC-DESIGN-0039",
       "batch_kind": "promoted_design_backlog",
       "status": "available",
       "owner": "chem_compute_gaussian",
@@ -3721,7 +4040,6 @@
         "DESIGN-DOC-0061"
       ],
       "source_section_tasks": [
-        "DESIGN-SEC-01351",
         "DESIGN-SEC-01352",
         "DESIGN-SEC-01353",
         "DESIGN-SEC-01354",
@@ -3846,7 +4164,7 @@
         "DESIGN-SEC-01473",
         "DESIGN-SEC-01474",
         "DESIGN-SEC-01475",
-        "DESIGN-SEC-01526",
+        "DESIGN-SEC-01476",
         "DESIGN-SEC-01527",
         "DESIGN-SEC-01528",
         "DESIGN-SEC-01529",
@@ -3869,7 +4187,8 @@
         "DESIGN-SEC-01546",
         "DESIGN-SEC-01547",
         "DESIGN-SEC-01548",
-        "DESIGN-SEC-01549"
+        "DESIGN-SEC-01549",
+        "DESIGN-SEC-01550"
       ],
       "source_paths": [
         "05_领域子程序/Gaussian子程序/00_Gaussian子程序总设计.md",
@@ -3878,124 +4197,6 @@
         "05_领域子程序/Gaussian子程序/03_Gaussian执行_监控_调度适配.md",
         "05_领域子程序/Gaussian子程序/04_Gaussian解析_热化学_结果资格边界.md",
         "05_领域子程序/Gaussian子程序/07_Gaussian在当前新仓库的实施落点与切片顺序.md"
-      ],
-      "target_files": [
-        "packages/chem_compute_gaussian/src/chem_compute_gaussian/"
-      ],
-      "validation_commands": [
-        "python tools/agent_task_queue.py build --write",
-        "python tools/verify_repo_contracts.py"
-      ],
-      "acceptance": "source documents are implemented, verified, or promoted into precision queue items with focused validation",
-      "stop_conditions": [
-        "public_contract_change_without_registry_update",
-        "scientific_default_change_without_method_profile",
-        "authorization_or_real_compute_without_compute_record",
-        "legacy_or_oss_reuse_without_decision_record"
-      ],
-      "claim_status": "available",
-      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0037 --write"
-    },
-    {
-      "batch_id": "EXEC-DESIGN-0038",
-      "batch_kind": "promoted_design_backlog",
-      "status": "available",
-      "owner": "chem_compute_gaussian",
-      "priority": "P1",
-      "layer": "05_领域子程序",
-      "action": "implement_or_verify_end_to_end_workflow_nodes",
-      "source_precision_tasks": [],
-      "source_document_tasks": [
-        "DESIGN-DOC-0059"
-      ],
-      "source_section_tasks": [
-        "DESIGN-SEC-01476",
-        "DESIGN-SEC-01477",
-        "DESIGN-SEC-01478",
-        "DESIGN-SEC-01479",
-        "DESIGN-SEC-01480",
-        "DESIGN-SEC-01481",
-        "DESIGN-SEC-01482",
-        "DESIGN-SEC-01483",
-        "DESIGN-SEC-01484",
-        "DESIGN-SEC-01485",
-        "DESIGN-SEC-01486",
-        "DESIGN-SEC-01487",
-        "DESIGN-SEC-01488",
-        "DESIGN-SEC-01489",
-        "DESIGN-SEC-01490",
-        "DESIGN-SEC-01491",
-        "DESIGN-SEC-01492",
-        "DESIGN-SEC-01493",
-        "DESIGN-SEC-01494",
-        "DESIGN-SEC-01495",
-        "DESIGN-SEC-01496",
-        "DESIGN-SEC-01497",
-        "DESIGN-SEC-01498",
-        "DESIGN-SEC-01499",
-        "DESIGN-SEC-01500"
-      ],
-      "source_paths": [
-        "05_领域子程序/Gaussian子程序/05_Gaussian完整任务链_节点输出与Owner映射.md"
-      ],
-      "target_files": [
-        "packages/chem_compute_gaussian/src/chem_compute_gaussian/"
-      ],
-      "validation_commands": [
-        "python tools/agent_task_queue.py build --write",
-        "python tools/verify_repo_contracts.py"
-      ],
-      "acceptance": "source documents are implemented, verified, or promoted into precision queue items with focused validation",
-      "stop_conditions": [
-        "public_contract_change_without_registry_update",
-        "scientific_default_change_without_method_profile",
-        "authorization_or_real_compute_without_compute_record",
-        "legacy_or_oss_reuse_without_decision_record"
-      ],
-      "claim_status": "available",
-      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0038 --write"
-    },
-    {
-      "batch_id": "EXEC-DESIGN-0039",
-      "batch_kind": "promoted_design_backlog",
-      "status": "available",
-      "owner": "chem_compute_gaussian",
-      "priority": "P1",
-      "layer": "05_领域子程序",
-      "action": "implement_or_verify_failure_recovery_and_reentry",
-      "source_precision_tasks": [],
-      "source_document_tasks": [
-        "DESIGN-DOC-0060"
-      ],
-      "source_section_tasks": [
-        "DESIGN-SEC-01501",
-        "DESIGN-SEC-01502",
-        "DESIGN-SEC-01503",
-        "DESIGN-SEC-01504",
-        "DESIGN-SEC-01505",
-        "DESIGN-SEC-01506",
-        "DESIGN-SEC-01507",
-        "DESIGN-SEC-01508",
-        "DESIGN-SEC-01509",
-        "DESIGN-SEC-01510",
-        "DESIGN-SEC-01511",
-        "DESIGN-SEC-01512",
-        "DESIGN-SEC-01513",
-        "DESIGN-SEC-01514",
-        "DESIGN-SEC-01515",
-        "DESIGN-SEC-01516",
-        "DESIGN-SEC-01517",
-        "DESIGN-SEC-01518",
-        "DESIGN-SEC-01519",
-        "DESIGN-SEC-01520",
-        "DESIGN-SEC-01521",
-        "DESIGN-SEC-01522",
-        "DESIGN-SEC-01523",
-        "DESIGN-SEC-01524",
-        "DESIGN-SEC-01525"
-      ],
-      "source_paths": [
-        "05_领域子程序/Gaussian子程序/06_Gaussian失败分类_恢复动作_结果资格矩阵.md"
       ],
       "target_files": [
         "packages/chem_compute_gaussian/src/chem_compute_gaussian/"
@@ -4021,40 +4222,40 @@
       "owner": "chem_compute_gaussian",
       "priority": "P1",
       "layer": "05_领域子程序",
-      "action": "implement_or_verify_schema_models_and_projection_fields",
+      "action": "implement_or_verify_end_to_end_workflow_nodes",
       "source_precision_tasks": [],
       "source_document_tasks": [
-        "DESIGN-DOC-0062"
+        "DESIGN-DOC-0059"
       ],
       "source_section_tasks": [
-        "DESIGN-SEC-01550",
-        "DESIGN-SEC-01551",
-        "DESIGN-SEC-01552",
-        "DESIGN-SEC-01553",
-        "DESIGN-SEC-01554",
-        "DESIGN-SEC-01555",
-        "DESIGN-SEC-01556",
-        "DESIGN-SEC-01557",
-        "DESIGN-SEC-01558",
-        "DESIGN-SEC-01559",
-        "DESIGN-SEC-01560",
-        "DESIGN-SEC-01561",
-        "DESIGN-SEC-01562",
-        "DESIGN-SEC-01563",
-        "DESIGN-SEC-01564",
-        "DESIGN-SEC-01565",
-        "DESIGN-SEC-01566",
-        "DESIGN-SEC-01567",
-        "DESIGN-SEC-01568",
-        "DESIGN-SEC-01569",
-        "DESIGN-SEC-01570",
-        "DESIGN-SEC-01571",
-        "DESIGN-SEC-01572",
-        "DESIGN-SEC-01573",
-        "DESIGN-SEC-01574"
+        "DESIGN-SEC-01477",
+        "DESIGN-SEC-01478",
+        "DESIGN-SEC-01479",
+        "DESIGN-SEC-01480",
+        "DESIGN-SEC-01481",
+        "DESIGN-SEC-01482",
+        "DESIGN-SEC-01483",
+        "DESIGN-SEC-01484",
+        "DESIGN-SEC-01485",
+        "DESIGN-SEC-01486",
+        "DESIGN-SEC-01487",
+        "DESIGN-SEC-01488",
+        "DESIGN-SEC-01489",
+        "DESIGN-SEC-01490",
+        "DESIGN-SEC-01491",
+        "DESIGN-SEC-01492",
+        "DESIGN-SEC-01493",
+        "DESIGN-SEC-01494",
+        "DESIGN-SEC-01495",
+        "DESIGN-SEC-01496",
+        "DESIGN-SEC-01497",
+        "DESIGN-SEC-01498",
+        "DESIGN-SEC-01499",
+        "DESIGN-SEC-01500",
+        "DESIGN-SEC-01501"
       ],
       "source_paths": [
-        "05_领域子程序/Gaussian子程序/08_Gaussian示例payload_票据_回执.md"
+        "05_领域子程序/Gaussian子程序/05_Gaussian完整任务链_节点输出与Owner映射.md"
       ],
       "target_files": [
         "packages/chem_compute_gaussian/src/chem_compute_gaussian/"
@@ -4080,13 +4281,130 @@
       "owner": "chem_compute_gaussian",
       "priority": "P1",
       "layer": "05_领域子程序",
+      "action": "implement_or_verify_failure_recovery_and_reentry",
+      "source_precision_tasks": [],
+      "source_document_tasks": [
+        "DESIGN-DOC-0060"
+      ],
+      "source_section_tasks": [
+        "DESIGN-SEC-01502",
+        "DESIGN-SEC-01503",
+        "DESIGN-SEC-01504",
+        "DESIGN-SEC-01505",
+        "DESIGN-SEC-01506",
+        "DESIGN-SEC-01507",
+        "DESIGN-SEC-01508",
+        "DESIGN-SEC-01509",
+        "DESIGN-SEC-01510",
+        "DESIGN-SEC-01511",
+        "DESIGN-SEC-01512",
+        "DESIGN-SEC-01513",
+        "DESIGN-SEC-01514",
+        "DESIGN-SEC-01515",
+        "DESIGN-SEC-01516",
+        "DESIGN-SEC-01517",
+        "DESIGN-SEC-01518",
+        "DESIGN-SEC-01519",
+        "DESIGN-SEC-01520",
+        "DESIGN-SEC-01521",
+        "DESIGN-SEC-01522",
+        "DESIGN-SEC-01523",
+        "DESIGN-SEC-01524",
+        "DESIGN-SEC-01525",
+        "DESIGN-SEC-01526"
+      ],
+      "source_paths": [
+        "05_领域子程序/Gaussian子程序/06_Gaussian失败分类_恢复动作_结果资格矩阵.md"
+      ],
+      "target_files": [
+        "packages/chem_compute_gaussian/src/chem_compute_gaussian/"
+      ],
+      "validation_commands": [
+        "python tools/agent_task_queue.py build --write",
+        "python tools/verify_repo_contracts.py"
+      ],
+      "acceptance": "source documents are implemented, verified, or promoted into precision queue items with focused validation",
+      "stop_conditions": [
+        "public_contract_change_without_registry_update",
+        "scientific_default_change_without_method_profile",
+        "authorization_or_real_compute_without_compute_record",
+        "legacy_or_oss_reuse_without_decision_record"
+      ],
+      "claim_status": "available",
+      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0041 --write"
+    },
+    {
+      "batch_id": "EXEC-DESIGN-0042",
+      "batch_kind": "promoted_design_backlog",
+      "status": "available",
+      "owner": "chem_compute_gaussian",
+      "priority": "P1",
+      "layer": "05_领域子程序",
+      "action": "implement_or_verify_schema_models_and_projection_fields",
+      "source_precision_tasks": [],
+      "source_document_tasks": [
+        "DESIGN-DOC-0062"
+      ],
+      "source_section_tasks": [
+        "DESIGN-SEC-01551",
+        "DESIGN-SEC-01552",
+        "DESIGN-SEC-01553",
+        "DESIGN-SEC-01554",
+        "DESIGN-SEC-01555",
+        "DESIGN-SEC-01556",
+        "DESIGN-SEC-01557",
+        "DESIGN-SEC-01558",
+        "DESIGN-SEC-01559",
+        "DESIGN-SEC-01560",
+        "DESIGN-SEC-01561",
+        "DESIGN-SEC-01562",
+        "DESIGN-SEC-01563",
+        "DESIGN-SEC-01564",
+        "DESIGN-SEC-01565",
+        "DESIGN-SEC-01566",
+        "DESIGN-SEC-01567",
+        "DESIGN-SEC-01568",
+        "DESIGN-SEC-01569",
+        "DESIGN-SEC-01570",
+        "DESIGN-SEC-01571",
+        "DESIGN-SEC-01572",
+        "DESIGN-SEC-01573",
+        "DESIGN-SEC-01574",
+        "DESIGN-SEC-01575"
+      ],
+      "source_paths": [
+        "05_领域子程序/Gaussian子程序/08_Gaussian示例payload_票据_回执.md"
+      ],
+      "target_files": [
+        "packages/chem_compute_gaussian/src/chem_compute_gaussian/"
+      ],
+      "validation_commands": [
+        "python tools/agent_task_queue.py build --write",
+        "python tools/verify_repo_contracts.py"
+      ],
+      "acceptance": "source documents are implemented, verified, or promoted into precision queue items with focused validation",
+      "stop_conditions": [
+        "public_contract_change_without_registry_update",
+        "scientific_default_change_without_method_profile",
+        "authorization_or_real_compute_without_compute_record",
+        "legacy_or_oss_reuse_without_decision_record"
+      ],
+      "claim_status": "available",
+      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0042 --write"
+    },
+    {
+      "batch_id": "EXEC-DESIGN-0043",
+      "batch_kind": "promoted_design_backlog",
+      "status": "available",
+      "owner": "chem_compute_gaussian",
+      "priority": "P1",
+      "layer": "05_领域子程序",
       "action": "map_legacy_behavior_to_current_owner_without_import_bridge",
       "source_precision_tasks": [],
       "source_document_tasks": [
         "DESIGN-DOC-0063"
       ],
       "source_section_tasks": [
-        "DESIGN-SEC-01575",
         "DESIGN-SEC-01576",
         "DESIGN-SEC-01577",
         "DESIGN-SEC-01578",
@@ -4110,7 +4428,8 @@
         "DESIGN-SEC-01596",
         "DESIGN-SEC-01597",
         "DESIGN-SEC-01598",
-        "DESIGN-SEC-01599"
+        "DESIGN-SEC-01599",
+        "DESIGN-SEC-01600"
       ],
       "source_paths": [
         "05_领域子程序/Gaussian子程序/09_Gaussian旧功能到新模块逐项迁移表.md"
@@ -4130,10 +4449,10 @@
         "legacy_or_oss_reuse_without_decision_record"
       ],
       "claim_status": "available",
-      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0041 --write"
+      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0043 --write"
     },
     {
-      "batch_id": "EXEC-DESIGN-0042",
+      "batch_id": "EXEC-DESIGN-0044",
       "batch_kind": "promoted_design_backlog",
       "status": "available",
       "owner": "chem_compute_md",
@@ -4149,7 +4468,6 @@
         "DESIGN-DOC-0071"
       ],
       "source_section_tasks": [
-        "DESIGN-SEC-01600",
         "DESIGN-SEC-01601",
         "DESIGN-SEC-01602",
         "DESIGN-SEC-01603",
@@ -4249,7 +4567,7 @@
         "DESIGN-SEC-01697",
         "DESIGN-SEC-01698",
         "DESIGN-SEC-01699",
-        "DESIGN-SEC-01772",
+        "DESIGN-SEC-01700",
         "DESIGN-SEC-01773",
         "DESIGN-SEC-01774",
         "DESIGN-SEC-01775",
@@ -4272,7 +4590,8 @@
         "DESIGN-SEC-01792",
         "DESIGN-SEC-01793",
         "DESIGN-SEC-01794",
-        "DESIGN-SEC-01795"
+        "DESIGN-SEC-01795",
+        "DESIGN-SEC-01796"
       ],
       "source_paths": [
         "05_领域子程序/MD子程序/00_MD子程序总设计.md",
@@ -4280,148 +4599,6 @@
         "05_领域子程序/MD子程序/02_MD后端选择_输入编译.md",
         "05_领域子程序/MD子程序/03_MD执行_轨迹分析_结果流.md",
         "05_领域子程序/MD子程序/07_MD在当前新仓库的实施落点与切片顺序.md"
-      ],
-      "target_files": [
-        "packages/chem_compute_md/src/chem_compute_md/"
-      ],
-      "validation_commands": [
-        "python tools/agent_task_queue.py build --write",
-        "python tools/verify_repo_contracts.py"
-      ],
-      "acceptance": "source documents are implemented, verified, or promoted into precision queue items with focused validation",
-      "stop_conditions": [
-        "public_contract_change_without_registry_update",
-        "scientific_default_change_without_method_profile",
-        "authorization_or_real_compute_without_compute_record",
-        "legacy_or_oss_reuse_without_decision_record"
-      ],
-      "claim_status": "available",
-      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0042 --write"
-    },
-    {
-      "batch_id": "EXEC-DESIGN-0043",
-      "batch_kind": "promoted_design_backlog",
-      "status": "available",
-      "owner": "chem_compute_md",
-      "priority": "P1",
-      "layer": "05_领域子程序",
-      "action": "implement_or_verify_end_to_end_workflow_nodes",
-      "source_precision_tasks": [],
-      "source_document_tasks": [
-        "DESIGN-DOC-0069"
-      ],
-      "source_section_tasks": [
-        "DESIGN-SEC-01724",
-        "DESIGN-SEC-01725",
-        "DESIGN-SEC-01726",
-        "DESIGN-SEC-01727",
-        "DESIGN-SEC-01728",
-        "DESIGN-SEC-01729",
-        "DESIGN-SEC-01730",
-        "DESIGN-SEC-01731",
-        "DESIGN-SEC-01732",
-        "DESIGN-SEC-01733",
-        "DESIGN-SEC-01734",
-        "DESIGN-SEC-01735",
-        "DESIGN-SEC-01736",
-        "DESIGN-SEC-01737",
-        "DESIGN-SEC-01738",
-        "DESIGN-SEC-01739",
-        "DESIGN-SEC-01740",
-        "DESIGN-SEC-01741",
-        "DESIGN-SEC-01742",
-        "DESIGN-SEC-01743",
-        "DESIGN-SEC-01744",
-        "DESIGN-SEC-01745",
-        "DESIGN-SEC-01746",
-        "DESIGN-SEC-01747"
-      ],
-      "source_paths": [
-        "05_领域子程序/MD子程序/05_MD完整任务链_节点输出与Owner映射.md"
-      ],
-      "target_files": [
-        "packages/chem_compute_md/src/chem_compute_md/"
-      ],
-      "validation_commands": [
-        "python tools/agent_task_queue.py build --write",
-        "python tools/verify_repo_contracts.py"
-      ],
-      "acceptance": "source documents are implemented, verified, or promoted into precision queue items with focused validation",
-      "stop_conditions": [
-        "public_contract_change_without_registry_update",
-        "scientific_default_change_without_method_profile",
-        "authorization_or_real_compute_without_compute_record",
-        "legacy_or_oss_reuse_without_decision_record"
-      ],
-      "claim_status": "available",
-      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0043 --write"
-    },
-    {
-      "batch_id": "EXEC-DESIGN-0044",
-      "batch_kind": "promoted_design_backlog",
-      "status": "available",
-      "owner": "chem_compute_md",
-      "priority": "P1",
-      "layer": "05_领域子程序",
-      "action": "implement_or_verify_failure_recovery_and_reentry",
-      "source_precision_tasks": [],
-      "source_document_tasks": [
-        "DESIGN-DOC-0068",
-        "DESIGN-DOC-0070"
-      ],
-      "source_section_tasks": [
-        "DESIGN-SEC-01700",
-        "DESIGN-SEC-01701",
-        "DESIGN-SEC-01702",
-        "DESIGN-SEC-01703",
-        "DESIGN-SEC-01704",
-        "DESIGN-SEC-01705",
-        "DESIGN-SEC-01706",
-        "DESIGN-SEC-01707",
-        "DESIGN-SEC-01708",
-        "DESIGN-SEC-01709",
-        "DESIGN-SEC-01710",
-        "DESIGN-SEC-01711",
-        "DESIGN-SEC-01712",
-        "DESIGN-SEC-01713",
-        "DESIGN-SEC-01714",
-        "DESIGN-SEC-01715",
-        "DESIGN-SEC-01716",
-        "DESIGN-SEC-01717",
-        "DESIGN-SEC-01718",
-        "DESIGN-SEC-01719",
-        "DESIGN-SEC-01720",
-        "DESIGN-SEC-01721",
-        "DESIGN-SEC-01722",
-        "DESIGN-SEC-01723",
-        "DESIGN-SEC-01748",
-        "DESIGN-SEC-01749",
-        "DESIGN-SEC-01750",
-        "DESIGN-SEC-01751",
-        "DESIGN-SEC-01752",
-        "DESIGN-SEC-01753",
-        "DESIGN-SEC-01754",
-        "DESIGN-SEC-01755",
-        "DESIGN-SEC-01756",
-        "DESIGN-SEC-01757",
-        "DESIGN-SEC-01758",
-        "DESIGN-SEC-01759",
-        "DESIGN-SEC-01760",
-        "DESIGN-SEC-01761",
-        "DESIGN-SEC-01762",
-        "DESIGN-SEC-01763",
-        "DESIGN-SEC-01764",
-        "DESIGN-SEC-01765",
-        "DESIGN-SEC-01766",
-        "DESIGN-SEC-01767",
-        "DESIGN-SEC-01768",
-        "DESIGN-SEC-01769",
-        "DESIGN-SEC-01770",
-        "DESIGN-SEC-01771"
-      ],
-      "source_paths": [
-        "05_领域子程序/MD子程序/04_MD结果资格边界_失败恢复.md",
-        "05_领域子程序/MD子程序/06_MD失败分类_恢复动作_结果资格矩阵.md"
       ],
       "target_files": [
         "packages/chem_compute_md/src/chem_compute_md/"
@@ -4447,40 +4624,39 @@
       "owner": "chem_compute_md",
       "priority": "P1",
       "layer": "05_领域子程序",
-      "action": "implement_or_verify_schema_models_and_projection_fields",
+      "action": "implement_or_verify_end_to_end_workflow_nodes",
       "source_precision_tasks": [],
       "source_document_tasks": [
-        "DESIGN-DOC-0072"
+        "DESIGN-DOC-0069"
       ],
       "source_section_tasks": [
-        "DESIGN-SEC-01796",
-        "DESIGN-SEC-01797",
-        "DESIGN-SEC-01798",
-        "DESIGN-SEC-01799",
-        "DESIGN-SEC-01800",
-        "DESIGN-SEC-01801",
-        "DESIGN-SEC-01802",
-        "DESIGN-SEC-01803",
-        "DESIGN-SEC-01804",
-        "DESIGN-SEC-01805",
-        "DESIGN-SEC-01806",
-        "DESIGN-SEC-01807",
-        "DESIGN-SEC-01808",
-        "DESIGN-SEC-01809",
-        "DESIGN-SEC-01810",
-        "DESIGN-SEC-01811",
-        "DESIGN-SEC-01812",
-        "DESIGN-SEC-01813",
-        "DESIGN-SEC-01814",
-        "DESIGN-SEC-01815",
-        "DESIGN-SEC-01816",
-        "DESIGN-SEC-01817",
-        "DESIGN-SEC-01818",
-        "DESIGN-SEC-01819",
-        "DESIGN-SEC-01820"
+        "DESIGN-SEC-01725",
+        "DESIGN-SEC-01726",
+        "DESIGN-SEC-01727",
+        "DESIGN-SEC-01728",
+        "DESIGN-SEC-01729",
+        "DESIGN-SEC-01730",
+        "DESIGN-SEC-01731",
+        "DESIGN-SEC-01732",
+        "DESIGN-SEC-01733",
+        "DESIGN-SEC-01734",
+        "DESIGN-SEC-01735",
+        "DESIGN-SEC-01736",
+        "DESIGN-SEC-01737",
+        "DESIGN-SEC-01738",
+        "DESIGN-SEC-01739",
+        "DESIGN-SEC-01740",
+        "DESIGN-SEC-01741",
+        "DESIGN-SEC-01742",
+        "DESIGN-SEC-01743",
+        "DESIGN-SEC-01744",
+        "DESIGN-SEC-01745",
+        "DESIGN-SEC-01746",
+        "DESIGN-SEC-01747",
+        "DESIGN-SEC-01748"
       ],
       "source_paths": [
-        "05_领域子程序/MD子程序/08_MD示例payload_票据_回执.md"
+        "05_领域子程序/MD子程序/05_MD完整任务链_节点输出与Owner映射.md"
       ],
       "target_files": [
         "packages/chem_compute_md/src/chem_compute_md/"
@@ -4506,13 +4682,155 @@
       "owner": "chem_compute_md",
       "priority": "P1",
       "layer": "05_领域子程序",
+      "action": "implement_or_verify_failure_recovery_and_reentry",
+      "source_precision_tasks": [],
+      "source_document_tasks": [
+        "DESIGN-DOC-0068",
+        "DESIGN-DOC-0070"
+      ],
+      "source_section_tasks": [
+        "DESIGN-SEC-01701",
+        "DESIGN-SEC-01702",
+        "DESIGN-SEC-01703",
+        "DESIGN-SEC-01704",
+        "DESIGN-SEC-01705",
+        "DESIGN-SEC-01706",
+        "DESIGN-SEC-01707",
+        "DESIGN-SEC-01708",
+        "DESIGN-SEC-01709",
+        "DESIGN-SEC-01710",
+        "DESIGN-SEC-01711",
+        "DESIGN-SEC-01712",
+        "DESIGN-SEC-01713",
+        "DESIGN-SEC-01714",
+        "DESIGN-SEC-01715",
+        "DESIGN-SEC-01716",
+        "DESIGN-SEC-01717",
+        "DESIGN-SEC-01718",
+        "DESIGN-SEC-01719",
+        "DESIGN-SEC-01720",
+        "DESIGN-SEC-01721",
+        "DESIGN-SEC-01722",
+        "DESIGN-SEC-01723",
+        "DESIGN-SEC-01724",
+        "DESIGN-SEC-01749",
+        "DESIGN-SEC-01750",
+        "DESIGN-SEC-01751",
+        "DESIGN-SEC-01752",
+        "DESIGN-SEC-01753",
+        "DESIGN-SEC-01754",
+        "DESIGN-SEC-01755",
+        "DESIGN-SEC-01756",
+        "DESIGN-SEC-01757",
+        "DESIGN-SEC-01758",
+        "DESIGN-SEC-01759",
+        "DESIGN-SEC-01760",
+        "DESIGN-SEC-01761",
+        "DESIGN-SEC-01762",
+        "DESIGN-SEC-01763",
+        "DESIGN-SEC-01764",
+        "DESIGN-SEC-01765",
+        "DESIGN-SEC-01766",
+        "DESIGN-SEC-01767",
+        "DESIGN-SEC-01768",
+        "DESIGN-SEC-01769",
+        "DESIGN-SEC-01770",
+        "DESIGN-SEC-01771",
+        "DESIGN-SEC-01772"
+      ],
+      "source_paths": [
+        "05_领域子程序/MD子程序/04_MD结果资格边界_失败恢复.md",
+        "05_领域子程序/MD子程序/06_MD失败分类_恢复动作_结果资格矩阵.md"
+      ],
+      "target_files": [
+        "packages/chem_compute_md/src/chem_compute_md/"
+      ],
+      "validation_commands": [
+        "python tools/agent_task_queue.py build --write",
+        "python tools/verify_repo_contracts.py"
+      ],
+      "acceptance": "source documents are implemented, verified, or promoted into precision queue items with focused validation",
+      "stop_conditions": [
+        "public_contract_change_without_registry_update",
+        "scientific_default_change_without_method_profile",
+        "authorization_or_real_compute_without_compute_record",
+        "legacy_or_oss_reuse_without_decision_record"
+      ],
+      "claim_status": "available",
+      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0046 --write"
+    },
+    {
+      "batch_id": "EXEC-DESIGN-0047",
+      "batch_kind": "promoted_design_backlog",
+      "status": "available",
+      "owner": "chem_compute_md",
+      "priority": "P1",
+      "layer": "05_领域子程序",
+      "action": "implement_or_verify_schema_models_and_projection_fields",
+      "source_precision_tasks": [],
+      "source_document_tasks": [
+        "DESIGN-DOC-0072"
+      ],
+      "source_section_tasks": [
+        "DESIGN-SEC-01797",
+        "DESIGN-SEC-01798",
+        "DESIGN-SEC-01799",
+        "DESIGN-SEC-01800",
+        "DESIGN-SEC-01801",
+        "DESIGN-SEC-01802",
+        "DESIGN-SEC-01803",
+        "DESIGN-SEC-01804",
+        "DESIGN-SEC-01805",
+        "DESIGN-SEC-01806",
+        "DESIGN-SEC-01807",
+        "DESIGN-SEC-01808",
+        "DESIGN-SEC-01809",
+        "DESIGN-SEC-01810",
+        "DESIGN-SEC-01811",
+        "DESIGN-SEC-01812",
+        "DESIGN-SEC-01813",
+        "DESIGN-SEC-01814",
+        "DESIGN-SEC-01815",
+        "DESIGN-SEC-01816",
+        "DESIGN-SEC-01817",
+        "DESIGN-SEC-01818",
+        "DESIGN-SEC-01819",
+        "DESIGN-SEC-01820",
+        "DESIGN-SEC-01821"
+      ],
+      "source_paths": [
+        "05_领域子程序/MD子程序/08_MD示例payload_票据_回执.md"
+      ],
+      "target_files": [
+        "packages/chem_compute_md/src/chem_compute_md/"
+      ],
+      "validation_commands": [
+        "python tools/agent_task_queue.py build --write",
+        "python tools/verify_repo_contracts.py"
+      ],
+      "acceptance": "source documents are implemented, verified, or promoted into precision queue items with focused validation",
+      "stop_conditions": [
+        "public_contract_change_without_registry_update",
+        "scientific_default_change_without_method_profile",
+        "authorization_or_real_compute_without_compute_record",
+        "legacy_or_oss_reuse_without_decision_record"
+      ],
+      "claim_status": "available",
+      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0047 --write"
+    },
+    {
+      "batch_id": "EXEC-DESIGN-0048",
+      "batch_kind": "promoted_design_backlog",
+      "status": "available",
+      "owner": "chem_compute_md",
+      "priority": "P1",
+      "layer": "05_领域子程序",
       "action": "map_legacy_behavior_to_current_owner_without_import_bridge",
       "source_precision_tasks": [],
       "source_document_tasks": [
         "DESIGN-DOC-0073"
       ],
       "source_section_tasks": [
-        "DESIGN-SEC-01821",
         "DESIGN-SEC-01822",
         "DESIGN-SEC-01823",
         "DESIGN-SEC-01824",
@@ -4536,7 +4854,8 @@
         "DESIGN-SEC-01842",
         "DESIGN-SEC-01843",
         "DESIGN-SEC-01844",
-        "DESIGN-SEC-01845"
+        "DESIGN-SEC-01845",
+        "DESIGN-SEC-01846"
       ],
       "source_paths": [
         "05_领域子程序/MD子程序/09_MD旧功能到新模块逐项迁移表.md"
@@ -4556,10 +4875,10 @@
         "legacy_or_oss_reuse_without_decision_record"
       ],
       "claim_status": "available",
-      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0046 --write"
+      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0048 --write"
     },
     {
-      "batch_id": "EXEC-DESIGN-0047",
+      "batch_id": "EXEC-DESIGN-0049",
       "batch_kind": "promoted_design_backlog",
       "status": "available",
       "owner": "chem_compute_ml",
@@ -4574,7 +4893,6 @@
         "DESIGN-DOC-0081"
       ],
       "source_section_tasks": [
-        "DESIGN-SEC-01846",
         "DESIGN-SEC-01847",
         "DESIGN-SEC-01848",
         "DESIGN-SEC-01849",
@@ -4598,7 +4916,7 @@
         "DESIGN-SEC-01867",
         "DESIGN-SEC-01868",
         "DESIGN-SEC-01869",
-        "DESIGN-SEC-01894",
+        "DESIGN-SEC-01870",
         "DESIGN-SEC-01895",
         "DESIGN-SEC-01896",
         "DESIGN-SEC-01897",
@@ -4650,7 +4968,7 @@
         "DESIGN-SEC-01943",
         "DESIGN-SEC-01944",
         "DESIGN-SEC-01945",
-        "DESIGN-SEC-02017",
+        "DESIGN-SEC-01946",
         "DESIGN-SEC-02018",
         "DESIGN-SEC-02019",
         "DESIGN-SEC-02020",
@@ -4673,154 +4991,14 @@
         "DESIGN-SEC-02037",
         "DESIGN-SEC-02038",
         "DESIGN-SEC-02039",
-        "DESIGN-SEC-02040"
+        "DESIGN-SEC-02040",
+        "DESIGN-SEC-02041"
       ],
       "source_paths": [
         "05_领域子程序/ML子程序/00_ML子程序总设计.md",
         "05_领域子程序/ML子程序/02_ML数据_特征_训练评估编译.md",
         "05_领域子程序/ML子程序/03_ML注册_主动学习_外部评估桥.md",
         "05_领域子程序/ML子程序/07_ML在当前新仓库的实施落点与切片顺序.md"
-      ],
-      "target_files": [
-        "packages/chem_compute_ml/src/chem_compute_ml/"
-      ],
-      "validation_commands": [
-        "python tools/agent_task_queue.py build --write",
-        "python tools/verify_repo_contracts.py"
-      ],
-      "acceptance": "source documents are implemented, verified, or promoted into precision queue items with focused validation",
-      "stop_conditions": [
-        "public_contract_change_without_registry_update",
-        "scientific_default_change_without_method_profile",
-        "authorization_or_real_compute_without_compute_record",
-        "legacy_or_oss_reuse_without_decision_record"
-      ],
-      "claim_status": "available",
-      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0047 --write"
-    },
-    {
-      "batch_id": "EXEC-DESIGN-0048",
-      "batch_kind": "promoted_design_backlog",
-      "status": "available",
-      "owner": "chem_compute_ml",
-      "priority": "P1",
-      "layer": "05_领域子程序",
-      "action": "implement_or_verify_end_to_end_workflow_nodes",
-      "source_precision_tasks": [],
-      "source_document_tasks": [
-        "DESIGN-DOC-0079"
-      ],
-      "source_section_tasks": [
-        "DESIGN-SEC-01969",
-        "DESIGN-SEC-01970",
-        "DESIGN-SEC-01971",
-        "DESIGN-SEC-01972",
-        "DESIGN-SEC-01973",
-        "DESIGN-SEC-01974",
-        "DESIGN-SEC-01975",
-        "DESIGN-SEC-01976",
-        "DESIGN-SEC-01977",
-        "DESIGN-SEC-01978",
-        "DESIGN-SEC-01979",
-        "DESIGN-SEC-01980",
-        "DESIGN-SEC-01981",
-        "DESIGN-SEC-01982",
-        "DESIGN-SEC-01983",
-        "DESIGN-SEC-01984",
-        "DESIGN-SEC-01985",
-        "DESIGN-SEC-01986",
-        "DESIGN-SEC-01987",
-        "DESIGN-SEC-01988",
-        "DESIGN-SEC-01989",
-        "DESIGN-SEC-01990",
-        "DESIGN-SEC-01991",
-        "DESIGN-SEC-01992"
-      ],
-      "source_paths": [
-        "05_领域子程序/ML子程序/05_ML完整任务链_节点输出与Owner映射.md"
-      ],
-      "target_files": [
-        "packages/chem_compute_ml/src/chem_compute_ml/"
-      ],
-      "validation_commands": [
-        "python tools/agent_task_queue.py build --write",
-        "python tools/verify_repo_contracts.py"
-      ],
-      "acceptance": "source documents are implemented, verified, or promoted into precision queue items with focused validation",
-      "stop_conditions": [
-        "public_contract_change_without_registry_update",
-        "scientific_default_change_without_method_profile",
-        "authorization_or_real_compute_without_compute_record",
-        "legacy_or_oss_reuse_without_decision_record"
-      ],
-      "claim_status": "available",
-      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0048 --write"
-    },
-    {
-      "batch_id": "EXEC-DESIGN-0049",
-      "batch_kind": "promoted_design_backlog",
-      "status": "available",
-      "owner": "chem_compute_ml",
-      "priority": "P1",
-      "layer": "05_领域子程序",
-      "action": "implement_or_verify_failure_recovery_and_reentry",
-      "source_precision_tasks": [],
-      "source_document_tasks": [
-        "DESIGN-DOC-0078",
-        "DESIGN-DOC-0080"
-      ],
-      "source_section_tasks": [
-        "DESIGN-SEC-01946",
-        "DESIGN-SEC-01947",
-        "DESIGN-SEC-01948",
-        "DESIGN-SEC-01949",
-        "DESIGN-SEC-01950",
-        "DESIGN-SEC-01951",
-        "DESIGN-SEC-01952",
-        "DESIGN-SEC-01953",
-        "DESIGN-SEC-01954",
-        "DESIGN-SEC-01955",
-        "DESIGN-SEC-01956",
-        "DESIGN-SEC-01957",
-        "DESIGN-SEC-01958",
-        "DESIGN-SEC-01959",
-        "DESIGN-SEC-01960",
-        "DESIGN-SEC-01961",
-        "DESIGN-SEC-01962",
-        "DESIGN-SEC-01963",
-        "DESIGN-SEC-01964",
-        "DESIGN-SEC-01965",
-        "DESIGN-SEC-01966",
-        "DESIGN-SEC-01967",
-        "DESIGN-SEC-01968",
-        "DESIGN-SEC-01993",
-        "DESIGN-SEC-01994",
-        "DESIGN-SEC-01995",
-        "DESIGN-SEC-01996",
-        "DESIGN-SEC-01997",
-        "DESIGN-SEC-01998",
-        "DESIGN-SEC-01999",
-        "DESIGN-SEC-02000",
-        "DESIGN-SEC-02001",
-        "DESIGN-SEC-02002",
-        "DESIGN-SEC-02003",
-        "DESIGN-SEC-02004",
-        "DESIGN-SEC-02005",
-        "DESIGN-SEC-02006",
-        "DESIGN-SEC-02007",
-        "DESIGN-SEC-02008",
-        "DESIGN-SEC-02009",
-        "DESIGN-SEC-02010",
-        "DESIGN-SEC-02011",
-        "DESIGN-SEC-02012",
-        "DESIGN-SEC-02013",
-        "DESIGN-SEC-02014",
-        "DESIGN-SEC-02015",
-        "DESIGN-SEC-02016"
-      ],
-      "source_paths": [
-        "05_领域子程序/ML子程序/04_ML结果资格边界_失败恢复.md",
-        "05_领域子程序/ML子程序/06_ML失败分类_恢复动作_结果资格矩阵.md"
       ],
       "target_files": [
         "packages/chem_compute_ml/src/chem_compute_ml/"
@@ -4846,66 +5024,39 @@
       "owner": "chem_compute_ml",
       "priority": "P1",
       "layer": "05_领域子程序",
-      "action": "implement_or_verify_schema_models_and_projection_fields",
+      "action": "implement_or_verify_end_to_end_workflow_nodes",
       "source_precision_tasks": [],
       "source_document_tasks": [
-        "DESIGN-DOC-0075",
-        "DESIGN-DOC-0082"
+        "DESIGN-DOC-0079"
       ],
       "source_section_tasks": [
-        "DESIGN-SEC-01870",
-        "DESIGN-SEC-01871",
-        "DESIGN-SEC-01872",
-        "DESIGN-SEC-01873",
-        "DESIGN-SEC-01874",
-        "DESIGN-SEC-01875",
-        "DESIGN-SEC-01876",
-        "DESIGN-SEC-01877",
-        "DESIGN-SEC-01878",
-        "DESIGN-SEC-01879",
-        "DESIGN-SEC-01880",
-        "DESIGN-SEC-01881",
-        "DESIGN-SEC-01882",
-        "DESIGN-SEC-01883",
-        "DESIGN-SEC-01884",
-        "DESIGN-SEC-01885",
-        "DESIGN-SEC-01886",
-        "DESIGN-SEC-01887",
-        "DESIGN-SEC-01888",
-        "DESIGN-SEC-01889",
-        "DESIGN-SEC-01890",
-        "DESIGN-SEC-01891",
-        "DESIGN-SEC-01892",
-        "DESIGN-SEC-01893",
-        "DESIGN-SEC-02041",
-        "DESIGN-SEC-02042",
-        "DESIGN-SEC-02043",
-        "DESIGN-SEC-02044",
-        "DESIGN-SEC-02045",
-        "DESIGN-SEC-02046",
-        "DESIGN-SEC-02047",
-        "DESIGN-SEC-02048",
-        "DESIGN-SEC-02049",
-        "DESIGN-SEC-02050",
-        "DESIGN-SEC-02051",
-        "DESIGN-SEC-02052",
-        "DESIGN-SEC-02053",
-        "DESIGN-SEC-02054",
-        "DESIGN-SEC-02055",
-        "DESIGN-SEC-02056",
-        "DESIGN-SEC-02057",
-        "DESIGN-SEC-02058",
-        "DESIGN-SEC-02059",
-        "DESIGN-SEC-02060",
-        "DESIGN-SEC-02061",
-        "DESIGN-SEC-02062",
-        "DESIGN-SEC-02063",
-        "DESIGN-SEC-02064",
-        "DESIGN-SEC-02065"
+        "DESIGN-SEC-01970",
+        "DESIGN-SEC-01971",
+        "DESIGN-SEC-01972",
+        "DESIGN-SEC-01973",
+        "DESIGN-SEC-01974",
+        "DESIGN-SEC-01975",
+        "DESIGN-SEC-01976",
+        "DESIGN-SEC-01977",
+        "DESIGN-SEC-01978",
+        "DESIGN-SEC-01979",
+        "DESIGN-SEC-01980",
+        "DESIGN-SEC-01981",
+        "DESIGN-SEC-01982",
+        "DESIGN-SEC-01983",
+        "DESIGN-SEC-01984",
+        "DESIGN-SEC-01985",
+        "DESIGN-SEC-01986",
+        "DESIGN-SEC-01987",
+        "DESIGN-SEC-01988",
+        "DESIGN-SEC-01989",
+        "DESIGN-SEC-01990",
+        "DESIGN-SEC-01991",
+        "DESIGN-SEC-01992",
+        "DESIGN-SEC-01993"
       ],
       "source_paths": [
-        "05_领域子程序/ML子程序/01_ML任务族与输入对象.md",
-        "05_领域子程序/ML子程序/08_ML示例payload_票据_回执.md"
+        "05_领域子程序/ML子程序/05_ML完整任务链_节点输出与Owner映射.md"
       ],
       "target_files": [
         "packages/chem_compute_ml/src/chem_compute_ml/"
@@ -4931,13 +5082,180 @@
       "owner": "chem_compute_ml",
       "priority": "P1",
       "layer": "05_领域子程序",
+      "action": "implement_or_verify_failure_recovery_and_reentry",
+      "source_precision_tasks": [],
+      "source_document_tasks": [
+        "DESIGN-DOC-0078",
+        "DESIGN-DOC-0080"
+      ],
+      "source_section_tasks": [
+        "DESIGN-SEC-01947",
+        "DESIGN-SEC-01948",
+        "DESIGN-SEC-01949",
+        "DESIGN-SEC-01950",
+        "DESIGN-SEC-01951",
+        "DESIGN-SEC-01952",
+        "DESIGN-SEC-01953",
+        "DESIGN-SEC-01954",
+        "DESIGN-SEC-01955",
+        "DESIGN-SEC-01956",
+        "DESIGN-SEC-01957",
+        "DESIGN-SEC-01958",
+        "DESIGN-SEC-01959",
+        "DESIGN-SEC-01960",
+        "DESIGN-SEC-01961",
+        "DESIGN-SEC-01962",
+        "DESIGN-SEC-01963",
+        "DESIGN-SEC-01964",
+        "DESIGN-SEC-01965",
+        "DESIGN-SEC-01966",
+        "DESIGN-SEC-01967",
+        "DESIGN-SEC-01968",
+        "DESIGN-SEC-01969",
+        "DESIGN-SEC-01994",
+        "DESIGN-SEC-01995",
+        "DESIGN-SEC-01996",
+        "DESIGN-SEC-01997",
+        "DESIGN-SEC-01998",
+        "DESIGN-SEC-01999",
+        "DESIGN-SEC-02000",
+        "DESIGN-SEC-02001",
+        "DESIGN-SEC-02002",
+        "DESIGN-SEC-02003",
+        "DESIGN-SEC-02004",
+        "DESIGN-SEC-02005",
+        "DESIGN-SEC-02006",
+        "DESIGN-SEC-02007",
+        "DESIGN-SEC-02008",
+        "DESIGN-SEC-02009",
+        "DESIGN-SEC-02010",
+        "DESIGN-SEC-02011",
+        "DESIGN-SEC-02012",
+        "DESIGN-SEC-02013",
+        "DESIGN-SEC-02014",
+        "DESIGN-SEC-02015",
+        "DESIGN-SEC-02016",
+        "DESIGN-SEC-02017"
+      ],
+      "source_paths": [
+        "05_领域子程序/ML子程序/04_ML结果资格边界_失败恢复.md",
+        "05_领域子程序/ML子程序/06_ML失败分类_恢复动作_结果资格矩阵.md"
+      ],
+      "target_files": [
+        "packages/chem_compute_ml/src/chem_compute_ml/"
+      ],
+      "validation_commands": [
+        "python tools/agent_task_queue.py build --write",
+        "python tools/verify_repo_contracts.py"
+      ],
+      "acceptance": "source documents are implemented, verified, or promoted into precision queue items with focused validation",
+      "stop_conditions": [
+        "public_contract_change_without_registry_update",
+        "scientific_default_change_without_method_profile",
+        "authorization_or_real_compute_without_compute_record",
+        "legacy_or_oss_reuse_without_decision_record"
+      ],
+      "claim_status": "available",
+      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0051 --write"
+    },
+    {
+      "batch_id": "EXEC-DESIGN-0052",
+      "batch_kind": "promoted_design_backlog",
+      "status": "available",
+      "owner": "chem_compute_ml",
+      "priority": "P1",
+      "layer": "05_领域子程序",
+      "action": "implement_or_verify_schema_models_and_projection_fields",
+      "source_precision_tasks": [],
+      "source_document_tasks": [
+        "DESIGN-DOC-0075",
+        "DESIGN-DOC-0082"
+      ],
+      "source_section_tasks": [
+        "DESIGN-SEC-01871",
+        "DESIGN-SEC-01872",
+        "DESIGN-SEC-01873",
+        "DESIGN-SEC-01874",
+        "DESIGN-SEC-01875",
+        "DESIGN-SEC-01876",
+        "DESIGN-SEC-01877",
+        "DESIGN-SEC-01878",
+        "DESIGN-SEC-01879",
+        "DESIGN-SEC-01880",
+        "DESIGN-SEC-01881",
+        "DESIGN-SEC-01882",
+        "DESIGN-SEC-01883",
+        "DESIGN-SEC-01884",
+        "DESIGN-SEC-01885",
+        "DESIGN-SEC-01886",
+        "DESIGN-SEC-01887",
+        "DESIGN-SEC-01888",
+        "DESIGN-SEC-01889",
+        "DESIGN-SEC-01890",
+        "DESIGN-SEC-01891",
+        "DESIGN-SEC-01892",
+        "DESIGN-SEC-01893",
+        "DESIGN-SEC-01894",
+        "DESIGN-SEC-02042",
+        "DESIGN-SEC-02043",
+        "DESIGN-SEC-02044",
+        "DESIGN-SEC-02045",
+        "DESIGN-SEC-02046",
+        "DESIGN-SEC-02047",
+        "DESIGN-SEC-02048",
+        "DESIGN-SEC-02049",
+        "DESIGN-SEC-02050",
+        "DESIGN-SEC-02051",
+        "DESIGN-SEC-02052",
+        "DESIGN-SEC-02053",
+        "DESIGN-SEC-02054",
+        "DESIGN-SEC-02055",
+        "DESIGN-SEC-02056",
+        "DESIGN-SEC-02057",
+        "DESIGN-SEC-02058",
+        "DESIGN-SEC-02059",
+        "DESIGN-SEC-02060",
+        "DESIGN-SEC-02061",
+        "DESIGN-SEC-02062",
+        "DESIGN-SEC-02063",
+        "DESIGN-SEC-02064",
+        "DESIGN-SEC-02065",
+        "DESIGN-SEC-02066"
+      ],
+      "source_paths": [
+        "05_领域子程序/ML子程序/01_ML任务族与输入对象.md",
+        "05_领域子程序/ML子程序/08_ML示例payload_票据_回执.md"
+      ],
+      "target_files": [
+        "packages/chem_compute_ml/src/chem_compute_ml/"
+      ],
+      "validation_commands": [
+        "python tools/agent_task_queue.py build --write",
+        "python tools/verify_repo_contracts.py"
+      ],
+      "acceptance": "source documents are implemented, verified, or promoted into precision queue items with focused validation",
+      "stop_conditions": [
+        "public_contract_change_without_registry_update",
+        "scientific_default_change_without_method_profile",
+        "authorization_or_real_compute_without_compute_record",
+        "legacy_or_oss_reuse_without_decision_record"
+      ],
+      "claim_status": "available",
+      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0052 --write"
+    },
+    {
+      "batch_id": "EXEC-DESIGN-0053",
+      "batch_kind": "promoted_design_backlog",
+      "status": "available",
+      "owner": "chem_compute_ml",
+      "priority": "P1",
+      "layer": "05_领域子程序",
       "action": "map_legacy_behavior_to_current_owner_without_import_bridge",
       "source_precision_tasks": [],
       "source_document_tasks": [
         "DESIGN-DOC-0083"
       ],
       "source_section_tasks": [
-        "DESIGN-SEC-02066",
         "DESIGN-SEC-02067",
         "DESIGN-SEC-02068",
         "DESIGN-SEC-02069",
@@ -4961,7 +5279,8 @@
         "DESIGN-SEC-02087",
         "DESIGN-SEC-02088",
         "DESIGN-SEC-02089",
-        "DESIGN-SEC-02090"
+        "DESIGN-SEC-02090",
+        "DESIGN-SEC-02091"
       ],
       "source_paths": [
         "05_领域子程序/ML子程序/09_ML旧功能到新模块逐项迁移表.md"
@@ -4981,10 +5300,10 @@
         "legacy_or_oss_reuse_without_decision_record"
       ],
       "claim_status": "available",
-      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0051 --write"
+      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0053 --write"
     },
     {
-      "batch_id": "EXEC-DESIGN-0052",
+      "batch_id": "EXEC-DESIGN-0054",
       "batch_kind": "promoted_design_backlog",
       "status": "available",
       "owner": "chem_compute_vasp",
@@ -5000,7 +5319,6 @@
         "DESIGN-DOC-0091"
       ],
       "source_section_tasks": [
-        "DESIGN-SEC-02091",
         "DESIGN-SEC-02092",
         "DESIGN-SEC-02093",
         "DESIGN-SEC-02094",
@@ -5106,7 +5424,7 @@
         "DESIGN-SEC-02194",
         "DESIGN-SEC-02195",
         "DESIGN-SEC-02196",
-        "DESIGN-SEC-02270",
+        "DESIGN-SEC-02197",
         "DESIGN-SEC-02271",
         "DESIGN-SEC-02272",
         "DESIGN-SEC-02273",
@@ -5129,7 +5447,8 @@
         "DESIGN-SEC-02290",
         "DESIGN-SEC-02291",
         "DESIGN-SEC-02292",
-        "DESIGN-SEC-02293"
+        "DESIGN-SEC-02293",
+        "DESIGN-SEC-02294"
       ],
       "source_paths": [
         "05_领域子程序/VASP子程序/00_VASP子程序总设计.md",
@@ -5137,149 +5456,6 @@
         "05_领域子程序/VASP子程序/02_VASP结构准备_输入编译.md",
         "05_领域子程序/VASP子程序/03_VASP执行_监控_结果流.md",
         "05_领域子程序/VASP子程序/07_VASP在当前新仓库的实施落点与切片顺序.md"
-      ],
-      "target_files": [
-        "packages/chem_compute_vasp/src/chem_compute_vasp/"
-      ],
-      "validation_commands": [
-        "python tools/agent_task_queue.py build --write",
-        "python tools/verify_repo_contracts.py"
-      ],
-      "acceptance": "source documents are implemented, verified, or promoted into precision queue items with focused validation",
-      "stop_conditions": [
-        "public_contract_change_without_registry_update",
-        "scientific_default_change_without_method_profile",
-        "authorization_or_real_compute_without_compute_record",
-        "legacy_or_oss_reuse_without_decision_record"
-      ],
-      "claim_status": "available",
-      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0052 --write"
-    },
-    {
-      "batch_id": "EXEC-DESIGN-0053",
-      "batch_kind": "promoted_design_backlog",
-      "status": "available",
-      "owner": "chem_compute_vasp",
-      "priority": "P1",
-      "layer": "05_领域子程序",
-      "action": "implement_or_verify_end_to_end_workflow_nodes",
-      "source_precision_tasks": [],
-      "source_document_tasks": [
-        "DESIGN-DOC-0089"
-      ],
-      "source_section_tasks": [
-        "DESIGN-SEC-02222",
-        "DESIGN-SEC-02223",
-        "DESIGN-SEC-02224",
-        "DESIGN-SEC-02225",
-        "DESIGN-SEC-02226",
-        "DESIGN-SEC-02227",
-        "DESIGN-SEC-02228",
-        "DESIGN-SEC-02229",
-        "DESIGN-SEC-02230",
-        "DESIGN-SEC-02231",
-        "DESIGN-SEC-02232",
-        "DESIGN-SEC-02233",
-        "DESIGN-SEC-02234",
-        "DESIGN-SEC-02235",
-        "DESIGN-SEC-02236",
-        "DESIGN-SEC-02237",
-        "DESIGN-SEC-02238",
-        "DESIGN-SEC-02239",
-        "DESIGN-SEC-02240",
-        "DESIGN-SEC-02241",
-        "DESIGN-SEC-02242",
-        "DESIGN-SEC-02243",
-        "DESIGN-SEC-02244",
-        "DESIGN-SEC-02245",
-        "DESIGN-SEC-02246"
-      ],
-      "source_paths": [
-        "05_领域子程序/VASP子程序/05_VASP完整任务链_节点输出与Owner映射.md"
-      ],
-      "target_files": [
-        "packages/chem_compute_vasp/src/chem_compute_vasp/"
-      ],
-      "validation_commands": [
-        "python tools/agent_task_queue.py build --write",
-        "python tools/verify_repo_contracts.py"
-      ],
-      "acceptance": "source documents are implemented, verified, or promoted into precision queue items with focused validation",
-      "stop_conditions": [
-        "public_contract_change_without_registry_update",
-        "scientific_default_change_without_method_profile",
-        "authorization_or_real_compute_without_compute_record",
-        "legacy_or_oss_reuse_without_decision_record"
-      ],
-      "claim_status": "available",
-      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0053 --write"
-    },
-    {
-      "batch_id": "EXEC-DESIGN-0054",
-      "batch_kind": "promoted_design_backlog",
-      "status": "available",
-      "owner": "chem_compute_vasp",
-      "priority": "P1",
-      "layer": "05_领域子程序",
-      "action": "implement_or_verify_failure_recovery_and_reentry",
-      "source_precision_tasks": [],
-      "source_document_tasks": [
-        "DESIGN-DOC-0088",
-        "DESIGN-DOC-0090"
-      ],
-      "source_section_tasks": [
-        "DESIGN-SEC-02197",
-        "DESIGN-SEC-02198",
-        "DESIGN-SEC-02199",
-        "DESIGN-SEC-02200",
-        "DESIGN-SEC-02201",
-        "DESIGN-SEC-02202",
-        "DESIGN-SEC-02203",
-        "DESIGN-SEC-02204",
-        "DESIGN-SEC-02205",
-        "DESIGN-SEC-02206",
-        "DESIGN-SEC-02207",
-        "DESIGN-SEC-02208",
-        "DESIGN-SEC-02209",
-        "DESIGN-SEC-02210",
-        "DESIGN-SEC-02211",
-        "DESIGN-SEC-02212",
-        "DESIGN-SEC-02213",
-        "DESIGN-SEC-02214",
-        "DESIGN-SEC-02215",
-        "DESIGN-SEC-02216",
-        "DESIGN-SEC-02217",
-        "DESIGN-SEC-02218",
-        "DESIGN-SEC-02219",
-        "DESIGN-SEC-02220",
-        "DESIGN-SEC-02221",
-        "DESIGN-SEC-02247",
-        "DESIGN-SEC-02248",
-        "DESIGN-SEC-02249",
-        "DESIGN-SEC-02250",
-        "DESIGN-SEC-02251",
-        "DESIGN-SEC-02252",
-        "DESIGN-SEC-02253",
-        "DESIGN-SEC-02254",
-        "DESIGN-SEC-02255",
-        "DESIGN-SEC-02256",
-        "DESIGN-SEC-02257",
-        "DESIGN-SEC-02258",
-        "DESIGN-SEC-02259",
-        "DESIGN-SEC-02260",
-        "DESIGN-SEC-02261",
-        "DESIGN-SEC-02262",
-        "DESIGN-SEC-02263",
-        "DESIGN-SEC-02264",
-        "DESIGN-SEC-02265",
-        "DESIGN-SEC-02266",
-        "DESIGN-SEC-02267",
-        "DESIGN-SEC-02268",
-        "DESIGN-SEC-02269"
-      ],
-      "source_paths": [
-        "05_领域子程序/VASP子程序/04_VASP后处理_资格边界_失败恢复.md",
-        "05_领域子程序/VASP子程序/06_VASP失败分类_恢复动作_结果资格矩阵.md"
       ],
       "target_files": [
         "packages/chem_compute_vasp/src/chem_compute_vasp/"
@@ -5305,40 +5481,40 @@
       "owner": "chem_compute_vasp",
       "priority": "P1",
       "layer": "05_领域子程序",
-      "action": "implement_or_verify_schema_models_and_projection_fields",
+      "action": "implement_or_verify_end_to_end_workflow_nodes",
       "source_precision_tasks": [],
       "source_document_tasks": [
-        "DESIGN-DOC-0092"
+        "DESIGN-DOC-0089"
       ],
       "source_section_tasks": [
-        "DESIGN-SEC-02294",
-        "DESIGN-SEC-02295",
-        "DESIGN-SEC-02296",
-        "DESIGN-SEC-02297",
-        "DESIGN-SEC-02298",
-        "DESIGN-SEC-02299",
-        "DESIGN-SEC-02300",
-        "DESIGN-SEC-02301",
-        "DESIGN-SEC-02302",
-        "DESIGN-SEC-02303",
-        "DESIGN-SEC-02304",
-        "DESIGN-SEC-02305",
-        "DESIGN-SEC-02306",
-        "DESIGN-SEC-02307",
-        "DESIGN-SEC-02308",
-        "DESIGN-SEC-02309",
-        "DESIGN-SEC-02310",
-        "DESIGN-SEC-02311",
-        "DESIGN-SEC-02312",
-        "DESIGN-SEC-02313",
-        "DESIGN-SEC-02314",
-        "DESIGN-SEC-02315",
-        "DESIGN-SEC-02316",
-        "DESIGN-SEC-02317",
-        "DESIGN-SEC-02318"
+        "DESIGN-SEC-02223",
+        "DESIGN-SEC-02224",
+        "DESIGN-SEC-02225",
+        "DESIGN-SEC-02226",
+        "DESIGN-SEC-02227",
+        "DESIGN-SEC-02228",
+        "DESIGN-SEC-02229",
+        "DESIGN-SEC-02230",
+        "DESIGN-SEC-02231",
+        "DESIGN-SEC-02232",
+        "DESIGN-SEC-02233",
+        "DESIGN-SEC-02234",
+        "DESIGN-SEC-02235",
+        "DESIGN-SEC-02236",
+        "DESIGN-SEC-02237",
+        "DESIGN-SEC-02238",
+        "DESIGN-SEC-02239",
+        "DESIGN-SEC-02240",
+        "DESIGN-SEC-02241",
+        "DESIGN-SEC-02242",
+        "DESIGN-SEC-02243",
+        "DESIGN-SEC-02244",
+        "DESIGN-SEC-02245",
+        "DESIGN-SEC-02246",
+        "DESIGN-SEC-02247"
       ],
       "source_paths": [
-        "05_领域子程序/VASP子程序/08_VASP示例payload_票据_回执.md"
+        "05_领域子程序/VASP子程序/05_VASP完整任务链_节点输出与Owner映射.md"
       ],
       "target_files": [
         "packages/chem_compute_vasp/src/chem_compute_vasp/"
@@ -5364,13 +5540,155 @@
       "owner": "chem_compute_vasp",
       "priority": "P1",
       "layer": "05_领域子程序",
+      "action": "implement_or_verify_failure_recovery_and_reentry",
+      "source_precision_tasks": [],
+      "source_document_tasks": [
+        "DESIGN-DOC-0088",
+        "DESIGN-DOC-0090"
+      ],
+      "source_section_tasks": [
+        "DESIGN-SEC-02198",
+        "DESIGN-SEC-02199",
+        "DESIGN-SEC-02200",
+        "DESIGN-SEC-02201",
+        "DESIGN-SEC-02202",
+        "DESIGN-SEC-02203",
+        "DESIGN-SEC-02204",
+        "DESIGN-SEC-02205",
+        "DESIGN-SEC-02206",
+        "DESIGN-SEC-02207",
+        "DESIGN-SEC-02208",
+        "DESIGN-SEC-02209",
+        "DESIGN-SEC-02210",
+        "DESIGN-SEC-02211",
+        "DESIGN-SEC-02212",
+        "DESIGN-SEC-02213",
+        "DESIGN-SEC-02214",
+        "DESIGN-SEC-02215",
+        "DESIGN-SEC-02216",
+        "DESIGN-SEC-02217",
+        "DESIGN-SEC-02218",
+        "DESIGN-SEC-02219",
+        "DESIGN-SEC-02220",
+        "DESIGN-SEC-02221",
+        "DESIGN-SEC-02222",
+        "DESIGN-SEC-02248",
+        "DESIGN-SEC-02249",
+        "DESIGN-SEC-02250",
+        "DESIGN-SEC-02251",
+        "DESIGN-SEC-02252",
+        "DESIGN-SEC-02253",
+        "DESIGN-SEC-02254",
+        "DESIGN-SEC-02255",
+        "DESIGN-SEC-02256",
+        "DESIGN-SEC-02257",
+        "DESIGN-SEC-02258",
+        "DESIGN-SEC-02259",
+        "DESIGN-SEC-02260",
+        "DESIGN-SEC-02261",
+        "DESIGN-SEC-02262",
+        "DESIGN-SEC-02263",
+        "DESIGN-SEC-02264",
+        "DESIGN-SEC-02265",
+        "DESIGN-SEC-02266",
+        "DESIGN-SEC-02267",
+        "DESIGN-SEC-02268",
+        "DESIGN-SEC-02269",
+        "DESIGN-SEC-02270"
+      ],
+      "source_paths": [
+        "05_领域子程序/VASP子程序/04_VASP后处理_资格边界_失败恢复.md",
+        "05_领域子程序/VASP子程序/06_VASP失败分类_恢复动作_结果资格矩阵.md"
+      ],
+      "target_files": [
+        "packages/chem_compute_vasp/src/chem_compute_vasp/"
+      ],
+      "validation_commands": [
+        "python tools/agent_task_queue.py build --write",
+        "python tools/verify_repo_contracts.py"
+      ],
+      "acceptance": "source documents are implemented, verified, or promoted into precision queue items with focused validation",
+      "stop_conditions": [
+        "public_contract_change_without_registry_update",
+        "scientific_default_change_without_method_profile",
+        "authorization_or_real_compute_without_compute_record",
+        "legacy_or_oss_reuse_without_decision_record"
+      ],
+      "claim_status": "available",
+      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0056 --write"
+    },
+    {
+      "batch_id": "EXEC-DESIGN-0057",
+      "batch_kind": "promoted_design_backlog",
+      "status": "available",
+      "owner": "chem_compute_vasp",
+      "priority": "P1",
+      "layer": "05_领域子程序",
+      "action": "implement_or_verify_schema_models_and_projection_fields",
+      "source_precision_tasks": [],
+      "source_document_tasks": [
+        "DESIGN-DOC-0092"
+      ],
+      "source_section_tasks": [
+        "DESIGN-SEC-02295",
+        "DESIGN-SEC-02296",
+        "DESIGN-SEC-02297",
+        "DESIGN-SEC-02298",
+        "DESIGN-SEC-02299",
+        "DESIGN-SEC-02300",
+        "DESIGN-SEC-02301",
+        "DESIGN-SEC-02302",
+        "DESIGN-SEC-02303",
+        "DESIGN-SEC-02304",
+        "DESIGN-SEC-02305",
+        "DESIGN-SEC-02306",
+        "DESIGN-SEC-02307",
+        "DESIGN-SEC-02308",
+        "DESIGN-SEC-02309",
+        "DESIGN-SEC-02310",
+        "DESIGN-SEC-02311",
+        "DESIGN-SEC-02312",
+        "DESIGN-SEC-02313",
+        "DESIGN-SEC-02314",
+        "DESIGN-SEC-02315",
+        "DESIGN-SEC-02316",
+        "DESIGN-SEC-02317",
+        "DESIGN-SEC-02318",
+        "DESIGN-SEC-02319"
+      ],
+      "source_paths": [
+        "05_领域子程序/VASP子程序/08_VASP示例payload_票据_回执.md"
+      ],
+      "target_files": [
+        "packages/chem_compute_vasp/src/chem_compute_vasp/"
+      ],
+      "validation_commands": [
+        "python tools/agent_task_queue.py build --write",
+        "python tools/verify_repo_contracts.py"
+      ],
+      "acceptance": "source documents are implemented, verified, or promoted into precision queue items with focused validation",
+      "stop_conditions": [
+        "public_contract_change_without_registry_update",
+        "scientific_default_change_without_method_profile",
+        "authorization_or_real_compute_without_compute_record",
+        "legacy_or_oss_reuse_without_decision_record"
+      ],
+      "claim_status": "available",
+      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0057 --write"
+    },
+    {
+      "batch_id": "EXEC-DESIGN-0058",
+      "batch_kind": "promoted_design_backlog",
+      "status": "available",
+      "owner": "chem_compute_vasp",
+      "priority": "P1",
+      "layer": "05_领域子程序",
       "action": "map_legacy_behavior_to_current_owner_without_import_bridge",
       "source_precision_tasks": [],
       "source_document_tasks": [
         "DESIGN-DOC-0093"
       ],
       "source_section_tasks": [
-        "DESIGN-SEC-02319",
         "DESIGN-SEC-02320",
         "DESIGN-SEC-02321",
         "DESIGN-SEC-02322",
@@ -5394,7 +5712,8 @@
         "DESIGN-SEC-02340",
         "DESIGN-SEC-02341",
         "DESIGN-SEC-02342",
-        "DESIGN-SEC-02343"
+        "DESIGN-SEC-02343",
+        "DESIGN-SEC-02344"
       ],
       "source_paths": [
         "05_领域子程序/VASP子程序/09_VASP旧功能到新模块逐项迁移表.md"
@@ -5414,10 +5733,10 @@
         "legacy_or_oss_reuse_without_decision_record"
       ],
       "claim_status": "available",
-      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0056 --write"
+      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0058 --write"
     },
     {
-      "batch_id": "EXEC-DESIGN-0057",
+      "batch_id": "EXEC-DESIGN-0059",
       "batch_kind": "promoted_design_backlog",
       "status": "available",
       "owner": "chem_compute_gaussian",
@@ -5429,7 +5748,6 @@
         "DESIGN-DOC-0103"
       ],
       "source_section_tasks": [
-        "DESIGN-SEC-02568",
         "DESIGN-SEC-02569",
         "DESIGN-SEC-02570",
         "DESIGN-SEC-02571",
@@ -5459,7 +5777,8 @@
         "DESIGN-SEC-02595",
         "DESIGN-SEC-02596",
         "DESIGN-SEC-02597",
-        "DESIGN-SEC-02598"
+        "DESIGN-SEC-02598",
+        "DESIGN-SEC-02599"
       ],
       "source_paths": [
         "06_治理与参考/10_Gaussian实施来源地图.md"
@@ -5479,10 +5798,10 @@
         "legacy_or_oss_reuse_without_decision_record"
       ],
       "claim_status": "available",
-      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0057 --write"
+      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0059 --write"
     },
     {
-      "batch_id": "EXEC-DESIGN-0058",
+      "batch_id": "EXEC-DESIGN-0060",
       "batch_kind": "promoted_design_backlog",
       "status": "available",
       "owner": "chem_compute_ml",
@@ -5494,7 +5813,6 @@
         "DESIGN-DOC-0105"
       ],
       "source_section_tasks": [
-        "DESIGN-SEC-02630",
         "DESIGN-SEC-02631",
         "DESIGN-SEC-02632",
         "DESIGN-SEC-02633",
@@ -5524,7 +5842,8 @@
         "DESIGN-SEC-02657",
         "DESIGN-SEC-02658",
         "DESIGN-SEC-02659",
-        "DESIGN-SEC-02660"
+        "DESIGN-SEC-02660",
+        "DESIGN-SEC-02661"
       ],
       "source_paths": [
         "06_治理与参考/12_ML实施来源地图.md"
@@ -5544,10 +5863,10 @@
         "legacy_or_oss_reuse_without_decision_record"
       ],
       "claim_status": "available",
-      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0058 --write"
+      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0060 --write"
     },
     {
-      "batch_id": "EXEC-DESIGN-0059",
+      "batch_id": "EXEC-DESIGN-0061",
       "batch_kind": "promoted_design_backlog",
       "status": "available",
       "owner": "chem_compute_vasp",
@@ -5559,7 +5878,6 @@
         "DESIGN-DOC-0102"
       ],
       "source_section_tasks": [
-        "DESIGN-SEC-02537",
         "DESIGN-SEC-02538",
         "DESIGN-SEC-02539",
         "DESIGN-SEC-02540",
@@ -5589,7 +5907,8 @@
         "DESIGN-SEC-02564",
         "DESIGN-SEC-02565",
         "DESIGN-SEC-02566",
-        "DESIGN-SEC-02567"
+        "DESIGN-SEC-02567",
+        "DESIGN-SEC-02568"
       ],
       "source_paths": [
         "06_治理与参考/09_VASP实施来源地图.md"
@@ -5609,10 +5928,10 @@
         "legacy_or_oss_reuse_without_decision_record"
       ],
       "claim_status": "available",
-      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0059 --write"
+      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0061 --write"
     },
     {
-      "batch_id": "EXEC-DESIGN-0060",
+      "batch_id": "EXEC-DESIGN-0062",
       "batch_kind": "promoted_design_backlog",
       "status": "available",
       "owner": "cross_package",
@@ -5628,7 +5947,6 @@
         "DESIGN-DOC-0109"
       ],
       "source_section_tasks": [
-        "DESIGN-SEC-02344",
         "DESIGN-SEC-02345",
         "DESIGN-SEC-02346",
         "DESIGN-SEC-02347",
@@ -5654,7 +5972,7 @@
         "DESIGN-SEC-02367",
         "DESIGN-SEC-02368",
         "DESIGN-SEC-02369",
-        "DESIGN-SEC-02442",
+        "DESIGN-SEC-02370",
         "DESIGN-SEC-02443",
         "DESIGN-SEC-02444",
         "DESIGN-SEC-02445",
@@ -5703,7 +6021,7 @@
         "DESIGN-SEC-02488",
         "DESIGN-SEC-02489",
         "DESIGN-SEC-02490",
-        "DESIGN-SEC-02661",
+        "DESIGN-SEC-02491",
         "DESIGN-SEC-02662",
         "DESIGN-SEC-02663",
         "DESIGN-SEC-02664",
@@ -5727,7 +6045,7 @@
         "DESIGN-SEC-02682",
         "DESIGN-SEC-02683",
         "DESIGN-SEC-02684",
-        "DESIGN-SEC-02735",
+        "DESIGN-SEC-02685",
         "DESIGN-SEC-02736",
         "DESIGN-SEC-02737",
         "DESIGN-SEC-02738",
@@ -5750,7 +6068,8 @@
         "DESIGN-SEC-02755",
         "DESIGN-SEC-02756",
         "DESIGN-SEC-02757",
-        "DESIGN-SEC-02758"
+        "DESIGN-SEC-02758",
+        "DESIGN-SEC-02759"
       ],
       "source_paths": [
         "06_治理与参考/01_旧项目踩坑与新系统骨架禁忌.md",
@@ -5758,176 +6077,6 @@
         "06_治理与参考/06_当前新仓库_旧项目_OSS三方查阅顺序.md",
         "06_治理与参考/13_新仓库与旧项目capability-slice对照矩阵.md",
         "06_治理与参考/16_旧项目权威文档到新母本章节映射.md"
-      ],
-      "target_files": [
-        "docs/execution/",
-        "packages/"
-      ],
-      "validation_commands": [
-        "python tools/agent_task_queue.py build --write",
-        "python tools/verify_repo_contracts.py"
-      ],
-      "acceptance": "source documents are implemented, verified, or promoted into precision queue items with focused validation",
-      "stop_conditions": [
-        "public_contract_change_without_registry_update",
-        "scientific_default_change_without_method_profile",
-        "authorization_or_real_compute_without_compute_record",
-        "legacy_or_oss_reuse_without_decision_record"
-      ],
-      "claim_status": "available",
-      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0060 --write"
-    },
-    {
-      "batch_id": "EXEC-DESIGN-0061",
-      "batch_kind": "promoted_design_backlog",
-      "status": "available",
-      "owner": "cross_package",
-      "priority": "P1",
-      "layer": "06_治理与参考",
-      "action": "materialize_or_verify_fixtures_and_example_payloads",
-      "source_precision_tasks": [],
-      "source_document_tasks": [
-        "DESIGN-DOC-0108",
-        "DESIGN-DOC-0110"
-      ],
-      "source_section_tasks": [
-        "DESIGN-SEC-02710",
-        "DESIGN-SEC-02711",
-        "DESIGN-SEC-02712",
-        "DESIGN-SEC-02713",
-        "DESIGN-SEC-02714",
-        "DESIGN-SEC-02715",
-        "DESIGN-SEC-02716",
-        "DESIGN-SEC-02717",
-        "DESIGN-SEC-02718",
-        "DESIGN-SEC-02719",
-        "DESIGN-SEC-02720",
-        "DESIGN-SEC-02721",
-        "DESIGN-SEC-02722",
-        "DESIGN-SEC-02723",
-        "DESIGN-SEC-02724",
-        "DESIGN-SEC-02725",
-        "DESIGN-SEC-02726",
-        "DESIGN-SEC-02727",
-        "DESIGN-SEC-02728",
-        "DESIGN-SEC-02729",
-        "DESIGN-SEC-02730",
-        "DESIGN-SEC-02731",
-        "DESIGN-SEC-02732",
-        "DESIGN-SEC-02733",
-        "DESIGN-SEC-02734",
-        "DESIGN-SEC-02759",
-        "DESIGN-SEC-02760",
-        "DESIGN-SEC-02761",
-        "DESIGN-SEC-02762",
-        "DESIGN-SEC-02763",
-        "DESIGN-SEC-02764",
-        "DESIGN-SEC-02765",
-        "DESIGN-SEC-02766",
-        "DESIGN-SEC-02767",
-        "DESIGN-SEC-02768",
-        "DESIGN-SEC-02769",
-        "DESIGN-SEC-02770",
-        "DESIGN-SEC-02771",
-        "DESIGN-SEC-02772",
-        "DESIGN-SEC-02773",
-        "DESIGN-SEC-02774",
-        "DESIGN-SEC-02775",
-        "DESIGN-SEC-02776",
-        "DESIGN-SEC-02777",
-        "DESIGN-SEC-02778",
-        "DESIGN-SEC-02779",
-        "DESIGN-SEC-02780",
-        "DESIGN-SEC-02781",
-        "DESIGN-SEC-02782"
-      ],
-      "source_paths": [
-        "06_治理与参考/15_test_fixture_evidence落地矩阵.md",
-        "06_治理与参考/17_按包首个测试与fixture清单.md"
-      ],
-      "target_files": [
-        "docs/execution/",
-        "packages/"
-      ],
-      "validation_commands": [
-        "python tools/agent_task_queue.py build --write",
-        "python tools/verify_repo_contracts.py"
-      ],
-      "acceptance": "source documents are implemented, verified, or promoted into precision queue items with focused validation",
-      "stop_conditions": [
-        "public_contract_change_without_registry_update",
-        "scientific_default_change_without_method_profile",
-        "authorization_or_real_compute_without_compute_record",
-        "legacy_or_oss_reuse_without_decision_record"
-      ],
-      "claim_status": "available",
-      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0061 --write"
-    },
-    {
-      "batch_id": "EXEC-DESIGN-0062",
-      "batch_kind": "promoted_design_backlog",
-      "status": "available",
-      "owner": "cross_package",
-      "priority": "P1",
-      "layer": "06_治理与参考",
-      "action": "record_or_verify_official_oss_reuse_decisions",
-      "source_precision_tasks": [],
-      "source_document_tasks": [
-        "DESIGN-DOC-0095",
-        "DESIGN-DOC-0097"
-      ],
-      "source_section_tasks": [
-        "DESIGN-SEC-02370",
-        "DESIGN-SEC-02371",
-        "DESIGN-SEC-02372",
-        "DESIGN-SEC-02373",
-        "DESIGN-SEC-02374",
-        "DESIGN-SEC-02375",
-        "DESIGN-SEC-02376",
-        "DESIGN-SEC-02377",
-        "DESIGN-SEC-02378",
-        "DESIGN-SEC-02379",
-        "DESIGN-SEC-02380",
-        "DESIGN-SEC-02381",
-        "DESIGN-SEC-02382",
-        "DESIGN-SEC-02383",
-        "DESIGN-SEC-02384",
-        "DESIGN-SEC-02385",
-        "DESIGN-SEC-02386",
-        "DESIGN-SEC-02387",
-        "DESIGN-SEC-02388",
-        "DESIGN-SEC-02389",
-        "DESIGN-SEC-02390",
-        "DESIGN-SEC-02391",
-        "DESIGN-SEC-02392",
-        "DESIGN-SEC-02393",
-        "DESIGN-SEC-02394",
-        "DESIGN-SEC-02420",
-        "DESIGN-SEC-02421",
-        "DESIGN-SEC-02422",
-        "DESIGN-SEC-02423",
-        "DESIGN-SEC-02424",
-        "DESIGN-SEC-02425",
-        "DESIGN-SEC-02426",
-        "DESIGN-SEC-02427",
-        "DESIGN-SEC-02428",
-        "DESIGN-SEC-02429",
-        "DESIGN-SEC-02430",
-        "DESIGN-SEC-02431",
-        "DESIGN-SEC-02432",
-        "DESIGN-SEC-02433",
-        "DESIGN-SEC-02434",
-        "DESIGN-SEC-02435",
-        "DESIGN-SEC-02436",
-        "DESIGN-SEC-02437",
-        "DESIGN-SEC-02438",
-        "DESIGN-SEC-02439",
-        "DESIGN-SEC-02440",
-        "DESIGN-SEC-02441"
-      ],
-      "source_paths": [
-        "06_治理与参考/02_开源参考架构与采用_拒绝理由.md",
-        "06_治理与参考/04_OSS能力对照_采用方式_Owner矩阵.md"
       ],
       "target_files": [
         "docs/execution/",
@@ -5954,6 +6103,176 @@
       "owner": "cross_package",
       "priority": "P1",
       "layer": "06_治理与参考",
+      "action": "materialize_or_verify_fixtures_and_example_payloads",
+      "source_precision_tasks": [],
+      "source_document_tasks": [
+        "DESIGN-DOC-0108",
+        "DESIGN-DOC-0110"
+      ],
+      "source_section_tasks": [
+        "DESIGN-SEC-02711",
+        "DESIGN-SEC-02712",
+        "DESIGN-SEC-02713",
+        "DESIGN-SEC-02714",
+        "DESIGN-SEC-02715",
+        "DESIGN-SEC-02716",
+        "DESIGN-SEC-02717",
+        "DESIGN-SEC-02718",
+        "DESIGN-SEC-02719",
+        "DESIGN-SEC-02720",
+        "DESIGN-SEC-02721",
+        "DESIGN-SEC-02722",
+        "DESIGN-SEC-02723",
+        "DESIGN-SEC-02724",
+        "DESIGN-SEC-02725",
+        "DESIGN-SEC-02726",
+        "DESIGN-SEC-02727",
+        "DESIGN-SEC-02728",
+        "DESIGN-SEC-02729",
+        "DESIGN-SEC-02730",
+        "DESIGN-SEC-02731",
+        "DESIGN-SEC-02732",
+        "DESIGN-SEC-02733",
+        "DESIGN-SEC-02734",
+        "DESIGN-SEC-02735",
+        "DESIGN-SEC-02760",
+        "DESIGN-SEC-02761",
+        "DESIGN-SEC-02762",
+        "DESIGN-SEC-02763",
+        "DESIGN-SEC-02764",
+        "DESIGN-SEC-02765",
+        "DESIGN-SEC-02766",
+        "DESIGN-SEC-02767",
+        "DESIGN-SEC-02768",
+        "DESIGN-SEC-02769",
+        "DESIGN-SEC-02770",
+        "DESIGN-SEC-02771",
+        "DESIGN-SEC-02772",
+        "DESIGN-SEC-02773",
+        "DESIGN-SEC-02774",
+        "DESIGN-SEC-02775",
+        "DESIGN-SEC-02776",
+        "DESIGN-SEC-02777",
+        "DESIGN-SEC-02778",
+        "DESIGN-SEC-02779",
+        "DESIGN-SEC-02780",
+        "DESIGN-SEC-02781",
+        "DESIGN-SEC-02782",
+        "DESIGN-SEC-02783"
+      ],
+      "source_paths": [
+        "06_治理与参考/15_test_fixture_evidence落地矩阵.md",
+        "06_治理与参考/17_按包首个测试与fixture清单.md"
+      ],
+      "target_files": [
+        "docs/execution/",
+        "packages/"
+      ],
+      "validation_commands": [
+        "python tools/agent_task_queue.py build --write",
+        "python tools/verify_repo_contracts.py"
+      ],
+      "acceptance": "source documents are implemented, verified, or promoted into precision queue items with focused validation",
+      "stop_conditions": [
+        "public_contract_change_without_registry_update",
+        "scientific_default_change_without_method_profile",
+        "authorization_or_real_compute_without_compute_record",
+        "legacy_or_oss_reuse_without_decision_record"
+      ],
+      "claim_status": "available",
+      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0063 --write"
+    },
+    {
+      "batch_id": "EXEC-DESIGN-0064",
+      "batch_kind": "promoted_design_backlog",
+      "status": "available",
+      "owner": "cross_package",
+      "priority": "P1",
+      "layer": "06_治理与参考",
+      "action": "record_or_verify_official_oss_reuse_decisions",
+      "source_precision_tasks": [],
+      "source_document_tasks": [
+        "DESIGN-DOC-0095",
+        "DESIGN-DOC-0097"
+      ],
+      "source_section_tasks": [
+        "DESIGN-SEC-02371",
+        "DESIGN-SEC-02372",
+        "DESIGN-SEC-02373",
+        "DESIGN-SEC-02374",
+        "DESIGN-SEC-02375",
+        "DESIGN-SEC-02376",
+        "DESIGN-SEC-02377",
+        "DESIGN-SEC-02378",
+        "DESIGN-SEC-02379",
+        "DESIGN-SEC-02380",
+        "DESIGN-SEC-02381",
+        "DESIGN-SEC-02382",
+        "DESIGN-SEC-02383",
+        "DESIGN-SEC-02384",
+        "DESIGN-SEC-02385",
+        "DESIGN-SEC-02386",
+        "DESIGN-SEC-02387",
+        "DESIGN-SEC-02388",
+        "DESIGN-SEC-02389",
+        "DESIGN-SEC-02390",
+        "DESIGN-SEC-02391",
+        "DESIGN-SEC-02392",
+        "DESIGN-SEC-02393",
+        "DESIGN-SEC-02394",
+        "DESIGN-SEC-02395",
+        "DESIGN-SEC-02421",
+        "DESIGN-SEC-02422",
+        "DESIGN-SEC-02423",
+        "DESIGN-SEC-02424",
+        "DESIGN-SEC-02425",
+        "DESIGN-SEC-02426",
+        "DESIGN-SEC-02427",
+        "DESIGN-SEC-02428",
+        "DESIGN-SEC-02429",
+        "DESIGN-SEC-02430",
+        "DESIGN-SEC-02431",
+        "DESIGN-SEC-02432",
+        "DESIGN-SEC-02433",
+        "DESIGN-SEC-02434",
+        "DESIGN-SEC-02435",
+        "DESIGN-SEC-02436",
+        "DESIGN-SEC-02437",
+        "DESIGN-SEC-02438",
+        "DESIGN-SEC-02439",
+        "DESIGN-SEC-02440",
+        "DESIGN-SEC-02441",
+        "DESIGN-SEC-02442"
+      ],
+      "source_paths": [
+        "06_治理与参考/02_开源参考架构与采用_拒绝理由.md",
+        "06_治理与参考/04_OSS能力对照_采用方式_Owner矩阵.md"
+      ],
+      "target_files": [
+        "docs/execution/",
+        "packages/"
+      ],
+      "validation_commands": [
+        "python tools/agent_task_queue.py build --write",
+        "python tools/verify_repo_contracts.py"
+      ],
+      "acceptance": "source documents are implemented, verified, or promoted into precision queue items with focused validation",
+      "stop_conditions": [
+        "public_contract_change_without_registry_update",
+        "scientific_default_change_without_method_profile",
+        "authorization_or_real_compute_without_compute_record",
+        "legacy_or_oss_reuse_without_decision_record"
+      ],
+      "claim_status": "available",
+      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0064 --write"
+    },
+    {
+      "batch_id": "EXEC-DESIGN-0065",
+      "batch_kind": "promoted_design_backlog",
+      "status": "available",
+      "owner": "cross_package",
+      "priority": "P1",
+      "layer": "06_治理与参考",
       "action": "route_design_constraints_to_owned_capability_tasks",
       "source_precision_tasks": [],
       "source_document_tasks": [
@@ -5964,7 +6283,6 @@
         "DESIGN-DOC-0107"
       ],
       "source_section_tasks": [
-        "DESIGN-SEC-02395",
         "DESIGN-SEC-02396",
         "DESIGN-SEC-02397",
         "DESIGN-SEC-02398",
@@ -5989,7 +6307,7 @@
         "DESIGN-SEC-02417",
         "DESIGN-SEC-02418",
         "DESIGN-SEC-02419",
-        "DESIGN-SEC-02491",
+        "DESIGN-SEC-02420",
         "DESIGN-SEC-02492",
         "DESIGN-SEC-02493",
         "DESIGN-SEC-02494",
@@ -6035,7 +6353,7 @@
         "DESIGN-SEC-02534",
         "DESIGN-SEC-02535",
         "DESIGN-SEC-02536",
-        "DESIGN-SEC-02599",
+        "DESIGN-SEC-02537",
         "DESIGN-SEC-02600",
         "DESIGN-SEC-02601",
         "DESIGN-SEC-02602",
@@ -6066,7 +6384,7 @@
         "DESIGN-SEC-02627",
         "DESIGN-SEC-02628",
         "DESIGN-SEC-02629",
-        "DESIGN-SEC-02685",
+        "DESIGN-SEC-02630",
         "DESIGN-SEC-02686",
         "DESIGN-SEC-02687",
         "DESIGN-SEC-02688",
@@ -6090,7 +6408,8 @@
         "DESIGN-SEC-02706",
         "DESIGN-SEC-02707",
         "DESIGN-SEC-02708",
-        "DESIGN-SEC-02709"
+        "DESIGN-SEC-02709",
+        "DESIGN-SEC-02710"
       ],
       "source_paths": [
         "06_治理与参考/03_全局术语表与统一约束表.md",
@@ -6115,10 +6434,10 @@
         "legacy_or_oss_reuse_without_decision_record"
       ],
       "claim_status": "available",
-      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0063 --write"
+      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0065 --write"
     },
     {
-      "batch_id": "EXEC-DESIGN-0064",
+      "batch_id": "EXEC-DESIGN-0066",
       "batch_kind": "promoted_design_backlog",
       "status": "blocked_missing_source_doc",
       "owner": "cross_package",
@@ -6159,10 +6478,10 @@
         "legacy_or_oss_reuse_without_decision_record"
       ],
       "claim_status": "blocked",
-      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0064 --write"
+      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0066 --write"
     },
     {
-      "batch_id": "EXEC-DESIGN-0065",
+      "batch_id": "EXEC-DESIGN-0067",
       "batch_kind": "promoted_design_backlog",
       "status": "available",
       "owner": "cross_package",
@@ -6176,7 +6495,6 @@
         "DESIGN-DOC-0125"
       ],
       "source_section_tasks": [
-        "DESIGN-SEC-03013",
         "DESIGN-SEC-03014",
         "DESIGN-SEC-03015",
         "DESIGN-SEC-03016",
@@ -6197,148 +6515,13 @@
         "DESIGN-SEC-03031",
         "DESIGN-SEC-03032",
         "DESIGN-SEC-03033",
-        "DESIGN-SEC-03034"
+        "DESIGN-SEC-03034",
+        "DESIGN-SEC-03035"
       ],
       "source_paths": [
         "07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/MCP_DEPENDENCY_DELTA_2026-06-23.md",
         "07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/MCP_DEPENDENCY_DELTA_2026-06-27.md",
         "07_附录/08_本机_远端_Codex工具能力审计_2026-06-22/TOOL_AUDIT.md"
-      ],
-      "target_files": [
-        "docs/execution/",
-        "packages/"
-      ],
-      "validation_commands": [
-        "python tools/agent_task_queue.py build --write",
-        "python tools/verify_repo_contracts.py"
-      ],
-      "acceptance": "source documents are implemented, verified, or promoted into precision queue items with focused validation",
-      "stop_conditions": [
-        "public_contract_change_without_registry_update",
-        "scientific_default_change_without_method_profile",
-        "authorization_or_real_compute_without_compute_record",
-        "legacy_or_oss_reuse_without_decision_record"
-      ],
-      "claim_status": "available",
-      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0065 --write"
-    },
-    {
-      "batch_id": "EXEC-DESIGN-0066",
-      "batch_kind": "promoted_design_backlog",
-      "status": "available",
-      "owner": "cross_package",
-      "priority": "P1",
-      "layer": "08_实施规格",
-      "action": "route_design_constraints_to_owned_capability_tasks",
-      "source_precision_tasks": [],
-      "source_document_tasks": [
-        "DESIGN-DOC-0186",
-        "DESIGN-DOC-0188",
-        "DESIGN-DOC-0220"
-      ],
-      "source_section_tasks": [
-        "DESIGN-SEC-03887",
-        "DESIGN-SEC-03888",
-        "DESIGN-SEC-03889",
-        "DESIGN-SEC-03890",
-        "DESIGN-SEC-03891",
-        "DESIGN-SEC-03892",
-        "DESIGN-SEC-03893",
-        "DESIGN-SEC-03894",
-        "DESIGN-SEC-03895",
-        "DESIGN-SEC-03896",
-        "DESIGN-SEC-03897",
-        "DESIGN-SEC-03898",
-        "DESIGN-SEC-03899",
-        "DESIGN-SEC-03900",
-        "DESIGN-SEC-03901",
-        "DESIGN-SEC-03902",
-        "DESIGN-SEC-03903",
-        "DESIGN-SEC-03904",
-        "DESIGN-SEC-03905",
-        "DESIGN-SEC-03906",
-        "DESIGN-SEC-03907",
-        "DESIGN-SEC-03908",
-        "DESIGN-SEC-03909",
-        "DESIGN-SEC-03910",
-        "DESIGN-SEC-04351",
-        "DESIGN-SEC-04352",
-        "DESIGN-SEC-04353",
-        "DESIGN-SEC-04354",
-        "DESIGN-SEC-04355",
-        "DESIGN-SEC-04356",
-        "DESIGN-SEC-04357",
-        "DESIGN-SEC-04358",
-        "DESIGN-SEC-04359",
-        "DESIGN-SEC-04360",
-        "DESIGN-SEC-04361",
-        "DESIGN-SEC-04362"
-      ],
-      "source_paths": [
-        "08_实施规格/01_CANONICAL_ENUMS.yaml",
-        "08_实施规格/02_PYDANTIC_MODEL_MANIFEST.md",
-        "08_实施规格/README_实施规格层说明.md"
-      ],
-      "target_files": [
-        "docs/execution/",
-        "packages/"
-      ],
-      "validation_commands": [
-        "python tools/agent_task_queue.py build --write",
-        "python tools/verify_repo_contracts.py"
-      ],
-      "acceptance": "source documents are implemented, verified, or promoted into precision queue items with focused validation",
-      "stop_conditions": [
-        "public_contract_change_without_registry_update",
-        "scientific_default_change_without_method_profile",
-        "authorization_or_real_compute_without_compute_record",
-        "legacy_or_oss_reuse_without_decision_record"
-      ],
-      "claim_status": "available",
-      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0066 --write"
-    },
-    {
-      "batch_id": "EXEC-DESIGN-0067",
-      "batch_kind": "promoted_design_backlog",
-      "status": "available",
-      "owner": "cross_package",
-      "priority": "P1",
-      "layer": "root",
-      "action": "route_design_constraints_to_owned_capability_tasks",
-      "source_precision_tasks": [],
-      "source_document_tasks": [
-        "DESIGN-DOC-0223"
-      ],
-      "source_section_tasks": [
-        "DESIGN-SEC-04373",
-        "DESIGN-SEC-04374",
-        "DESIGN-SEC-04375",
-        "DESIGN-SEC-04376",
-        "DESIGN-SEC-04377",
-        "DESIGN-SEC-04378",
-        "DESIGN-SEC-04379",
-        "DESIGN-SEC-04380",
-        "DESIGN-SEC-04381",
-        "DESIGN-SEC-04382",
-        "DESIGN-SEC-04383",
-        "DESIGN-SEC-04384",
-        "DESIGN-SEC-04385",
-        "DESIGN-SEC-04386",
-        "DESIGN-SEC-04387",
-        "DESIGN-SEC-04388",
-        "DESIGN-SEC-04389",
-        "DESIGN-SEC-04390",
-        "DESIGN-SEC-04391",
-        "DESIGN-SEC-04392",
-        "DESIGN-SEC-04393",
-        "DESIGN-SEC-04394",
-        "DESIGN-SEC-04395",
-        "DESIGN-SEC-04396",
-        "DESIGN-SEC-04397",
-        "DESIGN-SEC-04398"
-      ],
-      "source_paths": [
-        "README_从这里开始.md"
       ],
       "target_files": [
         "docs/execution/",
@@ -6362,43 +6545,63 @@
       "batch_id": "EXEC-DESIGN-0068",
       "batch_kind": "promoted_design_backlog",
       "status": "available",
-      "owner": "chem_compute_ops",
-      "priority": "P2",
-      "layer": "07_附录",
-      "action": "implement_or_verify_schema_models_and_projection_fields",
+      "owner": "cross_package",
+      "priority": "P1",
+      "layer": "08_实施规格",
+      "action": "route_design_constraints_to_owned_capability_tasks",
       "source_precision_tasks": [],
       "source_document_tasks": [
-        "DESIGN-DOC-0151"
+        "DESIGN-DOC-0186",
+        "DESIGN-DOC-0188",
+        "DESIGN-DOC-0225"
       ],
       "source_section_tasks": [
-        "DESIGN-SEC-03035",
-        "DESIGN-SEC-03036",
-        "DESIGN-SEC-03037",
-        "DESIGN-SEC-03038",
-        "DESIGN-SEC-03039",
-        "DESIGN-SEC-03040",
-        "DESIGN-SEC-03041",
-        "DESIGN-SEC-03042",
-        "DESIGN-SEC-03043",
-        "DESIGN-SEC-03044",
-        "DESIGN-SEC-03045",
-        "DESIGN-SEC-03046",
-        "DESIGN-SEC-03047",
-        "DESIGN-SEC-03048",
-        "DESIGN-SEC-03049",
-        "DESIGN-SEC-03050",
-        "DESIGN-SEC-03051",
-        "DESIGN-SEC-03052",
-        "DESIGN-SEC-03053",
-        "DESIGN-SEC-03054",
-        "DESIGN-SEC-03055",
-        "DESIGN-SEC-03056"
+        "DESIGN-SEC-03888",
+        "DESIGN-SEC-03889",
+        "DESIGN-SEC-03890",
+        "DESIGN-SEC-03891",
+        "DESIGN-SEC-03892",
+        "DESIGN-SEC-03893",
+        "DESIGN-SEC-03894",
+        "DESIGN-SEC-03895",
+        "DESIGN-SEC-03896",
+        "DESIGN-SEC-03897",
+        "DESIGN-SEC-03898",
+        "DESIGN-SEC-03899",
+        "DESIGN-SEC-03900",
+        "DESIGN-SEC-03901",
+        "DESIGN-SEC-03902",
+        "DESIGN-SEC-03903",
+        "DESIGN-SEC-03904",
+        "DESIGN-SEC-03905",
+        "DESIGN-SEC-03906",
+        "DESIGN-SEC-03907",
+        "DESIGN-SEC-03908",
+        "DESIGN-SEC-03909",
+        "DESIGN-SEC-03910",
+        "DESIGN-SEC-03911",
+        "DESIGN-SEC-04416",
+        "DESIGN-SEC-04417",
+        "DESIGN-SEC-04418",
+        "DESIGN-SEC-04419",
+        "DESIGN-SEC-04420",
+        "DESIGN-SEC-04421",
+        "DESIGN-SEC-04422",
+        "DESIGN-SEC-04423",
+        "DESIGN-SEC-04424",
+        "DESIGN-SEC-04425",
+        "DESIGN-SEC-04426",
+        "DESIGN-SEC-04427",
+        "DESIGN-SEC-04428"
       ],
       "source_paths": [
-        "07_附录/09_执行包_回执包_证据包_报告包最小字段表.md"
+        "08_实施规格/01_CANONICAL_ENUMS.yaml",
+        "08_实施规格/02_PYDANTIC_MODEL_MANIFEST.md",
+        "08_实施规格/README_实施规格层说明.md"
       ],
       "target_files": [
-        "packages/chem_compute_ops/src/chem_compute_ops/"
+        "docs/execution/",
+        "packages/"
       ],
       "validation_commands": [
         "python tools/agent_task_queue.py build --write",
@@ -6419,39 +6622,43 @@
       "batch_kind": "promoted_design_backlog",
       "status": "available",
       "owner": "cross_package",
-      "priority": "P2",
-      "layer": "07_附录",
-      "action": "implement_or_verify_failure_recovery_and_reentry",
+      "priority": "P1",
+      "layer": "root",
+      "action": "route_design_constraints_to_owned_capability_tasks",
       "source_precision_tasks": [],
       "source_document_tasks": [
-        "DESIGN-DOC-0119"
+        "DESIGN-DOC-0228"
       ],
       "source_section_tasks": [
-        "DESIGN-SEC-02967",
-        "DESIGN-SEC-02968",
-        "DESIGN-SEC-02969",
-        "DESIGN-SEC-02970",
-        "DESIGN-SEC-02971",
-        "DESIGN-SEC-02972",
-        "DESIGN-SEC-02973",
-        "DESIGN-SEC-02974",
-        "DESIGN-SEC-02975",
-        "DESIGN-SEC-02976",
-        "DESIGN-SEC-02977",
-        "DESIGN-SEC-02978",
-        "DESIGN-SEC-02979",
-        "DESIGN-SEC-02980",
-        "DESIGN-SEC-02981",
-        "DESIGN-SEC-02982",
-        "DESIGN-SEC-02983",
-        "DESIGN-SEC-02984",
-        "DESIGN-SEC-02985",
-        "DESIGN-SEC-02986",
-        "DESIGN-SEC-02987",
-        "DESIGN-SEC-02988"
+        "DESIGN-SEC-04439",
+        "DESIGN-SEC-04440",
+        "DESIGN-SEC-04441",
+        "DESIGN-SEC-04442",
+        "DESIGN-SEC-04443",
+        "DESIGN-SEC-04444",
+        "DESIGN-SEC-04445",
+        "DESIGN-SEC-04446",
+        "DESIGN-SEC-04447",
+        "DESIGN-SEC-04448",
+        "DESIGN-SEC-04449",
+        "DESIGN-SEC-04450",
+        "DESIGN-SEC-04451",
+        "DESIGN-SEC-04452",
+        "DESIGN-SEC-04453",
+        "DESIGN-SEC-04454",
+        "DESIGN-SEC-04455",
+        "DESIGN-SEC-04456",
+        "DESIGN-SEC-04457",
+        "DESIGN-SEC-04458",
+        "DESIGN-SEC-04459",
+        "DESIGN-SEC-04460",
+        "DESIGN-SEC-04461",
+        "DESIGN-SEC-04462",
+        "DESIGN-SEC-04463",
+        "DESIGN-SEC-04464"
       ],
       "source_paths": [
-        "07_附录/07_失败分类与恢复动作总表.md"
+        "README_从这里开始.md"
       ],
       "target_files": [
         "docs/execution/",
@@ -6475,94 +6682,43 @@
       "batch_id": "EXEC-DESIGN-0070",
       "batch_kind": "promoted_design_backlog",
       "status": "available",
-      "owner": "cross_package",
+      "owner": "chem_compute_ops",
       "priority": "P2",
       "layer": "07_附录",
-      "action": "implement_or_verify_state_machine_and_status_events",
+      "action": "implement_or_verify_schema_models_and_projection_fields",
       "source_precision_tasks": [],
       "source_document_tasks": [
-        "DESIGN-DOC-0113",
-        "DESIGN-DOC-0118",
-        "DESIGN-DOC-0156"
+        "DESIGN-DOC-0151"
       ],
       "source_section_tasks": [
-        "DESIGN-SEC-02833",
-        "DESIGN-SEC-02834",
-        "DESIGN-SEC-02835",
-        "DESIGN-SEC-02836",
-        "DESIGN-SEC-02837",
-        "DESIGN-SEC-02838",
-        "DESIGN-SEC-02839",
-        "DESIGN-SEC-02840",
-        "DESIGN-SEC-02841",
-        "DESIGN-SEC-02842",
-        "DESIGN-SEC-02843",
-        "DESIGN-SEC-02844",
-        "DESIGN-SEC-02845",
-        "DESIGN-SEC-02846",
-        "DESIGN-SEC-02847",
-        "DESIGN-SEC-02848",
-        "DESIGN-SEC-02849",
-        "DESIGN-SEC-02850",
-        "DESIGN-SEC-02851",
-        "DESIGN-SEC-02852",
-        "DESIGN-SEC-02853",
-        "DESIGN-SEC-02854",
-        "DESIGN-SEC-02945",
-        "DESIGN-SEC-02946",
-        "DESIGN-SEC-02947",
-        "DESIGN-SEC-02948",
-        "DESIGN-SEC-02949",
-        "DESIGN-SEC-02950",
-        "DESIGN-SEC-02951",
-        "DESIGN-SEC-02952",
-        "DESIGN-SEC-02953",
-        "DESIGN-SEC-02954",
-        "DESIGN-SEC-02955",
-        "DESIGN-SEC-02956",
-        "DESIGN-SEC-02957",
-        "DESIGN-SEC-02958",
-        "DESIGN-SEC-02959",
-        "DESIGN-SEC-02960",
-        "DESIGN-SEC-02961",
-        "DESIGN-SEC-02962",
-        "DESIGN-SEC-02963",
-        "DESIGN-SEC-02964",
-        "DESIGN-SEC-02965",
-        "DESIGN-SEC-02966",
-        "DESIGN-SEC-03148",
-        "DESIGN-SEC-03149",
-        "DESIGN-SEC-03150",
-        "DESIGN-SEC-03151",
-        "DESIGN-SEC-03152",
-        "DESIGN-SEC-03153",
-        "DESIGN-SEC-03154",
-        "DESIGN-SEC-03155",
-        "DESIGN-SEC-03156",
-        "DESIGN-SEC-03157",
-        "DESIGN-SEC-03158",
-        "DESIGN-SEC-03159",
-        "DESIGN-SEC-03160",
-        "DESIGN-SEC-03161",
-        "DESIGN-SEC-03162",
-        "DESIGN-SEC-03163",
-        "DESIGN-SEC-03164",
-        "DESIGN-SEC-03165",
-        "DESIGN-SEC-03166",
-        "DESIGN-SEC-03167",
-        "DESIGN-SEC-03168",
-        "DESIGN-SEC-03169",
-        "DESIGN-SEC-03170",
-        "DESIGN-SEC-03171"
+        "DESIGN-SEC-03036",
+        "DESIGN-SEC-03037",
+        "DESIGN-SEC-03038",
+        "DESIGN-SEC-03039",
+        "DESIGN-SEC-03040",
+        "DESIGN-SEC-03041",
+        "DESIGN-SEC-03042",
+        "DESIGN-SEC-03043",
+        "DESIGN-SEC-03044",
+        "DESIGN-SEC-03045",
+        "DESIGN-SEC-03046",
+        "DESIGN-SEC-03047",
+        "DESIGN-SEC-03048",
+        "DESIGN-SEC-03049",
+        "DESIGN-SEC-03050",
+        "DESIGN-SEC-03051",
+        "DESIGN-SEC-03052",
+        "DESIGN-SEC-03053",
+        "DESIGN-SEC-03054",
+        "DESIGN-SEC-03055",
+        "DESIGN-SEC-03056",
+        "DESIGN-SEC-03057"
       ],
       "source_paths": [
-        "07_附录/01_状态族总表.md",
-        "07_附录/06_状态转移矩阵.md",
-        "07_附录/14_可选能力参与状态显示规范.md"
+        "07_附录/09_执行包_回执包_证据包_报告包最小字段表.md"
       ],
       "target_files": [
-        "docs/execution/",
-        "packages/"
+        "packages/chem_compute_ops/src/chem_compute_ops/"
       ],
       "validation_commands": [
         "python tools/agent_task_queue.py build --write",
@@ -6585,37 +6741,37 @@
       "owner": "cross_package",
       "priority": "P2",
       "layer": "07_附录",
-      "action": "map_legacy_behavior_to_current_owner_without_import_bridge",
+      "action": "implement_or_verify_failure_recovery_and_reentry",
       "source_precision_tasks": [],
       "source_document_tasks": [
-        "DESIGN-DOC-0152"
+        "DESIGN-DOC-0119"
       ],
       "source_section_tasks": [
-        "DESIGN-SEC-03057",
-        "DESIGN-SEC-03058",
-        "DESIGN-SEC-03059",
-        "DESIGN-SEC-03060",
-        "DESIGN-SEC-03061",
-        "DESIGN-SEC-03062",
-        "DESIGN-SEC-03063",
-        "DESIGN-SEC-03064",
-        "DESIGN-SEC-03065",
-        "DESIGN-SEC-03066",
-        "DESIGN-SEC-03067",
-        "DESIGN-SEC-03068",
-        "DESIGN-SEC-03069",
-        "DESIGN-SEC-03070",
-        "DESIGN-SEC-03071",
-        "DESIGN-SEC-03072",
-        "DESIGN-SEC-03073",
-        "DESIGN-SEC-03074",
-        "DESIGN-SEC-03075",
-        "DESIGN-SEC-03076",
-        "DESIGN-SEC-03077",
-        "DESIGN-SEC-03078"
+        "DESIGN-SEC-02968",
+        "DESIGN-SEC-02969",
+        "DESIGN-SEC-02970",
+        "DESIGN-SEC-02971",
+        "DESIGN-SEC-02972",
+        "DESIGN-SEC-02973",
+        "DESIGN-SEC-02974",
+        "DESIGN-SEC-02975",
+        "DESIGN-SEC-02976",
+        "DESIGN-SEC-02977",
+        "DESIGN-SEC-02978",
+        "DESIGN-SEC-02979",
+        "DESIGN-SEC-02980",
+        "DESIGN-SEC-02981",
+        "DESIGN-SEC-02982",
+        "DESIGN-SEC-02983",
+        "DESIGN-SEC-02984",
+        "DESIGN-SEC-02985",
+        "DESIGN-SEC-02986",
+        "DESIGN-SEC-02987",
+        "DESIGN-SEC-02988",
+        "DESIGN-SEC-02989"
       ],
       "source_paths": [
-        "07_附录/10_旧项目功能迁移总表.md"
+        "07_附录/07_失败分类与恢复动作总表.md"
       ],
       "target_files": [
         "docs/execution/",
@@ -6642,37 +6798,87 @@
       "owner": "cross_package",
       "priority": "P2",
       "layer": "07_附录",
-      "action": "record_or_verify_official_oss_reuse_decisions",
+      "action": "implement_or_verify_state_machine_and_status_events",
       "source_precision_tasks": [],
       "source_document_tasks": [
-        "DESIGN-DOC-0153"
+        "DESIGN-DOC-0113",
+        "DESIGN-DOC-0118",
+        "DESIGN-DOC-0156"
       ],
       "source_section_tasks": [
-        "DESIGN-SEC-03079",
-        "DESIGN-SEC-03080",
-        "DESIGN-SEC-03081",
-        "DESIGN-SEC-03082",
-        "DESIGN-SEC-03083",
-        "DESIGN-SEC-03084",
-        "DESIGN-SEC-03085",
-        "DESIGN-SEC-03086",
-        "DESIGN-SEC-03087",
-        "DESIGN-SEC-03088",
-        "DESIGN-SEC-03089",
-        "DESIGN-SEC-03090",
-        "DESIGN-SEC-03091",
-        "DESIGN-SEC-03092",
-        "DESIGN-SEC-03093",
-        "DESIGN-SEC-03094",
-        "DESIGN-SEC-03095",
-        "DESIGN-SEC-03096",
-        "DESIGN-SEC-03097",
-        "DESIGN-SEC-03098",
-        "DESIGN-SEC-03099",
-        "DESIGN-SEC-03100"
+        "DESIGN-SEC-02834",
+        "DESIGN-SEC-02835",
+        "DESIGN-SEC-02836",
+        "DESIGN-SEC-02837",
+        "DESIGN-SEC-02838",
+        "DESIGN-SEC-02839",
+        "DESIGN-SEC-02840",
+        "DESIGN-SEC-02841",
+        "DESIGN-SEC-02842",
+        "DESIGN-SEC-02843",
+        "DESIGN-SEC-02844",
+        "DESIGN-SEC-02845",
+        "DESIGN-SEC-02846",
+        "DESIGN-SEC-02847",
+        "DESIGN-SEC-02848",
+        "DESIGN-SEC-02849",
+        "DESIGN-SEC-02850",
+        "DESIGN-SEC-02851",
+        "DESIGN-SEC-02852",
+        "DESIGN-SEC-02853",
+        "DESIGN-SEC-02854",
+        "DESIGN-SEC-02855",
+        "DESIGN-SEC-02946",
+        "DESIGN-SEC-02947",
+        "DESIGN-SEC-02948",
+        "DESIGN-SEC-02949",
+        "DESIGN-SEC-02950",
+        "DESIGN-SEC-02951",
+        "DESIGN-SEC-02952",
+        "DESIGN-SEC-02953",
+        "DESIGN-SEC-02954",
+        "DESIGN-SEC-02955",
+        "DESIGN-SEC-02956",
+        "DESIGN-SEC-02957",
+        "DESIGN-SEC-02958",
+        "DESIGN-SEC-02959",
+        "DESIGN-SEC-02960",
+        "DESIGN-SEC-02961",
+        "DESIGN-SEC-02962",
+        "DESIGN-SEC-02963",
+        "DESIGN-SEC-02964",
+        "DESIGN-SEC-02965",
+        "DESIGN-SEC-02966",
+        "DESIGN-SEC-02967",
+        "DESIGN-SEC-03149",
+        "DESIGN-SEC-03150",
+        "DESIGN-SEC-03151",
+        "DESIGN-SEC-03152",
+        "DESIGN-SEC-03153",
+        "DESIGN-SEC-03154",
+        "DESIGN-SEC-03155",
+        "DESIGN-SEC-03156",
+        "DESIGN-SEC-03157",
+        "DESIGN-SEC-03158",
+        "DESIGN-SEC-03159",
+        "DESIGN-SEC-03160",
+        "DESIGN-SEC-03161",
+        "DESIGN-SEC-03162",
+        "DESIGN-SEC-03163",
+        "DESIGN-SEC-03164",
+        "DESIGN-SEC-03165",
+        "DESIGN-SEC-03166",
+        "DESIGN-SEC-03167",
+        "DESIGN-SEC-03168",
+        "DESIGN-SEC-03169",
+        "DESIGN-SEC-03170",
+        "DESIGN-SEC-03171",
+        "DESIGN-SEC-03172"
       ],
       "source_paths": [
-        "07_附录/11_OSS采用_拒绝_Owner映射矩阵.md"
+        "07_附录/01_状态族总表.md",
+        "07_附录/06_状态转移矩阵.md",
+        "07_附录/14_可选能力参与状态显示规范.md"
       ],
       "target_files": [
         "docs/execution/",
@@ -6694,6 +6900,120 @@
     },
     {
       "batch_id": "EXEC-DESIGN-0073",
+      "batch_kind": "promoted_design_backlog",
+      "status": "available",
+      "owner": "cross_package",
+      "priority": "P2",
+      "layer": "07_附录",
+      "action": "map_legacy_behavior_to_current_owner_without_import_bridge",
+      "source_precision_tasks": [],
+      "source_document_tasks": [
+        "DESIGN-DOC-0152"
+      ],
+      "source_section_tasks": [
+        "DESIGN-SEC-03058",
+        "DESIGN-SEC-03059",
+        "DESIGN-SEC-03060",
+        "DESIGN-SEC-03061",
+        "DESIGN-SEC-03062",
+        "DESIGN-SEC-03063",
+        "DESIGN-SEC-03064",
+        "DESIGN-SEC-03065",
+        "DESIGN-SEC-03066",
+        "DESIGN-SEC-03067",
+        "DESIGN-SEC-03068",
+        "DESIGN-SEC-03069",
+        "DESIGN-SEC-03070",
+        "DESIGN-SEC-03071",
+        "DESIGN-SEC-03072",
+        "DESIGN-SEC-03073",
+        "DESIGN-SEC-03074",
+        "DESIGN-SEC-03075",
+        "DESIGN-SEC-03076",
+        "DESIGN-SEC-03077",
+        "DESIGN-SEC-03078",
+        "DESIGN-SEC-03079"
+      ],
+      "source_paths": [
+        "07_附录/10_旧项目功能迁移总表.md"
+      ],
+      "target_files": [
+        "docs/execution/",
+        "packages/"
+      ],
+      "validation_commands": [
+        "python tools/agent_task_queue.py build --write",
+        "python tools/verify_repo_contracts.py"
+      ],
+      "acceptance": "source documents are implemented, verified, or promoted into precision queue items with focused validation",
+      "stop_conditions": [
+        "public_contract_change_without_registry_update",
+        "scientific_default_change_without_method_profile",
+        "authorization_or_real_compute_without_compute_record",
+        "legacy_or_oss_reuse_without_decision_record"
+      ],
+      "claim_status": "available",
+      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0073 --write"
+    },
+    {
+      "batch_id": "EXEC-DESIGN-0074",
+      "batch_kind": "promoted_design_backlog",
+      "status": "available",
+      "owner": "cross_package",
+      "priority": "P2",
+      "layer": "07_附录",
+      "action": "record_or_verify_official_oss_reuse_decisions",
+      "source_precision_tasks": [],
+      "source_document_tasks": [
+        "DESIGN-DOC-0153"
+      ],
+      "source_section_tasks": [
+        "DESIGN-SEC-03080",
+        "DESIGN-SEC-03081",
+        "DESIGN-SEC-03082",
+        "DESIGN-SEC-03083",
+        "DESIGN-SEC-03084",
+        "DESIGN-SEC-03085",
+        "DESIGN-SEC-03086",
+        "DESIGN-SEC-03087",
+        "DESIGN-SEC-03088",
+        "DESIGN-SEC-03089",
+        "DESIGN-SEC-03090",
+        "DESIGN-SEC-03091",
+        "DESIGN-SEC-03092",
+        "DESIGN-SEC-03093",
+        "DESIGN-SEC-03094",
+        "DESIGN-SEC-03095",
+        "DESIGN-SEC-03096",
+        "DESIGN-SEC-03097",
+        "DESIGN-SEC-03098",
+        "DESIGN-SEC-03099",
+        "DESIGN-SEC-03100",
+        "DESIGN-SEC-03101"
+      ],
+      "source_paths": [
+        "07_附录/11_OSS采用_拒绝_Owner映射矩阵.md"
+      ],
+      "target_files": [
+        "docs/execution/",
+        "packages/"
+      ],
+      "validation_commands": [
+        "python tools/agent_task_queue.py build --write",
+        "python tools/verify_repo_contracts.py"
+      ],
+      "acceptance": "source documents are implemented, verified, or promoted into precision queue items with focused validation",
+      "stop_conditions": [
+        "public_contract_change_without_registry_update",
+        "scientific_default_change_without_method_profile",
+        "authorization_or_real_compute_without_compute_record",
+        "legacy_or_oss_reuse_without_decision_record"
+      ],
+      "claim_status": "available",
+      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0074 --write"
+    },
+    {
+      "batch_id": "EXEC-DESIGN-0075",
       "batch_kind": "promoted_design_backlog",
       "status": "blocked_missing_source_doc",
       "owner": "cross_package",
@@ -6734,10 +7054,10 @@
         "legacy_or_oss_reuse_without_decision_record"
       ],
       "claim_status": "blocked",
-      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0073 --write"
+      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0075 --write"
     },
     {
-      "batch_id": "EXEC-DESIGN-0074",
+      "batch_id": "EXEC-DESIGN-0076",
       "batch_kind": "promoted_design_backlog",
       "status": "blocked_missing_source_doc",
       "owner": "cross_package",
@@ -6778,10 +7098,10 @@
         "legacy_or_oss_reuse_without_decision_record"
       ],
       "claim_status": "blocked",
-      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0074 --write"
+      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0076 --write"
     },
     {
-      "batch_id": "EXEC-DESIGN-0075",
+      "batch_id": "EXEC-DESIGN-0077",
       "batch_kind": "promoted_design_backlog",
       "status": "blocked_missing_source_doc",
       "owner": "cross_package",
@@ -6820,10 +7140,10 @@
         "legacy_or_oss_reuse_without_decision_record"
       ],
       "claim_status": "blocked",
-      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0075 --write"
+      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0077 --write"
     },
     {
-      "batch_id": "EXEC-DESIGN-0076",
+      "batch_id": "EXEC-DESIGN-0078",
       "batch_kind": "promoted_design_backlog",
       "status": "available",
       "owner": "cross_package",
@@ -6840,7 +7160,6 @@
         "DESIGN-DOC-0165"
       ],
       "source_section_tasks": [
-        "DESIGN-SEC-02855",
         "DESIGN-SEC-02856",
         "DESIGN-SEC-02857",
         "DESIGN-SEC-02858",
@@ -6884,7 +7203,7 @@
         "DESIGN-SEC-02896",
         "DESIGN-SEC-02897",
         "DESIGN-SEC-02898",
-        "DESIGN-SEC-02923",
+        "DESIGN-SEC-02899",
         "DESIGN-SEC-02924",
         "DESIGN-SEC-02925",
         "DESIGN-SEC-02926",
@@ -6906,7 +7225,7 @@
         "DESIGN-SEC-02942",
         "DESIGN-SEC-02943",
         "DESIGN-SEC-02944",
-        "DESIGN-SEC-03126",
+        "DESIGN-SEC-02945",
         "DESIGN-SEC-03127",
         "DESIGN-SEC-03128",
         "DESIGN-SEC-03129",
@@ -6928,7 +7247,7 @@
         "DESIGN-SEC-03145",
         "DESIGN-SEC-03146",
         "DESIGN-SEC-03147",
-        "DESIGN-SEC-03246",
+        "DESIGN-SEC-03148",
         "DESIGN-SEC-03247",
         "DESIGN-SEC-03248",
         "DESIGN-SEC-03249",
@@ -6954,7 +7273,7 @@
         "DESIGN-SEC-03269",
         "DESIGN-SEC-03270",
         "DESIGN-SEC-03271",
-        "DESIGN-SEC-03375",
+        "DESIGN-SEC-03272",
         "DESIGN-SEC-03376",
         "DESIGN-SEC-03377",
         "DESIGN-SEC-03378",
@@ -6978,7 +7297,8 @@
         "DESIGN-SEC-03396",
         "DESIGN-SEC-03397",
         "DESIGN-SEC-03398",
-        "DESIGN-SEC-03399"
+        "DESIGN-SEC-03399",
+        "DESIGN-SEC-03400"
       ],
       "source_paths": [
         "07_附录/02_高风险动作族总表.md",
@@ -7004,10 +7324,10 @@
         "legacy_or_oss_reuse_without_decision_record"
       ],
       "claim_status": "available",
-      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0076 --write"
+      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0078 --write"
     },
     {
-      "batch_id": "EXEC-DESIGN-0077",
+      "batch_id": "EXEC-DESIGN-0079",
       "batch_kind": "promoted_design_backlog",
       "status": "available",
       "owner": "cross_package",
@@ -7020,7 +7340,6 @@
         "DESIGN-DOC-0174"
       ],
       "source_section_tasks": [
-        "DESIGN-SEC-03451",
         "DESIGN-SEC-03452",
         "DESIGN-SEC-03453",
         "DESIGN-SEC-03454",
@@ -7044,7 +7363,7 @@
         "DESIGN-SEC-03472",
         "DESIGN-SEC-03473",
         "DESIGN-SEC-03474",
-        "DESIGN-SEC-03600",
+        "DESIGN-SEC-03475",
         "DESIGN-SEC-03601",
         "DESIGN-SEC-03602",
         "DESIGN-SEC-03603",
@@ -7067,7 +7386,8 @@
         "DESIGN-SEC-03620",
         "DESIGN-SEC-03621",
         "DESIGN-SEC-03622",
-        "DESIGN-SEC-03623"
+        "DESIGN-SEC-03623",
+        "DESIGN-SEC-03624"
       ],
       "source_paths": [
         "07_附录/26_按任务族的典型实现切片库.md",
@@ -7089,10 +7409,10 @@
         "legacy_or_oss_reuse_without_decision_record"
       ],
       "claim_status": "available",
-      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0077 --write"
+      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0079 --write"
     },
     {
-      "batch_id": "EXEC-DESIGN-0078",
+      "batch_id": "EXEC-DESIGN-0080",
       "batch_kind": "promoted_design_backlog",
       "status": "available",
       "owner": "chem_compute_cli",
@@ -7104,7 +7424,6 @@
         "DESIGN-DOC-0159"
       ],
       "source_section_tasks": [
-        "DESIGN-SEC-03221",
         "DESIGN-SEC-03222",
         "DESIGN-SEC-03223",
         "DESIGN-SEC-03224",
@@ -7128,7 +7447,8 @@
         "DESIGN-SEC-03242",
         "DESIGN-SEC-03243",
         "DESIGN-SEC-03244",
-        "DESIGN-SEC-03245"
+        "DESIGN-SEC-03245",
+        "DESIGN-SEC-03246"
       ],
       "source_paths": [
         "07_附录/17_API动作_请求_响应模板.md"
@@ -7148,10 +7468,10 @@
         "legacy_or_oss_reuse_without_decision_record"
       ],
       "claim_status": "available",
-      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0078 --write"
+      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0080 --write"
     },
     {
-      "batch_id": "EXEC-DESIGN-0079",
+      "batch_id": "EXEC-DESIGN-0081",
       "batch_kind": "promoted_design_backlog",
       "status": "available",
       "owner": "chem_compute_gaussian",
@@ -7163,7 +7483,6 @@
         "DESIGN-DOC-0178"
       ],
       "source_section_tasks": [
-        "DESIGN-SEC-03704",
         "DESIGN-SEC-03705",
         "DESIGN-SEC-03706",
         "DESIGN-SEC-03707",
@@ -7191,7 +7510,8 @@
         "DESIGN-SEC-03729",
         "DESIGN-SEC-03730",
         "DESIGN-SEC-03731",
-        "DESIGN-SEC-03732"
+        "DESIGN-SEC-03732",
+        "DESIGN-SEC-03733"
       ],
       "source_paths": [
         "07_附录/36_Gaussian机理端到端样例包.md"
@@ -7211,10 +7531,10 @@
         "legacy_or_oss_reuse_without_decision_record"
       ],
       "claim_status": "available",
-      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0079 --write"
+      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0081 --write"
     },
     {
-      "batch_id": "EXEC-DESIGN-0080",
+      "batch_id": "EXEC-DESIGN-0082",
       "batch_kind": "promoted_design_backlog",
       "status": "available",
       "owner": "chem_compute_lit/chem_compute_knowledge",
@@ -7226,7 +7546,6 @@
         "DESIGN-DOC-0171"
       ],
       "source_section_tasks": [
-        "DESIGN-SEC-03524",
         "DESIGN-SEC-03525",
         "DESIGN-SEC-03526",
         "DESIGN-SEC-03527",
@@ -7250,7 +7569,8 @@
         "DESIGN-SEC-03545",
         "DESIGN-SEC-03546",
         "DESIGN-SEC-03547",
-        "DESIGN-SEC-03548"
+        "DESIGN-SEC-03548",
+        "DESIGN-SEC-03549"
       ],
       "source_paths": [
         "07_附录/29_SourceRoutePackage_KnowledgeBindingPackage示例.md"
@@ -7271,10 +7591,10 @@
         "legacy_or_oss_reuse_without_decision_record"
       ],
       "claim_status": "available",
-      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0080 --write"
+      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0082 --write"
     },
     {
-      "batch_id": "EXEC-DESIGN-0081",
+      "batch_id": "EXEC-DESIGN-0083",
       "batch_kind": "promoted_design_backlog",
       "status": "available",
       "owner": "chem_compute_ml",
@@ -7286,7 +7606,6 @@
         "DESIGN-DOC-0180"
       ],
       "source_section_tasks": [
-        "DESIGN-SEC-03761",
         "DESIGN-SEC-03762",
         "DESIGN-SEC-03763",
         "DESIGN-SEC-03764",
@@ -7313,7 +7632,8 @@
         "DESIGN-SEC-03785",
         "DESIGN-SEC-03786",
         "DESIGN-SEC-03787",
-        "DESIGN-SEC-03788"
+        "DESIGN-SEC-03788",
+        "DESIGN-SEC-03789"
       ],
       "source_paths": [
         "07_附录/38_ML筛选与外部评估端到端样例包.md"
@@ -7333,10 +7653,10 @@
         "legacy_or_oss_reuse_without_decision_record"
       ],
       "claim_status": "available",
-      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0081 --write"
+      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0083 --write"
     },
     {
-      "batch_id": "EXEC-DESIGN-0082",
+      "batch_id": "EXEC-DESIGN-0084",
       "batch_kind": "promoted_design_backlog",
       "status": "available",
       "owner": "chem_compute_ops",
@@ -7348,7 +7668,6 @@
         "DESIGN-DOC-0157"
       ],
       "source_section_tasks": [
-        "DESIGN-SEC-03172",
         "DESIGN-SEC-03173",
         "DESIGN-SEC-03174",
         "DESIGN-SEC-03175",
@@ -7371,7 +7690,8 @@
         "DESIGN-SEC-03192",
         "DESIGN-SEC-03193",
         "DESIGN-SEC-03194",
-        "DESIGN-SEC-03195"
+        "DESIGN-SEC-03195",
+        "DESIGN-SEC-03196"
       ],
       "source_paths": [
         "07_附录/15_主线任务与修复任务分流模板.md"
@@ -7391,10 +7711,10 @@
         "legacy_or_oss_reuse_without_decision_record"
       ],
       "claim_status": "available",
-      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0082 --write"
+      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0084 --write"
     },
     {
-      "batch_id": "EXEC-DESIGN-0083",
+      "batch_id": "EXEC-DESIGN-0085",
       "batch_kind": "promoted_design_backlog",
       "status": "available",
       "owner": "chem_compute_vasp",
@@ -7406,7 +7726,6 @@
         "DESIGN-DOC-0177"
       ],
       "source_section_tasks": [
-        "DESIGN-SEC-03674",
         "DESIGN-SEC-03675",
         "DESIGN-SEC-03676",
         "DESIGN-SEC-03677",
@@ -7435,7 +7754,8 @@
         "DESIGN-SEC-03700",
         "DESIGN-SEC-03701",
         "DESIGN-SEC-03702",
-        "DESIGN-SEC-03703"
+        "DESIGN-SEC-03703",
+        "DESIGN-SEC-03704"
       ],
       "source_paths": [
         "07_附录/35_VASP吸附能端到端样例包.md"
@@ -7455,10 +7775,10 @@
         "legacy_or_oss_reuse_without_decision_record"
       ],
       "claim_status": "available",
-      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0083 --write"
+      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0085 --write"
     },
     {
-      "batch_id": "EXEC-DESIGN-0084",
+      "batch_id": "EXEC-DESIGN-0086",
       "batch_kind": "promoted_design_backlog",
       "status": "available",
       "owner": "cross_package",
@@ -7471,7 +7791,6 @@
         "DESIGN-DOC-0167"
       ],
       "source_section_tasks": [
-        "DESIGN-SEC-02989",
         "DESIGN-SEC-02990",
         "DESIGN-SEC-02991",
         "DESIGN-SEC-02992",
@@ -7495,7 +7814,7 @@
         "DESIGN-SEC-03010",
         "DESIGN-SEC-03011",
         "DESIGN-SEC-03012",
-        "DESIGN-SEC-03426",
+        "DESIGN-SEC-03013",
         "DESIGN-SEC-03427",
         "DESIGN-SEC-03428",
         "DESIGN-SEC-03429",
@@ -7519,185 +7838,12 @@
         "DESIGN-SEC-03447",
         "DESIGN-SEC-03448",
         "DESIGN-SEC-03449",
-        "DESIGN-SEC-03450"
+        "DESIGN-SEC-03450",
+        "DESIGN-SEC-03451"
       ],
       "source_paths": [
         "07_附录/08_授权与副作用票据模板.md",
         "07_附录/25_审批拒绝_降级_回主线样例库.md"
-      ],
-      "target_files": [
-        "docs/execution/",
-        "packages/"
-      ],
-      "validation_commands": [
-        "python tools/agent_task_queue.py build --write",
-        "python tools/verify_repo_contracts.py"
-      ],
-      "acceptance": "source documents are implemented, verified, or promoted into precision queue items with focused validation",
-      "stop_conditions": [
-        "public_contract_change_without_registry_update",
-        "scientific_default_change_without_method_profile",
-        "authorization_or_real_compute_without_compute_record",
-        "legacy_or_oss_reuse_without_decision_record"
-      ],
-      "claim_status": "available",
-      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0084 --write"
-    },
-    {
-      "batch_id": "EXEC-DESIGN-0085",
-      "batch_kind": "promoted_design_backlog",
-      "status": "available",
-      "owner": "cross_package",
-      "priority": "P3",
-      "layer": "07_附录",
-      "action": "implement_or_verify_schema_models_and_projection_fields",
-      "source_precision_tasks": [],
-      "source_document_tasks": [
-        "DESIGN-DOC-0154",
-        "DESIGN-DOC-0158",
-        "DESIGN-DOC-0161"
-      ],
-      "source_section_tasks": [
-        "DESIGN-SEC-03101",
-        "DESIGN-SEC-03102",
-        "DESIGN-SEC-03103",
-        "DESIGN-SEC-03104",
-        "DESIGN-SEC-03105",
-        "DESIGN-SEC-03106",
-        "DESIGN-SEC-03107",
-        "DESIGN-SEC-03108",
-        "DESIGN-SEC-03109",
-        "DESIGN-SEC-03110",
-        "DESIGN-SEC-03111",
-        "DESIGN-SEC-03112",
-        "DESIGN-SEC-03113",
-        "DESIGN-SEC-03114",
-        "DESIGN-SEC-03115",
-        "DESIGN-SEC-03116",
-        "DESIGN-SEC-03117",
-        "DESIGN-SEC-03118",
-        "DESIGN-SEC-03119",
-        "DESIGN-SEC-03120",
-        "DESIGN-SEC-03121",
-        "DESIGN-SEC-03122",
-        "DESIGN-SEC-03123",
-        "DESIGN-SEC-03124",
-        "DESIGN-SEC-03125",
-        "DESIGN-SEC-03196",
-        "DESIGN-SEC-03197",
-        "DESIGN-SEC-03198",
-        "DESIGN-SEC-03199",
-        "DESIGN-SEC-03200",
-        "DESIGN-SEC-03201",
-        "DESIGN-SEC-03202",
-        "DESIGN-SEC-03203",
-        "DESIGN-SEC-03204",
-        "DESIGN-SEC-03205",
-        "DESIGN-SEC-03206",
-        "DESIGN-SEC-03207",
-        "DESIGN-SEC-03208",
-        "DESIGN-SEC-03209",
-        "DESIGN-SEC-03210",
-        "DESIGN-SEC-03211",
-        "DESIGN-SEC-03212",
-        "DESIGN-SEC-03213",
-        "DESIGN-SEC-03214",
-        "DESIGN-SEC-03215",
-        "DESIGN-SEC-03216",
-        "DESIGN-SEC-03217",
-        "DESIGN-SEC-03218",
-        "DESIGN-SEC-03219",
-        "DESIGN-SEC-03220",
-        "DESIGN-SEC-03272",
-        "DESIGN-SEC-03273",
-        "DESIGN-SEC-03274",
-        "DESIGN-SEC-03275",
-        "DESIGN-SEC-03276",
-        "DESIGN-SEC-03277",
-        "DESIGN-SEC-03278",
-        "DESIGN-SEC-03279",
-        "DESIGN-SEC-03280",
-        "DESIGN-SEC-03281",
-        "DESIGN-SEC-03282",
-        "DESIGN-SEC-03283",
-        "DESIGN-SEC-03284",
-        "DESIGN-SEC-03285",
-        "DESIGN-SEC-03286",
-        "DESIGN-SEC-03287",
-        "DESIGN-SEC-03288",
-        "DESIGN-SEC-03289",
-        "DESIGN-SEC-03290",
-        "DESIGN-SEC-03291",
-        "DESIGN-SEC-03292",
-        "DESIGN-SEC-03293",
-        "DESIGN-SEC-03294",
-        "DESIGN-SEC-03295"
-      ],
-      "source_paths": [
-        "07_附录/12_字段模板_状态事件_回执命名规则.md",
-        "07_附录/16_核心对象最小字段模板.md",
-        "07_附录/19_示例payload库索引.md"
-      ],
-      "target_files": [
-        "docs/execution/",
-        "packages/"
-      ],
-      "validation_commands": [
-        "python tools/agent_task_queue.py build --write",
-        "python tools/verify_repo_contracts.py"
-      ],
-      "acceptance": "source documents are implemented, verified, or promoted into precision queue items with focused validation",
-      "stop_conditions": [
-        "public_contract_change_without_registry_update",
-        "scientific_default_change_without_method_profile",
-        "authorization_or_real_compute_without_compute_record",
-        "legacy_or_oss_reuse_without_decision_record"
-      ],
-      "claim_status": "available",
-      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0085 --write"
-    },
-    {
-      "batch_id": "EXEC-DESIGN-0086",
-      "batch_kind": "promoted_design_backlog",
-      "status": "available",
-      "owner": "cross_package",
-      "priority": "P3",
-      "layer": "07_附录",
-      "action": "implement_or_verify_state_machine_and_status_events",
-      "source_precision_tasks": [],
-      "source_document_tasks": [
-        "DESIGN-DOC-0166"
-      ],
-      "source_section_tasks": [
-        "DESIGN-SEC-03400",
-        "DESIGN-SEC-03401",
-        "DESIGN-SEC-03402",
-        "DESIGN-SEC-03403",
-        "DESIGN-SEC-03404",
-        "DESIGN-SEC-03405",
-        "DESIGN-SEC-03406",
-        "DESIGN-SEC-03407",
-        "DESIGN-SEC-03408",
-        "DESIGN-SEC-03409",
-        "DESIGN-SEC-03410",
-        "DESIGN-SEC-03411",
-        "DESIGN-SEC-03412",
-        "DESIGN-SEC-03413",
-        "DESIGN-SEC-03414",
-        "DESIGN-SEC-03415",
-        "DESIGN-SEC-03416",
-        "DESIGN-SEC-03417",
-        "DESIGN-SEC-03418",
-        "DESIGN-SEC-03419",
-        "DESIGN-SEC-03420",
-        "DESIGN-SEC-03421",
-        "DESIGN-SEC-03422",
-        "DESIGN-SEC-03423",
-        "DESIGN-SEC-03424",
-        "DESIGN-SEC-03425"
-      ],
-      "source_paths": [
-        "07_附录/24_状态事件示例库.md"
       ],
       "target_files": [
         "docs/execution/",
@@ -7724,6 +7870,180 @@
       "owner": "cross_package",
       "priority": "P3",
       "layer": "07_附录",
+      "action": "implement_or_verify_schema_models_and_projection_fields",
+      "source_precision_tasks": [],
+      "source_document_tasks": [
+        "DESIGN-DOC-0154",
+        "DESIGN-DOC-0158",
+        "DESIGN-DOC-0161"
+      ],
+      "source_section_tasks": [
+        "DESIGN-SEC-03102",
+        "DESIGN-SEC-03103",
+        "DESIGN-SEC-03104",
+        "DESIGN-SEC-03105",
+        "DESIGN-SEC-03106",
+        "DESIGN-SEC-03107",
+        "DESIGN-SEC-03108",
+        "DESIGN-SEC-03109",
+        "DESIGN-SEC-03110",
+        "DESIGN-SEC-03111",
+        "DESIGN-SEC-03112",
+        "DESIGN-SEC-03113",
+        "DESIGN-SEC-03114",
+        "DESIGN-SEC-03115",
+        "DESIGN-SEC-03116",
+        "DESIGN-SEC-03117",
+        "DESIGN-SEC-03118",
+        "DESIGN-SEC-03119",
+        "DESIGN-SEC-03120",
+        "DESIGN-SEC-03121",
+        "DESIGN-SEC-03122",
+        "DESIGN-SEC-03123",
+        "DESIGN-SEC-03124",
+        "DESIGN-SEC-03125",
+        "DESIGN-SEC-03126",
+        "DESIGN-SEC-03197",
+        "DESIGN-SEC-03198",
+        "DESIGN-SEC-03199",
+        "DESIGN-SEC-03200",
+        "DESIGN-SEC-03201",
+        "DESIGN-SEC-03202",
+        "DESIGN-SEC-03203",
+        "DESIGN-SEC-03204",
+        "DESIGN-SEC-03205",
+        "DESIGN-SEC-03206",
+        "DESIGN-SEC-03207",
+        "DESIGN-SEC-03208",
+        "DESIGN-SEC-03209",
+        "DESIGN-SEC-03210",
+        "DESIGN-SEC-03211",
+        "DESIGN-SEC-03212",
+        "DESIGN-SEC-03213",
+        "DESIGN-SEC-03214",
+        "DESIGN-SEC-03215",
+        "DESIGN-SEC-03216",
+        "DESIGN-SEC-03217",
+        "DESIGN-SEC-03218",
+        "DESIGN-SEC-03219",
+        "DESIGN-SEC-03220",
+        "DESIGN-SEC-03221",
+        "DESIGN-SEC-03273",
+        "DESIGN-SEC-03274",
+        "DESIGN-SEC-03275",
+        "DESIGN-SEC-03276",
+        "DESIGN-SEC-03277",
+        "DESIGN-SEC-03278",
+        "DESIGN-SEC-03279",
+        "DESIGN-SEC-03280",
+        "DESIGN-SEC-03281",
+        "DESIGN-SEC-03282",
+        "DESIGN-SEC-03283",
+        "DESIGN-SEC-03284",
+        "DESIGN-SEC-03285",
+        "DESIGN-SEC-03286",
+        "DESIGN-SEC-03287",
+        "DESIGN-SEC-03288",
+        "DESIGN-SEC-03289",
+        "DESIGN-SEC-03290",
+        "DESIGN-SEC-03291",
+        "DESIGN-SEC-03292",
+        "DESIGN-SEC-03293",
+        "DESIGN-SEC-03294",
+        "DESIGN-SEC-03295",
+        "DESIGN-SEC-03296"
+      ],
+      "source_paths": [
+        "07_附录/12_字段模板_状态事件_回执命名规则.md",
+        "07_附录/16_核心对象最小字段模板.md",
+        "07_附录/19_示例payload库索引.md"
+      ],
+      "target_files": [
+        "docs/execution/",
+        "packages/"
+      ],
+      "validation_commands": [
+        "python tools/agent_task_queue.py build --write",
+        "python tools/verify_repo_contracts.py"
+      ],
+      "acceptance": "source documents are implemented, verified, or promoted into precision queue items with focused validation",
+      "stop_conditions": [
+        "public_contract_change_without_registry_update",
+        "scientific_default_change_without_method_profile",
+        "authorization_or_real_compute_without_compute_record",
+        "legacy_or_oss_reuse_without_decision_record"
+      ],
+      "claim_status": "available",
+      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0087 --write"
+    },
+    {
+      "batch_id": "EXEC-DESIGN-0088",
+      "batch_kind": "promoted_design_backlog",
+      "status": "available",
+      "owner": "cross_package",
+      "priority": "P3",
+      "layer": "07_附录",
+      "action": "implement_or_verify_state_machine_and_status_events",
+      "source_precision_tasks": [],
+      "source_document_tasks": [
+        "DESIGN-DOC-0166"
+      ],
+      "source_section_tasks": [
+        "DESIGN-SEC-03401",
+        "DESIGN-SEC-03402",
+        "DESIGN-SEC-03403",
+        "DESIGN-SEC-03404",
+        "DESIGN-SEC-03405",
+        "DESIGN-SEC-03406",
+        "DESIGN-SEC-03407",
+        "DESIGN-SEC-03408",
+        "DESIGN-SEC-03409",
+        "DESIGN-SEC-03410",
+        "DESIGN-SEC-03411",
+        "DESIGN-SEC-03412",
+        "DESIGN-SEC-03413",
+        "DESIGN-SEC-03414",
+        "DESIGN-SEC-03415",
+        "DESIGN-SEC-03416",
+        "DESIGN-SEC-03417",
+        "DESIGN-SEC-03418",
+        "DESIGN-SEC-03419",
+        "DESIGN-SEC-03420",
+        "DESIGN-SEC-03421",
+        "DESIGN-SEC-03422",
+        "DESIGN-SEC-03423",
+        "DESIGN-SEC-03424",
+        "DESIGN-SEC-03425",
+        "DESIGN-SEC-03426"
+      ],
+      "source_paths": [
+        "07_附录/24_状态事件示例库.md"
+      ],
+      "target_files": [
+        "docs/execution/",
+        "packages/"
+      ],
+      "validation_commands": [
+        "python tools/agent_task_queue.py build --write",
+        "python tools/verify_repo_contracts.py"
+      ],
+      "acceptance": "source documents are implemented, verified, or promoted into precision queue items with focused validation",
+      "stop_conditions": [
+        "public_contract_change_without_registry_update",
+        "scientific_default_change_without_method_profile",
+        "authorization_or_real_compute_without_compute_record",
+        "legacy_or_oss_reuse_without_decision_record"
+      ],
+      "claim_status": "available",
+      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0088 --write"
+    },
+    {
+      "batch_id": "EXEC-DESIGN-0089",
+      "batch_kind": "promoted_design_backlog",
+      "status": "available",
+      "owner": "cross_package",
+      "priority": "P3",
+      "layer": "07_附录",
       "action": "materialize_or_verify_fixtures_and_example_payloads",
       "source_precision_tasks": [],
       "source_document_tasks": [
@@ -7735,7 +8055,6 @@
         "DESIGN-DOC-0173"
       ],
       "source_section_tasks": [
-        "DESIGN-SEC-03296",
         "DESIGN-SEC-03297",
         "DESIGN-SEC-03298",
         "DESIGN-SEC-03299",
@@ -7814,7 +8133,7 @@
         "DESIGN-SEC-03372",
         "DESIGN-SEC-03373",
         "DESIGN-SEC-03374",
-        "DESIGN-SEC-03499",
+        "DESIGN-SEC-03375",
         "DESIGN-SEC-03500",
         "DESIGN-SEC-03501",
         "DESIGN-SEC-03502",
@@ -7839,7 +8158,7 @@
         "DESIGN-SEC-03521",
         "DESIGN-SEC-03522",
         "DESIGN-SEC-03523",
-        "DESIGN-SEC-03549",
+        "DESIGN-SEC-03524",
         "DESIGN-SEC-03550",
         "DESIGN-SEC-03551",
         "DESIGN-SEC-03552",
@@ -7889,7 +8208,8 @@
         "DESIGN-SEC-03596",
         "DESIGN-SEC-03597",
         "DESIGN-SEC-03598",
-        "DESIGN-SEC-03599"
+        "DESIGN-SEC-03599",
+        "DESIGN-SEC-03600"
       ],
       "source_paths": [
         "07_附录/20_ExecutionPackage_CollectionPackage示例.md",
@@ -7915,10 +8235,10 @@
         "legacy_or_oss_reuse_without_decision_record"
       ],
       "claim_status": "available",
-      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0087 --write"
+      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0089 --write"
     },
     {
-      "batch_id": "EXEC-DESIGN-0088",
+      "batch_id": "EXEC-DESIGN-0090",
       "batch_kind": "promoted_design_backlog",
       "status": "available",
       "owner": "cross_package",
@@ -7934,7 +8254,6 @@
         "DESIGN-DOC-0184"
       ],
       "source_section_tasks": [
-        "DESIGN-SEC-03624",
         "DESIGN-SEC-03625",
         "DESIGN-SEC-03626",
         "DESIGN-SEC-03627",
@@ -7984,7 +8303,7 @@
         "DESIGN-SEC-03671",
         "DESIGN-SEC-03672",
         "DESIGN-SEC-03673",
-        "DESIGN-SEC-03733",
+        "DESIGN-SEC-03674",
         "DESIGN-SEC-03734",
         "DESIGN-SEC-03735",
         "DESIGN-SEC-03736",
@@ -8012,7 +8331,7 @@
         "DESIGN-SEC-03758",
         "DESIGN-SEC-03759",
         "DESIGN-SEC-03760",
-        "DESIGN-SEC-03813",
+        "DESIGN-SEC-03761",
         "DESIGN-SEC-03814",
         "DESIGN-SEC-03815",
         "DESIGN-SEC-03816",
@@ -8037,7 +8356,7 @@
         "DESIGN-SEC-03835",
         "DESIGN-SEC-03836",
         "DESIGN-SEC-03837",
-        "DESIGN-SEC-03862",
+        "DESIGN-SEC-03838",
         "DESIGN-SEC-03863",
         "DESIGN-SEC-03864",
         "DESIGN-SEC-03865",
@@ -8061,7 +8380,8 @@
         "DESIGN-SEC-03883",
         "DESIGN-SEC-03884",
         "DESIGN-SEC-03885",
-        "DESIGN-SEC-03886"
+        "DESIGN-SEC-03886",
+        "DESIGN-SEC-03887"
       ],
       "source_paths": [
         "07_附录/33_RepairAdmission_Reentry_CapabilityRestore示例.md",
@@ -8086,10 +8406,10 @@
         "legacy_or_oss_reuse_without_decision_record"
       ],
       "claim_status": "available",
-      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0088 --write"
+      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0090 --write"
     },
     {
-      "batch_id": "EXEC-DESIGN-0089",
+      "batch_id": "EXEC-DESIGN-0091",
       "batch_kind": "promoted_design_backlog",
       "status": "blocked_missing_source_doc",
       "owner": "cross_package",
@@ -8126,10 +8446,10 @@
         "legacy_or_oss_reuse_without_decision_record"
       ],
       "claim_status": "blocked",
-      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0089 --write"
+      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0091 --write"
     },
     {
-      "batch_id": "EXEC-DESIGN-0090",
+      "batch_id": "EXEC-DESIGN-0092",
       "batch_kind": "promoted_design_backlog",
       "status": "available",
       "owner": "cross_package",
@@ -8144,7 +8464,6 @@
         "DESIGN-DOC-0183"
       ],
       "source_section_tasks": [
-        "DESIGN-SEC-02899",
         "DESIGN-SEC-02900",
         "DESIGN-SEC-02901",
         "DESIGN-SEC-02902",
@@ -8168,7 +8487,7 @@
         "DESIGN-SEC-02920",
         "DESIGN-SEC-02921",
         "DESIGN-SEC-02922",
-        "DESIGN-SEC-03475",
+        "DESIGN-SEC-02923",
         "DESIGN-SEC-03476",
         "DESIGN-SEC-03477",
         "DESIGN-SEC-03478",
@@ -8192,7 +8511,7 @@
         "DESIGN-SEC-03496",
         "DESIGN-SEC-03497",
         "DESIGN-SEC-03498",
-        "DESIGN-SEC-03789",
+        "DESIGN-SEC-03499",
         "DESIGN-SEC-03790",
         "DESIGN-SEC-03791",
         "DESIGN-SEC-03792",
@@ -8216,7 +8535,7 @@
         "DESIGN-SEC-03810",
         "DESIGN-SEC-03811",
         "DESIGN-SEC-03812",
-        "DESIGN-SEC-03838",
+        "DESIGN-SEC-03813",
         "DESIGN-SEC-03839",
         "DESIGN-SEC-03840",
         "DESIGN-SEC-03841",
@@ -8239,7 +8558,8 @@
         "DESIGN-SEC-03858",
         "DESIGN-SEC-03859",
         "DESIGN-SEC-03860",
-        "DESIGN-SEC-03861"
+        "DESIGN-SEC-03861",
+        "DESIGN-SEC-03862"
       ],
       "source_paths": [
         "07_附录/04_跨程序组合任务模板.md",
@@ -8263,7 +8583,7 @@
         "legacy_or_oss_reuse_without_decision_record"
       ],
       "claim_status": "available",
-      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0090 --write"
+      "claim_command": "python tools/agent_task_queue.py claim --batch-id EXEC-DESIGN-0092 --write"
     }
   ]
 }
