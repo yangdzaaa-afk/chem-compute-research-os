@@ -65,12 +65,24 @@ from chem_compute_gaussian.route_compile import (
     compile_gaussian_route_preview,
 )
 from chem_compute_gaussian.thermochemistry import analyze_gaussian_thermochemistry
+from chem_compute_gaussian.thermochemistry_evidence import (
+    GAUSSIAN_THERMOCHEMISTRY_EVIDENCE_CONTRACT_VERSION,
+    GaussianDurableArtifactEvidence,
+    GaussianEvidenceArtifactKind,
+    GaussianThermochemistryEvidencePackage,
+    GaussianThermochemistryEvidenceRequest,
+    assemble_gaussian_thermochemistry_evidence,
+    finalize_gaussian_thermochemistry_evidence_document,
+)
 
 __all__ = [
     "GAUSSIAN_CHECKPOINT_POSTPROCESS_CAPABILITY_ID",
     "GAUSSIAN_CHECKPOINT_POSTPROCESS_CONTRACT_VERSION",
+    "GAUSSIAN_THERMOCHEMISTRY_EVIDENCE_CONTRACT_VERSION",
     "GaussianBoundaryError",
     "GaussianCubeProperty",
+    "GaussianDurableArtifactEvidence",
+    "GaussianEvidenceArtifactKind",
     "GaussianExecutionPreview",
     "GaussianForbiddenSideEffectError",
     "GaussianGjfRenderingReceipt",
@@ -99,8 +111,11 @@ __all__ = [
     "GaussianRoutePreviewRequest",
     "GaussianRunnerSubmitPackage",
     "GaussianRunnerSubmitPreflightRequest",
+    "GaussianThermochemistryEvidencePackage",
+    "GaussianThermochemistryEvidenceRequest",
     "__version__",
     "analyze_gaussian_thermochemistry",
+    "assemble_gaussian_thermochemistry_evidence",
     "audit_gaussian_production_readiness",
     "build_gaussian_execution_preview",
     "build_gaussian_input_preview",
@@ -112,6 +127,7 @@ __all__ = [
     "compile_gaussian_route_preview",
     "dispatch_gaussian_postprocess_node",
     "evaluate_gaussian_local_preflight",
+    "finalize_gaussian_thermochemistry_evidence_document",
     "parse_gaussian_log_fixture",
     "render_gaussian_gjf_preview",
     "validate_gaussian_final_input_approval",

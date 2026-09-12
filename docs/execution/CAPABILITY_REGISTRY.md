@@ -2887,6 +2887,25 @@ Promotion is stricter than task completion.
 - approved_for_downstream_use: no dependable-upstream approval. Candidate-only use is allowed for the separately gated `PROM-T0034` evidence-contract implementation with exact refs and unchanged evidence ceilings.
 - last_verified: `2026-07-30`; `TEST-0760`.
 
+### capability.gaussian.thermochemistry_evidence
+
+- capability_id: `capability.gaussian.thermochemistry_evidence`
+- completed_at: `2026-09-12`
+- status: `fixture_validated`
+- promotion_level: `candidate`
+- maturity: `L2 capability_slice` / `candidate`; no real compute, scientific success, claim, or production promotion.
+- owner: `chem_compute_gaussian`; consumes Core evidence assembly contracts and exposes thermochemistry evidence package construction.
+- requires: Gaussian runner `RunHandle`/`RunnerSubmitResult`/`RunnerQueueStatus`/`RunnerArtifactCollectionResult`; durable artifact write/read receipts with exact round-trip verification; `ParsedResult` with frequency and thermochemistry data; parser quality gate; frequency gate; thermochemistry gate; `MethodProfileRef`; `ReferenceState`; `AnalysisResult`; authorization receipts; citation refs; evidence level; limitations.
+- provides: `chem_compute_gaussian.thermochemistry_evidence.v1`; `GaussianThermochemistryEvidenceRequest`/`GaussianThermochemistryEvidencePackage` models; `GaussianDurableArtifactEvidence` with store round-trip validation; `assemble_gaussian_thermochemistry_evidence` main entry point; `finalize_gaussian_thermochemistry_evidence_document` for persistence; artifact kinds: `input_gjf`, `checkpoint_chk`, `formatted_checkpoint`, `log_file`, `stdout_log`, `stderr_log`; validation chains for runner/artifact/parser/thermochemistry/reference/analysis consistency; qualification gate with blocker aggregation; claim eligibility ceiling (`internal_review` if no blockers, `engineering_validation` if blocked); limitations including "thermochemistry_claims_bounded_by_frequency_evidence", "recovery_claims_bounded_by_checkpoint_evidence", "no_reaction_barrier_claim_without_transition_state_evidence".
+- evidence_refs: `PROM-T0034`; current source commit `607316517f42ae2026b49eb3efea55876a934475`; Gaussian package `70 passed` tests; `packages/chem_compute_gaussian/src/chem_compute_gaussian/thermochemistry_evidence.py`.
+- dependency_gate_result: pass for candidate contract assembly using Core `EvidencePackageAssemblyModel`, `assemble_evidence_package`, artifact/provenance contracts, and VASP `product_evidence` pattern. Fail for authorized real Gaussian execution, SSH/Slurm, remote/store writes, collected artifacts, thermochemistry scientific qualification, claim release, or promotion.
+- closure_gate_result: before = Gaussian had checkpoint postprocess capability but no product-level thermochemistry evidence package binding route/scheduler/checkpoint/parser/frequency/thermochemistry gates and artifacts to durable evidence. after = `assemble_gaussian_thermochemistry_evidence` binds complete runner chain, artifact producing run, parser quality, frequency data, thermochemistry availability, reference state, method profile, analysis result, and authorization receipts; emits qualification gate with evidence refs and blockers; enforces claim ceiling; documents thermochemistry/recovery/barrier claim boundaries.
+- downstream_usability: `PROM-T0035` (authorized Gaussian qualification) and `PROM-T0036` (Gaussian production chain promotion review) may consume this candidate contract to construct evidence packages from real execution. May not infer thermochemistry correctness, scientific success, claim eligibility, dependable-upstream readiness, or production promotion.
+- mock_dry_run_debt: no real Gaussian execution, collected log/checkpoint artifacts, parser replay over newly produced output, durable artifact/provenance/evidence persistence, authorized thermochemistry run, frequency/thermochemistry scientific gate validation, repeatability, claim review, or operational production control. Evidence package assembly and validation logic only.
+- rollback_plan: remove `thermochemistry_evidence.py` module and exports from `chem_compute_gaussian.__init__`; return `PROM-T0034` to available; preserve source and test baseline; never restore as authorized path before `PROM-T0035` real-compute gate.
+- approved_for_downstream_use: no dependable-upstream approval. Candidate-only use is allowed for separately gated `PROM-T0035` authorized Gaussian execution and `PROM-T0036` promotion review with exact run/artifact/parser/gate refs and unchanged evidence ceilings.
+- last_verified: `2026-09-12`; Gaussian package `70 passed`.
+
 ### TASK-0184 shared-production PostgreSQL/Redis promotion review
 
 #### TASK-0184-001 PostgreSQL campaign ledger authority

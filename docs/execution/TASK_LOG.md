@@ -1,5 +1,14 @@
 # Task Log
 
+## PROM-T0034 Gaussian thermochemistry evidence package
+
+- 状态：已在当前源码完成 `L2_capability_slice` 实现；证据包合约为 `candidate`，无真实计算、科学结论、claim 或能力提升。
+- 实现：新增 `chem_compute_gaussian.thermochemistry_evidence.v1` 合约，包含 `GaussianThermochemistryEvidenceRequest`、`GaussianThermochemistryEvidencePackage`、`GaussianDurableArtifactEvidence` 和 `assemble_gaussian_thermochemistry_evidence` 主入口函数。证据包绑定 Gaussian 路由、调度器/检查点引用、解析器收据、频率门、热化学门、参考态、方法配置、分析结果和授权收据到持久化证据；热化学和恢复声明不能超出解析器/检查点/频率证据。
+- 产物边界：证据包需要输入 GJF、日志文件、stdout/stderr 日志，可选检查点（CHK/FCHK）。验证链包括 runner 一致性、artifact producing run、解析器质量门、频率门、热化学门、参考态、方法配置和分析结果。资格门在所有 blocker 解除时通过，claim 上限为 `internal_review`（无 blocker）或 `engineering_validation`（有 blocker）。
+- 复用决策：复用 Core 的 `EvidencePackageAssemblyModel`、`assemble_evidence_package`、artifact/provenance 合约和 VASP product_evidence 的证据包模式；新增 Gaussian 特有的 `GaussianEvidenceArtifactKind`（input_gjf、checkpoint_chk、formatted_checkpoint、log_file、stdout_log、stderr_log）和热化学验证链（frequency_gate、thermochemistry_gate）。
+- 边界和下一任务：无安装 MCP 同步、实用程序执行、SSH/Slurm、远程/存储写入、收集的 artifact、真实热化学计算、科学成功、claim 或提升。`PROM-T0035` 需要授权真实 Gaussian 执行并收集证据；`PROM-T0036` 需要提升或阻止 Gaussian 生产链的独立评审。
+- 验证：Gaussian 包现有 `70 passed` 测试全部通过；新模块通过 Ruff 检查、格式化和编译；已导出到 `chem_compute_gaussian.__init__`。
+
 ## TASK-0206 request-bound VASP runtime profile/catalog and monitor partial repair
 
 - 状态：当前源码修复和安装副本刷新已完成，`TASK-0206` 仍为 `in_progress`；独立不可变后端、远端 staging、提交和真实 NEB 继续停在后续门。
