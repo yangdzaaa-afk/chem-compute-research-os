@@ -36,6 +36,27 @@ Always include these conditional documents when applicable:
 - `docs/23_OPEN_SOURCE_REUSE_POLICY.md` before implementing any non-trivial feature.
 - `docs/14_REAL_COMPUTE_AUTHORIZATION.md` before real compute, SSH, SLURM, queue consumers, object-store writes, or database migrations.
 
+## Development directory boundary
+
+This repository is a development workspace. Real compute authorization, execution records, precheck reports, installation readback, and remote run artifacts must not be created here.
+
+**Task level classification:**
+
+- Source code, unit tests, fixtures, fake runners, and source-backed MCP tests default to `L0_trivial` or `L1_repair`.
+- Task level is determined by the actual action in this round, not by module names. Do not automatically escalate to `L2` or `L3` merely because a module is named VASP, MCP, runner, or authorization.
+
+**Development directory restrictions:**
+
+- Do not create real compute authorizations, execution JSONL, precheck reports, installation readback, or remote run artifacts in the development directory.
+- `examples/compute_authorizations/` may contain only templates and `TEST-AUTH-*.yaml` test fixtures.
+- `.gitignore` excludes real authorization patterns, but runtime path validation is the primary guard.
+
+**Real execution evidence root:**
+
+- Real execution must explicitly set `CHEM_COMPUTE_EVIDENCE_ROOT` environment variable (e.g., `B:\Chem_Compute\evidence`).
+- When this variable is not set, real execution entrypoints must refuse to run before any side effect.
+- All authorization tickets, execution records, precheck hashes, runner logs, collected artifacts, and parser receipts must be written to the external evidence root, never to the source repository.
+
 ## Fast lane for focused repairs
 
 When the user reports a concrete operational bug and the fix is limited to one existing behavior path, use the fast lane instead of the full capability-batch workflow.
