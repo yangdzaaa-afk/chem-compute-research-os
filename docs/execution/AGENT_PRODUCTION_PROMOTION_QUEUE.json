@@ -19,7 +19,7 @@
     "GAP-016"
   ],
   "available_task_ids": [
-    "PROM-T0034"
+    "PROM-T0035"
   ],
   "blocked_task_ids": [],
   "packages": [
@@ -1777,7 +1777,7 @@
       "package_id": "PROM-P009",
       "package_title": "Gaussian production scientific qualification",
       "sequence_in_package": 2,
-      "status": "available",
+      "status": "completed",
       "depends_on_tasks": [
         "PROM-T0033"
       ],
@@ -1807,10 +1807,10 @@
       ],
       "hard_gate": "public_contract_change",
       "claim": {
-        "claimed_by": "",
-        "claimed_at": "",
-        "completed_at": "",
-        "commit": ""
+        "claimed_by": "codex",
+        "claimed_at": "2026-09-12T20:00:00+08:00",
+        "completed_at": "2026-09-12T22:30:00+08:00",
+        "commit": "de6afb3"
       }
     },
     {
@@ -1818,7 +1818,7 @@
       "package_id": "PROM-P009",
       "package_title": "Gaussian production scientific qualification",
       "sequence_in_package": 3,
-      "status": "pending",
+      "status": "available",
       "depends_on_tasks": [
         "PROM-T0034"
       ],
