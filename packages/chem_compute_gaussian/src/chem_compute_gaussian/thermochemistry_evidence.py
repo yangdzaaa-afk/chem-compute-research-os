@@ -88,9 +88,9 @@ def _expected_role(kind: GaussianEvidenceArtifactKind) -> ArtifactRole:
     if kind in _INPUT_KINDS:
         return ArtifactRole.INPUT
     if kind in _CHECKPOINT_KINDS:
-        return ArtifactRole.CHECKPOINT
+        return ArtifactRole.RAW_OUTPUT
     if kind in _OUTPUT_KINDS:
-        return ArtifactRole.OUTPUT
+        return ArtifactRole.RAW_OUTPUT
     if kind in _LOG_KINDS:
         return ArtifactRole.LOG
     raise ValueError(f"Unsupported Gaussian artifact kind: {kind}")
@@ -370,7 +370,7 @@ def _artifact_refs(
 def _method_profile_domain_ref(method_ref: MethodProfileRef) -> DomainRef:
     """Convert MethodProfileRef to DomainRef."""
     return DomainRef(
-        ref_id=method_ref.method_profile_id,
+        ref_id=method_ref.profile_id,
         ref_type="method_profile",
     )
 
@@ -380,11 +380,11 @@ def _validate_runner_chain(
     blockers: list[str],
 ) -> None:
     """Validate runner submission and terminal status chain."""
-    if request.submit_result.run_id != request.run_handle.run_id:
+    if request.submit_result.run_handle.run_id != request.run_handle.run_id:
         _add_blocker(blockers, "submit_run_id_mismatch")
     if request.terminal_status.run_id != request.run_handle.run_id:
         _add_blocker(blockers, "terminal_status_run_id_mismatch")
-    if request.collection_result.run_id != request.run_handle.run_id:
+    if request.collection_result.artifact_bundle.run_id != request.run_handle.run_id:
         _add_blocker(blockers, "collection_run_id_mismatch")
 
 
@@ -752,6 +752,7 @@ def assemble_gaussian_thermochemistry_evidence(
         result_state="qualified" if not blockers else "evidence_incomplete",
         task_id=checked.task_id,
         evidence_refs=list(citation_refs),
+        limitations=list(limitations),
     )
 
     return GaussianThermochemistryEvidencePackage(
