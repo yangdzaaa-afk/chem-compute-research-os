@@ -1951,7 +1951,7 @@
       "package_id": "PROM-P010",
       "package_title": "MD production scientific qualification",
       "sequence_in_package": 2,
-      "status": "pending",
+      "status": "completed",
       "depends_on_tasks": [
         "PROM-T0037"
       ],
@@ -1983,8 +1983,8 @@
       "claim": {
         "claimed_by": "",
         "claimed_at": "",
-        "completed_at": "",
-        "commit": ""
+        "completed_at": "2026-09-12T14:30:00+08:00",
+        "commit": "69addf3"
       }
     },
     {
@@ -1992,7 +1992,7 @@
       "package_id": "PROM-P010",
       "package_title": "MD production scientific qualification",
       "sequence_in_package": 3,
-      "status": "pending",
+      "status": "completed",
       "depends_on_tasks": [
         "PROM-T0038"
       ],
@@ -2023,10 +2023,10 @@
       ],
       "hard_gate": "real_compute_or_remote_mutation",
       "claim": {
-        "claimed_by": "",
-        "claimed_at": "",
-        "completed_at": "",
-        "commit": ""
+        "claimed_by": "codex:session-409e059d",
+        "claimed_at": "2026-09-13T12:00:00+08:00",
+        "completed_at": "2026-09-13T12:32:00+08:00",
+        "commit": "(pending)"
       }
     },
     {
