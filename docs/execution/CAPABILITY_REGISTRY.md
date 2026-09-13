@@ -3009,3 +3009,66 @@ Promotion is stricter than task completion.
 - rollback_plan: disable VASP submission-service injection, retain fail-closed MCP/generic scheduler blockers, remove `IF-0172` and the candidate capability entry, revert `INIT-0342`, `INIT-0353` and `INIT-0354`, and preserve test evidence for audit. Do not restore the legacy mutable staging/direct-submit, runner-global workdir, process-only retry cache or boolean-authorized path.
 - decision_rationale: reuse Core contracts, the existing VASP materialization boundary, the admitted Ops Ed25519/SSH-SLURM/S3 Object Lock abstractions, Python `sqlite3` transactions and `PurePosixPath`; keep Runner construction/submission in one package-owned service; and refuse production admission unless explicit injected dependencies accept exact-bound authority evidence. No new dependency or duplicate workflow/authorization/attestation system is introduced.
 - approved_for_downstream_use: no. Only future separately authorized isolation/scheduler validation may consume this candidate as implementation context; it grants no execution permission, science, claim release, dependable-upstream status or promotion inference.
+
+
+## MD Production Chain (Molecular Dynamics)
+
+**能力ID**: `md.production_chain`  
+**所有者**: `chem_compute_md`, `chem_compute_ops`  
+**状态**: `engineering_qualified` (部分阻塞)  
+**证据级别**: `FIXTURE`  
+**最后更新**: 2026-09-13  
+**推进任务**: PROM-T0040  
+**决策文档**: `B:\Chem_Compute\evidence\prom-t0040-md-promotion-decision.md`
+
+### 批准的能力 ✅
+
+#### `md.backend.gromacs_execution`
+- **成熟度**: `integration_validated`
+- **证据**: SLURM 作业 42950 (PROM-T0039), GROMACS 2022.2 MPI
+- **批准用途**: 工程集成测试、运行器适配器验证
+- **禁止用途**: 生产科学计算、发布声明
+- **阻塞项**: 采样不足（11 帧 vs 1000+ 帧要求）
+
+#### `md.protocol.materialization`
+- **成熟度**: `integration_validated`
+- **证据**: PROM-T0037 (commit bff97af)
+- **批准用途**: 协议文件物化、GROMACS MDP 生成
+
+#### `md.runner.ssh_slurm_transport`
+- **成熟度**: `integration_validated`
+- **证据**: PROM-T0039 SSH/SLURM 集成
+
+#### `md.evidence.fixture_binding`
+- **成熟度**: `integration_validated`
+- **证据**: PROM-T0038 (commit 69addf3), `TrajectoryEvidencePackage`
+
+### 阻塞的能力 ❌
+
+#### `md.thermodynamics.production_quality`
+- **成熟度**: `blocked`
+- **阻塞原因**: 采样不足（11 帧 << 1000 帧）、无统计验证、无独立重复
+
+#### `md.analysis.trajectory_analysis`
+- **成熟度**: `not_started`
+- **阻塞原因**: 未实现 RMSD、RDF、MSD 分析
+
+#### `md.evidence.persistence`
+- **成熟度**: `not_started`
+- **阻塞原因**: 未与 PostgreSQL/MinIO 集成
+
+### 证据引用
+
+- **执行记录**: `B:\Chem_Compute\evidence\prom-t0039-execution-record.json`
+- **SLURM 作业**: 42950 (cn4, 48cores, 8 秒, 退出码 0)
+- **轨迹统计**: 11 帧, 1 ps, FIXTURE 证据级别
+
+### 推进记录
+
+| 任务 | 日期 | 状态 | 交付 |
+|------|------|------|------|
+| PROM-T0037 | 2026-09-12 | ✅ | MD 协议包物化 |
+| PROM-T0038 | 2026-09-12 | ✅ | 轨迹证据包 |
+| PROM-T0039 | 2026-09-13 | ✅ | 授权 MD 资格验证 |
+| PROM-T0040 | 2026-09-13 | ✅ | **部分阻塞决策** - 工程级别通过 ✅，生产级别阻塞 ❌ |
+

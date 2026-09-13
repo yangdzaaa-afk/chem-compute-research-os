@@ -13,15 +13,13 @@
     "GAP-003",
     "GAP-004",
     "GAP-010",
-    "GAP-011",
     "GAP-012",
     "GAP-013",
     "GAP-015",
     "GAP-016"
   ],
   "available_task_ids": [
-    "PROM-T0034",
-    "PROM-T0037"
+    "PROM-T0034"
   ],
   "blocked_task_ids": [],
   "packages": [

@@ -858,3 +858,28 @@ Audit result: the design matrix contains 18 expected capability rows and all 18 
 | `capability.research.workflow_scoring` | `packages/chem_compute_campaign/tests/test_research_decision.py` | missing from root fixtures/index: `fixtures/campaign/workflow_score_adsorption.json`, `fixtures/campaign/workflow_score_conflict_requires_review.json` | missing production selector; current ceiling is fixture/local only |
 | `capability.research.method_modeling_parameter_decision` | `packages/chem_compute_campaign/tests/test_research_decision.py` | missing from root fixtures/index: `fixtures/campaign/method_modeling_parameter_adsorption.json`, `fixtures/campaign/parameter_missing_source_blocked.json` | missing production selector; current ceiling is fixture/local only |
 | `capability.research.decision_package_to_taskgraph` | `packages/chem_compute_campaign/tests/test_research_decision.py` | missing from root fixtures/index: `fixtures/campaign/research_decision_package_adsorption.json`, `fixtures/campaign/taskgraph_without_research_decision_forbidden.json` | missing production selector; current ceiling is fixture/local only |
+
+
+---
+
+## PROM-T0040: MD 生产链推进或阻塞决策
+
+**日期**: 2026-09-13  
+**决策**: 部分阻塞 - 工程验证通过 ✅，生产科学使用阻塞 ❌  
+**证据级别**: FIXTURE  
+
+### 批准的能力 (FIXTURE 证据级别)
+- ✅ `md.backend.gromacs_execution`: GROMACS 后端功能验证
+- ✅ `md.protocol.materialization`: 协议文件物化
+- ✅ `md.runner.ssh_slurm_transport`: SSH/SLURM 运行器传输
+- ✅ `md.evidence.fixture_binding`: 固定装置级别证据绑定
+
+### 阻塞的能力
+- ❌ `md.thermodynamics.production_quality`: 采样不足（11 帧 << 1000 帧）
+- ❌ `md.analysis.trajectory_analysis`: 未实现（RMSD, RDF, MSD 缺失）
+- ❌ `md.evidence.persistence`: 未与 PostgreSQL/MinIO 集成
+
+### 证据引用
+- 执行记录: `B:\Chem_Compute\evidence\prom-t0039-execution-record.json`
+- SLURM 作业: 42950 (cn4, 48cores, 8 秒)
+- 决策文档: `B:\Chem_Compute\evidence\prom-t0040-md-promotion-decision.md`
