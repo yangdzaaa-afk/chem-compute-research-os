@@ -18,7 +18,7 @@
     "GAP-016"
   ],
   "available_task_ids": [
-    "PROM-T0043"
+    "PROM-T0044"
   ],
   "blocked_task_ids": [],
   "packages": [
@@ -2153,7 +2153,7 @@
       "package_id": "PROM-P011",
       "package_title": "ML production model qualification",
       "sequence_in_package": 3,
-      "status": "available",
+      "status": "completed",
       "depends_on_tasks": [
         "PROM-T0042"
       ],
@@ -2181,9 +2181,9 @@
       ],
       "hard_gate": "model_download_or_training",
       "claim": {
-        "claimed_by": "",
-        "claimed_at": "",
-        "completed_at": "",
+        "claimed_by": "yangz / Codex",
+        "claimed_at": "2026-09-14T10:16:00",
+        "completed_at": "2026-09-14T10:20:00",
         "commit": ""
       }
     },
@@ -2192,7 +2192,7 @@
       "package_id": "PROM-P011",
       "package_title": "ML production model qualification",
       "sequence_in_package": 4,
-      "status": "pending",
+      "status": "available",
       "depends_on_tasks": [
         "PROM-T0043"
       ],
