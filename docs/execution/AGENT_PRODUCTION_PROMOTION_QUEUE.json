@@ -12,13 +12,12 @@
     "GAP-002",
     "GAP-003",
     "GAP-004",
-    "GAP-012",
     "GAP-013",
     "GAP-015",
     "GAP-016"
   ],
   "available_task_ids": [
-    "PROM-T0044"
+    "PROM-T0045"
   ],
   "blocked_task_ids": [],
   "packages": [
@@ -2192,7 +2191,7 @@
       "package_id": "PROM-P011",
       "package_title": "ML production model qualification",
       "sequence_in_package": 4,
-      "status": "available",
+      "status": "completed",
       "depends_on_tasks": [
         "PROM-T0043"
       ],
@@ -2220,9 +2219,9 @@
       ],
       "hard_gate": "capability_promotion",
       "claim": {
-        "claimed_by": "",
-        "claimed_at": "",
-        "completed_at": "",
+        "claimed_by": "yangz / Codex",
+        "claimed_at": "2026-09-14T10:25:00",
+        "completed_at": "2026-09-14T10:35:00",
         "commit": ""
       }
     },
@@ -2231,7 +2230,7 @@
       "package_id": "PROM-P012",
       "package_title": "Cross-engine campaign real-execution closure",
       "sequence_in_package": 1,
-      "status": "pending",
+      "status": "available",
       "depends_on_tasks": [
         "PROM-T0032",
         "PROM-T0036",
