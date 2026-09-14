@@ -21,6 +21,33 @@ from chem_compute_ml.task_families import (
 from chem_compute_ml.training_preview import MlTrainingEvaluationPreview
 
 
+class ExternalEvaluationRequest(BaseModel):
+    """Structured external evaluation request.
+
+    Defines requirements for external evaluation including datasets,
+    metrics, and evaluation protocol.
+    """
+
+    request_id: str
+    model_registry_package_ref: str
+    candidate_refs: tuple[str, ...] = Field(min_length=1)
+    required_dataset_characteristics: dict[str, Any] = Field(default_factory=dict)
+    required_metrics: tuple[str, ...] = Field(min_length=1)
+    evaluation_protocol_ref: str
+    request_performed: bool = False
+
+    @model_validator(mode="after")
+    def validate_request(self) -> ExternalEvaluationRequest:
+        require_non_empty(self.request_id, "request_id")
+        require_non_empty(self.model_registry_package_ref, "model_registry_package_ref")
+        require_non_empty(self.evaluation_protocol_ref, "evaluation_protocol_ref")
+        if self.request_performed:
+            raise MlForbiddenSideEffectError(
+                "External evaluation request cannot be performed at preview stage"
+            )
+        return self
+
+
 class MlActiveLearningSelectionCriterion(BaseModel):
     criterion_id: str
     acquisition_function: str
@@ -166,6 +193,7 @@ class MlActiveLearningBridge(BaseModel):
     ranked_candidate_refs: list[str]
     benchmark_metrics: dict[str, Any] = Field(default_factory=dict)
     external_evaluation_request_preview: dict[str, Any] = Field(default_factory=dict)
+    external_evaluation_request: ExternalEvaluationRequest | None = None
     bridge_quality_gate: GateResult
     evidence_record: EvidenceRecord
     blockers: list[str] = Field(default_factory=list)
@@ -245,6 +273,24 @@ def build_ml_active_learning_bridge(
         else tuple()
     )
     blockers = [] if gate.status == GateStatus.PASS else list(gate.blockers)
+    
+    # Build structured external evaluation request if gate passes
+    external_evaluation_request = None
+    if gate.status == GateStatus.PASS:
+        external_evaluation_request = ExternalEvaluationRequest(
+            request_id=f"{request.request_id}.ext_eval_request",
+            model_registry_package_ref=model_registry_candidate.candidate_id,
+            candidate_refs=tuple(ranked),
+            required_dataset_characteristics={
+                "min_samples": 100,
+                "distribution_shift_check_required": True,
+                "contamination_check_required": True,
+            },
+            required_metrics=("accuracy", "calibration_error", "generalization_gap"),
+            evaluation_protocol_ref="protocol.external_evaluation.v1",
+            request_performed=False,
+        )
+    
     return MlActiveLearningBridge(
         bridge_id=f"{request.request_id}.bridge",
         request_id=request.request_id,
@@ -264,6 +310,7 @@ def build_ml_active_learning_bridge(
             "reason": "top-ranked candidates require external validation",
             "request_performed": False,
         },
+        external_evaluation_request=external_evaluation_request,
         bridge_quality_gate=gate,
         evidence_record=evidence,
         blockers=blockers,

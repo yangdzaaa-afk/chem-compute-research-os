@@ -3073,3 +3073,4 @@ asp_final_input_materialization_preflight output is observability metadata only 
 | PROM-T0038 | 2026-09-12 | ✅ | 轨迹证据包 |
 | PROM-T0039 | 2026-09-13 | ✅ | 授权 MD 资格验证 |
 | PROM-T0040 | 2026-09-13 | ✅ | **部分阻塞决策** - 工程级别通过 ✅，生产级别阻塞 ❌ |
+""
