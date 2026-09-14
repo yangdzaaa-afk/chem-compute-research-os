@@ -18,7 +18,8 @@
     "GAP-016"
   ],
   "available_task_ids": [
-    "PROM-T0036"
+    "PROM-T0040",
+    "PROM-T0042"
   ],
   "blocked_task_ids": [],
   "packages": [
@@ -1859,7 +1860,7 @@
       "package_id": "PROM-P009",
       "package_title": "Gaussian production scientific qualification",
       "sequence_in_package": 4,
-      "status": "available",
+      "status": "completed",
       "depends_on_tasks": [
         "PROM-T0035"
       ],
@@ -1890,10 +1891,10 @@
       ],
       "hard_gate": "capability_promotion",
       "claim": {
-        "claimed_by": "",
-        "claimed_at": "",
-        "completed_at": "",
-        "commit": ""
+        "claimed_by": "codex",
+        "claimed_at": "2026-09-14T09:20:00+08:00",
+        "completed_at": "2026-09-14T09:45:00+08:00",
+        "commit": "5d3d25f"
       }
     },
     {
@@ -2031,7 +2032,7 @@
       "package_id": "PROM-P010",
       "package_title": "MD production scientific qualification",
       "sequence_in_package": 4,
-      "status": "pending",
+      "status": "available",
       "depends_on_tasks": [
         "PROM-T0039"
       ],
@@ -2115,7 +2116,7 @@
       "package_id": "PROM-P011",
       "package_title": "ML production model qualification",
       "sequence_in_package": 2,
-      "status": "pending",
+      "status": "available",
       "depends_on_tasks": [
         "PROM-T0041"
       ],
