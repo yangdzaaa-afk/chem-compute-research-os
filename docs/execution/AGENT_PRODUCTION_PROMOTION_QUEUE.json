@@ -18,7 +18,6 @@
     "GAP-016"
   ],
   "available_task_ids": [
-    "PROM-T0040",
     "PROM-T0042"
   ],
   "blocked_task_ids": [],
@@ -281,7 +280,7 @@
     {
       "package_id": "PROM-P010",
       "title": "MD production scientific qualification",
-      "status": "available",
+      "status": "completed",
       "source_gap_ids": [
         "GAP-011"
       ],
@@ -2032,7 +2031,7 @@
       "package_id": "PROM-P010",
       "package_title": "MD production scientific qualification",
       "sequence_in_package": 4,
-      "status": "available",
+      "status": "completed",
       "depends_on_tasks": [
         "PROM-T0039"
       ],
