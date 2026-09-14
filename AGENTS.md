@@ -355,3 +355,39 @@ python -m compileall packages tools
 ## Subagent usage
 
 Use subagents to increase throughput only when the task can be split cleanly. For small single-file or ledger-only work, the main agent should work alone. For medium tasks, subagents should usually perform read-only investigation across current abstractions, official/OSS options, legacy behavior, and tests. For larger capability slices, writable subagents are allowed when ownership is isolated by package, file set, fixture set, or test surface; each writable subagent must declare its file scope before editing and must not modify shared ledgers, task registry rows, or the same files as another subagent. The main agent owns interface decisions, conflict resolution, final edits, ledger/registry updates, validation, commit, and push. Legacy-code subagents must classify reusable assets using `docs/22_LEGACY_TOOL_REUSE_POLICY.md`. Subagent findings must be summarized in `docs/execution/SUBAGENT_REPORTS/` only when they affect architecture or implementation.
+
+## Workspace hygiene rules
+
+Keep the working directory clean after every task completion. The workspace is a development environment, not an output storage location.
+
+**Mandatory cleanup after task completion:**
+
+1. **Remove temporary scripts**: Delete any `temp_*.py`, `debug_*.py`, `test_*.py` scripts created for one-time debugging or verification.
+2. **Remove test outputs**: Delete `*.txt`, `*.log`, `*_output.*` files produced by test runs, unless they are permanent fixtures or test baselines committed to the repository.
+3. **Remove compute artifacts**: Delete calculation output files (`.chk`, `.fchk`, `.edr`, `.gro`, `.xtc`, `.log`, `.out`, `.err`) from the workspace root. Real computation artifacts belong in the external evidence root (`B:\Chem_Compute\evidence\`), not the source repository.
+4. **Clean work directories**: Remove temporary files from `work/`, `examples/scratch/`, or any other staging directories used during task execution.
+5. **Verify clean state**: Run `git status` after cleanup to confirm no untracked temporary files remain (`.zcode/` session directory is expected and should stay).
+
+**What to keep:**
+
+- Committed source code, tests, fixtures, and documentation
+- `.zcode/` session directory (managed by ZCode, already in `.gitignore`)
+- Permanent example files explicitly committed to the repository
+- Configuration files (`.gitignore`, `.pre-commit-config.yaml`, etc.)
+
+**Evidence archival:**
+
+- Real compute authorization tickets, execution records, collected artifacts, parser outputs, and qualification evidence must be written to the external evidence root specified by `CHEM_COMPUTE_EVIDENCE_ROOT` (e.g., `B:\Chem_Compute\evidence\`).
+- Never commit real execution artifacts, logs, or authorization tickets to the source repository.
+- Test fixtures and fake runner outputs used for unit/integration tests are allowed in `fixtures/` and `tests/` directories.
+
+**Self-assessment after every task:**
+
+After completing each task, write a brief habit improvement summary covering:
+
+1. What temporary files were created during this task and whether they were properly cleaned.
+2. Whether any outputs were mistakenly left in the workspace root that should have been archived elsewhere or deleted.
+3. Any workflow improvements identified for future tasks (e.g., using a dedicated staging directory, better naming conventions, or more timely cleanup).
+4. Confirmation that `git status` shows a clean working directory (only `.zcode/` untracked).
+
+This self-assessment may be included in the final task summary or recorded in a memory if the improvement applies to future work.
