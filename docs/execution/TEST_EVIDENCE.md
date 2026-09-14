@@ -866,9 +866,9 @@ Audit result: the design matrix contains 18 expected capability rows and all 18 
 
 ## PROM-T0040: MD 生产链推进或阻塞决策
 
-**日期**: 2026-09-13  
-**决策**: 部分阻塞 - 工程验证通过 ✅，生产科学使用阻塞 ❌  
-**证据级别**: FIXTURE  
+**日期**: 2026-09-13
+**决策**: 部分阻塞 - 工程验证通过 ✅，生产科学使用阻塞 ❌
+**证据级别**: FIXTURE
 
 ### 批准的能力 (FIXTURE 证据级别)
 - ✅ `md.backend.gromacs_execution`: GROMACS 后端功能验证

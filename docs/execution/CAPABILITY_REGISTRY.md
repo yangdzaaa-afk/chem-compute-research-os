@@ -1329,7 +1329,8 @@ Promotion is stricter than task completion.
   - `task_center_readiness` output is observability metadata only and is not dispatch approval, final input readiness, state-center truth, or scientific acceptance
   - `vasp_input_preview` output is observability metadata only and is not final input compilation, POTCAR selection, dispatch approval, state-center truth, or scientific acceptance
   - `vasp_materialization_authorization_preview` output is observability metadata only and is not final input approval, POTCAR policy completion, filesystem materialization, dispatch approval, state-center truth, or scientific acceptance
-  - asp_final_input_materialization_preflight output is observability metadata only and is not final input compiler permission, POTCAR policy completion, filesystem materialization, dispatch approval, state-center truth, or scientific acceptance
+  -
+asp_final_input_materialization_preflight output is observability metadata only and is not final input compiler permission, POTCAR policy completion, filesystem materialization, dispatch approval, state-center truth, or scientific acceptance
   - readiness-gated preview output is still fixture-local dry-run observability and is not persistent TaskCenter truth, runner admission, final input readiness, or scientific acceptance
   - `runner_admission` output is a local no-op pre-submit preview and is not real dispatch approval, runner authority, scheduler evidence, or scientific acceptance
   - `local_evidence_package` output is not a persistent artifact/provenance/evidence store, dispatch approval, final input readiness, accepted claim, or scientific acceptance
@@ -3014,12 +3015,12 @@ Promotion is stricter than task completion.
 
 ## MD Production Chain (Molecular Dynamics)
 
-**能力ID**: `md.production_chain`  
-**所有者**: `chem_compute_md`, `chem_compute_ops`  
-**状态**: `engineering_qualified` (部分阻塞)  
-**证据级别**: `FIXTURE`  
-**最后更新**: 2026-09-13  
-**推进任务**: PROM-T0040  
+**能力ID**: `md.production_chain`
+**所有者**: `chem_compute_md`, `chem_compute_ops`
+**状态**: `engineering_qualified` (部分阻塞)
+**证据级别**: `FIXTURE`
+**最后更新**: 2026-09-13
+**推进任务**: PROM-T0040
 **决策文档**: `B:\Chem_Compute\evidence\prom-t0040-md-promotion-decision.md`
 
 ### 批准的能力 ✅
@@ -3072,4 +3073,3 @@ Promotion is stricter than task completion.
 | PROM-T0038 | 2026-09-12 | ✅ | 轨迹证据包 |
 | PROM-T0039 | 2026-09-13 | ✅ | 授权 MD 资格验证 |
 | PROM-T0040 | 2026-09-13 | ✅ | **部分阻塞决策** - 工程级别通过 ✅，生产级别阻塞 ❌ |
-

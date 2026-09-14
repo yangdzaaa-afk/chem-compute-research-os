@@ -2063,10 +2063,10 @@
       ],
       "hard_gate": "capability_promotion",
       "claim": {
-        "claimed_by": "",
-        "claimed_at": "",
-        "completed_at": "",
-        "commit": ""
+        "claimed_by": "codex",
+        "claimed_at": "2026-09-14T10:00:00+08:00",
+        "completed_at": "2026-09-14T10:45:00+08:00",
+        "commit": "8b4faab"
       }
     },
     {
