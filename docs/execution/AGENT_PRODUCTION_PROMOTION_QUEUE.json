@@ -17,7 +17,7 @@
     "GAP-016"
   ],
   "available_task_ids": [
-    "PROM-T0045"
+    "PROM-T0046"
   ],
   "blocked_task_ids": [],
   "packages": [
@@ -2230,7 +2230,7 @@
       "package_id": "PROM-P012",
       "package_title": "Cross-engine campaign real-execution closure",
       "sequence_in_package": 1,
-      "status": "available",
+      "status": "completed",
       "depends_on_tasks": [
         "PROM-T0032",
         "PROM-T0036",
@@ -2266,10 +2266,10 @@
       ],
       "hard_gate": "queue_consumer",
       "claim": {
-        "claimed_by": "",
-        "claimed_at": "",
-        "completed_at": "",
-        "commit": ""
+        "claimed_by": "yangz / Codex",
+        "claimed_at": "2026-09-16T10:00:00",
+        "completed_at": "2026-09-16T12:30:00",
+        "commit": "eebef98"
       }
     },
     {
