@@ -562,6 +562,24 @@ from chem_compute_core.vector_index import (
     build_qdrant_vector_index_profile,
     vector_index_rebuild_sha256,
 )
+from chem_compute_core.queue_consumer import (
+    QUEUE_CONSUMER_CONTRACT_VERSION,
+    QueueConsumerMetrics,
+    QueueConsumerPort,
+    QueueTaskPriority,
+    QueueTaskRecord,
+    QueueTaskSpec,
+    QueueTaskState,
+)
+from chem_compute_core.runner_dispatcher import (
+    RUNNER_DISPATCHER_CONTRACT_VERSION,
+    EngineRunnerPort,
+    RunnerCapabilities,
+    RunnerDispatchFailure,
+    RunnerDispatchReceipt,
+    RunnerDispatcherPort,
+    RunnerDispatchRequest,
+)
 
 __all__ = [
     "ARTIFACT_STORE_CONTRACT_VERSION",
@@ -1061,5 +1079,21 @@ __all__ = [
     "vector_index_rebuild_sha256",
     "warning_fingerprint",
     "write_text_lf",
+    # Queue consumer
+    "QUEUE_CONSUMER_CONTRACT_VERSION",
+    "QueueConsumerMetrics",
+    "QueueConsumerPort",
+    "QueueTaskPriority",
+    "QueueTaskRecord",
+    "QueueTaskSpec",
+    "QueueTaskState",
+    # Runner dispatcher
+    "RUNNER_DISPATCHER_CONTRACT_VERSION",
+    "EngineRunnerPort",
+    "RunnerCapabilities",
+    "RunnerDispatchFailure",
+    "RunnerDispatchReceipt",
+    "RunnerDispatcherPort",
+    "RunnerDispatchRequest",
 ]
 __version__ = "0.1.0"

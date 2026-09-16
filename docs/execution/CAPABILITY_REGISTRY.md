@@ -3262,3 +3262,174 @@ asp_final_input_materialization_preflight output is observability metadata only 
 | PROM-T0042 | 2026-09-13 | ✅ | ML 外部评估证据摄入 |
 | PROM-T0043 | 2026-09-14 | ✅ | ML 授权生产模型训练 |
 | PROM-T0044 | 2026-09-14 | ✅ | **部分晋升决策** - 工程资格通过 ✅，生产就绪阻塞 ❌ |
+
+---
+
+## capability.campaign.queue_consumer_and_runner_dispatcher
+
+### 基本信息
+
+- **标题**: Campaign 队列消费者和运行器分发系统
+- **所属包**: `chem_compute_core`, `chem_compute_campaign`
+- **能力类型**: infrastructure
+- **状态**: `integration_validated`
+- **晋升级别**: `candidate`
+- **关联任务**: PROM-T0045
+
+### 提供的功能
+
+**队列消费者合约** (`chem_compute_core.queue_consumer`):
+- `QueueConsumerPort`: 持久队列消费者协议
+- `QueueTaskSpec`: 任务规范（任务ID、引擎族、优先级、依赖、授权引用）
+- `QueueTaskRecord`: 任务记录（状态、重试计数、运行ID、证据引用）
+- `QueueTaskState`: 任务状态枚举（PENDING, READY, DISPATCHED, RUNNING, COMPLETED, FAILED, CANCELLED, BLOCKED）
+- `QueueTaskPriority`: 优先级枚举（CRITICAL, HIGH, NORMAL, LOW）
+- `QueueConsumerMetrics`: 队列度量（各状态任务计数、延迟统计）
+
+**运行器分发器合约** (`chem_compute_core.runner_dispatcher`):
+- `RunnerDispatcherPort`: 运行器分发协议
+- `EngineRunnerPort`: 引擎运行器协议（每个引擎包实现）
+- `RunnerDispatchRequest`: 分发请求
+- `RunnerDispatchReceipt`: 分发成功回执
+- `RunnerDispatchFailure`: 分发失败记录
+- `RunnerCapabilities`: 运行器能力（支持的配置、并发限制、当前负载）
+
+**Campaign 集成层** (`chem_compute_campaign.queue_orchestration`):
+- `bind_campaign_dag_to_queue()`: 将 Campaign DAG 调度器绑定到队列
+- `bind_repair_branch_to_queue()`: 将修复分支编排绑定到队列
+
+### 依赖项
+
+- `chem_compute_core.contracts.DomainRef`: 授权和决策包引用
+- `chem_compute_core.contracts.RunnerQueueState`: 运行器状态枚举
+- `chem_compute_core.contracts.RunnerQueueStatus`: 运行器状态记录
+- `chem_compute_campaign.dag_schedule.CampaignDagSchedule`: DAG 调度器
+- `chem_compute_campaign.repair_branch_orchestration.RepairBranchOrchestration`: 修复分支编排器
+
+### 证据
+
+**测试证据**:
+```bash
+# 队列消费者和运行器分发器核心功能测试
+cd packages/chem_compute_core
+B:\Chem_Compute\.venv-main\Scripts\python.exe -m pytest tests/test_queue_consumer_and_runner_dispatcher.py -v
+# 结果: 8 passed
+```
+
+**测试覆盖**:
+1. ✅ 队列入队和就绪任务检索
+2. ✅ 任务依赖管理（PENDING → READY 转换）
+3. ✅ 失败任务重试（可配置最大重试次数）
+4. ✅ 运行器路由到正确引擎
+5. ✅ 运行器不可用时返回失败
+6. ✅ 队列度量统计
+7. ✅ Mock 引擎运行器完整生命周期
+8. ✅ 运行器容量限制检查
+
+**合约验证**:
+```bash
+B:\Chem_Compute\.venv-main\Scripts\python.exe tools\verify_repo_contracts.py
+# 结果: [OK] repository contracts verified
+```
+
+**导入验证**:
+```bash
+cd packages/chem_compute_core
+set PYTHONPATH=src
+python -c "from chem_compute_core import QueueConsumerPort, QueueTaskSpec, RunnerDispatcherPort, RunnerDispatchRequest; print('All imports successful')"
+# 结果: All imports successful
+```
+
+### 限制
+
+1. **仅提供协议和合约**: 当前实现仅定义 `Protocol` 接口，未提供生产级持久化实现
+2. **测试使用内存实现**: `InMemoryQueueConsumer` 和 `MockEngineRunner` 仅用于测试，不适合生产
+3. **无持久化存储**: 队列状态和运行器状态不持久化到数据库或对象存储
+4. **无分布式支持**: 未实现跨进程或跨节点的队列消费和任务分发
+5. **无故障恢复**: 进程重启后队列状态丢失
+6. **无监控和告警**: 缺少队列深度监控、延迟告警、运行器健康检查
+7. **无负载均衡**: 未实现多运行器实例的负载均衡
+8. **Campaign 集成层未完全验证**: `bind_campaign_dag_to_queue` 和 `bind_repair_branch_to_queue` 尚未通过端到端集成测试
+
+### 验证命令
+
+```bash
+# 运行队列消费者和运行器分发器测试
+cd packages/chem_compute_core
+B:\Chem_Compute\.venv-main\Scripts\python.exe -m pytest tests/test_queue_consumer_and_runner_dispatcher.py -v
+
+# 验证仓库合约
+B:\Chem_Compute\.venv-main\Scripts\python.exe tools\verify_repo_contracts.py
+
+# 验证导入
+cd packages/chem_compute_core
+set PYTHONPATH=src && python -c "from chem_compute_core import QueueConsumerPort, RunnerDispatcherPort"
+```
+
+### 下游可用性
+
+**是，但有严格限制**:
+- ✅ 可用于定义队列消费者和运行器分发器的公共接口
+- ✅ 可用于编写符合协议的具体实现
+- ✅ 可用于单元测试和集成测试（使用内存实现）
+- ❌ **不可用于生产环境**（无持久化、无分布式、无故障恢复）
+- ❌ **不可用于真实 Campaign 执行**（集成层未完全验证）
+- ⚠️ 依赖此能力的下游代码必须：
+  - 提供符合 `QueueConsumerPort` 和 `RunnerDispatcherPort` 的具体实现
+  - 实现持久化存储（PostgreSQL、Redis 或其他）
+  - 实现故障恢复和重试逻辑
+  - 添加监控和告警
+
+### 阻塞 `promoted_production`
+
+**阻塞原因**:
+1. ❌ **缺少持久化队列实现**: 需要 PostgreSQL 或 Redis 支持的队列
+2. ❌ **缺少持久化运行器注册表**: 运行器能力和状态未持久化
+3. ❌ **缺少分布式协调**: 无 leader 选举、无任务锁、无分布式事务
+4. ❌ **缺少故障恢复**: 进程重启后队列和运行器状态丢失
+5. ❌ **缺少监控**: 无队列深度、延迟、吞吐量监控
+6. ❌ **缺少端到端集成测试**: Campaign DAG 调度器和修复分支编排器与队列的集成未完全验证
+7. ❌ **缺少真实引擎运行器**: VASP、Gaussian、MD、ML 引擎运行器未实现
+8. ❌ **缺少授权验证**: 队列消费和任务分发未验证授权票证有效性
+
+### Mock/Dry-run 债务
+
+- ✅ 队列消费者和运行器分发器协议已定义
+- ❌ 持久化队列实现仍是 mock（`InMemoryQueueConsumer` 仅用于测试）
+- ❌ 运行器分发器实现仍是 mock（`InMemoryRunnerDispatcher` 仅用于测试）
+- ❌ 引擎运行器仍是 mock（`MockEngineRunner` 仅用于测试）
+- ❌ Campaign 集成层仍未通过端到端集成测试
+
+### 回滚计划
+
+如果需要回滚此晋升：
+1. 移除 `candidate` 标记
+2. 将此能力返回到 `experimental` 状态
+3. 阻塞新的下游队列消费者和运行器分发器依赖
+4. 保留所有 PROM-T0045 的协议定义、测试和文档作为架构参考
+
+### 下一步行动
+
+**必需**（生产就绪前）:
+1. 实现持久化队列消费者（PostgreSQL 或 Redis）
+2. 实现持久化运行器注册表
+3. 实现分布式协调（leader 选举、任务锁）
+4. 实现故障恢复和检查点
+5. 添加队列和运行器监控
+6. 实现真实引擎运行器（VASP、Gaussian、MD、ML）
+7. 完成 Campaign DAG 调度器和修复分支编排器与队列的端到端集成测试
+8. 添加授权验证和安全审计
+
+**推荐**（增强鲁棒性）:
+1. 添加任务优先级动态调整
+2. 实现运行器自动扩缩容
+3. 添加任务死信队列
+4. 实现跨集群任务调度
+5. 添加任务执行轨迹和性能分析
+6. 实现任务依赖可视化
+
+### 推进记录
+
+| 任务 | 日期 | 状态 | 交付 |
+|------|------|------|------|
+| PROM-T0045 | 2026-09-12 | ✅ | Campaign 队列消费者和运行器分发器合约 | 

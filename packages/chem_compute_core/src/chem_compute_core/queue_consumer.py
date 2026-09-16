@@ -1,0 +1,278 @@
+"""Durable queue consumer contract for campaign task execution.
+
+This module defines the protocol for consuming tasks from a durable queue,
+routing them to appropriate runners, and tracking their execution lifecycle.
+"""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime
+from enum import StrEnum
+from typing import Any, Protocol, runtime_checkable
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from chem_compute_core.contracts import DomainRef, RunnerQueueState
+
+QUEUE_CONSUMER_CONTRACT_VERSION = "chem_compute_core.queue_consumer.v1"
+
+
+class QueueTaskState(StrEnum):
+    """Task state in the durable queue."""
+
+    PENDING = "pending"
+    READY = "ready"
+    DISPATCHED = "dispatched"
+    RUNNING = "running"
+    COMPLETED = "completed"
+    FAILED = "failed"
+    CANCELLED = "cancelled"
+    BLOCKED = "blocked"
+
+
+class QueueTaskPriority(StrEnum):
+    """Task priority for queue ordering."""
+
+    CRITICAL = "critical"
+    HIGH = "high"
+    NORMAL = "normal"
+    LOW = "low"
+
+
+class _FrozenModel(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+
+class QueueTaskSpec(_FrozenModel):
+    """Specification for a task to be enqueued."""
+
+    contract_version: str = QUEUE_CONSUMER_CONTRACT_VERSION
+    task_id: str = Field(min_length=1)
+    campaign_id: str = Field(min_length=1)
+    graph_id: str = Field(min_length=1)
+    node_id: str = Field(min_length=1)
+    engine_family: str = Field(min_length=1)  # vasp, gaussian, md, ml
+    runner_profile_ref: str = Field(min_length=1)
+    priority: QueueTaskPriority = QueueTaskPriority.NORMAL
+    task_payload: dict[str, Any]
+    authorization_ref: DomainRef
+    decision_package_ref: DomainRef
+    evidence_refs: tuple[str, ...] = Field(default_factory=tuple)
+    depends_on_task_ids: tuple[str, ...] = Field(default_factory=tuple)
+    resource_hints: dict[str, Any] = Field(default_factory=dict)
+    enqueued_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+
+
+class QueueTaskRecord(_FrozenModel):
+    """Immutable record of a task in the queue with execution state."""
+
+    contract_version: str = QUEUE_CONSUMER_CONTRACT_VERSION
+    spec: QueueTaskSpec
+    state: QueueTaskState
+    runner_state: RunnerQueueState | None = None
+    run_id: str | None = None
+    dispatched_at: datetime | None = None
+    started_at: datetime | None = None
+    completed_at: datetime | None = None
+    failure_message: str | None = None
+    retry_count: int = Field(default=0, ge=0)
+    max_retries: int = Field(default=3, ge=0)
+    state_updated_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+    produced_evidence_refs: tuple[str, ...] = Field(default_factory=tuple)
+
+    @property
+    def is_terminal(self) -> bool:
+        """Check if task is in a terminal state."""
+        return self.state in {
+            QueueTaskState.COMPLETED,
+            QueueTaskState.FAILED,
+            QueueTaskState.CANCELLED,
+        }
+
+    @property
+    def is_retryable(self) -> bool:
+        """Check if task can be retried."""
+        return (
+            self.state == QueueTaskState.FAILED
+            and self.retry_count < self.max_retries
+            and self.failure_message is not None
+            and "authorization_denied" not in self.failure_message.lower()
+        )
+
+
+class QueueConsumerMetrics(_FrozenModel):
+    """Metrics for queue consumer health monitoring."""
+
+    pending_count: int = Field(ge=0)
+    ready_count: int = Field(ge=0)
+    dispatched_count: int = Field(ge=0)
+    running_count: int = Field(ge=0)
+    completed_count: int = Field(ge=0)
+    failed_count: int = Field(ge=0)
+    blocked_count: int = Field(ge=0)
+    oldest_pending_age_seconds: float | None = None
+    average_dispatch_latency_seconds: float | None = None
+    observed_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+
+
+@runtime_checkable
+class QueueConsumerPort(Protocol):
+    """Protocol for consuming tasks from a durable queue.
+
+    Implementations must be thread-safe if accessed concurrently.
+    """
+
+    def enqueue_task(self, spec: QueueTaskSpec) -> QueueTaskRecord:
+        """Add a task to the queue.
+
+        Args:
+            spec: Task specification to enqueue
+
+        Returns:
+            Initial task record with PENDING state
+
+        Raises:
+            ValueError: If task_id already exists or spec is invalid
+        """
+        ...
+
+    def get_ready_tasks(
+        self,
+        *,
+        engine_family: str | None = None,
+        limit: int = 10,
+    ) -> tuple[QueueTaskRecord, ...]:
+        """Get tasks that are ready to dispatch.
+
+        A task is ready if:
+        - state is READY
+        - all dependencies are completed
+        - authorization is still valid
+
+        Args:
+            engine_family: Optional filter by engine family
+            limit: Maximum number of tasks to return
+
+        Returns:
+            Tuple of ready task records, ordered by priority and enqueued_at
+        """
+        ...
+
+    def mark_dispatched(
+        self,
+        *,
+        task_id: str,
+        run_id: str,
+        runner_profile_ref: str,
+    ) -> QueueTaskRecord:
+        """Mark a task as dispatched to a runner.
+
+        Args:
+            task_id: Task identifier
+            run_id: Runner execution identifier
+            runner_profile_ref: Runner profile used
+
+        Returns:
+            Updated task record with DISPATCHED state
+
+        Raises:
+            ValueError: If task not found or not in READY state
+        """
+        ...
+
+    def update_runner_state(
+        self,
+        *,
+        task_id: str,
+        runner_state: RunnerQueueState,
+        failure_message: str | None = None,
+    ) -> QueueTaskRecord:
+        """Update task state based on runner feedback.
+
+        Args:
+            task_id: Task identifier
+            runner_state: Current runner state
+            failure_message: Optional failure description
+
+        Returns:
+            Updated task record
+
+        Raises:
+            ValueError: If task not found or state transition invalid
+        """
+        ...
+
+    def mark_completed(
+        self,
+        *,
+        task_id: str,
+        evidence_refs: tuple[str, ...],
+    ) -> QueueTaskRecord:
+        """Mark a task as successfully completed.
+
+        Args:
+            task_id: Task identifier
+            evidence_refs: Evidence produced by execution
+
+        Returns:
+            Updated task record with COMPLETED state
+
+        Raises:
+            ValueError: If task not found or not in RUNNING state
+        """
+        ...
+
+    def mark_failed(
+        self,
+        *,
+        task_id: str,
+        failure_message: str,
+        retryable: bool = True,
+    ) -> QueueTaskRecord:
+        """Mark a task as failed.
+
+        Args:
+            task_id: Task identifier
+            failure_message: Failure description
+            retryable: Whether task can be retried
+
+        Returns:
+            Updated task record with FAILED state or READY if retrying
+
+        Raises:
+            ValueError: If task not found
+        """
+        ...
+
+    def get_task(self, task_id: str) -> QueueTaskRecord | None:
+        """Get task record by ID.
+
+        Args:
+            task_id: Task identifier
+
+        Returns:
+            Task record or None if not found
+        """
+        ...
+
+    def get_metrics(self) -> QueueConsumerMetrics:
+        """Get current queue consumer metrics.
+
+        Returns:
+            Metrics snapshot
+        """
+        ...
+
+    def cancel_task(self, task_id: str) -> QueueTaskRecord:
+        """Cancel a pending or running task.
+
+        Args:
+            task_id: Task identifier
+
+        Returns:
+            Updated task record with CANCELLED state
+
+        Raises:
+            ValueError: If task not found or already terminal
+        """
+        ...
