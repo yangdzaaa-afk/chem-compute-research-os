@@ -224,12 +224,22 @@ def test_high_throughput_processing() -> None:
                 decision_package_ref=task.spec.decision_package_ref,
             )
             
-            result = dispatcher.dispatch(request=request)
+            result = dispatcher.dispatch_task(request=request)
             
             dispatch_duration_ms = (time.perf_counter() - dispatch_start) * 1000
             metrics.record_dispatch(dispatch_duration_ms)
             
             if hasattr(result, 'run_id'):
+                # Mark task as dispatched and running before completing
+                queue.mark_dispatched(
+                    task_id=task.spec.task_id,
+                    run_id=result.run_id,
+                    runner_profile_ref=task.spec.runner_profile_ref,
+                )
+                queue.update_runner_state(
+                    task_id=task.spec.task_id,
+                    runner_state=RunnerQueueState.RUNNING,
+                )
                 # Mark as completed
                 queue.mark_completed(
                     task_id=task.spec.task_id,
@@ -307,12 +317,35 @@ def test_fault_injection_task_failures() -> None:
             )
             
             try:
-                result = dispatcher.dispatch(request=request)
+                result = dispatcher.dispatch_task(request=request)
                 if hasattr(result, 'run_id'):
+                    # Mark as dispatched and running before completing
+                    queue.mark_dispatched(
+                        task_id=task.spec.task_id,
+                        run_id=result.run_id,
+                        runner_profile_ref=task.spec.runner_profile_ref,
+                    )
+                    queue.update_runner_state(
+                        task_id=task.spec.task_id,
+                        runner_state=RunnerQueueState.RUNNING,
+                    )
                     queue.mark_completed(task_id=task.spec.task_id, evidence_refs=("evidence",))
                     completed_count += 1
+                else:
+                    # Dispatch failed
+                    queue.mark_failed(task_id=task.spec.task_id, failure_message="dispatch_failed")
+                    failed_count += 1
             except Exception:
-                queue.mark_failed(task_id=task.spec.task_id, failure_reason="dispatch_failed")
+                # Need to mark as dispatched first if not already
+                try:
+                    queue.mark_dispatched(
+                        task_id=task.spec.task_id,
+                        run_id=f"failed-{task.spec.task_id}",
+                        runner_profile_ref=task.spec.runner_profile_ref,
+                    )
+                except:
+                    pass  # Already dispatched
+                queue.mark_failed(task_id=task.spec.task_id, failure_message="dispatch_failed")
                 failed_count += 1
     
     # Verify fault handling
@@ -418,7 +451,16 @@ def test_memory_stability_long_run() -> None:
                     authorization_ref=task.spec.authorization_ref,
                     decision_package_ref=task.spec.decision_package_ref,
                 )
-                dispatcher.dispatch(request=request)
+                dispatcher.dispatch_task(request=request)
+                queue.mark_dispatched(
+                    task_id=task.spec.task_id,
+                    run_id=f"run-{task.spec.task_id}",
+                    runner_profile_ref=task.spec.runner_profile_ref,
+                )
+                queue.update_runner_state(
+                    task_id=task.spec.task_id,
+                    runner_state=RunnerQueueState.RUNNING,
+                )
                 queue.mark_completed(task_id=task.spec.task_id, evidence_refs=("evidence",))
                 total_completed += 1
     
@@ -521,9 +563,12 @@ def test_end_to_end_campaign_load() -> None:
             CampaignDagNodeSpec(
                 node_id=f"node-{i}",
                 engine_family="vasp",
-                runner_profile_ref="local.mock",
-                task_payload={"campaign": campaign_idx, "node": i},
-                dependencies=tuple(),
+                owner_package="chem_compute_vasp",
+                node_type="computation",
+                task_ref_id=f"task-{campaign_idx}-{i}",
+                task_ref_type="vasp.relax",
+                depends_on=tuple(),
+                resource_hints={"campaign": campaign_idx, "node": i},
             )
             for i in range(nodes_per_campaign)
         )
