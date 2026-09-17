@@ -21,13 +21,12 @@ from chem_compute_core import (
     RunnerDispatchFailure,
     RunnerDispatchReceipt,
     RunnerDispatchRequest,
-    RunnerQueueState,
 )
 from chem_compute_campaign.task_graph import (
     CampaignDagNodeResult,
     CampaignDagNodeSpec,
-    CampaignDagNodeState,
     CampaignDagSchedule,
+    CampaignDagScheduledNode,
     CampaignDagScheduleStatus,
     schedule_multi_engine_campaign_dag,
 )
@@ -132,6 +131,7 @@ class CampaignQueueOrchestrator:
                 authorization_ref=authorization_ref,
                 decision_package_ref=decision_package_ref,
                 priority=priority,
+                runner_profile_ref="default.runner",  # Use default runner profile
             )
 
         return CampaignQueueBinding(
@@ -227,9 +227,6 @@ class CampaignQueueOrchestrator:
         # Collect results from completed tasks
         results: list[CampaignDagNodeResult] = []
 
-        # Get all tasks for this campaign
-        metrics = self._queue.get_metrics()
-        
         # Poll each dispatched/running task
         # In a real implementation, we'd track campaign tasks separately
         # For now, we'll check tasks by matching campaign_id prefix in task_id
@@ -269,7 +266,6 @@ class CampaignQueueOrchestrator:
 
         # Count tasks by state
         # In production, this would query queue for campaign tasks
-        metrics = self._queue.get_metrics()
 
         return CampaignExecutionStatus(
             campaign_id=campaign_id,
@@ -287,27 +283,35 @@ class CampaignQueueOrchestrator:
         *,
         campaign_id: str,
         graph_id: str,
-        node: CampaignDagNodeSpec,
+        node: CampaignDagScheduledNode,
         authorization_ref: DomainRef,
         decision_package_ref: DomainRef,
-        priority: QueueTaskPriority,
+        priority: QueueTaskPriority = QueueTaskPriority.NORMAL,
+        runner_profile_ref: str = "default.runner",
+        task_payload: dict[str, Any] | None = None,
     ) -> QueueTaskRecord:
-        """Enqueue a single node as a task.
-
+        """Enqueue a scheduled node as a queue task.
+        
         Args:
             campaign_id: Campaign identifier
             graph_id: Task graph identifier
-            node: Node specification to enqueue
+            node: Scheduled node to enqueue
             authorization_ref: Authorization for execution
             decision_package_ref: Research decision package
-            priority: Task priority
-
+            priority: Task priority for queue ordering
+            runner_profile_ref: Runner profile to use (defaults to "default.runner")
+            task_payload: Task-specific payload (defaults to resource_hints)
+            
         Returns:
             Queue task record
-
+            
         Raises:
             ValueError: If enqueue fails
         """
+        # Use resource_hints as task payload if not provided
+        if task_payload is None:
+            task_payload = node.resource_hints
+        
         # Build task spec from node
         task_spec = QueueTaskSpec(
             task_id=f"{campaign_id}.{node.node_id}",
@@ -315,16 +319,16 @@ class CampaignQueueOrchestrator:
             graph_id=graph_id,
             node_id=node.node_id,
             engine_family=node.engine_family,
-            runner_profile_ref=node.runner_profile_ref,
+            runner_profile_ref=runner_profile_ref,
             priority=priority,
-            task_payload=node.task_payload,
+            task_payload=task_payload,
             authorization_ref=authorization_ref,
             decision_package_ref=decision_package_ref,
-            evidence_refs=node.consumed_evidence_refs,
+            evidence_refs=node.produced_evidence_refs,
             depends_on_task_ids=tuple(f"{campaign_id}.{dep}" for dep in node.runnable_after),
             resource_hints=node.resource_hints,
         )
-
+        
         return self._queue.enqueue_task(task_spec)
 
 
@@ -364,12 +368,12 @@ def bind_repair_branch_to_queue(
         graph_id=graph_id,
         node_id=repair_node.node_id,
         engine_family=repair_node.engine_family,
-        runner_profile_ref=repair_node.runner_profile_ref,
+        runner_profile_ref="default.runner",  # Use default runner profile for repairs
         priority=priority,
-        task_payload=repair_node.task_payload,
+        task_payload=repair_node.resource_hints,  # Use resource_hints as task_payload
         authorization_ref=authorization_ref,
         decision_package_ref=decision_package_ref,
-        evidence_refs=repair_node.consumed_evidence_refs,
+        evidence_refs=repair_node.evidence_output_refs,  # Use evidence_output_refs
         depends_on_task_ids=(),  # Repairs typically have no dependencies
         resource_hints=repair_node.resource_hints,
     )
