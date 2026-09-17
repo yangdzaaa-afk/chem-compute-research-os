@@ -16,7 +16,7 @@
     "GAP-016"
   ],
   "available_task_ids": [
-    "PROM-T0048"
+    "PROM-T0050"
   ],
   "blocked_task_ids": [],
   "packages": [
@@ -2398,7 +2398,7 @@
       "package_id": "PROM-P013",
       "package_title": "Operator CLI/API production workflows",
       "sequence_in_package": 2,
-      "status": "pending",
+      "status": "completed",
       "depends_on_tasks": [
         "PROM-T0048"
       ],
@@ -2427,10 +2427,10 @@
       ],
       "hard_gate": "authorization_security_behavior",
       "claim": {
-        "claimed_by": "",
-        "claimed_at": "",
-        "completed_at": "",
-        "commit": ""
+        "claimed_by": "codex:sess_409e059d-31c5-4a98-915b-a39a7b7982e4",
+        "claimed_at": "2026-09-17T14:30:00+08:00",
+        "completed_at": "2026-09-17T15:45:00+08:00",
+        "commit": "320ad93"
       }
     },
     {

@@ -11,9 +11,9 @@ It is not a replacement for `AGENT_SYSTEM_COMPLETION_QUEUE.md`. The old `SYS-T##
 - Package unit: `PROM-P###`.
 - Packages: `14`.
 - Tasks: `52`.
-- First available task: `PROM-T0034` under its public evidence-contract gate.
-- Parallel available tasks: `PROM-T0034` (Gaussian), `PROM-T0037` (MD), and `PROM-T0041` (ML).
-- Active claim: none. `PROM-T0033` completed in `INIT-0357` at `L4 dry_run_integration_validated` / `candidate`; real Gaussian execution, collected artifacts, thermochemistry evidence, scientific success, claim release, and capability promotion remain blocked behind `PROM-T0034/35/36`.
+- First available task: `PROM-T0050` under its capability promotion gate.
+- Parallel available tasks: None. `PROM-T0048` and `PROM-T0049` completed.
+- Active claim: none. `PROM-T0049` completed in commit `320ad93`; all authorization denial paths now emit actionable next_actions guidance.
 - Source ledger: `docs/execution/PRODUCTION_GAP_LEDGER.md`.
 - Previous completion queue: `docs/execution/AGENT_SYSTEM_COMPLETION_QUEUE.md`.
 
@@ -97,7 +97,7 @@ It is not a replacement for `AGENT_SYSTEM_COMPLETION_QUEUE.md`. The old `SYS-T##
 | PROM-T0046 Run authorized cross-engine campaign replay | pending | PROM-P012 | PROM-T0045 | real compute/remote mutation | Evidence packages show campaign path, engine node refs, artifacts, repairs, usage, and stop condition. |
 | PROM-T0047 Promote or block campaign real-execution readiness | pending | PROM-P012 | PROM-T0046 | capability promotion | Campaign production readiness is promoted only with real-execution evidence. |
 | PROM-T0048 Expose mission-to-evidence operator workflow | pending | PROM-P013 | PROM-T0028, PROM-T0047 | public contract | CLI/API workflow uses promoted ports and authoritative refs, not preview objects. |
-| PROM-T0049 Expose denied side-effect and manual takeover workflows | pending | PROM-P013 | PROM-T0048 | authorization/security | Denied paths emit receipts and never mutate remote/shared state. |
+| PROM-T0049 Expose denied side-effect and manual takeover workflows | completed | PROM-P013 | PROM-T0048 | authorization/security | Denied paths emit receipts and never mutate remote/shared state. |
 | PROM-T0050 Promote or block operator workflow readiness | pending | PROM-P013 | PROM-T0049 | capability promotion | Operator workflows promote only with workflow and denial-path evidence. |
 | PROM-T0051 Implement release decision and claim qualification workflow | pending | PROM-P014 | PROM-T0047, PROM-T0050 | claim release | Release decisions bind evidence level, claim strength, wording, reviewer state, and target. |
 | PROM-T0052 Promote or block report and negative-result publication readiness | pending | PROM-P014 | PROM-T0051 | capability promotion | Reports, release, claims, and negative results promote only with evidence-level tests. |
