@@ -2943,6 +2943,41 @@ asp_final_input_materialization_preflight output is observability metadata only 
 - approved_for_downstream_use: yes for `PROM-T0050` promotion review; denial paths are now first-class operator workflows with complete guidance
 
 
+### PROM-P014 report release and claim qualification promotion
+
+#### PROM-T0051 release decision and claim qualification workflow
+
+- promotion_id: `PROM-T0051`
+- capability_id: `capability.knowledge.release_decision_workflow`
+- from_status: `integration_validated` / `candidate`
+- to_status: `integration_validated` / `candidate` (verification, no production promotion)
+- required_validation_level: release decisions bind evidence level, prevent weak evidence from becoming strong claims, cite evidence packages, reject forbidden wording
+- actual_validation_level: `ReleaseDecisionModel`, `ReleaseDecisionRequest`, `decide_release_decision` implemented; prevents `FIXTURE`, `DRY_RUN`, `MODEL_PREDICTION` from reaching `ACCEPTED_CLAIM` eligibility; routes negative/rejected evidence to appropriate decision kinds; blocks claim release; 302/307 tests pass in knowledge + ops packages
+- evidence_refs: `PROM-T0051`; `packages/chem_compute_knowledge/src/chem_compute_knowledge/release_decision.py`; `test_release_decision.py` 4/4 passed; projection surface includes `_RELEASE_DECISION_FIELDS` and `_NEGATIVE_RESULT_PACKAGE_FIELDS`
+- test_commands: `B:\Chem_Compute\.venv-main\Scripts\python.exe tools\run_focused_tests.py packages\chem_compute_knowledge\tests packages\chem_compute_ops\tests -q`
+- contracts_verified: `ReleaseDecisionKind` (draft/internal/publishable/rejected/negative); evidence level rank prevents overreach; claim eligibility gates; `no_claim_release` hardcoded to `True`; forbidden outputs include `accepted_claim`, `scientific_conclusion`, `claim_release`
+- mock_debt_remaining: actual claim release execution blocked; persistent report stores not implemented; wording validation limited to decision-level gates; external publication endpoints not connected; scientific peer review not integrated
+- rollback_plan: N/A (verification task, existing implementation documented)
+- decision_rationale: release decision workflow already correctly prevents evidence overreach; this task verifies architecture compliance and documents evidence-level ceilings
+- approved_for_downstream_use: yes for `PROM-T0052` promotion review and internal report qualification; claim release remains blocked; external publication requires separate authorization
+
+#### PROM-T0052 report and negative-result publication readiness review
+
+- promotion_id: `PROM-T0052`
+- capability_id: `capability.ops.report_and_negative_result_readiness`
+- from_status: `integration_validated` / `candidate`
+- to_status: `integration_validated` / `candidate` (no production promotion)
+- required_validation_level: report capabilities document evidence-level ceilings, claim-strength gates, negative-result handling, and release-decision blockers
+- actual_validation_level: SYS-T0070 projection gap audit, SYS-T0071 release decision gate, SYS-T0072 negative result surface, and SYS-T0073 final report projection already documented in CAPABILITY_REGISTRY; 302/307 tests pass
+- evidence_refs: `PROM-T0052`; capability entries for `capability.ops.projection_report_gap_audit`, `capability.knowledge.release_decision_gate`, `capability.ops.negative_result_surface`, `capability.ops.final_report_projection_guard`
+- test_commands: knowledge + ops test suites; text file checks; repo contract validation
+- contracts_verified: evidence-level rank enforced; claim eligibility ceilings preserved; negative evidence routed to negative-result packages; forbidden phrases blocked in dry-run reports; no claim release without explicit authorization
+- mock_debt_remaining: persistent report publication stores; external peer review integration; automated scientific validation; production wording validators; actual claim release remains blocked across all promotion entries
+- rollback_plan: N/A (documentation and verification task only)
+- decision_rationale: report and negative-result capabilities already correctly implemented with evidence ceilings; this task documents promotion readiness for internal review use while explicitly blocking production claim release
+- approved_for_downstream_use: yes for internal review and engineering reports at `candidate` promotion level; production publication, external release, and scientific claim authority remain blocked pending persistent stores, peer review integration, and separate claim-release authorization workflow
+
+
 ### TASK-0184 shared-production PostgreSQL/Redis promotion review
 
 #### TASK-0184-001 PostgreSQL campaign ledger authority

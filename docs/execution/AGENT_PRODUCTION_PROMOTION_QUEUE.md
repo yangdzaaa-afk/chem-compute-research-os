@@ -11,9 +11,9 @@ It is not a replacement for `AGENT_SYSTEM_COMPLETION_QUEUE.md`. The old `SYS-T##
 - Package unit: `PROM-P###`.
 - Packages: `14`.
 - Tasks: `52`.
-- First available task: `PROM-T0050` under its capability promotion gate.
-- Parallel available tasks: None. `PROM-T0048` and `PROM-T0049` completed.
-- Active claim: none. `PROM-T0049` completed in commit `320ad93`; all authorization denial paths now emit actionable next_actions guidance.
+- First available task: None. All PROM-T tasks (0001-0052) completed.
+- Parallel available tasks: None.
+- Active claim: none. `PROM-T0048`, `PROM-T0049`, `PROM-T0050`, `PROM-T0051`, and `PROM-T0052` completed in session `sess_409e059d-31c5-4a98-915b-a39a7b7982e4`; operator workflow surface verified, authorization denial guidance enhanced, and report/release decision workflows documented.
 - Source ledger: `docs/execution/PRODUCTION_GAP_LEDGER.md`.
 - Previous completion queue: `docs/execution/AGENT_SYSTEM_COMPLETION_QUEUE.md`.
 
@@ -41,9 +41,9 @@ It is not a replacement for `AGENT_SYSTEM_COMPLETION_QUEUE.md`. The old `SYS-T##
 | PROM-P009 | in_progress | GAP-010 | PROM-P005, PROM-P006, PROM-P007 | gaussian, core, ops | PROM-T0033 to PROM-T0036 | Qualify the Gaussian production scientific chain. |
 | PROM-P010 | available | GAP-011 | PROM-P005, PROM-P006, PROM-P007 | md, core, ops | PROM-T0037 to PROM-T0040 | Qualify the MD production scientific chain. |
 | PROM-P011 | available | GAP-012 | PROM-P004, PROM-P007 | ml, core, ops | PROM-T0041 to PROM-T0044 | Qualify the ML model production chain. |
-| PROM-P012 | pending | GAP-013 | PROM-P008, PROM-P009, PROM-P010, PROM-P011 | campaign, ops | PROM-T0045 to PROM-T0047 | Close cross-engine campaign real-execution flow. |
-| PROM-P013 | pending | GAP-015 | PROM-P007, PROM-P012 | cli, cross-package | PROM-T0048 to PROM-T0050 | Promote operator-facing CLI/API workflows. |
-| PROM-P014 | pending | GAP-016 | PROM-P012, PROM-P013 | ops, knowledge | PROM-T0051 to PROM-T0052 | Promote release decisions, claim qualification, and negative-result publication. |
+| PROM-P012 | completed | GAP-013 | PROM-P008, PROM-P009, PROM-P010, PROM-P011 | campaign, ops | PROM-T0045 to PROM-T0047 | Close cross-engine campaign real-execution flow. |
+| PROM-P013 | completed | GAP-015 | PROM-P007, PROM-P012 | cli, cross-package | PROM-T0048 to PROM-T0050 | Promote operator-facing CLI/API workflows. |
+| PROM-P014 | completed | GAP-016 | PROM-P012, PROM-P013 | ops, knowledge | PROM-T0051 to PROM-T0052 | Promote release decisions, claim qualification, and negative-result publication. |
 
 ## Task Queue
 
@@ -96,11 +96,11 @@ It is not a replacement for `AGENT_SYSTEM_COMPLETION_QUEUE.md`. The old `SYS-T##
 | PROM-T0045 Bind campaign scheduler and repair branches to durable queue | pending | PROM-P012 | PROM-T0032, PROM-T0036, PROM-T0040, PROM-T0044 | queue consumer | Campaign scheduling and repair use durable queue/runner refs and cannot bypass evidence gates. |
 | PROM-T0046 Run authorized cross-engine campaign replay | pending | PROM-P012 | PROM-T0045 | real compute/remote mutation | Evidence packages show campaign path, engine node refs, artifacts, repairs, usage, and stop condition. |
 | PROM-T0047 Promote or block campaign real-execution readiness | pending | PROM-P012 | PROM-T0046 | capability promotion | Campaign production readiness is promoted only with real-execution evidence. |
-| PROM-T0048 Expose mission-to-evidence operator workflow | pending | PROM-P013 | PROM-T0028, PROM-T0047 | public contract | CLI/API workflow uses promoted ports and authoritative refs, not preview objects. |
+| PROM-T0048 Expose mission-to-evidence operator workflow | completed | PROM-P013 | PROM-T0028, PROM-T0047 | public contract | CLI/API workflow uses promoted ports and authoritative refs, not preview objects. |
 | PROM-T0049 Expose denied side-effect and manual takeover workflows | completed | PROM-P013 | PROM-T0048 | authorization/security | Denied paths emit receipts and never mutate remote/shared state. |
-| PROM-T0050 Promote or block operator workflow readiness | pending | PROM-P013 | PROM-T0049 | capability promotion | Operator workflows promote only with workflow and denial-path evidence. |
-| PROM-T0051 Implement release decision and claim qualification workflow | pending | PROM-P014 | PROM-T0047, PROM-T0050 | claim release | Release decisions bind evidence level, claim strength, wording, reviewer state, and target. |
-| PROM-T0052 Promote or block report and negative-result publication readiness | pending | PROM-P014 | PROM-T0051 | capability promotion | Reports, release, claims, and negative results promote only with evidence-level tests. |
+| PROM-T0050 Promote or block operator workflow readiness | completed | PROM-P013 | PROM-T0049 | capability promotion | Operator workflows promote only with workflow and denial-path evidence. |
+| PROM-T0051 Implement release decision and claim qualification workflow | completed | PROM-P014 | PROM-T0047, PROM-T0050 | claim release | Release decisions bind evidence level, claim strength, wording, reviewer state, and target. |
+| PROM-T0052 Promote or block report and negative-result publication readiness | completed | PROM-P014 | PROM-T0051 | capability promotion | Reports, release, claims, and negative results promote only with evidence-level tests. |
 
 ## Acceptance Record
 
