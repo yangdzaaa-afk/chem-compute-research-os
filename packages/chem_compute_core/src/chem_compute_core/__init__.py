@@ -580,6 +580,13 @@ from chem_compute_core.runner_dispatcher import (
     RunnerDispatcherPort,
     RunnerDispatchRequest,
 )
+from chem_compute_core.in_memory_queue_consumer import InMemoryQueueConsumer
+from chem_compute_core.in_memory_runner_dispatcher import (
+    InMemoryRunnerDispatcher,
+    MockEngineRunner,
+)
+from chem_compute_core.postgresql_queue_consumer import PostgresqlQueueConsumer
+from chem_compute_core.postgresql_runner_registry import PostgresqlRunnerRegistry
 
 __all__ = [
     "ARTIFACT_STORE_CONTRACT_VERSION",
@@ -1095,5 +1102,11 @@ __all__ = [
     "RunnerDispatchReceipt",
     "RunnerDispatcherPort",
     "RunnerDispatchRequest",
+    # Queue and runner implementations
+    "InMemoryQueueConsumer",
+    "InMemoryRunnerDispatcher",
+    "MockEngineRunner",
+    "PostgresqlQueueConsumer",
+    "PostgresqlRunnerRegistry",
 ]
 __version__ = "0.1.0"
