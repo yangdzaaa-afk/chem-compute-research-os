@@ -3274,7 +3274,7 @@ asp_final_input_materialization_preflight output is observability metadata only 
 - **能力类型**: infrastructure
 - **状态**: `integration_validated`
 - **晋升级别**: `candidate`
-- **关联任务**: PROM-T0045
+- **关联任务**: PROM-T0045, PROM-T0046
 
 ### 提供的功能
 
@@ -3314,6 +3314,21 @@ asp_final_input_materialization_preflight output is observability metadata only 
 cd packages/chem_compute_core
 B:\Chem_Compute\.venv-main\Scripts\python.exe -m pytest tests/test_queue_consumer_and_runner_dispatcher.py -v
 # 结果: 8 passed
+
+# Campaign 队列编排集成测试
+cd packages/chem_compute_campaign
+B:\Chem_Compute\.venv-main\Scripts\python.exe -m pytest tests/test_campaign_queue_orchestrator.py -v
+# 结果: 2 passed
+
+# 端到端 Campaign 队列重放演示（PROM-T0046）
+B:\Chem_Compute\.venv-main\Scripts\python.exe examples/campaign_queue_replay_demo_simple.py
+# 结果: SUCCESS - Complete path demonstrated
+# 验证项:
+#   ✓ Queue Consumer (enqueue, dependency tracking)
+#   ✓ Runner Dispatcher (VASP + Gaussian routing)
+#   ✓ Task lifecycle (READY → DISPATCHED → RUNNING → COMPLETED)
+#   ✓ Dependency management (Gaussian waited for VASP)
+#   ✓ Evidence collection
 ```
 
 **测试覆盖**:
@@ -3325,6 +3340,8 @@ B:\Chem_Compute\.venv-main\Scripts\python.exe -m pytest tests/test_queue_consume
 6. ✅ 队列度量统计
 7. ✅ Mock 引擎运行器完整生命周期
 8. ✅ 运行器容量限制检查
+9. ✅ Campaign 队列编排器提交和分发
+10. ✅ 端到端 Campaign 重放（VASP + Gaussian 跨引擎依赖链）
 
 **合约验证**:
 ```bash
@@ -3349,7 +3366,7 @@ python -c "from chem_compute_core import QueueConsumerPort, QueueTaskSpec, Runne
 5. **无故障恢复**: 进程重启后队列状态丢失
 6. **无监控和告警**: 缺少队列深度监控、延迟告警、运行器健康检查
 7. **无负载均衡**: 未实现多运行器实例的负载均衡
-8. **Campaign 集成层未完全验证**: `bind_campaign_dag_to_queue` 和 `bind_repair_branch_to_queue` 尚未通过端到端集成测试
+8. **端到端演示使用内存实现**: PROM-T0046 演示使用 `InMemoryQueueConsumer` 和 `MockEngineRunner`，未集成持久化存储
 
 ### 验证命令
 
@@ -3357,6 +3374,13 @@ python -c "from chem_compute_core import QueueConsumerPort, QueueTaskSpec, Runne
 # 运行队列消费者和运行器分发器测试
 cd packages/chem_compute_core
 B:\Chem_Compute\.venv-main\Scripts\python.exe -m pytest tests/test_queue_consumer_and_runner_dispatcher.py -v
+
+# 运行 Campaign 队列编排集成测试
+cd packages/chem_compute_campaign
+B:\Chem_Compute\.venv-main\Scripts\python.exe -m pytest tests/test_campaign_queue_orchestrator.py -v
+
+# 运行端到端 Campaign 队列重放演示
+B:\Chem_Compute\.venv-main\Scripts\python.exe examples/campaign_queue_replay_demo_simple.py
 
 # 验证仓库合约
 B:\Chem_Compute\.venv-main\Scripts\python.exe tools\verify_repo_contracts.py
