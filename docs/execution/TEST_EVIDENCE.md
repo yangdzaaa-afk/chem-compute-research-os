@@ -885,3 +885,96 @@ Audit result: the design matrix contains 18 expected capability rows and all 18 
 - 执行记录: `B:\Chem_Compute\evidence\prom-t0039-execution-record.json`
 - SLURM 作业: 42950 (cn4, 48cores, 8 秒)
 - 决策文档: `B:\Chem_Compute\evidence\prom-t0040-md-promotion-decision.md`
+
+## PROM-T0045 至 PROM-T0047: Campaign 队列编排工程验证
+
+### 测试范围
+
+**PROM-T0045: 队列消费者和运行器分发器协议**
+- 队列消费者核心功能（入队、就绪任务检索、依赖管理、重试）
+- 运行器分发器核心功能（引擎路由、容量检查、失败处理）
+- Mock 引擎运行器生命周期
+
+**PROM-T0046: Campaign 队列编排端到端集成**
+- CampaignQueueOrchestrator 提交和分发
+- 跨引擎依赖链（VASP → Gaussian）
+- 任务生命周期状态转换
+- 证据收集和绑定
+
+### 验证命令
+
+```bash
+# 队列消费者和运行器分发器核心测试
+cd D:\SYSTEM\Desktop\chem_compute_codex_workspace
+B:\Chem_Compute\.venv-main\Scripts\python.exe -m pytest packages/chem_compute_core/tests/test_queue_consumer_and_runner_dispatcher.py -v
+# 结果: 8 passed
+
+# Campaign 队列编排集成测试
+B:\Chem_Compute\.venv-main\Scripts\python.exe -m pytest packages/chem_compute_campaign/tests/test_campaign_queue_orchestrator.py -v
+# 结果: 2 passed
+
+# 端到端 Campaign 队列重放演示
+B:\Chem_Compute\.venv-main\Scripts\python.exe examples/campaign_queue_replay_demo_simple.py
+# 结果: SUCCESS - 完整路径验证通过
+```
+
+### 验证结果
+
+**队列消费者和运行器分发器（8/8 通过）**:
+- ✅ 队列入队和就绪任务检索
+- ✅ 任务依赖管理（PENDING → READY 自动转换）
+- ✅ 失败任务重试（可配置最大重试次数）
+- ✅ 运行器按引擎族路由
+- ✅ 运行器不可用时返回失败
+- ✅ 队列度量统计
+- ✅ Mock 引擎运行器完整生命周期
+- ✅ 运行器容量限制检查
+
+**Campaign 队列编排（2/2 通过）**:
+- ✅ Campaign 提交和任务入队
+- ✅ 就绪任务分发到运行器
+
+**端到端演示（SUCCESS）**:
+- ✅ 队列消费者（入队、依赖跟踪）
+- ✅ 运行器分发（VASP + Gaussian 路由）
+- ✅ 任务生命周期（READY → DISPATCHED → RUNNING → COMPLETED）
+- ✅ 依赖管理（Gaussian 等待 VASP 完成）
+- ✅ 证据收集（artifact 引用）
+- ✅ 完整路径：Campaign DAG → Queue → Dispatcher → Engine → Evidence
+
+### 晋升决策（PROM-T0047）
+
+**评估结果**: `engineering_validated` / `candidate`
+
+**工程验证完成**:
+- ✅ 协议定义完整且类型安全
+- ✅ 内存实现满足协议契约
+- ✅ 10 项测试通过（8+2）
+- ✅ 端到端演示验证完整集成路径
+
+**生产阻塞项**（8 项）:
+1. ❌ 持久化队列实现（需要 PostgreSQL 或 Redis）
+2. ❌ 持久化运行器注册表
+3. ❌ 分布式协调（leader 选举、任务锁）
+4. ❌ 故障恢复和检查点
+5. ❌ 监控和告警
+6. ❌ 真实引擎运行器集成（当前使用 Mock）
+7. ❌ 授权验证集成
+8. ❌ 生产级负载和可靠性测试
+
+**晋升决策**:
+- ✅ 晋升至 `candidate` 供内部集成使用
+- ❌ **不晋升至 `production`**
+- 用途：协议定义、单元测试、集成测试开发
+- 限制：不可用于生产环境、不可用于真实 Campaign 执行
+
+### 证据引用
+
+- 队列消费者/分发器测试: `packages/chem_compute_core/tests/test_queue_consumer_and_runner_dispatcher.py`
+- Campaign 编排测试: `packages/chem_compute_campaign/tests/test_campaign_queue_orchestrator.py`
+- 端到端演示: `examples/campaign_queue_replay_demo_simple.py`
+- 提交: eebef98 (PROM-T0045), 472f97c (PROM-T0046)
+- 任务: PROM-T0045, PROM-T0046, PROM-T0047
+- 包: PROM-P012
+- 缺口: GAP-013
+

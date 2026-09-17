@@ -12,12 +12,11 @@
     "GAP-002",
     "GAP-003",
     "GAP-004",
-    "GAP-013",
     "GAP-015",
     "GAP-016"
   ],
   "available_task_ids": [
-    "PROM-T0046"
+    "PROM-T0048"
   ],
   "blocked_task_ids": [],
   "packages": [
@@ -338,7 +337,7 @@
     {
       "package_id": "PROM-P012",
       "title": "Cross-engine campaign real-execution closure",
-      "status": "pending",
+      "status": "completed",
       "source_gap_ids": [
         "GAP-013"
       ],
@@ -2277,7 +2276,7 @@
       "package_id": "PROM-P012",
       "package_title": "Cross-engine campaign real-execution closure",
       "sequence_in_package": 2,
-      "status": "pending",
+      "status": "completed",
       "depends_on_tasks": [
         "PROM-T0045"
       ],
@@ -2305,10 +2304,10 @@
       ],
       "hard_gate": "real_compute_or_remote_mutation",
       "claim": {
-        "claimed_by": "",
-        "claimed_at": "",
-        "completed_at": "",
-        "commit": ""
+        "claimed_by": "codex:session_409e059d",
+        "claimed_at": "2026-09-17T12:00:00+08:00",
+        "completed_at": "2026-09-17T14:00:00+08:00",
+        "commit": "472f97c"
       }
     },
     {
@@ -2316,7 +2315,7 @@
       "package_id": "PROM-P012",
       "package_title": "Cross-engine campaign real-execution closure",
       "sequence_in_package": 3,
-      "status": "pending",
+      "status": "completed",
       "depends_on_tasks": [
         "PROM-T0046"
       ],
@@ -2344,10 +2343,10 @@
       ],
       "hard_gate": "capability_promotion",
       "claim": {
-        "claimed_by": "",
-        "claimed_at": "",
-        "completed_at": "",
-        "commit": ""
+        "claimed_by": "codex:session_409e059d",
+        "claimed_at": "2026-09-17T14:00:00+08:00",
+        "completed_at": "2026-09-17T16:00:00+08:00",
+        "commit": "PROM-T0047-capability-promotion"
       }
     },
     {

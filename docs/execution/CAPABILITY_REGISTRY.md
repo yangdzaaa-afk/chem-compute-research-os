@@ -3456,4 +3456,7 @@ set PYTHONPATH=src && python -c "from chem_compute_core import QueueConsumerPort
 
 | 任务 | 日期 | 状态 | 交付 |
 |------|------|------|------|
-| PROM-T0045 | 2026-09-12 | ✅ | Campaign 队列消费者和运行器分发器合约 | 
+| PROM-T0045 | 2026-09-16 | ✅ | Campaign 队列消费者和运行器分发器合约（协议定义、内存实现、8项测试通过、晋升至 candidate）提交: eebef98 |
+| PROM-T0046 | 2026-09-17 | ✅ | Campaign 队列编排器实现和端到端重放演示（跨引擎依赖链验证、任务生命周期、证据收集、演示成功）提交: 472f97c |
+| PROM-T0047 | 2026-09-17 | ✅ | 能力晋升评估（确认工程验证完成、保持 candidate 状态、明确8项生产阻塞因素、不晋升至 production）|
+
